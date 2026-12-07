@@ -1607,6 +1607,15 @@ foreach ($g in $con.groups) {
 }
 if ($conLine) { W $conLine }
 W ''
+# 화면 주사율: TPS 를 비추는 화면이 60Hz 미만이면 영상이 늘 뚝뚝 끊겨 보인다 (2.3초 박자 끊김과는 별개)
+$hzList = @()
+if ($IsWin) { try { foreach ($d in [GptStutter]::Displays()) { if ($d -match '\t연결' -and $d -match ' @(\d+)Hz') { $hzList += [int]$Matches[1] } } } catch {} }
+if ($hzList.Count -gt 0) {
+  $lowHz = @($hzList | Where-Object { $_ -gt 0 -and $_ -lt 50 })
+  $hzTxt = ($hzList | ForEach-Object { [string]$_ + 'Hz' }) -join ', '
+  if ($lowHz.Count -gt 0) { W ('  [화면 주사율] ' + $hzTxt + '  ← 60Hz 미만인 화면이 있습니다. 화면이 늘 뚝뚝 끊겨 보일 수 있어 60Hz 로 바꾸는 것을 권합니다.') Yellow }
+  else { W ('  [화면 주사율] ' + $hzTxt + '  (정상)') }
+}
 $maxLate = [math]::Round([GptStutter]::MaxLateMs)
 W ('  PC 전체 멈칫(측정이 밀린 최대 시간): ' + $maxLate + 'ms' + $(if ($maxLate -ge 80) { '  ← PC 전체가 순간 멈춤 (드라이버·하드웨어 쪽 의심)' } else { '  (정상 - PC 전체가 멈추는 것은 아님)' }))
 W ''
