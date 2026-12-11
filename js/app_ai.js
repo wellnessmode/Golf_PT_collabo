@@ -100,7 +100,8 @@ function openEditSession(sid){
     content: sess.content,
     rawTranscript: sess.rawTranscript || '',   // 녹음 원문 — 저장된 일지도 AI로 다시 정리할 수 있게
     media: (sess.media||[]).slice(),
-    mediaUrls:['','']
+    mediaUrls:['',''],
+    kind: sessionKind(sess), stage: sessionStage(sess) || undefined   // 수업 종류(체험·70분 분석)와 분석 회차 (v10.01)
   };
   S.showAddSession = true;
   render();
@@ -117,6 +118,11 @@ function saveEditSession(){
   var sess = (S.sessions[mid]||[]).find(function(s){return s.id===S.editSessionId;});
   if(!sess) return;
   if(!S.newSession.content.trim()){alert('내용을 입력하세요');return;}
+  var _kd = readSessionKind(S.newSession, mid);
+  if(!_kd.ok){alert('분석 회차(1회차 · 중간 · 마지막)를 선택하세요');return;}
+  var _kindBefore = kindLabel(sess);
+  if(_kd.kind) sess.kind = _kd.kind; else delete sess.kind;
+  if(_kd.stage) sess.stage = _kd.stage; else delete sess.stage;
   sess.date = S.newSession.date;
   sess.time = S.newSession.time || undefined;
   var _contentChanged = sess.content !== S.newSession.content.trim();
@@ -126,7 +132,7 @@ function saveEditSession(){
   // 받아쓰기 조각 기반의 엉뚱한 요약이 정리된 일지 밑에 계속 보였다
   if(_contentChanged){ try{ delete sess._ai; generateLocalSummary(mid, sess); }catch(e){} }
   logActivity('세션 수정', mid, sess.content.slice(0,40));
-  logAudit('session','세션 수정',(S.members.find(function(x){return x.id===mid;})||{}).name||'',{date:sess.date,content:sess.content.slice(0,80)});
+  logAudit('session','세션 수정',(S.members.find(function(x){return x.id===mid;})||{}).name||'',{date:sess.date,content:sess.content.slice(0,80),kind:kindLabel(sess)||'정규 수업',kindBefore:(_kindBefore!==kindLabel(sess))?(_kindBefore||'정규 수업'):undefined});
   S.editSessionId = null;
   S.showAddSession = false;
   save(); render();
@@ -159,8 +165,42 @@ function _dashOpenK(k){ return !!(S._dashOpen && S._dashOpen[k]); }
 function _dashMore(k, n, unit){ return '<button class="dash-more" onclick="dashToggle(\''+k+'\')">'+(_dashOpenK(k)?'접기':'전체 '+n+unit+' 보기')+'</button>'; }
 // 대시보드 카드들(Stage 5 · D1 D2 D3 D5 D9) — renderDashboard 가 계산한 목록을 그린다. 회원 이름·작성자 등 DB 값은 모두 esc, id 는 safeId
 function _dashCards(o){
-  var out={ai:'', link:'', rc:'', inst:'', warn:'', tx:'', hb:''};
+  var out={ai:'', link:'', rc:'', inst:'', warn:'', tx:'', hb:'', kind:''};
   var LIM=8;
+  // 체험 · 70분 분석 점검 카드 (v10.01) — 숫자 3칸 + 등록 전 체험 회원 + 최근 60일 체험·분석 일지
+  var kT=(o.kindRows&&o.kindRows.trial)||[], kA=(o.kindRows&&o.kindRows.analysis)||[], tm=o.trialMembers||[];
+  if(o.isInfo || kT.length || kA.length || tm.length){
+    var in30=function(x){ return String(x.s.date||'')>=o.d30; };
+    var kRow=function(x, k){
+      var right=(k==='trial')
+        ? '<span class="dkr-state '+(isTrialMember(x.m)?'wait':'done')+'">'+(isTrialMember(x.m)?'등록 전':'등록 회원')+'</span>'
+        : '<span class="kind-tag analysis">'+esc(stageLabel(sessionStage(x.s))||'회차 없음')+'</span>';
+      return '<button class="dash-kind-row" onclick="openSessionFromDash(\''+safeId(x.m.id)+'\',\''+safeId(x.s.id)+'\')"><span class="dkr-date">'+esc(_dashMD(x.s.date))+'</span><span class="dkr-name">'+esc(x.m.name)+'<small>'+esc(x.s.author||'')+'</small></span>'+right+'<em>열기 ›</em></button>';
+    };
+    var kList=function(key, rows, k, emptyMsg){
+      var show=_dashOpenK(key)?rows:rows.slice(0,LIM);
+      return rows.length ? show.map(function(x){ return kRow(x,k); }).join('')+(rows.length>LIM?_dashMore(key, rows.length, '건'):'') : '<div class="dash-kind-empty">'+emptyMsg+'</div>';
+    };
+    var tmShow=_dashOpenK('tmem')?tm:tm.slice(0,LIM);
+    out.kind='<div class="dash-card dash-kind-card"><h3>체험 · 70분 분석 <small>최근 60일 기록 · 체험은 구매 횟수에서 빼고 따로 셉니다</small></h3>'
+      +'<div class="dash-kind-nums">'
+        +'<div class="dkn trial"><b>'+kT.filter(in30).length+'</b><span>체험 · 최근 30일</span></div>'
+        +'<div class="dkn analysis"><b>'+kA.filter(in30).length+'</b><span>70분 분석 · 최근 30일</span></div>'
+        +'<div class="dkn wait"><b>'+tm.length+'</b><span>등록 전 체험 회원</span></div>'
+      +'</div>'
+      +(tm.length?'<div class="dash-kind-sec"><div class="dks-h">등록 전 체험 회원 <b>'+tm.length+'</b>명</div>'
+        +tmShow.map(function(x){
+          var who=(Array.isArray(x.m.assignedTo) && x.m.assignedTo.length) ? esc(x.m.assignedTo.join(', ')) : '담당 미배정';
+          return '<button class="dash-kind-row" onclick="selectMember(\''+safeId(x.m.id)+'\')"><span class="dkr-name">'+esc(x.m.name)+'<small>'+who+'</small></span><span class="dkr-when">'+(x.last?'체험 '+esc(_dashMD(x.last))+' · '+esc(_dashAgo(x.last)):'체험 기록 없음')+'</span><em>열기 ›</em></button>';
+        }).join('')
+        +(tm.length>LIM?_dashMore('tmem', tm.length, '명'):'')+'</div>':'')
+      +'<div class="dash-kind-cols">'
+        +'<div class="dash-kind-sec"><div class="dks-h"><span class="kind-tag trial">체험</span> 기록 <b>'+kT.length+'</b>건</div>'+kList('ktrial', kT, 'trial', '최근 60일 체험 기록이 없습니다')+'</div>'
+        +'<div class="dash-kind-sec"><div class="dks-h"><span class="kind-tag analysis">70분 분석</span> 기록 <b>'+kA.length+'</b>건</div>'+kList('kanal', kA, 'analysis', '최근 60일 70분 분석 기록이 없습니다')+'</div>'
+      +'</div>'
+      +((!kT.length && !kA.length && !tm.length)?'<div class="dash-kind-tip">일지를 쓸 때 [수업 종류]에서 체험 또는 70분 분석을 고르면 여기에 모입니다.</div>':'')
+      +'</div>';
+  }
   if(o.aiWait.length){
     var aiShow=_dashOpenK('ai')?o.aiWait:o.aiWait.slice(0,LIM);
     out.ai='<div class="dash-card dash-ai-card"><h3>🤖 AI 정리 대기 <b>'+o.aiWait.length+'</b>건 <small>받아쓰기 조각 상태라 회원 리포트에는 빠져요 · 배지를 눌러 다시 정리</small></h3>'
@@ -203,7 +243,7 @@ function _dashCards(o){
           +'<div class="dir-top"><span class="dir-name '+(i.role==='trainer'?'trainer':'pro')+'">'+esc(i.name)+'</span>'
           +'<span class="dir-n"><b>'+a.n7+'</b>7일</span><span class="dir-n"><b>'+a.n30+'</b>30일</span>'
           +'<span class="dir-last">'+(a.last?'마지막 '+esc(_dashMD(a.last))+' · '+esc(_dashAgo(a.last)):'기록 없음')+'</span></div>'
-          +'<div class="dir-sub">담당 활성 '+a.active+'명 · '+(a.idle.length?'<button class="dir-idle" onclick="dashToggle(\''+k+'\')">60일 기록 없음 <b>'+a.idle.length+'</b>명 '+(open?'▲':'▼')+'</button>':'60일 기록 없음 0명')+' · 누적 '+a.total+'건</div>'
+          +'<div class="dir-sub">담당 활성 '+a.active+'명 · '+(a.idle.length?'<button class="dir-idle" onclick="dashToggle(\''+k+'\')">60일 기록 없음 <b>'+a.idle.length+'</b>명 '+(open?'▲':'▼')+'</button>':'60일 기록 없음 0명')+' · 누적 '+a.total+'건'+((a.t30||a.a30)?' · 30일 체험 '+a.t30+'건 · 70분 분석 '+a.a30+'건':'')+'</div>'
           +((open && a.idle.length)?'<div class="dir-idle-list">'+a.idle.map(function(x){ return '<button onclick="selectMember(\''+safeId(x.m.id)+'\')">'+esc(x.m.name)+'<small>'+(x.last?'마지막 '+esc(_dashMD(x.last)):'기록 없음')+'</small></button>'; }).join('')+'</div>':'')
           +'</div>';
       }).join('')+'</div></div>';
@@ -280,7 +320,7 @@ function renderDashboard(){
       else trainerSessions++;
       if(s.date.slice(0,7)===thisMonth) thisMonthSessions++;
       if(s.date===todayStr) todaySessions++;
-      recentActivity.push({member:m.name, mid:m.id, date:s.date, time:s.time||'', author:s.author, content:s.content, id:s.id, _addedAt:s._addedAt});
+      recentActivity.push({member:m.name, mid:m.id, date:s.date, time:s.time||'', author:s.author, content:s.content, id:s.id, _addedAt:s._addedAt, kind:s.kind, stage:s.stage});
     });
     // 레슨/PT 각각 만료 임박 체크
     ['golfLessonExpiry','golfPTExpiry','expiry'].forEach(function(key){
@@ -304,13 +344,13 @@ function renderDashboard(){
   // 지도자별 기록 (D1) — 예전엔 누적 건수만 보여 '요즘 누가 안 쓰는지'가 안 보였다.
   // 최근 7일·30일 일지 수 · 마지막 작성일 · 담당 활성 회원 중 60일간 본인 기록이 없는 회원 (프로는 레슨, 트레이너는 PT 유효기간 기준)
   var instructorStats = {};
-  INSTRUCTORS.forEach(function(i){ instructorStats[i.name]={total:0, n7:0, n30:0, last:'', active:0, idle:[]}; });
+  INSTRUCTORS.forEach(function(i){ instructorStats[i.name]={total:0, n7:0, n30:0, t30:0, a30:0, last:'', active:0, idle:[]}; });
   if(isInfo) visibleMembers.forEach(function(m){
     var sess=S.sessions[m.id]||[];
     sess.forEach(function(s){
       if(!instructorStats.hasOwnProperty(s.author)) return;
       var a=instructorStats[s.author], d=String(s.date||'');
-      a.total++; if(d>=d7) a.n7++; if(d>=d30) a.n30++; if(d>a.last) a.last=d;
+      a.total++; if(d>=d7) a.n7++; if(d>=d30){ a.n30++; var _k=sessionKind(s); if(_k==='trial') a.t30++; else if(_k==='analysis') a.a30++; } if(d>a.last) a.last=d;
     });
     INSTRUCTORS.forEach(function(i){
       if(!(m.assignedTo && m.assignedTo.indexOf(i.name)!==-1) || !memberActive(m, i.role)) return;
@@ -329,7 +369,7 @@ function renderDashboard(){
   if(isInfo) visibleMembers.forEach(function(m){
     var sess=S.sessions[m.id]||[];
     [['pro','레슨'],['trainer','PT']].forEach(function(k){
-      var mine=sess.filter(function(s){ return getRole(s.author)===k[0]; });
+      var mine=sess.filter(function(s){ return getRole(s.author)===k[0] && sessionKind(s)!=='trial'; });   // 체험은 유효기간·구매 횟수와 무관 (v10.01)
       var last=_dashLast(mine);
       if(!last || last<d30) return;
       var exp=expiryFor(m, k[0]), dd=exp?daysUntilExpiry(exp):null;
@@ -354,7 +394,18 @@ function renderDashboard(){
   visibleMembers.forEach(function(m){ if(!memberActive(m)) return; var rs=recConsentState(m); if(rs==='no') rcNo++; else if(!rs) rcNone.push({m:m, last:_dashLast(S.sessions[m.id])}); });
   rcNone.sort(function(a,b){ return b.last.localeCompare(a.last) || String(a.m.name||'').localeCompare(String(b.m.name||'')); });
   // 회원별 진행률 — 구매 횟수보다 많이 기록되면 100%를 넘긴 값을 그대로 보여 준다(예: 12/10 · 120%). 예전엔 100%에서 멈춰 초과가 안 보였다 (D5)
-  var memberProgress = visibleMembers.map(function(m){
+  // 체험 · 70분 분석 점검 (v10.01) — 최근 60일의 체험·분석 일지와 아직 정식 등록 전인 체험 회원.
+  // 인포데스크·관리자는 전체, 프로·트레이너는 담당 회원만 (visibleMembers 기준)
+  var kindRows = {trial:[], analysis:[]}, trialMembers = [];
+  visibleMembers.forEach(function(m){
+    var sess=S.sessions[m.id]||[];
+    sess.forEach(function(s){ var k=sessionKind(s); if(k && String(s.date||'')>=d60) kindRows[k].push({m:m, s:s}); });
+    if(isTrialMember(m)) trialMembers.push({m:m, last:_dashLast(sess, function(s){ return sessionKind(s)==='trial'; })});
+  });
+  kindRows.trial.sort(function(a,b){ return sessionCompare(a.s,b.s); });
+  kindRows.analysis.sort(function(a,b){ return sessionCompare(a.s,b.s); });
+  trialMembers.sort(function(a,b){ return String(b.last||b.m.registeredDate||'').localeCompare(String(a.last||a.m.registeredDate||'')); });
+  var memberProgress = visibleMembers.filter(function(m){ return !isTrialMember(m); }).map(function(m){
     var sess = (S.sessions[m.id]||[]);
     var st = stats(m.id);
     var lessonTotal = parseInt(m.golfLessonCount)||0;
@@ -364,7 +415,7 @@ function renderDashboard(){
     return {name:m.name, id:m.id, total:sess.length, lessonPct:Math.min(100,lessonRaw), ptPct:Math.min(100,ptRaw), lessonRaw:lessonRaw, ptRaw:ptRaw,
       lessonOver:lessonTotal>0&&st.pro>lessonTotal, ptOver:ptTotal>0&&st.trainer>ptTotal, pro:st.pro, trainer:st.trainer, lessonTotal:lessonTotal, ptTotal:ptTotal};
   }).sort(function(a,b){return b.total-a.total;});
-  var cards = _dashCards({isInfo:isInfo, isAdmin:isAdmin, instructorStats:instructorStats, noLink:noLink, expLess:expLess, overUse:overUse, aiWait:aiWait, rcNone:rcNone, rcNo:rcNo});
+  var cards = _dashCards({isInfo:isInfo, isAdmin:isAdmin, instructorStats:instructorStats, noLink:noLink, expLess:expLess, overUse:overUse, aiWait:aiWait, rcNone:rcNone, rcNo:rcNo, kindRows:kindRows, trialMembers:trialMembers, d30:d30});
   var todayLabel = (function(){ var d=new Date(); return (d.getMonth()+1)+'월 '+d.getDate()+'일 '+['일','월','화','수','목','금','토'][d.getDay()]+'요일'; })();
   return `
   <div class="dashboard">
@@ -402,6 +453,7 @@ function renderDashboard(){
       <div class="dash-stat"><div class="ds-val">${totalSessions}</div><div class="ds-lbl">총 세션</div></div>
       <div class="dash-stat"><div class="ds-val amber">${trainerSessions}</div><div class="ds-lbl">PT 세션</div></div>
     </div>
+    ${cards.kind}
     ${cards.link}
     ${cards.rc}
     ${cards.inst}
@@ -434,7 +486,7 @@ function renderDashboard(){
       <div class="dash-recent">
         ${recentActivity.map(function(a){
           var prevTxt=String(a.content||'').replace(/^##\s+/gm,'').replace(/\*\*/g,'').replace(/^[-•·]\s+/gm,'').replace(/\s+/g,' ').trim();
-          return '<div class="dash-recent-item clickable" onclick="openSessionFromDash(\''+safeId(a.mid)+'\',\''+safeId(a.id)+'\')"><span class="dr-date">'+esc(a.date)+(a.time?'<em class="dr-time">'+esc(timeLabel(a.time))+'</em>':'')+'</span><span class="dr-member">'+esc(a.member)+'</span><span class="dr-author role-tag '+(getRole(a.author)==='pro'?'pro':'trainer')+'">'+(getRole(a.author)==='pro'?'PRO':'PT')+'</span><span class="dr-content">'+esc(prevTxt.slice(0,50))+(prevTxt.length>50?'…':'')+'</span><span class="dr-open">열기 ›</span></div>';
+          return '<div class="dash-recent-item clickable" onclick="openSessionFromDash(\''+safeId(a.mid)+'\',\''+safeId(a.id)+'\')"><span class="dr-date">'+esc(a.date)+(a.time?'<em class="dr-time">'+esc(timeLabel(a.time))+'</em>':'')+'</span><span class="dr-member">'+esc(a.member)+'</span><span class="dr-author role-tag '+(getRole(a.author)==='pro'?'pro':'trainer')+'">'+(getRole(a.author)==='pro'?'PRO':'PT')+'</span>'+kindTag(a)+'<span class="dr-content">'+esc(prevTxt.slice(0,50))+(prevTxt.length>50?'…':'')+'</span><span class="dr-open">열기 ›</span></div>';
         }).join('')||'<div class="empty-state" style="padding:20px">최근 활동이 없습니다</div>'}
       </div>
     </div>

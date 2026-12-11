@@ -292,6 +292,7 @@ function saveQuickNote(){
     content:S.quickNote.memo.trim()+tagStr,
     _addedAt:new Date().toISOString(), _quickNote:true
   };
+  if(defaultSessionKind(mid)) s.kind=defaultSessionKind(mid);   // 체험 회원의 노트는 체험으로 (v10.01)
   S.sessions[mid].push(s);
   logActivity('레슨 노트',mid,s.content.slice(0,40));
   save(); S.showQuickNote=false; render();
@@ -370,7 +371,7 @@ function _drawImageCard(m){
   if(monthSess.length>6){ctx.fillText('... 외 '+(monthSess.length-6)+'건',50,y); y+=28;}
   y+=10;
   ctx.beginPath(); ctx.moveTo(40,y); ctx.lineTo(680,y); ctx.stroke(); y+=30;
-  var totalUsed=allSess.length;
+  var totalUsed=allSess.filter(function(s){return sessionKind(s)!=='trial';}).length;   // 체험은 구매 횟수에서 빼고 센다 (v10.01)
   var totalReg=parseInt(m.golfLessonCount)||0;
   ctx.fillStyle='#1a3d2b'; ctx.font='bold 20px -apple-system,sans-serif';
   ctx.fillText('전체 진행: '+totalUsed+' / '+totalReg+'회',40,y); y+=30;
@@ -886,7 +887,17 @@ function exportAuditLog(user){
   a.click();
   setTimeout(function(){URL.revokeObjectURL(url);}, 100);
 }
-function updateNS(k,v){S.newSession[k]=v; if(k==='author'||k==='date') render();}
+function updateNS(k,v){
+  S.newSession[k]=v;
+  if(k==='kind' && v!=='analysis') delete S.newSession.stage;   // 분석 회차는 70분 분석에만
+  if(k==='author'||k==='date'||k==='kind'||k==='stage') render();
+}
+// 일지 창에서 고른 수업 종류 읽기 (v10.01) — 새 일지·수정 공용. 70분 분석인데 회차를 안 골랐으면 ok:false
+function readSessionKind(ns, mid){
+  var kind = (ns.kind===undefined) ? defaultSessionKind(mid) : sessionKind(ns);
+  var stage = kind==='analysis' ? sessionStage({kind:'analysis', stage:ns.stage}) : '';
+  return {kind:kind, stage:stage, ok:!(kind==='analysis' && !stage)};
+}
 // ── 레슨 시간 유틸 ─────────────────────────────────────────
 // 세션에 레슨 시각(time:'HH:MM')을 붙여 같은 날 여러 레슨을 순서대로 정렬한다.
 function nowHalfHour(){ try{ var d=new Date(); var h=d.getHours(); var m=d.getMinutes()<30?'00':'30'; return (h<10?'0'+h:h)+':'+m; }catch(e){ return ''; } }
@@ -1061,6 +1072,8 @@ function addSession(){
   if(!ns.content.trim()){alert('운동/레슨 내용을 입력하세요'); return;}
   // AI 정리 진행 중이어도 그냥 저장 — 결과가 도착하면 저장된 일지에 자동 반영된다(아래 _savedTo).
   const mid = S.selectedMember;
+  var _kd = readSessionKind(ns, mid);
+  if(!_kd.ok){alert('분석 회차(1회차 · 중간 · 마지막)를 선택하세요'); return;}
   if(!S.sessions[mid]) S.sessions[mid] = [];
   var media = (ns.media||[]).slice();
   (ns.mediaUrls||[]).forEach(function(u){ u=(u||'').trim(); if(u) media.push({type:'url',name:u,data:u}); });
@@ -1074,9 +1087,10 @@ function addSession(){
     media: media.length>0 ? media : undefined,
     _addedAt: new Date().toISOString()
   };
+  if(_kd.kind){ s.kind = _kd.kind; if(_kd.stage) s.stage = _kd.stage; }   // 체험 · 70분 분석(회차)
   S.sessions[mid].push(s);
-  logActivity('세션 추가', mid, s.content.slice(0,40));
-  logAudit('session','세션 기록', (S.members.find(function(x){return x.id===mid;})||{}).name||'', {date:s.date, author:s.author, content:s.content.slice(0,80), mediaCount:(s.media||[]).length});
+  logActivity('세션 추가'+(_kd.kind?' ('+kindLabel(s)+')':''), mid, s.content.slice(0,40));
+  logAudit('session','세션 기록', (S.members.find(function(x){return x.id===mid;})||{}).name||'', {date:s.date, author:s.author, kind:kindLabel(s)||'정규 수업', content:s.content.slice(0,80), mediaCount:(s.media||[]).length});
   if(!save()){
     // 기기 저장 공간이 꽉 차도 방금 쓴 일지를 버리지 않는다(예전엔 조용히 사라짐) — 서버로 바로 올리고 알린다 (v9.98)
     try{ liveToast('⚠️ 이 기기 저장 공간이 부족해요 — 일지는 서버로 바로 올립니다(인터넷 연결 필요). 계속되면 관리자에게 알려주세요','err'); }catch(e){}
