@@ -343,9 +343,13 @@ async function pwClaimAfterLogin(role,user){
 }
 
 const APP_VERSION = {
-  version:'v10.00',
-  date:'2026-11-21',
+  version:'v10.01',
+  date:'2026-12-12',
   changes:[
+    '체험 · 70분 분석 구분 — 일지를 쓸 때 [수업 종류]에서 정규 수업 · 체험 · 70분 분석(1회차 · 중간 · 마지막)을 고름. 일지 카드에 색 배지와 왼쪽 색 띠(주황=체험, 보라=70분 분석)로 표시되고, 세션 기록에서 종류별로 골라 볼 수 있음. 체험은 구매 횟수(레슨·PT)에서 빼고 따로 세고, 70분 분석은 1회로 셈',
+    '체험 회원 — 회원 등록·수정의 회원 유형에 [체험] 추가. 프로·트레이너 화면에 [체험] 탭이 생기고 새 일지는 자동으로 체험으로 시작. 정식 등록하면 유형만 PT + 골프 또는 골프로 바꾸면 됨(체험 기록은 그대로 남음)',
+    '대시보드 [체험 · 70분 분석] 카드 — 최근 30일 체험·70분 분석 건수, 등록 전 체험 회원, 최근 60일 기록을 한곳에서 확인하고 눌러서 바로 열기. 지도자별 기록과 최근 활동에도 체험·분석 표시',
+    '화면 가독성 — 작은 글씨를 키우고 보조 글자를 진하게. 회원 화면 위쪽의 이용 현황을 칸으로 정리(레슨·PT 사용/구매 횟수와 유효기간, 체험, 70분 분석), 70분 분석을 기록한 회원은 1회차 · 중간 · 마지막 진행 표시',
     '오전 9시 전에 저장한 일지가 전날 날짜로 저장되던 문제 수정 — 레슨 시간은 맞는데 날짜만 하루 전으로 들어가던 버그. 새 일지·간편 노트·수업 종료 후 일지 초안, 회원 등록일, 체형평가 날짜, 내려받는 파일 이름, 오늘·이번 달 통계, 대시보드 최근 7·30일이 모두 이 기기(한국) 날짜 기준. 오전 레슨의 트랙맨 샷 요약과 타석 카드의 오늘 샷 수도 그날 샷만 세고, 리포트의 샷 날짜·알림 시각·감사 로그 CSV 시간도 한국 시간으로 표시. 끄지 않아 다음 날 열린 수업 일지 초안은 그 수업 날짜·시간으로, 유효기간이 끝난 다음 날은 만료로',
     '수업 센터·녹음 안정화 — 다른 기기에서 시작한 레슨이 몇 초 안에 타석 카드에 뜨고, 느린 와이파이에서 방금 시작한 레슨이 사라지지 않게. 오전 9시 전에 시작한 레슨이 9시에 "어제 세션"으로 자동 종료되던 문제 수정, 녹음 중인 레슨은 자동 종료하지 않고 끝나면 일지 초안으로. 동의 기록이 있으면 🎙 녹음이 누르는 즉시 시작',
     '기록 보호 — 녹음 동의를 저장해도 인포데스크가 고친 유효기간·횟수·연락처가 되돌아가지 않게, 새로고침·다시 로그인할 때 아직 못 올린 회원·평가 수정이 사라지지 않게. 자동 정리는 다시 지우기 직전에 서버에서 다시 확인해 그 사이 저장·배정된 샷과 리포트 영상은 지우지 않음. 폰 와이파이가 끊기면 PC 신호를 빨간색 대신 "확인 안 됨"으로',
@@ -919,8 +923,11 @@ const members=(mRes.data||[]).map(r=>{var extra=r.data||{};return Object.assign(
 const sessions={};(sRes.data||[]).forEach(r=>{if(!sessions[r.member_id]) sessions[r.member_id]=[];
 // 레슨 시간: time 컬럼(있으면 우선) → media JSON 에 백업된 _meta 항목에서 복원.
 // (_meta 는 화면에 첨부파일로 안 보이게 media 목록에서 걸러낸다)
-var _mArr=Array.isArray(r.media)?r.media:(r.media?r.media:[]);var _tMeta='';_mArr=_mArr.filter(function(m){if(m&&m.type==='_meta'){if(m.time)_tMeta=m.time;return false;}return true;});
-sessions[r.member_id].push({id:r.id,date:r.date,time:r.time||_tMeta||undefined,author:r.author,content:r.content||'',supplement:'',media:_mArr});});return {members,assessments,sessions};}catch(e){console.warn('[cloud] loadAll fail:',e);return null;}},
+// 일지 종류(체험·70분 분석)와 분석 회차도 같은 _meta 항목에 담겨 온다 (v10.01) — DB 칸을 늘리지 않는다
+var _mArr=Array.isArray(r.media)?r.media:(r.media?r.media:[]);var _tMeta='',_kMeta='',_sMeta='';_mArr=_mArr.filter(function(m){if(m&&m.type==='_meta'){if(m.time)_tMeta=m.time;if(m.kind)_kMeta=m.kind;if(m.stage)_sMeta=m.stage;return false;}return true;});
+var _row={id:r.id,date:r.date,time:r.time||_tMeta||undefined,author:r.author,content:r.content||'',supplement:'',media:_mArr};
+if(_kMeta==='trial'||_kMeta==='analysis'){_row.kind=_kMeta;if(_kMeta==='analysis'&&(_sMeta==='first'||_sMeta==='mid'||_sMeta==='last'))_row.stage=_sMeta;}
+sessions[r.member_id].push(_row);});return {members,assessments,sessions};}catch(e){console.warn('[cloud] loadAll fail:',e);return null;}},
   // opts.clearReportDirty: 검토 완료·리포트 공유처럼 '검토 대기'를 일부러 지우는 호출. 그 외(회원 정보 수정 등)에는
   // 이 기기의 복사본이 낡았어도 다른 기기가 켜 둔 검토 대기 표시·회원 링크를 지우지 않도록 클라우드 값을 유지한다.
   async upsertMember(m, opts){if(!this.enabled) return false;
@@ -960,7 +967,9 @@ sessions[r.member_id].push({id:r.id,date:r.date,time:r.time||_tMeta||undefined,a
     // 레슨 시간을 media JSON 에도 백업 — sessions.time 컬럼이 없는 DB(마이그레이션 전)는
     // 아래 폴백이 time 만 빼고 재전송해 시간이 조용히 유실됐다("저장해도 사라짐"의 원인).
     // media 컬럼은 확실히 존재하므로 여기 실으면 어느 DB에서든 시간이 보존된다.
-    if(s.time) mediaMeta.push({type:'_meta', time:s.time});
+    // 레슨 시간 + 일지 종류(체험·70분 분석)·분석 회차 (v10.01)
+    var _kind=sessionKind(s), _stage=sessionStage(s);
+    if(s.time||_kind){ var _meta={type:'_meta'}; if(s.time) _meta.time=s.time; if(_kind) _meta.kind=_kind; if(_stage) _meta.stage=_stage; mediaMeta.push(_meta); }
     var row={id:s.id,member_id:memberId,date:s.date,author:s.author,content:s.content||'',media:mediaMeta};
     // 🛡 녹음 원문(supplement)은 이 기기가 실제로 들고 있을 때만 보낸다 (v9.98).
     // 프로·트레이너 기기(그리고 앱을 새로 켠 직후의 관리자 기기)는 원문 없이 일지를 받는데, 예전엔
@@ -1454,7 +1463,7 @@ let S = {
   members:[], assessments:{}, sessions:{}, deleteRequests:{},
   activityLog:[], auditLog:[], lastSeen:{},
   mediaUrls:{},
-  selectedMember:null, assessOpen:false, filterAuthor:'all',
+  selectedMember:null, assessOpen:false, filterAuthor:'all', filterKind:'all',
   showAddSession:false, showAddMember:false, showActivityLog:false,
   editSessionId:null, currentRole:null, currentUser:null,
   newSession:{date:today(), author:'', content:'', media:[], mediaUrls:['','']},
@@ -2151,7 +2160,20 @@ async function _refreshFromCloudNow(){
   render();
 }
 
-function stats(mid){const sess=S.sessions[mid]||[];return {total:sess.length,pro:sess.filter(s=>getRole(s.author)==='pro').length,trainer:sess.filter(s=>getRole(s.author)==='trainer').length};}
+// 회원별 일지 집계 — pro·trainer 는 구매 횟수와 견주는 수(체험 제외), trial 은 체험, analysis 는 70분 분석(pro·trainer 에도 포함) (v10.01)
+function stats(mid){const sess=S.sessions[mid]||[];var o={total:sess.length,pro:0,trainer:0,trial:0,analysis:0};sess.forEach(function(s){var k=sessionKind(s);if(k==='trial'){o.trial++;return;}if(k==='analysis')o.analysis++;var r=getRole(s.author);if(r==='pro')o.pro++;else if(r==='trainer')o.trainer++;});return o;}
+// ── 일지 종류 (v10.01) — '' 정규 수업 · 'trial' 체험 · 'analysis' 70분 분석(1회차·중간·마지막)
+var SESSION_KINDS=[{key:'',label:'정규 수업'},{key:'trial',label:'체험'},{key:'analysis',label:'70분 분석'}];
+var ANALYSIS_STAGES=[{key:'first',label:'1회차'},{key:'mid',label:'중간'},{key:'last',label:'마지막'}];
+function sessionKind(s){var k=s&&s.kind;return (k==='trial'||k==='analysis')?k:'';}
+function sessionStage(s){if(sessionKind(s)!=='analysis') return '';var t=s.stage;return (t==='first'||t==='mid'||t==='last')?t:'';}
+function stageLabel(t){var f=ANALYSIS_STAGES.find(function(x){return x.key===t;});return f?f.label:'';}
+function kindLabel(s){var k=sessionKind(s);if(k==='trial') return '체험';if(k==='analysis'){var t=sessionStage(s);return '70분 분석'+(t?' · '+stageLabel(t):'');}return '';}
+// 일지 카드·목록에 붙이는 종류 배지 (정규 수업은 배지 없음)
+function kindTag(s){var k=sessionKind(s);return k?'<span class="kind-tag '+k+'">'+esc(kindLabel(s))+'</span>':'';}
+function isTrialMember(m){return !!m&&m.memberType==='trial';}
+// 새 일지의 기본 종류 — 체험 회원이면 체험, 그 밖에는 정규 수업
+function defaultSessionKind(mid){var m=(S.members||[]).find(function(x){return x.id===mid;});return isTrialMember(m)?'trial':'';}
 function calcFitness(assess){var PTS={'정상':7,'경미한 제한':5,'주의 필요':2,'제한':0,'미검사':0};var total=0,untested=0;for(var i=0;i<ASSESSMENT_ITEMS.length;i++){var v=assess[ASSESSMENT_ITEMS[i].key];if(!v||!v.result||v.result==='미검사'){untested++;}else{total+=(PTS[v.result]||0);}}var score=Math.round((total/98)*100);var cls=score>=85?'fit-good':score>=60?'fit-warn':'fit-danger';return {score:score,cls:cls,untested:untested};}
 
 function syncBadge(){

@@ -2195,3 +2195,160 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
 .sa-prog{margin-top:10px;font-size:12.5px;font-weight:700;color:var(--tx-2)}
 .sa-prog.ok{color:#0f7a52}
 .sa-prog.err{color:#a8321e}
+
+
+/* ================================================================
+   v10.01 — 체험 · 70분 분석 구분 + 화면 가독성
+   색 의미: 파랑=골프 프로 · 초록=골프 PT · 주황=체험 · 보라=70분 분석
+   ================================================================ */
+:root{
+  --trial:#a85a05; --trial-bg:#fff4e0; --trial-brd:#f0d7a8;
+  --ana:#5b3cc4;   --ana-bg:#f1edfc;   --ana-brd:#d8cdf6;
+}
+
+/* ---- 종류 배지 (일지 카드 · 대시보드 공통) ---- */
+.kind-tag{display:inline-flex;align-items:center;flex-shrink:0;padding:3px 9px;border-radius:999px;border:1px solid transparent;font-size:11px;font-weight:800;line-height:1.3;letter-spacing:0;white-space:nowrap}
+.kind-tag.trial{background:var(--trial-bg);color:var(--trial);border-color:var(--trial-brd)}
+.kind-tag.analysis{background:var(--ana-bg);color:var(--ana);border-color:var(--ana-brd)}
+.type-tag.trial-tag{background:var(--trial-bg);color:var(--trial)}
+
+/* ---- 일지 카드 — 체험·70분 분석은 왼쪽 색 띠로 한눈에 ---- */
+.session-card.kind-trial{border-left:4px solid var(--trial)}
+.session-card.kind-analysis{border-left:4px solid var(--ana)}
+.session-hd{flex-wrap:wrap;row-gap:5px}
+
+/* ---- 사이드바 '체험' 탭 ---- */
+.sidebar-tab .tab-n{display:inline-block;min-width:17px;margin-left:5px;padding:0 5px;border-radius:999px;background:var(--trial);color:#fff;font-size:10.5px;font-weight:800;line-height:17px;vertical-align:middle;letter-spacing:0}
+.sidebar-tab.tab-trial.active{background:var(--trial);box-shadow:0 2px 10px rgba(168,90,5,.25)}
+.sidebar-tab.tab-trial.active .tab-n{background:#fff;color:var(--trial)}
+
+/* ---- 회원 머리 이용 현황 — 칸(칩)으로 ---- */
+.member-subtitle.use-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.use-chip{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border-radius:9px;border:1px solid var(--brd-2);background:var(--bg-1);font-size:12px;line-height:1.4;color:var(--tx-2);white-space:nowrap}
+.use-chip .uc-l{font-size:11.5px;font-weight:800}
+.use-chip .uc-v{color:var(--tx);font-variant-numeric:tabular-nums}
+.use-chip .uc-v b{font-size:14px;font-weight:800}
+.use-chip .uc-x{font-size:11.5px;color:var(--tx-2);font-variant-numeric:tabular-nums}
+.use-chip.pro .uc-l{color:var(--pro)}
+.use-chip.trainer .uc-l{color:var(--ac-deep)}
+.use-chip.trial{background:var(--trial-bg);border-color:var(--trial-brd)}
+.use-chip.trial .uc-l{color:var(--trial)}
+.use-chip.analysis{background:var(--ana-bg);border-color:var(--ana-brd)}
+.use-chip.analysis .uc-l{color:var(--ana)}
+.use-chip.over{background:var(--err-bg);border-color:rgba(217,45,32,.28)}
+.use-chip.over .uc-v b{color:var(--err)}
+
+/* ---- 숫자 칸 — 체험·70분 분석 칸이 늘어도 한 줄에 맞게 ---- */
+.stat-row{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
+.stat.stat-trial{background:var(--trial-bg);border-color:var(--trial-brd)}
+.stat.stat-trial .stat-val,.stat.stat-trial .stat-lbl{color:var(--trial)}
+.stat.stat-analysis{background:var(--ana-bg);border-color:var(--ana-brd)}
+.stat.stat-analysis .stat-val,.stat.stat-analysis .stat-lbl{color:var(--ana)}
+
+/* ---- 70분 분석 회차 (1회차 · 중간 · 마지막) ---- */
+.analysis-strip{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--ana-brd);border-radius:var(--r-lg);background:var(--ana-bg)}
+.as-title{font-size:12.5px;font-weight:800;color:var(--ana);white-space:nowrap}
+.as-steps{display:flex;gap:8px;flex:1;min-width:240px}
+.as-step{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0;padding:7px 8px;border-radius:10px;background:#fff;border:1.5px dashed var(--ana-brd);text-align:center}
+.as-step .as-name{font-size:12.5px;font-weight:800;color:var(--tx-3)}
+.as-step .as-date{font-size:11.5px;font-weight:600;color:var(--tx-3);font-variant-numeric:tabular-nums}
+.as-step.done{border-style:solid;border-color:var(--ana)}
+.as-step.done .as-name{color:var(--ana)}
+.as-step.done .as-date{color:var(--tx-2)}
+
+/* ---- 세션 기록 '종류' 필터 (범례 겸용) ---- */
+.kind-filter-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--brd);background:var(--bg-1)}
+.kf-label{margin-right:4px;font-size:12px;font-weight:800;color:var(--tx-2)}
+.filter-btn b{margin-left:2px;font-weight:800;font-variant-numeric:tabular-nums}
+.filter-btn.kind-all.active,.filter-btn.kind-regular.active{background:var(--tx);border-color:var(--tx);color:#fff}
+.filter-btn.kind-trial{border-color:var(--trial-brd);color:var(--trial)}
+.filter-btn.kind-trial:hover{border-color:var(--trial);color:var(--trial)}
+.filter-btn.kind-trial.active{background:var(--trial);border-color:var(--trial);color:#fff}
+.filter-btn.kind-analysis{border-color:var(--ana-brd);color:var(--ana)}
+.filter-btn.kind-analysis:hover{border-color:var(--ana);color:var(--ana)}
+.filter-btn.kind-analysis.active{background:var(--ana);border-color:var(--ana);color:#fff}
+.empty-sub{display:inline-block;margin-top:4px;font-size:12px;color:var(--tx-3)}
+
+/* ---- 일지·회원 등록 창 — 수업 종류 / 회원 유형 ---- */
+.kind-group .radio-opt,.type-group .radio-opt{flex:1 1 0;min-width:0;white-space:nowrap}
+.radio-opt[class*="sel-"]{font-weight:800;box-shadow:inset 0 0 0 1px currentColor}
+.radio-opt.sel-trial,.radio-opt.sel-kind-trial{border-color:var(--trial);background:var(--trial-bg);color:var(--trial)}
+.radio-opt.sel-kind-analysis{border-color:var(--ana);background:var(--ana-bg);color:var(--ana)}
+.radio-opt.sel-kind-regular{border-color:var(--tx-2);background:var(--bg-3);color:var(--tx)}
+.form-label.form-label-sub{margin-top:12px}
+.form-hint{margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--bg-3);font-size:12px;line-height:1.6;color:var(--tx-2);word-break:keep-all}
+.form-hint.hint-trial{background:var(--trial-bg);color:#7a4303}
+.form-hint.hint-analysis{background:var(--ana-bg);color:#45299c}
+
+/* ---- 대시보드 — 체험 · 70분 분석 점검 카드 ---- */
+.dash-kind-card{margin-bottom:14px}
+.dash-kind-card h3{color:var(--tx)}
+.dash-kind-card h3 small{display:block;margin-top:3px;font-size:12px;font-weight:600;color:var(--tx-3)}
+.dash-kind-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.dkn{padding:11px 8px;border-radius:12px;border:1px solid var(--brd-2);background:var(--bg-1);text-align:center;color:var(--tx)}
+.dkn b{display:block;font-size:22px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.dkn span{display:block;margin-top:3px;font-size:12px;font-weight:700;word-break:keep-all}
+.dkn.trial{background:var(--trial-bg);border-color:var(--trial-brd);color:var(--trial)}
+.dkn.analysis{background:var(--ana-bg);border-color:var(--ana-brd);color:var(--ana)}
+.dkn.wait span{color:var(--tx-2)}
+.dash-kind-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.dash-kind-sec{min-width:0}
+.dks-h{display:flex;align-items:center;gap:6px;margin:12px 0 2px;font-size:13px;font-weight:700;color:var(--tx-2)}
+.dks-h b{font-weight:800;color:var(--tx)}
+.dash-kind-row{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;margin-top:6px;padding:9px 12px;border:1px solid var(--brd-2);border-radius:10px;background:#fff;font-family:inherit;font-size:13.5px;font-weight:700;color:var(--tx);text-align:left;cursor:pointer}
+.dash-kind-row:active{background:var(--bg-3)}
+.dkr-date{flex-shrink:0;width:42px;font-size:12.5px;font-weight:700;color:var(--tx-2);font-variant-numeric:tabular-nums}
+.dkr-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dkr-name small{display:block;margin-top:1px;font-size:11.5px;font-weight:600;color:var(--tx-3);overflow:hidden;text-overflow:ellipsis}
+.dkr-state{flex-shrink:0;padding:3px 9px;border-radius:999px;border:1px solid transparent;font-size:11px;font-weight:800;white-space:nowrap}
+.dkr-state.wait{background:var(--trial-bg);color:var(--trial);border-color:var(--trial-brd)}
+.dkr-state.done{background:var(--tr-bg);color:var(--ac-deep);border-color:rgba(0,168,120,.22)}
+.dkr-when{flex-shrink:0;font-size:12px;font-weight:600;color:var(--tx-2);white-space:nowrap}
+.dash-kind-row em{flex-shrink:0;font-style:normal;font-size:12px;font-weight:800;color:var(--tx-3);white-space:nowrap}
+.dash-kind-empty{margin-top:6px;padding:14px 10px;border:1.5px dashed var(--brd-2);border-radius:10px;font-size:12.5px;color:var(--tx-3);text-align:center}
+.dash-kind-tip{margin-top:10px;font-size:12px;line-height:1.6;color:var(--tx-3);word-break:keep-all}
+.dash-recent-item .kind-tag{padding:2px 7px;font-size:10.5px}
+
+/* ---- 가독성 — 깨알 글씨 키우기 · 보조 글자 진하게 (모든 화면 폭) ---- */
+.type-tag{padding:2px 7px;border-radius:6px;font-size:10.5px;letter-spacing:0;text-transform:none}
+.exp-badge{padding:2px 7px;font-size:10.5px}
+.new-badge{font-size:10.5px}
+.role-tag{font-size:10.5px}
+.mp-label{font-size:11px;color:var(--tx-2);letter-spacing:.02em;text-transform:none}
+.infodesk-summary{font-size:11.5px;font-weight:600;color:var(--tx-2)}
+.form-label{font-size:12.5px;color:var(--tx);letter-spacing:0;text-transform:none}
+.stat-lbl{font-size:12px;color:var(--tx-2)}
+.sec-count{font-size:12px;font-weight:600;color:var(--tx-2)}
+.ds-lbl{font-size:12px;color:var(--tx-2)}
+.dp-lbl{width:32px;font-size:11.5px;color:var(--tx-2)}
+.dp-pct{font-size:11.5px;color:var(--tx-2)}
+.dr-time{font-size:11px;opacity:1}
+.dash-ver,.dir-n,.dir-last{font-size:12px}
+.dir-sub{font-size:12.5px}
+.dash-card h3{font-size:15px}
+.dash-recent-item{font-size:13px}
+.dash-expire-item .de-date{font-size:12px;color:var(--tx-2)}
+
+/* PC·태블릿 가로 — 본문 글씨 한 단계 키움 (휴대폰은 기존 '모바일 시인성' 크기 유지) */
+@media(min-width:769px){
+  .sidebar-tab{font-size:12.5px;letter-spacing:0;text-transform:none}
+  .member-subtitle{font-size:12.5px}
+  .member-detail-line{font-size:12px;color:var(--tx-2)}
+  .section-label{font-size:14px;font-weight:700}
+  .session-author{font-size:13.5px;font-weight:700}
+  .session-date{font-size:12.5px;color:var(--tx-2)}
+  .session-content{font-size:14px}
+  .filter-btn{font-size:12.5px;color:var(--tx-2)}
+  .small-btn{font-size:11.5px}
+}
+@media(max-width:768px){
+  .kind-tag{font-size:11.5px}
+  .use-chip{padding:5px 10px;font-size:12.5px}
+  .kind-filter-row{padding:10px 14px}
+  .analysis-strip{gap:8px}
+  .as-steps{flex-basis:100%;min-width:0}
+  .dash-kind-cols{grid-template-columns:1fr;gap:0}
+  .dkn b{font-size:20px}
+  .dkn span{font-size:11.5px}
+  .form-hint{font-size:12.5px}
+}
