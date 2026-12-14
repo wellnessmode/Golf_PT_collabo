@@ -313,6 +313,7 @@ function _render(){
     ${(isInfo&&!isAdmin)?'<div class="add-member-btn" onclick="openAddMember()">+ 새 회원 등록</div>':''}
     <div class="sidebar-mypage">
       ${!isInfo?'<button class="mp-btn dash-btn" onclick="event.stopPropagation();openDashboard()">대시보드</button>':''}
+      ${(typeof inbodyRole==='function'&&inbodyRole())?'<button class="mp-btn ib-inbox-btn" onclick="event.stopPropagation();openInbodyInbox()">📥 인바디 대기함'+(inbodyInboxCount()?'<span class="ntc-badge">'+inbodyInboxCount()+'</span>':'')+'</button>':''}
       <div class="mp-label">마이페이지</div>
       ${bio.available?'<button class="mp-btn'+(bio.isRegistered(S.currentRole,S.currentUser)?' bio-on':'')+'" onclick="event.stopPropagation();bioToggleSelf()">🆔 '+(bio.isRegistered(S.currentRole,S.currentUser)?'생체 로그인 켜짐':'생체 로그인 등록')+'</button>':''}
       <button class="mp-btn" onclick="openPasswordChange()">비밀번호 변경</button>
@@ -373,6 +374,8 @@ function _render(){
           ${ASSESSMENT_ITEMS.map(item => {const v=assess[item.key]||{result:'미검사',note:''};const warn=v.result&&v.result!=='정상'&&v.result!=='미검사';return `<div class="assess-item${warn?' warn':''}"><div class="assess-name">${item.name}</div><div class="assess-cp">${item.cp}</div><div class="assess-row"><select class="assess-select" ${isInfo?'disabled ':''} onchange="updateAssess('${item.key}','result',this.value)">${RESULT_OPTIONS.map(o=>`<option value="${o}"${v.result===o?' selected':''}>${o}</option>`).join('')}</select></div><input class="assess-note-input" placeholder="특이사항" value="${(v.note||'').replace(/"/g,'&quot;')}" ${isInfo?'disabled ':''} onchange="updateAssess('${item.key}','note',this.value)" />${warn&&BODY_SWING_MAP[item.key]?`<div class="body-swing-alert"><span class="bsa-icon">!</span> ${BODY_SWING_MAP[item.key]}</div>`:''}</div>`;}).join('')}
         </div>` : ''}
       </div>
+
+      ${(typeof renderInbodyCard==='function')?renderInbodyCard(mid):''}
 
       <div class="section-card">
         <div class="section-header open" style="cursor:default">
@@ -487,6 +490,8 @@ function _render(){
     return `<div class="modal-overlay" onclick="if(event.target===this){S.showAuditLog=false;S.auditUserSelected=null;render()}"><div class="modal" style="width:780px;max-width:96vw"><div class="modal-title"><button class="btn" style="font-size:10px;padding:4px 8px;margin-right:8px" onclick="S.auditUserSelected=null;render()">← 뒤로</button>${S.auditUserSelected} 감사 로그<span style="font-size:11px;font-weight:400;color:#9ca89e;margin-left:8px">(${filtered.length}건)</span></div><div class="audit-filter">${['all','auth','member','session','assess','system'].map(function(c){return '<button class="audit-filter-btn'+(S.auditFilter===c?' active':'')+'" onclick="S.auditFilter=\''+c+'\';render()">'+(c==='all'?'전체':c==='auth'?'인증':c==='member'?'회원':c==='session'?'세션':c==='assess'?'평가':'시스템')+'</button>';}).join('')}<button class="btn" style="font-size:10px;padding:4px 8px;margin-left:auto" onclick="exportAuditLog('${S.auditUserSelected}')">CSV</button></div><div class="audit-log-list">${filtered.slice().reverse().slice(0,200).map(function(e){var d=new Date(e.time);var ts=d.getFullYear().toString().slice(2)+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0');var catLabel={auth:'AUTH',member:'MBR',session:'SES',assess:'ASS',system:'SYS'}[e.category]||e.category;var metaStr='';try{metaStr=JSON.stringify(e.meta).slice(0,200);}catch(err){metaStr='';}return '<div class="audit-row audit-'+esc(e.category)+'"><div class="au-time">'+ts+'</div><div class="au-cat">'+esc(catLabel)+'</div><div class="au-action">'+esc(e.action)+'</div><div class="au-target">'+esc(e.target||'')+'</div><div class="au-meta">'+esc(metaStr)+'</div></div>';}).join('')||'<div class="empty-state">로그가 없습니다</div>'}</div><div class="modal-actions"><button class="btn" onclick="S.showAuditLog=false;S.auditUserSelected=null;render()">닫기</button></div></div></div>`;
   })() : ''}
 
+  ${(typeof renderInbodyModal==='function')?renderInbodyModal():''}
+  ${(typeof renderInbodyInbox==='function')?renderInbodyInbox():''}
   ${renderHandoverModal()}
   ${renderConsentEdit()}
   ${renderTranscriptVault()}
