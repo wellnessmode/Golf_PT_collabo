@@ -1,0 +1,10 @@
+{
+  "SUPABASE_URL": "https://cacytkmijttyeasmhvhq.supabase.co",
+  "SUPABASE_ANON_KEY": "<Supabase anon 키>",
+  "STAFF_TOKEN": "",
+  "watchDir": "C:\\LookinBody120\\Export",
+  "subfolders": true,
+  "intervalSec": 10,
+  "processExisting": false,
+  "columns": {}
+}

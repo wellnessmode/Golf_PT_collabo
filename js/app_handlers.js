@@ -1016,6 +1016,7 @@ function snapshotAssessment(){
   var snapshot = {date: cur._date||today(), items:{}};
   for(var k in cur){
     if(k==='_date'||k==='_history') continue;
+    if(k.indexOf('inbody_')===0) continue;   // 인바디 기록은 체형 평가 히스토리와 별개 (v10.02)
     snapshot.items[k] = {result:cur[k].result, note:cur[k].note};
   }
   if(!cur._history) cur._history = [];
@@ -1024,6 +1025,7 @@ function snapshotAssessment(){
   ASSESSMENT_ITEMS.forEach(function(item){
     newAssess[item.key] = {result:'미검사', note:''};
   });
+  for(var k2 in cur){ if(k2.indexOf('inbody_')===0) newAssess[k2] = cur[k2]; }   // 인바디 기록은 그대로 둔다 (v10.02)
   S.assessments[mid] = newAssess;
   logActivity('평가 스냅샷', mid, snapshot.date+' 기록 저장');
   save(); render();
