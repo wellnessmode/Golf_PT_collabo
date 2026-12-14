@@ -4,7 +4,7 @@
   'use strict';
   var NG = g.NG = g.NG || {};
 
-  var st = { on: false, stream: null, rec: null, timer: null, mime: '', segMs: 30000, tiny: 0, onBlob: null, onState: null, err: '', startedAt: 0 };
+  var st = { on: false, stream: null, rec: null, timer: null, mime: '', segMs: 180000, tiny: 0, reacq: false, lastRe: 0, onBlob: null, onState: null, err: '', startedAt: 0 };
 
   function supported() {
     return !!(g.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof g.MediaRecorder !== 'undefined');
@@ -30,10 +30,33 @@
     if (st.mime) opt.mimeType = st.mime;
     try { return new MediaRecorder(stream, opt); } catch (e) { return new MediaRecorder(stream); }
   }
+  function trackDead() {
+    var t = st.stream && st.stream.getAudioTracks ? st.stream.getAudioTracks()[0] : null;
+    return !t || t.readyState === 'ended';
+  }
+  // 마이크가 중간에 끊겼을 때(블루투스 끊김, 전화, 다른 앱) 한 번 다시 잡아 본다. 20초 안에 또 끊기면 멈춘다.
+  function recover(e) {
+    if (!st.on || st.reacq) return;
+    var now = Date.now();
+    if (now - st.lastRe > 20000) { st.lastRe = now; reacquire(); return; }
+    giveUp(e);
+  }
+  function giveUp(e) {
+    st.err = (e && e._txt) || errText(e);
+    st.on = false; clearTimeout(st.timer);
+    if (st.stream) st.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (x) { } });
+    st.stream = null; st.rec = null;
+    emit();
+  }
+  function watch(stream) {
+    var t = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
+    if (t) t.onended = function () { if (st.on && st.stream === stream) recover({ _txt: '마이크 연결이 끊겨 녹음이 멈췄습니다. “녹음 켜기”를 눌러 다시 시작하세요.' }); };
+  }
   function segment() {
-    if (!st.on || !st.stream) return;
+    if (!st.on || !st.stream || st.reacq) return;
+    if (trackDead()) { recover({ _txt: '마이크 연결이 끊겨 녹음이 멈췄습니다. “녹음 켜기”를 눌러 다시 시작하세요.' }); return; }
     var chunks = [], r;
-    try { r = makeRecorder(st.stream); } catch (e) { st.err = errText(e); st.on = false; emit(); return; }
+    try { r = makeRecorder(st.stream); } catch (e) { recover(e); return; }
     st.rec = r;
     r.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
     r.onstop = function () {
@@ -43,7 +66,7 @@
       if (r._done) r._done();
     };
     r.onerror = function () { try { if (r.state !== 'inactive') r.stop(); } catch (e) { } };
-    try { r.start(); } catch (e) { st.err = errText(e); st.on = false; emit(); return; }
+    try { r.start(); } catch (e) { st.rec = null; recover(e); return; }
     clearTimeout(st.timer);
     st.timer = setTimeout(function () { try { if (r.state !== 'inactive') r.stop(); } catch (e) { } }, st.segMs);
   }
@@ -58,15 +81,24 @@
     if (st.onBlob) { try { st.onBlob(blob); } catch (e) { } }
   }
   async function reacquire() {
-    st.tiny = 0;
-    try {
-      var ns = await getStream();
-      var old = st.stream; st.stream = ns;
-      var active = st.rec && st.rec.state !== 'inactive';
-      if (active) { try { st.rec.stop(); } catch (e) { active = false; } }   // 멈추면 onstop 에서 새 마이크로 다음 구간이 시작된다
-      if (old) old.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
-      if (!active && st.on) segment();
-    } catch (e) { st.err = errText(e); emit(); }
+    if (st.reacq) return;
+    st.tiny = 0; st.reacq = true;
+    var ns = null, fail = null;
+    try { ns = await getStream(); } catch (e) { fail = e; }
+    st.reacq = false;
+    if (!st.on) { if (ns) ns.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } }); return; }   // 그사이 녹음을 끈 경우
+    if (!ns) {
+      // 새로 잡지 못했다. 쓰던 마이크가 살아 있으면 그대로 계속, 죽었으면 멈춘다.
+      if (trackDead()) { giveUp(fail); return; }
+      if (!st.rec || st.rec.state === 'inactive') segment();
+      return;
+    }
+    var old = st.stream; st.stream = ns; watch(ns); st.err = '';
+    var active = st.rec && st.rec.state !== 'inactive';
+    if (active) { try { st.rec.stop(); } catch (e) { active = false; } }   // 멈추면 onstop 에서 새 마이크로 다음 구간이 시작된다
+    if (old && old !== ns) old.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } });
+    if (!active) segment();
+    emit();
   }
 
   var Rec = NG.Rec = {
@@ -81,10 +113,11 @@
       st.err = '';
       if (!supported()) { st.err = '이 브라우저는 녹음을 지원하지 않습니다. 크롬이나 사파리에서 열어 주세요.'; emit(); return false; }
       try { st.stream = await getStream(); } catch (e) { st.err = errText(e); emit(); return false; }
+      watch(st.stream);
       st.mime = pickMime();
-      st.segMs = Math.max(10000, Math.min(120000, (o.segSec || 30) * 1000));
+      st.segMs = Math.max(10000, Math.min(300000, (o.segSec || 180) * 1000));
       st.onBlob = o.onBlob || null; st.onState = o.onState || null;
-      st.on = true; st.tiny = 0; st.startedAt = Date.now();
+      st.on = true; st.tiny = 0; st.reacq = false; st.lastRe = 0; st.startedAt = Date.now();
       segment();
       emit();
       return st.on;
@@ -98,7 +131,7 @@
         var fin = false;
         function done() {
           if (fin) return; fin = true;
-          if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
+          if (stream) stream.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } });
           st.stream = null; st.rec = null; emit(); res();
         }
         if (r && r.state !== 'inactive') { r._done = done; try { r.stop(); } catch (e) { done(); } setTimeout(done, 2500); }
@@ -108,8 +141,8 @@
     // 화면이 다시 보일 때: 마이크가 끊겼으면 다시 잡는다
     heal: function () {
       if (!st.on || !st.stream) return;
-      var tr = st.stream.getAudioTracks()[0];
-      if (!tr || tr.readyState === 'ended') reacquire();
+      if (trackDead()) recover({ _txt: '마이크 연결이 끊겨 녹음이 멈췄습니다. “녹음 켜기”를 눌러 다시 시작하세요.' });
+      else if (!st.reacq && (!st.rec || st.rec.state === 'inactive')) segment();
     },
 
     // ---- 말로 기록(짧은 녹음 한 번) ----

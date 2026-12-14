@@ -69,11 +69,98 @@
     } catch (e) { /* 압축 미지원 → 그대로 */ }
     return 'j' + b64uEnc(bytes);
   };
+  // 압축 풀기(deflate-raw). 브라우저에 기능이 없을 때(아이폰 iOS 16.3 이하 등) 쓰는 작은 대체 구현.
+  U.inflateRaw = function (src) {
+    var pos = 0, bitBuf = 0, bitCnt = 0, out = [], i;
+    var LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258],
+      LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0],
+      DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577],
+      DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13],
+      ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+    function bits(n) {
+      while (bitCnt < n) { if (pos >= src.length) throw new Error('eof'); bitBuf |= src[pos++] << bitCnt; bitCnt += 8; }
+      var v = bitBuf & ((1 << n) - 1); bitBuf >>>= n; bitCnt -= n; return v;
+    }
+    function build(lens) {
+      var count = new Uint16Array(16), offs = new Uint16Array(16), syms = new Uint16Array(lens.length), k;
+      for (k = 0; k < lens.length; k++) count[lens[k]]++;
+      count[0] = 0;
+      for (k = 1; k < 16; k++) offs[k] = offs[k - 1] + count[k - 1];
+      for (k = 0; k < lens.length; k++) if (lens[k]) syms[offs[lens[k]]++] = k;
+      return { count: count, syms: syms };
+    }
+    function decode(h) {
+      var code = 0, first = 0, index = 0, len, c;
+      for (len = 1; len < 16; len++) {
+        code |= bits(1); c = h.count[len];
+        if (code - c < first) return h.syms[index + (code - first)];
+        index += c; first += c; first <<= 1; code <<= 1;
+      }
+      throw new Error('code');
+    }
+    function codes(lh, dh) {
+      for (;;) {
+        var sym = decode(lh);
+        if (sym < 256) out.push(sym);
+        else if (sym === 256) return;
+        else {
+          sym -= 257; if (sym >= 29) throw new Error('len');
+          var len = LBASE[sym] + bits(LEXT[sym]);
+          var ds = decode(dh); if (ds >= 30) throw new Error('dist');
+          var dist = DBASE[ds] + bits(DEXT[ds]);
+          if (dist > out.length) throw new Error('dist');
+          var from = out.length - dist;
+          for (var k = 0; k < len; k++) out.push(out[from + k]);
+        }
+        if (out.length > 4000000) throw new Error('big');
+      }
+    }
+    var last, type;
+    do {
+      last = bits(1); type = bits(2);
+      if (type === 0) {
+        bitBuf = 0; bitCnt = 0;
+        if (pos + 4 > src.length) throw new Error('eof');
+        var n = src[pos] | (src[pos + 1] << 8); pos += 4;
+        if (pos + n > src.length) throw new Error('eof');
+        for (i = 0; i < n; i++) out.push(src[pos++]);
+      } else if (type === 1) {
+        var l = new Uint8Array(288), d = new Uint8Array(30);
+        for (i = 0; i < 144; i++) l[i] = 8;
+        for (; i < 256; i++) l[i] = 9;
+        for (; i < 280; i++) l[i] = 7;
+        for (; i < 288; i++) l[i] = 8;
+        for (i = 0; i < 30; i++) d[i] = 5;
+        codes(build(l), build(d));
+      } else if (type === 2) {
+        var nlen = bits(5) + 257, ndist = bits(5) + 1, ncode = bits(4) + 4, cl = new Uint8Array(19);
+        for (i = 0; i < ncode; i++) cl[ORDER[i]] = bits(3);
+        var ch = build(cl), lens = new Uint8Array(nlen + ndist), idx = 0;
+        while (idx < nlen + ndist) {
+          var s = decode(ch), rep, v = 0;
+          if (s < 16) { lens[idx++] = s; continue; }
+          if (s === 16) { if (!idx) throw new Error('rep'); v = lens[idx - 1]; rep = 3 + bits(2); }
+          else if (s === 17) rep = 3 + bits(3);
+          else rep = 11 + bits(7);
+          if (idx + rep > nlen + ndist) throw new Error('rep');
+          while (rep--) lens[idx++] = v;
+        }
+        codes(build(lens.subarray(0, nlen)), build(lens.subarray(nlen)));
+      } else throw new Error('block');
+    } while (!last);
+    return new Uint8Array(out);
+  };
   U.unpackReport = async function (str) {
     str = String(str || '').replace(/^#/, '');
     if (!str) throw new Error('empty');
     var kind = str[0], bytes = b64uDec(str.slice(1));
-    if (kind === 'z') bytes = await pipe(bytes, new DecompressionStream('deflate-raw'));
+    if (kind === 'z') {
+      var done = false;
+      if (typeof DecompressionStream !== 'undefined') {
+        try { bytes = await pipe(bytes, new DecompressionStream('deflate-raw')); done = true; } catch (e) { }
+      }
+      if (!done) bytes = U.inflateRaw(bytes);
+    }
     else if (kind !== 'j') throw new Error('format');
     return JSON.parse(new TextDecoder().decode(bytes));
   };

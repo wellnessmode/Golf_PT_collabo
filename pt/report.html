@@ -44,7 +44,8 @@ h2 { font-size: 15.5px; font-weight: 700; margin-bottom: 8px; }
 .plan li:first-child { border-top: 0; }
 .plan li::before { content: counter(p); position: absolute; left: 0; top: 8px; width: 19px; height: 19px; border-radius: 50%; background: var(--ac-bg); color: var(--ac-2); font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .plan b { flex: 1; min-width: 50%; } .plan span { color: var(--tx-2); font-variant-numeric: tabular-nums; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stats .stat:last-child { grid-column: 1 / -1; }
 .stat { background: var(--bg); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; min-width: 0; }
 .stat span { font-size: 12px; color: var(--tx-3); font-weight: 600; }
 .stat b { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.3; }

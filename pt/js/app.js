@@ -34,6 +34,25 @@
       '<div class="sheet-h"><h2>' + esc(title) + '</h2>' + (opt.lock ? '' : '<button class="link" data-act="sheetClose">닫기</button>') + '</div>' +
       '<div class="sheet-b" id="sheet-b">' + body + '</div>' + (foot ? '<div class="sheet-f">' + foot + '</div>' : '') + '</div>';
     document.body.classList.add('has-sheet');
+    fitAreas($('sheet-root'));
+  }
+  // 글 칸 높이를 내용에 맞춘다(아이폰은 글 칸을 손으로 늘릴 수 없다)
+  function fitArea(t) {
+    if (!t || t.tagName !== 'TEXTAREA') return;
+    t.style.height = 'auto';
+    var h = t.scrollHeight;
+    if (h) t.style.height = Math.min(h + 2, 560) + 'px';
+  }
+  function fitAreas(root) {
+    if (!root || !root.querySelectorAll) return;
+    var l = root.querySelectorAll('textarea');
+    for (var i = 0; i < l.length; i++) fitArea(l[i]);
+  }
+  // 키보드가 올라오면 아래에서 올라오는 창을 키보드 위로 올린다
+  function syncKb() {
+    var vv = g.visualViewport; if (!vv) return;
+    var kb = Math.max(0, Math.round((g.innerHeight || 0) - vv.height - vv.offsetTop));
+    try { document.documentElement.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px'); } catch (e) { }
   }
   function closeSheet() {
     if (Rec.clip) { Rec.clipStop(); }
@@ -57,7 +76,7 @@
   }
   function go(hash) { if (location.hash === hash) render(false); else location.hash = hash; }
   function render(keep) {
-    if (!S.ready) return;
+    if (!S.ready || lockLost) return;
     var app = $('app'), y = g.scrollY || 0, r = parse(), html, m, s;
     if (!S.set.onboarded) { cur = { name: 'onboard', id: '' }; app.innerHTML = V.onboard(); document.body.className = 'no-tabs'; return; }
     var same = cur.name === r.name && cur.id === r.id;
@@ -83,6 +102,7 @@
     g.scrollTo(0, same && keep !== false ? y : 0);
     if (r.name === 'lesson' && s) { updateTimer(s); resumeRec(s); }
     if (r.name === 'consent') initSign($('sign'));
+    fitAreas(app);
   }
   NG.render = render; NG.go = go;
 
@@ -286,7 +306,7 @@
   }
   function later(ms) { clearTimeout(Q.timer); Q.timer = setTimeout(pump, ms); }
   async function pump() {
-    if (Q.busy || !Q.items.length) return;
+    if (lockLost || Q.busy || !Q.items.length) return;
     var now = Date.now();
     if (now < Q.hold) { later(Math.min(30000, Q.hold - now + 200)); return; }
     if (g.navigator && navigator.onLine === false) { S.sttErr = '인터넷 연결이 없습니다.'; later(5000); onRecState(); return; }
@@ -294,10 +314,12 @@
     var it = Q.items.shift(); Q.cur = it;
     try {
       var text = cleanTx(await AI.stt(it.blob));
+      if (lockLost) { Q.cur = null; Q.busy = false; return; }   // 다른 창이 이어받았다: 조각은 저장소에 남아 그 창이 처리한다
       DB.del('audio', it.id).catch(function () { });
       S.sttErr = '';
       if (text) M.addTx(it.sessionId, it.seq, text);
     } catch (e) {
+      if (lockLost) { Q.cur = null; Q.busy = false; return; }
       S.sttErr = (e && e.message) || '받아쓰기 실패';
       var net = (e instanceof TypeError) || /시간 초과/.test(S.sttErr);
       if (e && e.fatal) { Q.items.unshift(it); Q.hold = Date.now() + 600000; }
@@ -336,6 +358,11 @@
   }
   function onRecState() {
     var b = $('recbar'), s;
+    if (ui.recSid && !Rec.isOn() && Rec.error() && !ui.finishing) {
+      // 끄지 않았는데 녹음이 멈춘 경우(마이크 끊김 등): 알리고, 화면을 다시 열 때 한 번 더 시도하게 둔다
+      var ls = M.session(ui.recSid); ui.recSid = null;
+      if (ls && ls.status === 'live') { ui.recTried[ls.id] = false; toast(Rec.error(), 'warn', 7000); }
+    }
     if (b && cur.name === 'lesson') { s = M.session(cur.id); if (s) b.innerHTML = V.recBar(s); }
     var a = $('ai-st');
     if (a && cur.name === 'review') { s = M.session(cur.id); if (s && s.aiState === 'wait') a.innerHTML = V.aiStateHtml(s); }
@@ -343,7 +370,7 @@
   async function startRec(s) {
     var m = M.member(s.memberId), sid = s.id;
     if (!m || !m.consent || !m.consent.rec) return false;
-    var ok = await Rec.start({ segSec: Number(S.set.segSec) || 30, onBlob: function (b) { enqueue(sid, b); }, onState: onRecState });
+    var ok = await Rec.start({ segSec: Number(S.set.segSec) || 180, onBlob: function (b) { enqueue(sid, b); }, onState: onRecState });
     if (ok) { ui.recSid = sid; s.rec = true; M.touchSession(s); }
     onRecState();
     return ok;
@@ -368,19 +395,22 @@
     var lf = $('tm-left'); if (lf) lf.textContent = left >= 0 ? '남은 시간 ' + U.clock(left) : '예정 시간 초과 ' + U.clock(-left);
     var bar = $('tm-bar'); if (bar) bar.style.width = Math.min(100, sec / tot * 100).toFixed(1) + '%';
     var card = $('timer-card'); if (card) card.classList.toggle('over', left < 0);
+    var wh = $('wake-hint'); if (wh) wh.hidden = !ui.noWake;
   }
   var wake = null;
   function syncWake(want) {
     if (!want) { if (wake) { try { wake.release(); } catch (e) { } wake = null; } return; }
-    if (wake || ui.wakeBusy || !g.navigator || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+    if (wake || ui.wakeBusy || document.visibilityState !== 'visible') return;
+    if (!g.navigator || !navigator.wakeLock) { ui.noWake = true; return; }
     if (ui.wakeFail && Date.now() - ui.wakeFail < 30000) return;
     ui.wakeBusy = true;
     navigator.wakeLock.request('screen').then(function (w) {
-      wake = w; ui.wakeBusy = false;
+      wake = w; ui.wakeBusy = false; ui.noWake = false;
       w.addEventListener('release', function () { if (wake === w) wake = null; });
-    }, function () { ui.wakeBusy = false; ui.wakeFail = Date.now(); });
+    }, function () { ui.wakeBusy = false; ui.wakeFail = Date.now(); ui.noWake = true; });
   }
   function tick() {
+    if (lockLost) return;
     var live = M.live();
     if (!live) { syncWake(false); return; }
     var le = $('live-el'); if (le) le.textContent = U.clock((Date.now() - live.startAt) / 1000);
@@ -402,6 +432,10 @@
     var left = Math.ceil((ui.auto.until - now) / 1000);
     if (left <= 0) { ui.auto = null; finishLesson(s.id, { auto: true, endAt: end }); return; }
     if (sheetOpen !== 'autoend') {
+      if (sheetOpen === 'memo') {   // 쓰던 메모가 있으면 저장해 두고 종료 안내를 띄운다
+        var mt = val('memo-text');
+        if (mt) { s.memos = s.memos || []; s.memos.push({ at: Date.now(), text: mt }); M.putSession(s); }
+      }
       var m = M.member(s.memberId) || {}, auto = m.consent && m.consent.auto;
       openSheet('autoend', '수업 시간이 끝났습니다', '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 자동으로 종료합니다.</p><p class="sub">' +
         (auto ? '종료하면 수업 확인이 자동으로 기록되고 횟수 1회가 차감됩니다.' : '자동 확인 동의가 없는 회원입니다. 종료 후 검토 화면에서 회원 서명을 받거나 트레이너 확인으로 기록하세요.') + '</p>',
@@ -481,6 +515,16 @@
     var s = M.session(sid); if (!s || s.status !== 'live' || ui.finishing) return;
     ui.finishing = true;
     try {
+      var fresh = null;
+      try { fresh = await DB.get('sessions', sid); } catch (e) { }
+      if (fresh && fresh.status !== 'live') {
+        // 다른 창에서 이미 끝낸 수업: 이 창의 옛 내용으로 덮어쓰지 않고 저장된 자료를 다시 읽는다
+        ui.auto = null; closeSheet(); M.dropDirty();
+        if (Rec.isOn()) { try { await Rec.stop(); } catch (e) { } }
+        ui.recSid = null; syncWake(false);
+        await M.load(); render(false);
+        return;
+      }
       closeSheet(); ui.auto = null; M.flush();
       s.endAt = opt.endAt || Date.now(); s.endedBy = opt.auto ? 'auto' : 'manual';
       if (Rec.isOn()) { try { await Rec.stop(); } catch (e) { } }
@@ -938,7 +982,7 @@
     M.saveSet();
   };
   A.setToggle = function (el) { var k = el.getAttribute('data-k'); S.set[k] = S.set[k] === false; M.saveSet(); render(true); };
-  A.segSec = function (el) { S.set.segSec = +el.getAttribute('data-v') || 30; M.saveSet(); render(true); };
+  A.segSec = function (el) { S.set.segSec = +el.getAttribute('data-v') || 180; M.saveSet(); render(true); };
   A.connCheck = async function () {
     if (ui.conn.busy) return;
     ui.conn = { stt: null, ai: null, busy: true }; if (cur.name === 'settings') render(true);
@@ -996,6 +1040,7 @@
   var perT = null;
   function onInp(ev) {
     var el = ev.target; if (!el || !el.getAttribute) return;
+    if (el.tagName === 'TEXTAREA' && ev.type === 'input') fitArea(el);
     var k = el.getAttribute('data-inp');
     if (k && I[k]) { try { I[k](el, ev); } catch (e) { fail(e); } return; }
     if (el.id === 'period-text') {
@@ -1009,7 +1054,11 @@
   document.addEventListener('focusout', function () { if (ui.staleReview) setTimeout(flushStale, 200); });
   g.addEventListener('hashchange', function () { M.flush(); closeSheet(); ui.staleReview = false; render(false); });
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { Rec.heal(); tick(); pump(); flushStale(); }
+    if (lockLost) return;
+    if (document.visibilityState === 'visible') {
+      Rec.heal(); tick(); pump(); flushStale();
+      var lv = M.live(); if (lv) resumeRec(lv);
+    }
     else M.flush();
   });
   g.addEventListener('pagehide', function () { M.flush(); });
@@ -1025,14 +1074,63 @@
     } catch (e) { }
   }
 
+  // ---------- 한 창에서만 쓰기 ----------
+  // 같은 기기에서 창 두 개(브라우저 탭 + 홈 화면 앱)가 같은 자료를 동시에 고치면 차감이 두 번 되거나 기록이 덮일 수 있다.
+  var lockLost = false, tickT = null;
+  function lockNotice(taken) {
+    lockLost = true;
+    try { if (tickT) clearInterval(tickT); } catch (e) { }
+    try { if (Rec.isOn()) Rec.stop(); } catch (e) { }
+    try { syncWake(false); } catch (e) { }
+    try { DB.freeze(); } catch (e) { }
+    sheetOpen = null; try { $('sheet-root').innerHTML = ''; } catch (e) { }
+    document.body.className = 'no-tabs';
+    $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>' + (taken ? '다른 창에서 이어서 쓰고 있습니다' : '다른 창에서 이미 열려 있습니다') + '</h2>' +
+      '<p>기록이 겹치지 않도록 PT 수업일지는 한 창에서만 쓸 수 있습니다. 이 창에서 쓰려면 아래 버튼을 누르세요. 다른 창은 자동으로 멈춥니다.</p>' +
+      '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="takeOver">이 창에서 쓰기</button></div></section></main>';
+  }
+  A.takeOver = function () { try { g.sessionStorage.setItem('ngpt_steal', '1'); } catch (e) { } location.reload(); };
+  function holdLock() {
+    var nav = g.navigator;
+    if (!nav || !nav.locks || !nav.locks.request) return Promise.resolve(true);
+    var steal = false;
+    try { steal = g.sessionStorage.getItem('ngpt_steal') === '1'; g.sessionStorage.removeItem('ngpt_steal'); } catch (e) { }
+    function once(opt) {
+      return new Promise(function (res) {
+        var held = false, done = false;
+        function fin(v) { if (!done) { done = true; res(v); } }
+        try {
+          nav.locks.request('ngpt-main', opt, function (lock) {
+            if (!lock) { fin(false); return; }
+            held = true; fin(true);
+            return new Promise(function () { });   // 창을 닫을 때까지 잡고 있는다
+          }).catch(function () { if (held) { try { M.flush(); } catch (e) { } lockNotice(true); } else fin(true); });
+        } catch (e) { fin(true); }
+        setTimeout(function () { fin(true); }, 3000);
+      });
+    }
+    if (steal) return once({ steal: true });
+    // 새로 고침 직후에는 앞 화면이 잡고 있던 자리가 아직 안 풀렸을 수 있어 몇 번 다시 본다
+    return (async function () {
+      for (var i = 0; i < 6; i++) {
+        if (await once({ ifAvailable: true })) return true;
+        await new Promise(function (r) { setTimeout(r, 300); });
+      }
+      return false;
+    })();
+  }
+
   async function boot() {
+    var mine = await holdLock();
+    if (!mine) { lockNotice(false); return; }
+    if (g.visualViewport) { try { g.visualViewport.addEventListener('resize', syncKb); g.visualViewport.addEventListener('scroll', syncKb); } catch (e) { } }
     try { await M.load(); }
     catch (e) { $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>앱을 열지 못했습니다</h2><p>저장소를 읽지 못했습니다. 브라우저를 완전히 닫았다가 다시 열어 주세요.</p></section></main>'; return; }
     ui.inapp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test((g.navigator && navigator.userAgent) || '');
     await loadQueue();
     render(false);
     recoverAi();
-    setInterval(tick, 1000); tick();
+    tickT = setInterval(tick, 1000); tick();
     registerSW();
     if (S.set.onboarded) persist();
   }

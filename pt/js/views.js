@@ -39,7 +39,7 @@
     return '<header class="top"><div class="brand"><span class="brand-en">NATIONAL GYM</span><span class="brand-ko">PT 수업일지</span></div>' + (right || '') + '</header>';
   }
   function topSub(title, backHref, right, sub) {
-    return '<header class="top sub"><a class="icon-btn" href="' + backHref + '" aria-label="뒤로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + title + '</span>' + (sub ? '<span class="tt-sub">' + sub + '</span>' : '') + '</div>' + (right || '') + '</header>';
+    return '<header class="top top-sub"><a class="icon-btn" href="' + backHref + '" aria-label="뒤로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + title + '</span>' + (sub ? '<span class="tt-sub">' + sub + '</span>' : '') + '</div>' + (right || '') + '</header>';
   }
   function durMin(s) { return s.endAt ? Math.max(0, Math.round((s.endAt - s.startAt) / 60000)) : 0; }
   function countText(s) {
@@ -240,11 +240,12 @@
   V.lesson = function (s) {
     var m = M.member(s.memberId) || { name: '(삭제된 회원)' }, total = (s.planMin || 50) + (s.extraMin || 0);
     var feel = [['good', '좋음'], ['ok', '보통'], ['tired', '피곤']];
-    var html = '<header class="top sub"><a class="icon-btn" href="#/" aria-label="오늘 화면으로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + esc(m.name) + badge(m) + '</span><span class="tt-sub">' + (countText(s) || '횟수 미등록') + '</span></div><button class="btn ghost sm" data-act="lessonMenu">더보기</button></header>';
+    var html = '<header class="top top-sub"><a class="icon-btn" href="#/" aria-label="오늘 화면으로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + esc(m.name) + badge(m) + '</span><span class="tt-sub">' + (countText(s) || '횟수 미등록') + '</span></div><button class="btn ghost sm" data-act="lessonMenu">더보기</button></header>';
     html += '<main class="page lesson">';
     html += '<section class="card timer-card" id="timer-card"><div class="timer-row"><span class="timer" id="tm-el">00:00</span><span class="timer-of">/ ' + total + ':00</span><span class="timer-left" id="tm-left"></span></div><div class="bar"><i id="tm-bar"></i></div>' +
       '<div class="timer-meta"><span>시작 ' + U.hm(s.startAt) + '</span><span>종료 예정 ' + U.hm(M.plannedEnd(s)) + '</span></div>' +
-      '<p class="hint">' + (s.autoEnd !== false ? '시간이 끝나면 자동으로 종료하고 수업 확인을 기록합니다.' : '자동 종료가 꺼져 있습니다. 끝나면 직접 종료하세요.') + '</p></section>';
+      '<p class="hint">' + (s.autoEnd !== false ? '시간이 끝나면 자동으로 종료하고 수업 확인을 기록합니다.' : '자동 종료가 꺼져 있습니다. 끝나면 직접 종료하세요.') + '</p>' +
+      '<p class="hint warn-t" id="wake-hint"' + (ui.noWake ? '' : ' hidden') + '>이 폰에서는 화면 꺼짐 방지가 동작하지 않습니다. 수업 중 화면이 꺼지면 녹음이 멈추니, 폰 설정에서 자동 잠금 시간을 길게 해 두세요.</p></section>';
     html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section>';
     html += '<section class="quick"><button class="btn tonal" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn tonal" data-act="memo"><span>메모 남기기</span></button></section>';
     if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + esc(m.caution) + '</p></section>';
@@ -275,13 +276,13 @@
     var pl = s.next || { focus: '', items: [] };
     var html = '<label class="fld"><span>다음 수업 초점</span><input type="text" data-inp="pfocus" value="' + esc(pl.focus || '') + '" placeholder="예: 하체 근력, 무릎 부담 없는 범위"></label>';
     if (pl.items.length) {
-      html += '<div class="plan-h"><span>운동</span><span>세트</span><span>횟수</span><span>kg</span><span></span></div>';
       html += pl.items.map(function (it, i) {
-        return '<div class="plan-row"><input type="text" data-inp="pitem" data-k="name" data-i="' + i + '" value="' + esc(it.name) + '" aria-label="운동 이름">' +
-          '<input type="text" inputmode="numeric" data-inp="pitem" data-k="sets" data-i="' + i + '" value="' + U.fnum(it.sets) + '" aria-label="세트">' +
-          '<input type="text" inputmode="decimal" data-inp="pitem" data-k="reps" data-i="' + i + '" value="' + U.fnum(it.reps) + '" aria-label="횟수">' +
-          '<input type="text" inputmode="decimal" data-inp="pitem" data-k="w" data-i="' + i + '" value="' + U.fnum(it.w) + '" placeholder="-" aria-label="무게">' +
-          '<button class="link danger" data-act="pdel" data-i="' + i + '" aria-label="삭제">삭제</button>' + (it.note ? '<span class="plan-note">' + esc(it.note) + '</span>' : '') + '</div>';
+        return '<div class="plan-row"><input class="pr-name" type="text" data-inp="pitem" data-k="name" data-i="' + i + '" value="' + esc(it.name) + '" aria-label="운동 이름">' +
+          '<button class="link danger" data-act="pdel" data-i="' + i + '" aria-label="' + esc(it.name) + ' 삭제">삭제</button>' +
+          '<label class="pr-f"><span>세트</span><input type="text" inputmode="numeric" data-inp="pitem" data-k="sets" data-i="' + i + '" value="' + U.fnum(it.sets) + '"></label>' +
+          '<label class="pr-f"><span>횟수</span><input type="text" inputmode="decimal" data-inp="pitem" data-k="reps" data-i="' + i + '" value="' + U.fnum(it.reps) + '"></label>' +
+          '<label class="pr-f"><span>kg</span><input type="text" inputmode="decimal" data-inp="pitem" data-k="w" data-i="' + i + '" value="' + U.fnum(it.w) + '" placeholder="-"></label>' +
+          (it.note ? '<span class="plan-note">' + esc(it.note) + '</span>' : '') + '</div>';
       }).join('');
     } else html += '<p class="empty">계획이 비어 있습니다.</p>';
     html += '<div class="btn-row"><button class="btn ghost sm" data-act="padd">+ 운동 추가</button><button class="btn ghost sm" data-act="prule">오늘 기록으로 다시 만들기</button></div>';
@@ -295,7 +296,7 @@
     html += '<section class="card"><div class="card-h"><h2>수업 확인</h2></div>';
     if (s.confirm) {
       html += '<p class="confirm-line"><i class="dot ok"></i>' + esc(V.confirmText(s)) + '</p>' +
-        (s.confirm.m === 'sign' && s.confirm.sig ? '<img class="sig-img" alt="회원 서명" src="' + s.confirm.sig + '">' : '') +
+        (s.confirm.m === 'sign' && /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(String(s.confirm.sig || '')) ? '<img class="sig-img" alt="회원 서명" src="' + esc(s.confirm.sig) + '">' : '') +
         '<p class="hint">' + (s.confirm.m === 'auto' ? '회원이 처음에 서명한 자동 확인 동의를 근거로 앱이 남긴 기록입니다. 그 수업에서 받은 서명은 아닙니다.' : s.confirm.m === 'sign' ? '이 수업이 끝난 뒤 회원이 화면에 직접 서명했습니다.' : '회원 서명 없이 트레이너가 확인한 기록입니다.') + ' 횟수 1회가 차감되었습니다.</p>' +
         '<button class="link danger" data-act="unconfirm">확인 취소(차감 되돌리기)</button>';
     } else {
@@ -341,7 +342,7 @@
     var maxSets = 1; Object.keys(st.partSets).forEach(function (k) { if (st.partSets[k] > maxSets) maxSets = st.partSets[k]; });
     var html = topSub('기간 리포트', '#/member/' + m.id, '', esc(m.name));
     html += '<main class="page"><section class="card"><h2>기간</h2><div class="chips">' + [4, 8, 12].map(function (w) { return '<button class="chip' + (weeks === w ? ' on' : '') + '" data-act="weeks" data-v="' + w + '">최근 ' + w + '주</button>'; }).join('') + '</div><p class="sub">' + U.ymd(from) + ' ~ ' + U.ymd(to) + '</p></section>';
-    html += '<section class="card"><div class="stat-row"><div class="stat"><span class="stat-l">수업</span><span class="stat-v">' + st.count + '<small>회</small></span></div><div class="stat"><span class="stat-l">수업 시간</span><span class="stat-v sm">' + st.minutes + '<small>분</small></span></div><div class="stat"><span class="stat-l">들어 올린 무게 합</span><span class="stat-v sm">' + st.volume.toLocaleString() + '<small>kg</small></span></div></div></section>';
+    html += '<section class="card"><div class="stat-row wide"><div class="stat"><span class="stat-l">수업</span><span class="stat-v">' + st.count + '<small>회</small></span></div><div class="stat"><span class="stat-l">수업 시간</span><span class="stat-v sm">' + st.minutes + '<small>분</small></span></div><div class="stat"><span class="stat-l">들어 올린 무게 합</span><span class="stat-v sm">' + st.volume.toLocaleString() + '<small>kg</small></span></div></div></section>';
     html += '<section class="card"><h2>부위별 세트 수</h2>' + (Object.keys(st.partSets).length ? '<div class="bars">' + Object.keys(st.partSets).sort(function (a, b) { return st.partSets[b] - st.partSets[a]; }).map(function (k) {
       return '<div class="hbar"><span class="hb-l">' + esc(k) + '</span><span class="hb-t"><i style="width:' + Math.round(st.partSets[k] / maxSets * 100) + '%"></i></span><span class="hb-v">' + st.partSets[k] + '</span></div>';
     }).join('') + '</div>' : '<p class="empty">이 기간에 완료한 세트가 없습니다.</p>') + '</section>';
@@ -383,19 +384,19 @@
   }
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
-    var seg = [20, 30, 60];
+    var seg = [60, 180, 300];
     return topMain() + '<main class="page">' +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
       '<section class="card"><h2>수업</h2><label class="fld"><span>수업 시간(분)</span><input type="text" inputmode="numeric" data-inp="set" data-k="lessonMin" value="' + esc(st.lessonMin) + '"></label><p class="hint">자동 확인 흐름을 바로 보려면 1로 바꾸고 수업을 시작하면 1분 뒤 자동 종료됩니다. 확인 후 50으로 되돌리세요.</p>' +
       '<div class="tog"><span>시간이 끝나면 자동 종료</span><button class="switch' + (st.autoEnd !== false ? ' on' : '') + '" data-act="setToggle" data-k="autoEnd" role="switch" aria-checked="' + (st.autoEnd !== false) + '"><i></i></button></div>' +
       '<div class="tog"><span>수업 시작 때 녹음 자동 시작<small>녹음에 동의한 회원만</small></span><button class="switch' + (st.recOn !== false ? ' on' : '') + '" data-act="setToggle" data-k="recOn" role="switch" aria-checked="' + (st.recOn !== false) + '"><i></i></button></div>' +
-      '<div class="fld"><span>녹음 구간 길이</span><div class="chips">' + seg.map(function (v) { return '<button class="chip' + (Number(st.segSec) === v ? ' on' : '') + '" data-act="segSec" data-v="' + v + '">' + v + '초</button>'; }).join('') + '</div></div><p class="hint">구간이 끝날 때마다 받아쓰기로 보냅니다. 짧을수록 글이 빨리 올라오고, 길수록 서버 호출 수가 줄어듭니다.</p></section>' +
+      '<div class="fld"><span>녹음 구간 길이</span><div class="chips">' + seg.map(function (v) { return '<button class="chip' + (Number(st.segSec) === v ? ' on' : '') + '" data-act="segSec" data-v="' + v + '">' + (v / 60) + '분</button>'; }).join('') + '</div></div><p class="hint">구간이 끝날 때마다 받아쓰기로 보냅니다. 짧을수록 글이 빨리 올라오고, 길수록 서버 호출 수가 줄어듭니다.</p></section>' +
       '<section class="card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) +
       '<div class="legend"><span><i class="dot ok"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><p class="hint">피티앤골프 앱과 같은 서버를 씁니다. AI 확인은 짧은 호출 1회를 사용합니다.</p></section>' +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
-      '<input type="file" id="imp-file" accept="application/json,.json" hidden><p class="hint">폰을 바꾸거나 브라우저 자료를 지우면 기록이 사라집니다. 주 1회 백업 파일을 내보내 두세요. 홈 화면에 추가해 쓰면 자료가 더 안전하게 유지됩니다.</p></section>' +
+      '<input type="file" id="imp-file" accept="application/json,.json" hidden><p class="hint">폰을 바꾸거나 브라우저 자료를 지우면 기록이 사라집니다. 주 1회 백업 파일을 내보내 두세요. 아이폰은 사파리와 홈 화면 앱의 자료가 따로 저장되니, 홈 화면에 추가한 뒤 그 아이콘으로 연 앱에서만 쓰세요.</p></section>' +
       '<section class="card"><h2>앱</h2><p class="sub">내셔널짐 PT 수업일지 v' + NG.VER + '</p><div class="btn-col"><a class="btn tonal" href="#/help">사용법</a><button class="btn ghost" data-act="updateCheck">새 버전 확인</button></div></section>' +
       '</main>' + tabs('settings');
   };
@@ -408,7 +409,7 @@
       sec('말로 기록', ['“벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동은 “하고”로 이어 말해도 됩니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 계획에 있던 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
       sec('수업 확인 방식', ['자동 확인: 회원이 처음 한 번 동의서에 서명하면, 이후 수업이 끝날 때 앱이 자동으로 기록합니다.', '회원 직접 서명: 수업이 끝난 뒤 검토 화면에서 회원이 화면에 서명합니다.', '트레이너 확인: 서명 없이 트레이너가 확인 처리합니다.', '세 방식은 기록과 리포트에 서로 다른 이름으로 남습니다.']) +
       sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다.', '헬스장 소음이 크면 옷깃에 다는 무선 마이크를 폰에 연결해 쓰면 받아쓰기가 정확해집니다.', '녹음이 안 되는 상황에서도 손 입력과 메모만으로 일지를 만들 수 있습니다.']) +
-      sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.']) +
+      sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.']) +
       sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.']) +
       '</main>';
   };

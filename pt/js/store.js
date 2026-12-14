@@ -5,7 +5,7 @@
   var U = NG.U, L = NG.L, DB = NG.DB;
 
   var S = NG.S = { ready: false, set: {}, members: [], sessions: [], inbody: [], ledger: [], sttErr: '' };
-  var DEF = { trainer: '', branch: '', lessonMin: 50, autoEnd: true, segSec: 30, recOn: true, onboarded: false };
+  var DEF = { trainer: '', branch: '', lessonMin: 50, autoEnd: true, segSec: 180, recOn: true, onboarded: false };
   var M = NG.M = {};
   var dirty = {}, saveTimer = null;
 
@@ -19,6 +19,8 @@
     S.ledger = await DB.all('ledger');
     S.ready = true;
   };
+  // 다른 창에서 바뀐 자료를 다시 읽기 전에, 이 창에 남은 저장 예약을 버린다
+  M.dropDirty = function () { dirty = {}; clearTimeout(saveTimer); };
   M.saveSet = function () { return DB.kvSet('settings', S.set).catch(function () { }); };
 
   M.member = function (id) { for (var i = 0; i < S.members.length; i++) if (S.members[i].id === id) return S.members[i]; return null; };
@@ -52,7 +54,7 @@
   };
 
   M.addLedger = function (mid, type, qty, note, sessionId, at) {
-    var l = { id: U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() };
+    var l = { id: (type === 'use' && sessionId) ? 'use_' + sessionId : U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() };
     if (sessionId) l.sessionId = sessionId;
     S.ledger.push(l);
     DB.put('ledger', l).catch(function () { });

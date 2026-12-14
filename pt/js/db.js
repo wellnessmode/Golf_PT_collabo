@@ -5,6 +5,9 @@
   var DB_NAME = 'ngpt_db', VER = 1;
   var STORES = ['members', 'sessions', 'inbody', 'ledger', 'kv', 'audio'];
   var _db = null, _mem = null;
+  // 다른 창이 이어받은 뒤에는 이 창의 옛 내용이 저장소를 덮어쓰지 않게 쓰기를 멈춘다(아직 글로 못 바꾼 녹음 조각만 예외)
+  var frozen = false;
+  function held(s) { return frozen && s !== 'audio'; }
 
   function memStore() {
     var m = {}; STORES.forEach(function (s) { m[s] = new Map(); });
@@ -64,9 +67,10 @@
     open: function () { return open().then(function () { return true; }, function () { if (!_mem) { _mem = memStore(); DB.memOnly = true; } return false; }); },
     get: function (s, id) { return tx(s, 'readonly', function (st) { return st.get(id); }); },
     all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }).then(function (r) { return r || []; }); },
-    put: function (s, o) { return tx(s, 'readwrite', function (st) { return st.put(o); }); },
-    del: function (s, id) { return tx(s, 'readwrite', function (st) { return st.delete(id); }); },
-    clear: function (s) { return tx(s, 'readwrite', function (st) { return st.clear(); }); },
+    put: function (s, o) { if (held(s)) return Promise.resolve(); return tx(s, 'readwrite', function (st) { return st.put(o); }); },
+    del: function (s, id) { if (frozen) return Promise.resolve(); return tx(s, 'readwrite', function (st) { return st.delete(id); }); },
+    clear: function (s) { if (frozen) return Promise.resolve(); return tx(s, 'readwrite', function (st) { return st.clear(); }); },
+    freeze: function () { frozen = true; },
     kvGet: function (key) { return DB.get('kv', key).then(function (r) { return r ? r.val : undefined; }); },
     kvSet: function (key, val) { return DB.put('kv', { key: key, val: val }); },
     exportAll: async function () {
