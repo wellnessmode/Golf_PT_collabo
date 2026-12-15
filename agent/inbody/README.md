@@ -26,6 +26,9 @@
 
 1. LookinBody120 설정에서 측정 결과를 CSV로 자동 저장하도록 켜고, 저장 폴더를 정합니다.
    (메뉴 이름은 버전마다 다를 수 있습니다. 인바디 고객센터에 "LookinBody120 CSV 자동 저장 폴더 설정"을 물어보면 됩니다.)
+   3호점(InBody270, LookinBody120 5.4)은 측정 한 번에 `회원번호_검사일시.csv` 파일이 하나씩 생기고,
+   칸 이름 앞에 번호가 붙은 영어 칸("15. Weight", "33. SMM (Skeletal Muscle Mass)" 등), EUC-KR 글자입니다.
+   이 형식은 그대로 읽습니다(columns 설정 필요 없음, tests/inbody_agent.test.js 로 확인).
 2. 이 폴더의 config.sample.json 을 복사해 config.json 을 만들고 채웁니다.
    - SUPABASE_URL, SUPABASE_ANON_KEY: 타석 PC의 agent/config.json 과 같은 값
    - STAFF_TOKEN: 서버 잠금(supabase_lock.sql)을 켜 둔 경우에만, 직원 토큰
