@@ -609,7 +609,7 @@
       e.aiNew = true; s.entries.push(e); have[k] = e;
     });
     ['coaching', 'cond', 'homework', 'summary', 'tnote'].forEach(function (f) { if (r[f] && !(ed[f] && s[f])) s[f] = r[f]; });
-    if (r.next && r.next.items.length && !(ed.next && s.next && s.next.items && s.next.items.length)) s.next = r.next;
+    if (r.next && r.next.items.length && !(ed.next && s.next && s.next.items && s.next.items.length)) s.next = L.fillPlanGaps(r.next, L.nextPlanFromSession(s));
     s.uncertain = r.uncertain || [];
   }
   async function organize(sid) {
