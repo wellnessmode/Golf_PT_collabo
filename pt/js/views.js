@@ -229,7 +229,8 @@
     var html;
     if (on) html = '<div class="rec on"><span class="rec-l"><i class="dot rec pulse"></i>녹음 중</span><span class="rec-s">받아쓴 글 ' + chars.toLocaleString() + '자' + (pend ? ' · 전송 대기 ' + pend + '구간' : '') + '</span><button class="btn ghost sm" data-act="recToggle">녹음 끄기</button></div>';
     else html = '<div class="rec off"><span class="rec-l"><i class="dot off"></i>녹음 꺼짐</span><span class="rec-s">' + (chars ? '받아쓴 글 ' + chars.toLocaleString() + '자' : '녹음을 켜면 수업 내용을 받아씁니다.') + (pend ? ' · 전송 대기 ' + pend + '구간' : '') + '</span><button class="btn primary sm" data-act="recToggle">녹음 켜기</button></div>';
-    if (err && !on) html += '<p class="rec-err">' + esc(err) + '</p>';
+    if (!on && NG.AI.left('stt') <= 0) html += '<p class="rec-err">' + esc(NG.AI.capMsg('stt')) + '</p>';
+    else if (err && !on) html += '<p class="rec-err">' + esc(err) + '</p>';
     if (S.sttErr && pend) html += '<p class="rec-err">받아쓰기 대기 중: ' + esc(S.sttErr) + ' 녹음은 이 폰에 보관하고 있다가 다시 보냅니다.</p>';
     return html;
   };
@@ -317,7 +318,7 @@
       (s.memos && s.memos.length ? '<p class="sub">수업 중 메모</p>' + V.memosHtml(s) : '') + '</section>';
     html += '<section class="card"><div class="card-h"><h2>다음 수업 계획</h2><span class="tag">' + (s.next && s.next.by === 'ai' ? 'AI 초안' : '규칙 초안') + '</span></div><div id="plan-edit">' + planEditHtml(s) + '</div>' +
       '<p class="hint">확정하면 회원에게 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p></section>';
-    html += '<section class="card"><details><summary>받아쓴 원문 (' + txt.length.toLocaleString() + '자)</summary><p class="tx">' + (txt ? esc(txt) : '받아쓴 내용이 없습니다.') + '</p></details></section>';
+    html += '<section class="card"><details><summary>받아쓴 원문 (' + txt.length.toLocaleString() + '자' + (s.sttLost ? ' · 받아쓰지 못한 구간 ' + s.sttLost + '개' : '') + ')</summary><p class="tx">' + (txt ? esc(txt) : '받아쓴 내용이 없습니다.') + '</p></details></section>';
     html += '<section class="card"><button class="link danger" data-act="delSession">이 수업 기록 삭제</button></section>';
     html += '</main><footer class="foot two">' + (s.status === 'done'
       ? '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="share">회원에게 보내기</button>'
@@ -384,15 +385,16 @@
   }
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
-    var seg = [60, 180, 300];
+    var seg = [180, 300], use = NG.AI.usage();
     return topMain() + '<main class="page">' +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
       '<section class="card"><h2>수업</h2><label class="fld"><span>수업 시간(분)</span><input type="text" inputmode="numeric" data-inp="set" data-k="lessonMin" value="' + esc(st.lessonMin) + '"></label><p class="hint">자동 확인 흐름을 바로 보려면 1로 바꾸고 수업을 시작하면 1분 뒤 자동 종료됩니다. 확인 후 50으로 되돌리세요.</p>' +
       '<div class="tog"><span>시간이 끝나면 자동 종료</span><button class="switch' + (st.autoEnd !== false ? ' on' : '') + '" data-act="setToggle" data-k="autoEnd" role="switch" aria-checked="' + (st.autoEnd !== false) + '"><i></i></button></div>' +
       '<div class="tog"><span>수업 시작 때 녹음 자동 시작<small>녹음에 동의한 회원만</small></span><button class="switch' + (st.recOn !== false ? ' on' : '') + '" data-act="setToggle" data-k="recOn" role="switch" aria-checked="' + (st.recOn !== false) + '"><i></i></button></div>' +
-      '<div class="fld"><span>녹음 구간 길이</span><div class="chips">' + seg.map(function (v) { return '<button class="chip' + (Number(st.segSec) === v ? ' on' : '') + '" data-act="segSec" data-v="' + v + '">' + (v / 60) + '분</button>'; }).join('') + '</div></div><p class="hint">구간이 끝날 때마다 받아쓰기로 보냅니다. 짧을수록 글이 빨리 올라오고, 길수록 서버 호출 수가 줄어듭니다.</p></section>' +
+      '<div class="fld"><span>녹음 구간 길이</span><div class="chips">' + seg.map(function (v) { return '<button class="chip' + (Number(st.segSec) === v ? ' on' : '') + '" data-act="segSec" data-v="' + v + '">' + (v / 60) + '분</button>'; }).join('') + '</div></div><p class="hint">구간이 끝날 때마다 받아쓰기로 보냅니다. 3분은 글이 더 빨리 올라오고, 5분은 서버 호출 수가 줄어듭니다.</p></section>' +
       '<section class="card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) +
-      '<div class="legend"><span><i class="dot ok"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><p class="hint">피티앤골프 앱과 같은 서버를 씁니다. AI 확인은 짧은 호출 1회를 사용합니다.</p></section>' +
+      '<div class="legend"><span><i class="dot ok"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
+      '<p class="hint">피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다. AI 확인은 짧은 호출 1회를 사용합니다.</p></section>' +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
@@ -408,7 +410,7 @@
       sec('수업 한 번의 흐름', ['오늘 화면에서 “수업 시작”을 누르고 회원을 고릅니다.', '타이머가 돌고, 녹음에 동의한 회원이면 녹음이 시작됩니다. 폰은 화면을 켠 채 가까이에 둡니다.', '운동은 “운동 추가”로 고르거나 “말로 기록”으로 말해서 넣습니다. 세트를 마치면 완료 표시를 누릅니다.', '수업 시간이 끝나면 자동으로 종료됩니다. 자동 확인에 동의한 회원은 수업 확인과 횟수 차감이 바로 남습니다.', '검토 화면에서 AI가 정리한 초안을 고치고 “일지 확정”을 누릅니다.', '“회원에게 보내기”로 카카오톡에 리포트 링크를 보냅니다.']) +
       sec('말로 기록', ['“벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동은 “하고”로 이어 말해도 됩니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 계획에 있던 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
       sec('수업 확인 방식', ['자동 확인: 회원이 처음 한 번 동의서에 서명하면, 이후 수업이 끝날 때 앱이 자동으로 기록합니다.', '회원 직접 서명: 수업이 끝난 뒤 검토 화면에서 회원이 화면에 서명합니다.', '트레이너 확인: 서명 없이 트레이너가 확인 처리합니다.', '세 방식은 기록과 리포트에 서로 다른 이름으로 남습니다.']) +
-      sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다.', '헬스장 소음이 크면 옷깃에 다는 무선 마이크를 폰에 연결해 쓰면 받아쓰기가 정확해집니다.', '녹음이 안 되는 상황에서도 손 입력과 메모만으로 일지를 만들 수 있습니다.']) +
+      sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다.', '헬스장 소음이 크면 옷깃에 다는 무선 마이크를 폰에 연결해 쓰면 받아쓰기가 정확해집니다.', '녹음이 안 되는 상황에서도 손 입력과 메모만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + NG.AI.usage().sttCap + '회, AI 정리 ' + NG.AI.usage().aiCap + '회까지만 씁니다. 다 쓰면 그날은 손으로 입력하고 다음 날 다시 쓸 수 있습니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.']) +
       sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.']) +
       sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.']) +
       '</main>';

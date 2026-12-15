@@ -276,12 +276,45 @@
     ui.auto = null;
     go('#/lesson/' + s.id);
     if (m && m.consent && m.consent.rec) {
-      if (S.set.recOn !== false) { ui.recTried[s.id] = true; var ok = await startRec(s); if (!ok) toast(Rec.error() || '녹음을 시작하지 못했습니다.', 'warn', 5000); }
+      if (S.set.recOn !== false) { ui.recTried[s.id] = true; var ok = await startRec(s); if (!ok) toast(recFailMsg(), 'warn', 5000); }
     } else toast(m && m.consent ? '녹음에 동의하지 않은 회원이라 녹음하지 않습니다.' : '녹음 동의 전이라 녹음하지 않습니다.', '', 3500);
   }
 
   // ---------- 녹음과 받아쓰기 대기열 ----------
-  var Q = { items: [], busy: false, cur: null, hold: 0, timer: null };
+  var Q = { items: [], busy: false, cur: null, hold: 0, timer: null, net: 0, srv: false, last: 0 };
+  // 받아쓰기 요청 사이의 최소 간격. 밀린 구간을 한꺼번에 쏟아 보내면 서버의 하루 횟수 세는 곳(기존 앱과 함께 씀)이 몰려서 거절될 수 있다.
+  var SEND_GAP = 3000;
+  // 받아쓰기를 기다리는 녹음을 이 기기에 보관하는 상한. 기기 저장 공간은 같은 사이트의 기존 앱(레슨 영상 보관)과 함께 쓰므로,
+  // 인터넷이 오래 끊겨도 이 앱의 녹음이 그 공간을 밀어내지 않게 한다. 넘으면 오래된 구간부터 버린다(수업 약 3회분).
+  var AUDIO_MAX = 60 * 1024 * 1024;
+  function bsize(x) { return (x && x.blob && x.blob.size) || 0; }
+  // 받아쓰지 못하고 버리는 구간: 저장소에서 지우고 수업 기록에 개수를 남긴다
+  function lose(it) {
+    DB.del('audio', it.id).catch(function () { });
+    var ls = M.session(it.sessionId);
+    if (ls) { ls.sttLost = (ls.sttLost || 0) + 1; M.touchSession(ls); }
+  }
+  function trimQueue() {
+    var total = bsize(Q.cur);
+    Q.items.forEach(function (x) { total += bsize(x); });
+    if (total <= AUDIO_MAX) return;
+    var old = Q.items.slice().sort(function (a, b) { return a.at - b.at; });
+    while (total > AUDIO_MAX && old.length > 1) {
+      var x = old.shift(); total -= bsize(x);
+      Q.items.splice(Q.items.indexOf(x), 1); lose(x);
+    }
+  }
+  // 이 기기의 오늘 받아쓰기 한도를 다 썼을 때: 보관 중인 녹음을 비우고 녹음을 끈다
+  function sttOff() {
+    Q.items.slice().forEach(lose); Q.items = [];
+    var rs = ui.recSid ? M.session(ui.recSid) : null;
+    ui.recSid = null;
+    if (rs) { rs.rec = false; M.touchSession(rs); }
+    if (Rec.isOn()) { try { Rec.stop(); } catch (e) { } }
+    S.sttErr = AI.capMsg('stt');
+    toast(S.sttErr, 'warn', 8000);
+  }
+  function recFailMsg() { return AI.left('stt') <= 0 ? AI.capMsg('stt') : (Rec.error() || '녹음을 시작하지 못했습니다.'); }
   NG.pendingOf = function (sid) {
     var n = 0; Q.items.forEach(function (x) { if (x.sessionId === sid) n++; });
     if (Q.cur && Q.cur.sessionId === sid) n++;
@@ -299,9 +332,16 @@
   function enqueue(sid, blob) {
     var s = M.session(sid); if (!s || !blob) return;
     s.seq = (s.seq || 0) + 1; M.touchSession(s);
-    var it = { id: U.uid('a'), sessionId: sid, seq: s.seq, blob: blob, at: Date.now(), tries: 0 };
+    // 오늘 한도를 다 쓴 뒤에 들어온 구간은 보관하지 않는다
+    if (AI.left('stt') <= 0) {
+      s.sttLost = (s.sttLost || 0) + 1; M.touchSession(s);
+      if (Rec.isOn() || ui.recSid) sttOff(); else onRecState();
+      return;
+    }
+    var it = { id: U.uid('a'), sessionId: sid, seq: s.seq, blob: blob, at: Date.now(), tries: 0, net: 0 };
     Q.items.push(it);
     DB.put('audio', { id: it.id, sessionId: sid, seq: it.seq, blob: blob, at: it.at }).catch(function () { });
+    trimQueue();
     pump(); onRecState();
   }
   function later(ms) { clearTimeout(Q.timer); Q.timer = setTimeout(pump, ms); }
@@ -310,29 +350,38 @@
     var now = Date.now();
     if (now < Q.hold) { later(Math.min(30000, Q.hold - now + 200)); return; }
     if (g.navigator && navigator.onLine === false) { S.sttErr = '인터넷 연결이 없습니다.'; later(5000); onRecState(); return; }
-    Q.busy = true;
+    if (now - Q.last < SEND_GAP) { later(SEND_GAP - (now - Q.last) + 20); return; }
+    Q.busy = true; Q.last = now;
     var it = Q.items.shift(); Q.cur = it;
     try {
       var text = cleanTx(await AI.stt(it.blob));
       if (lockLost) { Q.cur = null; Q.busy = false; return; }   // 다른 창이 이어받았다: 조각은 저장소에 남아 그 창이 처리한다
       DB.del('audio', it.id).catch(function () { });
-      S.sttErr = '';
+      S.sttErr = ''; Q.net = 0; Q.srv = false;
       if (text) M.addTx(it.sessionId, it.seq, text);
+      // 방금 보낸 것이 오늘의 마지막 한 번이었으면, 뒤 구간이 조용히 버려지지 않게 바로 녹음을 끄고 알린다
+      if (AI.left('stt') <= 0 && (Rec.isOn() || ui.recSid || Q.items.length)) sttOff();
     } catch (e) {
       if (lockLost) { Q.cur = null; Q.busy = false; return; }
       S.sttErr = (e && e.message) || '받아쓰기 실패';
       var net = (e instanceof TypeError) || /시간 초과/.test(S.sttErr);
-      if (e && e.fatal) { Q.items.unshift(it); Q.hold = Date.now() + 600000; }
-      else if (net) { Q.items.unshift(it); Q.hold = Date.now() + 15000; }
+      // 서버에 보내는 횟수를 줄이는 쪽으로 다시 시도한다(서버의 하루 한도를 기존 앱과 함께 쓰기 때문)
+      if (e && e.budget) { Q.items.unshift(it); sttOff(); }
+      else if (e && e.fatal) { Q.items.unshift(it); Q.srv = true; Q.hold = Date.now() + (e.cap ? 1800000 : 600000); }
+      else if (net) {
+        it.net = (it.net || 0) + 1;
+        if (it.net >= 40) lose(it);
+        else { Q.items.unshift(it); Q.srv = false; Q.net = Math.min(Q.net + 1, 6); Q.hold = Date.now() + Math.min(300000, 15000 * Math.pow(2, Q.net - 1)); }
+      }
       else {
         it.tries++;
-        if (it.tries >= 5) { DB.del('audio', it.id).catch(function () { }); var ls = M.session(it.sessionId); if (ls) { ls.sttLost = (ls.sttLost || 0) + 1; M.touchSession(ls); } }
-        else { Q.items.push(it); Q.hold = Date.now() + Math.min(60000, 5000 * it.tries); }
+        if (it.tries >= 3) lose(it);
+        else { Q.items.push(it); Q.srv = true; Q.hold = Date.now() + Math.min(120000, 20000 * it.tries); }
       }
     }
     Q.cur = null; Q.busy = false;
     onRecState();
-    if (Q.items.length) later(50);
+    if (Q.items.length) later(SEND_GAP);
   }
   async function loadQueue() {
     var rows = [];
@@ -340,8 +389,9 @@
     rows.sort(function (a, b) { return a.at - b.at; });
     rows.forEach(function (r) {
       if (!r.blob || !M.session(r.sessionId) || Date.now() - r.at > 3 * 86400000) { DB.del('audio', r.id).catch(function () { }); return; }
-      Q.items.push({ id: r.id, sessionId: r.sessionId, seq: r.seq, blob: r.blob, at: r.at, tries: 0 });
+      Q.items.push({ id: r.id, sessionId: r.sessionId, seq: r.seq, blob: r.blob, at: r.at, tries: 0, net: 0 });
     });
+    trimQueue();
     if (Q.items.length) pump();
   }
   function dropQueue(sid) {
@@ -370,7 +420,8 @@
   async function startRec(s) {
     var m = M.member(s.memberId), sid = s.id;
     if (!m || !m.consent || !m.consent.rec) return false;
-    var ok = await Rec.start({ segSec: Number(S.set.segSec) || 180, onBlob: function (b) { enqueue(sid, b); }, onState: onRecState });
+    if (AI.left('stt') <= 0) { onRecState(); return false; }
+    var ok = await Rec.start({ segSec: Math.max(180, Number(S.set.segSec) || 180), onBlob: function (b) { enqueue(sid, b); }, onState: onRecState });
     if (ok) { ui.recSid = sid; s.rec = true; M.touchSession(s); }
     onRecState();
     return ok;
@@ -384,7 +435,7 @@
   A.recToggle = async function () {
     var s = curSession(); if (!s || s.status !== 'live') return;
     if (Rec.isOn()) { await Rec.stop(); ui.recSid = null; s.rec = false; M.touchSession(s); onRecState(); toast('녹음을 껐습니다.'); }
-    else { ui.recTried[s.id] = true; var ok = await startRec(s); if (ok) toast('녹음을 시작했습니다.'); else toast(Rec.error() || '녹음을 시작하지 못했습니다.', 'warn', 5000); }
+    else { ui.recTried[s.id] = true; var ok = await startRec(s); if (ok) toast('녹음을 시작했습니다.'); else toast(recFailMsg(), 'warn', 5000); }
   };
 
   // ---------- 타이머·자동 종료 ----------
@@ -982,7 +1033,7 @@
     M.saveSet();
   };
   A.setToggle = function (el) { var k = el.getAttribute('data-k'); S.set[k] = S.set[k] === false; M.saveSet(); render(true); };
-  A.segSec = function (el) { S.set.segSec = +el.getAttribute('data-v') || 180; M.saveSet(); render(true); };
+  A.segSec = function (el) { S.set.segSec = Math.max(180, +el.getAttribute('data-v') || 180); M.saveSet(); render(true); };
   A.connCheck = async function () {
     if (ui.conn.busy) return;
     ui.conn = { stt: null, ai: null, busy: true }; if (cur.name === 'settings') render(true);
@@ -1062,7 +1113,8 @@
     else M.flush();
   });
   g.addEventListener('pagehide', function () { M.flush(); });
-  g.addEventListener('online', function () { Q.hold = Math.min(Q.hold, Date.now()); pump(); });
+  // 인터넷이 다시 연결되면 통신 실패로 기다리던 것만 바로 다시 보낸다. 서버가 거절해서 기다리는 중(한도 초과·인증 실패 등)이면 그 대기를 지킨다.
+  g.addEventListener('online', function () { if (!Q.srv) Q.hold = Math.min(Q.hold, Date.now()); pump(); });
 
   function persist() {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(function (v) { ui.persisted = !!v; }, function () { }); } catch (e) { }
@@ -1127,6 +1179,7 @@
     try { await M.load(); }
     catch (e) { $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>앱을 열지 못했습니다</h2><p>저장소를 읽지 못했습니다. 브라우저를 완전히 닫았다가 다시 열어 주세요.</p></section></main>'; return; }
     ui.inapp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test((g.navigator && navigator.userAgent) || '');
+    try { await AI.loadBudget(); } catch (e) { }
     await loadQueue();
     render(false);
     recoverAi();
@@ -1135,6 +1188,6 @@
     if (S.set.onboarded) persist();
   }
   NG.boot = boot; NG._flushStale = flushStale;
-  NG._t = { Q: Q, pump: pump, enqueue: enqueue, finishLesson: finishLesson, organize: organize, tick: tick, cleanTx: cleanTx };
+  NG._t = { Q: Q, pump: pump, enqueue: enqueue, trimQueue: trimQueue, AUDIO_MAX: AUDIO_MAX, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, tick: tick, cleanTx: cleanTx };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13,6 +13,8 @@
     await DB.open();
     var set = await DB.kvGet('settings');
     S.set = Object.assign({}, DEF, set || {});
+    // 녹음 구간은 3분 이상만 쓴다(서버 호출 수를 줄이기 위해). 예전 값이 더 짧으면 3분으로 올린다.
+    if (!(Number(S.set.segSec) >= 180)) S.set.segSec = 180;
     S.members = await DB.all('members');
     S.sessions = await DB.all('sessions');
     S.inbody = await DB.all('inbody');

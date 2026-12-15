@@ -24,12 +24,27 @@ self.addEventListener('activate', function (e) {
   }).then(function () { return self.clients.claim(); }));
 });
 
+// 같은 주소의 다른 앱이 새 버전으로 올라갈 때 이 앱의 캐시까지 지워지는 경우가 있다.
+// 그러면 설치 때 넣어 둔 파일이 사라지므로, 화면을 열 때마다 빠진 파일만 다시 채운다(자기 캐시만 읽고 쓴다).
+function refill() {
+  return caches.open(CACHE).then(function (c) {
+    return Promise.all(CORE.map(function (u) {
+      return c.match(u).then(function (hit) {
+        if (hit) return;
+        return c.add(new Request(u, { cache: 'no-cache' })).catch(function () { });
+      });
+    }));
+  }).catch(function () { });
+}
+
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
   var url;
   try { url = new URL(req.url); } catch (err) { return; }
   if (url.origin !== self.location.origin) return; // 받아쓰기·AI 서버 호출은 그대로 통과
+  // 화면이 제 파일을 받아 간 뒤(4초 뒤)에 남은 빈 곳만 채운다
+  if (req.mode === 'navigate') e.waitUntil(new Promise(function (r) { setTimeout(r, 4000); }).then(refill));
   e.respondWith(
     fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (res) {
       if (res && res.ok && res.type === 'basic') {

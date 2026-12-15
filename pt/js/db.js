@@ -77,19 +77,28 @@
       var out = { app: 'ngpt', ver: 1, at: new Date().toISOString(), data: {} };
       var names = ['members', 'sessions', 'inbody', 'ledger', 'kv'];
       for (var i = 0; i < names.length; i++) out.data[names[i]] = await DB.all(names[i]);
+      // 오늘 사용량(하루 요청 한도)은 그 기기의 것이라 백업에 담지 않는다
+      out.data.kv = out.data.kv.filter(function (r) { return r && r.key !== 'budget'; });
       return out;
     },
     importAll: async function (dump) {
       if (!dump || dump.app !== 'ngpt' || !dump.data) throw new Error('이 앱의 백업 파일이 아닙니다');
       var names = ['members', 'sessions', 'inbody', 'ledger', 'kv'];
+      // 백업을 가져오거나 자료를 지워도 이 기기의 오늘 사용량은 그대로 둔다(한도를 되돌리는 길이 되지 않게)
+      var keep = await DB.get('kv', 'budget').catch(function () { });
       for (var i = 0; i < names.length; i++) {
         var n = names[i], rows = dump.data[n];
         if (!Array.isArray(rows)) continue;
         await DB.clear(n);
-        for (var j = 0; j < rows.length; j++) await DB.put(n, rows[j]);
+        for (var j = 0; j < rows.length; j++) { if (n === 'kv' && rows[j] && rows[j].key === 'budget') continue; await DB.put(n, rows[j]); }
       }
+      if (keep) await DB.put('kv', keep);
       return true;
     },
-    wipe: async function () { for (var i = 0; i < STORES.length; i++) await DB.clear(STORES[i]); }
+    wipe: async function () {
+      var keep = await DB.get('kv', 'budget').catch(function () { });
+      for (var i = 0; i < STORES.length; i++) await DB.clear(STORES[i]);
+      if (keep) await DB.put('kv', keep);
+    }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -29,66 +29,99 @@
       throw (e && e.name === 'AbortError') ? new Error('응답 시간 초과') : e;
     });
   }
-  // 공용 열쇠로 보내고, 401 이면 로그인 토큰을 붙여 한 번 더
-  async function authed(url, init, key, ms) {
+  // 공용 열쇠로 보내고, 401 이면 로그인 토큰을 붙여 한 번 더(이 두 번째 요청도 하루 한도에 1회로 센다)
+  async function authed(url, init, key, ms, kind) {
     var h = Object.assign({}, init.headers || {});
     if (key) h['X-API-Key'] = key;
     var r = await timed(url, Object.assign({}, init, { headers: h }), ms);
     if (r.status === 401) {
       var tok = staffToken();
-      if (tok) {
+      if (tok && (!kind || await take(kind))) {
         try { var r2 = await timed(url, Object.assign({}, init, { headers: Object.assign({}, h, { 'X-Staff-Token': tok }) }), ms); return r2; } catch (e) { return r; }
       }
     }
     return r;
   }
 
+  // ---------- 이 기기의 하루 요청 한도 ----------
+  // 받아쓰기·AI 서버와 그 서버의 하루 한도는 같은 사이트의 기존 앱과 함께 쓴다.
+  // 이 앱이 고장 나 요청을 되풀이하더라도 그 한도를 다 써서 기존 앱의 받아쓰기·AI 가 멈추지 않도록,
+  // 이 기기에서 하루에 보낼 수 있는 요청 수를 여기서 먼저 막는다. 서버로 보내는 요청마다(실패·재시도 포함) 1회로 센다. 날짜는 한국 시간.
+  var CAP = { stt: 300, ai: 40 };
+  var CAP_MSG = {
+    stt: '오늘 이 기기에서 쓸 수 있는 받아쓰기 횟수(' + CAP.stt + '회)를 다 썼습니다. 운동 기록은 손으로 입력해 주세요. 내일 다시 쓸 수 있습니다.',
+    ai: '오늘 이 기기에서 쓸 수 있는 AI 정리 횟수(' + CAP.ai + '회)를 다 썼습니다. 일지는 손으로 고쳐 확정할 수 있고, 내일 다시 정리할 수 있습니다.'
+  };
+  var bud = { d: '', stt: 0, ai: 0 }, budP = null;
+  function kstDay() { return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); }
+  function roll() { var d = kstDay(); if (bud.d !== d) bud = { d: d, stt: 0, ai: 0 }; }
+  function loadBudget() {
+    if (!budP) {
+      var p; try { p = NG.DB ? NG.DB.kvGet('budget') : Promise.resolve(null); } catch (e) { p = Promise.resolve(null); }
+      budP = p.then(function (v) {
+        roll();
+        if (v && v.d === bud.d) { bud.stt = Math.max(bud.stt, Number(v.stt) || 0); bud.ai = Math.max(bud.ai, Number(v.ai) || 0); }
+      }, function () { roll(); });
+    }
+    return budP;
+  }
+  // 요청을 보내기 직전에 부른다. 한도가 남았으면 1회를 쓰고 true
+  async function take(kind) {
+    await loadBudget(); roll();
+    if (bud[kind] >= CAP[kind]) return false;
+    bud[kind]++;
+    try { if (NG.DB) NG.DB.kvSet('budget', { d: bud.d, stt: bud.stt, ai: bud.ai }).catch(function () { }); } catch (e) { }
+    return true;
+  }
+  function capErr(kind) { var e = new Error(CAP_MSG[kind]); e.budget = true; return e; }
+
   var STT_HINT = '퍼스널 트레이닝 수업. 스쿼트, 데드리프트, 벤치프레스, 랫풀다운, 레그프레스, 런지, 숄더프레스, 시티드 로우, 힙 쓰러스트, 플랭크, 킬로, 세트, 회, 반복, 호흡, 복압, 견갑, 고관절, 햄스트링, 대퇴사두, 둔근, 광배근, 코어, 가동범위, 인바디';
-  var noHint = false;
+  var noHint = false, hintOk = false, hintMiss = 0;
   try { noHint = g.sessionStorage.getItem('ngpt_nohint') === '1'; } catch (e) { }
+  // AI 서버 주소가 둘일 때, 방금 연결이 안 된 주소는 잠시 건너뛰어 헛요청을 줄인다
+  var down = {};
 
   var AI = NG.AI = {
     lastError: '',
     available: function () { var c = cfg(); return !!(c.stt || c.ai.length); },
     info: function () { var c = cfg(); return { stt: c.stt, ai: c.ai.slice(), model: c.model, hasKey: !!c.key }; },
+    // 이 기기의 오늘 사용량과 한도
+    loadBudget: loadBudget,
+    usage: function () { roll(); return { day: bud.d, stt: bud.stt, sttCap: CAP.stt, ai: bud.ai, aiCap: CAP.ai }; },
+    left: function (kind) { roll(); return Math.max(0, CAP[kind] - bud[kind]); },
+    capMsg: function (kind) { return CAP_MSG[kind]; },
 
-    // 음성 → 글
+    // 음성 → 글. 한 번 부르면 서버 요청은 1건이다(되풀이는 대기열이 간격을 두고 한다).
     stt: async function (blob) {
       var c = cfg();
       if (!c.stt) { var e0 = new Error('받아쓰기 서버 설정이 없습니다'); e0.fatal = true; throw e0; }
       var type = blob.type || 'application/octet-stream';
-      var lastErr = null;
-      var once = function (useHint) {
+      var once = async function (useHint) {
+        if (!(await take('stt'))) throw capErr('stt');
         var headers = { 'Content-Type': type };
         if (useHint) headers['X-STT-Prompt'] = encodeURIComponent(STT_HINT);
-        return authed(c.stt + '/stt', { method: 'POST', headers: headers, body: blob }, c.sttKey, 40000);
+        return authed(c.stt + '/stt', { method: 'POST', headers: headers, body: blob }, c.sttKey, 40000, 'stt');
       };
-      for (var attempt = 0; attempt < 2; attempt++) {
-        try {
-          var res;
-          if (!noHint) {
-            try { res = await once(true); }
-            catch (eh) {
-              // 서버가 힌트 헤더를 허용하지 않으면 브라우저가 요청을 통째로 막는다 → 힌트 없이 다시. 그게 되면 이후로는 힌트를 뺀다.
-              if (!(eh instanceof TypeError)) throw eh;
-              res = await once(false);
-              noHint = true; try { g.sessionStorage.setItem('ngpt_nohint', '1'); } catch (x) { }
-            }
-          } else res = await once(false);
-          if (res.status === 401 || res.status === 404 || res.status === 501) {
-            var ef = new Error(res.status === 401 ? '받아쓰기 서버 인증 실패(401)' : res.status === 501 ? '받아쓰기 서버에 키가 설정되지 않았습니다(501)' : '받아쓰기 경로가 없습니다(404)');
-            ef.fatal = true; throw ef;
-          }
-          if (res.status === 429) { var el = new Error('오늘 받아쓰기 한도를 넘었습니다(429)'); el.fatal = true; throw el; }
-          if (!res.ok) { var tx = ''; try { tx = await res.text(); } catch (e) { } lastErr = new Error('받아쓰기 오류 ' + res.status + ' ' + tx.slice(0, 80)); continue; }
-          var j = await res.json();
-          return String((j && j.text) || '').trim();
-        } catch (e) {
-          if (e && e.fatal) throw e;
-          lastErr = e;
+      var res;
+      if (!noHint) {
+        try { res = await once(true); hintOk = true; hintMiss = 0; }
+        catch (eh) {
+          // 서버가 힌트 헤더를 허용하지 않으면 브라우저가 요청을 통째로 막는다 → 힌트 없이 한 번 더.
+          // 힌트를 붙인 요청이 한 번이라도 응답을 받았으면 그 경우가 아니므로(그냥 통신 실패) 다시 보내지 않는다.
+          if (hintOk || !(eh instanceof TypeError)) throw eh;
+          res = await once(false);
+          // "힌트를 붙이면 막히고 빼면 된다"가 두 번 연달아 확인되면 이후로는 힌트를 뺀다(한 번은 잠깐의 통신 끊김일 수 있다)
+          if (++hintMiss >= 2) { noHint = true; try { g.sessionStorage.setItem('ngpt_nohint', '1'); } catch (x) { } }
         }
+      } else res = await once(false);
+      if (res.status === 401 || res.status === 404 || res.status === 501) {
+        var ef = new Error(res.status === 401 ? '받아쓰기 서버 인증 실패(401)' : res.status === 501 ? '받아쓰기 서버에 키가 설정되지 않았습니다(501)' : '받아쓰기 경로가 없습니다(404)');
+        ef.fatal = true; throw ef;
       }
-      throw lastErr || new Error('받아쓰기 실패');
+      if (res.status === 429) { var el = new Error('오늘 받아쓰기 서버 한도를 넘었습니다(429)'); el.fatal = true; el.cap = true; throw el; }
+      if (!res.ok) { var tx = ''; try { tx = await res.text(); } catch (e) { } throw new Error('받아쓰기 오류 ' + res.status + ' ' + tx.slice(0, 80)); }
+      var j = await res.json();
+      return String((j && j.text) || '').trim();
     },
 
     // 글 → AI 응답(글)
@@ -96,10 +129,14 @@
       var c = cfg();
       if (!c.ai.length) throw new Error('AI 서버 설정이 없습니다');
       var payload = { model: c.model, max_tokens: maxTokens || 3000, temperature: 0.2, system: system, messages: [{ role: 'user', content: user }] };
-      var err = '';
-      for (var i = 0; i < c.ai.length; i++) {
+      var err = '', now = Date.now();
+      var bases = c.ai.filter(function (b) { return !(down[b] > now); });
+      if (!bases.length) bases = c.ai;
+      for (var i = 0; i < bases.length; i++) {
+        var base = bases[i];
+        if (!(await take('ai'))) { AI.lastError = CAP_MSG.ai; throw capErr('ai'); }
         try {
-          var res = await authed(c.ai[i] + '/claude', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, c.key, 70000);
+          var res = await authed(base + '/claude', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, c.key, 70000, 'ai');
           var body = ''; try { body = await res.text(); } catch (e) { }
           if (res.ok) {
             var j = null; try { j = JSON.parse(body); } catch (e) { }
@@ -108,11 +145,12 @@
             err = 'AI 응답이 비어 있습니다';
           } else {
             var msg = body; try { var je = JSON.parse(body); msg = (je.error && (je.error.message || je.error.type)) || je.detail || je.error || body; } catch (e) { }
-            if (res.status === 429) err = '오늘 AI 한도를 넘었습니다(429)';
+            if (res.status === 429) err = '오늘 AI 서버 한도를 넘었습니다(429)';
             else if (res.status === 401) err = 'AI 서버 인증 실패(401)';
             else err = 'AI 서버 오류 ' + res.status + ': ' + String(msg).slice(0, 120);
+            if (res.status === 404 || res.status === 429 || res.status >= 500) down[base] = Date.now() + 600000;
           }
-        } catch (e) { err = 'AI 서버 통신 오류: ' + ((e && e.message) || e); }
+        } catch (e) { err = 'AI 서버 통신 오류: ' + ((e && e.message) || e); down[base] = Date.now() + 600000; }
       }
       AI.lastError = err;
       throw new Error(err || 'AI 호출 실패');
