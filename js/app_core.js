@@ -245,6 +245,7 @@ function _authNeedLogin(){
     try{ sessionStorage.removeItem('golf_pt_auth'); }catch(e){} try{ window.__authed=false; }catch(e){}
     try{ if(typeof stopLivePolling==='function') stopLivePolling(); }catch(e){}
     S.pendingRole={role:role, user:user}; S.showPwModal=true; S.pwError=true; S.pwMsg='보안을 위해 비밀번호로 다시 로그인해 주세요'; S.pwInput='';
+    try{ S.trustDevice=accountTrusted(pwKeyOf(role,user)); }catch(e){ S.trustDevice=false; }   // 자동 로그인 체크는 이 계정의 저장값대로
   }
   try{ render(); }catch(e){}
 }
@@ -349,6 +350,7 @@ const APP_VERSION = {
     '트랙맨 측정 — 수업 센터 타석 카드에 [📏 측정 시작]. 누른 뒤 친 샷은 타석 모드(선별 저장 · 자동 저장)와 상관없이 전부 저장되고, [측정 마침](또는 수업 종료)을 누르면 클럽마다 마지막 10구의 평균·표준편차가 회원 화면 [트랙맨 측정] 칸에 자동으로 계산됨. 앞에 친 연습구는 자동으로 빠지고, [스윙별 보기]에서 샷을 눌러 넣고 뺄 수 있음. 회원에게 보여 줄 수치(볼스피드 · 상위 5구 · 캐리 · 좌우 탄착 폭)와 트레이너 참고 수치(클럽스피드 · 페이스앵글 · 클럽패스 · 페이스 투 패스 · 스매시팩터 · 어택앵글)를 나눠 보여 줌. 프로·트레이너·관리자만 보이고 인포데스크 화면에는 안 나옴.',
     '측정 비포 → 애프터 자동 비교 — 측정 기록이 둘 이상이면 첫 측정과 최근 측정을 자동으로 비교(샷마다 비포·애프터를 누를 필요 없음). 초록 = 좋아진 쪽, 빨강 = 반대, 회색 = 그날 표준편차보다 작은 차이.',
     '측정값 일지 자동 기입 — 측정한 날의 일지 [트랙맨] 줄에 클럽별 볼스피드·캐리 평균±표준편차와 좌우 탄착 폭이 자동으로 들어감(이미 쓰던 일지에는 [레슨 내용에 넣기] 버튼). 트랙맨 샷의 베스트 캐리 단위 표기를 yd → m 로 바로잡음.',
+    '자동 로그인을 계정별로 — 생체 인증이 없는 기기(PC·구형 아이패드)의 [이 기기에서 자동 로그인]이 비밀번호로 들어오며 체크한 그 계정에만 적용됨. 같은 기기에서 다른 계정(관리자 포함)을 누르면 비밀번호를 물음. 이미 자동 로그인을 켜 둔 기기는 업데이트 뒤 계정마다 비밀번호를 한 번 넣고 다시 체크해야 함. 로그아웃하면 그 계정의 자동 로그인만 풀림.',
     '인바디 기록 — 회원 화면에 [인바디] 칸. 측정일·분석 회차와 체중·골격근량·체지방량·체지방률·BMI·기초대사량·내장지방레벨·인바디 점수를 넣으면 회차별 표와 첫 측정 → 최근 변화가 보임. 처음 넣을 때 회원의 기록 보관 동의를 한 번 체크. 프로·트레이너·관리자만 보이고 인포데스크 화면에는 안 나옴.',
     '인바디 대기함 — 3호점 공용 PC 자동 업로드가 회원을 못 찾은 결과(번호 불일치·동의 기록 없음)를 왼쪽 메뉴 [📥 인바디 대기함]에서 회원을 골라 넣음.',
     '체험 · 70분 분석 구분 — 일지를 쓸 때 [수업 종류]에서 정규 수업 · 체험 · 70분 분석(1회차 · 중간 · 마지막)을 고름. 일지 카드에 색 배지와 왼쪽 색 띠(주황=체험, 보라=70분 분석)로 표시되고, 세션 기록에서 종류별로 골라 볼 수 있음. 체험은 구매 횟수(레슨·PT)에서 빼고 따로 세고, 70분 분석은 1회로 셈',
@@ -1613,9 +1615,10 @@ function readHash(){var h=location.hash.replace('#','');if(!h)return;var parts=h
 function setRole(role,user){var key=role==='infodesk'?'infodesk':(role==='admin'?'관리자':user);
   // DB 잠금 중인데 이 계정 토큰이 없음 → 생체·자동 로그인으로는 토큰을 못 받으니 비밀번호로만 (S1)
   var _pwOnly=_needPwForToken(key);
-  // 신뢰기기(생체 미지원 + '이 기기 자동 로그인' 허용) → 랜딩에서 역할 탭 즉시 입장(비번 생략)
-  if(!_pwOnly && !bio.available && deviceTrusted()){ activateRole(role,user); return; }
-  var pw=getPassword(key);if(pw||_pwOnly){S.pendingRole={role:role,user:user};S.showPwModal=true;S.pwError=false;S.pwInput='';S.bioError='';render();if(!_pwOnly) bioAutoTry();return;}activateRole(role,user);}
+  // 생체 미지원 기기에서 '자동 로그인'을 켠 그 계정만 → 랜딩에서 역할 탭 즉시 입장(비번 생략). 다른 계정은 아래에서 비밀번호를 묻는다
+  if(!_pwOnly && !bio.available && accountTrusted(key)){ activateRole(role,user); return; }
+  // 체크박스는 이 계정의 저장값으로 시작 — 다른 계정 창에서 체크해 둔 값이 넘어오지 않게
+  var pw=getPassword(key);if(pw||_pwOnly){S.pendingRole={role:role,user:user};S.trustDevice=accountTrusted(key);S.showPwModal=true;S.pwError=false;S.pwInput='';S.bioError='';render();if(!_pwOnly) bioAutoTry();return;}activateRole(role,user);}
 function activateRole(role,user){
   // 다른 사람의 토큰이 남아 있으면 버린다(그 사람 이름으로 저장 기록이 남지 않게). 비밀번호로 들어왔으면 방금 받은 내 토큰
   try{ var _tk=tokStore.raw(); if(_tk && _tk.u!==pwKeyOf(role,user)) tokStore.clear(); }catch(e){}
@@ -1719,9 +1722,16 @@ function toggleShotPause(){
   render();
 }
 
-// '이 기기 자동 로그인' (생체 미지원 기기용) — 켜져 있으면 다음 부팅 시 비번 없이 입장
-function deviceTrusted(){try{return localStorage.getItem('golf_pt_trust_device')==='1';}catch(e){return false;}}
-function setDeviceTrust(on){try{if(on)localStorage.setItem('golf_pt_trust_device','1');else localStorage.removeItem('golf_pt_trust_device');}catch(e){}}
+// '이 기기에서 자동 로그인' (생체 미지원 기기용) — 비밀번호로 들어오며 체크한 그 계정만, 다음부터 이 기기에서 비번 없이 입장
+//  예전엔 기기 전체에 값 하나(golf_pt_trust_device)라, 한 계정이 켜면 관리자를 포함한 모든 계정이 비번 없이 열렸다 (2026-12).
+//  이제 계정 키(pwKeyOf — 비밀번호·토큰과 같은 키)별로 저장한다: golf_pt_trust_accts = {계정키:1}
+//  예전 값은 어느 계정이 켰는지 알 수 없어 넘겨받지 않고 지운다 → 켜 두었던 기기는 계정마다 비밀번호 1회 + 다시 체크
+var TRUST_ACCTS_KEY='golf_pt_trust_accts';
+function _trustAccts(){try{var o=JSON.parse(localStorage.getItem(TRUST_ACCTS_KEY)||'{}');return (o&&typeof o==='object'&&!Array.isArray(o))?o:{};}catch(e){return {};}}
+function accountTrusted(key){if(!key)return false;var o=_trustAccts();return Object.prototype.hasOwnProperty.call(o,key)&&o[key]===1;}
+function setAccountTrust(key,on){if(!key)return;try{var o=_trustAccts(),n={};Object.keys(o).forEach(function(k){if(k!==key&&o[k]===1)n[k]=1;});if(on)n[key]=1;
+  if(Object.keys(n).length)localStorage.setItem(TRUST_ACCTS_KEY,JSON.stringify(n));else localStorage.removeItem(TRUST_ACCTS_KEY);}catch(e){}}
+try{localStorage.removeItem('golf_pt_trust_device');}catch(e){}
 async function submitPassword(){var p=S.pendingRole;if(!p||S.pwBusy===p)return;var key=pwKeyOf(p.role,p.user);var typed=S.pwInput||'';
   // 서버 확인(보통 1초 안, 최대 8초) — 다시 그리면 입력칸이 비므로 버튼 글자만 바꾼다. 진행 표시는 이 요청(p)에 묶어, 취소 뒤 새 시도를 막지 않게
   S.pwBusy=p;S.pwError=false;S.pwMsg='';try{var _b=document.querySelector('.pw-modal .btn.primary');if(_b){_b.disabled=true;_b.textContent='확인 중...';}}catch(e){}
@@ -1732,8 +1742,8 @@ async function submitPassword(){var p=S.pendingRole;if(!p||S.pwBusy===p)return;v
   // 초기 비밀번호·관리자 초기화로 들어옴 → 들어간 직후 새 비밀번호 정하기 창
   S._pwForce=res.mustChange?{key:key,current:typed}:null;
   {logAudit('auth','로그인',p.user||key,{role:p.role,method:(res.via==='server'?'password':'password-'+res.via)});
-  // 생체 미지원 기기에서 '자동 로그인' 체크 시 → 이 기기 신뢰 저장
-  if(!bio.available && S.trustDevice){ setDeviceTrust(true); }
+  // 생체 미지원 기기: '자동 로그인' 체크 여부를 방금 비밀번호가 확인된 이 계정에만 저장 (체크를 풀고 들어오면 이 계정만 해제)
+  if(!bio.available){ setAccountTrust(key, !!S.trustDevice); }
   // 생체 등록 모달: (1) 아직 등록 안 됨 (2) 등록은 돼 있는데 이번에 생체 인증이 실패함(등록 정보가 풀린 것)
   //  — 예전엔 (1)만 있어서, 폰 업데이트 등으로 등록이 풀리면 다시 등록할 길이 없이 매번 비밀번호를 쳐야 했다
   //  (2026-09 갤럭시 폴드 "일주일 전부터 생체 로그인이 안 됨" 사례). 재등록은 기존 등록 정보를 덮어쓴다.
@@ -1890,13 +1900,13 @@ async function bioToggleSelf(){
     if(e&&e.name!=='NotAllowedError') alert('등록 실패: '+(e.message||e));
   }
 }
-function switchRole(){if(S.currentUser) logAudit('auth','로그아웃',S.currentUser,{});S._pwForce=null;S.showPwChange=false;S.currentRole=null;S.currentUser=null;location.hash='';try{sessionStorage.removeItem('golf_pt_auth');}catch(e){}
+function switchRole(){var _outKey=S.currentRole?pwKeyOf(S.currentRole,S.currentUser):'';if(S.currentUser) logAudit('auth','로그아웃',S.currentUser,{});S._pwForce=null;S.showPwChange=false;S.currentRole=null;S.currentUser=null;location.hash='';try{sessionStorage.removeItem('golf_pt_auth');}catch(e){}
   tokStore.clear(); setAdminKey('');   // 로그아웃 = 이 기기의 로그인 토큰·관리자 열쇠도 지움 (다음 사람이 내 이름으로 저장하지 않게)
   // 로그아웃하면 랜딩 인트로 몬타주를 다시 처음부터 재생 (로그인 페이드 인 포함)
   try{ if(window.__heroIntro && window.__heroIntro.timer) clearTimeout(window.__heroIntro.timer); }catch(e){}
   window.__heroIntro=null; window.__heroIntroPlayed=false; window.__heroLoginRevealed=false;
-  // 로그아웃 시 자동 로그인 해제 → 역할 선택 화면을 쓸 수 있게 (다음 로그인 때 재설정 가능)
-  setDeviceTrust(false);
+  // 로그아웃하면 그 계정의 자동 로그인만 해제 (다음 로그인 때 다시 체크 가능). 다른 계정이 켜 둔 것은 그대로
+  if(_outKey) setAccountTrust(_outKey,false);
   S.trustDevice=false;
   render();}
 
