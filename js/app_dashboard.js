@@ -1288,7 +1288,9 @@ function renderPerformance(){
     var _vk=function(s){ var d=(s&&s.data)||{}; return d.videoDL||d.videoMp4R2Key||d.videoClub||s.videoR2Key||null; };
     var _cap=function(s){ var d=(s&&s.data)||{}; var met=_isMetricShot(d); var c=d.carry!=null?_fmtNum(pfDistFrom(d.carry,met))+' '+pfDistU():''; return (_clubKo(d.club)||'샷')+' · '+localDay(s.ts).slice(5,10)+(c?' · '+c:''); };
     // 각 샷의 앵글별 키 — 비교 재생기에서 측면/정면/클럽 전환용
-    var _ang=function(s){ var d=(s&&s.data)||{}; var dl=d.videoDL||d.videoMp4R2Key||s.videoR2Key||null; if(dl&&(dl===d.videoClub||dl===d.videoFO)) dl=null; return {dl:dl, fo:d.videoFO||null, club:d.videoClub||null}; };
+    // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 보여 줄 때만 칸을 바로잡는다(저장 자료·발행 리포트는 그대로)
+    var _ang=function(s){ var d=(s&&s.data)||{}; var dl=d.videoDL||d.videoMp4R2Key||s.videoR2Key||null; if(dl&&(dl===d.videoClub||dl===d.videoFO)) dl=null; var a={dl:dl, fo:d.videoFO||null, club:d.videoClub||null};
+      if(typeof fixShotAngles==='function'){ try{ a=fixShotAngles(a, s&&s.ts, s&&s.bayId, !!d.videoDL); }catch(e){} } return a; };
     var bKey=_vk(ba.before), aKey=_vk(ba.after);
     var bVid=!!bKey, aVid=!!aKey;
     S._cmpBA = { b:Object.assign(_ang(ba.before),{cap:_cap(ba.before)}), a:Object.assign(_ang(ba.after),{cap:_cap(ba.after)}) };
@@ -1404,8 +1406,11 @@ function renderPerformance(){
     var views=[];
     var dlK = dm.videoDL || dm.videoMp4R2Key || sm.videoR2Key || null;
     // 대표 영상이 클럽/정면과 같은 파일이면 "측면" 탭으로 중복 표시하지 않음
-    if(dlK && dlK!==dm.videoClub && dlK!==dm.videoFO) views.push({label:'측면', key:dlK});
-    if(dm.videoFO) views.push({label:'정면', key:dm.videoFO});
+    var _av = { dl:(dlK && dlK!==dm.videoClub && dlK!==dm.videoFO) ? dlK : null, fo:dm.videoFO||null };
+    // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 보여 줄 때만 칸을 바로잡는다(저장 자료는 그대로)
+    if(typeof fixShotAngles==='function'){ try{ _av=fixShotAngles(_av, sm.ts, sm.bayId, !!dm.videoDL); }catch(e){} }
+    if(_av.dl) views.push({label:'측면', key:_av.dl});
+    if(_av.fo) views.push({label:'정면', key:_av.fo});
     if(dm.videoClub) views.push({label:'클럽', key:dm.videoClub});
     var curV = Math.min(S.perfShotView||0, Math.max(0,views.length-1));
     var vidUrl='', isMkvOnly=false;

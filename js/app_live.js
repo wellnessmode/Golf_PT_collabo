@@ -366,9 +366,13 @@ function openShotVideo(shotId){
   if((!dl && !fo && !cl) || typeof r2==='undefined' || !r2.enabled) return;
   var views = [];
   // 대표 영상이 클럽/정면과 같은 파일이면 "측면" 탭으로 중복 표시하지 않음 (정직한 라벨)
-  if(dl && dl!==cl && dl!==fo) views.push({label:'측면', key:dl});
+  var dlV = (dl && dl!==cl && dl!==fo) ? dl : null;
+  // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 저장 자료는 그대로 두고 보여 줄 때만 칸을 바로잡는다
+  if(typeof fixShotAngles==='function'){ try{ var _fx=fixShotAngles({dl:dlV, fo:fo}, s.ts, s.bayId, !!d.videoDL); dlV=_fx.dl; fo=_fx.fo; }catch(e){} }
+  if(dlV) views.push({label:'측면', key:dlV});
   if(fo) views.push({label:'정면', key:fo});
   if(cl) views.push({label:'클럽', key:cl});
+  if(!views.length) return;
   var cur = 0;
   var div = document.createElement('div'); div.className='media-overlay';
   div.onclick = function(e){ if(e.target===div) div.remove(); };
@@ -2276,12 +2280,15 @@ function renderOrigPanel(){
         var metric=(d._units&&d._units.dist==='m')||d._src==='trackman_io';
         var carry=d.carry!=null&&d.carry!==''?(Math.round((metric?parseFloat(d.carry):parseFloat(d.carry)*0.9144)*10)/10)+'m':'';
         var who=s.memberName?esc(s.memberName):'<span class="unassigned-tag">미배정</span>';
+        // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 이 타석·시각이 '반대로 저장된' 기간이면 측면/정면 이름표만 서로 바꾼다
+        var _sw=(typeof angleSwapActive==='function') && angleSwapActive(s.bayId, s.ts);
+        var _ak=function(k){ return _sw ? (k==='dl'?'fo':(k==='fo'?'dl':k)) : k; };
         // 앵글별 변환 진단(에이전트 v11+): 길이·fps·적용 배율 — 정면이 느리게 보일 때 원인을 바로 볼 수 있게
         var vm=d._vidMeta, vmTxt='';
         if(vm && typeof vm==='object'){
           vmTxt=['dl','fo','club'].filter(function(k){return vm[k];}).map(function(k){
             var m=vm[k]; var applied=(m.sp&&m.sp>1)?'·×'+m.sp:('·보정없음'+((m.cfg&&m.cfg>1)?'(요청 ×'+m.cfg+')':''));
-            return ({dl:'측면',fo:'정면',club:'클럽'})[k]+' '+(m.dur!=null?m.dur+'s':'')+(m.fps?'·'+m.fps+'fps':'')+applied;
+            return ({dl:'측면',fo:'정면',club:'클럽'})[_ak(k)]+' '+(m.dur!=null?m.dur+'s':'')+(m.fps?'·'+m.fps+'fps':'')+applied;
           }).join(' | ');
           if(vmTxt) vmTxt='<span class="orig-m" title="변환 진단: 파일 길이·fps·적용 배율">🎚 '+esc(vmTxt)+'</span>';
         }
@@ -2292,7 +2299,7 @@ function renderOrigPanel(){
           ['dl','fo','club','scene'].forEach(function(k){
             if(!o[k]) return;
             var mb=(o.bytes&&o.bytes[k])?' '+(o.bytes[k]/1e6).toFixed(0)+'MB':'';
-            act+='<button class="small-btn" onclick="downloadShotVideo(this,'+jsq(r2.url(o[k]))+','+jsq(_origFname(s,k,o[k]))+')">⬇ '+ANG[k]+' 원본'+mb+'</button>';
+            act+='<button class="small-btn" onclick="downloadShotVideo(this,'+jsq(r2.url(o[k]))+','+jsq(_origFname(s,_ak(k),o[k]))+')">⬇ '+ANG[_ak(k)]+' 원본'+mb+'</button>';
           });
         } else if(d._origReq==1){
           var mins=d._origReqAt?Math.floor((Date.now()-Date.parse(d._origReqAt))/60000):0;
