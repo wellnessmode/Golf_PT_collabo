@@ -376,6 +376,7 @@ function _render(){
       </div>
 
       ${(typeof renderInbodyCard==='function')?renderInbodyCard(mid):''}
+      ${(typeof renderMeasureCard==='function')?renderMeasureCard(mid):''}
 
       <div class="section-card">
         <div class="section-header open" style="cursor:default">
@@ -432,6 +433,7 @@ function _render(){
       </div>
       <div class="form-group"><label class="form-label">담당자</label><div class="radio-group">${INSTRUCTORS.map(function(inst){var canPick=inst.name===S.currentUser||S.currentRole==='admin';var sel=S.newSession.author===inst.name?(inst.role==='pro'?' sel-pro':' sel-trainer'):'';if(!canPick) return '<div class="radio-opt disabled" style="opacity:0.4;pointer-events:none">'+inst.name+'</div>';return '<div class="radio-opt'+sel+'" onclick="updateNS(\'author\',\''+inst.name+'\')">'+ inst.name+'</div>';}).join('')}</div></div>
       ${sessionKindPickerHtml()}
+      ${(typeof measLogBarHtml==='function')?measLogBarHtml():''}
       ${S.newSession._aiPending?'<div class="ai-pending">🤖 AI가 레슨 내용을 정리하는 중 · '+(typeof _cntdnHtml==='function'?_cntdnHtml(S.newSession._aiPendingAt,20):'약 20초')+' — 기다릴 필요 없이 지금 저장해도 완료되면 자동 반영됩니다</div>':''}
       ${(!S.newSession._aiPending&&S.newSession._aiFailed)?'<div class="ai-pending" style="background:#fdecec;color:#993c1d">⚠️ AI 정리 실패 — 아래는 받아쓰기 메모입니다. <button type="button" class="ex-add-btn" onclick="retryAiSummarize()">🤖 AI 정리 다시 시도</button>'+(S.newSession._aiFailReason?'<div style="font-size:11px;margin-top:5px;opacity:.85;word-break:break-all">사유: '+String(S.newSession._aiFailReason).replace(/</g,"&lt;")+'</div>':'')+'</div>':''}
       ${(!S.newSession._aiPending&&S.newSession._aiAlt)?'<div class="ai-pending">🤖 AI 정리가 준비됐습니다 (수정 중이어서 자동 반영 안 함) <button type="button" class="ex-add-btn" onclick="applyAiAlt()">AI 정리로 교체</button></div>':''}
@@ -491,6 +493,7 @@ function _render(){
   })() : ''}
 
   ${(typeof renderInbodyModal==='function')?renderInbodyModal():''}
+  ${(typeof renderMeasNewModal==='function')?renderMeasNewModal():''}
   ${(typeof renderInbodyInbox==='function')?renderInbodyInbox():''}
   ${renderHandoverModal()}
   ${renderConsentEdit()}
@@ -560,7 +563,7 @@ function toggleAssess(){S.assessOpen=!S.assessOpen; render();}
 function toggleWarningBanner(){S.warningBannerCollapsed=!S.warningBannerCollapsed; render();}
 function setFilter(f){S.filterAuthor=f; render();}
 function setKindFilter(k){S.filterKind=k; render();}
-function openAddSession(){S.newSession={date:today(),time:nowHalfHour(),author:S.currentUser||'',content:'',media:[],mediaUrls:['',''],kind:defaultSessionKind(S.selectedMember)}; S.showAddSession=true; render();}
+function openAddSession(){S.newSession={date:today(),time:nowHalfHour(),author:S.currentUser||'',content:'',media:[],mediaUrls:['',''],kind:defaultSessionKind(S.selectedMember)}; try{ if(typeof measLogPrefill==='function') measLogPrefill(); }catch(e){} S.showAddSession=true; render();}
 
 // ============ 운동 빠른추가 픽커 ============
 function openExercisePicker(){S.exercisePicker={open:true,query:'',category:'all',selected:[]};render();setTimeout(function(){var inp=document.querySelector('.ex-picker-search input');if(inp) inp.focus();},50);}

@@ -514,6 +514,14 @@ function _patchLivePartials(){
       var bayId = card.getAttribute('data-bay');
       var act = S.activeSessions[bayId];
       if(!act) return false;
+      // 측정 블록(측정 중 클럽별 샷 수) 갱신 — 두 모드 공통. 내용이 바뀐 때만 바꿔 끼운다 (v10.06)
+      try{
+        var _mEl = card.querySelector('.meas-live');
+        if(_mEl && typeof measLiveSig==='function' && _mEl.getAttribute('data-msig') !== measLiveSig(bayId, act)){
+          var _mHtml = measLiveHtml(bayId, act);
+          if(_mHtml) _mEl.outerHTML = _mHtml;
+        }
+      }catch(e){}
       if(bayMode(bayId, act) !== 'lesson') continue;
       var existing = card.querySelector('.pending-shots');
       var newHTML = _buildPendingShotsHTML(bayId);
@@ -527,7 +535,7 @@ function _patchLivePartials(){
         }
       } else if(existing){
         // 비었으면 안내 문구로 교체 (사용자가 모두 저장/버림 한 후)
-        existing.outerHTML = '<div class="bay-auto">🎯 공을 치면 여기에 <strong>최근 샷</strong>이 떠요 — 좋은 것만 저장</div>';
+        existing.outerHTML = act._measFrom ? '' : '<div class="bay-auto">🎯 공을 치면 여기에 <strong>최근 샷</strong>이 떠요 — 좋은 것만 저장</div>';   // 측정 중에는 모두 저장 — 안내 생략 (v10.06)
       }
       // '저장된 샷 N개' 카운트도 갱신
       var shotsEl = card.querySelector('.bay-shots');
@@ -1234,6 +1242,8 @@ async function endLiveSession(bayId){
   try{ window.__busyHold = Date.now() + 15000; }catch(e){}   // 종료 처리~일지 카드 열림 사이 SW 리로드 보류
   var transcript = act._transcript||'', memberId = act.memberId, author = act.author;
   var _bkAct = { startedAt: act.startedAt };   // 서버 백업 키 계산용 (삭제 전에 캡처)
+  // 측정 중에 종료하면 측정 기록을 먼저 만든다 — 바로 열리는 일지의 [트랙맨] 줄에 평균·표준편차가 들어가게 (v10.06)
+  try{ if(act._measFrom && typeof measLiveFinish==='function') measLiveFinish(bayId, true); }catch(e){}
   if(S.voiceBay===bayId) stopVoice(bayId);
   delete S.activeSessions[bayId];
   try{ if(S._psShowAll) delete S._psShowAll[bayId]; }catch(e){}   // 전체 샷 보기 토글 초기화
@@ -1261,6 +1271,7 @@ async function endLiveSession(bayId){
     S.selectedMember = memberId;
     var _w = _lessonWhen(_bkAct.startedAt);
     S.newSession = {date:_w.date, time:_w.time, author:author||S.currentUser||'', content:'', media:[], mediaUrls:['','']};
+    try{ if(typeof measLogPrefill==='function') measLogPrefill(); }catch(e){}   // 그날 측정 기록이 있으면 [트랙맨] 줄로 미리 넣는다 (v10.06)
     S.showAddSession = true;
     liveToast('⏹ '+bay.name+' 세션 종료 — 세션 카드를 작성하세요','ok');
   }
@@ -2056,8 +2067,13 @@ function openVoiceDraft(memberId, author, transcript, startedAt){
   var summary='';
   if(todayShots.length){
     var carries=todayShots.map(function(s){return parseFloat(s.data&&s.data.carry)||0;}).filter(Boolean);
-    summary='\n\n[트랙맨] 저장된 샷 '+todayShots.length+'개'+(carries.length?' · 베스트 캐리 '+Math.max.apply(null,carries)+'yd':'');
+    // 트랙맨 값은 m 단위 — 그날 샷이 전부 m 이면 m 로 적는다 (m 값에 yd 가 붙던 것 바로잡음, v10.06). 야드로 들어온 옛 샷이 섞이면 예전 표기 그대로
+    var _allM=(typeof _isMetricShot==='function') && todayShots.every(function(s){ return _isMetricShot(s.data||{}); });
+    var _best=carries.length?Math.max.apply(null,carries):0;
+    summary='\n\n[트랙맨] 저장된 샷 '+todayShots.length+'개'+(carries.length?' · 베스트 캐리 '+(_allM?(Math.round(_best*10)/10)+'m':_best+'yd'):'');
   }
+  // 그날 측정 기록이 있으면 평균·표준편차를 [트랙맨] 줄에 붙인다 — 한 줄로 유지(AI 정리가 이 한 줄만 떼어 두었다가 다시 붙인다) (v10.06)
+  try{ var _mTxt=(typeof measLogText==='function')?measLogText(memberId,_w.date):''; if(_mTxt) summary=summary?(summary+' · '+_mTxt):('\n\n[트랙맨] '+_mTxt); }catch(e){}
   S.showLiveSession=false; S.selectedMember=memberId; S.editSessionId=null;
   if(recConsentState(m)==='no'){
     // 녹음·AI 정리를 거부한 회원 (v9.99) — 메모를 그대로 일지 칸에 옮기고 AI 로 보내지 않는다(녹음 원문으로도 저장 안 함)
@@ -2640,7 +2656,7 @@ function renderBayCard(bay, canCoach, isAdmin){
       body += '<div class="bay-mode-row"><span class="bay-mode lesson">레슨 · 선별 저장</span>'
             + '<button class="mode-switch" onclick="setBayMode(\''+safeId(bay.id)+'\',\'practice\')">연습으로</button></div>';
       var hasPending = (typeof pendingShotsForBay==='function') && pendingShotsForBay(bay.id).length>0;
-      if(!hasPending){
+      if(!hasPending && !act._measFrom){   // 측정 중에는 모두 저장되므로 '좋은 것만 저장' 안내를 숨긴다 (v10.06)
         body += '<div class="bay-auto">🎯 공을 치면 여기에 <strong>최근 샷</strong>이 떠요 — 좋은 것만 저장</div>';
       }
     } else {
@@ -2649,6 +2665,8 @@ function renderBayCard(bay, canCoach, isAdmin){
             + '<button class="mode-switch" onclick="setBayMode(\''+safeId(bay.id)+'\',\'lesson\')">레슨으로</button></div>';
       body += '<div class="bay-auto">🎯 공을 치면 트랙맨이 <strong>모두 자동 저장</strong>합니다</div>';
     }
+    // 📏 측정 — 누른 뒤 친 샷은 모드와 상관없이 모두 저장하고 평균·표준편차를 자동 계산 (v10.06, app_measure.js)
+    if(canCoach && typeof measLiveHtml==='function'){ try{ body += measLiveHtml(bay.id, act); }catch(e){} }
   }
   body += '<div class="bay-actions">';
   body += '<button class="btn bay-end-btn" onclick="endLiveSession(\''+safeId(bay.id)+'\')">⏹ 종료</button>';
