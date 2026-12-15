@@ -2404,7 +2404,7 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
   .ib-form-grid{grid-template-columns:repeat(2,1fr)}
 }
 
-/* ============ 트랙맨 측정 (v10.04) — js/app_measure.js ============ */
+/* ============ 트랙맨 측정 (v10.06) — js/app_measure.js ============ */
 :root{ --tm:#1f5fbf; --tm-bg:#eaf1fc; --tm-brd:#c4d7f3; }
 .dot-tm{background:var(--tm)}
 .tm-peek{display:flex;flex-wrap:wrap;gap:14px;padding:0 16px 12px;font-size:13px;color:var(--tx)}
