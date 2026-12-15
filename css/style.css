@@ -2403,3 +2403,85 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
   .ib-change-grid{grid-template-columns:repeat(2,1fr)}
   .ib-form-grid{grid-template-columns:repeat(2,1fr)}
 }
+
+/* ============ 트랙맨 측정 (v10.04) — js/app_measure.js ============ */
+:root{ --tm:#1f5fbf; --tm-bg:#eaf1fc; --tm-brd:#c4d7f3; }
+.dot-tm{background:var(--tm)}
+.tm-peek{display:flex;flex-wrap:wrap;gap:14px;padding:0 16px 12px;font-size:13px;color:var(--tx)}
+.tm-peek b{font-size:15px;margin:0 2px}
+.tm-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:4px 16px 10px}
+.tm-hint{font-size:12px;color:#6b7480}
+.tm-list-h{padding:6px 16px 8px;font-size:13px;font-weight:700;color:#2b3340}
+.tm-list-h small{display:block;font-weight:500;font-size:11.5px;color:#7a828c;margin-top:2px}
+.tm-rec{margin:0 16px 10px;border:1px solid var(--brd);border-radius:var(--r);background:#fff;overflow:hidden}
+.tm-rec.open{border-color:var(--tm-brd)}
+.tm-rec-h{padding:10px 12px;cursor:pointer}
+.tm-rec.open .tm-rec-h{background:var(--tm-bg);border-bottom:1px solid var(--tm-brd)}
+.tm-rec-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:#1d2530}
+.tm-rec-n{font-size:12px;color:#6b7480}
+.tm-rec-s{font-size:12.5px;color:#4a5260;margin-top:3px}
+.tm-rec-chev{float:right;font-size:10px;color:#8a929c}
+.tm-badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
+.tm-badge.before{background:#eef0f3;color:#4a5260}
+.tm-badge.after{background:var(--tm);color:#fff}
+.tm-rec-foot{padding:8px 12px 10px;text-align:right}
+.tm-club{padding:10px 12px 4px}
+.tm-club + .tm-club{border-top:1px dashed var(--brd)}
+.tm-club-h{font-size:13.5px;color:#1d2530;margin-bottom:6px}
+.tm-club-h small{color:#6b7480;font-weight:500}
+.tm-change .tm-club-h{margin-top:8px}
+.tm-warn{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:#a15c00;background:#fff3dc;border-radius:999px;padding:1px 7px}
+.tm-warn-box{background:#fff3dc;color:#7a4303}
+.tm-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.tm-table th{font-size:12px;font-weight:700;color:#4a5260;text-align:right;padding:6px 8px;border-bottom:2px solid var(--tm-brd);white-space:nowrap}
+.tm-table td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--brd);white-space:nowrap}
+.tm-table th.tm-l,.tm-table td.tm-l{text-align:left;white-space:normal}
+.tm-table td.tm-l small,.tm-table td small{color:#7a828c;font-weight:500}
+.tm-table td b{font-size:14.5px}
+.tm-table tr.tm-grp td{text-align:left;font-size:11.5px;font-weight:700;color:var(--tm);background:var(--tm-bg);padding:4px 8px;border-bottom:1px solid var(--tm-brd)}
+.tm-n{margin-left:4px;font-size:11px}
+.tm-na{color:#b3b9c0}
+.tm-shots-btn{margin:8px 0 6px;font-size:12px;font-weight:700;color:var(--tm);background:transparent;border:1px solid var(--tm-brd);border-radius:14px;padding:5px 12px;cursor:pointer;font-family:var(--font)}
+.tm-shots-wrap{overflow-x:auto}
+.tm-shots{width:100%;border-collapse:collapse;font-size:12.5px;min-width:520px}
+.tm-shots th{font-size:11.5px;font-weight:700;color:#4a5260;text-align:right;padding:5px 6px;border-bottom:1px solid var(--tm-brd);white-space:nowrap}
+.tm-shots td{text-align:right;padding:6px;border-bottom:1px solid var(--brd);white-space:nowrap}
+.tm-shots th:first-child,.tm-shots td:first-child{text-align:left}
+.tm-shots tbody tr{cursor:pointer}
+.tm-shots tr.off td{color:#a3a9b1;background:#f5f6f8}
+.tm-chk{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef0f3;color:#6b7480}
+.tm-chk.on{background:var(--tm-bg);color:var(--tm)}
+.tm-legend{font-size:11.5px;color:#5b6470;margin:8px 0 6px;line-height:1.6}
+.tm-change{margin:0 16px 12px;border:1px solid var(--tm-brd);background:#f6f9fe;border-radius:var(--r);padding:10px 12px}
+.tm-change-h{font-size:13.5px;font-weight:700;color:var(--tm)}
+.tm-change-h small{display:block;font-weight:500;font-size:12px;color:#5b6470;margin-top:2px}
+.tm-change .tm-table{background:#fff;border-radius:8px}
+.tm-d{font-size:12.5px;font-weight:700;color:#1d2530}
+.tm-d.good{color:#0a8a4a}
+.tm-d.bad{color:#c0392b}
+.tm-d.same{color:#8a929c}
+.tm-modal{width:520px;max-width:96vw}
+.tm-days{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow-y:auto}
+.tm-day{border:1px solid var(--brd);border-radius:var(--r);padding:9px 12px;cursor:pointer;font-size:13.5px}
+.tm-day span{display:block;font-size:12px;color:#5b6470;margin-top:2px}
+.tm-day.sel{border-color:var(--tm);background:var(--tm-bg)}
+.tm-logbar{background:var(--tm-bg);border-color:var(--tm-brd);color:var(--tm)}
+/* 수업 센터 타석 카드의 측정 블록 */
+.meas-live{margin:8px 0 10px}
+.meas-start-btn{width:100%;display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 12px;font-weight:800;font-size:14px;border-radius:12px;background:var(--tm-bg);color:var(--tm);border:1px solid var(--tm-brd)}
+.meas-start-btn small{font-size:11px;font-weight:500;color:#4a6591;line-height:1.4}
+.meas-on{border:2px solid var(--tm);background:var(--tm-bg);border-radius:12px;padding:10px 12px}
+.meas-on-h{font-size:13px;font-weight:800;color:var(--tm);display:flex;align-items:center;gap:6px}
+.meas-dot{width:9px;height:9px;border-radius:50%;background:var(--tm);flex:none;animation:measPulse 1.2s ease-in-out infinite}
+@keyframes measPulse{0%,100%{opacity:1}50%{opacity:.25}}
+.meas-on-cnt{font-size:14px;color:#1d2530;margin:6px 0 2px}
+.meas-on-cnt b{font-size:17px}
+.meas-on-sub{font-size:11.5px;color:#4a6591}
+.meas-on-act{display:flex;align-items:center;gap:8px;margin-top:8px}
+.meas-fin-btn{flex:1;font-weight:800}
+.meas-done{font-size:12.5px;font-weight:700;color:var(--tm);background:var(--tm-bg);border:1px solid var(--tm-brd);border-radius:10px;padding:7px 10px;margin-bottom:6px}
+.meas-done small{display:block;font-weight:500;color:#4a6591;margin-top:1px}
+@media (max-width:720px){
+  .tm-table{font-size:12.5px}
+  .tm-table th,.tm-table td{padding:6px 5px}
+}
