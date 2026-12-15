@@ -19,13 +19,16 @@
 
   function sessionHtml(d) {
     var st = ts(d.d), en = ts(d.e), no = num(d.no), tot = num(d.tot);
-    var meta = [];
-    if (st) meta.push(U.ymdw(st) + ' ' + U.hm(st) + (en ? '–' + U.hm(en) : ''));
-    if (st && en && en > st) meta.push(Math.round((en - st) / 60000) + '분');
-    if (no) meta.push(tot ? tot + '회 중 ' + no + '회차' : no + '회차');
-    var h = '<section class="hero"><p class="kind">PT 수업 리포트</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta.join(' · ')) + '</p></section>';
-    if (str(d.sm)) h += card('오늘 수업 요약', '<p class="sum">' + esc(str(d.sm, 1200)) + '</p>');
+    var mins = st && en && en > st ? Math.round((en - st) / 60000) : 0;
+    var meta = st ? U.ymdw(st) + ' ' + U.hm(st) + (en ? '–' + U.hm(en) : '') : '';
     var ex = arr(d.ex, 30).filter(function (r) { return Array.isArray(r) && str(r[0]); });
+    var h = '<section class="hero"><p class="kind">PT 수업 리포트</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
+    var tiles = [];
+    if (no) tiles.push('<div class="stat"><b>' + no + (tot ? '<small>/ ' + tot + '</small>' : '') + '</b><span>회차</span></div>');
+    if (mins) tiles.push('<div class="stat"><b>' + mins + '<small>분</small></b><span>수업 시간</span></div>');
+    if (ex.length) tiles.push('<div class="stat"><b>' + ex.length + '<small>개</small></b><span>오늘 한 운동</span></div>');
+    if (tiles.length) h += '<section class="tiles n' + tiles.length + '">' + tiles.join('') + '</section>';
+    if (str(d.sm)) h += card('오늘 수업 요약', '<p class="sum">' + esc(str(d.sm, 1200)) + '</p>');
     if (ex.length) h += card('오늘 한 운동', '<ul class="ex">' + ex.map(function (r) {
       return '<li><span class="ex-n">' + esc(str(r[0], 60)) + '</span>' + (str(r[1]) ? '<span class="tag">' + esc(str(r[1], 12)) + '</span>' : '') + '<span class="ex-s">' + esc(str(r[2], 200)) + '</span>' + (str(r[3]) ? '<span class="ex-m">' + esc(str(r[3], 200)) + '</span>' : '') + '</li>';
     }).join('') + '</ul>');
