@@ -221,6 +221,19 @@
     });
     return { focus: '', items: items, by: 'rule' };
   };
+  // AI 가 만든 다음 계획에서 횟수(시간 운동은 초·분) 칸이 비어 오면, 오늘 기록 기준 규칙 초안의 같은 운동 값으로 채운다.
+  // 규칙 초안에 없는 운동은 지어내지 않고 빈 칸으로 둔다.
+  L.fillPlanGaps = function (plan, rule) {
+    if (!plan || !Array.isArray(plan.items)) return plan;
+    var by = {};
+    ((rule && rule.items) || []).forEach(function (it) { if (it && it.name) by[U.norm(it.name)] = it; });
+    plan.items.forEach(function (it) {
+      if (!it || it.reps != null) return;
+      var r = by[U.norm(it.name)];
+      if (r && r.reps != null) { it.reps = r.reps; it.unit = r.unit || it.unit; }
+    });
+    return plan;
+  };
   L.planItemText = function (it) {
     var a = [];
     if (it.w != null && it.w !== '') a.push(U.fnum(it.w) + 'kg');
