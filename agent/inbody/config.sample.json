@@ -1,8 +1,8 @@
 {
   "SUPABASE_URL": "https://cacytkmijttyeasmhvhq.supabase.co",
-  "SUPABASE_ANON_KEY": "<Supabase anon 키>",
+  "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNhY3l0a21panR0eWVhc21odmhxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU5MjAyMjUsImV4cCI6MjA5MTQ5NjIyNX0.ovjMFi4WSB18KeTm7MNd4jmvKEmMamObyclMjgXomNg",
   "STAFF_TOKEN": "",
-  "watchDir": "C:\\LookinBody120\\Export",
+  "watchDir": "C:\\LookinBody120\\EMR\\CSV",
   "subfolders": true,
   "intervalSec": 10,
   "processExisting": false,

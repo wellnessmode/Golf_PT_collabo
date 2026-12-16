@@ -90,7 +90,7 @@ function parseCsv(text){
 // 실제 CSV 의 칸 이름은 인바디 기종·프로그램 버전·언어 설정마다 다를 수 있다 → 여러 이름을 받아 준다.
 // 맞지 않으면 config.json 의 "columns" 에 실제 칸 이름을 적으면 그것을 먼저 쓴다.
 var ALIASES = {
-  datetime:['측정일시','검사일시','측정일자시간','testdatetime','datetimes','testdate/time'],
+  datetime:['측정일시','검사일시','측정일자시간','testdatetime','datetimes','testdate/time','검사일자시간'],
   date:    ['측정일','측정일자','측정날짜','검사일','검사일자','testdate','date'],
   time:    ['측정시간','측정시각','검사시간','testtime','time'],
   id:      ['id','아이디','회원번호','등록번호','userid','user id','회원id'],
@@ -106,9 +106,10 @@ var ALIASES = {
   score:   ['인바디점수','inbodyscore','점수','score']
 };
 // 표준 범위·상하한·목표 같은 칸은 측정값이 아니므로 건너뛴다
-var SKIP = /(하한|상한|표준|범위|최소|최대|목표|적정|조절|변화|lower|upper|limit|range|min|max|target|control|normal|change)/i;
+var SKIP = /(하한|상한|표준|범위|최소|최대|목표|적정|조절|변화|생년|생일|등록일|가입|lower|upper|limit|range|min|max|target|control|normal|change|birth|registration)/i;
 function normHead(h){
-  return String(h == null ? '' : h).replace(/^﻿/, '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[\s_\-.:·]/g, '').toLowerCase();
+  // LookinBody120 CSV 는 칸 이름 앞에 번호가 붙는다: "15. Weight", "33. SMM (Skeletal Muscle Mass)"
+  return String(h == null ? '' : h).replace(/^\uFEFF/, '').replace(/^\s*\d+\s*\.\s*/, '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[\s_\-.:·\/]/g, '').toLowerCase();
 }
 function mapColumns(header, override){
   var idx = {}, used = {};

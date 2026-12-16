@@ -24,19 +24,22 @@
 
 준비물: Node.js LTS (https://nodejs.org), 이 폴더(agent/inbody) 전체
 
-1. LookinBody120 설정에서 측정 결과를 CSV로 자동 저장하도록 켜고, 저장 폴더를 정합니다.
-   (메뉴 이름은 버전마다 다를 수 있습니다. 인바디 고객센터에 "LookinBody120 CSV 자동 저장 폴더 설정"을 물어보면 됩니다.)
-2. 이 폴더의 config.sample.json 을 복사해 config.json 을 만들고 채웁니다.
-   - SUPABASE_URL, SUPABASE_ANON_KEY: 타석 PC의 agent/config.json 과 같은 값
-   - STAFF_TOKEN: 서버 잠금(supabase_lock.sql)을 켜 둔 경우에만, 직원 토큰
-   - watchDir: 1번에서 정한 CSV 저장 폴더 (경로의 \ 는 \\ 로 두 번)
-3. 시험: 명령 프롬프트에서 이 폴더로 가서
-   `node inbody-agent.js --test "CSV파일경로"`
-   서버에 아무것도 보내지 않고, 어느 칸을 체중·골격근량 등으로 읽었는지와 최근 측정 5건을 보여 줍니다.
-   칸이 (없음)으로 나오면 config.json 의 columns 에 실제 칸 이름을 적습니다. 예:
-   `"columns": {"w": "Weight(kg)", "smm": "SMM", "datetime": "Test Date"}`
-   (항목 이름: datetime, date, time, id, name, phone, w, smm, bfm, pbf, bmi, bmr, vfl, score)
-4. 인바디_설치_자동시작.bat 더블클릭. PC를 켤 때마다 창 없이 실행됩니다.
+3호점(InBody270, LookinBody120 5.4)은 측정 한 번에 `C:\LookinBody120\EMR\CSV` 에 `회원번호_검사일시.csv` 파일이 하나씩 생깁니다.
+칸 이름 앞에 번호가 붙은 영어 칸("15. Weight", "33. SMM (Skeletal Muscle Mass)" 등), EUC-KR 글자이며 그대로 읽습니다
+(columns 설정 필요 없음, tests/inbody_agent.test.js 로 확인). config.sample.json 은 이 폴더와 앱 서버 주소·공개 키로 채워져 있습니다.
+
+1. Node.js LTS 설치.
+2. 이 폴더를 공용 PC에 복사(예: `C:\GolfPT\inbody`).
+3. 인바디_설치_자동시작.bat 더블클릭. config.json 이 없으면 config.sample.json 을 복사해 만들고,
+   PC를 켤 때마다 창 없이 실행되게 등록한 뒤 바로 실행합니다.
+4. 다음 인바디 측정 1건 뒤 이 폴더의 inbody-agent.log 에 "회원 기록" 또는 "대기함" 줄이 생기는지 확인.
+
+다른 매장·다른 폴더라면 config.json 의 watchDir 을 고칩니다(경로의 \ 는 \\ 로 두 번).
+서버 잠금(worker/supabase_lock.sql)을 켠 뒤에는 STAFF_TOKEN 에 직원 토큰을 넣어야 올라갑니다.
+칸을 못 읽는 CSV 는 `node inbody-agent.js --test "CSV파일경로"` 로 확인합니다. 서버에 보내지 않고 읽은 칸과 최근 측정 5건을 보여 줍니다.
+칸이 (없음)으로 나오면 config.json 의 columns 에 실제 칸 이름을 적습니다. 예:
+`"columns": {"w": "Weight(kg)", "smm": "SMM", "datetime": "Test Date"}`
+(항목 이름: datetime, date, time, id, name, phone, w, smm, bfm, pbf, bmi, bmr, vfl, score)
 
 처음 켤 때 폴더에 이미 있던 옛 측정은 올리지 않습니다. 옛 측정까지 올리려면 처음 켜기 전에 config.json 의 processExisting 을 true 로 둡니다.
 
