@@ -16,8 +16,11 @@ if errorlevel 1 (
 )
 
 if not exist "%~dp0config.json" (
-  echo  [주의] config.json 이 없습니다.
-  echo         config.sample.json 을 config.json 으로 복사하고 내용을 채워주세요.
+  copy /y "%~dp0config.sample.json" "%~dp0config.json" >nul
+  echo  config.json 을 만들었습니다. CSV 폴더: C:\LookinBody120\EMR\CSV
+)
+if not exist "%~dp0config.json" (
+  echo  [오류] config.json 을 만들지 못했습니다.
   echo.
   pause
   exit /b
