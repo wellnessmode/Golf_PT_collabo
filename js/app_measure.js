@@ -1,4 +1,4 @@
-// ============ 트랙맨 측정 (v10.06) ============
+// ============ 트랙맨 측정 (v10.06 · v10.07 항목 정리) ============
 // 체험·70분 분석 때 측정기록지에 손으로 적고 계산하던 '클럽마다 10구 평균·표준편차'를 앱이 저장된 샷에서 바로 계산한다.
 //
 // 쓰는 법 — 수업 센터 타석 카드의 [📏 측정 시작]을 누르고 친다 → [측정 마침](또는 수업 종료) → 회원 화면 [트랙맨 측정] 칸에 기록이 생긴다.
@@ -35,10 +35,10 @@ var MEAS_FIELDS = [
   {k:'cs',    label:'클럽스피드',        unit:'m/s', grp:'t', good:1,  dec:1},
   {k:'fa',    label:'페이스앵글',        unit:'°',   grp:'t', good:0,  dec:1},
   {k:'cp',    label:'클럽패스',          unit:'°',   grp:'t', good:0,  dec:1},
-  {k:'fp',    label:'페이스 투 패스',    unit:'°',   grp:'t', good:0,  dec:1},
-  {k:'sm',    label:'스매시팩터',        unit:'',    grp:'t', good:0,  dec:2},
-  {k:'aa',    label:'어택앵글 (참고)',   unit:'°',   grp:'t', good:0,  dec:1}
+  {k:'fp',    label:'페이스 투 패스',    unit:'°',   grp:'t', good:0,  dec:1}
 ];
+// v10.07 — 스매시팩터(sm)·어택앵글(aa)은 표준 지표에서 빼기로 해(2026-12-15 결정) 위 목록에서 뺐다 → 표·비교에 나오지 않는다.
+//  샷별 값은 기록에 계속 담아 둔다(MEAS_COLS). 이미 만든 기록도 그대로 읽힌다(기록마다 자기 cols 를 갖고 있음).
 
 function measRole(){ return S.currentRole==='pro' || S.currentRole==='trainer' || S.currentRole==='admin'; }
 function _tmParse(v){ try{ var o=JSON.parse(v&&v.note||''); return (o&&typeof o==='object')?o:null; }catch(e){ return null; } }
