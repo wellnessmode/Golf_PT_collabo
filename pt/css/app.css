@@ -378,6 +378,50 @@ details summary { font-size: 14px; font-weight: 600; cursor: pointer; padding: 6
 .toast { max-width: 560px; background: var(--tx); color: var(--on-ac); font-size: 14px; font-weight: 700; padding: 12px 14px; border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, .6); }
 .toast.warn { background: var(--ac); }
 
+/* ---------- 종목 아이콘 · 최고 기록 · 볼륨 (1.2.0) ---------- */
+.xi { display: inline-flex; align-items: center; justify-content: center; padding: 4px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line-2); color: var(--tx); margin-right: 9px; vertical-align: middle; flex: none; }
+.xi-svg { display: block; }
+.ex-t .ex-n { vertical-align: middle; }
+.tag.eq { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.xi-eq { flex: none; }
+.tag.pr { background: var(--ac); border-color: var(--ac); color: var(--on-ac); font-weight: 800; }
+.ex-f { align-items: center; flex-wrap: wrap; }
+.ex-vol { margin-left: auto; font-size: 12.5px; color: var(--tx-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ex-links { display: flex; flex-wrap: wrap; gap: 0 18px; border-top: 1px solid var(--line); margin-top: 6px; }
+.vol-line { margin: 2px 0 12px; font-size: 14px; }
+.vol-line b { display: block; font-weight: 800; font-variant-numeric: tabular-nums; }
+.vol-line small { display: block; font-size: 12px; color: var(--tx-3); }
+.vol-line:empty { display: none; }
+.tbl .tag { margin-left: 4px; }
+
+/* 옮긴 기록: 점선 네모로 구분 */
+.dot.old { border-style: dashed; border-radius: 2px; }
+.row-r.old { color: var(--tx-3); font-weight: 600; }
+.st-pill.old { border-style: dashed; color: var(--tx-3); }
+.st-pill.old::before { border-radius: 2px; border-style: dashed; }
+
+/* 녹음 입력과 소리 막대 */
+.rec-in { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--tx-2); }
+.rec-in-t { flex: 1 1 150px; min-width: 0; }
+.lv { position: relative; display: inline-block; width: 72px; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; flex: none; }
+.lv i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ac); border-radius: 4px; transition: width .2s linear; }
+.lv.big { width: 100%; height: 12px; flex-basis: 100%; margin: 4px 0; }
+audio { display: block; width: 100%; margin-top: 8px; }
+
+/* 가져오기 결과 */
+.kv > p { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+
+/* 종목 그래프 */
+.xc { display: block; width: 100%; height: auto; margin: 10px 0; }
+.xc-grid { stroke: var(--line-2); stroke-width: 1; }
+.xc-t { fill: var(--tx-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.xc-line { fill: none; stroke: var(--tx); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.xc-dot { fill: var(--card); stroke: var(--tx-2); stroke-width: 1.6; }
+.xc-dot.pr { fill: var(--ac); stroke: var(--ac); }
+.xc-k { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--tx-2); flex: none; }
+.xc-k.line { width: 16px; height: 0; border: 0; border-top: 2px solid var(--tx); border-radius: 0; }
+.xc-k.pr { background: var(--ac); border-color: var(--ac); }
+
 @media (min-width: 520px) {
   .page { padding: 16px 16px 8px; }
   .ib-grid { grid-template-columns: repeat(4, 1fr); }
@@ -396,4 +440,5 @@ details summary { font-size: 14px; font-weight: 600; cursor: pointer; padding: 6
   .dot.pulse, .mic-btn.on { animation: none; }
   .spin { animation-duration: 2s; }
   .switch, .switch i { transition: none; }
+  .lv i { transition: none; }
 }

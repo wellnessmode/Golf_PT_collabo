@@ -5,7 +5,7 @@
   var U = NG.U, L = NG.L, DB = NG.DB;
 
   var S = NG.S = { ready: false, set: {}, members: [], sessions: [], inbody: [], ledger: [], sttErr: '' };
-  var DEF = { trainer: '', branch: '', lessonMin: 50, autoEnd: true, segSec: 180, recOn: true, onboarded: false };
+  var DEF = { trainer: '', branch: '', lessonMin: 50, autoEnd: true, segSec: 180, recOn: true, onboarded: false, micId: '', micLabel: '', beep: true };
   var M = NG.M = {};
   var dirty = {}, saveTimer = null;
 
@@ -105,6 +105,24 @@
     delete dirty[sid];
     return DB.del('sessions', sid).catch(function () { });
   };
+  // 받아쓴 기록이 얼마나 남았는지(구간 수·글자 수). 자동 확인의 근거로 쓴다.
+  M.textRecord = function (s) {
+    var n = 0, ch = 0;
+    ((s && s.tx) || []).forEach(function (x) { var t = String((x && x.t) || '').replace(/\s+/g, ''); if (t) { n++; ch += t.length; } });
+    return { n: n, ch: ch };
+  };
+  M.TEXT_MIN = 30;   // 받아쓴 글이 이만큼(글자)은 있어야 '기록이 남았다'고 본다
+  M.consentVer = function (m) { return m && m.consent ? (m.consent.v || 1) : 0; };
+  M.consentOld = function (m) { return !!(m && m.consent && M.consentVer(m) < L.CONSENT_VER); };
+  // 이 수업을 자동 확인해도 되는지. 'off' 자동 확인 동의 없음 · 'ok' 가능 · 'notext' 받아쓴 기록이 아직 없음
+  // 예전 문구로 서명한 회원은 그 문구대로(수업 시간 기준) 확인하고, 새 문구(글 기록 기준)는 받아쓴 기록이 있어야 한다.
+  M.autoState = function (s) {
+    var m = M.member(s.memberId);
+    if (!m || !m.consent || !m.consent.auto || s.imp) return 'off';
+    if (M.consentOld(m)) return 'ok';
+    var t = M.textRecord(s);
+    return t.n && t.ch >= M.TEXT_MIN ? 'ok' : 'notext';
+  };
   // 수업 확인 + 횟수 1회 차감(같은 수업은 한 번만)
   M.confirm = function (s, method, sig) {
     if (s.confirm) return false;
@@ -116,6 +134,8 @@
       M.addLedger(s.memberId, 'use', -1, '', s.id, s.endAt || Date.now());
     }
     s.confirm = { m: method, at: Date.now(), by: S.set.trainer || '', consentAt: (method === 'auto' && m && m.consent && m.consent.at) || null, sig: sig || null };
+    if (method === 'auto') { s.confirm.cv = M.consentVer(m); s.confirm.ev = M.textRecord(s); }
+    delete s.autoWait; delete s.autoMiss;
     M.putSession(s);
     return true;
   };
@@ -145,6 +165,45 @@
     }
     return null;
   };
+  // 운동 이름(과 부위) 고치기. scope 'one' = 이 수업의 그 종목만, 'all' = 이 회원의 지난 기록과 다음 계획까지
+  M.renameExercise = function (mid, o) {
+    var from = U.norm(o.from), name = String(o.name || '').trim(), n = 0;
+    if (!name) return 0;
+    function fix(e) { e.name = name; if (o.part) e.part = o.part; n++; }
+    if (o.scope !== 'all') {
+      var s0 = M.session(o.sid);
+      if (!s0) return 0;
+      (s0.entries || []).forEach(function (e) { if (e.id === o.eid) fix(e); });
+      if (n) M.putSession(s0);
+      return n;
+    }
+    S.sessions.forEach(function (s) {
+      if (s.memberId !== mid) return;
+      var hit = false;
+      (s.entries || []).forEach(function (e) { if (U.norm(e.name) === from) { fix(e); hit = true; } });
+      ((s.next && s.next.items) || []).forEach(function (it) { if (U.norm(it.name) === from) { it.name = name; hit = true; } });
+      if (hit) M.putSession(s);
+    });
+    var m = M.member(mid);
+    if (m && m.nextPlan && m.nextPlan.items) {
+      var hitP = false;
+      m.nextPlan.items.forEach(function (it) { if (U.norm(it.name) === from) { it.name = name; hitP = true; } });
+      if (hitP) M.putMember(m);
+    }
+    return n;
+  };
+  // 합치기 결과(L.mergeDump)를 이 기기에 적는다. 이 기기의 자료는 지우지 않는다.
+  M.applyMerge = async function (res) {
+    var i, p = res.put;
+    for (i = 0; i < p.members.length; i++) await DB.put('members', p.members[i]);
+    for (i = 0; i < p.sessions.length; i++) await DB.put('sessions', p.sessions[i]);
+    for (i = 0; i < p.inbody.length; i++) await DB.put('inbody', p.inbody[i]);
+    for (i = 0; i < p.ledger.length; i++) await DB.put('ledger', p.ledger[i]);
+    for (i = 0; i < res.del.ledger.length; i++) await DB.del('ledger', res.del.ledger[i]);
+    M.dropDirty();
+    await M.load();
+  };
+  M.current = function () { return { members: S.members, sessions: S.sessions, inbody: S.inbody, ledger: S.ledger }; };
   M.lastDone = function (mid, exceptSid) {
     var list = M.sessionsOf(mid);
     for (var i = 0; i < list.length; i++) if (list[i].id !== exceptSid && list[i].status !== 'live') return list[i];
@@ -153,12 +212,17 @@
 
   // ---- 리포트에 담을 내용(회원에게 보이는 것만) ----
   M.reportPayload = function (s) {
-    var m = M.member(s.memberId) || { name: '' };
+    var m = M.member(s.memberId) || { name: '' }, all = M.sessionsOf(s.memberId);
     return {
       t: 's', v: 1, br: s.branch || S.set.branch || '', tr: s.trainer || S.set.trainer || '', n: m.name,
       d: s.startAt, e: s.endAt, no: s.no || null, tot: s.tot || null,
-      cf: s.confirm ? { m: s.confirm.m, at: s.confirm.at, ca: s.confirm.consentAt || null } : null,
-      ex: (s.entries || []).map(function (en) { return [en.name, en.part || '', L.setsSummary(en, true), en.note || '']; }).filter(function (r) { return r[2]; }),
+      cf: s.confirm ? { m: s.confirm.m, at: s.confirm.at, ca: s.confirm.consentAt || null, ev: (s.confirm.ev && s.confirm.ev.n) || null } : null,
+      // 종목 한 줄 = [이름, 부위, 세트 요약, 메모, 최고 기록이면 이전 최고(아니면 ''), 볼륨, 무게를 썼는지 1·0]
+      ex: (s.entries || []).map(function (en) {
+        var pr = L.prOf(all, s, en), wt = NG.XI ? NG.XI.weightedOf(en) : null;
+        return [en.name, en.part || '', L.setsSummary(en, true), en.note || '', pr ? pr.prevLabel : '', L.entryVolume(en), wt === true ? 1 : wt === false ? 0 : null];
+      }).filter(function (r) { return r[2]; }),
+      vo: L.sessionVolume(s), imp: s.imp ? 1 : 0,
       cp: U.lines(s.coaching), cd: s.cond || '', hw: U.lines(s.homework), sm: s.summary || '',
       np: s.next && s.next.items && s.next.items.length ? { f: s.next.focus || '', it: s.next.items.map(function (it) { return [it.name, L.planItemText(it)]; }) } : null
     };
