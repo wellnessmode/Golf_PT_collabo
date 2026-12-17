@@ -17,7 +17,7 @@
       id: 'sample-a', name: '김하늘', sample: true, phone: '', gender: '여', birthYear: 1992,
       goal: '체지방 감량, 하체 근력 강화', caution: '오른쪽 무릎이 깊게 굽힐 때 불편함. 깊은 스쿼트는 통증 없는 범위까지만.',
       memo: '', createdAt: at(30, 10),
-      consent: { rec: true, health: true, auto: true, at: at(21, 10), sig: null, sample: true },
+      consent: { v: 2, rec: true, health: true, auto: true, at: at(21, 10), sig: null, sample: true },
       nextPlan: {
         focus: '하체 근력, 무릎 부담 없는 범위 유지', by: 'rule',
         items: [

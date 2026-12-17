@@ -334,7 +334,269 @@
     return (d > 0 ? '+' : '') + d;
   };
 
-  L.confirmLabel = function (m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'trainer' ? '트레이너 확인' : '확인 전'; };
+  L.CONSENT_VER = 2;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인)
+  L.confirmLabel = function (m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'paper' ? '종이 서명' : m === 'trainer' ? '트레이너 확인' : '확인 전'; };
+
+  // ---------- 종목별 기록 ----------
+  // 한 종목의 그날 대표 기록. 무게가 있으면 가장 무거운 무게, 없으면 가장 많이 한 횟수·시간. 완료 표시한 세트만 센다.
+  L.entryBest = function (e) {
+    var unit = (e && e.unit) || 'rep', w = null, wr = null, r = null;
+    ((e && e.sets) || []).forEach(function (s) {
+      if (!s || !s.done) return;
+      var sw = Number(s.w) || 0, sr = Number(s.r) || 0;
+      if (unit === 'rep' && sw > 0) {
+        if (w == null || sw > w) { w = sw; wr = sr > 0 ? sr : null; }
+        else if (sw === w && sr > (wr || 0)) wr = sr;
+      }
+      if (sr > 0 && (r == null || sr > r)) r = sr;
+    });
+    if (w != null) return { kind: 'w', v: w, reps: wr, label: U.fnum(w) + 'kg' + (wr ? ' × ' + U.fnum(wr) + '회' : '') };
+    if (r != null) return { kind: unit === 'rep' ? 'r' : unit, v: r, reps: null, label: U.fnum(r) + L.unitLabel(unit) };
+    return null;
+  };
+  L.kindUnit = function (kind) { return kind === 'w' ? 'kg' : L.unitLabel(kind === 'r' ? 'rep' : kind); };
+  // 종목 하나의 볼륨(무게 × 횟수 합). 맨몸·시간 운동은 0. 참고용 값이다.
+  L.entryVolume = function (e) {
+    if (!e || (e.unit && e.unit !== 'rep')) return 0;
+    var v = 0;
+    (e.sets || []).forEach(function (s) { if (s && s.done && s.w && s.r) v += Number(s.w) * Number(s.r); });
+    return Math.round(v * 10) / 10;
+  };
+  // 회원의 수업 목록에서 한 종목의 날짜별 기록(오래된 것부터). pr = 같은 종류의 앞선 기록을 모두 넘은 날(첫 기록은 견줄 것이 없어 표시하지 않는다)
+  L.exHistory = function (sessions, name) {
+    var k = U.norm(name), rows = [];
+    (sessions || []).filter(function (s) { return s && s.status !== 'live'; }).sort(function (a, b) { return a.startAt - b.startAt; }).forEach(function (s) {
+      var best = null, vol = 0, texts = [], part = '', unit = 'rep', nm = '';
+      (s.entries || []).forEach(function (e) {
+        if (U.norm(e.name) !== k) return;
+        var b = L.entryBest(e); if (!b) return;
+        if (!best || (b.kind === 'w' && best.kind !== 'w') || (b.kind === best.kind && b.v > best.v)) best = b;
+        vol += L.entryVolume(e); texts.push(L.setsSummary(e, true)); part = e.part || part; unit = e.unit || unit; nm = e.name;
+      });
+      if (best) rows.push({ sid: s.id, at: s.startAt, kind: best.kind, v: best.v, label: best.label, vol: Math.round(vol * 10) / 10, text: texts.filter(Boolean).join(', '), part: part, unit: unit, name: nm, imp: !!s.imp });
+    });
+    var top = {};
+    rows.forEach(function (r) {
+      var t = top[r.kind];
+      r.prev = t != null ? t : null; r.pr = t != null && r.v > t;
+      if (t == null || r.v > t) top[r.kind] = r.v;
+    });
+    return rows;
+  };
+  // 이 수업의 이 종목이 그때까지의 최고 기록을 넘었는지. 넘었으면 { kind, v, prev, label, prevLabel }
+  L.prOf = function (sessions, session, entry) {
+    var b = L.entryBest(entry); if (!b || !session) return null;
+    var k = U.norm(entry.name), prev = null;
+    (sessions || []).forEach(function (s) {
+      if (!s || s.id === session.id || s.status === 'live' || !(s.startAt < session.startAt)) return;
+      (s.entries || []).forEach(function (e) {
+        if (U.norm(e.name) !== k) return;
+        var x = L.entryBest(e);
+        if (x && x.kind === b.kind && (prev == null || x.v > prev)) prev = x.v;
+      });
+    });
+    if (prev == null || !(b.v > prev)) return null;
+    return { kind: b.kind, v: b.v, prev: prev, label: b.label, prevLabel: U.fnum(prev) + L.kindUnit(b.kind) };
+  };
+  // 회원이 해 온 종목 목록(최근에 한 순)
+  L.memberExercises = function (sessions) {
+    var map = {};
+    (sessions || []).filter(function (s) { return s && s.status !== 'live'; }).sort(function (a, b) { return a.startAt - b.startAt; }).forEach(function (s) {
+      var seen = {};
+      (s.entries || []).forEach(function (e) {
+        var b = L.entryBest(e); if (!b) return;
+        var k = U.norm(e.name), r = map[k] || (map[k] = { name: e.name, part: e.part || '기타', unit: e.unit || 'rep', n: 0, lastAt: 0, last: '', best: null, w: false });
+        if (!seen[k]) { r.n++; seen[k] = 1; }
+        r.name = e.name; r.part = e.part || r.part; r.lastAt = s.startAt; r.last = b.label;
+        if (b.kind === 'w') r.w = true;
+        if (!r.best || (b.kind === 'w' && r.best.kind !== 'w') || (b.kind === r.best.kind && b.v > r.best.v)) r.best = b;
+      });
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return b.lastAt - a.lastAt || b.n - a.n; });
+  };
+
+  // ---------- 자료 합치기 ----------
+  // cur·inc = { members, sessions, inbody, ledger }. 이 기기의 자료(cur)는 지우지 않고 들어오는 자료(inc)를 더한다.
+  // 백업 합치기: 번호(id)가 같은 것끼리만 같은 것으로 본다. 같은 수업은 더 나중에 고친 쪽을 남긴다.
+  // 지난 기록 옮기기(opt.history): 이름이 같은 회원이 한 명이면 그 회원에 붙이고, 수업은 '옮긴 기록'으로만 넣는다(수업 확인·횟수 차감 없음).
+  L.mergeDump = function (cur, inc, opt) {
+    opt = opt || {}; cur = cur || {}; inc = inc || {};
+    var put = { members: [], sessions: [], inbody: [], ledger: [] }, del = { ledger: [] };
+    var st = { mAdd: 0, mSame: 0, mDup: 0, sAdd: 0, sUpd: 0, sKeep: 0, sLive: 0, sLost: 0, iAdd: 0, lAdd: 0, lDel: 0, amb: [] };
+    var mById = {}, mByName = {}, idmap = {};
+    function nameKey(m) { return String((m && m.name) || '').trim(); }
+    (cur.members || []).forEach(function (m) { mById[m.id] = m; var k = nameKey(m); (mByName[k] = mByName[k] || []).push(m); });
+    (inc.members || []).forEach(function (m) {
+      if (!m || !m.id || !nameKey(m)) return;
+      if (mById[m.id]) { idmap[m.id] = m.id; st.mSame++; return; }
+      var same = mByName[nameKey(m)] || [];
+      if (opt.history && same.length === 1) { idmap[m.id] = same[0].id; st.mSame++; return; }
+      if (opt.history && same.length > 1) { if (st.amb.indexOf(nameKey(m)) < 0) st.amb.push(nameKey(m)); return; }
+      if (same.length) st.mDup++;
+      idmap[m.id] = m.id; put.members.push(m); mById[m.id] = m; (mByName[nameKey(m)] = mByName[nameKey(m)] || []).push(m); st.mAdd++;
+    });
+    var sById = {}, fin = {};
+    (cur.sessions || []).forEach(function (s) { sById[s.id] = s; });
+    (inc.sessions || []).forEach(function (s) {
+      if (!s || !s.id) return;
+      var mid = idmap[s.memberId]; if (!mid) { st.sLost++; return; }
+      if (s.status === 'live') { st.sLive++; return; }
+      var have = sById[s.id];
+      if (have) {
+        if (have.status === 'live' || !((s.updatedAt || 0) > (have.updatedAt || 0))) { st.sKeep++; return; }
+        st.sUpd++;
+      } else st.sAdd++;
+      var c = s;
+      if (mid !== s.memberId || opt.history) { c = Object.assign({}, s, { memberId: mid }); if (opt.history) { c.imp = true; c.confirm = null; c.status = 'done'; } }
+      put.sessions.push(c); fin[c.id] = c;
+    });
+    var iKey = {};
+    (cur.inbody || []).forEach(function (r) { iKey[r.id] = 1; iKey[r.memberId + '|' + r.date] = 1; });
+    (inc.inbody || []).forEach(function (r) {
+      if (!r || !r.id) return;
+      var mid = idmap[r.memberId]; if (!mid) return;
+      if (iKey[r.id] || iKey[mid + '|' + r.date]) return;
+      iKey[r.id] = iKey[mid + '|' + r.date] = 1;
+      put.inbody.push(mid === r.memberId ? r : Object.assign({}, r, { memberId: mid })); st.iAdd++;
+    });
+    if (!opt.history) {
+      var lById = {};
+      (cur.ledger || []).forEach(function (l) { lById[l.id] = l; });
+      (inc.ledger || []).forEach(function (l) {
+        if (!l || !l.id || lById[l.id]) return;
+        var mid = idmap[l.memberId]; if (!mid) return;
+        if (l.type === 'use' && l.sessionId) {
+          // 차감은 합친 뒤의 그 수업이 확인된 상태일 때만 들여온다
+          var s = fin[l.sessionId] || sById[l.sessionId];
+          if (!s || !s.confirm) return;
+        }
+        lById[l.id] = l; put.ledger.push(l); st.lAdd++;
+      });
+      // 들어온 쪽이 더 나중 기록인데 확인이 취소된 수업이면, 이 기기에 남아 있던 그 수업의 차감도 지운다
+      (cur.ledger || []).forEach(function (l) {
+        if (l.type === 'use' && l.sessionId && fin[l.sessionId] && !fin[l.sessionId].confirm) { del.ledger.push(l.id); st.lDel++; }
+      });
+    }
+    return { put: put, del: del, stat: st };
+  };
+
+  // ---------- 표로 된 지난 기록 읽기 ----------
+  var COLS = {
+    member: ['회원', '회원명', '이름', '성함', '성명', 'name', 'member'],
+    date: ['날짜', '일자', '수업일', '운동일', '일시', 'date'],
+    ex: ['운동', '종목', '운동명', '종목명', '동작', 'exercise'],
+    w: ['무게', '중량', '무게(kg)', '중량(kg)', 'kg', 'weight'],
+    r: ['횟수', '반복', '반복수', '회', '횟수(회)', 'reps', 'rep'],
+    sets: ['세트', '세트수', 'sets', 'set'],
+    note: ['메모', '비고', '특이사항', '코멘트', 'note', 'memo'],
+    part: ['부위', 'part']
+  };
+  function hkey(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
+  function splitLine(line, sep) {
+    var out = [], cur = '', q = false;
+    for (var i = 0; i < line.length; i++) {
+      var c = line[i];
+      if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"' && cur === '') q = true;
+      else if (c === sep) { out.push(cur); cur = ''; }
+      else cur += c;
+    }
+    out.push(cur);
+    return out.map(function (x) { return x.trim(); });
+  }
+  // 날짜 글자를 그날 낮 12시 시각으로. 읽지 못하면 null
+  L.parseDate = function (v, now) {
+    v = String(v == null ? '' : v).trim(); if (!v) return null;
+    var y, mo, d, m;
+    if ((m = v.match(/^(\d{4})\s*[-.\/년]\s*(\d{1,2})\s*[-.\/월]\s*(\d{1,2})/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = v.match(/^(\d{2})\s*[-.\/]\s*(\d{1,2})\s*[-.\/]\s*(\d{1,2})(?!\d)/))) { y = 2000 + (+m[1]); mo = +m[2]; d = +m[3]; }
+    else if ((m = v.match(/^(\d{4})(\d{2})(\d{2})$/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = v.match(/^(\d{1,2})\s*[\/.월]\s*(\d{1,2})\s*일?(?!\d)/))) {
+      // 연도가 없으면 올해로 보고, 그 날짜가 아직 오지 않았으면 지난해로 본다
+      var n = new Date(now || Date.now()); y = n.getFullYear(); mo = +m[1]; d = +m[2];
+      if (new Date(y, mo - 1, d, 12).getTime() > n.getTime() + 86400000) y--;
+    }
+    else if (/^\d{5}(\.\d+)?$/.test(v) && +v > 30000 && +v < 60000) {
+      // 엑셀 날짜 번호(1900년 기준 일수)
+      var t = new Date(Date.UTC(1899, 11, 30) + Math.floor(+v) * 86400000);
+      y = t.getUTCFullYear(); mo = t.getUTCMonth() + 1; d = t.getUTCDate();
+    }
+    else return null;
+    if (!(y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return null;
+    var dt = new Date(y, mo - 1, d, 12, 0, 0, 0);
+    if (dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+    return dt.getTime();
+  };
+  function numList(v) {
+    v = String(v == null ? '' : v).trim(); if (!v) return [];
+    return v.split(/[\/,\-~\s]+/).map(function (x) { return U.num(String(x).replace(/[^0-9.]/g, '')); }).filter(function (x) { return x != null && x >= 0; });
+  }
+  // 표(첫 줄이 칸 이름) → { rows, bad, miss, cols }. 탭·쉼표로 나뉜 글을 읽는다.
+  L.parseTable = function (text, now) {
+    var lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(function (x) { return x.trim(); });
+    var res = { rows: [], bad: [], miss: [], cols: {}, lines: Math.max(0, lines.length - 1) };
+    if (!lines.length) { res.miss = ['날짜', '운동']; return res; }
+    var sep = lines[0].indexOf('\t') >= 0 ? '\t' : lines[0].indexOf(';') >= 0 && lines[0].indexOf(',') < 0 ? ';' : ',';
+    var head = splitLine(lines[0], sep).map(hkey), ix = {};
+    Object.keys(COLS).forEach(function (k) {
+      for (var i = 0; i < head.length; i++) if (COLS[k].indexOf(head[i]) >= 0) { ix[k] = i; break; }
+    });
+    res.cols = ix;
+    if (ix.date == null) res.miss.push('날짜');
+    if (ix.ex == null) res.miss.push('운동');
+    if (res.miss.length) return res;
+    var lastMember = '', lastDate = null;
+    for (var n = 1; n < lines.length; n++) {
+      var c = splitLine(lines[n], sep);
+      var get = function (k) { return ix[k] == null ? '' : (c[ix[k]] || ''); };
+      var name = get('ex');
+      // 병합한 칸처럼 회원·날짜가 빈 줄은 윗줄 값을 잇는다
+      var member = get('member') || lastMember, at = get('date') ? L.parseDate(get('date'), now) : lastDate;
+      if (get('member')) lastMember = get('member');
+      if (!name) { if (get('date') && at) lastDate = at; continue; }
+      if (!at) { res.bad.push({ n: n + 1, why: get('date') ? '날짜를 읽지 못함' : '날짜 없음', text: lines[n].slice(0, 60) }); continue; }
+      lastDate = at;
+      var rawR = get('r'), ws = numList(get('w')), rs = numList(rawR), sets = parseInt(String(get('sets')).replace(/[^0-9]/g, ''), 10) || 0;
+      var cnt = Math.max(ws.length, rs.length, sets, 1);
+      if (cnt > 20) cnt = 20;
+      var list = [];
+      for (var i = 0; i < cnt; i++) {
+        var w = ws.length ? ws[Math.min(i, ws.length - 1)] : null, r = rs.length ? rs[Math.min(i, rs.length - 1)] : null;
+        list.push({ w: w > 0 ? w : null, r: r > 0 ? r : null, done: true });
+      }
+      if (!list.some(function (x) { return x.w != null || x.r != null; })) { res.bad.push({ n: n + 1, why: '무게·횟수 없음', text: lines[n].slice(0, 60) }); continue; }
+      res.rows.push({ member: member.trim(), at: at, name: name.slice(0, 40), sets: list, unit: /초/.test(rawR) ? 'sec' : /분/.test(rawR) ? 'min' : '', note: get('note').slice(0, 200), part: get('part') });
+    }
+    return res;
+  };
+  function shash(s) { var h = 5381; s = String(s); for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+  // 읽은 줄을 이 앱의 자료 꼴로. fallbackMember = 표에 회원 칸이 없을 때 쓸 이름
+  L.tableToDump = function (rows, fallbackMember, now) {
+    now = now || Date.now();
+    var members = {}, sessions = {}, skipped = 0;
+    (rows || []).forEach(function (r) {
+      var mn = String(r.member || fallbackMember || '').trim();
+      if (!mn) { skipped++; return; }
+      var mk = shash(mn), m = members[mk] || (members[mk] = { id: 'imp_m_' + mk, name: mn.slice(0, 30), phone: '', gender: '', birthYear: null, goal: '', caution: '', memo: '', createdAt: now, consent: null, nextPlan: null, imp: true });
+      var sid = 'imp_' + mk + '_' + U.ymd(r.at);
+      var s = sessions[sid] || (sessions[sid] = {
+        id: sid, memberId: m.id, status: 'done', imp: true, startAt: r.at, endAt: r.at, planMin: 0, extraMin: 0, no: null, tot: null,
+        trainer: '', branch: '', endedBy: 'import', rec: false, tx: [], memos: [], feel: '', pain: '', entries: [],
+        coaching: '', cond: '', homework: '', summary: '', tnote: '', next: null, uncertain: [], aiState: '', edited: {}, confirm: null,
+        createdAt: now, updatedAt: now, doneAt: now
+      });
+      var x = L.matchExercise(r.name), exact = x && U.norm(x.n) === U.norm(r.name);
+      s.entries.push({
+        id: 'e' + shash(sid + '|' + s.entries.length + '|' + r.name), name: exact ? x.n : r.name,
+        part: exact ? x.p : (L.PARTS.indexOf(r.part) >= 0 ? r.part : '기타'), unit: r.unit || (exact ? x.u : 'rep'),
+        sets: r.sets, note: r.note || '', src: 'import'
+      });
+    });
+    return {
+      app: 'ngpt', ver: 1, kind: 'migrate', at: new Date(now).toISOString(), skipped: skipped,
+      data: { members: Object.keys(members).map(function (k) { return members[k]; }), sessions: Object.keys(sessions).map(function (k) { return sessions[k]; }), inbody: [], ledger: [] }
+    };
+  };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -9,7 +9,9 @@
   function ts(v) { v = num(v); return v && v > 946684800000 && v < 4102444800000 ? v : null; }
   function card(title, inner) { return inner ? '<section class="card"><h2>' + title + '</h2>' + inner + '</section>' : ''; }
   function list(items) { items = arr(items, 20).map(function (x) { return str(x, 300); }).filter(Boolean); return items.length ? '<ul class="list">' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : ''; }
-  function confirmLabel(m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'trainer' ? '트레이너 확인' : ''; }
+  function confirmLabel(m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'paper' ? '종이 서명' : m === 'trainer' ? '트레이너 확인' : ''; }
+  var XI = g.NG.XI || null;
+  function kg(v) { v = num(v); return v && v > 0 ? Math.round(v).toLocaleString('ko-KR') + 'kg' : ''; }
   function delta(cur, prev, unit) {
     cur = num(cur); prev = num(prev); if (cur == null || prev == null) return '-';
     var d = Math.round((cur - prev) * 10) / 10;
@@ -22,16 +24,22 @@
     var mins = st && en && en > st ? Math.round((en - st) / 60000) : 0;
     var meta = st ? U.ymdw(st) + ' ' + U.hm(st) + (en ? '–' + U.hm(en) : '') : '';
     var ex = arr(d.ex, 30).filter(function (r) { return Array.isArray(r) && str(r[0]); });
-    var h = '<section class="hero"><p class="kind">PT 수업 리포트</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
+    var imp = num(d.imp) === 1;
+    var h = '<section class="hero"><p class="kind">' + (imp ? '지난 수업 기록' : 'PT 수업 리포트') + '</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
     var tiles = [];
     if (no) tiles.push('<div class="stat"><b>' + no + (tot ? '<small>/ ' + tot + '</small>' : '') + '</b><span>회차</span></div>');
     if (mins) tiles.push('<div class="stat"><b>' + mins + '<small>분</small></b><span>수업 시간</span></div>');
     if (ex.length) tiles.push('<div class="stat"><b>' + ex.length + '<small>개</small></b><span>오늘 한 운동</span></div>');
     if (tiles.length) h += '<section class="tiles n' + tiles.length + '">' + tiles.join('') + '</section>';
     if (str(d.sm)) h += card('오늘 수업 요약', '<p class="sum">' + esc(str(d.sm, 1200)) + '</p>');
-    if (ex.length) h += card('오늘 한 운동', '<ul class="ex">' + ex.map(function (r) {
-      return '<li><span class="ex-n">' + esc(str(r[0], 60)) + '</span>' + (str(r[1]) ? '<span class="tag">' + esc(str(r[1], 12)) + '</span>' : '') + '<span class="ex-s">' + esc(str(r[2], 200)) + '</span>' + (str(r[3]) ? '<span class="ex-m">' + esc(str(r[3], 200)) + '</span>' : '') + '</li>';
-    }).join('') + '</ul>');
+    var vo = kg(d.vo);
+    if (ex.length) h += card(imp ? '그날 한 운동' : '오늘 한 운동', '<ul class="ex">' + ex.map(function (r) {
+      var part = str(r[1], 12), wt = r[6] === 1 ? true : r[6] === 0 ? false : null, pr = str(r[4], 40), v = kg(r[5]);
+      return '<li><span class="ex-h">' + (XI ? XI.badge(part || '기타', 24) : '') + '<span class="ex-n">' + esc(str(r[0], 60)) + '</span>' + (part ? '<span class="tag">' + esc(part) + '</span>' : '') + (XI ? XI.eqTag(str(r[0], 60), part, wt) : '') +
+        (pr ? '<span class="tag pr">최고 기록 · 이전 ' + esc(pr) + '</span>' : '') + '</span>' +
+        '<span class="ex-s">' + esc(str(r[2], 200)) + (v ? '<span class="ex-v">볼륨 ' + esc(v) + '</span>' : '') + '</span>' + (str(r[3]) ? '<span class="ex-m">' + esc(str(r[3], 200)) + '</span>' : '') + '</li>';
+    }).join('') + '</ul>' + (vo ? '<p class="vol"><b>총 볼륨(참고용) ' + esc(vo) + '</b><span>완료한 세트의 무게 × 횟수를 더한 값입니다. 맨몸·시간 운동은 빠집니다.</span></p>' : '') +
+      '<p class="hint">종목 앞 그림은 주로 쓰는 부위, 회색 꼬리표는 쓰는 기구입니다. “최고 기록”은 이 앱에 남은 지난 기록보다 무게나 횟수가 늘었다는 뜻입니다.</p>');
     h += card('코칭 포인트', list(d.cp));
     if (str(d.cd)) h += card('회원 상태', '<p class="sum">' + esc(str(d.cd, 600)) + '</p>');
     h += card('숙제', list(d.hw));
@@ -41,7 +49,11 @@
     }
     if (d.cf && typeof d.cf === 'object' && confirmLabel(d.cf.m)) {
       var ca = ts(d.cf.ca), line = confirmLabel(d.cf.m) + (no ? ' · ' + (tot ? tot + '회 중 ' + no + '회차' : no + '회차') + ' 차감' : '');
-      var why = d.cf.m === 'auto' ? '회원님이 동의하신 “수업 자동 확인”' + (ca ? '(' + U.ymd(ca) + ' 동의)' : '') + '에 따라 수업 종료 시 자동으로 기록되었습니다.' : d.cf.m === 'sign' ? '수업이 끝난 뒤 회원님이 직접 서명하셨습니다.' : '담당 트레이너가 확인한 기록입니다.';
+      var ev = num(d.cf.ev);
+      var why = d.cf.m === 'auto' ? '회원님이 동의하신 “수업 자동 확인”' + (ca ? '(' + U.ymd(ca) + ' 동의)' : '') + '에 따라' + (ev ? ' 수업 중 받아쓴 기록(' + ev + '구간)을 근거로' : '') + ' 수업 종료 시 자동으로 기록되었습니다.'
+        : d.cf.m === 'sign' ? '수업이 끝난 뒤 회원님이 직접 서명하셨습니다.'
+        : d.cf.m === 'paper' ? '종이 수업일지에 회원님이 서명하신 것을 담당 트레이너가 기록했습니다.'
+        : '담당 트레이너가 확인한 기록입니다.';
       h += card('수업 확인', '<p class="cf">' + esc(line) + '</p><p class="hint">' + esc(why) + ' 기록이 사실과 다르면 담당 트레이너나 데스크에 알려 주세요.</p>');
     }
     return h;
@@ -50,7 +62,7 @@
   function periodHtml(d) {
     var from = ts(d.from), to = ts(d.to), wk = num(d.wk);
     var h = '<section class="hero"><p class="kind">최근 ' + (wk || '') + '주 운동 리포트</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + (from && to ? U.ymdw(from) + ' ~ ' + U.ymdw(to) : '') + '</p></section>';
-    h += '<section class="card"><div class="stats"><div class="stat"><span>수업</span><b>' + (num(d.cnt) || 0) + '<small>회</small></b></div><div class="stat"><span>수업 시간</span><b>' + (num(d.min) || 0) + '<small>분</small></b></div><div class="stat"><span>들어 올린 무게 합</span><b>' + (num(d.vol) || 0).toLocaleString() + '<small>kg</small></b></div></div></section>';
+    h += '<section class="card"><div class="stats"><div class="stat"><span>수업</span><b>' + (num(d.cnt) || 0) + '<small>회</small></b></div><div class="stat"><span>수업 시간</span><b>' + (num(d.min) || 0) + '<small>분</small></b></div><div class="stat"><span>총 볼륨(참고용)</span><b>' + (num(d.vol) || 0).toLocaleString() + '<small>kg</small></b></div></div></section>';
     if (str(d.txt)) h += card('트레이너 총평', '<p class="sum">' + esc(str(d.txt, 2000)) + '</p>');
     var parts = arr(d.parts, 12).filter(function (r) { return Array.isArray(r) && str(r[0]) && num(r[1]) > 0; });
     if (parts.length) {

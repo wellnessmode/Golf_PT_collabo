@@ -42,6 +42,16 @@ h2 { font-size: 13px; font-weight: 700; color: var(--tx-2); margin-bottom: 8px; 
 .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line-2); color: var(--tx-2); margin-left: 6px; vertical-align: 1px; }
 .ex-s { display: block; font-size: 14.5px; font-weight: 600; color: var(--tx); font-variant-numeric: tabular-nums; }
 .ex-m { display: block; font-size: 12.5px; color: var(--tx-3); }
+.ex-h { display: block; }
+.xi { display: inline-flex; vertical-align: -6px; margin-right: 6px; color: var(--tx-2); }
+.xi-svg { display: block; }
+.tag.eq { display: inline-flex; align-items: center; gap: 3px; }
+.xi-eq { flex: none; }
+.tag.pr { border-color: var(--tx); color: var(--tx); font-weight: 700; }
+.ex-v { margin-left: 10px; font-size: 12.5px; font-weight: 600; color: var(--tx-3); }
+.vol { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
+.vol b { display: block; font-variant-numeric: tabular-nums; }
+.vol span { display: block; font-size: 12.5px; color: var(--tx-3); }
 .focus { font-size: 13.5px; background: var(--in); color: var(--tx); border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; font-weight: 600; }
 .plan { counter-reset: p; }
 .plan li { counter-increment: p; position: relative; padding: 8px 0 8px 28px; border-top: 1px solid var(--line); font-size: 14.5px; display: flex; flex-wrap: wrap; gap: 0 8px; }
@@ -79,7 +89,8 @@ footer b { color: var(--tx-2); }
 <main id="rp"><section class="hero"><p class="meta">리포트를 여는 중입니다.</p></section></main>
 <footer id="rp-foot"></footer>
 <noscript><p style="padding:24px">이 리포트는 자바스크립트가 켜져 있어야 열립니다.</p></noscript>
-<script src="js/util.js?v=1.1.0"></script>
-<script src="js/report.js?v=1.1.0"></script>
+<script src="js/util.js?v=1.2.0"></script>
+<script src="js/icons.js?v=1.2.0"></script>
+<script src="js/report.js?v=1.2.0"></script>
 </body>
 </html>

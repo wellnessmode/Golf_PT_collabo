@@ -1,10 +1,15 @@
 /* 내셔널짐 PT 수업일지 — 녹음.
-   수업 전체 녹음은 일정 길이 구간으로 끊어 구간마다 새 녹음기를 돌린다(구간 하나하나가 독립 파일이라 중간에 끊겨도 앞 구간은 살아 있다). */
+   수업 전체 녹음은 일정 길이 구간으로 끊어 구간마다 새 녹음기를 돌린다(구간 하나하나가 독립 파일이라 중간에 끊겨도 앞 구간은 살아 있다).
+   무선 마이크(USB 수신기)를 쓸 때를 위해: 쓸 마이크 고르기, 지금 잡힌 입력 이름, 소리 크기, 무음·끊김 알림. */
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
 
-  var st = { on: false, stream: null, rec: null, timer: null, mime: '', segMs: 180000, tiny: 0, reacq: false, lastRe: 0, onBlob: null, onState: null, err: '', startedAt: 0 };
+  var st = { on: false, stream: null, rec: null, timer: null, mime: '', segMs: 180000, tiny: 0, reacq: false, lastRe: 0, onBlob: null, onState: null, onAlert: null, onDevices: null, err: '', startedAt: 0,
+    pref: { id: '', label: '', raw: false }, fell: false, lab: '', probe: null, devT: null,
+    ac: null, an: null, src: null, buf: null, fbuf: null, lvT: null, lv: 0, lastSound: 0, lastTick: 0, silent: false };
+  // 이 시간 동안 소리가 전혀 들어오지 않으면 한 번 알린다(송신기 전원 꺼짐·음소거·거리 벗어남)
+  var SILENT_MS = 180000;
 
   function supported() {
     return !!(g.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof g.MediaRecorder !== 'undefined');
@@ -14,10 +19,45 @@
     for (var i = 0; i < c.length; i++) { try { if (MediaRecorder.isTypeSupported(c[i])) return c[i]; } catch (e) { } }
     return '';
   }
-  function getStream() {
-    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  function cons(id) {
+    var a = st.pref.raw ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : { echoCancellation: true, noiseSuppression: true };
+    if (id) a.deviceId = { exact: id };
+    return { audio: a };
+  }
+  function denied(e) { var n = (e && e.name) || ''; return n === 'NotAllowedError' || n === 'SecurityError'; }
+  function labelOf(stream) {
+    var t = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
+    return (t && t.label) || '';
+  }
+  function stopTracks(stream) { if (stream) stream.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } }); }
+  async function inputs() {
+    try {
+      var l = await navigator.mediaDevices.enumerateDevices();
+      return l.filter(function (d) { return d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications'; });
+    } catch (e) { return []; }
+  }
+  // 마이크를 고르지 않았으면 예전처럼 폰이 주는 마이크를 그대로 쓴다.
+  // 골랐으면 같은 기기 → 같은 이름의 기기 → 폰 기본 마이크 순서로 잡고, 기본 마이크로 내려갔으면 fell 로 표시한다.
+  async function getStream() {
+    var p = st.pref, md = navigator.mediaDevices, s = null, l, hit;
+    if (!p.id && !p.label) { st.fell = false; return md.getUserMedia(cons('')); }
+    if (p.id) { try { s = await md.getUserMedia(cons(p.id)); st.fell = false; return s; } catch (e) { if (denied(e)) throw e; } }
+    if (p.label) {
+      l = await inputs(); hit = l.filter(function (d) { return d.label === p.label; })[0];
+      if (hit) { try { s = await md.getUserMedia(cons(hit.deviceId)); st.fell = false; return s; } catch (e) { if (denied(e)) throw e; } }
+    }
+    s = await md.getUserMedia(cons(''));
+    if (p.label && labelOf(s) === p.label) { st.fell = false; return s; }
+    // 권한을 처음 받은 직후에는 기기 이름이 이제야 보인다: 이름으로 한 번 더 찾는다
+    if (p.label) {
+      l = await inputs(); hit = l.filter(function (d) { return d.label === p.label; })[0];
+      if (hit) { try { var s2 = await md.getUserMedia(cons(hit.deviceId)); stopTracks(s); st.fell = false; return s2; } catch (e) { } }
+    }
+    st.fell = true;
+    return s;
   }
   function emit() { if (st.onState) { try { st.onState(); } catch (e) { } } }
+  function alertApp(kind) { if (st.onAlert) { try { st.onAlert(kind); } catch (e) { } } }
   function errText(e) {
     var n = (e && e.name) || '';
     if (n === 'NotAllowedError' || n === 'SecurityError') return '마이크 권한이 꺼져 있습니다. 주소창의 자물쇠(또는 설정)에서 마이크를 허용하세요.';
@@ -34,7 +74,48 @@
     var t = st.stream && st.stream.getAudioTracks ? st.stream.getAudioTracks()[0] : null;
     return !t || t.readyState === 'ended';
   }
-  // 마이크가 중간에 끊겼을 때(블루투스 끊김, 전화, 다른 앱) 한 번 다시 잡아 본다. 20초 안에 또 끊기면 멈춘다.
+
+  // ---- 소리 크기 재기(녹음 내용은 건드리지 않고 옆에서 듣기만 한다) ----
+  function meterOff() {
+    clearInterval(st.lvT); st.lvT = null;
+    try { if (st.src) st.src.disconnect(); } catch (e) { }
+    st.src = null; st.an = null; st.lv = 0; st.silent = false;
+  }
+  function meterOn(stream) {
+    meterOff();
+    var AC = g.AudioContext || g.webkitAudioContext;
+    if (!AC || !stream) return;
+    try {
+      if (!st.ac) st.ac = new AC();
+      if (st.ac.state === 'suspended' && st.ac.resume) { var p = st.ac.resume(); if (p && p.catch) p.catch(function () { }); }
+      st.src = st.ac.createMediaStreamSource(stream);
+      st.an = st.ac.createAnalyser(); st.an.fftSize = 1024;
+      st.src.connect(st.an);   // 스피커로는 내보내지 않는다(울림 방지)
+      st.buf = new Uint8Array(st.an.fftSize);
+      st.fbuf = st.an.getFloatTimeDomainData && typeof Float32Array !== 'undefined' ? new Float32Array(st.an.fftSize) : null;
+      st.lastSound = st.lastTick = Date.now(); st.silent = false; st.lv = 0;
+      st.lvT = setInterval(sample, 250);
+    } catch (e) { meterOff(); }
+  }
+  function sample() {
+    var now = Date.now();
+    if (!st.an || !st.ac || st.ac.state !== 'running') { st.lastSound = st.lastTick = now; return; }
+    if (now - st.lastTick > 5000) st.lastSound = now;   // 화면이 꺼져 재지 못한 동안은 무음으로 세지 않는다
+    st.lastTick = now;
+    var pk = 0, i, d;
+    try {
+      if (st.fbuf) { st.an.getFloatTimeDomainData(st.fbuf); for (i = 0; i < st.fbuf.length; i++) { d = Math.abs(st.fbuf[i]); if (d > pk) pk = d; } }
+      else { st.an.getByteTimeDomainData(st.buf); for (i = 0; i < st.buf.length; i++) { d = Math.abs(st.buf[i] - 128) / 128; if (d > pk) pk = d; } }
+    } catch (e) { return; }
+    var v = Math.min(1, pk * 2);
+    st.lv = v > st.lv ? v : st.lv * 0.7;
+    if (pk >= (st.fbuf ? 0.003 : 0.008)) {
+      st.lastSound = now;
+      if (st.silent) { st.silent = false; alertApp('sound'); emit(); }
+    } else if (st.on && !st.silent && now - st.lastSound > SILENT_MS) { st.silent = true; alertApp('silent'); emit(); }
+  }
+
+  // 마이크가 중간에 끊겼을 때(수신기 빠짐, 블루투스 끊김, 전화, 다른 앱) 한 번 다시 잡아 본다. 20초 안에 또 끊기면 멈춘다.
   function recover(e) {
     if (!st.on || st.reacq) return;
     var now = Date.now();
@@ -46,6 +127,8 @@
     st.on = false; clearTimeout(st.timer);
     if (st.stream) st.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (x) { } });
     st.stream = null; st.rec = null;
+    meterOff();
+    alertApp('lost');
     emit();
   }
   function watch(stream) {
@@ -83,23 +166,45 @@
   async function reacquire() {
     if (st.reacq) return;
     st.tiny = 0; st.reacq = true;
-    var ns = null, fail = null;
+    var ns = null, fail = null, wasFell = st.fell, wasLab = st.lab;
     try { ns = await getStream(); } catch (e) { fail = e; }
     st.reacq = false;
     if (!st.on) { if (ns) ns.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } }); return; }   // 그사이 녹음을 끈 경우
     if (!ns) {
       // 새로 잡지 못했다. 쓰던 마이크가 살아 있으면 그대로 계속, 죽었으면 멈춘다.
+      st.fell = wasFell;
       if (trackDead()) { giveUp(fail); return; }
       if (!st.rec || st.rec.state === 'inactive') segment();
       return;
     }
     var old = st.stream; st.stream = ns; watch(ns); st.err = '';
+    st.lab = labelOf(ns);
+    meterOn(ns);
     var active = st.rec && st.rec.state !== 'inactive';
     if (active) { try { st.rec.stop(); } catch (e) { active = false; } }   // 멈추면 onstop 에서 새 마이크로 다음 구간이 시작된다
     if (old && old !== ns) old.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } });
     if (!active) segment();
+    // 입력이 바뀌었으면 알린다: 고른 마이크를 놓쳤다 / 되찾았다 / (고르지 않은 경우) 다른 마이크로 넘어갔다
+    if (st.fell && !wasFell) alertApp('fell');
+    else if (!st.fell && wasFell) alertApp('micback');
+    else if (!st.fell && wasLab && st.lab && wasLab !== st.lab && !st.pref.id && !st.pref.label) alertApp('changed');
     emit();
   }
+  // 수신기를 꽂거나 뺐을 때
+  async function onDevChange() {
+    if (st.onDevices) { try { st.onDevices(); } catch (e) { } }
+    if (!st.on) return;
+    if (trackDead()) { recover({ _txt: '마이크 연결이 끊겨 녹음이 멈췄습니다. “녹음 켜기”를 눌러 다시 시작하세요.' }); return; }
+    if (st.fell && (st.pref.id || st.pref.label)) {
+      var l = await inputs();
+      if (l.some(function (d) { return d.deviceId === st.pref.id || (st.pref.label && d.label === st.pref.label); })) reacquire();
+    }
+  }
+  try {
+    if (g.navigator && navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', function () { clearTimeout(st.devT); st.devT = setTimeout(onDevChange, 800); });
+    }
+  } catch (e) { }
 
   var Rec = NG.Rec = {
     supported: supported,
@@ -112,13 +217,17 @@
       if (st.on) return true;
       st.err = '';
       if (!supported()) { st.err = '이 브라우저는 녹음을 지원하지 않습니다. 크롬이나 사파리에서 열어 주세요.'; emit(); return false; }
+      Rec.probeStop();
       try { st.stream = await getStream(); } catch (e) { st.err = errText(e); emit(); return false; }
       watch(st.stream);
+      st.lab = labelOf(st.stream);
       st.mime = pickMime();
       st.segMs = Math.max(10000, Math.min(300000, (o.segSec || 180) * 1000));
-      st.onBlob = o.onBlob || null; st.onState = o.onState || null;
+      st.onBlob = o.onBlob || null; st.onState = o.onState || null; st.onAlert = o.onAlert || null;
       st.on = true; st.tiny = 0; st.reacq = false; st.lastRe = 0; st.startedAt = Date.now();
+      meterOn(st.stream);
       segment();
+      if (st.fell) alertApp('fell');
       emit();
       return st.on;
     },
@@ -126,6 +235,7 @@
     stop: function () {
       if (!st.on) return Promise.resolve();
       st.on = false; clearTimeout(st.timer);
+      meterOff();
       var r = st.rec, stream = st.stream;
       return new Promise(function (res) {
         var fin = false;
@@ -143,6 +253,83 @@
       if (!st.on || !st.stream) return;
       if (trackDead()) recover({ _txt: '마이크 연결이 끊겨 녹음이 멈췄습니다. “녹음 켜기”를 눌러 다시 시작하세요.' });
       else if (!st.reacq && (!st.rec || st.rec.state === 'inactive')) segment();
+    },
+
+    // ---- 마이크 고르기와 상태 ----
+    // 지금 소리를 받고 있는 마이크 이름(폰이 알려 주는 이름 그대로)
+    label: function () { return labelOf(st.stream || st.probe) || ''; },
+    // 고른 마이크를 찾지 못해 폰 기본 마이크로 받고 있는가
+    fellBack: function () { return !!st.fell && !!(st.stream || st.probe); },
+    // 녹음 중인데 한동안 소리가 전혀 없는가
+    silent: function () { return !!st.silent; },
+    // 소리 크기 0~1. 이 폰에서 잴 수 없으면 null
+    level: function () { return st.an && st.ac && st.ac.state === 'running' ? st.lv : null; },
+    pref: function () { return { id: st.pref.id, label: st.pref.label, raw: st.pref.raw }; },
+    devices: async function () {
+      if (!supported() || !navigator.mediaDevices.enumerateDevices) return [];
+      return (await inputs()).map(function (d) { return { id: d.deviceId, label: d.label || '' }; });
+    },
+    // 쓸 마이크를 바꾼다. 녹음(또는 시험) 중이면 바로 그 마이크로 다시 잡는다.
+    setPref: async function (p) {
+      p = p || {};
+      var same = st.pref.id === (p.id || '') && st.pref.label === (p.label || '') && st.pref.raw === !!p.raw;
+      st.pref = { id: p.id || '', label: p.label || '', raw: !!p.raw };
+      if (same) return;
+      if (st.on) { await reacquire(); return; }
+      if (st.probe) { Rec.probeStop(); try { await Rec.probeStart(); } catch (e) { } }
+    },
+    onDevices: function (f) { st.onDevices = f || null; },
+    // 시험용으로 마이크만 열어 둔다(녹음 중이면 그 마이크를 그대로 본다)
+    probeStart: async function () {
+      if (st.on || st.probe) return true;
+      if (!supported()) throw new Error('이 브라우저는 녹음을 지원하지 않습니다');
+      try { st.probe = await getStream(); } catch (e) { throw new Error(errText(e)); }
+      meterOn(st.probe);
+      return true;
+    },
+    probeStop: function () {
+      if (!st.probe) return;
+      stopTracks(st.probe); st.probe = null;
+      if (!st.on) meterOff();
+    },
+    // 시험 녹음 한 번(ms 동안). 수업 녹음 중에는 하지 않는다.
+    test: function (ms) {
+      if (st.on) return Promise.reject(new Error('수업 녹음 중에는 시험 녹음을 하지 않습니다'));
+      if (!st.probe) return Promise.reject(new Error('마이크가 열려 있지 않습니다'));
+      var mime = pickMime(), chunks = [], r, stream = st.probe;
+      try { r = mime ? new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 48000 }) : new MediaRecorder(stream); } catch (e) { try { r = new MediaRecorder(stream); } catch (e2) { return Promise.reject(new Error(errText(e2))); } }
+      return new Promise(function (res, rej) {
+        var fin = false;
+        function done() {
+          if (fin) return; fin = true;
+          var blob = new Blob(chunks, { type: (r.mimeType || mime || 'audio/webm').split(';')[0] });
+          if (blob.size > 1500) res(blob); else rej(new Error('녹음된 소리가 없습니다'));
+        }
+        r.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+        r.onstop = done;
+        try { r.start(); } catch (e) { rej(new Error(errText(e))); return; }
+        setTimeout(function () { try { if (r.state !== 'inactive') r.stop(); else done(); } catch (e) { done(); } setTimeout(done, 2500); }, Math.max(1000, ms || 3000));
+      });
+    },
+    // 알림음(삐 소리 n번). 낼 수 없는 폰이면 false
+    beep: function (n) {
+      var AC = g.AudioContext || g.webkitAudioContext;
+      if (!AC) return false;
+      try {
+        var ac = st.ac || (st.ac = new AC());
+        if (ac.state === 'suspended' && ac.resume) { var p = ac.resume(); if (p && p.catch) p.catch(function () { }); }
+        var t0 = ac.currentTime + 0.03;
+        for (var i = 0; i < (n || 2); i++) {
+          var o = ac.createOscillator(), gn = ac.createGain(), t = t0 + i * 0.36;
+          o.type = 'sine'; o.frequency.value = 880;
+          gn.gain.setValueAtTime(0.0001, t);
+          gn.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+          gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+          o.connect(gn); gn.connect(ac.destination);
+          o.start(t); o.stop(t + 0.26);
+        }
+        return true;
+      } catch (e) { return false; }
     },
 
     // ---- 말로 기록(짧은 녹음 한 번) ----
