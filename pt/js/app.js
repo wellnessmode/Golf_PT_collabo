@@ -1137,7 +1137,7 @@
     }
     if (!M.member(mid) || !name) return;
     ui.rn = { mid: mid, from: name, part: L.PARTS.indexOf(part) >= 0 ? part : '기타', scope: 'all', sid: sid, eid: eid };
-    openSheet('rename', '운동 이름 수정', fld('새 이름', '<input id="rn-name" maxlength="40" autocomplete="off" value="' + esc(name) + '">') +
+    openSheet('rename', '운동 이름 수정', fld('새 이름', '<input type="text" id="rn-name" maxlength="40" autocomplete="off" value="' + esc(name) + '">') +
       '<div class="fld"><span>부위</span><div class="chips" id="rn-parts">' + rnParts() + '</div></div>' +
       (eid ? '<div class="seg" id="rn-scope" role="group" aria-label="바꿀 범위">' + rnScope() + '</div>' : '') +
       '<p class="hint">' + (eid ? '‘지난 기록까지’를 고르면 ' : '') + '이 회원의 모든 수업과 다음 계획에서 ‘' + esc(name) + '’을(를) 함께 바꿉니다. 다른 회원의 기록은 바뀌지 않습니다.</p>',
@@ -1301,7 +1301,7 @@
       '<p class="hint">읽는 칸: 회원(이름), 날짜, 운동(종목), 무게, 횟수, 세트, 메모, 부위. 날짜와 운동 칸은 꼭 있어야 합니다. 무게·횟수는 세트마다 “60/70/80”처럼 적어도 됩니다. 회원·날짜 칸이 비어 있는 줄은 윗줄 값을 이어 씁니다.</p>' +
       fld('표 붙여 넣기', '<textarea id="tbl-text" rows="6" placeholder="날짜, 운동, 무게, 횟수, 세트"></textarea>') +
       '<div class="btn-col"><button class="btn tonal" data-act="tblFile">CSV 파일 고르기</button></div><input type="file" id="tbl-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>' +
-      fld('표에 회원 칸이 없을 때 쓸 회원 이름', '<input id="tbl-member" maxlength="30" autocomplete="off" placeholder="앱에 있는 이름 그대로">') +
+      fld('표에 회원 칸이 없을 때 쓸 회원 이름', '<input type="text" id="tbl-member" maxlength="30" autocomplete="off" placeholder="앱에 있는 이름 그대로">') +
       '<div id="tbl-out"></div>',
       '<button class="btn ghost" data-act="sheetClose">닫기</button><button class="btn primary" data-act="tblRead">읽어 보기</button>', { full: true });
   };

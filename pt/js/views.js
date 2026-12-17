@@ -486,14 +486,14 @@
 
   // ---------- 종목 상세 ----------
   function exChart(rows, unit) {
-    var W = 320, H = 150, L0 = 10, R0 = 10, T0 = 22, B0 = 24, n = rows.length;
+    var W = 320, H = 150, L0 = 52, R0 = 12, T0 = 12, B0 = 24, n = rows.length;
     var vs = rows.map(function (r) { return r.v; }), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs), rg = (mx - mn) || 1;
     var px = function (i) { return L0 + (n === 1 ? (W - L0 - R0) / 2 : i * (W - L0 - R0) / (n - 1)); };
     var py = function (v) { return mx === mn ? T0 + (H - T0 - B0) / 2 : T0 + (1 - (v - mn) / rg) * (H - T0 - B0); };
     var pts = rows.map(function (r, i) { return px(i).toFixed(1) + ',' + py(r.v).toFixed(1); });
     return '<svg class="xc" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="날짜별 기록 그래프">' +
       '<line class="xc-grid" x1="' + L0 + '" y1="' + T0 + '" x2="' + (W - R0) + '" y2="' + T0 + '"/><line class="xc-grid" x1="' + L0 + '" y1="' + (H - B0) + '" x2="' + (W - R0) + '" y2="' + (H - B0) + '"/>' +
-      '<text class="xc-t" x="' + L0 + '" y="' + (T0 - 7) + '">가장 높음 ' + U.fnum(mx) + unit + '</text>' + (mx !== mn ? '<text class="xc-t" x="' + (W - R0) + '" y="' + (T0 - 7) + '" text-anchor="end">가장 낮음 ' + U.fnum(mn) + unit + '</text>' : '') +
+      '<text class="xc-t" x="' + (L0 - 8) + '" y="' + (T0 + 4) + '" text-anchor="end">' + U.fnum(mx) + unit + '</text>' + (mx !== mn ? '<text class="xc-t" x="' + (L0 - 8) + '" y="' + (H - B0 + 4) + '" text-anchor="end">' + U.fnum(mn) + unit + '</text>' : '') +
       '<text class="xc-t" x="' + L0 + '" y="' + (H - 6) + '">' + dOf(rows[0].at) + '</text><text class="xc-t" x="' + (W - R0) + '" y="' + (H - 6) + '" text-anchor="end">' + dOf(rows[n - 1].at) + '</text>' +
       '<polyline class="xc-line" points="' + pts.join(' ') + '"/>' +
       rows.map(function (r, i) { return '<circle class="xc-dot' + (r.pr ? ' pr' : '') + '" cx="' + px(i).toFixed(1) + '" cy="' + py(r.v).toFixed(1) + '" r="' + (r.pr ? 4.2 : 3.4) + '"/>'; }).join('') + '</svg>';
@@ -511,7 +511,7 @@
     html += '<main class="page"><section class="card"><div class="ex-t">' + X.badge(part, 30) + '<span class="ex-n">' + esc(nm) + '</span><span class="tag">' + esc(part) + '</span>' + X.eqTag(nm, part, kind === 'w' ? true : last.unit === 'rep' ? false : null) + '</div>' +
       '<div class="stat-row wide"><div class="stat"><span class="stat-l">최고 기록</span><span class="stat-v sm">' + esc(best.label) + '</span><span class="stat-l">' + dOf(best.at) + '</span></div><div class="stat"><span class="stat-l">최근 기록</span><span class="stat-v sm">' + esc(lastK.label) + '</span><span class="stat-l">' + dOf(lastK.at) + '</span></div><div class="stat"><span class="stat-l">기록한 수업</span><span class="stat-v sm">' + all.length + '<small>회</small></span></div></div></section>';
     html += '<section class="card"><h2>날짜별 ' + (kind === 'w' ? '무게' : kind === 'r' ? '횟수' : '시간') + '</h2>' +
-      (rows.length > 1 ? exChart(shown, unit) + '<div class="legend xc-leg"><span><i class="xc-k line"></i>날짜별 기록</span><span><i class="xc-k pr"></i>최고 기록을 새로 세운 날</span><span><i class="xc-k"></i>그 밖의 날</span></div><p class="hint">그날 완료한 세트 가운데 가장 ' + (kind === 'w' ? '무거운 무게' : kind === 'r' ? '많은 횟수' : '긴 시간') + '를 찍었습니다.' + (rows.length > shown.length ? ' 최근 30회만 그렸습니다.' : '') + '</p>'
+      (rows.length > 1 ? exChart(shown, unit) + '<div class="legend xc-leg"><span><i class="xc-k line"></i>날짜별 기록</span><span><i class="xc-k pr"></i>최고 기록을 새로 세운 날</span><span><i class="xc-k"></i>그 밖의 날</span></div><p class="hint">왼쪽 숫자는 그래프의 가장 높은 값과 가장 낮은 값입니다. 그날 완료한 세트 가운데 가장 ' + (kind === 'w' ? '무거운 무게' : kind === 'r' ? '많은 횟수' : '긴 시간') + '를 찍었습니다.' + (rows.length > shown.length ? ' 최근 30회만 그렸습니다.' : '') + '</p>'
         : '<p class="empty">기록이 한 번뿐이라 그래프는 두 번째 기록부터 그려집니다.</p>') + '</section>';
     html += '<section class="card"><div class="card-h"><h2>기록 전체</h2><span class="count">' + all.length + '</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>기록</th><th>볼륨(참고용)</th></tr></thead><tbody>' +
       all.slice().reverse().map(function (r) {
