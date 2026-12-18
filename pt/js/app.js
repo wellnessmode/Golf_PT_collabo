@@ -150,10 +150,15 @@
   A.signClear = function () { var c = $('sign2') || $('sign'); if (c && c._clear) c._clear(); else if (c) c._ink = false; };
 
   // ---------- 로그인 ----------
-  var lgPw = '';   // 처음 비밀번호 → 새 비밀번호로 바꾸는 동안만 기억(저장 안 함)
+  var lgPw = '';   // 예전 방식 처음 비밀번호 → 새 비밀번호로 바꾸는 동안만 기억(저장 안 함)
   function lgState() { return ui.lg || (ui.lg = { u: '', must: false, busy: false, err: '' }); }
-  A.lgPick = function (el) { var lg = lgState(); lg.u = el.getAttribute('data-v') || ''; lg.err = ''; render(false); var p = $('lg-pw'); if (p) p.focus(); };
-  A.lgBack = function () { var lg = lgState(); lgPw = ''; lg.must = false; lg.err = ''; render(false); };
+  A.lgPick = async function (el) {
+    var lg = lgState(), u = el.getAttribute('data-v') || ''; lg.u = u; lg.err = ''; lg.must = false; lgPw = ''; render(false);
+    var p = $('lg-pw'); if (p) p.focus();
+    var s = await NG.Auth.state(u);   // 아직 비밀번호를 정하지 않은 계정이면 바로 '비밀번호 정하기'
+    if (s.first && lg.u === u && !lg.must) { lg.must = true; lg.first = true; render(false); if ($('lg-n1')) $('lg-n1').focus(); }
+  };
+  A.lgBack = function () { var lg = lgState(); lgPw = ''; lg.must = false; lg.first = false; lg.u = ''; lg.err = ''; render(false); };
   A.lgGo = async function () {
     var lg = lgState(); if (lg.busy || !lg.u) return;
     var p = $('lg-pw') ? $('lg-pw').value : '';
@@ -161,19 +166,19 @@
     lg.busy = true; lg.err = ''; render(false);
     var r; try { r = await NG.Auth.login(lg.u, p); } finally { lg.busy = false; }
     if (!r.ok) { lg.err = r.why; render(false); if ($('lg-pw')) $('lg-pw').focus(); return; }
-    if (r.must) { lgPw = p; lg.must = true; render(false); if ($('lg-n1')) $('lg-n1').focus(); return; }
+    if (r.must) { lgPw = r.first ? '' : p; lg.must = true; lg.first = !!r.first; render(false); if ($('lg-n1')) $('lg-n1').focus(); return; }
     await loggedIn(r.pending ? '저장 서버 업데이트 전이라 비밀번호 없이 시작합니다. 업데이트되면 다음에 앱을 열 때 로그인합니다.' : '');
   };
   A.lgSet = async function () {
     var lg = lgState(); if (lg.busy) return;
     var n1 = $('lg-n1') ? $('lg-n1').value : '', n2 = $('lg-n2') ? $('lg-n2').value : '';
-    if (n1.length < 6) { lg.err = '새 비밀번호는 6자 이상으로 정해 주세요.'; render(false); return; }
+    if (n1.length < 6) { lg.err = '비밀번호는 6자 이상으로 정해 주세요.'; render(false); return; }
     if (n1 !== n2) { lg.err = '두 칸의 비밀번호가 다릅니다.'; render(false); return; }
     lg.busy = true; lg.err = ''; render(false);
     var r; try { r = await NG.Auth.change(lg.u, lgPw, n1); } finally { lg.busy = false; }
     if (!r.ok) { lg.err = r.why; render(false); return; }
-    lgPw = '';
-    await loggedIn('새 비밀번호로 로그인했습니다.');
+    lgPw = ''; lg.first = false;
+    await loggedIn('비밀번호를 정했습니다. 다음부터 이 비밀번호로 로그인합니다.');
   };
   async function loggedIn(msg) {
     var u = NG.Auth.user(), lg = lgState();
@@ -211,6 +216,21 @@
     var r; try { r = await NG.Auth.change(NG.Auth.user(), c, n1); } finally { if (el) el.disabled = false; }
     if (!r.ok) { toast(r.why, 'warn', 5000); return; }
     closeSheet(); toast('비밀번호를 바꿨습니다.'); render(true);
+  };
+  // 대표 계정: 다른 선생님 계정 초기화(비밀번호를 잊었을 때)
+  A.resetSheet = function () {
+    var others = NG.Auth.USERS.filter(function (u) { return u !== NG.Auth.user(); });
+    openSheet('pwreset', '선생님 비밀번호 초기화',
+      '<p class="sub">비밀번호를 잊은 선생님을 고르세요. 그 선생님은 다음 로그인 때 비밀번호를 새로 정하고, 다른 폰에 로그인해 둔 것은 풀립니다. 폰에 저장된 회원·수업 자료는 그대로입니다.</p>' +
+      '<div class="btn-row">' + others.map(function (u) { return '<button class="btn tonal" data-act="resetOne" data-v="' + esc(u) + '">' + esc(u) + '</button>'; }).join('') + '</div>',
+      '<button class="btn ghost" data-act="sheetClose">닫기</button>');
+  };
+  A.resetOne = function (el) {
+    var t = el.getAttribute('data-v') || '';
+    confirmSheet(t + ' 선생님 초기화', t + ' 선생님은 다음 로그인 때 비밀번호를 새로 정합니다.', '초기화', async function () {
+      var r = await NG.Auth.reset(t);
+      toast(r.ok ? t + ' 선생님 계정을 초기화했습니다.' : r.why, r.ok ? '' : 'warn', 5000);
+    });
   };
   // 대표 계정: AI 정리 토큰 사용량(저장 서버 기록, 최근 31일)
   var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-fix': 'PT 앱 다시 정리', 'pt-period': 'PT 앱 기간 리포트', check: '연결 확인' };

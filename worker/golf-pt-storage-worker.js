@@ -54,8 +54,8 @@
 //   GROQ_API_KEY         (기존 Secret, gsk_...   — 수업 녹음 → 글 변환용)
 //   REPORT_TEMPLATE_URL  (선택) 리포트 템플릿 주소
 //   BUCKET               (기존) R2 버킷 바인딩
-//   PT_INIT_PW           (새 Secret) PT 수업일지 앱 처음 비밀번호(6자 이상). 네 사람이 처음 로그인할 때만 쓰고,
-//                        로그인하자마자 각자 새 비밀번호를 정합니다. 넣기 전에는 PT 앱 로그인이 '서버 준비 전'으로 나옵니다.
+//   PT_INIT_PW           (넣지 않음) PT 수업일지 앱은 처음 로그인할 때 각자 비밀번호를 정합니다.
+//                        예전 방식으로 이 Secret 을 넣으면 그 값이 처음 비밀번호가 됩니다.
 //   PT_AUTH_DAILY_CAP    /pt-auth 하루 최대 시도 횟수 (기본 300)
 //   ※ PT 앱 계정·토큰 서명 열쇠는 R2 '__meta/ptacct/<번호>.json'·'__meta/ptkey.json' 에, 인바디 연결 코드는
 //     '__meta/ptib.json' 에, AI 토큰 사용량은 '__meta/aiuse/<날짜>.json' 에 둡니다(모두 공개 GET·PUT 불가).
@@ -1112,7 +1112,9 @@ async function takeDaily(env, ctx, kind, cap) {
 // ────────────────────────────────────────────────────────
 
 // ── PT 수업일지 앱 로그인 (/pt-auth) ─────────────────────────────────────
-// 계정은 네 사람뿐. 처음 비밀번호는 Secret PT_INIT_PW, 첫 로그인 뒤 각자 새 비밀번호로 바꿔야 들어감.
+// 계정은 네 사람뿐. 처음 로그인할 때 각자 비밀번호를 정함(서버에 미리 넣는 비밀번호 없음).
+// 예전 방식 Secret PT_INIT_PW 가 있으면 그 값을 처음 비밀번호로 쓰고, 첫 로그인 뒤 새 비밀번호로 바꿔야 들어감.
+// 최현승 토큰으로 다른 선생님 계정을 초기화하면, 그 선생님은 다음 로그인 때 비밀번호를 새로 정함.
 // 계정: R2 '__meta/ptacct/<번호>.json' {s 소금, h PBKDF2-SHA256, it 반복, v 판, fail, lock, at}
 // 토큰: 'ptk1.<b64url {u,iat,exp,v}>.<HMAC-SHA256>' 30일. 비밀번호를 바꾸면 v 가 올라 옛 토큰은 모두 무효.
 // 서명 열쇠: R2 '__meta/ptkey.json' (처음 한 번 무작위로 만들고 그 뒤로 그대로)
@@ -1244,7 +1246,23 @@ async function handlePtAuth(request, env, ctx, L) {
   const b = await ptBody(request);
   if (!b) return json({ error: 'bad json' }, 400);
   const op = String(b.op || '');
-  if (op === 'ping') return json({ ok: true, ready: !!ptInitPw(env) });   // 앱이 '서버 준비됨'을 아는 용도(비밀번호 확인 없음)
+  if (op === 'ping') return json({ ok: true, ready: true });   // 앱이 '서버 준비됨'을 아는 용도(비밀번호 확인 없음)
+  if (op === 'state') {   // 이름을 고르면 앱이 묻는다: 아직 비밀번호를 정하지 않은 계정인가
+    const si = ptIdx(b.u);
+    if (si < 0) return json({ error: 'bad request' }, 400);
+    const sa = await ptGetAcct(env, si);
+    return json({ ok: true, u: PT_USERS[si], first: typeof sa.h !== 'string' && !ptInitPw(env) }, 200, { 'cache-control': 'no-store' });
+  }
+  if (op === 'reset') {   // 최현승 계정만: 다른 선생님 계정을 '비밀번호 정하기 전' 상태로
+    const c = await ptVerify(env, request.headers.get('X-PT-Token'));
+    if (!c || c.u !== PT_ADMIN_USER) { L.e = 'pt-token'; return json({ error: 'unauthorized' }, 401); }
+    L.u = c.u; L.auth = 'pt';
+    const ti = ptIdx(b.t);
+    if (ti < 0 || PT_USERS[ti] === PT_ADMIN_USER) return json({ error: 'bad request' }, 400);
+    const ta = await ptGetAcct(env, ti);
+    await ptPutAcct(env, ti, { v: (Number(ta.v) || 0) + 1, reset: true });   // 판을 올려 그 선생님의 옛 토큰은 모두 무효
+    return json({ ok: true, t: PT_USERS[ti] });
+  }
   if (op === 'refresh') {
     const c = await ptVerify(env, request.headers.get('X-PT-Token'));
     if (!c) { L.e = 'pt-token'; return json({ error: 'unauthorized' }, 401); }
@@ -1255,7 +1273,7 @@ async function handlePtAuth(request, env, ctx, L) {
   if (op !== 'login' && op !== 'change') return json({ error: 'bad op' }, 400);
   const i = ptIdx(b.u);
   const p = typeof b.p === 'string' ? b.p : '';
-  if (i < 0 || !p || p.length > 64) return json({ error: 'bad request' }, 400);
+  if (i < 0 || p.length > 64) return json({ error: 'bad request' }, 400);
   L.u = PT_USERS[i];
   const cap = capOf(env.PT_AUTH_DAILY_CAP, 300);
   const c = await takeDaily(env, ctx, 'ptauth', cap);
@@ -1263,7 +1281,15 @@ async function handlePtAuth(request, env, ctx, L) {
   if (!c.ok) { L.e = 'daily-cap'; return json({ error: 'daily-cap', detail: '오늘 로그인 시도가 너무 많습니다. 한국시간 자정에 풀립니다.' }, 429); }
   const a = await ptGetAcct(env, i);
   const hasOwn = typeof a.h === 'string';
-  if (!hasOwn && !ptInitPw(env)) { L.e = 'not-ready'; return json({ error: 'not-ready', detail: '서버에 처음 비밀번호가 아직 없습니다.' }, 503); }
+  const first = !hasOwn && !ptInitPw(env);   // 아직 비밀번호를 정하지 않은 계정
+  if (first) {
+    L.auth = 'pt';
+    if (op === 'login') return json({ ok: true, u: PT_USERS[i], must: true, first: true });
+    const fn = typeof b.n === 'string' ? b.n : '';
+    if (fn.length < 6 || fn.length > 64) return json({ error: 'weak', detail: '비밀번호는 6자 이상으로 정해 주세요.' }, 400);
+    return await ptSetPw(env, i, a, fn);
+  }
+  if (!p) return json({ error: 'bad request' }, 400);
   const now = Date.now();
   if (Number(a.lock) > now) {
     L.e = 'locked';
@@ -1288,6 +1314,9 @@ async function handlePtAuth(request, env, ctx, L) {
   const n = typeof b.n === 'string' ? b.n : '';
   if (n.length < 6 || n.length > 64) return json({ error: 'weak', detail: '새 비밀번호는 6자 이상으로 정해 주세요.' }, 400);
   if (n === p || (ptInitPw(env) && n === ptInitPw(env))) return json({ error: 'same', detail: '처음 비밀번호와 다른 비밀번호로 정해 주세요.' }, 400);
+  return await ptSetPw(env, i, a, n);
+}
+async function ptSetPw(env, i, a, n) {
   const salt = new Uint8Array(16);
   crypto.getRandomValues(salt);
   const na = { s: bytesToB64url(salt), h: await ptHash(n, salt, PT_PBKDF2_IT), it: PT_PBKDF2_IT, v: (Number(a.v) || 0) + 1, fail: 0 };
