@@ -233,7 +233,7 @@
     });
   };
   // 대표 계정: AI 정리 토큰 사용량(저장 서버 기록, 최근 31일)
-  var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-fix': 'PT 앱 다시 정리', 'pt-period': 'PT 앱 기간 리포트', check: '연결 확인' };
+  var APP_LABEL = { 'claude-haiku-4-5': 'Haiku 4.5', 'claude-sonnet-5-5': 'Sonnet 5.5', golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-fix': 'PT 앱 다시 정리', 'pt-period': 'PT 앱 기간 리포트', check: '연결 확인' };
   function usd(inT, outT) { return (inT / 1e6) * 1 + (outT / 1e6) * 5; }
   function nf(n) { return Math.round(n).toLocaleString('ko-KR'); }
   function usageTable(map, label) {
@@ -242,7 +242,7 @@
     return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + label + '</th><th>호출</th><th>입력</th><th>출력</th><th>1회 평균</th><th>추정 $</th></tr></thead><tbody>' +
       keys.map(function (k) {
         var v = map[k], n = v.n || 0, i = (v.in || 0) + (v.cr || 0) + (v.cw || 0), o = v.out || 0;
-        return '<tr><td>' + esc(APP_LABEL[k] || k) + '</td><td>' + nf(n) + '</td><td>' + nf(i) + '</td><td>' + nf(o) + '</td><td>' + (n ? nf(i / n) + ' / ' + nf(o / n) : '-') + '</td><td>' + usd(i, o).toFixed(2) + '</td></tr>';
+        return '<tr><td>' + esc(APP_LABEL[k] || k) + '</td><td>' + nf(n) + '</td><td>' + nf(i) + '</td><td>' + nf(o) + '</td><td>' + (n ? nf(i / n) + ' / ' + nf(o / n) : '-') + '</td><td>' + (Number(v.usd) || 0).toFixed(2) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
   A.usageSheet = async function () {
@@ -250,15 +250,23 @@
     var j;
     try { j = await NG.Auth.usage(); } catch (e) { if (sheetOpen === 'usage') $('sheet-b').innerHTML = '<p class="sub">' + esc((e && e.message) || '불러오지 못했습니다.') + '</p>'; return; }
     if (sheetOpen !== 'usage') return;
-    var apps = {}, users = {}, days = (j && j.days) || [];
-    function add(dst, src) { Object.keys(src || {}).forEach(function (k) { var a = dst[k] || (dst[k] = { n: 0, in: 0, out: 0, cr: 0, cw: 0 }), b = src[k] || {}; ['n', 'in', 'out', 'cr', 'cw'].forEach(function (f) { a[f] += Number(b[f]) || 0; }); }); }
-    days.forEach(function (d) { add(apps, d.apps); add(users, d.users); });
+    var apps = {}, users = {}, models = {}, days = (j && j.days) || [];
+    // 추정 $: 서버가 모델 단가로 적어 둔 금액(ud, 백만분의 1달러)이 있으면 그 값, 그 전 기록은 Haiku 4.5 단가로 계산
+    function slotUsd(b) {
+      var n = Number(b.n) || 0, i = (Number(b.in) || 0) + (Number(b.cr) || 0) + (Number(b.cw) || 0), o = Number(b.out) || 0;
+      if (b.ud == null) return usd(i, o);
+      var pre = Math.min(n, Number(b.udFrom) || 0);
+      return (Number(b.ud) || 0) / 1e6 + (n ? usd(i, o) * pre / n : 0);
+    }
+    function add(dst, src) { Object.keys(src || {}).forEach(function (k) { var a = dst[k] || (dst[k] = { n: 0, in: 0, out: 0, cr: 0, cw: 0, usd: 0 }), b = src[k] || {}; ['n', 'in', 'out', 'cr', 'cw'].forEach(function (f) { a[f] += Number(b[f]) || 0; }); a.usd += slotUsd(b); }); }
+    days.forEach(function (d) { add(apps, d.apps); add(users, d.users); add(models, d.models); });
     var first = days.length ? days[days.length - 1].day : '';
     $('sheet-b').innerHTML =
       '<p class="sub">저장 서버가 기록한 실제 값입니다. ' + (first ? esc(first) + '부터 ' : '') + '최근 31일, 한국 날짜 기준. 서버를 업데이트한 날부터 기록됩니다.</p>' +
       '<h3 class="sec-t">앱별</h3>' + usageTable(apps, '앱') +
       '<h3 class="sec-t">PT 앱 선생님별</h3>' + usageTable(users, '이름') +
-      '<p class="hint">입력·출력은 토큰 수입니다. 1회 평균은 입력 / 출력. 추정 $는 Haiku 4.5 단가(입력 100만 토큰당 1달러, 출력 5달러)로 계산한 값이며, 실제 청구는 Claude Console 사용량 화면이 기준입니다. 받아쓰기(음성→글)는 이 숫자에 들어가지 않습니다.</p>';
+      (Object.keys(models).length ? '<h3 class="sec-t">모델별</h3>' + usageTable(models, '모델') : '') +
+      '<p class="hint">입력·출력은 토큰 수입니다. 1회 평균은 입력 / 출력. 추정 $는 모델별 단가(Haiku 4.5 입력 100만 토큰당 1달러·출력 5달러, Sonnet 5.5 2달러·10달러)로 계산한 값이며, 모델 기록이 없는 예전 기록은 Haiku 4.5 단가로 셉니다. 실제 청구는 Claude Console 사용량 화면이 기준입니다. 받아쓰기(음성→글)는 이 숫자에 들어가지 않습니다.</p>';
   };
 
   // ---------- 처음 설정 ----------

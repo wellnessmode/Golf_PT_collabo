@@ -256,6 +256,9 @@ async function handleClaude(request, env, ctx, L) {
   if (b.system != null) out.system = b.system;
   if (typeof b.temperature === 'number' && b.temperature >= 0 && b.temperature <= 1) out.temperature = b.temperature;
   if (Array.isArray(b.stop_sequences) && b.stop_sequences.length <= 8 && b.stop_sequences.every(function (s) { return typeof s === 'string' && s.length <= 200; })) out.stop_sequences = b.stop_sequences;
+  // 새 세대 모델(Sonnet 5.5)은 temperature·응답 첫머리 지정(prefill)을 받지 않는다 → 그 모델일 때만 고쳐 보낸다.
+  // 실패(400)·거절(refusal)이면 같은 요청을 지금까지 쓰던 Haiku 4.5 로 한 번 더 보내, 앱 쪽에서는 예전과 똑같이 동작한다.
+  const send = NEW_GEN_MODELS.indexOf(out.model) === -1 ? out : newGenBody(out);
   const cap = capOf(env.AI_DAILY_CAP, 300);
   const c = await takeDaily(env, ctx, 'ai', cap);
   if (!c.ok && c.busy) return capBusy(L);
@@ -263,35 +266,59 @@ async function handleClaude(request, env, ctx, L) {
     L.e = 'daily-cap';
     return json({ error: 'daily-cap', detail: '오늘 AI 정리 한도(' + cap + '회)를 다 썼습니다. 한국시간 자정에 자동으로 풀립니다.' }, 429, { 'Retry-After': String(secondsToKstMidnight()) });
   }
-  let upstream;
-  try {
-    upstream = await fetch('https://api.anthropic.com/v1/messages', {
+  const callAnthropic = function (body) {
+    return fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': env.ANTHROPIC_API_KEY,
         'anthropic-version': '2023-06-01',
       },
-      body: JSON.stringify(out),
+      body: JSON.stringify(body),
     });
-  } catch (e) {
-    L.e = 'upstream';
-    return json({ error: 'anthropic fetch failed' }, 502);
-  }
-  const text = await upstream.text();
-  // 토큰 사용량 기록(앱별·날짜별) — 응답에는 손대지 않고, 실패해도 무시
-  try {
-    if (upstream.ok) {
-      const j = JSON.parse(text);
+  };
+  const app = aiAppOf(out.system);
+  const who = await ptUserOf(request, env);
+  // 토큰 사용량 기록(앱별·사람별·모델별·날짜별) — 응답 본문에서 usage 만 읽고, 실패해도 무시
+  const record = function (model, j) {
+    try {
       if (j && j.usage && typeof j.usage === 'object') {
-        const app = aiAppOf(out.system);
-        const who = await ptUserOf(request, env);
-        L.app = app; L.ti = Number(j.usage.input_tokens) || 0; L.to = Number(j.usage.output_tokens) || 0;
-        const job = addAiUsage(env, app, who, j.usage).catch(function () {});
+        L.app = app; L.m = model; L.ti = Number(j.usage.input_tokens) || 0; L.to = Number(j.usage.output_tokens) || 0;
+        const job = addAiUsage(env, app, who, j.usage, model).catch(function () {});
         if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
       }
+    } catch (e) {}
+  };
+  let upstream, text;
+  try {
+    upstream = await callAnthropic(send);
+    text = await upstream.text();
+  } catch (e) {
+    upstream = null;
+    if (send === out) { L.e = 'upstream'; return json({ error: 'anthropic fetch failed' }, 502); }
+  }
+  if (send !== out) {
+    let j = null;
+    if (upstream && upstream.ok) { try { j = JSON.parse(text); } catch (e) { j = null; } }
+    if (j && j.stop_reason !== 'refusal') {
+      record(send.model, j);
+      // 앱은 content[0].text 를 읽으므로 글 블록만 남긴다(생각 블록이 앞에 올 수 있음)
+      if (Array.isArray(j.content)) j.content = j.content.filter(function (x) { return x && x.type === 'text'; });
+      return new Response(JSON.stringify(j), { status: 200, headers: { ...CORS, ...NOSNIFF, 'content-type': 'application/json' } });
     }
-  } catch (e) {}
+    if (j) record(send.model, j);   // 거절도 토큰을 썼을 수 있다
+    // 새 모델이 실패·거절 → 원래 요청(temperature·첫머리 지정 포함)을 Haiku 4.5 로 한 번 더
+    L.fb = (upstream ? upstream.status : 'net') + (j ? '-refusal' : '');
+    out.model = FALLBACK_MODEL;
+    try {
+      upstream = await callAnthropic(out);
+      text = await upstream.text();
+    } catch (e) {
+      L.e = 'upstream';
+      return json({ error: 'anthropic fetch failed' }, 502);
+    }
+  }
+  if (upstream.ok) { try { record(out.model, JSON.parse(text)); } catch (e) {} }
   return new Response(text, {
     status: upstream.status,
     headers: { ...CORS, ...NOSNIFF, 'content-type': 'application/json' },
@@ -300,8 +327,24 @@ async function handleClaude(request, env, ctx, L) {
 
 function allowedModels(env) {
   const list = String(env.AI_MODELS == null ? '' : env.AI_MODELS).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-  return list.length ? list : ['claude-haiku-4-5'];
+  return list.length ? list : ['claude-haiku-4-5', 'claude-sonnet-5-5'];
 }
+// 새 세대 모델: temperature 없음, 마지막 assistant(첫머리 지정) 없음, 생각 끔(between_tools — Sonnet 5.5 전용 값)
+const NEW_GEN_MODELS = ['claude-sonnet-5-5'];
+const FALLBACK_MODEL = 'claude-haiku-4-5';
+function newGenBody(out) {
+  const ms = out.messages.slice();
+  while (ms.length > 1 && ms[ms.length - 1].role === 'assistant') ms.pop();
+  const b = { model: out.model, max_tokens: out.max_tokens, messages: ms, thinking: { type: 'between_tools' } };
+  if (out.system != null) b.system = out.system;
+  if (out.stop_sequences) b.stop_sequences = out.stop_sequences;
+  return b;
+}
+// 100만 토큰당 달러(입력, 출력, 캐시 읽기, 캐시 쓰기) — 사용량 화면의 추정 금액용
+const AI_PRICE = {
+  'claude-haiku-4-5': [1, 5, 0.1, 1.25],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
+};
 function clampMaxTokens(v) {
   const n = Math.floor(Number(v));
   if (!Number.isFinite(n)) return AI_MAX_TOKENS;
@@ -1384,14 +1427,21 @@ function aiAppOf(system) {
   if (s.indexOf('한국어로 한 단어만 답한다') === 0) return 'check';
   return 'golf';
 }
-function aiAdd(slot, u) {
+function aiAdd(slot, u, model) {
   slot.n = (Number(slot.n) || 0) + 1;
   slot.in = (Number(slot.in) || 0) + (Number(u.input_tokens) || 0);
   slot.out = (Number(slot.out) || 0) + (Number(u.output_tokens) || 0);
   slot.cr = (Number(slot.cr) || 0) + (Number(u.cache_read_input_tokens) || 0);
   slot.cw = (Number(slot.cw) || 0) + (Number(u.cache_creation_input_tokens) || 0);
+  // 추정 금액(백만분의 1달러 단위, 모델 단가 적용). 이 값이 생기기 전 기록은 화면에서 Haiku 단가로 계산
+  const p = AI_PRICE[model] || AI_PRICE[FALLBACK_MODEL];
+  const ud = (Number(u.input_tokens) || 0) * p[0] + (Number(u.output_tokens) || 0) * p[1] +
+    (Number(u.cache_read_input_tokens) || 0) * p[2] + (Number(u.cache_creation_input_tokens) || 0) * p[3];
+  const prevN = slot.n - 1;
+  if (slot.ud == null && prevN > 0) slot.udFrom = prevN;   // 금액 기록 전 호출 수
+  slot.ud = (Number(slot.ud) || 0) + Math.round(ud);
 }
-async function addAiUsage(env, app, who, usage) {
+async function addAiUsage(env, app, who, usage, model) {
   const day = kstDay();
   const key = '__meta/aiuse/' + day + '.json';
   const until = Date.now() + 3000;
@@ -1402,8 +1452,10 @@ async function addAiUsage(env, app, who, usage) {
       const j = r.j || {};
       if (!j.apps || typeof j.apps !== 'object') j.apps = {};
       if (!j.users || typeof j.users !== 'object') j.users = {};
-      aiAdd(j.apps[app] = j.apps[app] || {}, usage);
-      if (who) aiAdd(j.users[who] = j.users[who] || {}, usage);
+      if (!j.models || typeof j.models !== 'object') j.models = {};
+      aiAdd(j.apps[app] = j.apps[app] || {}, usage, model);
+      if (who) aiAdd(j.users[who] = j.users[who] || {}, usage, model);
+      if (model) aiAdd(j.models[model] = j.models[model] || {}, usage, model);
       j.day = day;
       let put = null;
       try {
@@ -1436,7 +1488,7 @@ async function handlePtUsage(request, env, L) {
   const rows = await Promise.all(days.map(async function (day) {
     try {
       const r = await ptReadJson(env, '__meta/aiuse/' + day + '.json');
-      return r.j ? { day: day, apps: r.j.apps || {}, users: r.j.users || {} } : null;
+      return r.j ? { day: day, apps: r.j.apps || {}, users: r.j.users || {}, models: r.j.models || {} } : null;
     } catch (e) { return null; }
   }));
   return json({ ok: true, since: days[days.length - 1], days: rows.filter(Boolean) }, 200, { 'cache-control': 'no-store' });

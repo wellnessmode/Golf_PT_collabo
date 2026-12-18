@@ -68,3 +68,11 @@ PT 앱 최현승 계정의 설정 → 로그인 → AI 사용량에서 봅니다
 - `/pt-ib`: 로그인 토큰(`X-PT-Token`)으로 인바디 연결 코드 목록(최대 6개)을 읽고 더하고 뺍니다.
 - `/pt-usage`: 최근 31일 AI 사용량. 관리 키 또는 최현승 토큰만.
 - 피티앤골프 앱이 쓰는 경로·응답은 바뀌지 않습니다.
+
+## AI 정리 모델 (/claude)
+
+- 기본 허용 모델: `claude-haiku-4-5`, `claude-sonnet-5-5`. 환경 변수 `AI_MODELS`(쉼표 목록)를 넣으면 그 목록만 허용한다. Sonnet 을 쓰려면 대시보드에 `AI_MODELS` 가 없거나 `claude-sonnet-5-5` 가 들어 있어야 한다.
+- 골프 앱은 `config.js` 의 `ANTHROPIC_MODEL`(Haiku 4.5)을 그대로 쓴다. PT 앱만 `PT_ANTHROPIC_MODEL`(Sonnet 5.5)을 쓴다.
+- Sonnet 5.5 요청은 워커가 temperature·마지막 assistant(첫머리 지정)를 빼고 `thinking: {type: "between_tools"}`(생각 끔)를 붙여 보낸다. 응답은 글 블록만 남겨 돌려준다.
+- Sonnet 이 400·거절(refusal)·연결 실패면 같은 요청을 원래 모양 그대로 Haiku 4.5 로 한 번 더 보낸다. 하루 한도는 1회만 센다.
+- 사용량 기록(`__meta/aiuse/<날짜>.json`)에 모델별(`models`)과 추정 금액(`ud`, 백만분의 1달러, 모델 단가 적용)을 함께 남긴다.
