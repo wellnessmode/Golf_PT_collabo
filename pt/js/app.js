@@ -1053,7 +1053,7 @@
     var m = M.member(s.memberId);
     if (m && s.next && s.next.items && s.next.items.length) { m.nextPlan = U.clone(s.next); m.nextPlan.from = s.id; M.putMember(m); }
     M.putSession(s);
-    toast('일지를 확정했습니다. 다음 수업 계획을 회원에게 저장했습니다.', '', 3500);
+    toast('일지를 확정했습니다. 다음 수업 계획을 회원에게 저장했습니다.' + (m && m.rid && NG.Live.usable(m) ? ' 회원 운동일지 주소에도 올립니다.' : ''), '', 3500);
     render(true);
   }
   A.finalize = function () {
@@ -1085,28 +1085,76 @@
     var p = await U.packReport(payload);
     return new URL('report.html', location.href.split('#')[0]).href + '#' + p;
   }
-  async function shareUrl(url, text) {
+  async function shareUrl(url, text, title) {
     if (g.navigator && navigator.share) {
-      try { await navigator.share({ title: '내셔널짐 수업 리포트', text: text, url: url }); return true; }
+      try { await navigator.share({ title: title || '내셔널짐 PT 운동일지', text: text, url: url }); return true; }
       catch (e) { if (e && e.name === 'AbortError') return false; }
     }
     try { await navigator.clipboard.writeText(text + '\n' + url); toast('링크를 복사했습니다. 카카오톡 대화창에 붙여 넣으세요.', '', 4500); return true; } catch (e) { }
-    openSheet('link', '리포트 링크', '<p class="sub">아래 글을 길게 눌러 모두 복사한 뒤 카카오톡에 붙여 넣으세요.</p><textarea readonly rows="6" id="link-ta">' + esc(text + '\n' + url) + '</textarea>');
+    openSheet('link', '운동일지 링크', '<p class="sub">아래 글을 길게 눌러 모두 복사한 뒤 카카오톡에 붙여 넣으세요.</p><textarea readonly rows="6" id="link-ta">' + esc(text + '\n' + url) + '</textarea>');
     var ta = $('link-ta'); if (ta) { try { ta.focus(); ta.select(); } catch (e) { } }
     return true;
   }
-  function previewSheet(url, shareAct, id) {
+  function previewSheet(url, shareAct, id, label) {
     openSheet('preview', '리포트 미리보기', '<p class="sub">회원이 링크를 열면 보는 화면입니다.</p><iframe class="rp-frame" title="리포트 미리보기" src="' + esc(url) + '"></iframe>',
-      '<button class="btn ghost" data-act="sheetClose">닫기</button><button class="btn primary" data-act="' + shareAct + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>회원에게 보내기</button>', { full: true });
+      '<button class="btn ghost" data-act="sheetClose">닫기</button><button class="btn primary" data-act="' + shareAct + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + (label || '회원에게 보내기') + '</button>', { full: true });
   }
-  A.preview = async function () { var s = curSession(); if (!s) return; M.flush(); previewSheet(await reportUrl(M.reportPayload(s)), 'share'); };
+  // 회원 전용 운동일지 주소를 쓰는 회원인지(3판 동의, 보기 예시 아님)
+  function liveFor(m) { return !!(m && !m.sample && M.liveLogOk(m)); }
+  async function logPreviewUrl(mid) {
+    var p = await U.packReport(M.livePayload(mid));
+    return new URL('log.html', location.href.split('#')[0]).href + '#' + p;
+  }
+  A.preview = async function () {
+    var s = curSession(); if (!s) return; M.flush();
+    var m = M.member(s.memberId);
+    if (s.status === 'done' && liveFor(m)) { previewSheet(await logPreviewUrl(m.id), 'share', '', m.ridSharedAt ? '주소 다시 보내기' : '회원에게 보내기'); return; }
+    previewSheet(await reportUrl(M.reportPayload(s)), 'share');
+  };
+  // 운동일지 주소를 처음 보내거나 다시 보낸다. 저장 서버가 받지 못하면 이번 수업 링크로 보낸다.
+  async function sendLive(m) {
+    toast('운동일지 주소를 준비하는 중입니다.');
+    await NG.Live.probe(false);
+    var r = await NG.Live.publish(m);
+    if (!r.ok) return r;
+    if (sheetOpen === 'preview') closeSheet();
+    var url = NG.Live.url(m);
+    var ok = await shareUrl(url, '[내셔널짐] ' + m.name + ' 회원님의 PT 운동일지입니다. 수업이 끝날 때마다 이 주소에 새 기록이 올라갑니다.', '내셔널짐 PT 운동일지');
+    if (ok) { m.ridSharedAt = Date.now(); M.putMember(m); }
+    return { ok: true, sent: ok };
+  }
   A.share = async function () {
     var s = curSession(); if (!s) return; M.flush();
     var m = M.member(s.memberId) || { name: '' };
+    if (s.status === 'done' && liveFor(m)) {
+      var r = await sendLive(m);
+      if (r.ok) { if (r.sent) { s.sharedAt = Date.now(); M.putSession(s); } render(true); return; }
+      toast('운동일지 주소에 올리지 못해 이번 수업 링크로 보냅니다(' + (r.why || '오류') + ').', 'warn', 6000);
+    }
     var url = await reportUrl(M.reportPayload(s));
     if (sheetOpen === 'preview') closeSheet();
-    var ok = await shareUrl(url, '[내셔널짐] ' + m.name + ' 회원님, ' + U.mdw(s.startAt) + ' 수업 리포트입니다.');
+    var ok = await shareUrl(url, '[내셔널짐] ' + m.name + ' 회원님, ' + U.mdw(s.startAt) + ' PT 운동일지입니다.');
     if (ok) { s.sharedAt = Date.now(); M.putSession(s); }
+  };
+  A.liveSend = async function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!liveFor(m)) return;
+    if (!M.sessionsOf(m.id).some(function (s) { return s.status === 'done'; })) { toast('확정한 수업이 하나 이상 있어야 보낼 수 있습니다.', 'warn'); return; }
+    var r = await sendLive(m);
+    if (!r.ok) toast('운동일지 주소에 올리지 못했습니다(' + (r.why || '오류') + ').', 'warn', 6000);
+    render(true);
+  };
+  A.livePreview = async function (el) { var m = M.member(el.getAttribute('data-id')); if (!liveFor(m)) return; previewSheet(await logPreviewUrl(m.id), 'liveSend', m.id, m.ridSharedAt ? '주소 다시 보내기' : '회원에게 보내기'); };
+  A.liveCopy = async function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!m || !m.rid) return;
+    var url = NG.Live.url(m);
+    try { await navigator.clipboard.writeText(url); toast('주소를 복사했습니다.'); } catch (e) { openSheet('link', '운동일지 주소', '<textarea readonly rows="3" id="link-ta">' + esc(url) + '</textarea>'); }
+  };
+  A.liveRetry = async function (el) { var m = M.member(el.getAttribute('data-id')); if (!m) return; NG.Live.mark(m.id); await NG.Live.flush(); toast(m.ridErr ? '아직 올리지 못했습니다(' + m.ridErr + ').' : '운동일지 주소에 올렸습니다.', m.ridErr ? 'warn' : ''); render(true); };
+  A.liveOff = function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!m || !m.rid) return;
+    confirmSheet('운동일지 주소 끄기', '저장 서버의 운동일지를 지우고 이 주소를 닫습니다. 회원이 받은 주소는 더 열리지 않습니다. 다시 보내면 새 주소가 만들어집니다.', '주소 끄기', function () {
+      return NG.Live.off(m).then(function (r) { toast(r.ok ? '운동일지 주소를 껐습니다.' : '지우지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.', r.ok ? '' : 'warn'); render(true); });
+    }, true);
   };
   function periodText(m) { var t = $('period-text'); return t ? t.value.trim() : ((m.period && m.period.text) || ''); }
   A.weeks = function (el) { ui.weeks = +el.getAttribute('data-v') || 4; render(true); };
@@ -1513,6 +1561,8 @@
     lvT = setInterval(meterTick, 250);
     registerSW();
     if (S.set.onboarded) persist();
+    NG.Live.onChange = function () { if (cur.name === 'member' || cur.name === 'review') render(true); };
+    if (S.members.some(function (m) { return m.rid; })) { NG.Live.probe(false); NG.Live.resume(); }
   }
   NG.boot = boot; NG._flushStale = flushStale;
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, trimQueue: trimQueue, AUDIO_MAX: AUDIO_MAX, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, tick: tick, cleanTx: cleanTx, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert };

@@ -18,13 +18,14 @@
   }
   function notice(t, b) { return '<section class="hero"><p class="kind">내셔널짐 리포트</p><h1>' + esc(t) + '</h1><p class="meta">' + esc(b) + '</p></section>'; }
 
-  function sessionHtml(d) {
+  function sessionHtml(d, opt) {
+    opt = opt || {};
     var st = ts(d.d), en = ts(d.e), no = num(d.no), tot = num(d.tot);
     var mins = st && en && en > st ? Math.round((en - st) / 60000) : 0;
     var meta = st ? U.ymdw(st) + ' ' + U.hm(st) + (en ? '–' + U.hm(en) : '') : '';
     var ex = arr(d.ex, 30).filter(function (r) { return Array.isArray(r) && str(r[0]); });
     var imp = num(d.imp) === 1;
-    var h = '<section class="hero"><p class="kind">' + (imp ? '지난 수업 기록' : 'PT 수업 리포트') + '</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
+    var h = opt.noHero ? '' : '<section class="hero"><p class="kind">' + (imp ? '지난 수업 기록' : 'PT 수업 리포트') + '</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
     var tiles = [];
     if (no) tiles.push('<div class="stat"><b>' + no + (tot ? '<small>/ ' + tot + '</small>' : '') + '</b><span>회차</span></div>');
     if (mins) tiles.push('<div class="stat"><b>' + mins + '<small>분</small></b><span>수업 시간</span></div>');
@@ -90,6 +91,10 @@
     foot.innerHTML = '<p><b>내셔널짐' + (str(d.br) ? ' ' + esc(str(d.br, 24)) : '') + '</b>' + (str(d.tr) ? ' · 담당 트레이너 ' + esc(str(d.tr, 20)) : '') + '</p><p>이 링크를 가진 사람은 누구나 내용을 볼 수 있습니다. 다른 사람에게 전달할 때 주의해 주세요.</p>';
     try { document.title = str(d.n, 30) + ' 회원님 ' + (d.t === 's' ? '수업 리포트' : '운동 리포트') + ' · 내셔널짐'; } catch (e) { }
   }
-  g.addEventListener('hashchange', main);
-  main();
+  g.NG.RP = { sessionHtml: sessionHtml, periodHtml: periodHtml, notice: notice, str: str, arr: arr, num: num, ts: ts };
+  // 운동일지 화면(log.html)은 이 파일의 그리기만 빌려 쓴다
+  if (!g.NG_LOG_PAGE) {
+    g.addEventListener('hashchange', main);
+    main();
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

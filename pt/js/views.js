@@ -190,6 +190,24 @@
     return html;
   }
   function ledgerLabel(l) { return l.type === 'add' ? '등록' : l.type === 'use' ? '수업 차감' : '정정'; }
+  // 회원 전용 운동일지 주소: 한 번 보내면 확정한 수업이 같은 주소에 계속 올라간다
+  function liveCard(m) {
+    var h = '<section class="card"><div class="card-h"><h2>회원 운동일지 주소</h2></div>';
+    if (m.sample) return h + '<p class="empty">보기 예시 회원은 주소를 만들지 않습니다.</p></section>';
+    if (!M.liveLogOk(m)) return h + '<p class="sub">새 동의서(3판)를 받은 회원만 씁니다. 그 전에는 수업마다 따로 링크를 보냅니다.</p><a class="btn tonal" href="#/consent/' + m.id + '">새 동의서 받기</a></section>';
+    var done = M.sessionsOf(m.id).filter(function (s) { return s.status === 'done'; }).length;
+    if (!m.rid || !m.ridSharedAt) {
+      return h + '<p class="sub">주소를 한 번 보내 두면, 이후 일지를 확정할 때마다 같은 주소에 새 기록이 올라갑니다. 회원에게 알림은 가지 않습니다.</p>' +
+        '<div class="btn-row"><button class="btn tonal" data-act="livePreview" data-id="' + m.id + '"' + (done ? '' : ' disabled') + '>미리보기</button><button class="btn primary" data-act="liveSend" data-id="' + m.id + '"' + (done ? '' : ' disabled') + '>주소 보내기</button></div>' +
+        (done ? '' : '<p class="hint">확정한 수업이 하나 이상 있어야 보낼 수 있습니다.</p>') + '</section>';
+    }
+    var wait = NG.Live && NG.Live.isPending(m.id);
+    var state = m.ridErr ? '<b class="off">올리지 못함</b> · ' + esc(m.ridErr) : wait ? '<b class="off">올리는 중</b>' : '<b class="ok">최신</b>' + (m.ridUp ? ' · ' + U.mdw(m.ridUp) + ' ' + U.hm(m.ridUp) : '');
+    return h + '<dl class="kv"><div><dt>보낸 날</dt><dd>' + U.ymd(m.ridSharedAt) + '</dd></div><div><dt>내용</dt><dd>' + state + '</dd></div><div><dt>담는 수업</dt><dd>확정한 수업 최근 ' + Math.min(done, L.LOG_MAX) + '개</dd></div></dl>' +
+      '<div class="btn-row"><button class="btn tonal" data-act="livePreview" data-id="' + m.id + '">미리보기</button><button class="btn tonal" data-act="liveCopy" data-id="' + m.id + '">주소 복사</button>' + (m.ridErr ? '<button class="btn tonal" data-act="liveRetry" data-id="' + m.id + '">다시 올리기</button>' : '') + '</div>' +
+      '<button class="link danger" data-act="liveOff" data-id="' + m.id + '">주소 끄기(회원이 그만 받길 원할 때)</button></section>';
+  }
+  V.liveCard = liveCard;
   V.member = function (m) {
     var p = M.pack(m.id), ses = M.sessionsOf(m.id), led = M.ledgerOf(m.id), live = M.live();
     var html = topSub(esc(m.name) + badge(m), '#/members', '<button class="btn ghost sm" data-act="memberForm" data-id="' + m.id + '">수정</button>');
@@ -204,6 +222,7 @@
       (m.phone ? '<div><dt>연락처</dt><dd>' + esc(m.phone) + '</dd></div>' : '') + (m.memo ? '<div><dt>메모</dt><dd>' + esc(m.memo) + '</dd></div>' : '') + '</dl></section>';
     if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + esc(m.caution) + '</p></section>';
     html += '<section class="card"><div class="card-h"><h2>동의 상태</h2><a class="btn ghost sm" href="#/consent/' + m.id + '">' + (m.consent ? '다시 받기' : '동의 받기') + '</a></div>' + consentRows(m) + '</section>';
+    html += liveCard(m);
     html += '<section class="card"><div class="card-h"><h2>다음 수업 계획</h2></div>' + planHtml(m.nextPlan) + '</section>';
     html += '<section class="card"><div class="card-h"><h2>수업 기록</h2><span class="count">' + ses.length + '</span></div>' + (ses.length ? '<div class="rows">' + ses.slice(0, 30).map(function (s) { return sesRow(s, true); }).join('') + '</div>' : '<p class="empty">수업 기록이 없습니다.</p>') + '</section>';
     html += exListCard(m, ses);
@@ -384,8 +403,10 @@
       '<p class="hint">확정하면 회원에게 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p></section>';
     if (!s.imp) html += '<section class="card"><details><summary>받아쓴 원문 (' + txt.length.toLocaleString() + '자' + (s.sttLost ? ' · 받아쓰지 못한 구간 ' + s.sttLost + '개' : '') + ')</summary><p class="tx">' + (txt ? esc(txt) : '받아쓴 내용이 없습니다.') + '</p></details></section>';
     html += '<section class="card"><button class="link danger" data-act="delSession">이 수업 기록 삭제</button></section>';
+    var lm = M.member(s.memberId), live = s.status === 'done' && lm && !lm.sample && M.liveLogOk(lm) && lm.rid && lm.ridSharedAt;
+    if (live) html += '<p class="hint" style="padding:0 4px 8px">이 회원에게는 운동일지 주소를 ' + U.ymd(lm.ridSharedAt) + '에 보냈습니다. 이 수업도 같은 주소에 자동으로 올라가니 다시 보내지 않아도 됩니다.' + (lm.ridErr ? ' 지금은 올리지 못한 상태입니다(' + esc(lm.ridErr) + '). 회원 화면에서 다시 올릴 수 있습니다.' : '') + '</p>';
     html += '</main><footer class="foot two">' + (s.status === 'done'
-      ? '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="share">회원에게 보내기</button>'
+      ? '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="share">' + (live ? '주소 다시 보내기' : '회원에게 보내기') + '</button>'
       : '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="finalize">일지 확정</button>') + '</footer>';
     return html;
   };

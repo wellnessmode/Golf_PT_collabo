@@ -405,6 +405,27 @@
 
   L.CONSENT_VER = 3;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인), 3 = 회원 전용 운동일지 주소(서버 보관) 추가·한 번에 동의
   L.CONSENT_LEAD = '수업 기록은 안전하게 비공개로 처리되며, 정리 후 전체 녹음본은 삭제됩니다.';
+  // ---------- 회원 전용 운동일지 주소 ----------
+  // 내셔널짐 주소(대표님이 도메인을 연결하면 열림). 열리기 전에는 지금 주소의 log.html 로 보낸다.
+  L.PUBLIC_BASE = 'https://pt.nationalgym.kr';
+  L.LOG_MAX = 20;   // 운동일지에 담는 최근 수업 수
+  // 회원마다 하나. 짐작할 수 없는 무작위 22자(영문·숫자·-·_)
+  L.newRid = function (rand) {
+    var b = new Uint8Array(16), A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', out = '';
+    if (rand) rand(b); else if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(b); else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    var bits = 0, acc = 0;
+    for (var j = 0; j < b.length; j++) { acc = (acc << 8) | b[j]; bits += 8; while (bits >= 6) { bits -= 6; out += A[(acc >> bits) & 63]; } }
+    if (bits) out += A[(acc << (6 - bits)) & 63];
+    return out;
+  };
+  L.RID_RE = /^[A-Za-z0-9_-]{22,64}$/;
+  // pub = 내셔널짐 주소가 열려 있는지, here = 지금 앱 주소(# 앞)
+  L.logUrl = function (rid, pub, here) {
+    if (!rid) return '';
+    if (pub) return L.PUBLIC_BASE + '/log/' + rid;
+    return new URL('log.html', String(here || '').split('#')[0].split('?')[0]).href + '?i=' + rid;
+  };
+
   L.confirmLabel = function (m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'paper' ? '종이 서명' : m === 'trainer' ? '트레이너 확인' : '확인 전'; };
 
   // ---------- 종목별 기록 ----------

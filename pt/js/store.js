@@ -38,10 +38,13 @@
     if (!M.member(m.id)) S.members.push(m);
     return DB.put('members', m).catch(function () { });
   };
+  // 확정한 수업이 바뀌면 그 회원의 운동일지 주소를 새로 올린다(주소가 있는 회원만)
+  function liveMark(mid) { if (NG.Live) NG.Live.mark(mid); }
   M.putSession = function (s) {
     s.updatedAt = Date.now();
     if (!M.session(s.id)) S.sessions.push(s);
     delete dirty[s.id];
+    if (s.status === 'done') liveMark(s.memberId);
     return DB.put('sessions', s).catch(function () { });
   };
   // 입력 중에는 0.5초 모아서 저장
@@ -52,7 +55,7 @@
   M.flush = function () {
     clearTimeout(saveTimer);
     var ids = Object.keys(dirty); dirty = {};
-    ids.forEach(function (id) { var s = M.session(id); if (s) DB.put('sessions', s).catch(function () { }); });
+    ids.forEach(function (id) { var s = M.session(id); if (s) { if (s.status === 'done') liveMark(s.memberId); DB.put('sessions', s).catch(function () { }); } });
   };
 
   M.addLedger = function (mid, type, qty, note, sessionId, at) {
@@ -72,6 +75,8 @@
     return m;
   };
   M.deleteMember = function (mid) {
+    var gone = M.member(mid);
+    if (gone && gone.rid && NG.Live) NG.Live.drop(gone.rid);   // 회원을 지우면 운동일지 주소도 지운다
     S.sessions.filter(function (s) { return s.memberId === mid; }).forEach(function (s) { DB.del('sessions', s.id).catch(function () { }); });
     S.inbody.filter(function (r) { return r.memberId === mid; }).forEach(function (r) { DB.del('inbody', r.id).catch(function () { }); });
     S.ledger.filter(function (l) { return l.memberId === mid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
@@ -99,10 +104,12 @@
     return s;
   };
   M.deleteSession = function (sid) {
+    var was = M.session(sid);
     S.ledger.filter(function (l) { return l.sessionId === sid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
     S.ledger = S.ledger.filter(function (l) { return l.sessionId !== sid; });
     S.sessions = S.sessions.filter(function (s) { return s.id !== sid; });
     delete dirty[sid];
+    if (was && was.status === 'done') liveMark(was.memberId);
     return DB.del('sessions', sid).catch(function () { });
   };
   // 받아쓴 기록이 얼마나 남았는지(구간 수·글자 수). 자동 확인의 근거로 쓴다.
@@ -229,6 +236,13 @@
       cp: U.lines(s.coaching), cd: s.cond || '', hw: U.lines(s.homework), sm: s.summary || '',
       np: s.next && s.next.items && s.next.items.length ? { f: s.next.focus || '', it: s.next.items.map(function (it) { return [it.name, L.planItemText(it)]; }) } : null
     };
+  };
+  // 회원 운동일지 주소에 올리는 내용: 확정한 수업 최근 L.LOG_MAX 개(새것부터)
+  M.livePayload = function (mid) {
+    var m = M.member(mid) || { name: '' };
+    var done = M.sessionsOf(mid).filter(function (s) { return s.status === 'done'; }).slice(0, L.LOG_MAX), last = done[0];
+    var ss = done.map(function (s) { var p = M.reportPayload(s); delete p.t; delete p.v; delete p.br; delete p.tr; delete p.n; return p; });
+    return { t: 'm', v: 1, n: m.name, br: (last && last.branch) || S.set.branch || '', tr: (last && last.trainer) || S.set.trainer || '', up: Date.now(), ss: ss };
   };
   M.periodPayload = function (mid, weeks, text) {
     var m = M.member(mid) || { name: '' }, to = Date.now(), from = to - weeks * 7 * 86400000;

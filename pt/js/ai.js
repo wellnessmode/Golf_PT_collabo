@@ -97,6 +97,27 @@
     left: function (kind) { roll(); return Math.max(0, CAP[kind] - bud[kind]); },
     capMsg: function (kind) { return CAP_MSG[kind]; },
 
+    // 회원 운동일지 저장(덮어쓰기)·삭제. 받아쓰기 서버의 ptr/<id>.json 에 둔다. 하루 한도에는 세지 않는다(수업당 1~2회).
+    putLog: async function (rid, obj) {
+      var c = cfg();
+      if (!c.stt) return { ok: false, status: 0, why: '저장 서버 설정 없음' };
+      try {
+        var r = await authed(c.stt + '/ptr/' + encodeURIComponent(rid) + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) }, c.sttKey, 20000);
+        return { ok: r.ok, status: r.status, why: r.ok ? '' : r.status === 400 ? '저장 서버가 아직 운동일지 저장을 받지 않음(400)' : '저장 서버 오류 ' + r.status };
+      } catch (e) { return { ok: false, status: 0, why: '인터넷 연결 확인' }; }
+    },
+    delLog: async function (rid) {
+      var c = cfg();
+      if (!c.stt) return { ok: false, status: 0 };
+      try { var r = await authed(c.stt + '/ptr/' + encodeURIComponent(rid) + '.json', { method: 'DELETE' }, c.sttKey, 15000); return { ok: r.ok || r.status === 404, status: r.status }; }
+      catch (e) { return { ok: false, status: 0 }; }
+    },
+    // 내셔널짐 주소가 열렸는지(대표님이 도메인을 연결했는지)
+    probe: async function (base) {
+      try { var r = await timed(base + '/__ok', { cache: 'no-store' }, 6000); return r.ok && (await r.text()).trim() === 'ok'; }
+      catch (e) { return false; }
+    },
+
     // 음성 → 글. 한 번 부르면 서버 요청은 1건이다(되풀이는 대기열이 간격을 두고 한다).
     stt: async function (blob) {
       var c = cfg();
