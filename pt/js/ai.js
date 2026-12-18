@@ -43,6 +43,14 @@
     return r;
   }
 
+  // 저장 서버로 보내는 AI 정리에는 로그인 토큰을 붙여, 서버가 사람별 사용량을 남기게 한다(다른 서버에는 붙이지 않음)
+  function aiHeaders(base, c) {
+    var h = { 'Content-Type': 'application/json' };
+    var t = NG.Auth && NG.Auth.token ? NG.Auth.token() : '';
+    if (t && base === c.stt) h['X-PT-Token'] = t;
+    return h;
+  }
+
   // ---------- 이 기기의 하루 요청 한도 ----------
   // 받아쓰기·AI 서버와 그 서버의 하루 한도는 같은 사이트의 기존 앱과 함께 쓴다.
   // 이 앱이 고장 나 요청을 되풀이하더라도 그 한도를 다 써서 기존 앱의 받아쓰기·AI 가 멈추지 않도록,
@@ -172,12 +180,12 @@
         var base = bases[i];
         if (!(await take('ai'))) { AI.lastError = CAP_MSG.ai; throw capErr('ai'); }
         try {
-          var res = await authed(base + '/claude', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, c.key, 90000, 'ai');
+          var res = await authed(base + '/claude', { method: 'POST', headers: aiHeaders(base, c), body: JSON.stringify(payload) }, c.key, 90000, 'ai');
           var body = ''; try { body = await res.text(); } catch (e) { }
           // 첫머리 지정을 서버가 받지 않으면(400) 지정 없이 같은 서버로 한 번 더
           if (res.status === 400 && pre && /assistant|prefill|final/i.test(body) && (await take('ai'))) {
             pre = ''; payload = mk('');
-            res = await authed(base + '/claude', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, c.key, 90000, 'ai');
+            res = await authed(base + '/claude', { method: 'POST', headers: aiHeaders(base, c), body: JSON.stringify(payload) }, c.key, 90000, 'ai');
             body = ''; try { body = await res.text(); } catch (e) { }
           }
           if (res.ok) {

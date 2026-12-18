@@ -92,6 +92,36 @@
     return '<textarea data-inp="sfield" data-f="' + field + '" rows="' + n + '" placeholder="' + esc(ph || '') + '">' + esc(val || '') + '</textarea>';
   }
 
+  // ---------- 로그인 ----------
+  V.login = function () {
+    var Au = NG.Auth, lg = ui.lg || (ui.lg = { u: '', must: false, busy: false, err: '' });
+    var head = '<div class="ob-brand"><span class="brand-en">NATIONAL GYM</span><h1>PT 수업일지</h1></div>';
+    if (lg.must) {
+      return '<main class="page onboard">' + head + '<section class="card"><h2>새 비밀번호 정하기</h2>' +
+        '<p class="sub">' + esc(lg.u) + ' 선생님, 처음 로그인입니다. 앞으로 쓸 비밀번호를 정해 주세요.</p>' +
+        '<label class="fld"><span>새 비밀번호(6자 이상)</span><input id="lg-n1" type="password" autocomplete="new-password" maxlength="64"></label>' +
+        '<label class="fld"><span>한 번 더</span><input id="lg-n2" type="password" autocomplete="new-password" maxlength="64"></label>' +
+        (lg.err ? '<p class="hint warn-t">' + esc(lg.err) + '</p>' : '') +
+        '<button class="btn primary big wide" data-act="lgSet"' + (lg.busy ? ' disabled' : '') + '>' + (lg.busy ? '저장 중' : '저장하고 시작') + '</button>' +
+        '<button class="btn ghost wide" data-act="lgBack">처음으로</button></section></main>';
+    }
+    return '<main class="page onboard">' + head + '<section class="card"><h2>로그인</h2>' +
+      '<div class="fld"><span>이름</span><div class="chips">' + Au.USERS.map(function (u) { return '<button class="chip' + (lg.u === u ? ' on' : '') + '" data-act="lgPick" data-v="' + esc(u) + '">' + esc(u) + '</button>'; }).join('') + '</div></div>' +
+      '<label class="fld"><span>비밀번호</span><input id="lg-pw" type="password" autocomplete="current-password" maxlength="64"' + (lg.u ? '' : ' disabled') + '></label>' +
+      (lg.err ? '<p class="hint warn-t">' + esc(lg.err) + '</p>' : '') +
+      '<button class="btn primary big wide" data-act="lgGo"' + (lg.busy || !lg.u ? ' disabled' : '') + '>' + (lg.busy ? '확인 중' : '로그인') + '</button>' +
+      '<p class="hint">처음 비밀번호는 대표님께 받습니다. 처음 로그인하면 새 비밀번호를 정합니다. 한 번 로그인하면 30일 동안 다시 묻지 않습니다. 회원과 수업 자료는 이 폰에만 저장됩니다.</p></section></main>';
+  };
+  // 설정: 로그인 계정
+  function acctCard() {
+    var Au = NG.Auth, u = Au && Au.user(); if (!u) return '';
+    return '<section class="card"><h2>로그인</h2>' +
+      '<div class="conn"><span class="conn-l">계정</span><span class="conn-v">' + esc(u) + (Au.pending() ? ' · 저장 서버 업데이트 전이라 비밀번호 없이 쓰는 중' : '') + '</span></div>' +
+      '<div class="btn-row">' + (Au.token() ? '<button class="btn tonal" data-act="pwSheet">비밀번호 바꾸기</button>' : '') + (Au.isAdmin() ? '<button class="btn tonal" data-act="usageSheet">AI 사용량</button>' : '') + '<button class="btn ghost" data-act="logout">로그아웃</button></div>' +
+      '<p class="hint">로그아웃해도 이 폰의 회원·수업 자료는 그대로 남습니다. 한 폰은 한 선생님만 쓰세요.</p></section>';
+  }
+  V.acctCard = acctCard;
+
   // ---------- 처음 실행 ----------
   V.onboard = function () {
     var br = ['피티샵', '피티앤골프 스튜디오'];
@@ -99,13 +129,14 @@
       '<div class="ob-brand"><span class="brand-en">NATIONAL GYM</span><h1>PT 수업일지</h1>' +
       '<p class="sub">수업 시간을 재고, 수업 중 말한 내용을 받아써 일지로 정리합니다. 수업이 끝나면 수업 확인과 횟수 차감, 다음 수업 계획이 함께 남습니다.</p></div>' +
       '<section class="card"><h2>처음 설정</h2>' +
-      '<label class="fld"><span>트레이너 이름</span><input id="ob-name" type="text" placeholder="예: 홍길동" autocomplete="off" maxlength="20"></label>' +
+      (NG.Auth && NG.Auth.user() ? '<div class="conn"><span class="conn-l">트레이너</span><span class="conn-v">' + esc(NG.Auth.user()) + '</span></div>'
+        : '<label class="fld"><span>트레이너 이름</span><input id="ob-name" type="text" placeholder="예: 홍길동" autocomplete="off" maxlength="20"></label>') +
       '<div class="fld"><span>지점</span><div class="chips">' + br.map(function (b) { return '<button class="chip' + (ui.obBranch === b ? ' on' : '') + '" data-act="obBranch" data-v="' + b + '">' + b + '</button>'; }).join('') +
       '<button class="chip' + (br.indexOf(ui.obBranch) < 0 ? ' on' : '') + '" data-act="obBranch" data-v="">직접 입력</button></div>' +
       (br.indexOf(ui.obBranch) < 0 ? '<input id="ob-branch" type="text" placeholder="지점 이름" value="' + esc(ui.obBranch) + '" maxlength="20">' : '') + '</div>' +
       '<label class="check"><input type="checkbox" id="ob-sample" checked><span>샘플 회원 2명으로 먼저 둘러보기<small>가상의 인물입니다. 설정에서 언제든 지울 수 있습니다.</small></span></label>' +
       '<button class="btn primary big wide" data-act="obStart">시작하기</button>' +
-      '<p class="hint">비밀번호는 없습니다. 회원과 수업 자료는 이 기기 안에만 저장됩니다.</p></section></main>';
+      '<p class="hint">회원과 수업 자료는 이 폰 안에만 저장됩니다. 이름과 지점은 설정에서 바꿀 수 있습니다.</p></section></main>';
   };
 
   // ---------- 오늘 ----------
@@ -496,7 +527,7 @@
   // ---------- 기간 리포트 ----------
   V.period = function (m) {
     var weeks = ui.weeks, to = Date.now(), from = to - weeks * 7 * 86400000;
-    var st = L.periodStats(M.sessionsOf(m.id), (m.consent && m.consent.health) ? M.inbodyOf(m.id) : [], from, to);
+    var st = L.periodStats(M.sessionsOf(m.id), M.inbodyOf(m.id), from, to);
     var maxSets = 1; Object.keys(st.partSets).forEach(function (k) { if (st.partSets[k] > maxSets) maxSets = st.partSets[k]; });
     var html = topSub('기간 리포트', '#/member/' + m.id, '', esc(m.name));
     html += '<main class="page"><section class="card"><h2>기간</h2><div class="chips">' + [4, 8, 12].map(function (w) { return '<button class="chip' + (weeks === w ? ' on' : '') + '" data-act="weeks" data-v="' + w + '">최근 ' + w + '주</button>'; }).join('') + '</div><p class="sub">' + U.ymd(from) + ' ~ ' + U.ymd(to) + '</p></section>';
@@ -529,7 +560,7 @@
       '<p class="sub">회원이 아래 글을 끝까지 읽고 서명하면 맨 아래 “동의하고 시작” 단추가 켜집니다. 동의하지 않으면 단추를 누르지 않고 이 화면을 닫으면 됩니다. 그때는 녹음 없이 트레이너가 손으로 기록하고, 수업이 끝날 때 종이 수업일지에 서명합니다.</p>' +
       (M.consentOld(m) ? '<p class="hint warn-t">예전 문구로 받은 동의가 있습니다(' + U.ymd(m.consent.at) + '). 아래 새 문구로 다시 받으면 새 문구 기준으로 바뀝니다.</p>' : '') +
       sec('1. 수업 녹음과 글 기록', '<ul><li>수업 중 음성을 녹음해 글로 바꾸고, AI가 수업일지 초안을 정리합니다.</li><li>녹음본은 글로 바꾼 뒤 바로 지웁니다. 인터넷이 끊겨 글로 바꾸지 못한 녹음도 3일이 지나면 지웁니다.</li><li>받아쓴 글과 수업 시각은 담당 트레이너의 업무용 기기에 보관합니다.</li></ul>') +
-      sec('2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용과 인바디 측정값을 수업일지에 기록합니다.</li><li>안전을 위해 몸 상태는 트레이너에게 직접 말씀해 주세요.</li></ul>') +
+      sec('2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용을 수업일지에 기록합니다.</li><li>안전을 위해 몸 상태는 트레이너에게 직접 말씀해 주세요.</li></ul>') +
       sec('3. 수업 자동 확인', '<ul><li>녹음하며 진행한 레슨은 수업 진행으로 간주하는 데 동의합니다.</li><li>수업 시간이 끝나면 매번 서명하지 않아도 수업 1회가 확인되고 횟수에서 차감됩니다.</li><li>근거로 수업 시작·종료 시각, 회차, 받아쓴 기록을 보관합니다.</li><li>받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않고 서명으로 확인합니다.</li><li>기록이 사실과 다르면 담당 트레이너나 데스크에 알려 정정할 수 있습니다.</li></ul>') +
       sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
       '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
@@ -572,13 +603,11 @@
       var st = c.err ? '<i class="dot bad"></i>' + esc(c.err) : c.at ? '<i class="dot good"></i>측정 ' + c.n + '건 · ' + U.hm(c.at) + ' 받음' : '<i class="dot off"></i>아직 받지 않음';
       return '<div class="conn ib-conn"><span class="conn-l">' + esc(c.branch || '지점 이름 받기 전') + '</span><span class="conn-v">' + st + '</span><button class="link danger" data-act="ibOff" data-v="' + esc(c.id) + '">빼기</button></div>';
     }).join('');
-    var pin = I.pin();
     return '<section class="card"><div class="card-h"><h2>인바디 자동 받기</h2>' + (cs.length ? '<button class="btn ghost sm" data-act="ibFetch">지금 받기</button>' : '') + '</div>' +
       '<p class="sub">지점 공용 PC에서 인바디를 재면 측정값이 이 앱으로 들어옵니다. 인바디에 넣은 휴대폰 번호로 회원을 찾아 넣고, 없는 사람은 회원으로 자동 등록합니다.</p>' +
       (rows || '<p class="empty">연결한 지점이 없습니다.</p>') +
-      (cs.length ? '<div class="conn"><span class="conn-l">연결 번호</span><span class="conn-v">' + (pin ? '<b class="pin">' + esc(pin.slice(0, 4)) + ' ' + esc(pin.slice(4)) + '</b>' : '아직 없음') + '</span>' + (pin ? '<button class="link" data-act="ibShowPin">크게 보기</button>' : '<button class="btn tonal sm" data-act="ibMakePin">만들기</button>') + '</div>' : '') +
-      (cs.length < 3 ? '<label class="fld"><span>' + (cs.length ? '지점 더 연결' : '연결 번호 넣기') + '</span><input type="text" id="ib-code" placeholder="연결 번호 8자리" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="btn-row"><button class="btn primary" data-act="ibAdd">연결</button></div>' : '') +
-      '<p class="hint">연결 번호는 대표님이나 이미 연결된 폰의 이 화면에서 받습니다. 폰마다 한 번만 넣으면 되고, 그 뒤로는 앱을 열 때마다 자동으로 받습니다. 공용 PC 프로그램 폴더의 긴 연결 코드(NGIB1. 로 시작)를 넣어도 됩니다.</p></section>';
+      (cs.length < 3 ? '<label class="fld"><span>' + (cs.length ? '지점 더 연결' : '지점 연결 코드') + '</span><input type="text" id="ib-code" placeholder="NGIB1. 로 시작하는 코드" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="btn-row"><button class="btn primary" data-act="ibAdd">연결</button></div>' : '') +
+      '<p class="hint">' + (NG.Auth && NG.Auth.token() ? '로그인한 폰 한 대에서 지점마다 한 번만 넣으면, 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.' : '저장 서버 업데이트 뒤 로그인하면, 한 폰에서 넣은 코드가 다른 선생님 폰에도 저절로 연결됩니다. 그 전에는 폰마다 넣어야 합니다.') + ' 코드는 공용 PC 인바디 프로그램 폴더의 연결 코드 파일에 있습니다.</p></section>';
   }
   V.ibCard = ibCard;
   // 오늘 화면: 회원에게 아직 넣지 못한 인바디 측정
@@ -600,7 +629,7 @@
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
     var seg = [180, 300], use = NG.AI.usage();
-    return topMain() + '<main class="page">' + moveCard() +
+    return topMain() + '<main class="page">' + moveCard() + acctCard() +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
       '<section class="card"><h2>수업</h2><label class="fld"><span>수업 시간(분)</span><input type="text" inputmode="numeric" data-inp="set" data-k="lessonMin" value="' + esc(st.lessonMin) + '"></label><p class="hint">자동 확인 흐름을 바로 보려면 1로 바꾸고 수업을 시작하면 1분 뒤 자동 종료됩니다. 확인 후 50으로 되돌리세요.</p>' +
       '<div class="tog"><span>시간이 끝나면 자동 종료</span><button class="switch' + (st.autoEnd !== false ? ' on' : '') + '" data-act="setToggle" data-k="autoEnd" role="switch" aria-checked="' + (st.autoEnd !== false) + '"><i></i></button></div>' +
@@ -633,7 +662,8 @@
       sec('무선 마이크', ['수신기를 폰에 꽂은 뒤 설정 → 마이크 → “고르기·시험”에서 목록에 나온 그 마이크를 고릅니다.', '“3초 녹음해서 듣기”로 소리가 마이크에서 들어오는지 확인합니다. 마이크를 손으로 톡톡 쳤을 때 크게 들리면 그 마이크로 녹음되는 것입니다.', '목록에 수신기가 나오지 않거나 폰 마이크 소리만 들리면 그 폰의 브라우저가 수신기를 받지 못하는 것입니다. 이때는 폰 마이크로 녹음됩니다.', '수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다. 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름과 소리 크기가 나옵니다.', '수신기가 빠지거나 3분 넘게 소리가 들어오지 않으면 화면과 소리로 알립니다. 폰에서 멀리 있으면 알림을 못 들을 수 있으니, 수업 사이에 화면을 한 번 확인하세요.', '송신기 전원이 꺼지거나 음소거가 되어도 폰은 녹음을 계속합니다. 이때는 받아쓴 글이 늘지 않습니다.']) +
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다.', '옷깃에 다는 무선 마이크를 쓰면 폰을 들고 다니지 않아도 됩니다. 쓰는 방법은 아래 “무선 마이크”에 있습니다.', '녹음이 안 되는 상황에서도 손 입력과 메모만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + NG.AI.usage().sttCap + '회, AI 정리 ' + NG.AI.usage().aiCap + '회까지만 씁니다. 다 쓰면 그날은 손으로 입력하고 다음 날 다시 쓸 수 있습니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.']) +
-      sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 설정 → 인바디 자동 받기에 연결 번호 8자리를 폰마다 한 번 넣으면 됩니다. 번호는 대표님이나 이미 연결된 폰의 같은 화면에서 받습니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 휴대폰 번호와 숫자가 같으면 같은 회원으로 봅니다.', '번호가 같은 회원이 있으면 그 회원 인바디 기록에 바로 들어가고, 없으면 그 사람을 회원으로 자동 등록합니다. 자동 등록한 사람은 회원 목록에 “인바디 등록” 표시가 붙고, 수업을 하거나 횟수를 등록하면 수업 회원으로 옮겨집니다.', '같은 번호 회원이 여러 명이거나, 이 폰에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 모입니다. “회원 고르기”로 넣거나 새로 등록하고, “숨기기”로 치웁니다.', '앱을 열 때, 오늘·회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 기록이나 자동 등록한 회원을 지우면 다시 들어오지 않습니다.']) +
+      sec('로그인', ['이름을 고르고 비밀번호를 넣습니다. 처음 비밀번호는 대표님께 받고, 처음 로그인하면 새 비밀번호를 정합니다.', '한 번 로그인하면 30일 동안 다시 묻지 않습니다. 앱을 열 때마다 기간이 다시 늘어납니다.', '비밀번호를 10번 틀리면 10분 동안 그 이름으로 로그인할 수 없습니다.', '비밀번호는 설정 → 로그인 → 비밀번호 바꾸기에서 바꿉니다. 바꾸면 다른 폰에 로그인해 둔 것은 풀립니다.', '로그아웃해도 이 폰의 자료는 지워지지 않습니다.']) +
+      sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 로그인한 폰 한 대에서 설정 → 인바디 자동 받기에 지점 연결 코드(NGIB1. 로 시작)를 한 번 넣으면, 로그인한 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 휴대폰 번호와 숫자가 같으면 같은 회원으로 봅니다.', '번호가 같은 회원이 있으면 그 회원 인바디 기록에 바로 들어가고, 없으면 그 사람을 회원으로 자동 등록합니다. 자동 등록한 사람은 회원 목록에 “인바디 등록” 표시가 붙고, 수업을 하거나 횟수를 등록하면 수업 회원으로 옮겨집니다.', '같은 번호 회원이 여러 명이거나, 이 폰에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 모입니다. “회원 고르기”로 넣거나 새로 등록하고, “숨기기”로 치웁니다.', '앱을 열 때, 오늘·회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 기록이나 자동 등록한 회원을 지우면 다시 들어오지 않습니다.']) +
       sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.']) +
       sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다. 예외: 운동일지 주소를 보낸 회원은 확정한 수업 최근 20개가 저장 서버에 올라갑니다(주소를 아는 사람만 열람).', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
       '</main>';

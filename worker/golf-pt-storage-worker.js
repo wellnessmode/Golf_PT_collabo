@@ -11,6 +11,9 @@
 //   GET    /__list   → R2 객체 목록 (관리자 스토리지 진단)
 //   POST   /db       → DB 쓰기 프록시 — 기본 꺼짐(410). DB_PROXY_ENABLED=1 일 때만, 직원 토큰 필수
 //   GET    /r/{id}   → 고객용 성과 리포트 페이지 (서버에서 데이터 주입 — 페이지에 키 0개)
+//   POST   /pt-auth  → PT 수업일지 앱 로그인·비밀번호 변경·토큰 갱신·준비 확인 (오경석·이하은·최현승·이상렬)
+//   GET·PUT·DELETE /pt-ib → PT 앱 지점 인바디 연결 코드 (로그인한 PT 앱만 읽고 씀)
+//   GET    /pt-usage → AI 정리 토큰 사용량(앱별·날짜별, 최근 31일). PT 앱 최현승 계정 또는 관리자 열쇠
 //
 // ── 인증 (요청 헤더) ──────────────────────────────────────────────────────────────
 //   X-API-Key     공용 열쇠(legacy) = env.APP_API_KEY. LEGACY_KEY_OFF=1 이면 무시.
@@ -51,6 +54,11 @@
 //   GROQ_API_KEY         (기존 Secret, gsk_...   — 수업 녹음 → 글 변환용)
 //   REPORT_TEMPLATE_URL  (선택) 리포트 템플릿 주소
 //   BUCKET               (기존) R2 버킷 바인딩
+//   PT_INIT_PW           (새 Secret) PT 수업일지 앱 처음 비밀번호(6자 이상). 네 사람이 처음 로그인할 때만 쓰고,
+//                        로그인하자마자 각자 새 비밀번호를 정합니다. 넣기 전에는 PT 앱 로그인이 '서버 준비 전'으로 나옵니다.
+//   PT_AUTH_DAILY_CAP    /pt-auth 하루 최대 시도 횟수 (기본 300)
+//   ※ PT 앱 계정·토큰 서명 열쇠는 R2 '__meta/ptacct/<번호>.json'·'__meta/ptkey.json' 에, 인바디 연결 코드는
+//     '__meta/ptib.json' 에, AI 토큰 사용량은 '__meta/aiuse/<날짜>.json' 에 둡니다(모두 공개 GET·PUT 불가).
 //   ※ 하루 상한은 한국시간 날짜 기준이며, R2 의 '__meta/ai/<날짜>'·'__meta/stt/<날짜>' 에 횟수를 적습니다.
 //     Anthropic·Groq 를 부르기 전에 횟수를 '조건부 쓰기'(그사이 다른 요청이 썼으면 다시 읽고 재시도)로 먼저 올리므로
 //     동시에 몰려도 상한을 넘지 않습니다. 횟수를 읽거나 쓰지 못하면(4초 재시도 후) 그 요청은 503 {error:'cap-busy'}
@@ -123,8 +131,6 @@
 //      hb/<bay>.json                                        application/json
 //      ptr/<영숫자·_·- 22~64자>.json                        application/json  (PT 앱 회원 운동일지, 캐시 없음)
 //      pti/<영숫자·_·- 22~64자>.json                        application/json  (지점 인바디 PC → PT 앱 받은편지함, 암호문만, 캐시 없음)
-//      ptj/<16진수 64자>.json                               application/json  (PT 앱 '연결 번호' — 처음 한 번만 쓰기, 공개 GET·목록에서 숨김,
-//                                                          POST /pti-join 으로만 읽음(하루 시도 상한), 내용은 연결 번호로 암호화)
 //      (<bay> = 'bay'+영숫자·_·- 1~29자, <id> = 영숫자로 시작하는 영숫자·_·- 1~128자. 그 밖의 경로·'..'·
 //       text/html·SVG·XML·JavaScript 형식은 거부. DELETE 는 '__meta/'·이상한 문자만 거부)
 // =====================================================================================
@@ -132,7 +138,7 @@
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-API-Key, X-STT-Prompt, X-Staff-Token, X-Admin-Key, Range',
+  'Access-Control-Allow-Headers': 'Content-Type, X-API-Key, X-STT-Prompt, X-Staff-Token, X-Admin-Key, X-PT-Token, Range',
   'Access-Control-Max-Age': '86400',
 };
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
@@ -175,9 +181,6 @@ const KEY_RULES = [
   { id: 'ptr', re: /^ptr\/[A-Za-z0-9_-]{22,64}\.json$/, ct: ctJson, warm: false },
   // 지점 인바디 PC(agent/inbody)가 쓰는 PT 앱용 인바디 받은편지함. 내용은 PC·PT 앱만 아는 열쇠로 암호화(AES-GCM)돼 있다
   { id: 'pti', re: /^pti\/[A-Za-z0-9_-]{22,64}\.json$/, ct: ctJson, warm: false },
-  // PT 앱 '연결 번호'(8자리)로 지점 연결 코드를 받는 파일. 이름 = sha256('NGPJ1:'+번호), 내용 = 번호로 암호화한 연결 코드.
-  // 덮어쓰기 금지(처음 한 번만), 공개 GET·목록 숨김, 읽기는 POST /pti-join(하루 시도 상한)으로만
-  { id: 'ptj', re: /^ptj\/[0-9a-f]{64}\.json$/, ct: ctJson, warm: false, once: true, max: 16384 },
 ];
 
 export default {
@@ -210,7 +213,9 @@ async function handle(request, env, ctx, L) {
   if (p === '/claude') { L.route = 'claude'; return handleClaude(request, env, ctx, L); }
   if (p === '/db') { L.route = 'db'; return handleDb(request, env, L); }
   if (p === '/stt') { L.route = 'stt'; return handleStt(request, env, ctx, L); }
-  if (p === '/pti-join') { L.route = 'pti-join'; L.force = true; return handlePtJoin(request, env, ctx, L); }
+  if (p === '/pt-auth') { L.route = 'pt-auth'; L.force = true; return handlePtAuth(request, env, ctx, L); }
+  if (p === '/pt-ib') { L.route = 'pt-ib'; L.force = true; return handlePtIb(request, env, url, L); }
+  if (p === '/pt-usage') { L.route = 'pt-usage'; L.force = true; return handlePtUsage(request, env, L); }
   if (p === '/__list') { L.route = '__list'; L.force = true; return handleList(request, env, url, L); }
   if (p.startsWith('/r/')) { L.route = 'report'; return handleReport(request, env, url); }
   L.route = 'object';
@@ -273,7 +278,21 @@ async function handleClaude(request, env, ctx, L) {
     L.e = 'upstream';
     return json({ error: 'anthropic fetch failed' }, 502);
   }
-  return new Response(await upstream.text(), {
+  const text = await upstream.text();
+  // 토큰 사용량 기록(앱별·날짜별) — 응답에는 손대지 않고, 실패해도 무시
+  try {
+    if (upstream.ok) {
+      const j = JSON.parse(text);
+      if (j && j.usage && typeof j.usage === 'object') {
+        const app = aiAppOf(out.system);
+        const who = await ptUserOf(request, env);
+        L.app = app; L.ti = Number(j.usage.input_tokens) || 0; L.to = Number(j.usage.output_tokens) || 0;
+        const job = addAiUsage(env, app, who, j.usage).catch(function () {});
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
+      }
+    }
+  } catch (e) {}
+  return new Response(text, {
     status: upstream.status,
     headers: { ...CORS, ...NOSNIFF, 'content-type': 'application/json' },
   });
@@ -539,8 +558,7 @@ async function handleList(request, env, url, L) {
   const prefix = url.searchParams.get('prefix') || undefined;
   const listed = await env.BUCKET.list({ cursor, prefix, limit: 1000 });
   return json({
-    // 연결 번호 파일(ptj/)은 관리자 열쇠(X-Admin-Key)로만 목록에 보인다 — 공용 열쇠로 이름을 모아 번호를 맞혀 보지 못하게
-    objects: listed.objects.filter(function (o) { return A.admin || String(o.key).indexOf('ptj/') !== 0; }).map(function (o) {
+    objects: listed.objects.map(function (o) {
       return { key: o.key, size: o.size, uploaded: o.uploaded ? new Date(o.uploaded).getTime() : null };
     }),
     truncated: !!listed.truncated,
@@ -610,7 +628,6 @@ async function handleObject(request, env, ctx, url, L) {
   if (m === 'GET' || m === 'HEAD') return getObject(request, env, ctx, url, key, L);
   // 쓰기 계열 — v1 과 같이 인증부터 (실패하면 401 — 토큰 확인 서버가 잠시 안 되면 503, 타석 PC 토큰이 남의 경로·삭제면 403)
   const A = await authFor(request, env, L);
-  if (m === 'DELETE' && key.indexOf('ptj/') === 0 && !A.admin) { L.e = 'ptj-delete'; return json({ error: 'forbidden', detail: '연결 번호 파일은 관리자 열쇠로만 지울 수 있습니다' }, 403); }
   const d = writeDecision(A, key, m);
   if (!d.ok) {
     if (d.forbidden) {
@@ -636,19 +653,6 @@ async function putObject(request, env, ctx, url, key, L) {
   if (!ess || isDangerousType(ess) || !rule.ct(ess)) {
     L.e = 'type-not-allowed';
     return json({ error: 'content-type not allowed', detail: '이 경로에 허용되지 않은 파일 형식입니다' }, 415);
-  }
-  if (rule.once) {
-    // 처음 한 번만 쓰기(덮어쓰기 금지) — 남이 같은 이름으로 바꿔 넣지 못하게
-    const raw = await readBodyLimited(request, rule.max || 16384);
-    if (!raw) { L.e = 'too-large'; return json({ error: 'too large' }, 413); }
-    try {
-      const done = await env.BUCKET.put(key, raw, { httpMetadata: { contentType }, onlyIf: new Headers({ 'If-None-Match': '*' }) });
-      if (!done) { L.e = 'exists'; return json({ error: 'exists', detail: '이미 있는 이름입니다' }, 409); }
-      return json({ ok: true, key }, 200);
-    } catch (e) {
-      L.e = 'r2-put';
-      return json({ error: String((e && e.message) || e) }, 500);
-    }
   }
   try {
     await env.BUCKET.put(key, request.body, {
@@ -696,7 +700,6 @@ async function deleteObject(env, url, key, L, agentRecentOnly) {
 
 async function getObject(request, env, ctx, url, key, L) {
   if (key.indexOf('__meta/') === 0) return json({ error: 'not found' }, 404);   // 워커 내부 카운터
-  if (key.indexOf('ptj/') === 0) return json({ error: 'not found' }, 404);      // 연결 번호 파일은 POST /pti-join 으로만
   const isRec = key.indexOf('rec/') === 0;
   // rec/(녹음·전사)·hb/(하트비트) = 수시로 바뀌는 파일 → 엣지 캐시 금지 + no-store
   // ptr/(PT 운동일지)·pti/(인바디 받은편지함) = 수시로 덮어씀 → 같은 규칙
@@ -802,7 +805,6 @@ function keyClass(key) {
   if (key.indexOf('hb/') === 0) return 'hb/';
   if (key.indexOf('ptr/') === 0) return 'ptr/';
   if (key.indexOf('pti/') === 0) return 'pti/';
-  if (key.indexOf('ptj/') === 0) return 'ptj/';
   if (key.indexOf('__meta/') === 0) return '__meta/';
   if (key.indexOf('m_') === 0) return 'm_';
   const b = /^(bay[A-Za-z0-9_-]{1,29})\//.exec(key);
@@ -1109,25 +1111,308 @@ async function takeDaily(env, ctx, kind, cap) {
 }
 // ────────────────────────────────────────────────────────
 
-// ── PT 앱 연결 번호 (/pti-join) ─────────────────────────────
-// 본문 {"h": sha256('NGPJ1:'+8자리 번호) 16진수}. 맞는 파일이 있으면 그 내용(번호로 암호화된 연결 코드)을 돌려준다.
-// 번호를 맞혀 보는 것을 막으려고 성공·실패를 합쳐 하루(한국 날짜) PTJ_DAILY_CAP(기본 60)번까지만 받는다.
-async function handlePtJoin(request, env, ctx, L) {
-  if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
-  const raw = await readBodyLimited(request, 512);
-  let h = '';
-  try { h = String(JSON.parse(new TextDecoder().decode(raw || new Uint8Array(0))).h || ''); } catch (e) { h = ''; }
-  if (!/^[0-9a-f]{64}$/.test(h)) { L.e = 'bad-request'; return json({ error: 'bad request' }, 400); }
-  const t = await takeDaily(env, ctx, 'ptjoin', capOf(env.PTJ_DAILY_CAP, 60));
-  if (!t.ok) {
-    if (t.busy) return capBusy(L);
-    L.e = 'ptj-cap';
-    return json({ error: 'too-many', detail: '오늘 연결 번호 확인 횟수를 다 썼습니다' }, 429, { 'Retry-After': String(secondsToKstMidnight()) });
-  }
-  const o = await env.BUCKET.get('ptj/' + h + '.json');
-  if (!o) { L.e = 'ptj-miss'; return json({ error: 'not found' }, 404); }
-  return new Response(await o.text(), { status: 200, headers: { ...CORS, ...NOSNIFF, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+// ── PT 수업일지 앱 로그인 (/pt-auth) ─────────────────────────────────────
+// 계정은 네 사람뿐. 처음 비밀번호는 Secret PT_INIT_PW, 첫 로그인 뒤 각자 새 비밀번호로 바꿔야 들어감.
+// 계정: R2 '__meta/ptacct/<번호>.json' {s 소금, h PBKDF2-SHA256, it 반복, v 판, fail, lock, at}
+// 토큰: 'ptk1.<b64url {u,iat,exp,v}>.<HMAC-SHA256>' 30일. 비밀번호를 바꾸면 v 가 올라 옛 토큰은 모두 무효.
+// 서명 열쇠: R2 '__meta/ptkey.json' (처음 한 번 무작위로 만들고 그 뒤로 그대로)
+const PT_USERS = ['오경석', '이하은', '최현승', '이상렬'];
+const PT_ADMIN_USER = '최현승';           // 사용량 보기만 (관리 기능 없음)
+const PT_TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
+const PT_PBKDF2_IT = 10000;          // 무료 요금제 CPU 한도(요청당 10ms) 안에 들도록
+const PT_LOCK_FAILS = 10;
+const PT_LOCK_MS = 10 * 60 * 1000;
+const PT_ACCT_TTL_MS = 60 * 1000;         // 토큰 확인 때 계정 판(v) 캐시
+const PT_IB_MAX = 6;
+const PT_IB_RE = /^NGIB1\.([A-Za-z0-9_-]{24})\.([A-Za-z0-9_-]{43})$/;
+const _ptMem = { key: null, acct: {} };
+
+function ptIdx(u) { return PT_USERS.indexOf(String(u == null ? '' : u)); }
+function ptAcctKey(i) { return '__meta/ptacct/' + i + '.json'; }
+async function ptReadJson(env, key) {
+  const o = await env.BUCKET.get(key);
+  if (!o) return { o: null, j: null };
+  let j = null;
+  try { j = JSON.parse(await o.text()); } catch (e) { j = null; }
+  return { o: o, j: (j && typeof j === 'object' && !Array.isArray(j)) ? j : null };
 }
+async function ptGetAcct(env, i) {
+  const r = await ptReadJson(env, ptAcctKey(i));
+  const a = r.j || {};
+  _ptMem.acct[i] = { v: Number(a.v) || 0, at: Date.now() };
+  return a;
+}
+async function ptPutAcct(env, i, a) {
+  a.at = new Date().toISOString();
+  await env.BUCKET.put(ptAcctKey(i), JSON.stringify(a), { httpMetadata: { contentType: 'application/json' } });
+  _ptMem.acct[i] = { v: Number(a.v) || 0, at: Date.now() };
+}
+async function ptAcctVersion(env, i) {
+  const c = _ptMem.acct[i];
+  if (c && Date.now() - c.at < PT_ACCT_TTL_MS) return c.v;
+  const a = await ptGetAcct(env, i);
+  return Number(a.v) || 0;
+}
+async function ptHmacKey(env) {
+  if (_ptMem.key) return _ptMem.key;
+  const key = '__meta/ptkey.json';
+  let r = await ptReadJson(env, key);
+  if (!r.j || typeof r.j.k !== 'string') {
+    const raw = new Uint8Array(32);
+    crypto.getRandomValues(raw);
+    let put = null;
+    try {
+      put = await env.BUCKET.put(key, JSON.stringify({ k: bytesToB64url(raw), at: new Date().toISOString() }), {
+        httpMetadata: { contentType: 'application/json' },
+        onlyIf: new Headers({ 'If-None-Match': '*' }),
+      });
+    } catch (e) { put = null; }
+    if (!put) r = await ptReadJson(env, key);       // 다른 요청이 먼저 만들었으면 그것을 씀
+    else r = { j: { k: bytesToB64url(raw) } };
+  }
+  const bytes = r.j && b64ToBytes(r.j.k);
+  if (!bytes || bytes.length !== 32) throw new Error('pt key unavailable');
+  _ptMem.key = await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+  return _ptMem.key;
+}
+async function ptHash(pw, saltBytes, it) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations: it }, k, 256);
+  return bytesToB64url(new Uint8Array(bits));
+}
+async function ptCheckPw(env, a, pw) {
+  if (a && typeof a.h === 'string' && typeof a.s === 'string') {
+    const salt = b64ToBytes(a.s);
+    if (!salt) return false;
+    const h = await ptHash(pw, salt, Number(a.it) || PT_PBKDF2_IT);
+    return safeEqual(h, a.h);
+  }
+  const init = ptInitPw(env);
+  return !!init && safeEqual(pw, init);
+}
+function ptInitPw(env) {
+  const v = env.PT_INIT_PW == null ? '' : String(env.PT_INIT_PW);
+  return v.length >= 6 ? v : '';
+}
+async function ptSign(env, claims) {
+  const body = bytesToB64url(new TextEncoder().encode(JSON.stringify(claims)));
+  const sig = await crypto.subtle.sign('HMAC', await ptHmacKey(env), new TextEncoder().encode('ptk1.' + body));
+  return 'ptk1.' + body + '.' + bytesToB64url(new Uint8Array(sig));
+}
+async function ptIssue(env, u, v) {
+  const now = Date.now();
+  const claims = { u: u, iat: now, exp: now + PT_TOKEN_TTL_MS, v: v };
+  return { token: await ptSign(env, claims), exp: claims.exp };
+}
+// 맞는 토큰이면 {u, exp, v}, 아니면 null
+async function ptVerify(env, tok) {
+  if (typeof tok !== 'string' || tok.length > 1024) return null;
+  const parts = tok.split('.');
+  if (parts.length !== 3 || parts[0] !== 'ptk1') return null;
+  const sig = b64ToBytes(parts[2]);
+  if (!sig) return null;
+  let ok = false;
+  try { ok = await crypto.subtle.verify('HMAC', await ptHmacKey(env), sig, new TextEncoder().encode('ptk1.' + parts[1])); } catch (e) { ok = false; }
+  if (!ok) return null;
+  let c = null;
+  try { c = JSON.parse(new TextDecoder().decode(b64ToBytes(parts[1]))); } catch (e) { c = null; }
+  if (!c || typeof c !== 'object') return null;
+  const i = ptIdx(c.u);
+  if (i < 0 || !(Number(c.exp) > Date.now())) return null;
+  if ((Number(c.v) || 0) !== await ptAcctVersion(env, i)) return null;
+  return { u: c.u, exp: Number(c.exp), v: Number(c.v) || 0 };
+}
+async function ptUserOf(request, env) {
+  try {
+    const t = request.headers.get('X-PT-Token');
+    if (!t) return '';
+    const c = await ptVerify(env, t);
+    return c ? c.u : '';
+  } catch (e) { return ''; }
+}
+async function ptBody(request) {
+  const raw = await readBodyLimited(request, 8 * 1024);
+  if (raw === null) return null;
+  try {
+    const b = JSON.parse(new TextDecoder().decode(raw));
+    return (b && typeof b === 'object' && !Array.isArray(b)) ? b : null;
+  } catch (e) { return null; }
+}
+
+async function handlePtAuth(request, env, ctx, L) {
+  if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
+  const b = await ptBody(request);
+  if (!b) return json({ error: 'bad json' }, 400);
+  const op = String(b.op || '');
+  if (op === 'ping') return json({ ok: true, ready: !!ptInitPw(env) });   // 앱이 '서버 준비됨'을 아는 용도(비밀번호 확인 없음)
+  if (op === 'refresh') {
+    const c = await ptVerify(env, request.headers.get('X-PT-Token'));
+    if (!c) { L.e = 'pt-token'; return json({ error: 'unauthorized' }, 401); }
+    L.u = c.u; L.auth = 'pt';
+    const t = await ptIssue(env, c.u, c.v);
+    return json({ ok: true, u: c.u, token: t.token, exp: t.exp });
+  }
+  if (op !== 'login' && op !== 'change') return json({ error: 'bad op' }, 400);
+  const i = ptIdx(b.u);
+  const p = typeof b.p === 'string' ? b.p : '';
+  if (i < 0 || !p || p.length > 64) return json({ error: 'bad request' }, 400);
+  L.u = PT_USERS[i];
+  const cap = capOf(env.PT_AUTH_DAILY_CAP, 300);
+  const c = await takeDaily(env, ctx, 'ptauth', cap);
+  if (!c.ok && c.busy) return capBusy(L);
+  if (!c.ok) { L.e = 'daily-cap'; return json({ error: 'daily-cap', detail: '오늘 로그인 시도가 너무 많습니다. 한국시간 자정에 풀립니다.' }, 429); }
+  const a = await ptGetAcct(env, i);
+  const hasOwn = typeof a.h === 'string';
+  if (!hasOwn && !ptInitPw(env)) { L.e = 'not-ready'; return json({ error: 'not-ready', detail: '서버에 처음 비밀번호가 아직 없습니다.' }, 503); }
+  const now = Date.now();
+  if (Number(a.lock) > now) {
+    L.e = 'locked';
+    const s = Math.ceil((Number(a.lock) - now) / 1000);
+    return json({ error: 'locked', detail: '비밀번호를 여러 번 틀렸습니다. ' + Math.ceil(s / 60) + '분 뒤 다시 해 주세요.' }, 429, { 'Retry-After': String(s) });
+  }
+  if (!(await ptCheckPw(env, a, p))) {
+    a.fail = (Number(a.fail) || 0) + 1;
+    if (a.fail >= PT_LOCK_FAILS) { a.lock = now + PT_LOCK_MS; a.fail = 0; }
+    await ptPutAcct(env, i, a);
+    L.e = 'bad-pw';
+    return json({ error: 'bad-password', detail: '비밀번호가 맞지 않습니다.' }, 401);
+  }
+  if (Number(a.fail) || a.lock) { a.fail = 0; delete a.lock; await ptPutAcct(env, i, a); }
+  L.auth = 'pt';
+  if (op === 'login') {
+    if (!hasOwn) return json({ ok: true, u: PT_USERS[i], must: true });   // 처음 비밀번호 → 새 비밀번호를 정해야 들어감
+    const t = await ptIssue(env, PT_USERS[i], Number(a.v) || 0);
+    return json({ ok: true, u: PT_USERS[i], must: false, token: t.token, exp: t.exp });
+  }
+  // change: 지금 비밀번호(p)를 확인했으니 새 비밀번호(n)로
+  const n = typeof b.n === 'string' ? b.n : '';
+  if (n.length < 6 || n.length > 64) return json({ error: 'weak', detail: '새 비밀번호는 6자 이상으로 정해 주세요.' }, 400);
+  if (n === p || (ptInitPw(env) && n === ptInitPw(env))) return json({ error: 'same', detail: '처음 비밀번호와 다른 비밀번호로 정해 주세요.' }, 400);
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const na = { s: bytesToB64url(salt), h: await ptHash(n, salt, PT_PBKDF2_IT), it: PT_PBKDF2_IT, v: (Number(a.v) || 0) + 1, fail: 0 };
+  await ptPutAcct(env, i, na);
+  const t = await ptIssue(env, PT_USERS[i], na.v);
+  return json({ ok: true, u: PT_USERS[i], must: false, token: t.token, exp: t.exp });
+}
+
+// ── PT 앱 인바디 연결 코드 (/pt-ib) — 로그인한 폰끼리 공유. 한 폰에서 한 번 넣으면 모두 받음 ──
+async function handlePtIb(request, env, url, L) {
+  const c = await ptVerify(env, request.headers.get('X-PT-Token'));
+  if (!c) { L.e = 'pt-token'; return json({ error: 'unauthorized' }, 401); }
+  L.u = c.u; L.auth = 'pt';
+  const key = '__meta/ptib.json';
+  const m = request.method;
+  if (m === 'GET') {
+    const r = await ptReadJson(env, key);
+    const codes = (r.j && Array.isArray(r.j.codes)) ? r.j.codes.filter(function (x) { return typeof x === 'string' && PT_IB_RE.test(x); }) : [];
+    return json({ ok: true, codes: codes }, 200, { 'cache-control': 'no-store' });
+  }
+  let add = [], dropId = '';
+  if (m === 'PUT' || m === 'POST') {
+    const b = await ptBody(request);
+    if (!b || !Array.isArray(b.codes)) return json({ error: 'bad json' }, 400);
+    add = b.codes.filter(function (x) { return typeof x === 'string' && PT_IB_RE.test(x.trim()); }).map(function (x) { return x.trim(); }).slice(0, PT_IB_MAX);
+    if (!add.length) return json({ error: 'no valid code' }, 400);
+  } else if (m === 'DELETE') {
+    dropId = String(url.searchParams.get('id') || '');
+    if (!/^[A-Za-z0-9_-]{24}$/.test(dropId)) return json({ error: 'bad id' }, 400);
+  } else {
+    return json({ error: 'method not allowed' }, 405);
+  }
+  for (let tries = 0; tries < 8; tries++) {
+    const r = await ptReadJson(env, key);
+    let codes = (r.j && Array.isArray(r.j.codes)) ? r.j.codes.filter(function (x) { return typeof x === 'string' && PT_IB_RE.test(x); }) : [];
+    if (dropId) codes = codes.filter(function (x) { return x.split('.')[1] !== dropId; });
+    add.forEach(function (x) {
+      const id = x.split('.')[1];
+      codes = codes.filter(function (y) { return y.split('.')[1] !== id; });
+      codes.push(x);
+    });
+    codes = codes.slice(-PT_IB_MAX);
+    let put = null;
+    try {
+      put = await env.BUCKET.put(key, JSON.stringify({ codes: codes, by: c.u, at: new Date().toISOString() }), {
+        httpMetadata: { contentType: 'application/json' },
+        onlyIf: r.o ? { etagMatches: r.o.etag } : new Headers({ 'If-None-Match': '*' }),
+      });
+    } catch (e) { put = null; }
+    if (put) return json({ ok: true, codes: codes });
+    await new Promise(function (res) { setTimeout(res, 40 + Math.floor(Math.random() * 120)); });
+  }
+  return json({ error: 'busy', detail: '잠시 후 다시 해 주세요.' }, 503, { 'Retry-After': '3' });
+}
+
+// ── AI 토큰 사용량 (/claude 응답의 usage 를 날짜별 '__meta/aiuse/<KST 날짜>.json' 에 더함) ──
+function aiAppOf(system) {
+  let s = '';
+  if (typeof system === 'string') s = system;
+  else if (Array.isArray(system)) s = system.map(function (x) { return x && typeof x.text === 'string' ? x.text : ''; }).join('');
+  s = s.trim();
+  if (s.indexOf('당신은 퍼스널 트레이닝 수업 기록') === 0) return 'pt';
+  if (s.indexOf('입력은 형식이 깨진 JSON') === 0) return 'pt-fix';
+  if (s.indexOf('당신은 퍼스널 트레이닝 기간 리포트') === 0) return 'pt-period';
+  if (s.indexOf('한국어로 한 단어만 답한다') === 0) return 'check';
+  return 'golf';
+}
+function aiAdd(slot, u) {
+  slot.n = (Number(slot.n) || 0) + 1;
+  slot.in = (Number(slot.in) || 0) + (Number(u.input_tokens) || 0);
+  slot.out = (Number(slot.out) || 0) + (Number(u.output_tokens) || 0);
+  slot.cr = (Number(slot.cr) || 0) + (Number(u.cache_read_input_tokens) || 0);
+  slot.cw = (Number(slot.cw) || 0) + (Number(u.cache_creation_input_tokens) || 0);
+}
+async function addAiUsage(env, app, who, usage) {
+  const day = kstDay();
+  const key = '__meta/aiuse/' + day + '.json';
+  const until = Date.now() + 3000;
+  for (let tries = 0; tries < 12 && Date.now() < until; tries++) {
+    let r;
+    try { r = await ptReadJson(env, key); } catch (e) { r = null; }
+    if (r) {
+      const j = r.j || {};
+      if (!j.apps || typeof j.apps !== 'object') j.apps = {};
+      if (!j.users || typeof j.users !== 'object') j.users = {};
+      aiAdd(j.apps[app] = j.apps[app] || {}, usage);
+      if (who) aiAdd(j.users[who] = j.users[who] || {}, usage);
+      j.day = day;
+      let put = null;
+      try {
+        put = await env.BUCKET.put(key, JSON.stringify(j), {
+          httpMetadata: { contentType: 'application/json' },
+          onlyIf: r.o ? { etagMatches: r.o.etag } : new Headers({ 'If-None-Match': '*' }),
+        });
+      } catch (e) { put = null; }
+      if (put) return true;
+    }
+    await new Promise(function (res) { setTimeout(res, 60 + Math.floor(Math.random() * 200)); });
+  }
+  return false;
+}
+// 사용량 보기: PT 앱 최현승 계정, 또는 관리자 열쇠
+async function handlePtUsage(request, env, L) {
+  if (request.method !== 'GET') return json({ error: 'use GET' }, 405);
+  const A = await authFor(request, env, L);
+  let ok = A.admin;
+  if (ok) L.auth = 'admin';
+  if (!ok) {
+    const c = await ptVerify(env, request.headers.get('X-PT-Token'));
+    ok = !!(c && c.u === PT_ADMIN_USER);
+    if (c) { L.u = c.u; L.auth = 'pt'; }
+  }
+  if (!ok) { L.e = 'unauthorized'; return json({ error: 'unauthorized' }, 401); }
+  const days = [];
+  const now = Date.now();
+  for (let d = 0; d < 31; d++) days.push(kstDay(now - d * 86400000));
+  const rows = await Promise.all(days.map(async function (day) {
+    try {
+      const r = await ptReadJson(env, '__meta/aiuse/' + day + '.json');
+      return r.j ? { day: day, apps: r.j.apps || {}, users: r.j.users || {} } : null;
+    } catch (e) { return null; }
+  }));
+  return json({ ok: true, since: days[days.length - 1], days: rows.filter(Boolean) }, 200, { 'cache-control': 'no-store' });
+}
+// ────────────────────────────────────────────────────────
 
 // 본문을 최대 max 바이트까지만 읽는다 (넘으면 null). 거대한 본문으로 메모리를 채우는 공격 방지
 async function readBodyLimited(request, max) {
@@ -1156,6 +1441,7 @@ function logLine(request, L, st, ms) {
   const rec = { t: new Date().toISOString(), m: request.method, route: L.route, auth: L.auth, u: L.u || '', st: st, k: L.k || '', ms: ms };
   if (L.e) rec.e = L.e;
   if (L.tk) rec.tk = L.tk;
+  if (L.app) { rec.app = L.app; rec.ti = L.ti || 0; rec.to = L.to || 0; }
   const cf = request.cf || null;
   if (cf && cf.country) rec.cc = cf.country;
   const ip = request.headers.get('CF-Connecting-IP');
