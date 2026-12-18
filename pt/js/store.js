@@ -250,7 +250,7 @@
   };
   M.periodPayload = function (mid, weeks, text) {
     var m = M.member(mid) || { name: '' }, to = Date.now(), from = to - weeks * 7 * 86400000;
-    var st = L.periodStats(M.sessionsOf(mid), (m.consent && m.consent.health) ? M.inbodyOf(mid) : [], from, to);
+    var st = L.periodStats(M.sessionsOf(mid), M.inbodyOf(mid), from, to);
     var pick = function (r) { return r ? { d: r.date, w: r.weight, s: r.smm, f: r.fatPct, sc: r.score } : null; };
     return {
       t: 'p', v: 1, br: S.set.branch || '', tr: S.set.trainer || '', n: m.name, from: from, to: to, wk: weeks,

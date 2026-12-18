@@ -81,6 +81,7 @@
   function render(keep) {
     if (!S.ready || lockLost) return;
     var app = $('app'), y = g.scrollY || 0, r = parse(), html, m, s;
+    if (!NG.Auth.ok()) { cur = { name: 'login', id: '' }; app.innerHTML = V.login(); document.body.className = 'no-tabs'; return; }
     if (!S.set.onboarded) { cur = { name: 'onboard', id: '' }; app.innerHTML = V.onboard(); document.body.className = 'no-tabs'; return; }
     var same = cur.name === r.name && cur.id === r.id && (cur.sub || '') === (r.sub || '');
     switch (r.name) {
@@ -148,6 +149,98 @@
   }
   A.signClear = function () { var c = $('sign2') || $('sign'); if (c && c._clear) c._clear(); else if (c) c._ink = false; };
 
+  // ---------- 로그인 ----------
+  var lgPw = '';   // 처음 비밀번호 → 새 비밀번호로 바꾸는 동안만 기억(저장 안 함)
+  function lgState() { return ui.lg || (ui.lg = { u: '', must: false, busy: false, err: '' }); }
+  A.lgPick = function (el) { var lg = lgState(); lg.u = el.getAttribute('data-v') || ''; lg.err = ''; render(false); var p = $('lg-pw'); if (p) p.focus(); };
+  A.lgBack = function () { var lg = lgState(); lgPw = ''; lg.must = false; lg.err = ''; render(false); };
+  A.lgGo = async function () {
+    var lg = lgState(); if (lg.busy || !lg.u) return;
+    var p = $('lg-pw') ? $('lg-pw').value : '';
+    if (!p) { lg.err = '비밀번호를 넣으세요.'; render(false); return; }
+    lg.busy = true; lg.err = ''; render(false);
+    var r; try { r = await NG.Auth.login(lg.u, p); } finally { lg.busy = false; }
+    if (!r.ok) { lg.err = r.why; render(false); if ($('lg-pw')) $('lg-pw').focus(); return; }
+    if (r.must) { lgPw = p; lg.must = true; render(false); if ($('lg-n1')) $('lg-n1').focus(); return; }
+    await loggedIn(r.pending ? '저장 서버 업데이트 전이라 비밀번호 없이 시작합니다. 업데이트되면 다음에 앱을 열 때 로그인합니다.' : '');
+  };
+  A.lgSet = async function () {
+    var lg = lgState(); if (lg.busy) return;
+    var n1 = $('lg-n1') ? $('lg-n1').value : '', n2 = $('lg-n2') ? $('lg-n2').value : '';
+    if (n1.length < 6) { lg.err = '새 비밀번호는 6자 이상으로 정해 주세요.'; render(false); return; }
+    if (n1 !== n2) { lg.err = '두 칸의 비밀번호가 다릅니다.'; render(false); return; }
+    lg.busy = true; lg.err = ''; render(false);
+    var r; try { r = await NG.Auth.change(lg.u, lgPw, n1); } finally { lg.busy = false; }
+    if (!r.ok) { lg.err = r.why; render(false); return; }
+    lgPw = '';
+    await loggedIn('새 비밀번호로 로그인했습니다.');
+  };
+  async function loggedIn(msg) {
+    var u = NG.Auth.user(), lg = lgState();
+    lg.must = false; lg.err = ''; lg.busy = false;
+    ui.obBranch = u === '이상렬' ? '피티앤골프 스튜디오' : '피티샵';
+    if (S.set.onboarded && !S.set.trainer && u) { S.set.trainer = u; await M.saveSet(); }
+    if (location.hash && location.hash !== '#/' && !S.set.onboarded) location.hash = '#/'; else render(false);
+    if (msg) toast(msg, '', 5000);
+    ibSync();
+  }
+  // 로그인한 폰끼리 인바디 지점 연결 코드를 맞춘다
+  function ibSync() {
+    if (!NG.Auth.token()) return;
+    NG.IB.sync().then(function (r) { if (r && r.got) { toast('인바디 지점 ' + r.got + '곳이 저절로 연결됐습니다.', '', 4000); ibRefresh(); } }, function () { });
+  }
+  A.logout = function () {
+    confirmSheet('로그아웃', '이 폰의 회원·수업 자료는 그대로 남습니다. 다시 쓰려면 비밀번호로 로그인합니다.', '로그아웃', function () {
+      NG.Auth.logout(); ui.lg = { u: '', must: false, busy: false, err: '' }; render(false);
+    });
+  };
+  A.pwSheet = function () {
+    openSheet('pw', '비밀번호 바꾸기',
+      '<label class="fld"><span>지금 비밀번호</span><input id="pw-cur" type="password" autocomplete="current-password" maxlength="64"></label>' +
+      '<label class="fld"><span>새 비밀번호(6자 이상)</span><input id="pw-n1" type="password" autocomplete="new-password" maxlength="64"></label>' +
+      '<label class="fld"><span>한 번 더</span><input id="pw-n2" type="password" autocomplete="new-password" maxlength="64"></label>' +
+      '<p class="hint">바꾸면 다른 폰에 이 이름으로 로그인해 둔 것은 풀립니다.</p>',
+      '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="pwSave">바꾸기</button>');
+  };
+  A.pwSave = async function (el) {
+    var c = $('pw-cur') ? $('pw-cur').value : '', n1 = $('pw-n1') ? $('pw-n1').value : '', n2 = $('pw-n2') ? $('pw-n2').value : '';
+    if (!c) { toast('지금 비밀번호를 넣으세요.', 'warn'); return; }
+    if (n1.length < 6) { toast('새 비밀번호는 6자 이상으로 정해 주세요.', 'warn'); return; }
+    if (n1 !== n2) { toast('두 칸의 새 비밀번호가 다릅니다.', 'warn'); return; }
+    if (el) el.disabled = true;
+    var r; try { r = await NG.Auth.change(NG.Auth.user(), c, n1); } finally { if (el) el.disabled = false; }
+    if (!r.ok) { toast(r.why, 'warn', 5000); return; }
+    closeSheet(); toast('비밀번호를 바꿨습니다.'); render(true);
+  };
+  // 대표 계정: AI 정리 토큰 사용량(저장 서버 기록, 최근 31일)
+  var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-fix': 'PT 앱 다시 정리', 'pt-period': 'PT 앱 기간 리포트', check: '연결 확인' };
+  function usd(inT, outT) { return (inT / 1e6) * 1 + (outT / 1e6) * 5; }
+  function nf(n) { return Math.round(n).toLocaleString('ko-KR'); }
+  function usageTable(map, label) {
+    var keys = Object.keys(map); if (!keys.length) return '<p class="empty">기록이 없습니다.</p>';
+    keys.sort(function (a, b) { return (map[b].in || 0) - (map[a].in || 0); });
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + label + '</th><th>호출</th><th>입력</th><th>출력</th><th>1회 평균</th><th>추정 $</th></tr></thead><tbody>' +
+      keys.map(function (k) {
+        var v = map[k], n = v.n || 0, i = (v.in || 0) + (v.cr || 0) + (v.cw || 0), o = v.out || 0;
+        return '<tr><td>' + esc(APP_LABEL[k] || k) + '</td><td>' + nf(n) + '</td><td>' + nf(i) + '</td><td>' + nf(o) + '</td><td>' + (n ? nf(i / n) + ' / ' + nf(o / n) : '-') + '</td><td>' + usd(i, o).toFixed(2) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  A.usageSheet = async function () {
+    openSheet('usage', 'AI 사용량', '<p class="sub">불러오는 중입니다.</p>', '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
+    var j;
+    try { j = await NG.Auth.usage(); } catch (e) { if (sheetOpen === 'usage') $('sheet-b').innerHTML = '<p class="sub">' + esc((e && e.message) || '불러오지 못했습니다.') + '</p>'; return; }
+    if (sheetOpen !== 'usage') return;
+    var apps = {}, users = {}, days = (j && j.days) || [];
+    function add(dst, src) { Object.keys(src || {}).forEach(function (k) { var a = dst[k] || (dst[k] = { n: 0, in: 0, out: 0, cr: 0, cw: 0 }), b = src[k] || {}; ['n', 'in', 'out', 'cr', 'cw'].forEach(function (f) { a[f] += Number(b[f]) || 0; }); }); }
+    days.forEach(function (d) { add(apps, d.apps); add(users, d.users); });
+    var first = days.length ? days[days.length - 1].day : '';
+    $('sheet-b').innerHTML =
+      '<p class="sub">저장 서버가 기록한 실제 값입니다. ' + (first ? esc(first) + '부터 ' : '') + '최근 31일, 한국 날짜 기준. 서버를 업데이트한 날부터 기록됩니다.</p>' +
+      '<h3 class="sec-t">앱별</h3>' + usageTable(apps, '앱') +
+      '<h3 class="sec-t">PT 앱 선생님별</h3>' + usageTable(users, '이름') +
+      '<p class="hint">입력·출력은 토큰 수입니다. 1회 평균은 입력 / 출력. 추정 $는 Haiku 4.5 단가(입력 100만 토큰당 1달러, 출력 5달러)로 계산한 값이며, 실제 청구는 Claude Console 사용량 화면이 기준입니다. 받아쓰기(음성→글)는 이 숫자에 들어가지 않습니다.</p>';
+  };
+
   // ---------- 처음 설정 ----------
   A.obBranch = function (el) {
     var name = val('ob-name'), smp = $('ob-sample') ? $('ob-sample').checked : true;
@@ -158,7 +251,7 @@
     if ($('ob-branch')) $('ob-branch').focus();
   };
   A.obStart = async function () {
-    var name = val('ob-name');
+    var name = NG.Auth.user() || val('ob-name');
     if (!name) { toast('트레이너 이름을 입력하세요.', 'warn'); if ($('ob-name')) $('ob-name').focus(); return; }
     var br = $('ob-branch') ? val('ob-branch') : ui.obBranch;
     var smp = $('ob-sample') && $('ob-sample').checked;
@@ -170,7 +263,9 @@
   };
 
   // ---------- 회원 ----------
-  I.q = function (el) { ui.q = el.value; var b = $('mlist'); if (b) b.innerHTML = V.memberListHtml(ui.q); };
+  I.q = function (el) { ui.q = el.value; var b = $('mlist'); if (b) b.innerHTML = V.memberListHtml(ui.q, '', ui.mf); };
+  A.mf = function (el) { ui.mf = el.getAttribute('data-v') || 'all'; render(true); };
+  A.ibf = function (el) { ui.ibf = el.getAttribute('data-v') || 'weight'; render(true); };
   I.ibq = function (el) { var b = $('iblist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'ibAssign'); };
   I.pq = function (el) { var b = $('plist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'startFor'); };
   A.memberForm = function (el) {
@@ -211,7 +306,8 @@
     var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
     var live = M.live();
     if (live && live.memberId === id) { toast('이 회원의 수업이 진행 중입니다. 먼저 종료하세요.', 'warn'); return; }
-    confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다. 되돌릴 수 없습니다.', '삭제', function () {
+    confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다. 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다.' : ''), '삭제', function () {
+      if (NG.IB) NG.IB.dropMember(m);
       return M.deleteMember(id).then(function () { toast('삭제했습니다.'); go('#/members'); });
     }, true);
   };
@@ -242,10 +338,6 @@
   A.inbodyForm = function (el) {
     var mid = el.getAttribute('data-id'), m = M.member(mid), rid = el.getAttribute('data-rid'), rec = null;
     if (!m) return;
-    if (!healthOk(m)) {
-      openSheet('needhealth', '동의가 필요합니다', '<p class="sub">인바디 측정값은 “건강 관련 내용 기록”에 동의한 회원만 저장합니다. 동의 화면에서 회원 서명을 받은 뒤 입력하세요.</p>', '<button class="btn ghost" data-act="sheetClose">닫기</button><a class="btn primary" href="#/consent/' + esc(mid) + '">동의 받기</a>');
-      return;
-    }
     if (rid) S.inbody.forEach(function (r) { if (r.id === rid) rec = r; });
     var body = fld('측정일', '<input id="ib-date" type="date" value="' + esc(rec ? rec.date : U.ymd(Date.now())) + '">') + '<div class="grid2">' +
       L.INBODY_FIELDS.map(function (f) { return fld(f[1] + (f[2] ? ' (' + f[2] + ')' : ''), '<input id="ib-' + f[0] + '" type="text" inputmode="decimal" placeholder="-" value="' + (rec ? U.fnum(rec[f[0]]) : '') + '">'); }).join('') + '</div>' +
@@ -273,23 +365,28 @@
   };
 
   // ---------- 지점 인바디 PC 받기 ----------
-  function ibRefresh() { if ((cur.name === 'home' || cur.name === 'settings' || cur.name === 'member') && !sheetOpen && !typing()) render(true); }
-  A.ibAdd = async function () {
-    var code = val('ib-code'); if (!code) { toast('연결 코드를 붙여 넣으세요.', 'warn'); return; }
-    var r = await NG.IB.add(code);
-    if (!r.ok) { toast(r.why, 'warn', 4000); return; }
-    toast(r.read ? '연결했습니다.' + (r.added ? ' 측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '') : '연결 코드를 넣었지만 아직 받지 못했습니다. 아래 상태를 확인하세요.', r.read ? '' : 'warn', 5000);
+  function ibRefresh() { if ((cur.name === 'home' || cur.name === 'settings' || cur.name === 'member' || cur.name === 'members') && !sheetOpen && !typing()) render(true); }
+  function ibDoneText(r) {
+    return (r.made ? ' 인바디 회원 ' + r.made + '명을 새로 등록했습니다.' : '') + (r.added ? ' 측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '');
+  }
+  A.ibAdd = async function (el) {
+    var code = val('ib-code'); if (!code) { toast('NGIB1. 로 시작하는 연결 코드를 붙여 넣으세요.', 'warn'); return; }
+    if (el) el.disabled = true;
+    var r;
+    try { r = await NG.IB.add(code); } finally { if (el) el.disabled = false; }
+    if (!r.ok) { toast(r.why, 'warn', 5000); return; }
+    toast((r.read ? '연결했습니다.' + ibDoneText(r) : '연결했지만 아직 받지 못했습니다. 아래 상태를 확인하세요.') + (r.shared ? ' 로그인한 다른 폰에도 저절로 연결됩니다.' : ''), r.read ? '' : 'warn', 6000);
     render(true);
   };
   A.ibOff = function (el) {
     var id = el.getAttribute('data-v');
-    confirmSheet('지점 연결 빼기', '이 기기에서 이 지점의 연결 코드를 지웁니다. 이미 회원 기록에 넣은 인바디는 그대로 남습니다.', '빼기', function () {
+    confirmSheet('지점 연결 빼기', '이 지점 연결 코드를 이 폰과 저장 서버에서 지웁니다. 로그인한 다른 폰은 앱을 다시 열어도 이 지점을 새로 받지 않습니다(이미 받은 폰은 그 폰에서 따로 빼야 합니다). 이미 회원 기록에 넣은 인바디는 그대로 남습니다.', '빼기', function () {
       return NG.IB.remove(id).then(function () { toast('연결을 뺐습니다.'); render(true); });
     }, true);
   };
   A.ibFetch = async function () {
     var r = await NG.IB.fetch(true);
-    toast(r.ok ? (r.added ? '측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '새로 넣을 측정이 없습니다.') : '받지 못한 지점이 있습니다. 설정의 상태를 확인하세요.', r.ok ? '' : 'warn', 4000);
+    toast(r.ok ? (r.added ? ibDoneText(r).trim() : '새로 넣을 측정이 없습니다.') : '받지 못한 지점이 있습니다. 설정의 상태를 확인하세요.', r.ok ? '' : 'warn', 4000);
     render(true);
   };
   A.ibHide = function (el) { NG.IB.dismiss(el.getAttribute('data-v')); toast('숨겼습니다.'); render(true); };
@@ -297,21 +394,22 @@
     var k = el.getAttribute('data-v'), it = NG.IB.item(k); if (!it) return;
     ui.ibK = k;
     var who = (it.who && it.who.name) || '이름 없음';
-    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">건강 관련 내용 기록에 동의한 회원에게만 넣을 수 있습니다.</p><label class="fld"><span>회원 검색</span><input type="search" data-inp="ibq" placeholder="이름 또는 초성" autocomplete="off"></label><div class="rows" id="iblist">' + V.memberListHtml('', 'ibAssign') + '</div>', '', { full: true });
+    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">넣을 회원을 고르거나, 회원으로 새로 등록합니다.</p><button class="btn tonal wide" data-act="ibReg" data-v="' + esc(k) + '">' + esc(who) + ' 회원으로 새로 등록</button><label class="fld"><span>회원 검색</span><input type="search" data-inp="ibq" placeholder="이름 또는 초성" autocomplete="off"></label><div class="rows" id="iblist">' + V.memberListHtml('', 'ibAssign') + '</div>', '', { full: true });
   };
   A.ibAssign = function (el) {
     var mid = el.getAttribute('data-id'), m = M.member(mid), k = ui.ibK; if (!m || !k) return;
-    if (!healthOk(m)) {
-      closeSheet();
-      confirmSheet('동의가 필요합니다', m.name + ' 회원은 건강 관련 내용 기록에 동의하지 않아 인바디를 넣을 수 없습니다. 동의서를 받으면 이 측정을 바로 넣습니다.', '동의서 받기', function () { ui.ibWait = { k: k, mid: mid }; go('#/consent/' + mid); });
-      return;
-    }
     ibPut(k, m);
+  };
+  A.ibReg = function (el) {
+    var r = NG.IB.register(el.getAttribute('data-v'));
+    closeSheet();
+    if (!r.ok) { toast(r.why, 'warn'); return; }
+    toast(r.member.name + ' 회원으로 등록하고 인바디를 넣었습니다.'); render(true);
   };
   function ibPut(k, m) {
     var it = NG.IB.item(k), r = NG.IB.assign(k, m.id);
     closeSheet();
-    if (!r.ok) { toast(r.why === 'consent' ? '건강 관련 내용 기록 동의가 필요합니다.' : r.why, 'warn'); return; }
+    if (!r.ok) { toast(r.why, 'warn'); return; }
     var ph = it && it.who && it.who.phone ? String(it.who.phone).replace(/\D/g, '') : '';
     if (!m.phone && /^01\d{8,9}$/.test(ph)) { m.phone = ph; M.putMember(m); toast(m.name + ' 회원에게 넣었습니다. 회원 번호도 채웠습니다.'); }
     else toast(m.name + ' 회원에게 넣었습니다.');
@@ -325,7 +423,7 @@
     var sig = ''; try { sig = c.toDataURL('image/png'); } catch (e) { }
     m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
     M.putMember(m); ui.csEnd = false; toast('동의를 저장했습니다.');
-    if (NG.IB) { var w = ui.ibWait; ui.ibWait = null; if (w && w.mid === m.id && NG.IB.item(w.k)) NG.IB.assign(w.k, m.id); NG.IB.apply(); }
+    if (NG.IB) NG.IB.apply();
     var live = M.live();
     go(live && live.memberId === m.id ? '#/lesson/' + live.id : '#/member/' + m.id);
   };
@@ -1239,7 +1337,7 @@
   A.periodAi = async function () {
     var m = M.member(cur.id); if (!m || ui.periodBusy) return;
     var weeks = ui.weeks, to = Date.now(), from = to - weeks * 7 * 86400000;
-    var st = L.periodStats(M.sessionsOf(m.id), healthOk(m) ? M.inbodyOf(m.id) : [], from, to);
+    var st = L.periodStats(M.sessionsOf(m.id), M.inbodyOf(m.id), from, to);
     if (!st.count) { toast('이 기간에 수업 기록이 없습니다.', 'warn'); return; }
     ui.periodBusy = true; render(true);
     try {
@@ -1633,7 +1731,11 @@
     try { await AI.loadBudget(); } catch (e) { }
     await loadQueue();
     autoSweep();
+    NG.Auth.load();
+    ui.obBranch = NG.Auth.user() === '이상렬' ? '피티앤골프 스튜디오' : ui.obBranch;
     render(false);
+    // 로그인 확인: 토큰을 하루 한 번 새로 받고, 비밀번호가 바뀌었으면 로그인 화면으로, 서버가 준비됐으면 비밀번호 로그인으로
+    NG.Auth.check().then(function (st) { if (st === 'out') render(false); else if (st === 'ok') ibSync(); }, function () { });
     recoverAi();
     tickT = setInterval(tick, 1000); tick();
     lvT = setInterval(meterTick, 250);
@@ -1641,7 +1743,10 @@
     if (S.set.onboarded) persist();
     NG.Live.onChange = function () { if (cur.name === 'member' || cur.name === 'review') render(true); };
     NG.CRM.onChange = function () { if (cur.name === 'settings' && !sheetOpen && !typing()) render(true); };
-    NG.IB.onChange = function (r) { if (r && (r.added || cur.name === 'settings' || cur.name === 'home')) ibRefresh(); };
+    NG.IB.onChange = function (r) {
+      if (r && r.made && !sheetOpen) toast('인바디 회원 ' + r.made + '명을 새로 등록했습니다.', '', 4000);
+      if (r && (r.added || cur.name === 'settings' || cur.name === 'home' || cur.name === 'members')) ibRefresh();
+    };
     NG.IB.load().then(function () { if (NG.IB.on()) NG.IB.fetch(true); }, function () { });
     NG.CRM.load().then(function () { if (NG.CRM.on()) { NG.CRM.resume(); if (cur.name === 'settings' || cur.name === 'member') render(true); } }, function () { });
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.

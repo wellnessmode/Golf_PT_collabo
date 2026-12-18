@@ -1,30 +1,37 @@
 /* 내셔널짐 PT 수업일지 — 지점 인바디 PC에서 측정값 받기
    지점 공용 PC의 인바디 자동 업로드 프로그램(agent/inbody)이 측정값을 저장 서버의 pti/<id>.json 에 암호화해 올린다.
-   이 앱은 설정에 넣은 연결 코드(NGIB1.<id>.<열쇠>)로 그 파일을 읽어 풀고, 이 기기 회원과 번호를 맞춘다.
-   - 번호가 같은 회원이 1명이고 그 회원이 '건강 관련 내용 기록'에 동의했으면 인바디 기록에 바로 넣는다.
-   - 동의가 없거나, 같은 번호가 여러 명이거나, 맞는 회원이 없으면 오늘 화면의 인바디 대기함에 남긴다.
-     대기함에는 이름·번호 끝 4자리·측정 시각만 보이고, 측정값은 회원에게 넣은 뒤에만 보인다.
-   - 연결 코드와 숨긴 목록은 이 기기에만 두고 백업 파일에 담지 않는다(DB DEVICE_KV). */
+   이 앱은 연결 코드(NGIB1.<id>.<열쇠>)로 그 파일을 읽어 풀고, 이 기기 회원과 맞춘다.
+   - 로그인한 폰은 지점 연결 코드를 저장 서버(/pt-ib, 로그인 토큰이 있어야 읽고 씀)와 맞춘다.
+     한 폰에서 코드를 한 번 넣으면 로그인한 다른 폰은 앱을 열 때 저절로 받아 연결된다.
+   - 번호가 같은 회원이 1명이면 그 회원 인바디 기록에 바로 넣는다.
+   - 번호(없으면 이름)가 맞는 회원이 없으면 회원으로 새로 등록하고 넣는다(표시: 인바디로 등록).
+   - 같은 번호 회원이 여러 명이거나, 이 기기에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 남긴다.
+   - 연결 코드·숨긴 목록은 이 기기에 두고 백업 파일에 담지 않는다(DB DEVICE_KV). */
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
   var DB = NG.DB, S = NG.S;
   var CODE_RE = /^NGIB1\.([A-Za-z0-9_-]{24})\.([A-Za-z0-9_-]{43})$/;
   var GAP = 2 * 60000, MAX_CODES = 3, SHOW_DAYS = 30;
-  var conf = { codes: [] }, hide = {}, items = [], loaded = null, busy = null, last = 0;
+  var conf = { codes: [] }, hide = {}, gone = {}, items = [], loaded = null, busy = null, last = 0, syncing = null;
 
   function kv(k) { try { return Promise.resolve(DB.kvGet(k)).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
   function save() { try { DB.kvSet('ib', conf).catch(function () { }); } catch (e) { } }
   function saveHide() { try { DB.kvSet('ibHide', hide).catch(function () { }); } catch (e) { } }
+  function saveGone() { try { DB.kvSet('ibGone', gone).catch(function () { }); } catch (e) { } }
   function load() {
-    if (!loaded) loaded = Promise.all([kv('ib'), kv('ibHide')]).then(function (v) {
+    if (!loaded) loaded = Promise.all([kv('ib'), kv('ibHide'), kv('ibGone')]).then(function (v) {
       if (v[0] && Array.isArray(v[0].codes)) conf = { codes: v[0].codes.filter(function (c) { return c && CODE_RE.test(c.code); }).slice(0, MAX_CODES) };
       if (v[1] && typeof v[1] === 'object') hide = v[1];
+      if (v[2] && typeof v[2] === 'object') gone = v[2];
     });
     return loaded;
   }
   function digits(s) { var d = String(s == null ? '' : s).replace(/\D/g, ''); if (d.indexOf('82') === 0 && d.length >= 11) d = '0' + d.slice(2); return d; }
-  function healthOk(m) { return !!(m && m.consent && m.consent.health); }
+  function nameOf(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, 30); }
+  function nkey(s) { return nameOf(s).replace(/\s/g, '').toLowerCase(); }
+  function fmtPhone(p) { return p.length === 11 ? p.slice(0, 3) + '-' + p.slice(3, 7) + '-' + p.slice(7) : p.length === 10 ? p.slice(0, 3) + '-' + p.slice(3, 6) + '-' + p.slice(6) : p; }
+  function u8b64u(u) { var s = ''; for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function b64u(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
   function parse(code) { var m = CODE_RE.exec(String(code || '').trim()); return m ? { id: m[1], key: m[2] } : null; }
   function base() { var c = g.APP_CONFIG || {}; return String(c.R2_WORKER_URL || '').replace(/\/+$/, ''); }
@@ -62,10 +69,35 @@
     return { id: 'ib' + it.k, memberId: mid, date: r.date, time: r.time || '', weight: num(r.w), smm: num(r.smm), fatMass: num(r.bfm), fatPct: num(r.pbf), bmi: num(r.bmi), bmr: num(r.bmr), visceral: num(r.vfl), score: num(r.score), memo: '인바디 PC' + (it.branch ? ' · ' + it.branch : ''), src: 'auto', k: it.k };
   }
   function num(v) { var n = typeof v === 'number' ? v : parseFloat(v); return isFinite(n) ? n : null; }
+  function live() { return S.members.filter(function (m) { return !m.sample && !m.archived; }); }
+  function phoneOf(it) { var p = digits(it.who && it.who.phone); return /^01\d{8,9}$/.test(p) ? p : ''; }
   function matches(it) {
-    var p = digits(it.who && it.who.phone);
-    if (!/^01\d{8,9}$/.test(p)) return [];
-    return S.members.filter(function (m) { return !m.sample && !m.archived && digits(m.phone) === p; });
+    var p = phoneOf(it);
+    if (!p) return [];
+    return live().filter(function (m) { return digits(m.phone) === p; });
+  }
+  // 이 측정을 어디에 넣을지: {mid} 회원에게 / {make} 새로 등록 / {why} 대기함(many·gone·none)
+  function target(it) {
+    var p = phoneOf(it), nm = nameOf(it.who && it.who.name);
+    if (p) {
+      var ms = matches(it);
+      if (ms.length === 1) return { mid: ms[0].id };
+      if (ms.length > 1) return { why: 'many' };
+      return gone['p:' + p] ? { why: 'gone' } : { make: true };
+    }
+    if (!nm) return { why: 'none' };
+    // 번호 없이 이름만 있으면: 이름이 같은 회원이 1명이고 그 회원에게 번호가 없을 때만 넣는다
+    var ns = live().filter(function (m) { return nkey(m.name) === nkey(nm); });
+    if (ns.length === 1) return digits(ns[0].phone) ? { why: 'many' } : { mid: ns[0].id };
+    if (ns.length > 1) return { why: 'many' };
+    return gone['n:' + nkey(nm)] ? { why: 'gone' } : { make: true };
+  }
+  function make(it) {
+    var p = phoneOf(it), nm = nameOf(it.who && it.who.name);
+    var m = NG.M.addMember({ name: nm || ('이름 없음 ' + p.slice(-4)), phone: p ? fmtPhone(p) : '', memo: '' }, 0);
+    m.src = 'inbody'; m.ibAt = Date.now(); if (it.branch) m.ibBranch = String(it.branch).slice(0, 20);
+    NG.M.putMember(m);
+    return m;
   }
   function put(it, mid) {
     var rec = toRec(it, mid);
@@ -73,27 +105,28 @@
     try { DB.put('inbody', rec).catch(function () { }); } catch (e) { }
     return rec;
   }
-  // 받은 측정을 이 기기 회원에게 넣는다. 넣은 건수를 돌려준다.
+  var made = 0;
+  // 받은 측정을 이 기기 회원에게 넣고, 없는 사람은 회원으로 등록한다. 넣은 건수를 돌려준다(새로 등록한 수는 made).
   function apply() {
-    var n = 0;
-    items.forEach(function (it) {
-      if (hide[it.k] || imported(it.k)) return;
-      var ms = matches(it);
-      if (ms.length === 1 && healthOk(ms[0])) { put(it, ms[0].id); n++; }
+    var n = 0; made = 0;
+    items.slice().sort(function (a, b) { var p = a.rec.date + (a.rec.time || ''), q = b.rec.date + (b.rec.time || ''); return p < q ? -1 : p > q ? 1 : 0; }).forEach(function (it) {
+      if (hide[it.k] || imported(it.k) || !it.rec) return;
+      var t = target(it);
+      if (t.make) { t.mid = make(it).id; made++; }
+      if (t.mid) { put(it, t.mid); n++; }
     });
     return n;
   }
   function cutDay() { return new Date(Date.now() - SHOW_DAYS * 86400000 + 9 * 3600000).toISOString().slice(0, 10); }
-  // 대기함: 동의 필요·같은 번호 여러 명(이 기기 회원) / 맞는 회원 없음(다른 트레이너 회원일 수 있음)
+  // 대기함: 같은 번호(이름) 회원 여러 명 / 이 기기에서 지운 회원 / 이름·번호 없음
   function pending() {
     var cut = cutDay(), mine = [], none = [];
     items.forEach(function (it) {
       if (hide[it.k] || imported(it.k) || !it.rec || it.rec.date < cut) return;
-      var ms = matches(it), p = digits(it.who && it.who.phone);
-      var row = { k: it.k, name: (it.who && it.who.name) || '', tail: p.length >= 4 ? p.slice(-4) : '', date: it.rec.date, time: it.rec.time || '', branch: it.branch || '' };
-      if (ms.length === 1) { row.reason = 'consent'; row.mid = ms[0].id; mine.push(row); }
-      else if (ms.length > 1) { row.reason = 'many'; mine.push(row); }
-      else { row.reason = 'none'; none.push(row); }
+      var t = target(it), p = digits(it.who && it.who.phone);
+      if (!t.why) return;
+      var row = { k: it.k, name: (it.who && it.who.name) || '', tail: p.length >= 4 ? p.slice(-4) : '', date: it.rec.date, time: it.rec.time || '', branch: it.branch || '', reason: t.why };
+      (t.why === 'none' ? none : mine).push(row);
     });
     var by = function (a, b) { var p = a.date + a.time, q = b.date + b.time; return p < q ? 1 : p > q ? -1 : 0; };
     return { mine: mine.sort(by), none: none.sort(by) };
@@ -119,10 +152,53 @@
       items.forEach(function (it) { if (!seen[it.k] && conf.codes.some(function (c) { return c.err && c.branch === it.branch; })) { seen[it.k] = 1; all.push(it); } });
       items = all; save();
       var added = apply();
-      return { ok: !bad, added: added };
+      return { ok: !bad, added: added, made: made };
     })();
     try { var r = await busy; busy = null; if (IB.onChange) try { IB.onChange(r); } catch (e) { } return r; }
     finally { busy = null; }
+  }
+
+  // ---- 저장 서버와 연결 코드 맞추기(로그인한 폰끼리) ----
+  async function req(url, opt) {
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 20000) : null;
+    try { opt.signal = ctl ? ctl.signal : undefined; opt.credentials = 'omit'; opt.cache = 'no-store'; return await fetch(url, opt); }
+    catch (e) { if (e && e.name === 'AbortError') throw new Error('응답 시간 초과'); throw new Error('인터넷 연결을 확인하세요'); }
+    finally { if (tm) clearTimeout(tm); }
+  }
+  function tok() { return NG.Auth && NG.Auth.token ? NG.Auth.token() : ''; }
+  async function pushCodes(codes) {
+    var t = tok(), b = base(); if (!t || !codes.length || !/^https:\/\//.test(b)) return false;
+    try { var r = await req(b + '/pt-ib', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-PT-Token': t }, body: JSON.stringify({ codes: codes }) }); return r.ok; }
+    catch (e) { return false; }
+  }
+  async function dropCode(id) {
+    var t = tok(), b = base(); if (!t || !/^https:\/\//.test(b)) return false;
+    try { var r = await req(b + '/pt-ib?id=' + encodeURIComponent(id), { method: 'DELETE', headers: { 'X-PT-Token': t } }); return r.ok; }
+    catch (e) { return false; }
+  }
+  // 서버에 있는 코드는 이 폰에 넣고, 이 폰에만 있는 코드는 서버에 올린다. 돌려주는 값: {ok, got(새로 받은 수), sent}
+  async function sync() {
+    if (syncing) return syncing;
+    syncing = (async function () {
+      await load();
+      var t = tok(), b = base();
+      if (!t || !/^https:\/\//.test(b)) return { ok: false, got: 0, sent: 0 };
+      var r;
+      try { r = await req(b + '/pt-ib', { method: 'GET', headers: { 'X-PT-Token': t } }); } catch (e) { return { ok: false, got: 0, sent: 0 }; }
+      if (!r.ok) return { ok: false, got: 0, sent: 0, status: r.status };
+      var j = null; try { j = await r.json(); } catch (e) { j = null; }
+      var srv = (j && Array.isArray(j.codes) ? j.codes : []).filter(function (c) { return parse(c); });
+      var srvIds = srv.map(function (c) { return parse(c).id; }), got = 0;
+      srv.forEach(function (c) {
+        var p = parse(c);
+        if (!conf.codes.some(function (x) { var q = parse(x.code); return q && q.id === p.id; }) && conf.codes.length < MAX_CODES) { conf.codes.push({ code: c }); got++; }
+      });
+      var mine = conf.codes.map(function (c) { return c.code; }).filter(function (c) { var p = parse(c); return p && srvIds.indexOf(p.id) < 0; });
+      var sent = mine.length && await pushCodes(mine) ? mine.length : 0;
+      if (got) { save(); await fetchAll(true); }
+      return { ok: true, got: got, sent: sent };
+    })();
+    try { return await syncing; } finally { syncing = null; }
   }
 
   var IB = NG.IB = {
@@ -138,32 +214,54 @@
       if (conf.codes.some(function (c) { var q = parse(c.code); return q && q.id === p.id; })) return { ok: false, why: '이미 넣은 연결 코드입니다.' };
       if (conf.codes.length >= MAX_CODES) return { ok: false, why: '연결 코드는 ' + MAX_CODES + '개까지 넣을 수 있습니다.' };
       conf.codes.push({ code: code }); save();
+      var shared = await pushCodes([code]);
       var r = await fetchAll(true);
-      return { ok: true, read: r.ok, added: r.added };
+      return { ok: true, read: r.ok, added: r.added, shared: shared };
     },
     remove: async function (id) {
       await load();
       conf.codes = conf.codes.filter(function (c) { var p = parse(c.code); return !p || p.id !== id; });
       save(); items = []; last = 0;
+      await dropCode(id);
       if (conf.codes.length) await fetchAll(true);
     },
     fetch: fetchAll,
     pending: pending,
     count: function () { var p = pending(); return p.mine.length + p.none.length; },
     item: function (k) { for (var i = 0; i < items.length; i++) if (items[i].k === k) return items[i]; return null; },
-    // 트레이너가 고른 회원에게 넣는다. 동의 없는 회원은 넣지 않는다.
+    // 트레이너가 고른 회원에게 넣는다
     assign: function (k, mid) {
       var it = IB.item(k), m = NG.M.member(mid);
       if (!it || !m) return { ok: false, why: '측정이나 회원을 찾지 못했습니다.' };
-      if (!healthOk(m)) return { ok: false, why: 'consent' };
       if (imported(k)) return { ok: false, why: '이미 넣은 측정입니다.' };
       return { ok: true, rec: put(it, mid) };
     },
+    // 대기함의 측정으로 회원을 새로 등록하고 넣는다(지운 회원을 다시 등록할 때)
+    register: function (k) {
+      var it = IB.item(k); if (!it) return { ok: false, why: '측정을 찾지 못했습니다.' };
+      if (imported(k)) return { ok: false, why: '이미 넣은 측정입니다.' };
+      var p = phoneOf(it), nm = nameOf(it.who && it.who.name);
+      if (p) delete gone['p:' + p]; if (nm) delete gone['n:' + nkey(nm)]; saveGone();
+      var m = make(it); put(it, m.id); apply();
+      return { ok: true, member: m };
+    },
+    // 회원을 지울 때: 자동으로 넣은 측정은 다시 들어오지 않게, 그 사람은 다시 자동 등록하지 않게 기억한다
+    dropMember: function (m) {
+      if (!m) return;
+      S.inbody.forEach(function (r) { if (r.memberId === m.id && r.k) hide[r.k] = Date.now(); });
+      var p = digits(m.phone);
+      if (/^01\d{8,9}$/.test(p)) gone['p:' + p] = Date.now();
+      if (m.name) gone['n:' + nkey(m.name)] = Date.now();
+      saveHide(); saveGone();
+    },
+    made: function () { return made; },
+    // 로그인한 폰끼리 연결 코드 맞추기
+    sync: sync,
     dismiss: function (k) { hide[k] = Date.now(); saveHide(); },
     // 자동으로 들어온 기록을 지우면 다시 들어오지 않게 숨긴다
     forget: function (rec) { if (rec && rec.k) { hide[rec.k] = Date.now(); saveHide(); } },
     apply: apply,
-    _t: { open: open, parse: parse, digits: digits, set: function (x) { items = x; }, reset: function () { conf = { codes: [] }; hide = {}; items = []; loaded = null; last = 0; } }
+    _t: { open: open, parse: parse, digits: digits, target: target, set: function (x) { items = x; }, reset: function () { conf = { codes: [] }; hide = {}; gone = {}; items = []; loaded = null; last = 0; made = 0; } }
   };
-  if (g.addEventListener) g.addEventListener('online', function () { if (conf.codes.length) fetchAll(true); });
+  if (g.addEventListener) g.addEventListener('online', function () { sync().then(function (r) { if (!(r && r.got) && conf.codes.length) fetchAll(true); }, function () { }); });
 })(typeof window !== 'undefined' ? window : globalThis);
