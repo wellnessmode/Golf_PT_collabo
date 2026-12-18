@@ -63,7 +63,7 @@
   }
 
   // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함)
-  var DEVICE_KV = ['budget', 'pubOk', 'crm'];
+  var DEVICE_KV = ['budget', 'pubOk', 'crm', 'ib', 'ibHide'];
   async function keepDevice() {
     var out = [];
     for (var i = 0; i < DEVICE_KV.length; i++) { var r = await DB.get('kv', DEVICE_KV[i]).catch(function () { }); if (r) out.push(r); }

@@ -452,3 +452,9 @@ audio { display: block; width: 100%; margin-top: 8px; }
   .switch, .switch i { transition: none; }
   .lv i { transition: none; }
 }
+/* ---------- 인바디 자동 받기 ---------- */
+.row.ib-row { flex-wrap: wrap; row-gap: 6px; }
+.row-r.ib-act { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
+.conn.ib-conn { align-items: center; }
+.conn.ib-conn .conn-v { flex: 1; justify-content: flex-end; }
+.conn.ib-conn .link { flex: none; min-height: 36px; padding: 0 0 0 4px; display: inline-flex; align-items: center; }
