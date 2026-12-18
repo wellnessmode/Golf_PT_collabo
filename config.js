@@ -46,6 +46,9 @@ window.APP_CONFIG = {
   PUSH_WORKER_URL: 'https://golf-pt-push.ceo-fc9.workers.dev',
   ANTHROPIC_API_KEY: '',
   ANTHROPIC_MODEL: 'claude-haiku-4-5',
+  // PT 수업일지 앱(/pt/)만 쓰는 AI 정리 모델. 골프 앱은 이 값을 읽지 않고 위 ANTHROPIC_MODEL 을 그대로 쓴다.
+  // 저장 서버가 이 모델을 받지 않거나 실패하면 PT 앱이 Haiku 4.5 로 자동으로 다시 보낸다.
+  PT_ANTHROPIC_MODEL: 'claude-sonnet-5-5',
 
   // ---------------------------------------------------------------
   // B2B 화이트라벨 설정 — 이 블록(+위의 키들)만 바꾸면 다른 센터에

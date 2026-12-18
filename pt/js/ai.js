@@ -10,7 +10,7 @@
     var trim = function (u) { return String(u || '').replace(/\/+$/, ''); };
     var stt = trim(c.R2_WORKER_URL), ai = [];
     [c.AI_WORKER_URL, c.R2_WORKER_URL].forEach(function (b) { b = trim(b); if (b && ai.indexOf(b) < 0) ai.push(b); });
-    return { stt: stt, ai: ai, key: c.AI_WORKER_KEY || c.R2_API_KEY || '', sttKey: c.R2_API_KEY || '', model: c.ANTHROPIC_MODEL || 'claude-haiku-4-5' };
+    return { stt: stt, ai: ai, key: c.AI_WORKER_KEY || c.R2_API_KEY || '', sttKey: c.R2_API_KEY || '', model: c.PT_ANTHROPIC_MODEL || c.ANTHROPIC_MODEL || 'claude-haiku-4-5' };
   }
   // 기존 앱에 로그인돼 있으면 그 토큰을 읽기만 해서(수정·삭제 없음) 공용 열쇠가 거절될 때 대신 쓴다
   function staffToken() {
@@ -166,10 +166,15 @@
       var c = cfg();
       if (!c.ai.length) throw new Error('AI 서버 설정이 없습니다');
       var pre = opt.prefill || '';
+      // PT 앱 정리 모델(config.js 의 PT_ANTHROPIC_MODEL). 새 세대 모델은 temperature·첫머리 지정을 받지 않으므로 빼고 보내며,
+      // 첫머리는 돌려받은 글 앞에 이 앱이 직접 붙인다. 그 모델이 실패(400)하면 지금까지 쓰던 Haiku 4.5 로 한 번 더 보낸다.
+      var FALLBACK = 'claude-haiku-4-5', model = c.model;
+      var newGen = function (m) { return m === 'claude-sonnet-5-5'; };
       var mk = function (p) {
         var ms = [{ role: 'user', content: user }];
+        if (newGen(model)) return { model: model, max_tokens: maxTokens || 3000, system: system, messages: ms, thinking: { type: 'between_tools' } };
         if (p) ms.push({ role: 'assistant', content: p });
-        return { model: c.model, max_tokens: maxTokens || 3000, temperature: 0.2, system: system, messages: ms };
+        return { model: model, max_tokens: maxTokens || 3000, temperature: 0.2, system: system, messages: ms };
       };
       var payload = mk(pre);
       var err = '', now = Date.now();
@@ -182,8 +187,14 @@
         try {
           var res = await authed(base + '/claude', { method: 'POST', headers: aiHeaders(base, c), body: JSON.stringify(payload) }, c.key, 90000, 'ai');
           var body = ''; try { body = await res.text(); } catch (e) { }
+          // 상위 모델을 서버가 받지 않거나 그 모델이 실패하면(400) Haiku 4.5 로 같은 서버에 한 번 더
+          if (res.status === 400 && model !== FALLBACK && (await take('ai'))) {
+            model = FALLBACK; payload = mk(pre);
+            res = await authed(base + '/claude', { method: 'POST', headers: aiHeaders(base, c), body: JSON.stringify(payload) }, c.key, 90000, 'ai');
+            body = ''; try { body = await res.text(); } catch (e) { }
+          }
           // 첫머리 지정을 서버가 받지 않으면(400) 지정 없이 같은 서버로 한 번 더
-          if (res.status === 400 && pre && /assistant|prefill|final/i.test(body) && (await take('ai'))) {
+          if (res.status === 400 && pre && !newGen(model) && /assistant|prefill|final/i.test(body) && (await take('ai'))) {
             pre = ''; payload = mk('');
             res = await authed(base + '/claude', { method: 'POST', headers: aiHeaders(base, c), body: JSON.stringify(payload) }, c.key, 90000, 'ai');
             body = ''; try { body = await res.text(); } catch (e) { }
@@ -199,6 +210,8 @@
               if (pre) {
                 var tt = t.replace(/^\s*```(?:json)?\s*/i, '');
                 if (tt.indexOf(pre) === 0) return tt.trim();
+                // 첫머리 지정 없이 보낸 새 세대 모델은 앞에 설명을 붙일 수 있다 → 그대로 돌려주고 읽는 쪽이 첫 '{' 부터 찾는다
+                if (newGen(model) && tt.indexOf(pre) > 0) return tt.trim();
               }
               return (pre + t).trim();
             }
