@@ -7,13 +7,16 @@
   var L = NG.L, M = NG.M, DB = NG.DB, AI = NG.AI;
 
   var pending = {}, loaded = null, timer = null, busy = false, again = false;
-  var PUB_KEY = 'ngpt_pubok', PUB_TTL = 12 * 3600000;
+  var pub = null, PUB_TTL = 12 * 3600000;   // 내셔널짐 주소 확인 결과 {t, ok} — 이 앱의 저장소(IndexedDB)에만 둔다
 
   function save() { try { DB.kvSet('livePending', Object.keys(pending)).catch(function () { }); } catch (e) { } }
+  function kv(k) { try { return Promise.resolve(DB.kvGet(k)).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
   function load() {
     if (!loaded) {
-      var p; try { p = DB.kvGet('livePending'); } catch (e) { p = Promise.resolve(null); }
-      loaded = Promise.resolve(p).then(function (v) { (Array.isArray(v) ? v : []).forEach(function (id) { pending[id] = 1; }); }, function () { });
+      loaded = Promise.all([kv('livePending'), kv('pubOk')]).then(function (v) {
+        (Array.isArray(v[0]) ? v[0] : []).forEach(function (id) { pending[id] = 1; });
+        if (!pub && v[1] && typeof v[1] === 'object') pub = v[1];
+      });
     }
     return loaded;
   }
@@ -22,13 +25,14 @@
   // 내셔널짐 주소가 열려 있는지(기억해 둔 값). 앱이 그 주소에서 돌고 있으면 당연히 열려 있다.
   function pubOk() {
     try { if (g.location && g.location.origin === L.PUBLIC_BASE) return true; } catch (e) { }
-    try { var o = JSON.parse(g.localStorage.getItem(PUB_KEY) || 'null'); return !!(o && o.ok); } catch (e) { return false; }
+    return !!(pub && pub.ok);
   }
   async function probe(force) {
-    var o = null; try { o = JSON.parse(g.localStorage.getItem(PUB_KEY) || 'null'); } catch (e) { }
-    if (!force && o && o.t && Date.now() - o.t < PUB_TTL) return !!o.ok;
+    await load();
+    if (!force && pub && pub.t && Date.now() - pub.t < PUB_TTL) return !!pub.ok;
     var ok = await AI.probe(L.PUBLIC_BASE);
-    try { g.localStorage.setItem(PUB_KEY, JSON.stringify({ t: Date.now(), ok: ok ? 1 : 0 })); } catch (e) { }
+    pub = { t: Date.now(), ok: ok ? 1 : 0 };
+    try { DB.kvSet('pubOk', pub).catch(function () { }); } catch (e) { }
     return ok;
   }
 
@@ -62,6 +66,7 @@
   var Live = NG.Live = {
     onChange: null,
     pubOk: pubOk,
+    _setPub: function (o) { pub = o; },
     probe: probe,
     url: function (m) { return m && m.rid ? L.logUrl(m.rid, pubOk(), g.location.href) : ''; },
     usable: usable,

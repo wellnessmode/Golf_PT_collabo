@@ -104,10 +104,23 @@
   };
 
   // ---------- 오늘 ----------
+  // 내셔널짐 주소(pt.nationalgym.kr)가 열린 뒤, 옛 주소에서 연 앱에만 보이는 이사 안내
+  function moveCard() {
+    var here = ''; try { here = g.location.origin; } catch (e) { }
+    if (!NG.Live || here === L.PUBLIC_BASE || !NG.Live.pubOk()) return '';
+    var host = L.PUBLIC_BASE.replace(/^https:\/\//, '');
+    return '<section class="card warn-card"><h2>앱 주소가 ' + esc(host) + ' 로 바뀌었습니다</h2>' +
+      '<p>자료는 주소마다 따로 저장되어 새 주소로 저절로 넘어가지 않습니다. 아래 순서대로 한 번만 옮기세요.</p>' +
+      '<ol class="steps"><li>여기서 “백업 파일 내보내기”를 누릅니다.</li><li>사파리(아이폰)나 크롬(안드로이드)에서 ' + esc(host) + ' 를 열고 홈 화면에 추가합니다.</li><li>새 홈 화면 앱의 설정에서 “백업 파일 가져오기”로 방금 파일을 넣습니다.</li><li>회원과 수업이 보이면 이 옛 아이콘은 지웁니다.</li></ol>' +
+      '<p class="hint">회원에게 이미 보낸 운동일지 주소는 그대로 열리고 계속 업데이트됩니다. 진행 중인 수업이 있으면 끝내고 옮기세요.</p>' +
+      '<div class="btn-row"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><a class="btn primary" href="' + esc(L.PUBLIC_BASE) + '/" target="_blank" rel="noopener">새 주소 열기</a></div></section>';
+  }
+  V.moveCard = moveCard;
   V.home = function () {
     var live = M.live(), html = topMain('<span class="who">' + esc(S.set.trainer || '') + (S.set.branch ? ' · ' + esc(S.set.branch) : '') + '</span>');
     html += '<main class="page">';
     if (NG.DB.memOnly) html += '<section class="card warn-card"><h2>저장이 안 되는 브라우저입니다</h2><p>사생활 보호 모드이거나 저장소가 막혀 있습니다. 이 화면을 닫으면 자료가 사라집니다. 크롬이나 사파리의 일반 창에서 여세요.</p></section>';
+    html += moveCard();
     if (ui.inapp) html += '<section class="card warn-card"><h2>카카오톡 안에서 열렸습니다</h2><p>이 화면에서는 녹음이 되지 않을 수 있습니다. 오른쪽 위 메뉴에서 “다른 브라우저로 열기”를 눌러 크롬이나 사파리로 여세요.</p></section>';
     if (live) {
       var lm = M.member(live.memberId) || { name: '' };
@@ -483,7 +496,7 @@
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
     var seg = [180, 300], use = NG.AI.usage();
-    return topMain() + '<main class="page">' +
+    return topMain() + '<main class="page">' + moveCard() +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
       '<section class="card"><h2>수업</h2><label class="fld"><span>수업 시간(분)</span><input type="text" inputmode="numeric" data-inp="set" data-k="lessonMin" value="' + esc(st.lessonMin) + '"></label><p class="hint">자동 확인 흐름을 바로 보려면 1로 바꾸고 수업을 시작하면 1분 뒤 자동 종료됩니다. 확인 후 50으로 되돌리세요.</p>' +
       '<div class="tog"><span>시간이 끝나면 자동 종료</span><button class="switch' + (st.autoEnd !== false ? ' on' : '') + '" data-act="setToggle" data-k="autoEnd" role="switch" aria-checked="' + (st.autoEnd !== false) + '"><i></i></button></div>' +
@@ -516,7 +529,7 @@
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다.', '옷깃에 다는 무선 마이크를 쓰면 폰을 들고 다니지 않아도 됩니다. 쓰는 방법은 아래 “무선 마이크”에 있습니다.', '녹음이 안 되는 상황에서도 손 입력과 메모만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + NG.AI.usage().sttCap + '회, AI 정리 ' + NG.AI.usage().aiCap + '회까지만 씁니다. 다 쓰면 그날은 손으로 입력하고 다음 날 다시 쓸 수 있습니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.']) +
       sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.']) +
-      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
+      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다. 예외: 운동일지 주소를 보낸 회원은 확정한 수업 최근 20개가 저장 서버에 올라갑니다(주소를 아는 사람만 열람).', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
       '</main>';
   };
 

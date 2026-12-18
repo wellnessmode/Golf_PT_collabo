@@ -1562,7 +1562,9 @@
     registerSW();
     if (S.set.onboarded) persist();
     NG.Live.onChange = function () { if (cur.name === 'member' || cur.name === 'review') render(true); };
-    if (S.members.some(function (m) { return m.rid; })) { NG.Live.probe(false); NG.Live.resume(); }
+    // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
+    NG.Live.probe(false).then(function (ok) { if (ok && location.origin !== L.PUBLIC_BASE && (cur.name === 'home' || cur.name === 'settings') && !sheetOpen && !typing()) render(true); }, function () { });
+    if (S.members.some(function (m) { return m.rid; })) NG.Live.resume();
   }
   NG.boot = boot; NG._flushStale = flushStale;
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, trimQueue: trimQueue, AUDIO_MAX: AUDIO_MAX, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, tick: tick, cleanTx: cleanTx, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert };

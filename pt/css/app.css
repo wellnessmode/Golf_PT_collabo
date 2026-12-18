@@ -90,6 +90,9 @@ button { cursor: pointer; background: none; border: 0; padding: 0; text-align: l
 .warn-card { border-color: var(--ac-d); }
 .warn-card h2 { color: var(--ac); }
 .warn-card p { font-size: 13.5px; color: var(--tx); }
+.warn-card .steps { counter-reset: st; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.warn-card .steps li { counter-increment: st; position: relative; padding-left: 26px; font-size: 13.5px; line-height: 1.5; }
+.warn-card .steps li::before { content: counter(st); position: absolute; left: 0; top: 1px; width: 18px; height: 18px; border-radius: 50%; background: var(--ac); color: var(--on-ac); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .caution-card { border-color: var(--ac-d); }
 .caution-card h2 { display: flex; align-items: center; gap: 7px; color: var(--ac); font-size: 13px; font-weight: 800; margin-bottom: 4px; }
 .caution-card h2::before { content: "!"; width: 17px; height: 17px; border-radius: 50%; background: var(--ac); color: var(--on-ac); font-size: 12px; font-weight: 800; line-height: 17px; text-align: center; flex: none; }
