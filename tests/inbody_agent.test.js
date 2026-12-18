@@ -45,4 +45,21 @@ assert.ok(JSON.stringify(x.rec).indexOf('1234') < 0 && JSON.stringify(x.rec).ind
 vals['14. Test Date / Time'] = '-';
 fs.writeFileSync(f, HEAD + '\r\n' + row(vals) + '\r\n');
 assert.strictEqual(A.readFileRows(f, {}).rows.length, 0);
+
+// 회원 연결 (2026-12-18 대표님 지시: 번호·이름이 같으면 동의·대기함 없이 바로)
+var cache = {members:[
+  {id:'m1', name:'가나다', data:{phone:'010-1111-2222'}},
+  {id:'m3', name:'쌍둥', data:{phone:'01055556666'}}, {id:'m4', name:'쌍둥 둘', data:{phone:'010 5555 6666'}},
+  {id:'m5', name:'번호없음', data:{}},
+  {id:'m6', name:'번호다름', data:{phone:'01077778888'}},
+  {id:'m7', name:'대표본인', data:{phone:'01099990000', ownerWatch:true}}]};
+var who = function(n, p){ return {name:n, phone:p}; };
+var mm;
+mm = A.matchMember(cache, who('가나다', '01011112222')); assert.ok(!mm.reason && mm.mid === 'm1', '번호 1명 → 바로(동의 기록 없어도)');
+mm = A.matchMember(cache, who('딴이름', '01011112222')); assert.ok(!mm.reason && mm.mid === 'm1', '번호가 1명이면 이름 달라도 바로');
+mm = A.matchMember(cache, who('쌍둥', '01055556666')); assert.ok(!mm.reason && mm.mid === 'm3', '같은 번호 여럿 → 이름까지 같은 1명이면 바로');
+mm = A.matchMember(cache, who('모름', '01055556666')); assert.ok(mm.reason === 'many' && !mm.mid, '같은 번호 여럿, 이름 안 맞음 → 대기함');
+mm = A.matchMember(cache, who('번호없음', '01033334444')); assert.ok(!mm.reason && mm.mid === 'm5', '번호 못 찾음, 이름 1명·연락처 빈 회원 → 바로');
+mm = A.matchMember(cache, who('번호다름', '01033334444')); assert.ok(mm.reason === 'no_match' && !mm.mid && mm.suggest === 'm6', '이름 같아도 연락처가 다른 번호면 대기함(추천)');
+mm = A.matchMember(cache, who('대표본인', '01099990000')); assert.ok(mm.reason === 'no_match' && !mm.mid, '대표 관찰용 회원은 제외');
 console.log('inbody_agent: 통과');

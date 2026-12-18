@@ -220,33 +220,38 @@ Server.prototype.insertKeep = async function(table, rows){
   return true;
 };
 
-var _cache = {at:0, members:null, consent:null};
+var _cache = {at:0, members:null};
 async function loadMembers(sv){
   if (_cache.members && Date.now() - _cache.at < 120000) return _cache;
   var members = await sv.get('members?select=id,name,data');
-  var cons = await sv.get('assessments?select=member_id,note&item_key=eq.inbody_consent');
-  var consent = {};
-  cons.forEach(function(c){ try{ var o = JSON.parse(c.note || ''); if (o && o.ok) consent[c.member_id] = 1; }catch(e){} });
   if (!Array.isArray(members) || !members.length) throw new Error('회원 목록이 비어 있음 — 키·토큰 확인');
-  _cache = {at:Date.now(), members:members, consent:consent};
+  _cache = {at:Date.now(), members:members};
   return _cache;
 }
 function matchMember(cache, who){
+  // 대표님 지시(2026-12-18): 번호·이름이 같은 회원이면 대기함·동의 확인 없이 바로 넣는다.
+  //  1) 번호가 같은 회원이 1명 → 바로
+  //  2) 번호가 같은 회원이 여럿 → 그중 이름까지 같은 1명이면 바로, 아니면 대기함(many)
+  //  3) 번호로 못 찾음 → 이름이 같은 회원이 1명이고 그 회원 연락처가 비어 있으면 바로
+  //     (연락처가 다른 번호로 있으면 어느 쪽이 맞는지 모르므로 대기함 no_match, 그 회원을 추천)
   var out = {reason:'no_match', mid:'', suggest:''};
+  var nm = function(s){ return String(s || '').replace(/\s/g, ''); };
   var list = cache.members.filter(function(m){ var d = (m.data || {}); return !d.ownerWatch; });
   if (who.phone){
     var hit = list.filter(function(m){ return digits((m.data || {}).phone) === who.phone; });
-    if (hit.length === 1){
-      if (cache.consent[hit[0].id]){ out.reason = ''; out.mid = hit[0].id; }
-      else { out.reason = 'no_consent'; out.suggest = hit[0].id; }
-      return out;
+    if (hit.length === 1){ out.reason = ''; out.mid = hit[0].id; return out; }
+    if (hit.length > 1){
+      var both = who.name ? hit.filter(function(m){ return nm(m.name) === nm(who.name); }) : [];
+      if (both.length === 1){ out.reason = ''; out.mid = both[0].id; return out; }
+      out.reason = 'many'; return out;
     }
-    if (hit.length > 1){ out.reason = 'many'; return out; }
   }
-  // 번호로 못 찾음 — 이름이 정확히 같은 회원이 1명이면 '추천'만 (넣지는 않음)
   if (who.name){
-    var byName = list.filter(function(m){ return String(m.name || '').replace(/\s/g, '') === who.name.replace(/\s/g, ''); });
-    if (byName.length === 1) out.suggest = byName[0].id;
+    var byName = list.filter(function(m){ return nm(m.name) === nm(who.name); });
+    if (byName.length === 1){
+      if (!digits((byName[0].data || {}).phone)){ out.reason = ''; out.mid = byName[0].id; return out; }
+      out.suggest = byName[0].id;
+    }
   }
   return out;
 }
