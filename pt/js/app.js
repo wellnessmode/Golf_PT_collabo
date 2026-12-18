@@ -96,7 +96,6 @@
         if (cur.name !== 'ex') ui.exBack = /^(lesson|review|period|member)$/.test(cur.name) && cur.id ? '#/' + cur.name + '/' + encodeURIComponent(cur.id) : '';
         m = M.member(r.id); html = m && r.sub ? V.exDetail(m, r.sub) : V.notFound(); break;
       case 'consent': m = M.member(r.id);
-        if (m && (!same || !ui.consent)) ui.consent = m.consent ? { rec: !!m.consent.rec, health: !!m.consent.health, auto: !!m.consent.auto } : { rec: true, health: true, auto: true };
         html = m ? V.consent(m) : V.notFound(); break;
       case 'settings': html = V.settings(); break;
       case 'help': html = V.help(); break;
@@ -108,10 +107,23 @@
     document.body.className = (app.querySelector('.foot') ? 'has-foot' : app.querySelector('.tabs') ? 'has-tabs' : 'no-tabs') + (hasSheet ? ' has-sheet' : '');
     g.scrollTo(0, same && keep !== false ? y : 0);
     if (r.name === 'lesson' && s) { updateTimer(s); resumeRec(s); }
-    if (r.name === 'consent') initSign($('sign'));
+    if (r.name === 'consent') { ui.csEnd = false; initSign($('sign')); csCheck(); }
     fitAreas(app);
   }
   NG.render = render; NG.go = go;
+
+  // ---------- 동의 화면: 끝까지 내려야 단추가 켜진다 ----------
+  function csCheck() {
+    var end = $('cs-end'), btn = $('cs-go'); if (!end || !btn) return;
+    if (!ui.csEnd) {
+      var foot = document.querySelector('.foot'), fh = foot ? foot.getBoundingClientRect().height : 0;
+      var r = end.getBoundingClientRect(), vh = g.innerHeight || document.documentElement.clientHeight || 0;
+      if (r.bottom > 0 && r.top <= vh - fh + 4) ui.csEnd = true;
+    }
+    if (ui.csEnd && btn.disabled) { btn.disabled = false; btn.textContent = '동의하고 시작'; }
+  }
+  g.addEventListener('scroll', function () { if (cur.name === 'consent') csCheck(); }, { passive: true });
+  g.addEventListener('resize', function () { if (cur.name === 'consent') csCheck(); });
 
   // ---------- 서명 칸 ----------
   function initSign(c) {
@@ -250,26 +262,13 @@
   };
 
   // 동의
-  A.csSet = function (el) {
-    if (!ui.consent) return;
-    var k = el.getAttribute('data-k'), v = el.getAttribute('data-v') === '1';
-    if (k === 'auto' && v && !ui.consent.rec) { toast('수업 자동 확인은 1번(녹음과 글 기록)에 동의해야 선택할 수 있습니다.', 'warn', 4500); return; }
-    ui.consent[k] = v;
-    var bs = el.parentNode.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i] === el);
-    if (k === 'rec' && !v && ui.consent.auto) {
-      // 녹음에 동의하지 않으면 자동 확인의 근거(받아쓴 기록)가 없으므로 같이 끈다. 서명 칸이 지워지지 않게 화면은 다시 그리지 않는다.
-      ui.consent.auto = false;
-      var ab = document.querySelectorAll('[data-act="csSet"][data-k="auto"]');
-      for (var j = 0; j < ab.length; j++) ab[j].classList.toggle('on', ab[j].getAttribute('data-v') === '0');
-      toast('녹음에 동의하지 않으면 수업 자동 확인도 꺼집니다.', '', 4000);
-    }
-  };
   A.csSave = function (el) {
-    var m = M.member(el.getAttribute('data-id')), c = $('sign'); if (!m || !ui.consent) return;
+    var m = M.member(el.getAttribute('data-id')), c = $('sign'); if (!m) return;
+    if (!ui.csEnd) { csCheck(); if (!ui.csEnd) { toast('동의 글을 끝까지 내려 읽어 주세요.', 'warn', 3500); return; } }
     if (!c || !c._ink) { toast('회원 서명이 필요합니다. 서명 칸에 서명해 주세요.', 'warn', 3500); return; }
     var sig = ''; try { sig = c.toDataURL('image/png'); } catch (e) { }
-    m.consent = { v: L.CONSENT_VER, rec: !!ui.consent.rec, health: !!ui.consent.health, auto: !!ui.consent.auto && !!ui.consent.rec, at: Date.now(), sig: sig, by: S.set.trainer || '' };
-    M.putMember(m); ui.consent = null; toast('동의를 저장했습니다.');
+    m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
+    M.putMember(m); ui.csEnd = false; toast('동의를 저장했습니다.');
     var live = M.live();
     go(live && live.memberId === m.id ? '#/lesson/' + live.id : '#/member/' + m.id);
   };

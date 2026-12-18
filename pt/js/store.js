@@ -114,12 +114,16 @@
   M.TEXT_MIN = 30;   // 받아쓴 글이 이만큼(글자)은 있어야 '기록이 남았다'고 본다
   M.consentVer = function (m) { return m && m.consent ? (m.consent.v || 1) : 0; };
   M.consentOld = function (m) { return !!(m && m.consent && M.consentVer(m) < L.CONSENT_VER); };
+  // 1판 문구(수업 시간 기준 자동 확인)로 서명한 회원
+  M.consentTimeRule = function (m) { return !!(m && m.consent && M.consentVer(m) < 2); };
+  // 회원 전용 운동일지 주소(서버 보관)를 써도 되는지: 3판 이상 문구로 녹음에 동의한 회원
+  M.liveLogOk = function (m) { return !!(m && m.consent && M.consentVer(m) >= 3 && m.consent.rec); };
   // 이 수업을 자동 확인해도 되는지. 'off' 자동 확인 동의 없음 · 'ok' 가능 · 'notext' 받아쓴 기록이 아직 없음
   // 예전 문구로 서명한 회원은 그 문구대로(수업 시간 기준) 확인하고, 새 문구(글 기록 기준)는 받아쓴 기록이 있어야 한다.
   M.autoState = function (s) {
     var m = M.member(s.memberId);
     if (!m || !m.consent || !m.consent.auto || s.imp) return 'off';
-    if (M.consentOld(m)) return 'ok';
+    if (M.consentTimeRule(m)) return 'ok';
     var t = M.textRecord(s);
     return t.n && t.ch >= M.TEXT_MIN ? 'ok' : 'notext';
   };

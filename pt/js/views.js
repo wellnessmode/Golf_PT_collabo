@@ -143,7 +143,7 @@
       '<div><dt>동의 일자</dt><dd>' + U.ymd(c.at) + (c.sample ? ' (샘플)' : c.sig ? ' · 서명 보관' : '') + '</dd></div></dl>' +
       (M.consentOld(m) ? '<p class="hint warn-t">' + V.OLD_CONSENT + '</p>' : '');
   }
-  V.OLD_CONSENT = '동의 문구가 바뀌었습니다(녹음은 지우고 받아쓴 글을 보관하는 기준). 이 회원은 예전 문구로 서명했으니 새 문구로 다시 받아 주세요. 다시 받기 전까지는 예전 문구대로 동작합니다.';
+  V.OLD_CONSENT = '동의 문구가 바뀌었습니다(회원 전용 운동일지 주소 추가). 이 회원은 예전 문구로 서명했으니 새 문구로 다시 받아 주세요. 다시 받기 전까지는 예전 문구대로 동작하고, 운동일지는 수업마다 따로 링크로 보냅니다.';
   // 올해 날짜는 월/일(요일), 다른 해는 연-월-일
   function dOf(at) { return new Date(at).getFullYear() === new Date().getFullYear() ? U.mdw(at) : U.ymd(at); }
   // 회원이 해 온 종목 목록
@@ -294,7 +294,7 @@
       '<div class="timer-meta"><span>시작 ' + U.hm(s.startAt) + '</span><span>종료 예정 ' + U.hm(M.plannedEnd(s)) + '</span></div>' +
       '<p class="hint">' + (s.autoEnd === false ? '자동 종료가 꺼져 있습니다. 끝나면 직접 종료하세요.'
         : !(m.consent && m.consent.auto) ? '시간이 끝나면 자동으로 종료합니다. 수업 확인은 검토 화면에서 남깁니다.'
-        : M.consentOld(m) ? '시간이 끝나면 자동으로 종료하고 수업 확인을 기록합니다.'
+        : M.consentTimeRule(m) ? '시간이 끝나면 자동으로 종료하고 수업 확인을 기록합니다.'
         : '시간이 끝나면 자동으로 종료합니다. 받아쓴 기록이 남아 있으면 수업 확인도 자동으로 기록합니다.') + '</p>' +
       '<p class="hint warn-t" id="wake-hint"' + (ui.noWake ? '' : ' hidden') + '>이 폰에서는 화면 꺼짐 방지가 동작하지 않습니다. 수업 중 화면이 꺼지면 녹음이 멈추니, 폰 설정에서 자동 잠금 시간을 길게 해 두세요.</p></section>';
     html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section>';
@@ -430,20 +430,28 @@
 
   // ---------- 동의 ----------
   V.consent = function (m) {
-    var c = ui.consent || (ui.consent = { rec: true, health: true, auto: true });
-    if (!c.rec) c.auto = false;
-    function item(key, title, body) {
-      return '<div class="cs"><h3>' + title + '</h3>' + body + '<div class="seg" role="group" aria-label="' + title + '"><button class="' + (c[key] ? 'on' : '') + '" data-act="csSet" data-k="' + key + '" data-v="1">동의함</button><button class="' + (!c[key] ? 'on' : '') + '" data-act="csSet" data-k="' + key + '" data-v="0">동의하지 않음</button></div></div>';
-    }
+    function sec(title, body) { return '<div class="cs"><h3>' + title + '</h3>' + body + '</div>'; }
+    function row(k, v) { return '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>'; }
     return topSub('수업 기록 이용 동의', '#/member/' + m.id, '', esc(m.name)) +
-      '<main class="page"><section class="card"><p class="sub">회원이 직접 읽고 선택한 뒤 아래에 서명합니다. 세 항목 모두 선택 사항이며, 동의하지 않아도 수업은 그대로 진행합니다.</p>' +
+      '<main class="page"><section class="card consent">' +
+      '<p class="cs-lead">' + esc(L.CONSENT_LEAD) + '</p>' +
+      '<p class="sub">회원이 아래 글을 끝까지 읽고 서명하면 맨 아래 “동의하고 시작” 단추가 켜집니다. 동의하지 않으면 단추를 누르지 않고 이 화면을 닫으면 됩니다. 그때는 녹음 없이 트레이너가 손으로 기록하고, 수업이 끝날 때 종이 수업일지에 서명합니다.</p>' +
       (M.consentOld(m) ? '<p class="hint warn-t">예전 문구로 받은 동의가 있습니다(' + U.ymd(m.consent.at) + '). 아래 새 문구로 다시 받으면 새 문구 기준으로 바뀝니다.</p>' : '') +
-      item('rec', '1. 수업 녹음과 글 기록', '<ul><li>수업 중 음성을 녹음해 글로 바꾸고, AI가 수업일지 초안을 정리합니다.</li><li>녹음은 글로 바꾼 뒤 지우고, 수업 시각과 받아쓴 기록을 보관합니다.</li><li>이를 위해 음성과 받아쓴 글이 국외 처리 업체(Groq, Anthropic, Cloudflare · 미국)의 서버로 전송됩니다. 각 업체는 처리 후 자사 정책에 따라 삭제합니다.</li><li>동의하지 않으면 녹음하지 않고, 트레이너가 손으로 기록합니다.</li></ul>') +
-      item('health', '2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용과 인바디 측정값을 수업일지에 기록합니다.</li><li>동의하지 않으면 이 내용은 기록하지 않습니다. 안전을 위해 트레이너에게는 직접 말씀해 주세요.</li></ul>') +
-      item('auto', '3. 수업 자동 확인', '<ul><li>녹음하며 진행한 레슨은 수업 진행으로 간주하는 데 동의합니다.</li><li>수업 시간이 끝나면 매번 서명하지 않아도 수업 1회가 확인되고 횟수에서 차감됩니다.</li><li>근거로 수업 시작·종료 시각, 회차, 받아쓴 기록을 보관하며, 수업 리포트로 안내받습니다.</li><li>받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않고 서명으로 확인합니다.</li><li>기록이 사실과 다르면 담당 트레이너나 데스크에 알려 정정할 수 있습니다.</li><li>동의하지 않으면 수업이 끝날 때마다 종이 수업일지에 서명합니다.</li></ul><p class="hint">1번(녹음과 글 기록)에 동의해야 선택할 수 있습니다.</p>') +
-      '<div class="cs"><h3>보관과 권리</h3><ul><li>기록은 담당 트레이너의 업무용 기기에 저장됩니다.</li><li>언제든 열람·정정·삭제를 요청하거나 동의를 철회할 수 있습니다.</li></ul></div>' +
-      '<div class="cs"><h3>회원 서명</h3><p class="sub">' + esc(m.name) + ' 회원 본인이 아래 칸에 서명해 주세요.</p><div class="sign-wrap"><canvas id="sign" class="sign" aria-label="서명 칸"></canvas><span class="sign-ph">여기에 서명</span></div><button class="link" data-act="signClear">서명 지우기</button></div>' +
-      '<p class="hint">동의 문구 ' + L.CONSENT_VER + '판</p></section></main><footer class="foot"><button class="btn primary big wide" data-act="csSave" data-id="' + m.id + '">동의 저장</button></footer>';
+      sec('1. 수업 녹음과 글 기록', '<ul><li>수업 중 음성을 녹음해 글로 바꾸고, AI가 수업일지 초안을 정리합니다.</li><li>녹음본은 글로 바꾼 뒤 바로 지웁니다. 인터넷이 끊겨 글로 바꾸지 못한 녹음도 3일이 지나면 지웁니다.</li><li>받아쓴 글과 수업 시각은 담당 트레이너의 업무용 기기에 보관합니다.</li></ul>') +
+      sec('2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용과 인바디 측정값을 수업일지에 기록합니다.</li><li>안전을 위해 몸 상태는 트레이너에게 직접 말씀해 주세요.</li></ul>') +
+      sec('3. 수업 자동 확인', '<ul><li>녹음하며 진행한 레슨은 수업 진행으로 간주하는 데 동의합니다.</li><li>수업 시간이 끝나면 매번 서명하지 않아도 수업 1회가 확인되고 횟수에서 차감됩니다.</li><li>근거로 수업 시작·종료 시각, 회차, 받아쓴 기록을 보관합니다.</li><li>받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않고 서명으로 확인합니다.</li><li>기록이 사실과 다르면 담당 트레이너나 데스크에 알려 정정할 수 있습니다.</li></ul>') +
+      sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
+      '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
+      row('이전받는 자와 국가', 'Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리합니다.<br>Cloudflare, Inc.(미국): 위 두 업체로 가는 전송을 중계하고, 4번 운동일지 내용을 보관합니다.') +
+      row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항. 음성과 글을 정리하는 업체에는 회원 이름과 연락처를 보내지 않습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
+      row('이전 시기와 방법', '수업 중 3~5분 녹음 구간이 끝날 때마다, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다.') +
+      row('이용 목적과 보유 기간', '받아쓰기와 수업일지 정리에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
+      row('거부 방법과 결과', '“동의하고 시작”을 누르지 않으면 보내지 않습니다. 그때는 녹음하지 않고 트레이너가 손으로 기록하며, 수업 확인은 종이 수업일지 서명으로 합니다. 동의한 뒤에도 담당 트레이너나 데스크에 말씀하시면 언제든 철회할 수 있습니다.') +
+      '</dl></details>' +
+      sec('보관과 권리', '<ul><li>기록은 담당 트레이너의 업무용 기기에 저장됩니다.</li><li>언제든 열람·정정·삭제를 요청하거나 동의를 철회할 수 있습니다.</li></ul>') +
+      sec('회원 서명', '<p class="sub">' + esc(m.name) + ' 회원 본인이 아래 칸에 서명해 주세요.</p><div class="sign-wrap"><canvas id="sign" class="sign" aria-label="서명 칸"></canvas><span class="sign-ph">여기에 서명</span></div><button class="link" data-act="signClear">서명 지우기</button>') +
+      '<p class="hint" id="cs-end">동의 문구 ' + L.CONSENT_VER + '판 · 끝까지 읽었습니다.</p></section></main>' +
+      '<footer class="foot"><button class="btn primary big wide" id="cs-go" data-act="csSave" data-id="' + m.id + '" disabled>끝까지 내려 읽어 주세요</button></footer>';
   };
 
   // ---------- 설정 ----------
