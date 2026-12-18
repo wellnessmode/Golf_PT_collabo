@@ -308,6 +308,8 @@ input::placeholder, textarea::placeholder { color: var(--ph); }
 .ai-st.fail { border-color: var(--ac-d); }
 .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255, 107, 0, .25); border-top-color: var(--ac); animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.undone:empty { display: none; }
+.undone { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 10px; border: 1px solid var(--ac-d); border-radius: var(--r-s); padding: 10px 12px; font-size: 13.5px; color: var(--tx); }
 .uncertain { margin-top: 10px; border: 1px solid var(--ac-d); border-radius: var(--r-s); padding: 10px 12px; font-size: 13.5px; color: var(--tx); }
 .uncertain b { color: var(--ac); font-weight: 800; }
 .uncertain ul { list-style: disc; padding-left: 18px; margin-top: 4px; }

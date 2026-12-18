@@ -246,6 +246,13 @@
       '<div class="ex-links"><a class="link" href="#/ex/' + s.memberId + '/' + encodeURIComponent(e.name) + '">지난 기록·그래프</a><button class="link" data-act="renameEx" data-e="' + e.id + '">이름 수정</button></div>' +
       '<input class="ex-note" type="text" data-inp="enote" data-e="' + e.id + '" value="' + esc(e.note || '') + '" placeholder="이 운동 메모 (예: 무릎이 안쪽으로 모임)" aria-label="운동 메모"></div>';
   };
+  // 완료 표시가 하나도 없는 운동은 리포트의 '오늘 한 운동'에 나오지 않는다. 검토 화면에서 그 수를 알려 주고 한 번에 완료로 바꿀 수 있게 한다.
+  V.undoneHtml = function (s) {
+    if (s.imp) return '';
+    var n = (s.entries || []).filter(function (e) { return NG.L.filledSets(e).length && !NG.L.filledSets(e).some(function (x) { return x.done; }); }).length;
+    if (!n) return '';
+    return '<div class="undone"><span>완료 표시가 없는 운동 ' + n + '개는 리포트의 “오늘 한 운동”에 나오지 않습니다. 한 세트는 왼쪽 동그라미를 눌러 완료로 바꿉니다.</span><button class="btn tonal sm" data-act="allDone">적힌 무게·횟수대로 모두 완료</button></div>';
+  };
   V.entriesHtml = function (s) {
     if (!s.entries || !s.entries.length) return '<p class="empty">아직 운동이 없습니다. “운동 추가”로 고르거나 “말로 기록”으로 입력하세요.</p>';
     return s.entries.map(function (e) { return V.entryCard(s, e); }).join('');
@@ -365,7 +372,7 @@
     html += '<section class="card" id="cf-card">' + V.confirmCardHtml(s) + '</section>';
     if (!s.imp) html += '<section class="card"><div class="card-h"><h2>AI 정리</h2></div><div id="ai-st">' + aiStateHtml(s) + '</div>' +
       (s.uncertain && s.uncertain.length ? '<div class="uncertain"><b>확인이 필요한 항목</b><ul>' + s.uncertain.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '') + '</section>';
-    html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2><span class="count" id="ex-count">' + (s.entries || []).length + '</span></div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button></section>';
+    html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2><span class="count" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button></section>';
     html += '<section class="card"><h2>회원에게 보이는 내용</h2><p class="sub">아래 네 칸은 회원 리포트에 그대로 들어갑니다.</p>' +
       '<label class="fld"><span>코칭 포인트 (한 줄에 하나)</span>' + ta('coaching', s.coaching, '예: 스쿼트 내려갈 때 무릎이 안쪽으로 모이지 않게') + '</label>' +
       '<label class="fld"><span>회원 상태</span>' + ta('cond', s.cond, '예: 컨디션 보통. 어깨 뻐근함 있음.') + '</label>' +

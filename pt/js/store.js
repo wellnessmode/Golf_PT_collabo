@@ -216,7 +216,6 @@
     return {
       t: 's', v: 1, br: s.branch || S.set.branch || '', tr: s.trainer || S.set.trainer || '', n: m.name,
       d: s.startAt, e: s.endAt, no: s.no || null, tot: s.tot || null,
-      cf: s.confirm ? { m: s.confirm.m, at: s.confirm.at, ca: s.confirm.consentAt || null, ev: (s.confirm.ev && s.confirm.ev.n) || null } : null,
       // 종목 한 줄 = [이름, 부위, 세트 요약, 메모, 최고 기록이면 이전 최고(아니면 ''), 볼륨, 무게를 썼는지 1·0]
       ex: (s.entries || []).map(function (en) {
         var pr = L.prOf(all, s, en), wt = NG.XI ? NG.XI.weightedOf(en) : null;

@@ -758,6 +758,7 @@
       var v = $('vol-' + e.id); if (v) v.textContent = V.volText(e);
     }
     var t = $('vol-total'); if (t) t.innerHTML = V.volTotalHtml(s);
+    var u = $('undone'); if (u) u.innerHTML = V.undoneHtml(s);
   }
   function setVal(el, k, ev) {
     var s = curSession(); if (!s) return;
@@ -798,6 +799,19 @@
     if (el.parentNode) el.parentNode.classList.toggle('done', st.done);
     M.touchSession(s);
     refreshMarks(s, e);
+  };
+  // 완료 표시가 하나도 없는 운동의 적힌 세트를 모두 완료로 바꾼다(검토 화면). 이미 하나라도 완료한 운동은 그대로 둔다.
+  A.allDone = function () {
+    var s = curSession(); if (!s) return;
+    var n = 0;
+    (s.entries || []).forEach(function (e) {
+      var f = L.filledSets(e);
+      if (!f.length || f.some(function (x) { return x.done; })) return;
+      f.forEach(function (x) { x.done = true; }); e.touched = true; n++;
+    });
+    if (!n) return;
+    M.putSession(s); refreshEntries(s);
+    toast(n + '개 운동을 적힌 무게·횟수대로 완료로 바꿨습니다.', '', 3000);
   };
   A.addSet = function (el) {
     var s = curSession(), e = s && entryOf(s, el.getAttribute('data-e')); if (!e) return;
