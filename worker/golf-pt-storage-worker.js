@@ -123,6 +123,8 @@
 //      hb/<bay>.json                                        application/json
 //      ptr/<영숫자·_·- 22~64자>.json                        application/json  (PT 앱 회원 운동일지, 캐시 없음)
 //      pti/<영숫자·_·- 22~64자>.json                        application/json  (지점 인바디 PC → PT 앱 받은편지함, 암호문만, 캐시 없음)
+//      ptj/<16진수 64자>.json                               application/json  (PT 앱 '연결 번호' — 처음 한 번만 쓰기, 공개 GET·목록에서 숨김,
+//                                                          POST /pti-join 으로만 읽음(하루 시도 상한), 내용은 연결 번호로 암호화)
 //      (<bay> = 'bay'+영숫자·_·- 1~29자, <id> = 영숫자로 시작하는 영숫자·_·- 1~128자. 그 밖의 경로·'..'·
 //       text/html·SVG·XML·JavaScript 형식은 거부. DELETE 는 '__meta/'·이상한 문자만 거부)
 // =====================================================================================
@@ -173,6 +175,9 @@ const KEY_RULES = [
   { id: 'ptr', re: /^ptr\/[A-Za-z0-9_-]{22,64}\.json$/, ct: ctJson, warm: false },
   // 지점 인바디 PC(agent/inbody)가 쓰는 PT 앱용 인바디 받은편지함. 내용은 PC·PT 앱만 아는 열쇠로 암호화(AES-GCM)돼 있다
   { id: 'pti', re: /^pti\/[A-Za-z0-9_-]{22,64}\.json$/, ct: ctJson, warm: false },
+  // PT 앱 '연결 번호'(8자리)로 지점 연결 코드를 받는 파일. 이름 = sha256('NGPJ1:'+번호), 내용 = 번호로 암호화한 연결 코드.
+  // 덮어쓰기 금지(처음 한 번만), 공개 GET·목록 숨김, 읽기는 POST /pti-join(하루 시도 상한)으로만
+  { id: 'ptj', re: /^ptj\/[0-9a-f]{64}\.json$/, ct: ctJson, warm: false, once: true, max: 16384 },
 ];
 
 export default {
@@ -205,6 +210,7 @@ async function handle(request, env, ctx, L) {
   if (p === '/claude') { L.route = 'claude'; return handleClaude(request, env, ctx, L); }
   if (p === '/db') { L.route = 'db'; return handleDb(request, env, L); }
   if (p === '/stt') { L.route = 'stt'; return handleStt(request, env, ctx, L); }
+  if (p === '/pti-join') { L.route = 'pti-join'; L.force = true; return handlePtJoin(request, env, ctx, L); }
   if (p === '/__list') { L.route = '__list'; L.force = true; return handleList(request, env, url, L); }
   if (p.startsWith('/r/')) { L.route = 'report'; return handleReport(request, env, url); }
   L.route = 'object';
@@ -533,7 +539,8 @@ async function handleList(request, env, url, L) {
   const prefix = url.searchParams.get('prefix') || undefined;
   const listed = await env.BUCKET.list({ cursor, prefix, limit: 1000 });
   return json({
-    objects: listed.objects.map(function (o) {
+    // 연결 번호 파일(ptj/)은 관리자 열쇠(X-Admin-Key)로만 목록에 보인다 — 공용 열쇠로 이름을 모아 번호를 맞혀 보지 못하게
+    objects: listed.objects.filter(function (o) { return A.admin || String(o.key).indexOf('ptj/') !== 0; }).map(function (o) {
       return { key: o.key, size: o.size, uploaded: o.uploaded ? new Date(o.uploaded).getTime() : null };
     }),
     truncated: !!listed.truncated,
@@ -603,6 +610,7 @@ async function handleObject(request, env, ctx, url, L) {
   if (m === 'GET' || m === 'HEAD') return getObject(request, env, ctx, url, key, L);
   // 쓰기 계열 — v1 과 같이 인증부터 (실패하면 401 — 토큰 확인 서버가 잠시 안 되면 503, 타석 PC 토큰이 남의 경로·삭제면 403)
   const A = await authFor(request, env, L);
+  if (m === 'DELETE' && key.indexOf('ptj/') === 0 && !A.admin) { L.e = 'ptj-delete'; return json({ error: 'forbidden', detail: '연결 번호 파일은 관리자 열쇠로만 지울 수 있습니다' }, 403); }
   const d = writeDecision(A, key, m);
   if (!d.ok) {
     if (d.forbidden) {
@@ -628,6 +636,19 @@ async function putObject(request, env, ctx, url, key, L) {
   if (!ess || isDangerousType(ess) || !rule.ct(ess)) {
     L.e = 'type-not-allowed';
     return json({ error: 'content-type not allowed', detail: '이 경로에 허용되지 않은 파일 형식입니다' }, 415);
+  }
+  if (rule.once) {
+    // 처음 한 번만 쓰기(덮어쓰기 금지) — 남이 같은 이름으로 바꿔 넣지 못하게
+    const raw = await readBodyLimited(request, rule.max || 16384);
+    if (!raw) { L.e = 'too-large'; return json({ error: 'too large' }, 413); }
+    try {
+      const done = await env.BUCKET.put(key, raw, { httpMetadata: { contentType }, onlyIf: new Headers({ 'If-None-Match': '*' }) });
+      if (!done) { L.e = 'exists'; return json({ error: 'exists', detail: '이미 있는 이름입니다' }, 409); }
+      return json({ ok: true, key }, 200);
+    } catch (e) {
+      L.e = 'r2-put';
+      return json({ error: String((e && e.message) || e) }, 500);
+    }
   }
   try {
     await env.BUCKET.put(key, request.body, {
@@ -675,6 +696,7 @@ async function deleteObject(env, url, key, L, agentRecentOnly) {
 
 async function getObject(request, env, ctx, url, key, L) {
   if (key.indexOf('__meta/') === 0) return json({ error: 'not found' }, 404);   // 워커 내부 카운터
+  if (key.indexOf('ptj/') === 0) return json({ error: 'not found' }, 404);      // 연결 번호 파일은 POST /pti-join 으로만
   const isRec = key.indexOf('rec/') === 0;
   // rec/(녹음·전사)·hb/(하트비트) = 수시로 바뀌는 파일 → 엣지 캐시 금지 + no-store
   // ptr/(PT 운동일지)·pti/(인바디 받은편지함) = 수시로 덮어씀 → 같은 규칙
@@ -780,6 +802,7 @@ function keyClass(key) {
   if (key.indexOf('hb/') === 0) return 'hb/';
   if (key.indexOf('ptr/') === 0) return 'ptr/';
   if (key.indexOf('pti/') === 0) return 'pti/';
+  if (key.indexOf('ptj/') === 0) return 'ptj/';
   if (key.indexOf('__meta/') === 0) return '__meta/';
   if (key.indexOf('m_') === 0) return 'm_';
   const b = /^(bay[A-Za-z0-9_-]{1,29})\//.exec(key);
@@ -1085,6 +1108,26 @@ async function takeDaily(env, ctx, kind, cap) {
   } finally { m.inflight--; }
 }
 // ────────────────────────────────────────────────────────
+
+// ── PT 앱 연결 번호 (/pti-join) ─────────────────────────────
+// 본문 {"h": sha256('NGPJ1:'+8자리 번호) 16진수}. 맞는 파일이 있으면 그 내용(번호로 암호화된 연결 코드)을 돌려준다.
+// 번호를 맞혀 보는 것을 막으려고 성공·실패를 합쳐 하루(한국 날짜) PTJ_DAILY_CAP(기본 60)번까지만 받는다.
+async function handlePtJoin(request, env, ctx, L) {
+  if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
+  const raw = await readBodyLimited(request, 512);
+  let h = '';
+  try { h = String(JSON.parse(new TextDecoder().decode(raw || new Uint8Array(0))).h || ''); } catch (e) { h = ''; }
+  if (!/^[0-9a-f]{64}$/.test(h)) { L.e = 'bad-request'; return json({ error: 'bad request' }, 400); }
+  const t = await takeDaily(env, ctx, 'ptjoin', capOf(env.PTJ_DAILY_CAP, 60));
+  if (!t.ok) {
+    if (t.busy) return capBusy(L);
+    L.e = 'ptj-cap';
+    return json({ error: 'too-many', detail: '오늘 연결 번호 확인 횟수를 다 썼습니다' }, 429, { 'Retry-After': String(secondsToKstMidnight()) });
+  }
+  const o = await env.BUCKET.get('ptj/' + h + '.json');
+  if (!o) { L.e = 'ptj-miss'; return json({ error: 'not found' }, 404); }
+  return new Response(await o.text(), { status: 200, headers: { ...CORS, ...NOSNIFF, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+}
 
 // 본문을 최대 max 바이트까지만 읽는다 (넘으면 null). 거대한 본문으로 메모리를 채우는 공격 방지
 async function readBodyLimited(request, max) {

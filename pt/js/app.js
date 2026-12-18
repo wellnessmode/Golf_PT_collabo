@@ -170,7 +170,9 @@
   };
 
   // ---------- 회원 ----------
-  I.q = function (el) { ui.q = el.value; var b = $('mlist'); if (b) b.innerHTML = V.memberListHtml(ui.q); };
+  I.q = function (el) { ui.q = el.value; var b = $('mlist'); if (b) b.innerHTML = V.memberListHtml(ui.q, '', ui.mf); };
+  A.mf = function (el) { ui.mf = el.getAttribute('data-v') || 'all'; render(true); };
+  A.ibf = function (el) { ui.ibf = el.getAttribute('data-v') || 'weight'; render(true); };
   I.ibq = function (el) { var b = $('iblist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'ibAssign'); };
   I.pq = function (el) { var b = $('plist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'startFor'); };
   A.memberForm = function (el) {
@@ -211,7 +213,8 @@
     var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
     var live = M.live();
     if (live && live.memberId === id) { toast('이 회원의 수업이 진행 중입니다. 먼저 종료하세요.', 'warn'); return; }
-    confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다. 되돌릴 수 없습니다.', '삭제', function () {
+    confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다. 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다.' : ''), '삭제', function () {
+      if (NG.IB) NG.IB.dropMember(m);
       return M.deleteMember(id).then(function () { toast('삭제했습니다.'); go('#/members'); });
     }, true);
   };
@@ -242,10 +245,6 @@
   A.inbodyForm = function (el) {
     var mid = el.getAttribute('data-id'), m = M.member(mid), rid = el.getAttribute('data-rid'), rec = null;
     if (!m) return;
-    if (!healthOk(m)) {
-      openSheet('needhealth', '동의가 필요합니다', '<p class="sub">인바디 측정값은 “건강 관련 내용 기록”에 동의한 회원만 저장합니다. 동의 화면에서 회원 서명을 받은 뒤 입력하세요.</p>', '<button class="btn ghost" data-act="sheetClose">닫기</button><a class="btn primary" href="#/consent/' + esc(mid) + '">동의 받기</a>');
-      return;
-    }
     if (rid) S.inbody.forEach(function (r) { if (r.id === rid) rec = r; });
     var body = fld('측정일', '<input id="ib-date" type="date" value="' + esc(rec ? rec.date : U.ymd(Date.now())) + '">') + '<div class="grid2">' +
       L.INBODY_FIELDS.map(function (f) { return fld(f[1] + (f[2] ? ' (' + f[2] + ')' : ''), '<input id="ib-' + f[0] + '" type="text" inputmode="decimal" placeholder="-" value="' + (rec ? U.fnum(rec[f[0]]) : '') + '">'); }).join('') + '</div>' +
@@ -273,13 +272,32 @@
   };
 
   // ---------- 지점 인바디 PC 받기 ----------
-  function ibRefresh() { if ((cur.name === 'home' || cur.name === 'settings' || cur.name === 'member') && !sheetOpen && !typing()) render(true); }
-  A.ibAdd = async function () {
-    var code = val('ib-code'); if (!code) { toast('연결 코드를 붙여 넣으세요.', 'warn'); return; }
-    var r = await NG.IB.add(code);
-    if (!r.ok) { toast(r.why, 'warn', 4000); return; }
-    toast(r.read ? '연결했습니다.' + (r.added ? ' 측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '') : '연결 코드를 넣었지만 아직 받지 못했습니다. 아래 상태를 확인하세요.', r.read ? '' : 'warn', 5000);
+  function ibRefresh() { if ((cur.name === 'home' || cur.name === 'settings' || cur.name === 'member' || cur.name === 'members') && !sheetOpen && !typing()) render(true); }
+  function ibDoneText(r) {
+    return (r.made ? ' 인바디 회원 ' + r.made + '명을 새로 등록했습니다.' : '') + (r.added ? ' 측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '');
+  }
+  A.ibAdd = async function (el) {
+    var code = val('ib-code'); if (!code) { toast('연결 번호 8자리를 넣으세요.', 'warn'); return; }
+    if (el) el.disabled = true;
+    var r;
+    try { r = NG.IB.isPin(code) ? await NG.IB.join(code) : await NG.IB.add(code); } finally { if (el) el.disabled = false; }
+    if (!r.ok) { toast(r.why, 'warn', 5000); return; }
+    toast(r.read ? '연결했습니다.' + ibDoneText(r) : '연결했지만 아직 받지 못했습니다. 아래 상태를 확인하세요.', r.read ? '' : 'warn', 6000);
     render(true);
+  };
+  A.ibMakePin = async function (el) {
+    if (el) el.disabled = true;
+    var pin;
+    try { pin = await NG.IB.makePin(); } catch (e) { toast((e && e.message) || '번호를 만들지 못했습니다.', 'warn', 5000); if (el) el.disabled = false; return; }
+    render(true); A.ibShowPin();
+  };
+  A.ibShowPin = function () {
+    var pin = NG.IB.pin(); if (!pin) return;
+    openSheet('ibpin', '연결 번호', '<p class="pin-big">' + esc(pin.slice(0, 4)) + ' ' + esc(pin.slice(4)) + '</p><p class="sub">다른 트레이너 폰의 설정 → 인바디 자동 받기에 이 8자리를 한 번 넣으면, 이 폰에 연결된 지점이 모두 연결됩니다. 직원에게만 알려 주세요.</p>', '<button class="btn ghost" data-act="sheetClose">닫기</button><button class="btn primary" data-act="ibCopyPin">번호 복사</button>');
+  };
+  A.ibCopyPin = function () {
+    var pin = NG.IB.pin(); if (!pin) return;
+    try { navigator.clipboard.writeText(pin).then(function () { toast('복사했습니다.'); }, function () { toast('복사하지 못했습니다. 번호를 직접 적어 주세요.', 'warn'); }); } catch (e) { toast('복사하지 못했습니다.', 'warn'); }
   };
   A.ibOff = function (el) {
     var id = el.getAttribute('data-v');
@@ -289,7 +307,7 @@
   };
   A.ibFetch = async function () {
     var r = await NG.IB.fetch(true);
-    toast(r.ok ? (r.added ? '측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '새로 넣을 측정이 없습니다.') : '받지 못한 지점이 있습니다. 설정의 상태를 확인하세요.', r.ok ? '' : 'warn', 4000);
+    toast(r.ok ? (r.added ? ibDoneText(r).trim() : '새로 넣을 측정이 없습니다.') : '받지 못한 지점이 있습니다. 설정의 상태를 확인하세요.', r.ok ? '' : 'warn', 4000);
     render(true);
   };
   A.ibHide = function (el) { NG.IB.dismiss(el.getAttribute('data-v')); toast('숨겼습니다.'); render(true); };
@@ -297,21 +315,22 @@
     var k = el.getAttribute('data-v'), it = NG.IB.item(k); if (!it) return;
     ui.ibK = k;
     var who = (it.who && it.who.name) || '이름 없음';
-    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">건강 관련 내용 기록에 동의한 회원에게만 넣을 수 있습니다.</p><label class="fld"><span>회원 검색</span><input type="search" data-inp="ibq" placeholder="이름 또는 초성" autocomplete="off"></label><div class="rows" id="iblist">' + V.memberListHtml('', 'ibAssign') + '</div>', '', { full: true });
+    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">넣을 회원을 고르거나, 회원으로 새로 등록합니다.</p><button class="btn tonal wide" data-act="ibReg" data-v="' + esc(k) + '">' + esc(who) + ' 회원으로 새로 등록</button><label class="fld"><span>회원 검색</span><input type="search" data-inp="ibq" placeholder="이름 또는 초성" autocomplete="off"></label><div class="rows" id="iblist">' + V.memberListHtml('', 'ibAssign') + '</div>', '', { full: true });
   };
   A.ibAssign = function (el) {
     var mid = el.getAttribute('data-id'), m = M.member(mid), k = ui.ibK; if (!m || !k) return;
-    if (!healthOk(m)) {
-      closeSheet();
-      confirmSheet('동의가 필요합니다', m.name + ' 회원은 건강 관련 내용 기록에 동의하지 않아 인바디를 넣을 수 없습니다. 동의서를 받으면 이 측정을 바로 넣습니다.', '동의서 받기', function () { ui.ibWait = { k: k, mid: mid }; go('#/consent/' + mid); });
-      return;
-    }
     ibPut(k, m);
+  };
+  A.ibReg = function (el) {
+    var r = NG.IB.register(el.getAttribute('data-v'));
+    closeSheet();
+    if (!r.ok) { toast(r.why, 'warn'); return; }
+    toast(r.member.name + ' 회원으로 등록하고 인바디를 넣었습니다.'); render(true);
   };
   function ibPut(k, m) {
     var it = NG.IB.item(k), r = NG.IB.assign(k, m.id);
     closeSheet();
-    if (!r.ok) { toast(r.why === 'consent' ? '건강 관련 내용 기록 동의가 필요합니다.' : r.why, 'warn'); return; }
+    if (!r.ok) { toast(r.why, 'warn'); return; }
     var ph = it && it.who && it.who.phone ? String(it.who.phone).replace(/\D/g, '') : '';
     if (!m.phone && /^01\d{8,9}$/.test(ph)) { m.phone = ph; M.putMember(m); toast(m.name + ' 회원에게 넣었습니다. 회원 번호도 채웠습니다.'); }
     else toast(m.name + ' 회원에게 넣었습니다.');
@@ -325,7 +344,7 @@
     var sig = ''; try { sig = c.toDataURL('image/png'); } catch (e) { }
     m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
     M.putMember(m); ui.csEnd = false; toast('동의를 저장했습니다.');
-    if (NG.IB) { var w = ui.ibWait; ui.ibWait = null; if (w && w.mid === m.id && NG.IB.item(w.k)) NG.IB.assign(w.k, m.id); NG.IB.apply(); }
+    if (NG.IB) NG.IB.apply();
     var live = M.live();
     go(live && live.memberId === m.id ? '#/lesson/' + live.id : '#/member/' + m.id);
   };
@@ -1641,7 +1660,10 @@
     if (S.set.onboarded) persist();
     NG.Live.onChange = function () { if (cur.name === 'member' || cur.name === 'review') render(true); };
     NG.CRM.onChange = function () { if (cur.name === 'settings' && !sheetOpen && !typing()) render(true); };
-    NG.IB.onChange = function (r) { if (r && (r.added || cur.name === 'settings' || cur.name === 'home')) ibRefresh(); };
+    NG.IB.onChange = function (r) {
+      if (r && r.made && !sheetOpen) toast('인바디 회원 ' + r.made + '명을 새로 등록했습니다.', '', 4000);
+      if (r && (r.added || cur.name === 'settings' || cur.name === 'home' || cur.name === 'members')) ibRefresh();
+    };
     NG.IB.load().then(function () { if (NG.IB.on()) NG.IB.fetch(true); }, function () { });
     NG.CRM.load().then(function () { if (NG.CRM.on()) { NG.CRM.resume(); if (cur.name === 'settings' || cur.name === 'member') render(true); } }, function () { });
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
