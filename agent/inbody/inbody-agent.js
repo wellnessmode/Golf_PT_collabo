@@ -17,11 +17,8 @@
 //
 //  동작 원칙
 //   · 인바디 프로그램 폴더는 읽기만 한다 (파일 삭제·이동·수정 없음).
-//   · 회원 연결은 전화번호만 쓴다 — 인바디에 입력한 ID(또는 휴대폰 칸)의 숫자가
-//     앱 회원 연락처와 정확히 같은 회원이 1명이고, 그 회원의 '인바디 기록 보관 동의'가
-//     앱에 기록돼 있을 때만 바로 넣는다.
-//   · 그 밖(번호 없음·불일치·같은 번호 여러 명·동의 기록 없음)은 앱의 [인바디 대기함]으로 보내
-//     직원이 회원을 골라 넣는다. 이름이 같다는 이유만으로 넣지 않는다.
+//   · 회원 연결(2026-12-18 대표님 지시): 번호·이름이 같은 앱 회원이면 바로 넣는다(matchMember 참고).
+//     넣을 회원을 정할 수 없을 때만 앱의 [인바디 대기함]으로 보낸다.
 //   · 한 번 올린 측정은 다시 올리지 않는다(이 폴더의 state.json). 서버에 이미 있으면 덮어쓰지 않는다.
 //   · 이름·번호는 인바디 기록에 싣지 않는다. 대기함에는 이름과 번호 끝 4자리만.
 //   · Node.js 표준 기능만 쓴다 (추가 설치 없음, Node 18 이상).
@@ -30,6 +27,9 @@
 //   node inbody-agent.js            → 감시 시작 (보통은 설치_자동시작.bat 으로 백그라운드 실행)
 //   node inbody-agent.js --test 파일.csv  → 아무것도 올리지 않고, 칸 연결·읽은 값만 화면에 보여 줌
 //   node inbody-agent.js --pt-check      → PT 받은편지함을 읽어 건수만 보여 줌(쓰지 않음)
+//   node inbody-agent.js --backfill-check [폴더/파일]  → 기존 측정 가운데 넣을 수 있는 것을 세기만 함
+//   node inbody-agent.js --backfill [폴더/파일]        → 기존 측정을 번호·이름이 둘 다 맞는 회원에게만 넣음
+//                                                        (못 찾은 것은 건너뜀, 대기함으로 보내지 않음)
 //
 //  저장 위치(앱과 같은 약속 — js/app_inbody.js 참고)
 //   · 회원 기록: assessments 표, item_key 'inbody_<기록id>', result '인바디', note = 기록 JSON
@@ -240,33 +240,38 @@ Server.prototype.insertKeep = async function(table, rows){
   return true;
 };
 
-var _cache = {at:0, members:null, consent:null};
+var _cache = {at:0, members:null};
 async function loadMembers(sv){
   if (_cache.members && Date.now() - _cache.at < 120000) return _cache;
   var members = await sv.get('members?select=id,name,data');
-  var cons = await sv.get('assessments?select=member_id,note&item_key=eq.inbody_consent');
-  var consent = {};
-  cons.forEach(function(c){ try{ var o = JSON.parse(c.note || ''); if (o && o.ok) consent[c.member_id] = 1; }catch(e){} });
   if (!Array.isArray(members) || !members.length) throw new Error('회원 목록이 비어 있음 — 키·토큰 확인');
-  _cache = {at:Date.now(), members:members, consent:consent};
+  _cache = {at:Date.now(), members:members};
   return _cache;
 }
 function matchMember(cache, who){
+  // 대표님 지시(2026-12-18): 번호·이름이 같은 회원이면 대기함·동의 확인 없이 바로 넣는다.
+  //  1) 번호가 같은 회원이 1명 → 바로
+  //  2) 번호가 같은 회원이 여럿 → 그중 이름까지 같은 1명이면 바로, 아니면 대기함(many)
+  //  3) 번호로 못 찾음 → 이름이 같은 회원이 1명이고 그 회원 연락처가 비어 있으면 바로
+  //     (연락처가 다른 번호로 있으면 어느 쪽이 맞는지 모르므로 대기함 no_match, 그 회원을 추천)
   var out = {reason:'no_match', mid:'', suggest:''};
+  var nm = function(s){ return String(s || '').replace(/\s/g, ''); };
   var list = cache.members.filter(function(m){ var d = (m.data || {}); return !d.ownerWatch; });
   if (who.phone){
     var hit = list.filter(function(m){ return digits((m.data || {}).phone) === who.phone; });
-    if (hit.length === 1){
-      if (cache.consent[hit[0].id]){ out.reason = ''; out.mid = hit[0].id; }
-      else { out.reason = 'no_consent'; out.suggest = hit[0].id; }
-      return out;
+    if (hit.length === 1){ out.reason = ''; out.mid = hit[0].id; return out; }
+    if (hit.length > 1){
+      var both = who.name ? hit.filter(function(m){ return nm(m.name) === nm(who.name); }) : [];
+      if (both.length === 1){ out.reason = ''; out.mid = both[0].id; return out; }
+      out.reason = 'many'; return out;
     }
-    if (hit.length > 1){ out.reason = 'many'; return out; }
   }
-  // 번호로 못 찾음 — 이름이 정확히 같은 회원이 1명이면 '추천'만 (넣지는 않음)
   if (who.name){
-    var byName = list.filter(function(m){ return String(m.name || '').replace(/\s/g, '') === who.name.replace(/\s/g, ''); });
-    if (byName.length === 1) out.suggest = byName[0].id;
+    var byName = list.filter(function(m){ return nm(m.name) === nm(who.name); });
+    if (byName.length === 1){
+      if (!digits((byName[0].data || {}).phone)){ out.reason = ''; out.mid = byName[0].id; return out; }
+      out.suggest = byName[0].id;
+    }
   }
   return out;
 }
@@ -366,6 +371,85 @@ function ensurePtCode(cfg){
   }catch(e){ log('🚨 PT 연결 코드를 config.json 에 적지 못함:', e.message); }
 }
 
+// ---------------- 기존 측정 한꺼번에 넣기 (2026-12-18) ----------------
+// 대표님 요청: 기존 회원 목록과 번호·이름을 대조해 맞으면 기존 인바디 자료를 넣는다.
+// 실시간 규칙보다 엄격하게 — 번호와 이름이 둘 다 같은 회원이 정확히 1명일 때만.
+// 못 찾은 측정은 건너뛴다(대기함으로 보내지 않음). 같은 측정은 다시 넣지 않는다(같은 기록 id는 덮어쓰지 않음).
+// 앱에서 손으로 넣은 기록과 날짜·체중이 같으면 그 측정도 건너뛴다(중복 방지).
+function matchStrict(cache, who){
+  var nm = function(s){ return String(s || '').replace(/\s/g, ''); };
+  if (!who.phone) return {reason:'no_phone', mid:''};
+  if (!who.name) return {reason:'no_name', mid:''};
+  var list = cache.members.filter(function(m){ return !(m.data || {}).ownerWatch; });
+  var byPhone = list.filter(function(m){ return digits((m.data || {}).phone) === who.phone; });
+  if (!byPhone.length) return {reason:'phone_not_found', mid:''};
+  var both = byPhone.filter(function(m){ return nm(m.name) === nm(who.name); });
+  if (both.length === 1) return {reason:'', mid:both[0].id};
+  if (!both.length) return {reason:'name_differs', mid:''};
+  return {reason:'many', mid:''};
+}
+function collectRows(paths, cfg){
+  var files = [];
+  paths.forEach(function(p){
+    try{
+      var s = fs.statSync(p);
+      if (s.isDirectory()) files = files.concat(listCsv(p, cfg.subfolders === false ? 0 : 2));
+      else files.push(p);
+    }catch(e){ log('⚠️ 찾을 수 없음:', p); }
+  });
+  var seen = {}, rows = [], bad = 0;
+  files.forEach(function(f){
+    var res; try{ res = readFileRows(f, cfg.columns); }catch(e){ bad++; return; }
+    if (res.error){ bad++; return; }
+    res.rows.forEach(function(it){ if (!seen[it.key]){ seen[it.key] = 1; rows.push(it); } });
+  });
+  return {files:files.length, bad:bad, rows:rows};
+}
+async function backfill(sv, cfg, paths, doIt){
+  var got = collectRows(paths, cfg);
+  var ds = got.rows.map(function(x){ return x.rec.date; }).sort();
+  log('===== 기존 측정 ' + (doIt ? '넣기' : '확인(넣지 않음)') + ' — 파일 ' + got.files + '개, 측정 ' + got.rows.length + '건' + (ds.length ? ' (' + ds[0] + ' ~ ' + ds[ds.length - 1] + ')' : '') + (got.bad ? ', 못 읽은 파일 ' + got.bad + '개' : '') + ' =====');
+  var cache = await loadMembers(sv);
+  var have = {};   // 회원별 이미 있는 인바디 기록(날짜|체중)
+  async function existing(mid){
+    if (have[mid]) return have[mid];
+    var set = {};
+    var list = await sv.get('assessments?select=item_key,note&member_id=eq.' + encodeURIComponent(mid) + '&item_key=like.inbody_*');
+    (list || []).forEach(function(a){
+      set['id:' + a.item_key] = 1;
+      try{ var n = typeof a.note === 'string' ? JSON.parse(a.note) : a.note; if (n && n.date != null && n.w != null) set[n.date + '|' + n.w] = 1; }catch(e){}
+    });
+    return (have[mid] = set);
+  }
+  var cnt = {put:0, dup:0, failed:0}, skip = {}, skipList = [], members = {};
+  for (var i = 0; i < got.rows.length; i++){
+    var it = got.rows[i], mt = matchStrict(cache, it.who);
+    if (mt.reason){
+      skip[mt.reason] = (skip[mt.reason] || 0) + 1;
+      skipList.push('  ' + it.rec.date + '  ' + (it.who.name || '(이름 없음)') + '  번호끝 ' + (it.who.phone ? it.who.phone.slice(-4) : '없음') + '  — ' + SKIP_WHY[mt.reason]);
+      continue;
+    }
+    var ex = await existing(mt.mid), recId = 'ab' + it.key;
+    if (ex['id:inbody_' + recId] || ex[it.rec.date + '|' + it.rec.w]){ cnt.dup++; continue; }
+    members[mt.mid] = 1;
+    if (!doIt){ cnt.put++; ex[it.rec.date + '|' + it.rec.w] = 1; continue; }
+    var now = new Date().toISOString();
+    it.rec.createdAt = now; it.rec.updatedAt = now; it.rec.updatedBy = '인바디 PC(기존 자료)';
+    try{
+      await sv.insertKeep('assessments', [{member_id:mt.mid, item_key:'inbody_' + recId, result:'인바디', note:JSON.stringify(it.rec), updated_at:now}]);
+      cnt.put++; ex['id:inbody_' + recId] = 1; ex[it.rec.date + '|' + it.rec.w] = 1;
+    }catch(e){ cnt.failed++; log('✗ 넣기 실패:', e.message); if (cnt.failed >= 5){ log('실패가 계속돼 멈춤 — 다시 실행하면 이어서 넣음'); break; } }
+  }
+  var nSkip = Object.keys(skip).reduce(function(a, k){ return a + skip[k]; }, 0);
+  log((doIt ? '넣음 ' : '넣을 수 있음 ') + cnt.put + '건 (회원 ' + Object.keys(members).length + '명) · 이미 있음 ' + cnt.dup + '건 · 건너뜀 ' + nSkip + '건' + (cnt.failed ? ' · 실패 ' + cnt.failed + '건' : ''));
+  Object.keys(skip).forEach(function(k){ log('  건너뜀 — ' + SKIP_WHY[k] + ': ' + skip[k] + '건'); });
+  // 건너뛴 측정 목록은 화면에만 보여 준다(로그 파일에는 남기지 않음)
+  if (skipList.length){ console.log('\n건너뛴 측정 (앱 연락처·이름을 고치고 다시 실행하면 들어갑니다):'); console.log(skipList.join('\n')); }
+  return {put:cnt.put, dup:cnt.dup, skip:skip, failed:cnt.failed, members:Object.keys(members).length};
+}
+var SKIP_WHY = {no_phone:'인바디에 번호 없음', no_name:'인바디에 이름 없음', phone_not_found:'앱에 이 번호인 회원 없음',
+  name_differs:'번호는 있는데 이름이 다름', many:'번호·이름이 같은 회원이 여럿'};
+
 // ---------------- 상태 ----------------
 function loadState(){ try{ return JSON.parse(fs.readFileSync(STATE, 'utf8')); }catch(e){ return {files:{}, rows:{}, started:new Date().toISOString()}; } }
 function saveState(st){
@@ -448,6 +532,14 @@ async function main(){
     try{ var bx = await pb.read(); console.log('PT 받은편지함 읽기 성공 · ' + bx.items.length + '건 · 지점 ' + (bx.branch || '-') + ' · 마지막 쓰기 ' + (bx.at || '-')); process.exit(0); }
     catch(e){ console.log('❌', e.message); process.exit(2); }
   }
+  if (argv[0] === '--backfill' || argv[0] === '--backfill-check'){
+    if (!cfg.SUPABASE_URL || !keyOrEmpty(cfg.SUPABASE_ANON_KEY)){ log('🚨 config.json 의 SUPABASE_URL / SUPABASE_ANON_KEY 가 비어 있음'); process.exit(1); }
+    var bpaths = argv.slice(1).filter(Boolean);
+    if (!bpaths.length) bpaths = [].concat(cfg.watchDir || cfg.watchDirs || []).filter(Boolean);
+    if (!bpaths.length){ log('🚨 넣을 폴더가 없음 — config.json 의 watchDir 또는 폴더 경로를 주세요'); process.exit(1); }
+    try{ var out = await backfill(new Server(cfg), cfg, bpaths, argv[0] === '--backfill'); process.exit(out.failed ? 3 : 0); }
+    catch(e){ log('🚨', e.message); process.exit(2); }
+  }
   log('===== 인바디 자동 업로드 v' + INBODY_AGENT_VERSION + ' 시작 =====');
   ensurePtCode(cfg);
   var useGolf = !!(cfg.SUPABASE_URL && keyOrEmpty(cfg.SUPABASE_ANON_KEY)) && cfg.golf !== false;
@@ -475,4 +567,4 @@ async function main(){
   }
 }
 if (require.main === module) main();
-module.exports = {parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, digits:digits, upload:upload, Server:Server, tick:tick, PtBox:PtBox, ptSeal:ptSeal, ptOpen:ptOpen, parsePtCode:parsePtCode, newPtCode:newPtCode, ptItem:ptItem, ensurePtCode:ensurePtCode, loadConfig:loadConfig, _cache:function(){ return _cache; }};
+module.exports = {parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, matchStrict:matchStrict, backfill:backfill, digits:digits, upload:upload, Server:Server, tick:tick, PtBox:PtBox, ptSeal:ptSeal, ptOpen:ptOpen, parsePtCode:parsePtCode, newPtCode:newPtCode, ptItem:ptItem, ensurePtCode:ensurePtCode, loadConfig:loadConfig, _cache:function(){ return _cache; }};
