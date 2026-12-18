@@ -121,6 +121,7 @@
 //      rec/tx_<bay>_<숫자>.txt                               text/plain
 //      rec/<bay|null|undefined>_<숫자>[_<숫자>].{m4a|webm}   audio/*·video/webm·video/mp4·application/octet-stream
 //      hb/<bay>.json                                        application/json
+//      ptr/<영숫자·_·- 22~64자>.json                        application/json  (PT 앱 회원 운동일지, 캐시 없음)
 //      (<bay> = 'bay'+영숫자·_·- 1~29자, <id> = 영숫자로 시작하는 영숫자·_·- 1~128자. 그 밖의 경로·'..'·
 //       text/html·SVG·XML·JavaScript 형식은 거부. DELETE 는 '__meta/'·이상한 문자만 거부)
 // =====================================================================================
@@ -167,6 +168,8 @@ const KEY_RULES = [
   { id: 'rec-tx', re: new RegExp('^rec/tx_' + BAY_SRC + '_\\d{1,16}\\.txt$'), ct: ctText, warm: false },
   { id: 'rec-audio', re: new RegExp('^rec/(?:' + BAY_SRC + '|null|undefined)_\\d{1,16}(?:_\\d{1,6})?\\.(?:m4a|webm)$'), ct: ctAudio, warm: false },
   { id: 'hb', re: new RegExp('^hb/' + BAY_SRC + '\\.json$'), ct: ctJson, warm: false },
+  // PT 앱 회원별 운동일지(고정 주소, 수업마다 덮어씀). <id> = 무작위 22~64자 — 주소를 아는 사람만 읽음
+  { id: 'ptr', re: /^ptr\/[A-Za-z0-9_-]{22,64}\.json$/, ct: ctJson, warm: false },
 ];
 
 export default {
@@ -671,7 +674,8 @@ async function getObject(request, env, ctx, url, key, L) {
   if (key.indexOf('__meta/') === 0) return json({ error: 'not found' }, 404);   // 워커 내부 카운터
   const isRec = key.indexOf('rec/') === 0;
   // rec/(녹음·전사)·hb/(하트비트) = 수시로 바뀌는 파일 → 엣지 캐시 금지 + no-store
-  const noStore = isRec || key.indexOf('hb/') === 0;
+  // ptr/(PT 운동일지) = 수업마다 덮어씀 → 같은 규칙
+  const noStore = isRec || key.indexOf('hb/') === 0 || key.indexOf('ptr/') === 0;
   if (isRec) {
     L.force = true;   // 전사 원문 열람은 GET 이어도 기록
     if (flag(env, 'REC_REQUIRE_AUTH')) {
@@ -771,6 +775,7 @@ function keyClass(key) {
   if (key.indexOf('orig/') === 0) return 'orig/';
   if (key.indexOf('rec/') === 0) return 'rec/';
   if (key.indexOf('hb/') === 0) return 'hb/';
+  if (key.indexOf('ptr/') === 0) return 'ptr/';
   if (key.indexOf('__meta/') === 0) return '__meta/';
   if (key.indexOf('m_') === 0) return 'm_';
   const b = /^(bay[A-Za-z0-9_-]{1,29})\//.exec(key);

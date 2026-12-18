@@ -250,11 +250,80 @@
   };
 
   // ---------- AI 응답 해석 ----------
+  // AI 가 돌려준 글에서 JSON 하나를 꺼낸다. 모델이 형식을 조금 어겨도(코드블록 표시, 끝의 쉼표, 따옴표 안 줄바꿈,
+  // "60kg" 같은 숫자 표기, 글자 수 한도에 걸려 끝이 잘린 응답) 읽을 수 있는 만큼 살린다.
+  function jsonStart(t) {
+    var a = t.indexOf('{');
+    if (a < 0) throw new Error('AI 응답에서 일지 내용을 찾지 못했습니다');
+    return t.slice(a);
+  }
+  // 따옴표 밖의 낱말(숫자·true·false·null 이 아닌 것)을 숫자 또는 null 로 바꾼다
+  function bare(tok) {
+    if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(tok) || tok === 'true' || tok === 'false' || tok === 'null') return tok;
+    var n = parseFloat(tok.replace(/,/g, ''));
+    return isFinite(n) ? String(n) : 'null';
+  }
+  L.repairJson = function (src) {
+    var out = '', st = [], inStr = false, esc = false, cuts = [], i, c, n = src.length;
+    function nextSig(j) { while (j < n && /\s/.test(src[j])) j++; return j < n ? src[j] : ''; }
+    for (i = 0; i < n; i++) {
+      c = src[i];
+      if (inStr) {
+        if (esc) { out += c; esc = false; continue; }
+        if (c === '\\') { out += c; esc = true; continue; }
+        if (c === '"') {
+          // 문자열 안에 그대로 들어간 큰따옴표: 뒤에 구분 기호가 오지 않으면 글자로 본다
+          var nx = nextSig(i + 1);
+          if (nx === '' || nx === ',' || nx === ':' || nx === '}' || nx === ']') { out += c; inStr = false; }
+          else out += '\\"';
+          continue;
+        }
+        if (c === '\n') { out += '\\n'; continue; }
+        if (c === '\r') continue;
+        if (c === '\t') { out += ' '; continue; }
+        if (c < ' ') continue;
+        out += c; continue;
+      }
+      if (c === '"' || c === '\u201c' || c === '\u201d') { out += '"'; inStr = true; continue; }
+      if (c === '{' || c === '[') { st.push(c === '{' ? '}' : ']'); out += c; continue; }
+      if (c === '}' || c === ']') {
+        out = out.replace(/[\s,]+$/, '');
+        if (st.length && st[st.length - 1] === c) { st.pop(); out += c; }
+        if (!st.length) break;
+        continue;
+      }
+      if (c === ',') { out = out.replace(/\s+$/, ''); if (/[,\[{]$/.test(out)) continue; cuts.push({ at: out.length, st: st.slice() }); out += c; continue; }
+      if (/\s/.test(c) || c === ':') { out += c; continue; }
+      // 따옴표 없는 낱말
+      var j = i; while (j < n && !/[,\}\]\n:]/.test(src[j])) j++;
+      var tok = src.slice(i, j).trim();
+      if (src[j] === ':') { out += JSON.stringify(tok); }   // 따옴표 없는 이름
+      else out += bare(tok);
+      i = j - 1;
+    }
+    function close(s, stack, open) {
+      if (open) s += '"';
+      s = s.replace(/[\s,]+$/, '');
+      // 객체 안에서 값 없이 끝난 이름("name" 또는 "name":)은 버린다
+      if (stack.length && stack[stack.length - 1] === '}') s = s.replace(/([\{,])\s*"(?:[^"\\]|\\.)*"\s*:?\s*$/, function (m, p1) { return p1 === '{' ? '{' : ''; });
+      else s = s.replace(/:\s*$/, '');
+      s = s.replace(/[\s,]+$/, '');
+      for (var k = stack.length - 1; k >= 0; k--) s += stack[k];
+      return s;
+    }
+    var tries = [close(out, st, inStr)];
+    for (var k = cuts.length - 1; k >= 0 && tries.length < 40; k--) tries.push(close(out.slice(0, cuts[k].at), cuts[k].st, false));
+    for (var t = 0; t < tries.length; t++) { try { return JSON.parse(tries[t]); } catch (e) { } }
+    throw new Error('AI 응답 형식이 깨져 읽지 못했습니다');
+  };
   L.parseAiJson = function (text) {
-    var t = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-    var a = t.indexOf('{'), b = t.lastIndexOf('}');
-    if (a < 0 || b <= a) throw new Error('AI 응답에서 내용을 찾지 못했습니다');
-    return JSON.parse(t.slice(a, b + 1));
+    var t = String(text || '').replace(/```(?:json)?/gi, '').trim();
+    t = jsonStart(t);
+    var b = t.lastIndexOf('}');
+    if (b > 0) { try { var o = JSON.parse(t.slice(0, b + 1)); if (o && typeof o === 'object') return o; } catch (e) { } }
+    var r = L.repairJson(t);
+    if (!r || typeof r !== 'object' || Array.isArray(r)) throw new Error('AI 응답 형식이 깨져 읽지 못했습니다');
+    return r;
   };
   function strList(v) {
     if (Array.isArray(v)) return v.map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
@@ -334,7 +403,29 @@
     return (d > 0 ? '+' : '') + d;
   };
 
-  L.CONSENT_VER = 2;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인)
+  L.CONSENT_VER = 3;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인), 3 = 회원 전용 운동일지 주소(서버 보관) 추가·한 번에 동의
+  L.CONSENT_LEAD = '수업 기록은 안전하게 비공개로 처리되며, 정리 후 전체 녹음본은 삭제됩니다.';
+  // ---------- 회원 전용 운동일지 주소 ----------
+  // 내셔널짐 주소(대표님이 도메인을 연결하면 열림). 열리기 전에는 지금 주소의 log.html 로 보낸다.
+  L.PUBLIC_BASE = 'https://pt.nationalgym.kr';
+  L.LOG_MAX = 20;   // 운동일지에 담는 최근 수업 수
+  // 회원마다 하나. 짐작할 수 없는 무작위 22자(영문·숫자·-·_)
+  L.newRid = function (rand) {
+    var b = new Uint8Array(16), A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', out = '';
+    if (rand) rand(b); else if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(b); else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    var bits = 0, acc = 0;
+    for (var j = 0; j < b.length; j++) { acc = (acc << 8) | b[j]; bits += 8; while (bits >= 6) { bits -= 6; out += A[(acc >> bits) & 63]; } }
+    if (bits) out += A[(acc << (6 - bits)) & 63];
+    return out;
+  };
+  L.RID_RE = /^[A-Za-z0-9_-]{22,64}$/;
+  // pub = 내셔널짐 주소가 열려 있는지, here = 지금 앱 주소(# 앞)
+  L.logUrl = function (rid, pub, here) {
+    if (!rid) return '';
+    if (pub) return L.PUBLIC_BASE + '/log/' + rid;
+    return new URL('log.html', String(here || '').split('#')[0].split('?')[0]).href + '?i=' + rid;
+  };
+
   L.confirmLabel = function (m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'paper' ? '종이 서명' : m === 'trainer' ? '트레이너 확인' : '확인 전'; };
 
   // ---------- 종목별 기록 ----------

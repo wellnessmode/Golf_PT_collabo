@@ -9,7 +9,6 @@
   function ts(v) { v = num(v); return v && v > 946684800000 && v < 4102444800000 ? v : null; }
   function card(title, inner) { return inner ? '<section class="card"><h2>' + title + '</h2>' + inner + '</section>' : ''; }
   function list(items) { items = arr(items, 20).map(function (x) { return str(x, 300); }).filter(Boolean); return items.length ? '<ul class="list">' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : ''; }
-  function confirmLabel(m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'paper' ? '종이 서명' : m === 'trainer' ? '트레이너 확인' : ''; }
   var XI = g.NG.XI || null;
   function kg(v) { v = num(v); return v && v > 0 ? Math.round(v).toLocaleString('ko-KR') + 'kg' : ''; }
   function delta(cur, prev, unit) {
@@ -19,13 +18,14 @@
   }
   function notice(t, b) { return '<section class="hero"><p class="kind">내셔널짐 리포트</p><h1>' + esc(t) + '</h1><p class="meta">' + esc(b) + '</p></section>'; }
 
-  function sessionHtml(d) {
+  function sessionHtml(d, opt) {
+    opt = opt || {};
     var st = ts(d.d), en = ts(d.e), no = num(d.no), tot = num(d.tot);
     var mins = st && en && en > st ? Math.round((en - st) / 60000) : 0;
     var meta = st ? U.ymdw(st) + ' ' + U.hm(st) + (en ? '–' + U.hm(en) : '') : '';
     var ex = arr(d.ex, 30).filter(function (r) { return Array.isArray(r) && str(r[0]); });
     var imp = num(d.imp) === 1;
-    var h = '<section class="hero"><p class="kind">' + (imp ? '지난 수업 기록' : 'PT 수업 리포트') + '</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
+    var h = opt.noHero ? '' : '<section class="hero"><p class="kind">' + (imp ? '지난 수업 기록' : 'PT 수업 리포트') + '</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
     var tiles = [];
     if (no) tiles.push('<div class="stat"><b>' + no + (tot ? '<small>/ ' + tot + '</small>' : '') + '</b><span>회차</span></div>');
     if (mins) tiles.push('<div class="stat"><b>' + mins + '<small>분</small></b><span>수업 시간</span></div>');
@@ -46,15 +46,6 @@
     if (d.np && typeof d.np === 'object') {
       var it = arr(d.np.it, 20).filter(function (r) { return Array.isArray(r) && str(r[0]); });
       if (it.length) h += card('다음 수업 계획', (str(d.np.f) ? '<p class="focus">초점: ' + esc(str(d.np.f, 120)) + '</p>' : '') + '<ol class="plan">' + it.map(function (r) { return '<li><b>' + esc(str(r[0], 60)) + '</b><span>' + esc(str(r[1], 80)) + '</span></li>'; }).join('') + '</ol>');
-    }
-    if (d.cf && typeof d.cf === 'object' && confirmLabel(d.cf.m)) {
-      var ca = ts(d.cf.ca), line = confirmLabel(d.cf.m) + (no ? ' · ' + (tot ? tot + '회 중 ' + no + '회차' : no + '회차') + ' 차감' : '');
-      var ev = num(d.cf.ev);
-      var why = d.cf.m === 'auto' ? '회원님이 동의하신 “수업 자동 확인”' + (ca ? '(' + U.ymd(ca) + ' 동의)' : '') + '에 따라' + (ev ? ' 수업 중 받아쓴 기록(' + ev + '구간)을 근거로' : '') + ' 수업 종료 시 자동으로 기록되었습니다.'
-        : d.cf.m === 'sign' ? '수업이 끝난 뒤 회원님이 직접 서명하셨습니다.'
-        : d.cf.m === 'paper' ? '종이 수업일지에 회원님이 서명하신 것을 담당 트레이너가 기록했습니다.'
-        : '담당 트레이너가 확인한 기록입니다.';
-      h += card('수업 확인', '<p class="cf">' + esc(line) + '</p><p class="hint">' + esc(why) + ' 기록이 사실과 다르면 담당 트레이너나 데스크에 알려 주세요.</p>');
     }
     return h;
   }
@@ -100,6 +91,10 @@
     foot.innerHTML = '<p><b>내셔널짐' + (str(d.br) ? ' ' + esc(str(d.br, 24)) : '') + '</b>' + (str(d.tr) ? ' · 담당 트레이너 ' + esc(str(d.tr, 20)) : '') + '</p><p>이 링크를 가진 사람은 누구나 내용을 볼 수 있습니다. 다른 사람에게 전달할 때 주의해 주세요.</p>';
     try { document.title = str(d.n, 30) + ' 회원님 ' + (d.t === 's' ? '수업 리포트' : '운동 리포트') + ' · 내셔널짐'; } catch (e) { }
   }
-  g.addEventListener('hashchange', main);
-  main();
+  g.NG.RP = { sessionHtml: sessionHtml, periodHtml: periodHtml, notice: notice, str: str, arr: arr, num: num, ts: ts };
+  // 운동일지 화면(log.html)은 이 파일의 그리기만 빌려 쓴다
+  if (!g.NG_LOG_PAGE) {
+    g.addEventListener('hashchange', main);
+    main();
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

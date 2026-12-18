@@ -104,10 +104,23 @@
   };
 
   // ---------- 오늘 ----------
+  // 내셔널짐 주소(pt.nationalgym.kr)가 열린 뒤, 옛 주소에서 연 앱에만 보이는 이사 안내
+  function moveCard() {
+    var here = ''; try { here = g.location.origin; } catch (e) { }
+    if (!NG.Live || here === L.PUBLIC_BASE || !NG.Live.pubOk()) return '';
+    var host = L.PUBLIC_BASE.replace(/^https:\/\//, '');
+    return '<section class="card warn-card"><h2>앱 주소가 ' + esc(host) + ' 로 바뀌었습니다</h2>' +
+      '<p>자료는 주소마다 따로 저장되어 새 주소로 저절로 넘어가지 않습니다. 아래 순서대로 한 번만 옮기세요.</p>' +
+      '<ol class="steps"><li>여기서 “백업 파일 내보내기”를 누릅니다.</li><li>사파리(아이폰)나 크롬(안드로이드)에서 ' + esc(host) + ' 를 열고 홈 화면에 추가합니다.</li><li>새 홈 화면 앱의 설정에서 “백업 파일 가져오기”로 방금 파일을 넣습니다.</li><li>회원과 수업이 보이면 이 옛 아이콘은 지웁니다.</li></ol>' +
+      '<p class="hint">회원에게 이미 보낸 운동일지 주소는 그대로 열리고 계속 업데이트됩니다. 진행 중인 수업이 있으면 끝내고 옮기세요.</p>' +
+      '<div class="btn-row"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><a class="btn primary" href="' + esc(L.PUBLIC_BASE) + '/" target="_blank" rel="noopener">새 주소 열기</a></div></section>';
+  }
+  V.moveCard = moveCard;
   V.home = function () {
     var live = M.live(), html = topMain('<span class="who">' + esc(S.set.trainer || '') + (S.set.branch ? ' · ' + esc(S.set.branch) : '') + '</span>');
     html += '<main class="page">';
     if (NG.DB.memOnly) html += '<section class="card warn-card"><h2>저장이 안 되는 브라우저입니다</h2><p>사생활 보호 모드이거나 저장소가 막혀 있습니다. 이 화면을 닫으면 자료가 사라집니다. 크롬이나 사파리의 일반 창에서 여세요.</p></section>';
+    html += moveCard();
     if (ui.inapp) html += '<section class="card warn-card"><h2>카카오톡 안에서 열렸습니다</h2><p>이 화면에서는 녹음이 되지 않을 수 있습니다. 오른쪽 위 메뉴에서 “다른 브라우저로 열기”를 눌러 크롬이나 사파리로 여세요.</p></section>';
     if (live) {
       var lm = M.member(live.memberId) || { name: '' };
@@ -143,7 +156,7 @@
       '<div><dt>동의 일자</dt><dd>' + U.ymd(c.at) + (c.sample ? ' (샘플)' : c.sig ? ' · 서명 보관' : '') + '</dd></div></dl>' +
       (M.consentOld(m) ? '<p class="hint warn-t">' + V.OLD_CONSENT + '</p>' : '');
   }
-  V.OLD_CONSENT = '동의 문구가 바뀌었습니다(녹음은 지우고 받아쓴 글을 보관하는 기준). 이 회원은 예전 문구로 서명했으니 새 문구로 다시 받아 주세요. 다시 받기 전까지는 예전 문구대로 동작합니다.';
+  V.OLD_CONSENT = '동의 문구가 바뀌었습니다(회원 전용 운동일지 주소 추가). 이 회원은 예전 문구로 서명했으니 새 문구로 다시 받아 주세요. 다시 받기 전까지는 예전 문구대로 동작하고, 운동일지는 수업마다 따로 링크로 보냅니다.';
   // 올해 날짜는 월/일(요일), 다른 해는 연-월-일
   function dOf(at) { return new Date(at).getFullYear() === new Date().getFullYear() ? U.mdw(at) : U.ymd(at); }
   // 회원이 해 온 종목 목록
@@ -190,6 +203,33 @@
     return html;
   }
   function ledgerLabel(l) { return l.type === 'add' ? '등록' : l.type === 'use' ? '수업 차감' : '정정'; }
+  // 회원 전용 운동일지 주소: 한 번 보내면 확정한 수업이 같은 주소에 계속 올라간다
+  function liveCard(m) {
+    var h = '<section class="card"><div class="card-h"><h2>회원 운동일지 주소</h2></div>';
+    if (m.sample) return h + '<p class="empty">보기 예시 회원은 주소를 만들지 않습니다.</p></section>';
+    if (!M.liveLogOk(m)) return h + '<p class="sub">새 동의서(3판)를 받은 회원만 씁니다. 그 전에는 수업마다 따로 링크를 보냅니다.</p><a class="btn tonal" href="#/consent/' + m.id + '">새 동의서 받기</a></section>';
+    var done = M.sessionsOf(m.id).filter(function (s) { return s.status === 'done'; }).length;
+    if (!m.rid || !m.ridSharedAt) {
+      return h + '<p class="sub">주소를 한 번 보내 두면, 이후 일지를 확정할 때마다 같은 주소에 새 기록이 올라갑니다. 회원에게 알림은 가지 않습니다.</p>' +
+        '<div class="btn-row"><button class="btn tonal" data-act="livePreview" data-id="' + m.id + '"' + (done ? '' : ' disabled') + '>미리보기</button><button class="btn primary" data-act="liveSend" data-id="' + m.id + '"' + (done ? '' : ' disabled') + '>주소 보내기</button></div>' +
+        (done ? '' : '<p class="hint">확정한 수업이 하나 이상 있어야 보낼 수 있습니다.</p>') + '</section>';
+    }
+    var wait = NG.Live && NG.Live.isPending(m.id);
+    var state = m.ridErr ? '<b class="off">올리지 못함</b> · ' + esc(m.ridErr) : wait ? '<b class="off">올리는 중</b>' : '<b class="ok">최신</b>' + (m.ridUp ? ' · ' + U.mdw(m.ridUp) + ' ' + U.hm(m.ridUp) : '');
+    return h + '<dl class="kv"><div><dt>보낸 날</dt><dd>' + U.ymd(m.ridSharedAt) + '</dd></div><div><dt>내용</dt><dd>' + state + '</dd></div><div><dt>담는 수업</dt><dd>확정한 수업 최근 ' + Math.min(done, L.LOG_MAX) + '개</dd></div></dl>' +
+      '<div class="btn-row"><button class="btn tonal" data-act="livePreview" data-id="' + m.id + '">미리보기</button><button class="btn tonal" data-act="liveCopy" data-id="' + m.id + '">주소 복사</button>' + (m.ridErr ? '<button class="btn tonal" data-act="liveRetry" data-id="' + m.id + '">다시 올리기</button>' : '') + '</div>' +
+      '<button class="link danger" data-act="liveOff" data-id="' + m.id + '">주소 끄기(회원이 그만 받길 원할 때)</button></section>';
+  }
+  V.liveCard = liveCard;
+  function crmRow(m, p) {
+    if (!NG.CRM || !NG.CRM.on() || m.sample) return '';
+    if (!m.crmId) return '<p class="hint">CRM 회원번호가 없어 CRM과 횟수를 맞추지 않습니다. “수정”에서 넣을 수 있습니다.</p>';
+    var c = m.crm;
+    if (!c) return '<p class="hint">CRM 회원번호 ' + esc(m.crmId) + ' · CRM 횟수를 읽는 중입니다.</p>';
+    if (c.err && c.total == null) return '<p class="hint">CRM 회원번호 ' + esc(m.crmId) + ' · 읽지 못함: ' + esc(c.err) + '</p>';
+    var diff = c.remain != null && c.remain !== p.remain;
+    return '<p class="hint">CRM 회원번호 ' + esc(m.crmId) + ' · CRM 남은 횟수 <b>' + (c.remain != null ? c.remain : '-') + '</b>' + (diff ? ' · 이 앱(' + p.remain + '회)과 다릅니다. 다른 기기에서 차감했거나 아직 보내지 못한 수업이 있을 수 있습니다.' : ' · 이 앱과 같음') + (c.err ? ' · 최근 읽기 실패: ' + esc(c.err) : '') + '</p>';
+  }
   V.member = function (m) {
     var p = M.pack(m.id), ses = M.sessionsOf(m.id), led = M.ledgerOf(m.id), live = M.live();
     var html = topSub(esc(m.name) + badge(m), '#/members', '<button class="btn ghost sm" data-act="memberForm" data-id="' + m.id + '">수정</button>');
@@ -200,10 +240,12 @@
       '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + p.used + '회 사용</span><span>등록 ' + p.total + '회</span></div>' +
       '<button class="btn primary big wide" data-act="startFor" data-id="' + m.id + '"' + (live ? ' disabled' : '') + '>수업 시작</button>' +
       '<div class="btn-row"><button class="btn tonal" data-act="inbodyForm" data-id="' + m.id + '">인바디 입력</button><a class="btn tonal" href="#/period/' + m.id + '">기간 리포트</a></div>' +
+      crmRow(m, p) +
       '<dl class="kv"><div><dt>목표</dt><dd>' + (m.goal ? esc(m.goal) : '미입력') + '</dd></div>' +
       (m.phone ? '<div><dt>연락처</dt><dd>' + esc(m.phone) + '</dd></div>' : '') + (m.memo ? '<div><dt>메모</dt><dd>' + esc(m.memo) + '</dd></div>' : '') + '</dl></section>';
     if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + esc(m.caution) + '</p></section>';
     html += '<section class="card"><div class="card-h"><h2>동의 상태</h2><a class="btn ghost sm" href="#/consent/' + m.id + '">' + (m.consent ? '다시 받기' : '동의 받기') + '</a></div>' + consentRows(m) + '</section>';
+    html += liveCard(m);
     html += '<section class="card"><div class="card-h"><h2>다음 수업 계획</h2></div>' + planHtml(m.nextPlan) + '</section>';
     html += '<section class="card"><div class="card-h"><h2>수업 기록</h2><span class="count">' + ses.length + '</span></div>' + (ses.length ? '<div class="rows">' + ses.slice(0, 30).map(function (s) { return sesRow(s, true); }).join('') + '</div>' : '<p class="empty">수업 기록이 없습니다.</p>') + '</section>';
     html += exListCard(m, ses);
@@ -246,6 +288,13 @@
       '<div class="ex-links"><a class="link" href="#/ex/' + s.memberId + '/' + encodeURIComponent(e.name) + '">지난 기록·그래프</a><button class="link" data-act="renameEx" data-e="' + e.id + '">이름 수정</button></div>' +
       '<input class="ex-note" type="text" data-inp="enote" data-e="' + e.id + '" value="' + esc(e.note || '') + '" placeholder="이 운동 메모 (예: 무릎이 안쪽으로 모임)" aria-label="운동 메모"></div>';
   };
+  // 완료 표시가 하나도 없는 운동은 리포트의 '오늘 한 운동'에 나오지 않는다. 검토 화면에서 그 수를 알려 주고 한 번에 완료로 바꿀 수 있게 한다.
+  V.undoneHtml = function (s) {
+    if (s.imp) return '';
+    var n = (s.entries || []).filter(function (e) { return NG.L.filledSets(e).length && !NG.L.filledSets(e).some(function (x) { return x.done; }); }).length;
+    if (!n) return '';
+    return '<div class="undone"><span>완료 표시가 없는 운동 ' + n + '개는 리포트의 “오늘 한 운동”에 나오지 않습니다. 한 세트는 왼쪽 동그라미를 눌러 완료로 바꿉니다.</span><button class="btn tonal sm" data-act="allDone">적힌 무게·횟수대로 모두 완료</button></div>';
+  };
   V.entriesHtml = function (s) {
     if (!s.entries || !s.entries.length) return '<p class="empty">아직 운동이 없습니다. “운동 추가”로 고르거나 “말로 기록”으로 입력하세요.</p>';
     return s.entries.map(function (e) { return V.entryCard(s, e); }).join('');
@@ -287,7 +336,7 @@
       '<div class="timer-meta"><span>시작 ' + U.hm(s.startAt) + '</span><span>종료 예정 ' + U.hm(M.plannedEnd(s)) + '</span></div>' +
       '<p class="hint">' + (s.autoEnd === false ? '자동 종료가 꺼져 있습니다. 끝나면 직접 종료하세요.'
         : !(m.consent && m.consent.auto) ? '시간이 끝나면 자동으로 종료합니다. 수업 확인은 검토 화면에서 남깁니다.'
-        : M.consentOld(m) ? '시간이 끝나면 자동으로 종료하고 수업 확인을 기록합니다.'
+        : M.consentTimeRule(m) ? '시간이 끝나면 자동으로 종료하고 수업 확인을 기록합니다.'
         : '시간이 끝나면 자동으로 종료합니다. 받아쓴 기록이 남아 있으면 수업 확인도 자동으로 기록합니다.') + '</p>' +
       '<p class="hint warn-t" id="wake-hint"' + (ui.noWake ? '' : ' hidden') + '>이 폰에서는 화면 꺼짐 방지가 동작하지 않습니다. 수업 중 화면이 꺼지면 녹음이 멈추니, 폰 설정에서 자동 잠금 시간을 길게 해 두세요.</p></section>';
     html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section>';
@@ -365,7 +414,7 @@
     html += '<section class="card" id="cf-card">' + V.confirmCardHtml(s) + '</section>';
     if (!s.imp) html += '<section class="card"><div class="card-h"><h2>AI 정리</h2></div><div id="ai-st">' + aiStateHtml(s) + '</div>' +
       (s.uncertain && s.uncertain.length ? '<div class="uncertain"><b>확인이 필요한 항목</b><ul>' + s.uncertain.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '') + '</section>';
-    html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2><span class="count" id="ex-count">' + (s.entries || []).length + '</span></div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button></section>';
+    html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2><span class="count" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button></section>';
     html += '<section class="card"><h2>회원에게 보이는 내용</h2><p class="sub">아래 네 칸은 회원 리포트에 그대로 들어갑니다.</p>' +
       '<label class="fld"><span>코칭 포인트 (한 줄에 하나)</span>' + ta('coaching', s.coaching, '예: 스쿼트 내려갈 때 무릎이 안쪽으로 모이지 않게') + '</label>' +
       '<label class="fld"><span>회원 상태</span>' + ta('cond', s.cond, '예: 컨디션 보통. 어깨 뻐근함 있음.') + '</label>' +
@@ -377,8 +426,10 @@
       '<p class="hint">확정하면 회원에게 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p></section>';
     if (!s.imp) html += '<section class="card"><details><summary>받아쓴 원문 (' + txt.length.toLocaleString() + '자' + (s.sttLost ? ' · 받아쓰지 못한 구간 ' + s.sttLost + '개' : '') + ')</summary><p class="tx">' + (txt ? esc(txt) : '받아쓴 내용이 없습니다.') + '</p></details></section>';
     html += '<section class="card"><button class="link danger" data-act="delSession">이 수업 기록 삭제</button></section>';
+    var lm = M.member(s.memberId), live = s.status === 'done' && lm && !lm.sample && M.liveLogOk(lm) && lm.rid && lm.ridSharedAt;
+    if (live) html += '<p class="hint" style="padding:0 4px 8px">이 회원에게는 운동일지 주소를 ' + U.ymd(lm.ridSharedAt) + '에 보냈습니다. 이 수업도 같은 주소에 자동으로 올라가니 다시 보내지 않아도 됩니다.' + (lm.ridErr ? ' 지금은 올리지 못한 상태입니다(' + esc(lm.ridErr) + '). 회원 화면에서 다시 올릴 수 있습니다.' : '') + '</p>';
     html += '</main><footer class="foot two">' + (s.status === 'done'
-      ? '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="share">회원에게 보내기</button>'
+      ? '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="share">' + (live ? '주소 다시 보내기' : '회원에게 보내기') + '</button>'
       : '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="finalize">일지 확정</button>') + '</footer>';
     return html;
   };
@@ -423,20 +474,28 @@
 
   // ---------- 동의 ----------
   V.consent = function (m) {
-    var c = ui.consent || (ui.consent = { rec: true, health: true, auto: true });
-    if (!c.rec) c.auto = false;
-    function item(key, title, body) {
-      return '<div class="cs"><h3>' + title + '</h3>' + body + '<div class="seg" role="group" aria-label="' + title + '"><button class="' + (c[key] ? 'on' : '') + '" data-act="csSet" data-k="' + key + '" data-v="1">동의함</button><button class="' + (!c[key] ? 'on' : '') + '" data-act="csSet" data-k="' + key + '" data-v="0">동의하지 않음</button></div></div>';
-    }
+    function sec(title, body) { return '<div class="cs"><h3>' + title + '</h3>' + body + '</div>'; }
+    function row(k, v) { return '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>'; }
     return topSub('수업 기록 이용 동의', '#/member/' + m.id, '', esc(m.name)) +
-      '<main class="page"><section class="card"><p class="sub">회원이 직접 읽고 선택한 뒤 아래에 서명합니다. 세 항목 모두 선택 사항이며, 동의하지 않아도 수업은 그대로 진행합니다.</p>' +
+      '<main class="page"><section class="card consent">' +
+      '<p class="cs-lead">' + esc(L.CONSENT_LEAD) + '</p>' +
+      '<p class="sub">회원이 아래 글을 끝까지 읽고 서명하면 맨 아래 “동의하고 시작” 단추가 켜집니다. 동의하지 않으면 단추를 누르지 않고 이 화면을 닫으면 됩니다. 그때는 녹음 없이 트레이너가 손으로 기록하고, 수업이 끝날 때 종이 수업일지에 서명합니다.</p>' +
       (M.consentOld(m) ? '<p class="hint warn-t">예전 문구로 받은 동의가 있습니다(' + U.ymd(m.consent.at) + '). 아래 새 문구로 다시 받으면 새 문구 기준으로 바뀝니다.</p>' : '') +
-      item('rec', '1. 수업 녹음과 글 기록', '<ul><li>수업 중 음성을 녹음해 글로 바꾸고, AI가 수업일지 초안을 정리합니다.</li><li>녹음은 글로 바꾼 뒤 지우고, 수업 시각과 받아쓴 기록을 보관합니다.</li><li>이를 위해 음성과 받아쓴 글이 국외 처리 업체(Groq, Anthropic, Cloudflare · 미국)의 서버로 전송됩니다. 각 업체는 처리 후 자사 정책에 따라 삭제합니다.</li><li>동의하지 않으면 녹음하지 않고, 트레이너가 손으로 기록합니다.</li></ul>') +
-      item('health', '2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용과 인바디 측정값을 수업일지에 기록합니다.</li><li>동의하지 않으면 이 내용은 기록하지 않습니다. 안전을 위해 트레이너에게는 직접 말씀해 주세요.</li></ul>') +
-      item('auto', '3. 수업 자동 확인', '<ul><li>녹음하며 진행한 레슨은 수업 진행으로 간주하는 데 동의합니다.</li><li>수업 시간이 끝나면 매번 서명하지 않아도 수업 1회가 확인되고 횟수에서 차감됩니다.</li><li>근거로 수업 시작·종료 시각, 회차, 받아쓴 기록을 보관하며, 수업 리포트로 안내받습니다.</li><li>받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않고 서명으로 확인합니다.</li><li>기록이 사실과 다르면 담당 트레이너나 데스크에 알려 정정할 수 있습니다.</li><li>동의하지 않으면 수업이 끝날 때마다 종이 수업일지에 서명합니다.</li></ul><p class="hint">1번(녹음과 글 기록)에 동의해야 선택할 수 있습니다.</p>') +
-      '<div class="cs"><h3>보관과 권리</h3><ul><li>기록은 담당 트레이너의 업무용 기기에 저장됩니다.</li><li>언제든 열람·정정·삭제를 요청하거나 동의를 철회할 수 있습니다.</li></ul></div>' +
-      '<div class="cs"><h3>회원 서명</h3><p class="sub">' + esc(m.name) + ' 회원 본인이 아래 칸에 서명해 주세요.</p><div class="sign-wrap"><canvas id="sign" class="sign" aria-label="서명 칸"></canvas><span class="sign-ph">여기에 서명</span></div><button class="link" data-act="signClear">서명 지우기</button></div>' +
-      '<p class="hint">동의 문구 ' + L.CONSENT_VER + '판</p></section></main><footer class="foot"><button class="btn primary big wide" data-act="csSave" data-id="' + m.id + '">동의 저장</button></footer>';
+      sec('1. 수업 녹음과 글 기록', '<ul><li>수업 중 음성을 녹음해 글로 바꾸고, AI가 수업일지 초안을 정리합니다.</li><li>녹음본은 글로 바꾼 뒤 바로 지웁니다. 인터넷이 끊겨 글로 바꾸지 못한 녹음도 3일이 지나면 지웁니다.</li><li>받아쓴 글과 수업 시각은 담당 트레이너의 업무용 기기에 보관합니다.</li></ul>') +
+      sec('2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용과 인바디 측정값을 수업일지에 기록합니다.</li><li>안전을 위해 몸 상태는 트레이너에게 직접 말씀해 주세요.</li></ul>') +
+      sec('3. 수업 자동 확인', '<ul><li>녹음하며 진행한 레슨은 수업 진행으로 간주하는 데 동의합니다.</li><li>수업 시간이 끝나면 매번 서명하지 않아도 수업 1회가 확인되고 횟수에서 차감됩니다.</li><li>근거로 수업 시작·종료 시각, 회차, 받아쓴 기록을 보관합니다.</li><li>받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않고 서명으로 확인합니다.</li><li>기록이 사실과 다르면 담당 트레이너나 데스크에 알려 정정할 수 있습니다.</li></ul>') +
+      sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
+      '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
+      row('이전받는 자와 국가', 'Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리합니다.<br>Cloudflare, Inc.(미국): 위 두 업체로 가는 전송을 중계하고, 4번 운동일지 내용을 보관합니다.') +
+      row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항. 음성과 글을 정리하는 업체에는 회원 이름과 연락처를 보내지 않습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
+      row('이전 시기와 방법', '수업 중 3~5분 녹음 구간이 끝날 때마다, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다.') +
+      row('이용 목적과 보유 기간', '받아쓰기와 수업일지 정리에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
+      row('거부 방법과 결과', '“동의하고 시작”을 누르지 않으면 보내지 않습니다. 그때는 녹음하지 않고 트레이너가 손으로 기록하며, 수업 확인은 종이 수업일지 서명으로 합니다. 동의한 뒤에도 담당 트레이너나 데스크에 말씀하시면 언제든 철회할 수 있습니다.') +
+      '</dl></details>' +
+      sec('보관과 권리', '<ul><li>기록은 담당 트레이너의 업무용 기기에 저장됩니다.</li><li>언제든 열람·정정·삭제를 요청하거나 동의를 철회할 수 있습니다.</li></ul>') +
+      sec('회원 서명', '<p class="sub">' + esc(m.name) + ' 회원 본인이 아래 칸에 서명해 주세요.</p><div class="sign-wrap"><canvas id="sign" class="sign" aria-label="서명 칸"></canvas><span class="sign-ph">여기에 서명</span></div><button class="link" data-act="signClear">서명 지우기</button>') +
+      '<p class="hint" id="cs-end">동의 문구 ' + L.CONSENT_VER + '판 · 끝까지 읽었습니다.</p></section></main>' +
+      '<footer class="foot"><button class="btn primary big wide" id="cs-go" data-act="csSave" data-id="' + m.id + '" disabled>끝까지 내려 읽어 주세요</button></footer>';
   };
 
   // ---------- 설정 ----------
@@ -444,10 +503,24 @@
     var cls = r == null ? 'off' : r.ok ? 'good' : 'bad';
     return '<div class="conn"><span class="conn-l">' + label + '</span><span class="conn-v"><i class="dot ' + cls + '"></i>' + (r == null ? '확인 전' : esc(r.msg)) + '</span></div>';
   }
+  // 내셔널짐 CRM 연결: 수업 차감·취소를 CRM에 알리고, CRM의 등록 횟수를 받아 온다
+  function crmCard() {
+    var C = NG.CRM; if (!C) return '';
+    var c = C.conf(), n = C.pendingCount(), bad = C.stuck();
+    var st = !C.on() ? '<span class="conn-v">연결 안 함</span>' : bad.length ? '<span class="conn-v"><i class="dot bad"></i>보내지 못한 수업 ' + bad.length + '건 · ' + esc(bad[0].err || '') + '</span>' : n ? '<span class="conn-v"><i class="dot off"></i>보낼 수업 ' + n + '건</span>' : '<span class="conn-v"><i class="dot good"></i>모두 보냄</span>';
+    return '<section class="card"><div class="card-h"><h2>내셔널짐 CRM 연결</h2>' + (C.on() ? '<button class="btn ghost sm" data-act="crmPing">연결 확인</button>' : '') + '</div>' +
+      '<p class="sub">회원 정보에 CRM 회원번호를 넣은 회원만 주고받습니다. 수업을 확정하면 CRM에 1회 차감을, 확정을 되돌리거나 지우면 차감 취소를 보냅니다. 회원 화면을 열면 CRM의 등록 횟수를 받아 이 앱의 등록 횟수를 맞춥니다.</p>' +
+      '<label class="fld"><span>CRM 주소</span><input type="url" id="crm-url" placeholder="https://" autocomplete="off" value="' + esc(c.url) + '"></label>' +
+      '<label class="fld"><span>연결 열쇠' + (c.hasKey ? ' (넣어 둠 · 바꿀 때만 입력)' : '') + '</span><input type="password" id="crm-key" autocomplete="off" placeholder="' + (c.hasKey ? '••••••••' : 'CRM에서 받은 열쇠') + '"></label>' +
+      '<div class="conn"><span class="conn-l">상태</span>' + st + '</div>' +
+      '<div class="btn-row"><button class="btn tonal" data-act="crmSave">저장</button>' + (bad.length || n ? '<button class="btn tonal" data-act="crmRetry">다시 보내기</button>' : '') + (c.url ? '<button class="btn ghost" data-act="crmOff">연결 끊기</button>' : '') + '</div>' +
+      '<p class="hint">연결 열쇠는 이 기기에만 두고 백업 파일에 담지 않습니다. 폰을 바꾸면 다시 넣으세요.</p></section>';
+  }
+  V.crmCard = crmCard;
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
     var seg = [180, 300], use = NG.AI.usage();
-    return topMain() + '<main class="page">' +
+    return topMain() + '<main class="page">' + moveCard() +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
       '<section class="card"><h2>수업</h2><label class="fld"><span>수업 시간(분)</span><input type="text" inputmode="numeric" data-inp="set" data-k="lessonMin" value="' + esc(st.lessonMin) + '"></label><p class="hint">자동 확인 흐름을 바로 보려면 1로 바꾸고 수업을 시작하면 1분 뒤 자동 종료됩니다. 확인 후 50으로 되돌리세요.</p>' +
       '<div class="tog"><span>시간이 끝나면 자동 종료</span><button class="switch' + (st.autoEnd !== false ? ' on' : '') + '" data-act="setToggle" data-k="autoEnd" role="switch" aria-checked="' + (st.autoEnd !== false) + '"><i></i></button></div>' +
@@ -460,6 +533,7 @@
       '<section class="card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) +
       '<div class="legend"><span><i class="dot good"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
       '<p class="hint">피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다. AI 확인은 짧은 호출을 1~2회 사용합니다.</p></section>' +
+      crmCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
@@ -480,7 +554,7 @@
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다.', '옷깃에 다는 무선 마이크를 쓰면 폰을 들고 다니지 않아도 됩니다. 쓰는 방법은 아래 “무선 마이크”에 있습니다.', '녹음이 안 되는 상황에서도 손 입력과 메모만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + NG.AI.usage().sttCap + '회, AI 정리 ' + NG.AI.usage().aiCap + '회까지만 씁니다. 다 쓰면 그날은 손으로 입력하고 다음 날 다시 쓸 수 있습니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.']) +
       sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.']) +
-      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
+      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다. 예외: 운동일지 주소를 보낸 회원은 확정한 수업 최근 20개가 저장 서버에 올라갑니다(주소를 아는 사람만 열람).', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
       '</main>';
   };
 
