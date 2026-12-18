@@ -84,9 +84,9 @@
     if (!S.set.onboarded) { cur = { name: 'onboard', id: '' }; app.innerHTML = V.onboard(); document.body.className = 'no-tabs'; return; }
     var same = cur.name === r.name && cur.id === r.id && (cur.sub || '') === (r.sub || '');
     switch (r.name) {
-      case 'home': html = V.home(); break;
+      case 'home': html = V.home(); if (!same && NG.IB.on()) NG.IB.fetch(false); break;
       case 'members': html = V.members(); break;
-      case 'member': m = M.member(r.id); html = m ? V.member(m) : V.notFound(); if (m && !same) crmPull(m.id, false); break;
+      case 'member': m = M.member(r.id); html = m ? V.member(m) : V.notFound(); if (m && !same) { crmPull(m.id, false); if (NG.IB.on()) NG.IB.fetch(false); } break;
       case 'lesson': s = M.session(r.id); if (s && s.status !== 'live') { location.replace('#/review/' + s.id); return; } html = s ? V.lesson(s) : V.notFound(); break;
       case 'review': s = M.session(r.id); if (s && s.status === 'live') { location.replace('#/lesson/' + s.id); return; } html = s ? V.review(s) : V.notFound(); break;
       case 'log': html = V.log(); break;
@@ -171,6 +171,7 @@
 
   // ---------- 회원 ----------
   I.q = function (el) { ui.q = el.value; var b = $('mlist'); if (b) b.innerHTML = V.memberListHtml(ui.q); };
+  I.ibq = function (el) { var b = $('iblist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'ibAssign'); };
   I.pq = function (el) { var b = $('plist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'startFor'); };
   A.memberForm = function (el) {
     var id = el.getAttribute('data-id'), m = id ? M.member(id) : null;
@@ -265,11 +266,57 @@
   };
   A.inbodyDel = function (el) {
     var rid = el.getAttribute('data-rid');
+    S.inbody.forEach(function (r) { if (r.id === rid && NG.IB) NG.IB.forget(r); });
     S.inbody = S.inbody.filter(function (r) { return r.id !== rid; });
     DB.del('inbody', rid).catch(function () { });
     closeSheet(); toast('삭제했습니다.'); render(true);
   };
 
+  // ---------- 지점 인바디 PC 받기 ----------
+  function ibRefresh() { if ((cur.name === 'home' || cur.name === 'settings' || cur.name === 'member') && !sheetOpen && !typing()) render(true); }
+  A.ibAdd = async function () {
+    var code = val('ib-code'); if (!code) { toast('연결 코드를 붙여 넣으세요.', 'warn'); return; }
+    var r = await NG.IB.add(code);
+    if (!r.ok) { toast(r.why, 'warn', 4000); return; }
+    toast(r.read ? '연결했습니다.' + (r.added ? ' 측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '') : '연결 코드를 넣었지만 아직 받지 못했습니다. 아래 상태를 확인하세요.', r.read ? '' : 'warn', 5000);
+    render(true);
+  };
+  A.ibOff = function (el) {
+    var id = el.getAttribute('data-v');
+    confirmSheet('지점 연결 빼기', '이 기기에서 이 지점의 연결 코드를 지웁니다. 이미 회원 기록에 넣은 인바디는 그대로 남습니다.', '빼기', function () {
+      return NG.IB.remove(id).then(function () { toast('연결을 뺐습니다.'); render(true); });
+    }, true);
+  };
+  A.ibFetch = async function () {
+    var r = await NG.IB.fetch(true);
+    toast(r.ok ? (r.added ? '측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '새로 넣을 측정이 없습니다.') : '받지 못한 지점이 있습니다. 설정의 상태를 확인하세요.', r.ok ? '' : 'warn', 4000);
+    render(true);
+  };
+  A.ibHide = function (el) { NG.IB.dismiss(el.getAttribute('data-v')); toast('숨겼습니다.'); render(true); };
+  A.ibPick = function (el) {
+    var k = el.getAttribute('data-v'), it = NG.IB.item(k); if (!it) return;
+    ui.ibK = k;
+    var who = (it.who && it.who.name) || '이름 없음';
+    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">건강 관련 내용 기록에 동의한 회원에게만 넣을 수 있습니다.</p><label class="fld"><span>회원 검색</span><input type="search" data-inp="ibq" placeholder="이름 또는 초성" autocomplete="off"></label><div class="rows" id="iblist">' + V.memberListHtml('', 'ibAssign') + '</div>', '', { full: true });
+  };
+  A.ibAssign = function (el) {
+    var mid = el.getAttribute('data-id'), m = M.member(mid), k = ui.ibK; if (!m || !k) return;
+    if (!healthOk(m)) {
+      closeSheet();
+      confirmSheet('동의가 필요합니다', m.name + ' 회원은 건강 관련 내용 기록에 동의하지 않아 인바디를 넣을 수 없습니다. 동의서를 받으면 이 측정을 바로 넣습니다.', '동의서 받기', function () { ui.ibWait = { k: k, mid: mid }; go('#/consent/' + mid); });
+      return;
+    }
+    ibPut(k, m);
+  };
+  function ibPut(k, m) {
+    var it = NG.IB.item(k), r = NG.IB.assign(k, m.id);
+    closeSheet();
+    if (!r.ok) { toast(r.why === 'consent' ? '건강 관련 내용 기록 동의가 필요합니다.' : r.why, 'warn'); return; }
+    var ph = it && it.who && it.who.phone ? String(it.who.phone).replace(/\D/g, '') : '';
+    if (!m.phone && /^01\d{8,9}$/.test(ph)) { m.phone = ph; M.putMember(m); toast(m.name + ' 회원에게 넣었습니다. 회원 번호도 채웠습니다.'); }
+    else toast(m.name + ' 회원에게 넣었습니다.');
+    render(true);
+  }
   // 동의
   A.csSave = function (el) {
     var m = M.member(el.getAttribute('data-id')), c = $('sign'); if (!m) return;
@@ -278,6 +325,7 @@
     var sig = ''; try { sig = c.toDataURL('image/png'); } catch (e) { }
     m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
     M.putMember(m); ui.csEnd = false; toast('동의를 저장했습니다.');
+    if (NG.IB) { var w = ui.ibWait; ui.ibWait = null; if (w && w.mid === m.id && NG.IB.item(w.k)) NG.IB.assign(w.k, m.id); NG.IB.apply(); }
     var live = M.live();
     go(live && live.memberId === m.id ? '#/lesson/' + live.id : '#/member/' + m.id);
   };
@@ -1593,6 +1641,8 @@
     if (S.set.onboarded) persist();
     NG.Live.onChange = function () { if (cur.name === 'member' || cur.name === 'review') render(true); };
     NG.CRM.onChange = function () { if (cur.name === 'settings' && !sheetOpen && !typing()) render(true); };
+    NG.IB.onChange = function (r) { if (r && (r.added || cur.name === 'settings' || cur.name === 'home')) ibRefresh(); };
+    NG.IB.load().then(function () { if (NG.IB.on()) NG.IB.fetch(true); }, function () { });
     NG.CRM.load().then(function () { if (NG.CRM.on()) { NG.CRM.resume(); if (cur.name === 'settings' || cur.name === 'member') render(true); } }, function () { });
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
     NG.Live.probe(false).then(function (ok) { if (ok && location.origin !== L.PUBLIC_BASE && (cur.name === 'home' || cur.name === 'settings') && !sheetOpen && !typing()) render(true); }, function () { });

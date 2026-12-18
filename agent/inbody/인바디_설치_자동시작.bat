@@ -2,7 +2,7 @@
 title 인바디 자동 업로드 - 자동시작 설치
 echo.
 echo  ========================================================
-echo    피티앤골프 인바디 자동 업로드 - 자동시작 설치
+echo    내셔널짐 인바디 자동 업로드 - 자동시작 설치
 echo  ========================================================
 echo.
 
@@ -17,7 +17,11 @@ if errorlevel 1 (
 
 if not exist "%~dp0config.json" (
   copy /y "%~dp0config.sample.json" "%~dp0config.json" >nul
-  echo  config.json 을 만들었습니다. CSV 폴더: C:\LookinBody120\EMR\CSV
+  echo  config.json 을 만들었습니다. CSV 폴더는 config.json 의 watchDir 입니다.
+)
+if exist "%~dp0config.pt.sample.json" if not exist "%~dp0config.pt.json" (
+  copy /y "%~dp0config.pt.sample.json" "%~dp0config.pt.json" >nul
+  echo  config.pt.json 을 만들었습니다. PT 앱으로도 보냅니다.
 )
 if not exist "%~dp0config.json" (
   echo  [오류] config.json 을 만들지 못했습니다.
@@ -48,5 +52,6 @@ echo  지금 바로 실행합니다...
 start "" wscript.exe "%VBS%"
 echo.
 echo  기록은 이 폴더의 inbody-agent.log 에서 볼 수 있습니다.
+echo  PT 앱 연결 코드는 잠시 뒤 이 폴더의 PT앱_인바디_연결코드.txt 에 생깁니다.
 echo.
 pause

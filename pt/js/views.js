@@ -128,6 +128,7 @@
     }
     html += '<section class="card start-card"><h2 class="eyebrow">수업 시작</h2><p class="hero-n">' + (S.set.lessonMin || 50) + ':00<small>타이머</small></p><p class="sub">회원을 고르면 ' + (S.set.lessonMin || 50) + '분 타이머가 시작됩니다. 시간이 끝나면 수업 확인과 일지 초안이 자동으로 만들어집니다.</p>' +
       '<button class="btn primary big wide" data-act="pickMember"' + (live ? ' disabled' : '') + '>수업 시작</button>' + (live ? '<p class="hint">진행 중인 수업을 먼저 종료하세요.</p>' : '') + '</section>';
+    html += ibInbox();
     var drafts = S.sessions.filter(function (s) { return s.status === 'draft'; }).sort(function (a, b) { return b.startAt - a.startAt; });
     html += '<section class="card"><div class="card-h"><h2>검토할 일지</h2><span class="count' + (drafts.length ? ' warn' : '') + '">' + drafts.length + '</span></div>' +
       (drafts.length ? '<div class="rows">' + drafts.map(function (s) { return sesRow(s); }).join('') + '</div>' : '<p class="empty">검토할 일지가 없습니다.</p>') + '</section>';
@@ -517,6 +518,38 @@
       '<p class="hint">연결 열쇠는 이 기기에만 두고 백업 파일에 담지 않습니다. 폰을 바꾸면 다시 넣으세요.</p></section>';
   }
   V.crmCard = crmCard;
+  // 지점 인바디 PC 연결: 공용 PC 프로그램이 올린 측정값을 받아 회원 인바디 기록에 넣는다
+  function ibCard() {
+    var I = NG.IB; if (!I) return '';
+    var cs = I.codes();
+    var rows = cs.map(function (c) {
+      var st = c.err ? '<i class="dot bad"></i>' + esc(c.err) : c.at ? '<i class="dot good"></i>측정 ' + c.n + '건 · ' + U.hm(c.at) + ' 받음' : '<i class="dot off"></i>아직 받지 않음';
+      return '<div class="conn ib-conn"><span class="conn-l">' + esc(c.branch || '지점 이름 받기 전') + '</span><span class="conn-v">' + st + '</span><button class="link danger" data-act="ibOff" data-v="' + esc(c.id) + '">빼기</button></div>';
+    }).join('');
+    return '<section class="card"><div class="card-h"><h2>인바디 자동 받기</h2>' + (cs.length ? '<button class="btn ghost sm" data-act="ibFetch">지금 받기</button>' : '') + '</div>' +
+      '<p class="sub">지점 공용 PC에서 인바디를 재면, 측정값이 이 앱으로 들어옵니다. 회원 정보의 휴대폰 번호와 인바디에 입력한 번호가 같고, 건강 관련 내용 기록에 동의한 회원이면 그 회원 기록에 바로 넣습니다. 나머지는 오늘 화면의 인바디 대기함에 모입니다.</p>' +
+      (rows || '<p class="empty">연결한 지점이 없습니다.</p>') +
+      (cs.length < 3 ? '<label class="fld"><span>연결 코드 넣기</span><input type="text" id="ib-code" placeholder="NGIB1. 로 시작하는 한 줄" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="btn-row"><button class="btn tonal" data-act="ibAdd">연결</button></div>' : '') +
+      '<p class="hint">연결 코드는 지점마다 하나이고, 공용 PC 프로그램 폴더의 “PT앱_인바디_연결코드.txt”에 있습니다. 코드는 이 기기에만 두고 백업 파일에 담지 않습니다. 폰을 바꾸면 다시 넣으세요.</p></section>';
+  }
+  V.ibCard = ibCard;
+  // 오늘 화면: 회원에게 아직 넣지 못한 인바디 측정
+  function ibRow(p) {
+    var why = p.reason === 'consent' ? '건강 내용 기록 동의 필요' : p.reason === 'many' ? '같은 번호 회원 여러 명' : '맞는 회원 없음';
+    return '<div class="row ib-row"><span class="row-main"><span class="row-t">' + esc(p.name || '이름 없음') + (p.tail ? ' · ' + esc(p.tail) : '') + '</span><span class="row-s">' + esc(p.date.slice(5).replace('-', '/')) + (p.time ? ' ' + esc(p.time.slice(0, 5)) : '') + (p.branch ? ' · ' + esc(p.branch) : '') + ' · ' + why + '</span></span>' +
+      '<span class="row-r ib-act"><button class="btn tonal sm" data-act="ibPick" data-v="' + esc(p.k) + '">회원 고르기</button><button class="link" data-act="ibHide" data-v="' + esc(p.k) + '">숨기기</button></span></div>';
+  }
+  function ibInbox() {
+    var I = NG.IB; if (!I || !I.on()) return '';
+    var p = I.pending(), n = p.mine.length + p.none.length;
+    if (!n) return '';
+    return '<section class="card"><div class="card-h"><h2>인바디 대기함</h2><span class="count warn">' + n + '</span></div>' +
+      '<p class="sub">지점 PC에서 받았지만 회원 기록에 넣지 못한 측정입니다. 측정값은 회원에게 넣은 뒤 회원 화면에서 보입니다.</p>' +
+      (p.mine.length ? '<div class="rows">' + p.mine.map(ibRow).join('') + '</div>' : '') +
+      (p.none.length ? '<details><summary>맞는 회원이 없는 측정 ' + p.none.length + '건 (다른 선생님 회원일 수 있음)</summary><div class="rows">' + p.none.map(ibRow).join('') + '</div></details>' : '') +
+      '</section>';
+  }
+  V.ibInbox = ibInbox;
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
     var seg = [180, 300], use = NG.AI.usage();
@@ -533,7 +566,7 @@
       '<section class="card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) +
       '<div class="legend"><span><i class="dot good"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
       '<p class="hint">피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다. AI 확인은 짧은 호출을 1~2회 사용합니다.</p></section>' +
-      crmCard() +
+      crmCard() + ibCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
@@ -553,6 +586,7 @@
       sec('무선 마이크', ['수신기를 폰에 꽂은 뒤 설정 → 마이크 → “고르기·시험”에서 목록에 나온 그 마이크를 고릅니다.', '“3초 녹음해서 듣기”로 소리가 마이크에서 들어오는지 확인합니다. 마이크를 손으로 톡톡 쳤을 때 크게 들리면 그 마이크로 녹음되는 것입니다.', '목록에 수신기가 나오지 않거나 폰 마이크 소리만 들리면 그 폰의 브라우저가 수신기를 받지 못하는 것입니다. 이때는 폰 마이크로 녹음됩니다.', '수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다. 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름과 소리 크기가 나옵니다.', '수신기가 빠지거나 3분 넘게 소리가 들어오지 않으면 화면과 소리로 알립니다. 폰에서 멀리 있으면 알림을 못 들을 수 있으니, 수업 사이에 화면을 한 번 확인하세요.', '송신기 전원이 꺼지거나 음소거가 되어도 폰은 녹음을 계속합니다. 이때는 받아쓴 글이 늘지 않습니다.']) +
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다.', '옷깃에 다는 무선 마이크를 쓰면 폰을 들고 다니지 않아도 됩니다. 쓰는 방법은 아래 “무선 마이크”에 있습니다.', '녹음이 안 되는 상황에서도 손 입력과 메모만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + NG.AI.usage().sttCap + '회, AI 정리 ' + NG.AI.usage().aiCap + '회까지만 씁니다. 다 쓰면 그날은 손으로 입력하고 다음 날 다시 쓸 수 있습니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.']) +
+      sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 설정 → 인바디 자동 받기에 지점 연결 코드를 한 번 넣으면 됩니다. 코드는 대표님이나 지점에서 받습니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 휴대폰 번호와 숫자가 같으면 같은 회원으로 봅니다.', '번호가 같은 회원이 1명이고 건강 관련 내용 기록에 동의한 회원이면 그 회원의 인바디 기록에 바로 들어갑니다.', '동의 전이거나, 같은 번호 회원이 여러 명이거나, 맞는 회원이 없으면 오늘 화면의 인바디 대기함에 모입니다. “회원 고르기”로 넣거나 “숨기기”로 치웁니다.', '앱을 열 때, 오늘 화면이나 회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 기록을 지우면 다시 들어오지 않습니다.']) +
       sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.']) +
       sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다. 예외: 운동일지 주소를 보낸 회원은 확정한 수업 최근 20개가 저장 서버에 올라갑니다(주소를 아는 사람만 열람).', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
       '</main>';

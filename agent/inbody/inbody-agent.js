@@ -1,8 +1,19 @@
 // =====================================================================
-//  Golf PT — 인바디 자동 업로드 (3호점 공용 PC)
+//  내셔널짐 인바디 자동 업로드 (지점 공용 PC — 피티앤골프·피티샵)
 // ---------------------------------------------------------------------
-//  인바디 PC 프로그램(LookinBody120)이 측정마다 폴더에 남기는 CSV 파일을 읽어
-//  피티앤골프 앱의 회원 인바디 기록으로 올린다.
+//  인바디 PC 프로그램(LookinBody 등)이 측정마다 폴더에 남기는 CSV 파일을 읽어
+//   ① 피티앤골프 앱의 회원 인바디 기록으로 올리고 (config 에 SUPABASE_URL·키가 있을 때 — 3호점)
+//   ② PT 수업일지 앱의 지점 받은편지함에 넣는다   (config 에 PT_INBOX 가 있을 때 — 1호점·3호점)
+//  ①만 쓰던 3호점 설정은 PT_INBOX 를 넣기 전까지 예전과 똑같이 동작한다.
+//
+//  PT 받은편지함 (②)
+//   · 저장 서버의 pti/<받은편지함 id>.json 한 파일. 최근 60일·최대 300건만 둔다.
+//   · 내용은 AES-256-GCM 으로 암호화한다. 열쇠는 이 PC 의 config.json 과, 연결 코드를 넣은 PT 앱 폰에만 있다.
+//     저장 서버(Cloudflare)에는 암호문만 남는다.
+//   · 회원 연결은 PT 앱(트레이너 폰)이 한다: 번호가 같은 회원이 1명이고 '건강 관련 내용 기록' 동의가 있으면 자동,
+//     아니면 앱의 인바디 대기함에서 트레이너가 고른다. 이 PC 는 PT 회원 명단을 모른다.
+//   · 연결 코드: PT_INBOX 가 "new" 이면 처음 실행 때 만들어 config.json 에 적고, 같은 폴더의
+//     'PT앱_인바디_연결코드.txt' 에 남긴다. 이 코드를 PT 앱 설정 → 인바디 자동 받기에 넣는다.
 //
 //  동작 원칙
 //   · 인바디 프로그램 폴더는 읽기만 한다 (파일 삭제·이동·수정 없음).
@@ -18,13 +29,14 @@
 //  실행
 //   node inbody-agent.js            → 감시 시작 (보통은 설치_자동시작.bat 으로 백그라운드 실행)
 //   node inbody-agent.js --test 파일.csv  → 아무것도 올리지 않고, 칸 연결·읽은 값만 화면에 보여 줌
+//   node inbody-agent.js --pt-check      → PT 받은편지함을 읽어 건수만 보여 줌(쓰지 않음)
 //
 //  저장 위치(앱과 같은 약속 — js/app_inbody.js 참고)
 //   · 회원 기록: assessments 표, item_key 'inbody_<기록id>', result '인바디', note = 기록 JSON
 //   · 대기함:    reports 표, member_id 'inbody_inbox', content.type 'inbody_pending'
 // =====================================================================
 'use strict';
-var INBODY_AGENT_VERSION = 1;
+var INBODY_AGENT_VERSION = 2;
 
 var fs = require('fs');
 var path = require('path');
@@ -45,11 +57,19 @@ function log(){
 }
 
 // ---------------- 설정 ----------------
+function readJson(p){ return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')); }
+// config.json + (있으면) config.pt.json 을 덮어 읽는다. config.pt.json = 이미 쓰던 3호점 PC 에 PT 앱 받은편지함만 더할 때 넣는 파일
 function loadConfig(){
-  var p = path.join(DIR, 'config.json');
-  if (!fs.existsSync(p)) return null;
-  try{ return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^﻿/, '')); }
-  catch(e){ log('🚨 config.json 을 읽지 못함:', e.message); return null; }
+  var p = path.join(DIR, 'config.json'), q = path.join(DIR, 'config.pt.json'), cfg = null;
+  if (fs.existsSync(p)){
+    try{ cfg = readJson(p); }
+    catch(e){ log('🚨 config.json 을 읽지 못함:', e.message); return null; }
+  }
+  if (fs.existsSync(q)){
+    try{ var o = readJson(q); cfg = cfg || {}; Object.keys(o).forEach(function(k){ cfg[k] = o[k]; }); cfg._ptFile = 'config.pt.json'; }
+    catch(e){ log('🚨 config.pt.json 을 읽지 못함:', e.message); }
+  }
+  return cfg;
 }
 function keyOrEmpty(v){ return (v && !/^\s*</.test(String(v))) ? String(v).trim() : ''; }
 
@@ -267,6 +287,85 @@ async function upload(sv, item){
   return '대기함으로 (' + mt.reason + ')';
 }
 
+// ---------------- PT 수업일지 앱 받은편지함 (②) ----------------
+var PT_KEEP_DAYS = 60, PT_KEEP_MAX = 300;
+var PT_CODE_RE = /^NGIB1\.([A-Za-z0-9_-]{24})\.([A-Za-z0-9_-]{43})$/;
+function b64u(buf){ return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function unb64u(s){ s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Buffer.from(s, 'base64'); }
+function newPtCode(){ return 'NGIB1.' + b64u(crypto.randomBytes(18)) + '.' + b64u(crypto.randomBytes(32)); }
+function parsePtCode(code){
+  var m = PT_CODE_RE.exec(String(code || '').trim()); if (!m) return null;
+  var key = unb64u(m[2]); if (key.length !== 32) return null;
+  return {id:m[1], key:key};
+}
+// 암호화: AES-256-GCM, 추가 인증 자료 = 'NGIB1:' + id (다른 받은편지함 파일과 바꿔치기 방지). ct = 암호문 + 인증 태그(브라우저 WebCrypto 와 같은 모양)
+function ptSeal(pc, obj){
+  var iv = crypto.randomBytes(12);
+  var c = crypto.createCipheriv('aes-256-gcm', pc.key, iv); c.setAAD(Buffer.from('NGIB1:' + pc.id));
+  var ct = Buffer.concat([c.update(Buffer.from(JSON.stringify(obj), 'utf8')), c.final(), c.getAuthTag()]);
+  return {v:1, iv:b64u(iv), ct:b64u(ct)};
+}
+function ptOpen(pc, box){
+  if (!box || box.v !== 1 || !box.iv || !box.ct) throw new Error('받은편지함 형식이 다름');
+  var iv = unb64u(box.iv), all = unb64u(box.ct);
+  if (iv.length !== 12 || all.length < 17) throw new Error('받은편지함 형식이 다름');
+  var d = crypto.createDecipheriv('aes-256-gcm', pc.key, iv); d.setAAD(Buffer.from('NGIB1:' + pc.id)); d.setAuthTag(all.slice(all.length - 16));
+  try{ return JSON.parse(Buffer.concat([d.update(all.slice(0, all.length - 16)), d.final()]).toString('utf8')); }
+  catch(e){ throw new Error('받은편지함을 풀지 못함 — 연결 코드가 다른 PC 의 것인지 확인'); }
+}
+function PtBox(cfg){
+  this.pc = parsePtCode(cfg.PT_INBOX);
+  this.url = String(cfg.R2_WORKER_URL || '').replace(/\/+$/, '');
+  this.key = keyOrEmpty(cfg.R2_API_KEY);
+  this.branch = String(cfg.branch || '').slice(0, 20);
+}
+PtBox.prototype.ok = function(){ return !!(this.pc && /^https:\/\//.test(this.url)); };
+PtBox.prototype.addr = function(){ return this.url + '/pti/' + this.pc.id + '.json'; };
+PtBox.prototype.read = async function(){
+  var r = await fetch(this.addr() + '?t=' + Date.now(), {cache:'no-store'});
+  if (r.status === 404) return {v:1, branch:this.branch, items:[]};
+  if (!r.ok) throw new Error('받은편지함 읽기 ' + r.status);
+  var o = ptOpen(this.pc, await r.json());
+  if (!o || !Array.isArray(o.items)) throw new Error('받은편지함 내용이 이상함');
+  return o;
+};
+// 새 측정을 더해 다시 쓴다. 읽기에 실패하면 쓰지 않는다(남의 기록을 지우지 않게).
+PtBox.prototype.add = async function(items){
+  var box = await this.read(), have = {};
+  box.items.forEach(function(x){ if (x && x.k) have[x.k] = 1; });
+  items.forEach(function(x){ if (!have[x.k]){ box.items.push(x); have[x.k] = 1; } });
+  var cut = new Date(Date.now() - PT_KEEP_DAYS * 86400000).toISOString().slice(0, 10);
+  box.items = box.items.filter(function(x){ return x && x.rec && x.rec.date >= cut; })
+    .sort(function(a, b){ var p = a.rec.date + (a.rec.time || ''), q = b.rec.date + (b.rec.time || ''); return p < q ? -1 : p > q ? 1 : 0; })
+    .slice(-PT_KEEP_MAX);
+  box.v = 1; box.branch = this.branch; box.at = new Date().toISOString();
+  var h = {'Content-Type':'application/json'}; if (this.key) h['X-API-Key'] = this.key;
+  var r = await fetch(this.addr(), {method:'PUT', headers:h, body:JSON.stringify(ptSeal(this.pc, box))});
+  if (!r.ok) throw new Error('받은편지함 쓰기 ' + r.status + ' ' + (await r.text()).slice(0, 120) + (r.status === 400 ? ' — 저장 서버(워커)를 새 코드로 배포했는지 확인' : ''));
+  return box.items.length;
+};
+// 받은편지함 한 건: 이름·번호는 PT 앱이 회원을 찾는 데만 쓰고 기록에는 넣지 않는다
+function ptItem(it){
+  var r = it.rec, rec = {date:r.date, time:r.time || ''};
+  ['w', 'smm', 'bfm', 'pbf', 'bmi', 'bmr', 'vfl', 'score'].forEach(function(k){ if (r[k] != null) rec[k] = r[k]; });
+  return {k:it.key, who:{name:it.who.name || '', phone:it.who.phone || ''}, rec:rec};
+}
+// "new" 면 코드를 만들어 config.json 과 안내 파일에 적는다
+function ensurePtCode(cfg){
+  if (String(cfg.PT_INBOX || '').trim().toLowerCase() !== 'new') return;
+  var code = newPtCode(), p = path.join(DIR, cfg._ptFile || 'config.json');
+  try{
+    var o = readJson(p); o.PT_INBOX = code;
+    fs.writeFileSync(p, JSON.stringify(o, null, 2));
+    cfg.PT_INBOX = code;
+    fs.writeFileSync(path.join(DIR, 'PT앱_인바디_연결코드.txt'),
+      '내셔널짐 PT 수업일지 앱 - 인바디 연결 코드' + (cfg.branch ? ' (' + cfg.branch + ')' : '') + '\r\n\r\n' + code + '\r\n\r\n' +
+      'PT 앱 → 설정 → 인바디 자동 받기 → 연결 코드에 위 한 줄을 그대로 붙여 넣습니다.\r\n' +
+      '이 코드가 있으면 이 지점 인바디 결과를 읽을 수 있으니 트레이너 폰에만 넣고 다른 곳에 올리지 마세요.\r\n');
+    log('PT 앱 연결 코드를 새로 만들었음 → PT앱_인바디_연결코드.txt (' + (cfg._ptFile || 'config.json') + ' 에도 적음)');
+  }catch(e){ log('🚨 PT 연결 코드를 config.json 에 적지 못함:', e.message); }
+}
+
 // ---------------- 상태 ----------------
 function loadState(){ try{ return JSON.parse(fs.readFileSync(STATE, 'utf8')); }catch(e){ return {files:{}, rows:{}, started:new Date().toISOString()}; } }
 function saveState(st){
@@ -286,7 +385,11 @@ function listCsv(dir, depth){
 }
 
 // ---------------- 감시 ----------------
-async function tick(cfg, sv, st, firstRun){
+// targets: {golf: Server|null, pt: PtBox|null}. 옛 호출 tick(cfg, sv, st, firstRun) 도 그대로 받는다(golf 만).
+async function tick(cfg, targets, st, firstRun){
+  if (targets && !('golf' in targets) && !('pt' in targets)) targets = {golf:targets, pt:null};
+  var golf = targets.golf || null, pt = targets.pt || null;
+  st.pt = st.pt || {};
   var dirs = [].concat(cfg.watchDir || cfg.watchDirs || []).filter(Boolean);
   var files = [];
   dirs.forEach(function(d){ files = files.concat(listCsv(d, cfg.subfolders === false ? 0 : 2)); });
@@ -298,14 +401,27 @@ async function tick(cfg, sv, st, firstRun){
     if (Date.now() - s.mtimeMs < 3000) continue;      // 아직 쓰는 중일 수 있음 → 다음 차례
     var res; try{ res = readFileRows(f, cfg.columns); }catch(e){ log('⚠️ 읽기 실패', path.basename(f), e.message); st.files[f] = sig; continue; }
     if (res.error){ if (!st.bad || !st.bad[f]){ log('⚠️', path.basename(f), res.error, '— 칸 이름:', (res.header || []).join(' | ')); st.bad = st.bad || {}; st.bad[f] = 1; } st.files[f] = sig; continue; }
-    var sent = 0, waiting = 0, failed = 0;
+    var sent = 0, waiting = 0, failed = 0, ptNew = [];
     for (var j = 0; j < res.rows.length; j++){
       var it = res.rows[j];
-      if (st.rows[it.key]) continue;
       // 처음 켤 때 이미 있던 옛 측정은 올리지 않는다(processExisting 이 true 면 올림)
-      if (firstRun && !cfg.processExisting){ st.rows[it.key] = 'skip:' + new Date().toISOString(); continue; }
-      try{ var how = await upload(sv, it); st.rows[it.key] = new Date().toISOString(); if (how.indexOf('대기함') === 0) waiting++; else sent++; log('✓', it.rec.date, it.rec.time || '', '체중', it.rec.w, '→', how); }
-      catch(e){ failed++; log('✗ 올리기 실패(다음 차례에 다시):', e.message); break; }
+      if (firstRun && !cfg.processExisting){
+        if (!st.rows[it.key]) st.rows[it.key] = 'skip:' + new Date().toISOString();
+        if (!st.pt[it.key]) st.pt[it.key] = 'skip';
+        continue;
+      }
+      if (golf && !st.rows[it.key]){
+        try{ var how = await upload(golf, it); st.rows[it.key] = new Date().toISOString(); if (how.indexOf('대기함') === 0) waiting++; else sent++; log('✓', it.rec.date, it.rec.time || '', '체중', it.rec.w, '→', how); }
+        catch(e){ failed++; log('✗ 올리기 실패(다음 차례에 다시):', e.message); break; }
+      }
+      if (pt && !st.pt[it.key]) ptNew.push(it);
+    }
+    if (pt && ptNew.length){
+      try{
+        var n = await pt.add(ptNew.map(ptItem));
+        ptNew.forEach(function(x){ st.pt[x.key] = new Date().toISOString(); log('✓', x.rec.date, x.rec.time || '', '체중', x.rec.w, '→ PT 앱 받은편지함'); });
+        log('PT 받은편지함', ptNew.length, '건 추가 · 보관', n, '건');
+      }catch(e){ failed++; log('✗ PT 받은편지함 실패(다음 차례에 다시):', e.message); }
     }
     if (!failed) st.files[f] = sig;
     if (sent || waiting) log('파일', path.basename(f), '· 회원 기록', sent, '· 대기함', waiting);
@@ -326,23 +442,37 @@ async function main(){
     res.rows.slice(-5).forEach(function(x){ var r = x.rec; console.log('  ' + r.date + ' ' + (r.time || '') + '  번호끝 ' + (x.who.phone ? x.who.phone.slice(-4) : '없음') + '  체중 ' + r.w + ' 골격근 ' + (r.smm == null ? '-' : r.smm) + ' 체지방률 ' + (r.pbf == null ? '-' : r.pbf) + ' BMI ' + (r.bmi == null ? '-' : r.bmi) + ' 점수 ' + (r.score == null ? '-' : r.score)); });
     process.exit(0);
   }
+  if (argv[0] === '--pt-check'){
+    var pb = new PtBox(cfg);
+    if (!pb.ok()){ console.log('❌ config.json 의 PT_INBOX(NGIB1.로 시작) 와 R2_WORKER_URL 을 확인하세요'); process.exit(1); }
+    try{ var bx = await pb.read(); console.log('PT 받은편지함 읽기 성공 · ' + bx.items.length + '건 · 지점 ' + (bx.branch || '-') + ' · 마지막 쓰기 ' + (bx.at || '-')); process.exit(0); }
+    catch(e){ console.log('❌', e.message); process.exit(2); }
+  }
   log('===== 인바디 자동 업로드 v' + INBODY_AGENT_VERSION + ' 시작 =====');
-  if (!cfg.SUPABASE_URL || !keyOrEmpty(cfg.SUPABASE_ANON_KEY)){ log('🚨 config.json 의 SUPABASE_URL / SUPABASE_ANON_KEY 가 비어 있음 — 올릴 수 없음'); }
+  ensurePtCode(cfg);
+  var useGolf = !!(cfg.SUPABASE_URL && keyOrEmpty(cfg.SUPABASE_ANON_KEY)) && cfg.golf !== false;
+  var ptBox = String(cfg.PT_INBOX || '').trim() ? new PtBox(cfg) : null;
+  if (ptBox && !ptBox.ok()){ log('🚨 PT_INBOX 또는 R2_WORKER_URL 형식이 맞지 않음 — PT 앱으로 보내지 않음'); ptBox = null; }
+  log('보낼 곳:', (useGolf ? '피티앤골프 앱' : '') + (useGolf && ptBox ? ' + ' : '') + (ptBox ? 'PT 수업일지 앱' + (cfg.branch ? '(' + cfg.branch + ')' : '') : '') || '(없음)');
+  if (!useGolf && !ptBox){ log('🚨 보낼 곳이 없음 — config.json 의 SUPABASE_URL·SUPABASE_ANON_KEY(피티앤골프 앱) 또는 PT_INBOX(PT 앱)를 넣으세요'); }
   var dirs = [].concat(cfg.watchDir || cfg.watchDirs || []).filter(Boolean);
   if (!dirs.length) log('🚨 config.json 의 watchDir(인바디 CSV 저장 폴더)가 비어 있음');
   dirs.forEach(function(d){ log('감시 폴더:', d, fs.existsSync(d) ? '' : '(❗ 폴더 없음)'); });
-  var sv = new Server(cfg);
+  var sv = useGolf ? new Server(cfg) : null;
   var st = loadState();
   var firstRun = !fs.existsSync(STATE);
+  // 이미 쓰던 PC 에 PT 받은편지함을 처음 켰을 때: 그동안 처리한 측정은 PT 로 다시 보내지 않는다
+  if (ptBox && !firstRun && !st.ptOn){ st.pt = st.pt || {}; Object.keys(st.rows).forEach(function(k){ if (!st.pt[k]) st.pt[k] = 'pre'; }); st.ptOn = new Date().toISOString(); saveState(st); }
+  else if (ptBox && !st.ptOn){ st.ptOn = new Date().toISOString(); }
   var every = Math.max(5, +cfg.intervalSec || 10) * 1000;
   var lastBeat = 0;
   for (;;){
     if (fs.existsSync(STOP)){ log('중지 요청 → 종료'); process.exit(0); }   // 플래그는 런처(start-hidden.vbs)가 지우고 재시작하지 않음
-    try{ await tick(cfg, sv, st, firstRun); }catch(e){ log('⚠️', e.message); }
+    try{ await tick(cfg, {golf:sv, pt:ptBox}, st, firstRun); }catch(e){ log('⚠️', e.message); }
     if (firstRun){ firstRun = false; saveState(st); log('처음 실행 — 이미 있던 측정은 건너뜀(이후 새 측정만 올림)'); }
     if (Date.now() - lastBeat > 30 * 60000){ lastBeat = Date.now(); log('감시 중 · 처리한 측정 누적', Object.keys(st.rows).length); }
     await new Promise(function(r){ setTimeout(r, every); });
   }
 }
 if (require.main === module) main();
-module.exports = {parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, digits:digits, upload:upload, Server:Server, tick:tick, _cache:function(){ return _cache; }};
+module.exports = {parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, digits:digits, upload:upload, Server:Server, tick:tick, PtBox:PtBox, ptSeal:ptSeal, ptOpen:ptOpen, parsePtCode:parsePtCode, newPtCode:newPtCode, ptItem:ptItem, ensurePtCode:ensurePtCode, loadConfig:loadConfig, _cache:function(){ return _cache; }};
