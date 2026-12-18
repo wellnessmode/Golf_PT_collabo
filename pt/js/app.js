@@ -86,7 +86,7 @@
     switch (r.name) {
       case 'home': html = V.home(); break;
       case 'members': html = V.members(); break;
-      case 'member': m = M.member(r.id); html = m ? V.member(m) : V.notFound(); break;
+      case 'member': m = M.member(r.id); html = m ? V.member(m) : V.notFound(); if (m && !same) crmPull(m.id, false); break;
       case 'lesson': s = M.session(r.id); if (s && s.status !== 'live') { location.replace('#/review/' + s.id); return; } html = s ? V.lesson(s) : V.notFound(); break;
       case 'review': s = M.session(r.id); if (s && s.status === 'live') { location.replace('#/lesson/' + s.id); return; } html = s ? V.review(s) : V.notFound(); break;
       case 'log': html = V.log(); break;
@@ -180,6 +180,7 @@
       fld('주의사항 (운동할 때 조심할 점)', '<textarea id="mf-caution" rows="2" placeholder="예: 오른쪽 무릎이 깊게 굽힐 때 불편함">' + esc(m ? m.caution : '') + '</textarea>') +
       fld('연락처 (선택)', '<input id="mf-phone" type="tel" maxlength="20" autocomplete="off" value="' + esc(m ? m.phone : '') + '">') +
       fld('메모 (선택)', '<input id="mf-memo" type="text" maxlength="80" value="' + esc(m ? m.memo : '') + '">') +
+      (NG.CRM && NG.CRM.on() ? fld('CRM 회원번호 (선택)', '<input id="mf-crm" type="text" maxlength="40" autocomplete="off" placeholder="CRM에 있는 회원번호" value="' + esc(m ? m.crmId || '' : '') + '">') : '') +
       '<p class="hint">주의사항은 수업 화면에 항상 보입니다. 건강 관련 내용 기록에 동의한 회원만 AI가 다음 수업 계획을 만들 때 참고합니다.</p>';
     openSheet('member', m ? '회원 정보 수정' : '회원 추가', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="memberSave"' + (m ? ' data-id="' + m.id + '"' : '') + '>저장</button>');
   };
@@ -188,9 +189,17 @@
     var id = el.getAttribute('data-id'), name = val('mf-name');
     if (!name) { toast('이름을 입력하세요.', 'warn'); return; }
     var d = { name: name, goal: val('mf-goal'), caution: val('mf-caution'), phone: val('mf-phone'), memo: val('mf-memo') };
+    if ($('mf-crm')) {
+      var cid = val('mf-crm');
+      if (cid && !NG.CRM.ID_RE.test(cid)) { toast('CRM 회원번호는 영문·숫자·-·_ 40자 이내로 넣으세요.', 'warn'); return; }
+      d.crmId = cid;
+    }
     if (id) {
       var m = M.member(id); if (!m) return;
-      Object.assign(m, d); M.putMember(m); closeSheet(); toast('저장했습니다.'); render(true);
+      var crmChanged = 'crmId' in d && (m.crmId || '') !== d.crmId;
+      Object.assign(m, d); if (crmChanged) delete m.crm;
+      M.putMember(m); closeSheet(); toast('저장했습니다.'); render(true);
+      if (crmChanged && d.crmId) crmPull(m.id, true);
     } else {
       var q = parseInt(val('mf-pack'), 10) || 0;
       var nm = M.addMember(d, Math.max(0, Math.min(500, q)));
@@ -1136,6 +1145,27 @@
     var ok = await shareUrl(url, '[내셔널짐] ' + m.name + ' 회원님, ' + U.mdw(s.startAt) + ' PT 운동일지입니다.');
     if (ok) { s.sharedAt = Date.now(); M.putSession(s); }
   };
+  // ---- 내셔널짐 CRM ----
+  function crmPull(mid, force) {
+    if (!NG.CRM || !NG.CRM.on()) return;
+    NG.CRM.pull(mid, force).then(function (c) { if (c && cur.name === 'member' && cur.id === mid && !sheetOpen && !typing()) render(true); }, function () { });
+  }
+  A.crmSave = async function () {
+    var r = await NG.CRM.setConf(val('crm-url'), val('crm-key'));
+    if (!r.ok) { toast(r.why, 'warn'); return; }
+    if (!NG.CRM.on()) { toast(val('crm-url') ? '연결 열쇠를 넣으세요.' : 'CRM 연결을 껐습니다.', val('crm-url') ? 'warn' : ''); render(true); return; }
+    var p = await NG.CRM.ping();
+    toast(p.ok ? 'CRM에 연결했습니다.' : '저장했지만 연결 확인이 안 됩니다(' + p.why + ').', p.ok ? '' : 'warn', 5000);
+    if (p.ok) NG.CRM.resume();
+    render(true);
+  };
+  A.crmPing = async function () { var p = await NG.CRM.ping(); toast(p.ok ? 'CRM 연결이 정상입니다.' : 'CRM에 연결하지 못했습니다(' + p.why + ').', p.ok ? '' : 'warn', 5000); };
+  A.crmRetry = async function () { await NG.CRM.retry(); var b = NG.CRM.stuck().length; toast(b ? '아직 ' + b + '건을 보내지 못했습니다.' : '모두 보냈습니다.', b ? 'warn' : ''); render(true); };
+  A.crmOff = function () {
+    confirmSheet('CRM 연결 끊기', '이 기기의 CRM 주소와 열쇠를 지웁니다. 아직 보내지 못한 수업은 다시 연결하면 보냅니다.', '연결 끊기', function () {
+      return NG.CRM.setConf('', '').then(function () { toast('CRM 연결을 껐습니다.'); render(true); });
+    }, true);
+  };
   A.liveSend = async function (el) {
     var m = M.member(el.getAttribute('data-id')); if (!liveFor(m)) return;
     if (!M.sessionsOf(m.id).some(function (s) { return s.status === 'done'; })) { toast('확정한 수업이 하나 이상 있어야 보낼 수 있습니다.', 'warn'); return; }
@@ -1562,6 +1592,8 @@
     registerSW();
     if (S.set.onboarded) persist();
     NG.Live.onChange = function () { if (cur.name === 'member' || cur.name === 'review') render(true); };
+    NG.CRM.onChange = function () { if (cur.name === 'settings' && !sheetOpen && !typing()) render(true); };
+    NG.CRM.load().then(function () { if (NG.CRM.on()) { NG.CRM.resume(); if (cur.name === 'settings' || cur.name === 'member') render(true); } }, function () { });
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
     NG.Live.probe(false).then(function (ok) { if (ok && location.origin !== L.PUBLIC_BASE && (cur.name === 'home' || cur.name === 'settings') && !sheetOpen && !typing()) render(true); }, function () { });
     if (S.members.some(function (m) { return m.rid; })) NG.Live.resume();

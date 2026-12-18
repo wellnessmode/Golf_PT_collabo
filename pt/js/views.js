@@ -221,6 +221,15 @@
       '<button class="link danger" data-act="liveOff" data-id="' + m.id + '">주소 끄기(회원이 그만 받길 원할 때)</button></section>';
   }
   V.liveCard = liveCard;
+  function crmRow(m, p) {
+    if (!NG.CRM || !NG.CRM.on() || m.sample) return '';
+    if (!m.crmId) return '<p class="hint">CRM 회원번호가 없어 CRM과 횟수를 맞추지 않습니다. “수정”에서 넣을 수 있습니다.</p>';
+    var c = m.crm;
+    if (!c) return '<p class="hint">CRM 회원번호 ' + esc(m.crmId) + ' · CRM 횟수를 읽는 중입니다.</p>';
+    if (c.err && c.total == null) return '<p class="hint">CRM 회원번호 ' + esc(m.crmId) + ' · 읽지 못함: ' + esc(c.err) + '</p>';
+    var diff = c.remain != null && c.remain !== p.remain;
+    return '<p class="hint">CRM 회원번호 ' + esc(m.crmId) + ' · CRM 남은 횟수 <b>' + (c.remain != null ? c.remain : '-') + '</b>' + (diff ? ' · 이 앱(' + p.remain + '회)과 다릅니다. 다른 기기에서 차감했거나 아직 보내지 못한 수업이 있을 수 있습니다.' : ' · 이 앱과 같음') + (c.err ? ' · 최근 읽기 실패: ' + esc(c.err) : '') + '</p>';
+  }
   V.member = function (m) {
     var p = M.pack(m.id), ses = M.sessionsOf(m.id), led = M.ledgerOf(m.id), live = M.live();
     var html = topSub(esc(m.name) + badge(m), '#/members', '<button class="btn ghost sm" data-act="memberForm" data-id="' + m.id + '">수정</button>');
@@ -231,6 +240,7 @@
       '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + p.used + '회 사용</span><span>등록 ' + p.total + '회</span></div>' +
       '<button class="btn primary big wide" data-act="startFor" data-id="' + m.id + '"' + (live ? ' disabled' : '') + '>수업 시작</button>' +
       '<div class="btn-row"><button class="btn tonal" data-act="inbodyForm" data-id="' + m.id + '">인바디 입력</button><a class="btn tonal" href="#/period/' + m.id + '">기간 리포트</a></div>' +
+      crmRow(m, p) +
       '<dl class="kv"><div><dt>목표</dt><dd>' + (m.goal ? esc(m.goal) : '미입력') + '</dd></div>' +
       (m.phone ? '<div><dt>연락처</dt><dd>' + esc(m.phone) + '</dd></div>' : '') + (m.memo ? '<div><dt>메모</dt><dd>' + esc(m.memo) + '</dd></div>' : '') + '</dl></section>';
     if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + esc(m.caution) + '</p></section>';
@@ -493,6 +503,20 @@
     var cls = r == null ? 'off' : r.ok ? 'good' : 'bad';
     return '<div class="conn"><span class="conn-l">' + label + '</span><span class="conn-v"><i class="dot ' + cls + '"></i>' + (r == null ? '확인 전' : esc(r.msg)) + '</span></div>';
   }
+  // 내셔널짐 CRM 연결: 수업 차감·취소를 CRM에 알리고, CRM의 등록 횟수를 받아 온다
+  function crmCard() {
+    var C = NG.CRM; if (!C) return '';
+    var c = C.conf(), n = C.pendingCount(), bad = C.stuck();
+    var st = !C.on() ? '<span class="conn-v">연결 안 함</span>' : bad.length ? '<span class="conn-v"><i class="dot bad"></i>보내지 못한 수업 ' + bad.length + '건 · ' + esc(bad[0].err || '') + '</span>' : n ? '<span class="conn-v"><i class="dot off"></i>보낼 수업 ' + n + '건</span>' : '<span class="conn-v"><i class="dot good"></i>모두 보냄</span>';
+    return '<section class="card"><div class="card-h"><h2>내셔널짐 CRM 연결</h2>' + (C.on() ? '<button class="btn ghost sm" data-act="crmPing">연결 확인</button>' : '') + '</div>' +
+      '<p class="sub">회원 정보에 CRM 회원번호를 넣은 회원만 주고받습니다. 수업을 확정하면 CRM에 1회 차감을, 확정을 되돌리거나 지우면 차감 취소를 보냅니다. 회원 화면을 열면 CRM의 등록 횟수를 받아 이 앱의 등록 횟수를 맞춥니다.</p>' +
+      '<label class="fld"><span>CRM 주소</span><input type="url" id="crm-url" placeholder="https://" autocomplete="off" value="' + esc(c.url) + '"></label>' +
+      '<label class="fld"><span>연결 열쇠' + (c.hasKey ? ' (넣어 둠 · 바꿀 때만 입력)' : '') + '</span><input type="password" id="crm-key" autocomplete="off" placeholder="' + (c.hasKey ? '••••••••' : 'CRM에서 받은 열쇠') + '"></label>' +
+      '<div class="conn"><span class="conn-l">상태</span>' + st + '</div>' +
+      '<div class="btn-row"><button class="btn tonal" data-act="crmSave">저장</button>' + (bad.length || n ? '<button class="btn tonal" data-act="crmRetry">다시 보내기</button>' : '') + (c.url ? '<button class="btn ghost" data-act="crmOff">연결 끊기</button>' : '') + '</div>' +
+      '<p class="hint">연결 열쇠는 이 기기에만 두고 백업 파일에 담지 않습니다. 폰을 바꾸면 다시 넣으세요.</p></section>';
+  }
+  V.crmCard = crmCard;
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
     var seg = [180, 300], use = NG.AI.usage();
@@ -509,6 +533,7 @@
       '<section class="card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) +
       '<div class="legend"><span><i class="dot good"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
       '<p class="hint">피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다. AI 확인은 짧은 호출을 1~2회 사용합니다.</p></section>' +
+      crmCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +

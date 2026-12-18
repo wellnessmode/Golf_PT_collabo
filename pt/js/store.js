@@ -105,6 +105,7 @@
   };
   M.deleteSession = function (sid) {
     var was = M.session(sid);
+    if (was && NG.CRM && S.ledger.some(function (l) { return l.sessionId === sid && l.type === 'use'; })) NG.CRM.lesson(was, false);
     S.ledger.filter(function (l) { return l.sessionId === sid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
     S.ledger = S.ledger.filter(function (l) { return l.sessionId !== sid; });
     S.sessions = S.sessions.filter(function (s) { return s.id !== sid; });
@@ -148,13 +149,16 @@
     if (method === 'auto') { s.confirm.cv = M.consentVer(m); s.confirm.ev = M.textRecord(s); }
     delete s.autoWait; delete s.autoMiss;
     M.putSession(s);
+    if (!already && NG.CRM) NG.CRM.lesson(s, true);   // CRM 회원번호가 있는 회원이면 1회 차감을 알린다
     return true;
   };
   M.unconfirm = function (s) {
+    var had = S.ledger.some(function (l) { return l.sessionId === s.id && l.type === 'use'; });
     S.ledger.filter(function (l) { return l.sessionId === s.id && l.type === 'use'; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
     S.ledger = S.ledger.filter(function (l) { return !(l.sessionId === s.id && l.type === 'use'); });
     s.confirm = null;
     M.putSession(s);
+    if (had && NG.CRM) NG.CRM.lesson(s, false);
   };
   M.transcript = function (s) {
     return (s.tx || []).slice().sort(function (a, b) { return a.q - b.q; }).map(function (x) { return x.t; }).filter(Boolean).join(' ');
