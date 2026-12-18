@@ -1,6 +1,6 @@
 /* 내셔널짐 PT 수업일지 — 로그인
    계정은 네 사람(오경석·이하은·최현승·이상렬). 저장 서버(/pt-auth)가 비밀번호를 확인하고 30일짜리 토큰을 준다.
-   처음 비밀번호로 들어오면 새 비밀번호를 정해야 들어간다. 토큰은 이 기기 localStorage 'ngpt_auth' 에만 두고 백업 파일에 담지 않는다.
+   처음 로그인할 때 각자 비밀번호를 정한다(미리 나눠 주는 비밀번호 없음). 최현승 계정은 다른 선생님 계정을 초기화할 수 있다. 토큰은 이 기기 localStorage 'ngpt_auth' 에만 두고 백업 파일에 담지 않는다.
    저장 서버가 아직 새 버전이 아니거나 처음 비밀번호가 서버에 없으면, 고른 이름으로 비밀번호 없이 들어가고(pending)
    서버가 준비되면 다음에 앱을 열 때 로그인 화면이 나온다. */
 (function (g) {
@@ -43,6 +43,19 @@
     token: function () { if (!st) st = read(); return valid(st) ? st.token : ''; },
     isAdmin: function () { return Auth.user() === ADMIN && !!Auth.token(); },
     // 결과: {ok, must} | {ok:false, why} | {ok:true, pending:true}
+    // 이름을 고르면: 아직 비밀번호를 정하지 않은 계정이면 {first:true}. 옛 서버·인터넷 끊김이면 {}
+    state: async function (u) {
+      if (USERS.indexOf(u) < 0) return {};
+      try { var r = await req({ op: 'state', u: u }); if (r.status === 200 && r.j.ok) return { first: !!r.j.first }; } catch (e) { }
+      return {};
+    },
+    // 최현승 계정만: 다른 선생님 계정 초기화(그 선생님은 다음 로그인 때 비밀번호를 새로 정함)
+    reset: async function (t) {
+      var tok = Auth.token(); if (!tok || Auth.user() !== ADMIN) return { ok: false, why: '최현승 계정으로 로그인해야 합니다.' };
+      var r; try { r = await req({ op: 'reset', t: t }, tok); } catch (e) { return { ok: false, why: e.message }; }
+      if (r.status === 200 && r.j.ok) return { ok: true };
+      return { ok: false, why: r.j.detail || '초기화하지 못했습니다(' + r.status + ').' };
+    },
     login: async function (u, p) {
       if (USERS.indexOf(u) < 0) return { ok: false, why: '이름을 고르세요.' };
       if (!p) return { ok: false, why: '비밀번호를 넣으세요.' };
@@ -53,13 +66,13 @@
         write({ u: u, pending: true, at: Date.now() });
         return { ok: true, pending: true };
       }
-      if (r.status === 200 && r.j.ok && r.j.must) return { ok: true, must: true };
+      if (r.status === 200 && r.j.ok && r.j.must) return { ok: true, must: true, first: !!r.j.first };
       if (r.status === 200 && r.j.ok && r.j.token) { write({ u: u, token: r.j.token, exp: r.j.exp, at: Date.now() }); return { ok: true }; }
       return { ok: false, why: r.j.detail || (r.status === 401 ? '비밀번호가 맞지 않습니다.' : '로그인하지 못했습니다(' + r.status + ').') };
     },
     change: async function (u, p, n) {
       if (USERS.indexOf(u) < 0) return { ok: false, why: '이름이 없습니다.' };
-      if (String(n || '').length < 6) return { ok: false, why: '새 비밀번호는 6자 이상으로 정해 주세요.' };
+      if (String(n || '').length < 6) return { ok: false, why: '비밀번호는 6자 이상으로 정해 주세요.' };
       var r;
       try { r = await req({ op: 'change', u: u, p: p, n: n }); }
       catch (e) { return { ok: false, why: e.message }; }
