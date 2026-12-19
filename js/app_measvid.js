@@ -18,6 +18,7 @@
 
 var MV_BEST_N = 5;               // 클럽마다 영상을 남기는 샷 수 (볼스피드 상위 N구)
 var MV_SETTLE_MS = 20*60000;     // 영상이 다 올라오기를 기다렸다가 확정하는 시간
+var MV_SETTLE_MAX_MS = 2*3600000; // 타석 PC 가 아직 영상을 올리는 중(_videoPending)이면 이 시간까지는 확정을 미룬다
 var MV_GIVEUP_DAYS = 30;         // 리포트가 쓰는 영상 등 못 지운 것이 남아도 이 날수가 지나면 정리를 끝낸다
 var MV_TICK_MAX = 8;             // 한 번 정리 때 처리하는 기록 수
 function mvDropDays(){ return (window.APP_CONFIG && APP_CONFIG.SHOT_VIDEO_KEEP_DAYS) || 3; }
@@ -123,6 +124,8 @@ function _mvPut(mid, rec){ _tmPut(mid, rec.id, rec); }
 async function mvFinalize(mid, rec){
   var ids=mvRecIds(rec);
   var rows=await _mvShots(ids); if(!rows) return false;
+  // 타석 PC 가 이 측정의 영상을 아직 올리는 중이면 기다린다(늦게 붙는 영상이 선별에서 빠져 지워지지 않게) — 최대 2시간
+  if(Date.now()-rec.vs.at < MV_SETTLE_MAX_MS && ids.some(function(id){ var r=rows[id]; return r && r.data && r.data._videoPending; })) return false;
   var hasBy=[], noVid=0;
   rec.clubs.forEach(function(c, ci){
     var has={}, any=false;
@@ -153,6 +156,8 @@ async function mvCleanup(mid, rec){
     if(!rep) return false;   // 리포트 목록을 못 받음 → 이번엔 지우지 않음
     var tid={}; targets.forEach(function(s){ tid[s.id]=1; });
     var keep=_keysInUse(tid);
+    // 같은 측정의 남기는 샷(보관·손으로 저장)이 같은 파일을 쓰고 있으면 지우지 않는다 — 이 기기의 최근 샷 목록 밖이어도 놓치지 않게 서버에서 받은 값으로
+    ids.forEach(function(id){ var s=rows[id]; if(s && !tid[id]) shotVideoKeys(s).forEach(function(k){ keep[k]=1; }); });
     var jobs=[];
     targets.forEach(function(s){
       var ks=shotVideoKeys(s,'video'), k2=ks.filter(function(k){ return !keep[k] && !rep[k]; });
