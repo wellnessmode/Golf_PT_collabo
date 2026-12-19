@@ -9,6 +9,7 @@
 //  · 표준편차는 트랙맨(TPS) 화면의 ± 와 같은 방식(÷n). 값이 안 잡힌 샷은 그 항목 계산에서만 빠지고, 몇 구로 계산했는지 같이 보인다.
 //  · 기록이 둘 이상이면 첫 측정(비포) → 최근 측정(애프터) 비교가 자동으로 나온다 — 샷마다 비포·애프터를 누를 필요 없음.
 //  · 측정한 날의 일지 [트랙맨] 줄에 측정값이 자동으로 붙는다(회원에게 보여 줄 수치만 — 볼스피드·캐리·좌우 탄착 폭).
+//  · (v10.08) 영상도 고르지 않는다 — 클럽마다 볼스피드 상위 5구의 영상만 자동으로 보관하고 나머지 영상은 3일 뒤 지운다(app_measvid.js).
 //
 // 저장 위치 — DB 표·칸을 새로 만들지 않는다 (인바디 기록과 같은 방식, Supabase 에서 SQL 을 실행할 필요 없음)
 //  · 기록 1건 = assessments 표의 행 1개. item_key 'tmm_<날짜>_<구간>', result '측정'(지운 기록은 '삭제'), note 에 기록 내용(JSON).
@@ -22,7 +23,7 @@ var MEAS_N = 10;          // 클럽마다 계산에 넣는 샷 수 (마지막 N�
 var MEAS_KEEP = 18;       // 기록 하나에 클럽마다 담아 두는 샷 수 상한 (계산 10구 + 그 앞 연습구)
 var MEAS_TOL = 120000;    // 타석 PC 시계 오차 허용 — 샷 자동 저장(reconcileAgentShots)과 같은 2분
 var MEAS_MARK = '측정(평균±표준편차)';   // 일지 [트랙맨] 줄에서 측정값이 시작되는 표시
-// 기록에 담는 샷 1개의 칸 순서 (i 샷 id 앞 8자 · t 기록 기준 시각에서 몇 초 뒤 · 나머지는 m, m/s, °)
+// 기록에 담는 샷 1개의 칸 순서 (i 샷 id(v10.07 까지의 기록은 앞 8자) · t 기록 기준 시각에서 몇 초 뒤 · 나머지는 m, m/s, °)
 var MEAS_COLS = ['i','t','bs','cs','ca','fa','cp','fp','aa','sd','sm'];
 // 계산 항목 — 이 목록만 고치면 표·비교·일지 문구가 같이 바뀐다 (회원 자료를 줄일 때 여기서 뺀다)
 //  grp: 'm' 회원에게 보여 줄 수치 · 't' 트레이너 참고 수치 / good: 1 클수록 좋음 · -1 작을수록 좋음 · 0 방향 판단 없음
@@ -93,7 +94,7 @@ function measBuildClubs(shots, t0){
     var rows=L.map(function(v,i){
       if(i<cut) x.push(i);
       return MEAS_COLS.map(function(k){
-        if(k==='i') return v.id.slice(0,8);
+        if(k==='i') return v.id;   // v10.08 — 샷 id 전체(영상 자동 선별이 이 id 로 샷을 찾는다). 그 전 기록은 앞 8자
         if(k==='t') return isNaN(v.time) ? 0 : Math.round((v.time-t0)/1000);
         return v[k]==null ? null : v[k];
       });
@@ -155,8 +156,10 @@ function measSaveRecord(mid, shots, opt){
   var rec={v:1, date:date, t0:t0, src:opt.src||'day', by:S.currentUser||'', at:new Date().toISOString(), cols:MEAS_COLS.join(','), clubs:clubs};
   if(opt.from) rec.from=opt.from; if(opt.to) rec.to=opt.to; if(opt.bay) rec.bay=opt.bay;
   var id=date.replace(/-/g,'')+'_'+(opt.from ? Number(opt.from).toString(36) : 'd'+Date.now().toString(36));
+  try{ if(typeof mvPickRecord==='function') mvPickRecord(rec); }catch(e){}   // 영상 자동 선별 — 클럽마다 볼스피드 상위 5구 (v10.08, app_measvid.js)
   _tmPut(mid, id, rec);
   rec.id=id;
+  try{ if(typeof mvAfterRecord==='function') mvAfterRecord(mid, rec); }catch(e){}   // 고른 샷에 영상 보관 표시 · 20분 뒤 확정
   var m=(S.members||[]).find(function(x){ return x.id===mid; });
   try{ logActivity('트랙맨 측정 기록', mid, date+' · '+measSummary(rec)); }catch(e){}
   try{ logAudit('assess','트랙맨 측정 기록', m?m.name:'', {date:date, src:rec.src, clubs:measSummary(rec)}); }catch(e){}
@@ -187,7 +190,17 @@ function measToggleShot(id, ci, si){
   if(x.length>=c.s.length){ alert('계산에 넣을 샷이 하나는 있어야 합니다.'); return; }
   if(x.length) c.x=x; else delete c.x;
   r.editBy=S.currentUser||''; r.editAt=new Date().toISOString();
+  // 영상 선별(v10.08) — 계산에서 뺀 샷은 보관 영상에서도 뺀다. 자동 선별 클럽은 다시 고른다(나머지 영상을 지우기 전까지만)
+  var mvCh=false;
+  try{
+    if(r.vs && !r.vs.cl && typeof mvPickRecord==='function'){
+      if(c.bm){ var b2=(c.b||[]).filter(function(i){ return x.indexOf(i)===-1; }); if(b2.length!==(c.b||[]).length){ c.b=b2; mvCh=true; } }
+      else mvCh=mvPickRecord(r);
+      if(mvCh) r.vs.fin=0;   // 다음 정리 때 영상이 있는 샷으로 다시 확정
+    }
+  }catch(e){ mvCh=false; }
   _tmPut(mid, id, r);
+  try{ if(mvCh && typeof mvAfterRecord==='function') mvAfterRecord(mid, r); }catch(e){}
   render();
 }
 
@@ -236,7 +249,7 @@ function measLiveFinish(bayId, quiet){
   save();
   if(!quiet){
     render();
-    if(rec) liveToast('✓ 측정 기록 저장 — '+measSummary(rec),'ok');
+    if(rec) liveToast('✓ 측정 기록 저장 — '+measSummary(rec)+(rec.vs ? ' · 볼스피드 상위 '+(rec.vs.n||5)+'구 영상 자동 보관' : ''),'ok');
     else liveToast('측정 구간에 저장된 샷이 없어 기록을 만들지 않았습니다','err');
   }
   return rec;
@@ -262,7 +275,7 @@ function measLiveHtml(bayId, act){
     var cnt=_measLiveCounts(measLiveShots(bayId, act));
     h+='<div class="meas-on"><div class="meas-on-h"><span class="meas-dot"></span>측정 중 — 지금 친 샷은 고르지 않아도 모두 저장됩니다</div>'
       +'<div class="meas-on-cnt">'+(cnt.length ? cnt.map(function(c){ return esc(measClubName(c.club))+' <b>'+c.n+'</b>구'; }).join(' · ') : '아직 받은 샷 없음')+'</div>'
-      +'<div class="meas-on-sub">클럽마다 마지막 '+MEAS_N+'구로 계산합니다 (앞의 연습구는 자동으로 빠짐)</div>'
+      +'<div class="meas-on-sub">클럽마다 마지막 '+MEAS_N+'구로 계산합니다 (앞의 연습구는 자동으로 빠짐)'+((typeof mvLiveNote==='function') ? '<br>'+esc(mvLiveNote()) : '')+'</div>'
       +'<div class="meas-on-act"><button class="btn primary meas-fin-btn" onclick="measLiveFinish(\''+b+'\')">✓ 측정 마침 · 기록 저장</button>'
       +'<button class="mode-switch" onclick="measLiveCancel(\''+b+'\')">그만두기</button></div></div>';
   } else {
@@ -337,6 +350,7 @@ function _measClubBlock(r, c, ci){
     +(st.n!==MEAS_N ? ' <span class="tm-warn">'+MEAS_N+'구가 아님</span>' : '')+'</div>'
     +'<table class="tm-table"><thead><tr><th class="tm-l">항목</th><th>평균</th><th>표준편차</th></tr></thead><tbody>'
     +grp('m','회원에게 보여 줄 수치')+grp('t','트레이너 참고 수치')+'</tbody></table>'
+    +((typeof mvClubHtml==='function') ? mvClubHtml(r, c, ci) : '')
     +'<button class="tm-shots-btn" onclick="measToggleShots(\''+safeId(r.id)+'|'+ci+'\')">스윙별 보기 '+(showShots?'▲':'▼')+'</button>';
   if(showShots){
     var shots=measClubShots(r, c), no=0;
@@ -374,7 +388,7 @@ function _measCompareBox(first, last){
   var pm=function(s, f){ return '<b>'+_tmFmt(s.mean,f.dec)+'</b>'+(s.sd!=null && !f.one ? ' <small>± '+_tmFmt(s.sd,f.dec)+'</small>' : ''); };
   var h='<div class="tm-change"><div class="tm-change-h">비포 → 애프터 자동 비교 <small>첫 측정 '+esc(_tmDayLabel(first.date))+' → 최근 측정 '+esc(_tmDayLabel(last.date))+'</small></div>';
   h+=cmp.map(function(c){
-    return '<div class="tm-club-h"><b>'+esc(measClubName(c.club))+'</b> <small>비포 '+c.na+'구 · 애프터 '+c.nb+'구</small></div>'
+    return '<div class="tm-club-h"><b>'+esc(measClubName(c.club))+'</b> <small>비포 '+c.na+'구 · 애프터 '+c.nb+'구</small>'+((typeof mvCompareBtn==='function') ? mvCompareBtn(first, last, c.club) : '')+'</div>'
       +'<table class="tm-table tm-cmp"><thead><tr><th class="tm-l">항목</th><th>비포</th><th>애프터</th><th>변화</th></tr></thead><tbody>'
       +c.rows.map(function(r){
         var arrow=(r.verdict==='same' && Math.abs(r.d) < Math.pow(10,-r.f.dec)/2) ? '변화 없음' : ((r.d>0?'▲ ':'▼ ')+_tmFmt(Math.abs(r.d), r.f.dec));

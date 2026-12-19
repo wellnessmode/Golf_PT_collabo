@@ -357,8 +357,8 @@ if (!window.__vidPctTimer){
   }, 1500);
 }
 // 라이브 화면에서 샷 영상 즉시 재생 (오버레이) — 측면(DL)·정면(FO) 있으면 전환 탭 제공
-function openShotVideo(shotId){
-  var s = (S.shotEvents||[]).find(function(x){return x.id===shotId;}); if(!s) return;
+function openShotVideo(shotId, shotObj){   // shotObj: 이 기기의 최근 샷 목록에 없는 샷을 바로 줄 때(측정 기록의 보관 영상 — app_measvid.js)
+  var s = shotObj || (S.shotEvents||[]).find(function(x){return x.id===shotId;}); if(!s) return;
   var d = s.data||{};
   var dl = d.videoDL || d.videoMp4R2Key || s.videoR2Key;   // 측면(주)
   var fo = d.videoFO || null;                              // 정면
@@ -606,6 +606,7 @@ async function shotMaintTick(reason){
     try{ await purgeStaleUnassigned(); }catch(e){}     // 24시간 넘은 미배정 샷(행 + 영상)
     try{ await purgeOldShotVideos(); }catch(e){}       // 3일 지난 미보관 샷 영상(수치는 유지)
     try{ await purgeOldOrigVideos(); }catch(e){}       // 7일 지난 원본 영상
+    try{ if(typeof mvMaintTick==='function') await mvMaintTick(); }catch(e){}   // 측정 영상 자동 선별 — 확정 · 나머지 영상 정리 (v10.08)
   } finally { _maint.busy = false; _maint.lastAt = Date.now(); try{ save(); }catch(e){} }
   return true;
 }
@@ -697,7 +698,7 @@ async function _delAutoRecheck(jobs){
     var s=rows[j.id], d=(s && s.data)||{};
     if(s){
       if(j.op==='del' && (d._kept || !_staleWanted(s, now))){ j.x=1; return; }      // 그 사이 회원에게 배정·저장됨 → 지우지 않음
-      if(j.op==='clear' && (d._kept || prot[s.id])){ j.x=1; return; }               // 그 사이 [저장]됨
+      if(j.op==='clear' && (d._kept || (j.a!=='meas' && prot[s.id]))){ j.x=1; return; }   // 그 사이 [저장]됨 (측정 선별에서 빠진 샷('meas')은 '최근 8개 보호'를 따르지 않는다 — 보관 영상이 따로 있음)
       if(j.op==='orig' && d.orig && !(Date.parse(d.orig.at) < oc)){ var cur=shotVideoKeys(s,'orig'); j.k=j.k.filter(function(k){ return cur.indexOf(k)===-1; }); }   // 새로 받은 원본은 그대로
     }
     var ex={}; ex[j.id]=1; var used=_keysInUse(ex);

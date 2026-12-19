@@ -2460,6 +2460,24 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
 .tm-d.good{color:#0a8a4a}
 .tm-d.bad{color:#c0392b}
 .tm-d.same{color:#8a929c}
+/* 측정 영상 자동 선별 (v10.08) */
+.tm-vid{margin:10px 0 4px;border:1px solid var(--tm-brd);background:#f6f9fe;border-radius:10px;padding:9px 10px}
+.tm-vid-h{font-size:13px;color:#1d2530;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tm-vid-h small{color:#6b7480;font-weight:500}
+.tm-vedit{margin-left:auto;font-size:12px;font-weight:700;color:var(--tm);background:#fff;border:1px solid var(--tm-brd);border-radius:14px;padding:4px 11px}
+.tm-club-h .tm-vedit{margin-left:8px}
+.tm-vlist{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.tm-vchip{font-size:12.5px;color:#1d2530;background:#fff;border:1px solid var(--tm-brd);border-radius:10px;padding:7px 10px;text-align:left}
+.tm-vchip b{color:var(--tm);margin-right:4px}
+.tm-vnote{font-size:11.5px;color:#5b6470;margin-top:6px;line-height:1.5}
+.tm-vnote.warn{color:#7a4303;background:#fff3dc;border-radius:8px;padding:5px 8px;margin:6px 0}
+.tm-vpick{margin-top:8px;border-top:1px dashed var(--tm-brd);padding-top:6px}
+.tm-vrow{display:flex;align-items:center;gap:8px;font-size:12.5px;padding:6px 6px;border-radius:8px}
+.tm-vrow.on{background:var(--tm-bg)}
+.tm-vrow .tm-vrk{font-weight:700;color:#4a5260;min-width:84px}
+.tm-vrow .tm-vsee{margin-left:auto;font-size:12px;color:var(--tm);background:transparent;border:1px solid var(--tm-brd);border-radius:12px;padding:3px 9px}
+.tm-vrow .tm-vkeep{font-size:12px;font-weight:700;color:#6b7480;background:#eef0f3;border:none;border-radius:12px;padding:4px 10px;min-width:78px}
+.tm-vrow .tm-vkeep.on{color:#fff;background:var(--tm)}
 .tm-modal{width:520px;max-width:96vw}
 .tm-days{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow-y:auto}
 .tm-day{border:1px solid var(--brd);border-radius:var(--r);padding:9px 12px;cursor:pointer;font-size:13.5px}
