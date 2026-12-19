@@ -164,6 +164,16 @@ button{font-family:inherit;-webkit-tap-highlight-color:transparent;line-height:1
 .log-video video{display:block;width:100%;aspect-ratio:9/16;max-height:380px;object-fit:contain}
 .log-dl{margin-top:8px}
 .log-dl .dl-btn{width:100%}
+.lad{background:var(--bg);border-radius:16px;padding:14px 14px 10px;margin-top:10px}
+.lad:first-of-type{margin-top:0}
+.lad-t{font-size:1rem;font-weight:900;margin-bottom:6px}
+.lad-r{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--brd)}
+.lad-r:first-of-type{border-top:0}
+.lad-l{font-size:.9rem;font-weight:800;color:var(--tx2);word-break:keep-all}
+.lad-l small{display:block;font-size:.78rem;color:var(--tx3);font-weight:700;margin-top:1px}
+.lad-v{font-size:1.35rem;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.lad-v small{font-size:.85rem;color:var(--tx3);font-weight:800;margin-left:2px}
+.lad-v.up{color:var(--acd)}
 .note{margin-top:14px;font-size:.85rem;color:var(--tx3);line-height:1.6;word-break:keep-all;overflow-wrap:anywhere;background:var(--bg);border-radius:12px;padding:10px 12px;font-weight:600}
 .foot{text-align:center;padding:30px 20px 10px;color:var(--tx3);font-size:.85rem;line-height:1.8;font-weight:600}
 .foot b{color:var(--tx2);font-size:1rem}
@@ -359,6 +369,26 @@ function renderReport(c, meta){
     html+='<div class="empty">아직 측정된 샷이 없어요.<br>트랙맨 타석에서 레슨하면 여기에 클럽별 기록이 쌓입니다.</div>';
   }
   html+='</div>';
+
+  // ── 1-1. 거리 3단계 (v10.08) — 최근 트랙맨 측정(클럽마다 10구)으로: 지금 → 정타가 평균이 되면 → 헤드 속도가 오르면
+  var lad=(t&&t.ladder&&Array.isArray(t.ladder.clubs))?t.ladder:null;
+  if(lad && lad.clubs.length){
+    var band=num(lad.band)||20, ldate=String(lad.date||''), anyPer=false;
+    var nz=function(v){ if(v==null||v==='') return null; var n=Number(v); return isFinite(n)?n:null; };
+    html+='<div class="sec" id="sec-ladder"><div class="sec-h"><div class="sec-t"><i>📏</i>비거리 3단계</div><div class="sec-x">'+(ldate?esc(ldate.replace(/-/g,'.'))+' ':'')+'측정</div></div>';
+    lad.clubs.slice(0,6).forEach(function(L){
+      if(!L) return;
+      var now=nz(L.now), b5=nz(L.best5), per=nz(L.per); if(per!=null&&per>0) anyPer=true;
+      var gap=(now!=null&&b5!=null)?b5-now:null;
+      html+='<div class="lad"><div class="lad-t">'+esc(L.name||'')+'</div>'
+        +'<div class="lad-r"><div class="lad-l">지금 평균 캐리<small>측정 '+num(L.n)+'구 평균</small></div><div class="lad-v">'+__fmtU(now,'m',1)+'</div></div>'
+        +'<div class="lad-r"><div class="lad-l">정타가 평균이 되면<small>이날 잘 맞은 5구가 실제로 간 거리</small></div><div class="lad-v up">'+__fmtU(b5,'m',1)+(gap!=null&&gap>0?'<small>+'+fmt(gap,1)+'</small>':'')+'</div></div>'
+        +(per!=null&&per>0?'<div class="lad-r"><div class="lad-l">헤드 속도가 1 m/s 오를 때마다<small>이날 공으로 계산한 값'+(L.base==='now'?' · 지금 평균 기준':'')+'</small></div><div class="lad-v up">+'+fmt(per,1)+'<small>m</small></div></div>':'')
+        +(nz(L.inBand)!=null&&nz(L.sideN)?'<div class="lad-r"><div class="lad-l">방향<small>좌우 '+band+'m 안에 떨어진 공</small></div><div class="lad-v">'+num(L.inBand)+'<small>/ '+num(L.sideN)+'구</small></div></div>':'')
+        +'</div>';
+    });
+    html+=(anyPer?'<div class="note">헤드 속도 줄은 측정한 날 회원님 공의 볼스피드와 캐리로 계산한 값이에요. 측정할 때마다 다시 계산합니다.</div>':'')+'</div>';
+  }
 
   // ── 2. 비포 · 애프터 — 레슨 날짜별 (최근 2일 펼침), 라벨·버튼 큼직하게
   var baList=(t&&t.baDates&&t.baDates.length)?t.baDates:null;
