@@ -1,0 +1,156 @@
+/* 내셔널짐 PT 수업일지 — 동작별 사진·짧은 영상
+   앱 안 카메라로 찍고, 줄여서(사진 긴 변 1600px, 영상 720p·약 1.5Mbps·소리 없음·최대 10초) 저장 서버(R2)에 바로 올린다.
+   올리지 못한 것은 이 기기 저장소에 두었다가 다시 올린다. 주소(키)는 회원마다 만든 임의 글자를 써서 짐작할 수 없게 한다. */
+(function (g) {
+  'use strict';
+  var NG = g.NG = g.NG || {};
+  var U = NG.U, DB = NG.DB;
+
+  var VIDEO_MAX_MS = 10000;          // 영상은 10초까지만 찍힌다(그 뒤 저절로 멈춤)
+  var VIDEO_BPS = 1500000;           // 720p 기준 10초 약 2MB
+  var PHOTO_SIDE = 1600, PHOTO_Q = 0.8;
+  var MAX_BYTES = 8 * 1024 * 1024;   // 이보다 크면 올리지 않는다(저장 공간 보호)
+  var PER_SESSION = 30;              // 한 수업에 올릴 수 있는 사진·영상 수
+  var KEY_RE = /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(jpg|mp4|webm)$/;
+
+  function cfg() {
+    var c = g.APP_CONFIG || {};
+    return { base: String(c.R2_WORKER_URL || '').replace(/\/+$/, ''), key: c.R2_API_KEY || '' };
+  }
+  function rand(n) {
+    var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', b = new Uint8Array(n), o = '';
+    try { g.crypto.getRandomValues(b); } catch (e) { for (var i = 0; i < n; i++) b[i] = Math.floor(Math.random() * 256); }
+    for (var j = 0; j < n; j++) o += A[b[j] % A.length];
+    return o;
+  }
+  function safe(x) { return String(x || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'x'; }
+
+  // 카메라 ----------------------------------------------------------
+  var cam = { stream: null, facing: 'environment', rec: null, timer: null, tick: null };
+  function supported() { return !!(g.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+  function videoMime() {
+    if (typeof g.MediaRecorder === 'undefined') return '';
+    var list = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    for (var i = 0; i < list.length; i++) { try { if (MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) { } }
+    return '';
+  }
+  function stopCam() {
+    clearTimeout(cam.timer); clearInterval(cam.tick); cam.timer = cam.tick = null;
+    try { if (cam.rec && cam.rec.state !== 'inactive') cam.rec.stop(); } catch (e) { }
+    cam.rec = null;
+    if (cam.stream) cam.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
+    cam.stream = null;
+  }
+  async function startCam(videoEl, facing) {
+    stopCam();
+    if (facing) cam.facing = facing;
+    var c = { audio: false, video: { facingMode: { ideal: cam.facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } };
+    cam.stream = await navigator.mediaDevices.getUserMedia(c);
+    if (videoEl) { videoEl.srcObject = cam.stream; videoEl.muted = true; videoEl.setAttribute('playsinline', ''); try { await videoEl.play(); } catch (e) { } }
+    return cam.stream;
+  }
+  function flip(videoEl) { return startCam(videoEl, cam.facing === 'environment' ? 'user' : 'environment'); }
+  // 지금 화면을 사진으로(긴 변 1600px JPEG)
+  function photo(videoEl) {
+    return new Promise(function (res, rej) {
+      var w = videoEl.videoWidth, h = videoEl.videoHeight;
+      if (!w || !h) { rej(new Error('카메라 화면이 아직 준비되지 않았습니다.')); return; }
+      var k = Math.min(1, PHOTO_SIDE / Math.max(w, h)), cv = document.createElement('canvas');
+      cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+      cv.getContext('2d').drawImage(videoEl, 0, 0, cv.width, cv.height);
+      cv.toBlob(function (b) { if (b) res(b); else rej(new Error('사진을 만들지 못했습니다.')); }, 'image/jpeg', PHOTO_Q);
+    });
+  }
+  // 영상 녹화: 10초가 되면 저절로 멈춘다. onTick(남은 ms)
+  function record(onTick) {
+    return new Promise(function (res, rej) {
+      if (!cam.stream) { rej(new Error('카메라가 꺼져 있습니다.')); return; }
+      var mime = videoMime();
+      if (!mime) { rej(new Error('이 폰 브라우저는 영상 녹화를 지원하지 않습니다. 사진으로 남겨 주세요.')); return; }
+      var chunks = [], r, t0 = Date.now();
+      try { r = new MediaRecorder(cam.stream, { mimeType: mime, videoBitsPerSecond: VIDEO_BPS }); }
+      catch (e) { try { r = new MediaRecorder(cam.stream, { mimeType: mime }); } catch (e2) { rej(new Error('영상 녹화를 시작하지 못했습니다.')); return; } }
+      cam.rec = r;
+      r.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      r.onstop = function () {
+        clearTimeout(cam.timer); clearInterval(cam.tick);
+        var type = (r.mimeType || mime).split(';')[0];
+        var b = new Blob(chunks, { type: type });
+        b.ms = Date.now() - t0;
+        if (!b.size) rej(new Error('녹화된 내용이 없습니다.')); else res(b);
+      };
+      try { r.start(500); } catch (e) { rej(new Error('영상 녹화를 시작하지 못했습니다.')); return; }
+      cam.tick = setInterval(function () { if (onTick) onTick(Math.max(0, VIDEO_MAX_MS - (Date.now() - t0))); }, 200);
+      cam.timer = setTimeout(function () { try { if (r.state !== 'inactive') r.stop(); } catch (e) { } }, VIDEO_MAX_MS);
+    });
+  }
+  function stopRecord() { try { if (cam.rec && cam.rec.state !== 'inactive') cam.rec.stop(); } catch (e) { } }
+
+  // 올리기 ----------------------------------------------------------
+  var local = {};      // 키 → 이 기기의 사진·영상(아직 못 올렸을 때 미리보기용 주소)
+  var busy = false;
+  function extOf(type) { return /mp4/.test(type) ? 'mp4' : /webm/.test(type) ? 'webm' : 'jpg'; }
+  // 회원마다 한 번 만드는 임의 글자(주소를 짐작할 수 없게)
+  function scopeOf(m) {
+    if (!m.mtok || !/^[A-Za-z0-9_-]{8,64}$/.test(m.mtok)) m.mtok = rand(16);
+    return m.mtok;
+  }
+  function keyFor(m, sid, eid, type) { return 'ptm/' + scopeOf(m) + '/' + safe(sid) + '/' + safe(eid) + '_' + Date.now().toString(36) + rand(4) + '.' + extOf(type); }
+  function url(k) { var c = cfg(); return c.base && KEY_RE.test(String(k || '')) ? c.base + '/' + k : ''; }
+  async function putOne(k, blob) {
+    var c = cfg(); if (!c.base) return { ok: false, why: '저장 서버 설정 없음' };
+    var h = { 'Content-Type': blob.type || 'application/octet-stream' };
+    if (c.key) h['X-API-Key'] = c.key;
+    try {
+      var r = await fetch(c.base + '/' + k, { method: 'PUT', headers: h, body: blob });
+      return { ok: r.ok, status: r.status, why: r.ok ? '' : '저장 서버 오류 ' + r.status };
+    } catch (e) { return { ok: false, status: 0, why: '인터넷 연결 확인' }; }
+  }
+  async function delOne(k) {
+    var c = cfg(); if (!c.base || !KEY_RE.test(k)) return;
+    var h = {}; if (c.key) h['X-API-Key'] = c.key;
+    try { await fetch(c.base + '/' + k, { method: 'DELETE', headers: h }); } catch (e) { }
+  }
+  // 대기열: kv 저장소의 'mq:<키>' 로 둔다(백업 파일에는 담지 않는다)
+  async function enqueue(k, blob) {
+    local[k] = (g.URL && URL.createObjectURL) ? URL.createObjectURL(blob) : '';
+    try { await DB.kvSet('mq:' + k, { k: k, blob: blob, at: Date.now() }); } catch (e) { }
+    return flush();
+  }
+  async function flush(onDone) {
+    if (busy) return; busy = true;
+    var done = [];
+    try {
+      var rows = [];
+      try { rows = (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); } catch (e) { }
+      for (var i = 0; i < rows.length; i++) {
+        var v = rows[i].val;
+        if (g.navigator && navigator.onLine === false) break;
+        var r = await putOne(v.k, v.blob);
+        if (r.ok) { await DB.del('kv', rows[i].key).catch(function () { }); done.push(v.k); }
+        else if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
+          // 서버가 받지 않는 파일(형식·크기)은 다시 보내지 않는다
+          await DB.del('kv', rows[i].key).catch(function () { }); done.push('!' + v.k);
+        } else break;
+      }
+    } finally { busy = false; }
+    if (Media.onDone && done.length) { try { Media.onDone(done); } catch (e) { } }
+    return done;
+  }
+  async function pendingKeys() {
+    try { return (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key); }).map(function (r) { return r.key.slice(3); }); }
+    catch (e) { return []; }
+  }
+
+  var Media = NG.Media = {
+    VIDEO_MAX_MS: VIDEO_MAX_MS, MAX_BYTES: MAX_BYTES, PER_SESSION: PER_SESSION, KEY_RE: KEY_RE,
+    supported: supported, canVideo: function () { return !!videoMime(); },
+    startCam: startCam, stopCam: stopCam, flip: flip, photo: photo, record: record, stopRecord: stopRecord,
+    keyFor: keyFor, url: url, local: function (k) { return local[k] || ''; },
+    enqueue: enqueue, flush: flush, del: delOne, pendingKeys: pendingKeys,
+    onDone: null,
+    // 한 종목의 사진·영상 수 / 한 수업 전체 수
+    countSession: function (s) { var n = 0; ((s && s.entries) || []).forEach(function (e) { n += (e.media || []).length; }); return n; }
+  };
+  try { g.addEventListener('online', function () { Media.flush(); }); } catch (e) { }
+})(typeof window !== 'undefined' ? window : globalThis);

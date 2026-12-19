@@ -18,6 +18,17 @@
   }
   function notice(t, b) { return '<section class="hero"><p class="kind">내셔널짐 리포트</p><h1>' + esc(t) + '</h1><p class="meta">' + esc(b) + '</p></section>'; }
 
+  // 사진·영상: 키 모양이 맞는 것만, 저장 서버 주소(설정 파일)에 붙여 보여 준다
+  var MKEY = /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(jpg|mp4|webm)$/;
+  function mediaBase() { var b = String(((g.APP_CONFIG || {}).R2_WORKER_URL) || '').replace(/\/+$/, ''); return /^https:\/\/[A-Za-z0-9.-]+$/.test(b) ? b : ''; }
+  function mediaHtml(list) {
+    var b = mediaBase(); if (!b) return '';
+    var out = arr(list, 6).filter(function (x) { return Array.isArray(x) && MKEY.test(String(x[0])); }).map(function (x) {
+      var u = esc(b + '/' + x[0]);
+      return x[1] === 'v' ? '<video class="mm" src="' + u + '#t=0.1" controls playsinline preload="metadata"></video>' : '<a class="mm" href="' + u + '" target="_blank" rel="noopener"><img src="' + u + '" alt="운동 사진" loading="lazy"></a>';
+    });
+    return out.length ? '<span class="ex-mm">' + out.join('') + '</span>' : '';
+  }
   function sessionHtml(d, opt) {
     opt = opt || {};
     var st = ts(d.d), en = ts(d.e), no = num(d.no), tot = num(d.tot);
@@ -37,7 +48,7 @@
       var part = str(r[1], 12), wt = r[6] === 1 ? true : r[6] === 0 ? false : null, pr = str(r[4], 40), v = kg(r[5]);
       return '<li><span class="ex-h">' + (XI ? XI.badge(part || '기타', 24) : '') + '<span class="ex-n">' + esc(str(r[0], 60)) + '</span>' + (part ? '<span class="tag">' + esc(part) + '</span>' : '') + (XI ? XI.eqTag(str(r[0], 60), part, wt) : '') +
         (pr ? '<span class="tag pr">최고 기록 · 이전 ' + esc(pr) + '</span>' : '') + '</span>' +
-        '<span class="ex-s">' + esc(str(r[2], 200)) + (v ? '<span class="ex-v">볼륨 ' + esc(v) + '</span>' : '') + '</span>' + (str(r[3]) ? '<span class="ex-m">' + esc(str(r[3], 200)) + '</span>' : '') + '</li>';
+        '<span class="ex-s">' + esc(str(r[2], 200)) + (v ? '<span class="ex-v">볼륨 ' + esc(v) + '</span>' : '') + '</span>' + (str(r[3]) ? '<span class="ex-m">' + esc(str(r[3], 200)) + '</span>' : '') + mediaHtml(r[7]) + '</li>';
     }).join('') + '</ul>' + (vo ? '<p class="vol"><b>총 볼륨(참고용) ' + esc(vo) + '</b><span>완료한 세트의 무게 × 횟수를 더한 값입니다. 맨몸·시간 운동은 빠집니다.</span></p>' : '') +
       '<p class="hint">종목 앞 그림은 주로 쓰는 부위, 회색 꼬리표는 쓰는 기구입니다. “최고 기록”은 이 앱에 남은 지난 기록보다 무게나 횟수가 늘었다는 뜻입니다.</p>');
     h += card('코칭 포인트', list(d.cp));
@@ -45,7 +56,7 @@
     h += card('숙제', list(d.hw));
     if (d.np && typeof d.np === 'object') {
       var it = arr(d.np.it, 20).filter(function (r) { return Array.isArray(r) && str(r[0]); });
-      if (it.length) h += card('다음 수업 계획', (str(d.np.f) ? '<p class="focus">초점: ' + esc(str(d.np.f, 120)) + '</p>' : '') + '<ol class="plan">' + it.map(function (r) { return '<li><b>' + esc(str(r[0], 60)) + '</b><span>' + esc(str(r[1], 80)) + '</span></li>'; }).join('') + '</ol>');
+      if (it.length) h += card('다음 수업 계획', (str(d.np.f) ? '<p class="focus">초점: ' + esc(str(d.np.f, 120)) + '</p>' : '') + '<ol class="plan">' + it.map(function (r) { return '<li><b>' + esc(str(r[0], 60)) + '</b><span>' + esc(str(r[1], 80)) + '</span>' + (str(r[2]) ? '<em class="why">' + esc(str(r[2], 120)) + '</em>' : '') + '</li>'; }).join('') + '</ol>');
     }
     return h;
   }

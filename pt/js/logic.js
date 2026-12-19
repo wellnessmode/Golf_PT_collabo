@@ -197,6 +197,38 @@
     return { total: total, remain: remain, used: used };
   };
 
+  // ---------- 다음 수업 계획의 근거 자료 ----------
+  // 수업 목록에서 부위별 완료 세트 수. {하체: 9, 코어: 3}
+  L.partSetCounts = function (sessions) {
+    var o = {};
+    (sessions || []).forEach(function (s) {
+      ((s && s.entries) || []).forEach(function (e) {
+        var n = L.filledSets(e).filter(function (x) { return x.done; }).length;
+        if (!n) return;
+        var p = e.part || '기타'; o[p] = (o[p] || 0) + n;
+      });
+    });
+    return o;
+  };
+  // 오늘 수업을 뺀 최근 확정·검토 수업 n개(새것부터)의 날짜와 부위별 세트 수
+  L.recentParts = function (sessions, exceptSid, n) {
+    return (sessions || []).filter(function (s) { return s && s.id !== exceptSid && s.status !== 'live' && !s.imp; })
+      .sort(function (a, b) { return b.startAt - a.startAt; }).slice(0, n || 4)
+      .map(function (s) { return { date: U.ymd(s.startAt), parts: L.partSetCounts([s]) }; })
+      .filter(function (x) { return Object.keys(x.parts).length; });
+  };
+  // 이 회원이 이 앱에서 완료한 적 있는 운동 이름(최근 것부터, 중복 없이)
+  L.knownExercises = function (sessions, max) {
+    var seen = {}, out = [];
+    (sessions || []).slice().sort(function (a, b) { return b.startAt - a.startAt; }).forEach(function (s) {
+      ((s && s.entries) || []).forEach(function (e) {
+        if (!e || !e.name || !L.filledSets(e).some(function (x) { return x.done; })) return;
+        var k = U.norm(e.name); if (seen[k]) return; seen[k] = 1; out.push(e.name);
+      });
+    });
+    return out.slice(0, max || 40);
+  };
+
   // ---------- 다음 수업 계획(규칙) ----------
   // 지난 수업 기록 기준. 전 세트 완료면 소폭 증량, 아니면 그대로.
   L.nextPlanFromSession = function (session) {
@@ -423,7 +455,8 @@
   L.logUrl = function (rid, pub, here) {
     if (!rid) return '';
     if (pub) return L.PUBLIC_BASE + '/log/' + rid;
-    return new URL('log.html', String(here || '').split('#')[0].split('?')[0]).href + '?i=' + rid;
+    // 짧은 주소: 앱 폴더(pt/) 옆의 l/ 로 보낸다 → …/l/?<id> (그 화면이 운동일지로 넘긴다)
+    return new URL('../l/', String(here || '').split('#')[0].split('?')[0]).href + '?' + rid;
   };
 
   L.confirmLabel = function (m) { return m === 'auto' ? '자동 확인' : m === 'sign' ? '회원 직접 서명' : m === 'paper' ? '종이 서명' : m === 'trainer' ? '트레이너 확인' : '확인 전'; };

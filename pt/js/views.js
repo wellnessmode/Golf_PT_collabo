@@ -364,7 +364,20 @@
       (e.sets || []).map(function (st, i) { return setRow(e, st, i); }).join('') +
       '<div class="ex-f"><button class="link" data-act="addSet" data-e="' + e.id + '">+ 세트 추가</button>' + ((e.sets || []).length > 1 ? '<button class="link" data-act="delSet" data-e="' + e.id + '">마지막 세트 삭제</button>' : '') + '<span class="ex-vol" id="vol-' + e.id + '">' + V.volText(e) + '</span></div>' +
       '<div class="ex-links"><a class="link" href="#/ex/' + s.memberId + '/' + encodeURIComponent(e.name) + '">지난 기록·그래프</a><button class="link" data-act="renameEx" data-e="' + e.id + '">이름 수정</button></div>' +
-      '<input class="ex-note" type="text" data-inp="enote" data-e="' + e.id + '" value="' + esc(e.note || '') + '" placeholder="이 운동 메모 (예: 무릎이 안쪽으로 모임)" aria-label="운동 메모"></div>';
+      '<input class="ex-note" type="text" data-inp="enote" data-e="' + e.id + '" value="' + esc(e.note || '') + '" placeholder="이 운동 메모 (예: 무릎이 안쪽으로 모임)" aria-label="운동 메모">' +
+      V.mediaHtml(s, e) + '</div>';
+  };
+  // 동작별 사진·영상: 찍기 단추와 찍은 것 목록
+  V.mediaHtml = function (s, e) {
+    var Md = NG.Media; if (!Md || s.imp) return '';
+    var items = (e.media || []).map(function (x) {
+      var src = Md.local(x.k) || Md.url(x.k), st = x.bad ? '<i class="mst bad">실패</i>' : x.up ? '' : '<i class="mst">올리는 중</i>';
+      var th = x.t === 'v' ? '<video src="' + esc(src) + '#t=0.1" muted playsinline preload="metadata"></video><b class="mv">▶</b>' : '<img src="' + esc(src) + '" alt="" loading="lazy">';
+      return '<span class="mth"><button class="mth-b" data-act="mediaView" data-k="' + esc(x.k) + '" data-t="' + x.t + '" aria-label="' + (x.t === 'v' ? '영상 보기' : '사진 보기') + '">' + th + st + '</button><button class="mth-x" data-act="mediaDel" data-e="' + e.id + '" data-k="' + esc(x.k) + '" aria-label="지우기">×</button></span>';
+    }).join('');
+    return '<div class="ex-media">' + items +
+      '<button class="mbtn" data-act="camOpen" data-e="' + e.id + '" data-kind="p">사진</button>' +
+      '<button class="mbtn" data-act="camOpen" data-e="' + e.id + '" data-kind="v">영상 10초</button></div>';
   };
   // 완료 표시가 하나도 없는 운동은 리포트의 '오늘 한 운동'에 나오지 않는다. 검토 화면에서 그 수를 알려 주고 한 번에 완료로 바꿀 수 있게 한다.
   V.undoneHtml = function (s) {
@@ -386,12 +399,27 @@
       return '<div class="rec off"><span class="rec-l"><i class="dot off"></i>녹음 안 함</span><span class="rec-s">' + (m.consent ? '회원이 녹음에 동의하지 않았습니다.' : '녹음 동의를 아직 받지 않았습니다.') + '</span><a class="btn ghost sm" href="#/consent/' + (m.id || '') + '">동의 받기</a></div>';
     }
     var html;
-    if (on) html = '<div class="rec on"><span class="rec-l"><i class="dot rec pulse"></i>녹음 중</span><span class="rec-s">받아쓴 글 ' + chars.toLocaleString() + '자' + (pend ? ' · 전송 대기 ' + pend + '구간' : '') + '</span><button class="btn ghost sm" data-act="recToggle">녹음 끄기</button></div>';
+    if (on) {
+      var R0 = NG.Rec, sg = R0.segment ? R0.segment() : null, now = Date.now(), mm = NG.mmss || function () { return ''; };
+      var okN = s.sttOk || 0, lost = s.sttLost || 0, sent = okN + lost;
+      html = '<div class="rec on rec-live"><div class="rec-top"><span class="rec-badge"><i class="dot rec pulse"></i>REC</span><b class="rec-clock" id="rec-clock">' + (R0.startedAt() ? mm(now - R0.startedAt()) : '00:00') + '</b>' +
+        '<span class="lv big" title="들어오는 소리 크기"><i id="rec-lv"></i></span><button class="btn ghost sm" data-act="recToggle">녹음 끄기</button></div>' +
+        '<div class="rec-grid">' +
+        '<div><span>다음 받아쓰기까지</span><b id="rec-next">' + (sg ? mm(sg.at + sg.len - now) : '-') + '</b></div>' +
+        '<div><span>받아쓴 구간</span><b>' + okN + (pend ? '<small> · 대기 ' + pend + '</small>' : '') + '</b></div>' +
+        '<div><span>받아쓴 글</span><b>' + chars.toLocaleString() + '<small>자</small></b></div>' +
+        '<div><span>마지막 받아쓰기</span><b id="rec-last">' + (s.sttAt ? mm(now - s.sttAt) + ' 전' : '아직') + '</b></div>' +
+        '</div>' +
+        (lost ? '<p class="rec-err">받아쓰지 못하고 버린 구간 ' + lost + '개' + (sent ? ' (' + sent + '구간 중)' : '') + '</p>' : '') +
+        (s.sttEmpty && okN && s.sttEmpty === okN ? '<p class="rec-err">보낸 구간이 모두 빈 글로 돌아왔습니다. 마이크 소리가 들어가는지 확인하세요.</p>' : '') +
+        (!okN && !pend && sg && sg.n === 1 ? '<p class="hint">첫 받아쓰기는 녹음을 켜고 30초 뒤에 나옵니다. 그 뒤로는 3분마다 나옵니다.</p>' : '') +
+        '</div>';
+    }
     else html = '<div class="rec off"><span class="rec-l"><i class="dot off"></i>녹음 꺼짐</span><span class="rec-s">' + (chars ? '받아쓴 글 ' + chars.toLocaleString() + '자' : '녹음을 켜면 수업 내용을 받아씁니다.') + (pend ? ' · 전송 대기 ' + pend + '구간' : '') + '</span><button class="btn primary sm" data-act="recToggle">녹음 켜기</button></div>';
     var R = NG.Rec;
     if (on) {
       html += '<p class="rec-in"><span class="rec-in-t">입력: ' + esc(R.label() || '기본 마이크') + (R.fellBack() ? ' (고른 마이크를 찾지 못해 폰 마이크로 녹음 중)' : '') + '</span>' +
-        (R.level() !== null ? '<span class="lv" title="들어오는 소리 크기"><i id="rec-lv"></i></span>' : '') + '<button class="link" data-act="micSheet">마이크 바꾸기</button></p>';
+        '<button class="link" data-act="micSheet">마이크 바꾸기</button></p>';
       if (R.silent()) html += '<p class="rec-err">3분 넘게 소리가 들어오지 않습니다. 마이크 전원과 음소거를 확인하세요.</p>';
     } else {
       html += '<p class="rec-in"><span class="rec-in-t">입력: ' + (S.set.micId || S.set.micLabel ? esc(S.set.micLabel || '고른 마이크') : '자동(폰이 고름)') + '</span><button class="link" data-act="micSheet">마이크 고르기·시험</button></p>';
@@ -563,11 +591,12 @@
       sec('2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용을 수업일지에 기록합니다.</li><li>안전을 위해 몸 상태는 트레이너에게 직접 말씀해 주세요.</li></ul>') +
       sec('3. 수업 자동 확인', '<ul><li>녹음하며 진행한 레슨은 수업 진행으로 간주하는 데 동의합니다.</li><li>수업 시간이 끝나면 매번 서명하지 않아도 수업 1회가 확인되고 횟수에서 차감됩니다.</li><li>근거로 수업 시작·종료 시각, 회차, 받아쓴 기록을 보관합니다.</li><li>받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않고 서명으로 확인합니다.</li><li>기록이 사실과 다르면 담당 트레이너나 데스크에 알려 정정할 수 있습니다.</li></ul>') +
       sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
+      sec('5. 운동 자세 사진·영상', '<ul><li>수업 중 자세 확인을 위해 운동 동작 사진과 10초 이내의 짧은 영상을 찍어 4번 운동일지에 올립니다. 얼굴이 함께 찍힐 수 있습니다.</li><li>사진·영상은 운동일지 주소를 아는 사람이 볼 수 있습니다. 찍지 않기를 원하시거나 지워 달라고 하시면 지웁니다.</li></ul>') +
       '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
-      row('이전받는 자와 국가', 'Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리합니다.<br>Cloudflare, Inc.(미국): 위 두 업체로 가는 전송을 중계하고, 4번 운동일지 내용을 보관합니다.') +
-      row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항. 음성과 글을 정리하는 업체에는 회원 이름과 연락처를 보내지 않습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
+      row('이전받는 자와 국가', 'Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리합니다.<br>Cloudflare, Inc.(미국): 위 두 업체로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
+      row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항, 운동 자세 사진·영상. 음성과 글을 정리하는 업체에는 회원 이름과 연락처를 보내지 않습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
       row('이전 시기와 방법', '수업 중 3~5분 녹음 구간이 끝날 때마다, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다.') +
-      row('이용 목적과 보유 기간', '받아쓰기와 수업일지 정리에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
+      row('이용 목적과 보유 기간', '받아쓰기와 수업일지 정리에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용과 5번 사진·영상은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
       row('거부 방법과 결과', '“동의하고 시작”을 누르지 않으면 보내지 않습니다. 그때는 녹음하지 않고 트레이너가 손으로 기록하며, 수업 확인은 종이 수업일지 서명으로 합니다. 동의한 뒤에도 담당 트레이너나 데스크에 말씀하시면 언제든 철회할 수 있습니다.') +
       '</dl></details>' +
       sec('보관과 권리', '<ul><li>기록은 담당 트레이너의 업무용 기기에 저장됩니다.</li><li>언제든 열람·정정·삭제를 요청하거나 동의를 철회할 수 있습니다.</li></ul>') +

@@ -131,6 +131,7 @@
 //      hb/<bay>.json                                        application/json
 //      ptr/<영숫자·_·- 22~64자>.json                        application/json  (PT 앱 회원 운동일지, 캐시 없음)
 //      pti/<영숫자·_·- 22~64자>.json                        application/json  (지점 인바디 PC → PT 앱 받은편지함, 암호문만, 캐시 없음)
+//      ptm/<회원 표식>/<수업>/<동작>_<시각>.{jpg|mp4|webm}      image/jpeg·video/mp4·video/webm (PT 앱 동작 사진·영상, 10MB 이하)
 //      (<bay> = 'bay'+영숫자·_·- 1~29자, <id> = 영숫자로 시작하는 영숫자·_·- 1~128자. 그 밖의 경로·'..'·
 //       text/html·SVG·XML·JavaScript 형식은 거부. DELETE 는 '__meta/'·이상한 문자만 거부)
 // =====================================================================================
@@ -168,6 +169,7 @@ const ctMedia = function (e) { return /^(image|video|audio)\//.test(e) || e === 
 const ctText = function (e) { return e === 'text/plain'; };
 const ctAudio = function (e) { return e.indexOf('audio/') === 0 || e === 'video/webm' || e === 'video/mp4' || e === 'application/octet-stream'; };
 const ctJson = function (e) { return e === 'application/json'; };
+const ctPtMedia = function (e) { return e === 'image/jpeg' || e === 'video/mp4' || e === 'video/webm'; };
 
 // PUT 허용 키 — 위 "클라이언트 전수 목록" 의 모든 키 모양. warm = 업로드 직후 엣지 캐시 예열 대상
 const KEY_RULES = [
@@ -181,6 +183,8 @@ const KEY_RULES = [
   { id: 'ptr', re: /^ptr\/[A-Za-z0-9_-]{22,64}\.json$/, ct: ctJson, warm: false },
   // 지점 인바디 PC(agent/inbody)가 쓰는 PT 앱용 인바디 받은편지함. 내용은 PC·PT 앱만 아는 열쇠로 암호화(AES-GCM)돼 있다
   { id: 'pti', re: /^pti\/[A-Za-z0-9_-]{22,64}\.json$/, ct: ctJson, warm: false },
+  // PT 앱 수업 중 동작 사진·영상(1.7.0). 키마다 새 이름이라 캐시해도 됨. 한 파일 10MB 넘으면 거부
+  { id: 'ptm', re: /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(?:jpg|mp4|webm)$/, ct: ctPtMedia, warm: false, max: 10 * 1024 * 1024 },
 ];
 
 export default {
@@ -654,8 +658,19 @@ async function putObject(request, env, ctx, url, key, L) {
     L.e = 'type-not-allowed';
     return json({ error: 'content-type not allowed', detail: '이 경로에 허용되지 않은 파일 형식입니다' }, 415);
   }
+  let body = request.body;
+  if (rule.max) {
+    // 크기 상한: 길이 표시가 있으면 그것으로, 없으면 받아서 잰다
+    const cl = request.headers.get('content-length');
+    let n = cl == null ? NaN : Number(cl);
+    if (!Number.isFinite(n)) { body = await request.arrayBuffer(); n = body.byteLength; }
+    if (n > rule.max) {
+      L.e = 'too-large';
+      return json({ error: 'too large', detail: '파일이 너무 큽니다' }, 413);
+    }
+  }
   try {
-    await env.BUCKET.put(key, request.body, {
+    await env.BUCKET.put(key, body, {
       httpMetadata: { contentType },
     });
     // 같은 키를 다시 올린 경우 엣지에 남은 옛 사본을 먼저 지운다 (덮어쓴 내용이 가려지지 않게)
@@ -805,6 +820,7 @@ function keyClass(key) {
   if (key.indexOf('hb/') === 0) return 'hb/';
   if (key.indexOf('ptr/') === 0) return 'ptr/';
   if (key.indexOf('pti/') === 0) return 'pti/';
+  if (key.indexOf('ptm/') === 0) return 'ptm/';
   if (key.indexOf('__meta/') === 0) return '__meta/';
   if (key.indexOf('m_') === 0) return 'm_';
   const b = /^(bay[A-Za-z0-9_-]{1,29})\//.exec(key);
