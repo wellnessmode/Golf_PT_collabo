@@ -606,7 +606,7 @@ async function shotMaintTick(reason){
     try{ await purgeStaleUnassigned(); }catch(e){}     // 24시간 넘은 미배정 샷(행 + 영상)
     try{ await purgeOldShotVideos(); }catch(e){}       // 3일 지난 미보관 샷 영상(수치는 유지)
     try{ await purgeOldOrigVideos(); }catch(e){}       // 7일 지난 원본 영상
-    try{ if(typeof mvMaintTick==='function') await mvMaintTick(); }catch(e){}   // 측정 영상 자동 선별 — 확정 · 나머지 영상 정리 (v10.08)
+    try{ if(typeof mvMaintTick==='function') await mvMaintTick(); }catch(e){}   // 측정 영상 자동 선별 — 확정 · 나머지 영상 정리 (v10.09)
   } finally { _maint.busy = false; _maint.lastAt = Date.now(); try{ save(); }catch(e){} }
   return true;
 }

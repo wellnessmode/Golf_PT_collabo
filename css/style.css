@@ -2460,7 +2460,7 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
 .tm-d.good{color:#0a8a4a}
 .tm-d.bad{color:#c0392b}
 .tm-d.same{color:#8a929c}
-/* 측정 영상 자동 선별 (v10.08) */
+/* 측정 영상 자동 선별 (v10.09) */
 .tm-vid{margin:10px 0 4px;border:1px solid var(--tm-brd);background:#f6f9fe;border-radius:10px;padding:9px 10px}
 .tm-vid-h{font-size:13px;color:#1d2530;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .tm-vid-h small{color:#6b7480;font-weight:500}

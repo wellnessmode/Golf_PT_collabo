@@ -9,7 +9,7 @@
 //  · 표준편차는 트랙맨(TPS) 화면의 ± 와 같은 방식(÷n). 값이 안 잡힌 샷은 그 항목 계산에서만 빠지고, 몇 구로 계산했는지 같이 보인다.
 //  · 기록이 둘 이상이면 첫 측정(비포) → 최근 측정(애프터) 비교가 자동으로 나온다 — 샷마다 비포·애프터를 누를 필요 없음.
 //  · 측정한 날의 일지 [트랙맨] 줄에 측정값이 자동으로 붙는다(회원에게 보여 줄 수치만 — 볼스피드·캐리·좌우 탄착 폭).
-//  · (v10.08) 영상도 고르지 않는다 — 클럽마다 볼스피드 상위 5구의 영상만 자동으로 보관하고 나머지 영상은 3일 뒤 지운다(app_measvid.js).
+//  · (v10.09) 영상도 고르지 않는다 — 클럽마다 볼스피드 상위 5구의 영상만 자동으로 보관하고 나머지 영상은 3일 뒤 지운다(app_measvid.js).
 //
 // 저장 위치 — DB 표·칸을 새로 만들지 않는다 (인바디 기록과 같은 방식, Supabase 에서 SQL 을 실행할 필요 없음)
 //  · 기록 1건 = assessments 표의 행 1개. item_key 'tmm_<날짜>_<구간>', result '측정'(지운 기록은 '삭제'), note 에 기록 내용(JSON).
@@ -94,7 +94,7 @@ function measBuildClubs(shots, t0){
     var rows=L.map(function(v,i){
       if(i<cut) x.push(i);
       return MEAS_COLS.map(function(k){
-        if(k==='i') return v.id;   // v10.08 — 샷 id 전체(영상 자동 선별이 이 id 로 샷을 찾는다). 그 전 기록은 앞 8자
+        if(k==='i') return v.id;   // v10.09 — 샷 id 전체(영상 자동 선별이 이 id 로 샷을 찾는다). 그 전 기록은 앞 8자
         if(k==='t') return isNaN(v.time) ? 0 : Math.round((v.time-t0)/1000);
         return v[k]==null ? null : v[k];
       });
@@ -156,7 +156,7 @@ function measSaveRecord(mid, shots, opt){
   var rec={v:1, date:date, t0:t0, src:opt.src||'day', by:S.currentUser||'', at:new Date().toISOString(), cols:MEAS_COLS.join(','), clubs:clubs};
   if(opt.from) rec.from=opt.from; if(opt.to) rec.to=opt.to; if(opt.bay) rec.bay=opt.bay;
   var id=date.replace(/-/g,'')+'_'+(opt.from ? Number(opt.from).toString(36) : 'd'+Date.now().toString(36));
-  try{ if(typeof mvPickRecord==='function') mvPickRecord(rec); }catch(e){}   // 영상 자동 선별 — 클럽마다 볼스피드 상위 5구 (v10.08, app_measvid.js)
+  try{ if(typeof mvPickRecord==='function') mvPickRecord(rec); }catch(e){}   // 영상 자동 선별 — 클럽마다 볼스피드 상위 5구 (v10.09, app_measvid.js)
   _tmPut(mid, id, rec);
   rec.id=id;
   try{ if(typeof mvAfterRecord==='function') mvAfterRecord(mid, rec); }catch(e){}   // 고른 샷에 영상 보관 표시 · 20분 뒤 확정
@@ -190,7 +190,7 @@ function measToggleShot(id, ci, si){
   if(x.length>=c.s.length){ alert('계산에 넣을 샷이 하나는 있어야 합니다.'); return; }
   if(x.length) c.x=x; else delete c.x;
   r.editBy=S.currentUser||''; r.editAt=new Date().toISOString();
-  // 영상 선별(v10.08) — 계산에서 뺀 샷은 보관 영상에서도 뺀다. 자동 선별 클럽은 다시 고른다(나머지 영상을 지우기 전까지만)
+  // 영상 선별(v10.09) — 계산에서 뺀 샷은 보관 영상에서도 뺀다. 자동 선별 클럽은 다시 고른다(나머지 영상을 지우기 전까지만)
   var mvCh=false;
   try{
     if(r.vs && !r.vs.cl && typeof mvPickRecord==='function'){
