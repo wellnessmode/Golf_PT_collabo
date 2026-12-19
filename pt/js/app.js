@@ -1409,12 +1409,19 @@
       var r = await sendLive(m);
       if (r.ok) { if (r.sent) { s.sharedAt = Date.now(); M.putSession(s); } render(true); return; }
       toast('운동일지 주소에 올리지 못해 이번 수업 링크로 보냅니다(' + (r.why || '오류') + ').', 'warn', 6000);
+    } else if (s.status === 'done' && m.id && !m.sample && !ui.shareOnce) {
+      // 1.7.0: 고정 주소를 못 쓰는 회원(새 동의서·녹음 동의 전)은 말없이 긴 링크로 보내지 않고 먼저 알린다
+      openSheet('shareask', '고정 운동일지 주소를 쓰려면', '<p class="sub">' + esc(m.name) + ' 회원은 새 동의서(녹음 동의 포함)를 아직 받지 않아 고정 주소를 만들 수 없습니다. 동의서를 받으면 한 번 보낸 주소가 수업마다 새 기록으로 바뀌고, 회원은 홈 화면에 추가해 두고 볼 수 있습니다. 지금은 이번 수업만 담긴 긴 링크로 보낼 수 있습니다.</p>',
+        '<button class="btn ghost" data-act="shareOnce">이번 수업 링크로 보내기</button><a class="btn primary" href="#/consent/' + esc(m.id) + '">동의서 받기</a>');
+      return;
     }
+    ui.shareOnce = false;
     var url = await reportUrl(M.reportPayload(s));
     if (sheetOpen === 'preview') closeSheet();
     var ok = await shareUrl(url, '[내셔널짐] ' + m.name + ' 회원님, ' + U.mdw(s.startAt) + ' PT 운동일지입니다.');
     if (ok) { s.sharedAt = Date.now(); M.putSession(s); }
   };
+  A.shareOnce = function () { closeSheet(); ui.shareOnce = true; return A.share(); };
   // ---- 내셔널짐 CRM ----
   function crmPull(mid, force) {
     if (!NG.CRM || !NG.CRM.on()) return;
