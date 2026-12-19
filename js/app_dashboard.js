@@ -634,6 +634,7 @@ function _buildReportContent(mid, m, data){
         best:best?{ts:best.ts,club:best.data.club,carry:best.data.carry,ballSpeed:best.data.ballSpeed,smash:best.data.smash,metric:_isMetricShot(best.data)}:null,
         trend:trend, trendClub:trendSrc.length?(_clubKo(trendSrc[trendSrc.length-1].club)||''):'',
         videos:vids, beforeAfter:beforeAfter, baDates:baDates, byClub:byClub, measuredBy:APP_BRAND.measuredBy};
+      try{ var lad=(typeof measLadderForReport==='function') ? measLadderForReport(mid) : null; if(lad) trackman.ladder=lad; }catch(e){ console.warn('[share] ladder skip:', e); }   // 거리 3단계 (v10.08)
     }
   }catch(e){ console.warn('[share] trackman build skip:', e); }
   // 레슨 일지 — 고객에게 보이는 내용만 (녹음 원문 제외), 최근 40개 (페이지가 골프/PT 로 나눠 보여줌)

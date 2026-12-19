@@ -225,5 +225,32 @@ var flush = function(){ return new Promise(function(r){ setImmediate(r); }); };
   assert.ok(W5.rec(F.id).vs.cl);
   [2, 3, 4, 5, 6].forEach(function(i){ assert.ok(W5.files['bay1/tm_ffffffff-s-' + i + '_fo.mp4']); });
 
+  // ── 9. 타석 PC 가 영상을 아직 올리는 중이면 확정을 미룬다(최대 2시간) · 남기는 샷과 같은 파일을 쓰는 영상은 지우지 않는다 ──
+  var W6 = makeWorld(), c6 = W6.ctx, sh6 = [];
+  [40, 41, 42, 43, 44, 45, 46].forEach(function(bs, i){ sh6.push(W6.shot('tm_gggggggg-s-' + i, '7Iron', i, bs, 100 + bs, i === 6 ? 'none' : 'both', i === 6 ? { _videoPending: 1 } : null)); });
+  W6.db['tm_gggggggg-s-0'].data.videoDL = 'bay1/tm_gggggggg-s-6_scene.mp4';   // 옛 타석 PC 프로그램처럼 이웃 샷과 같은 파일을 쓰는 경우(0번 = 빠지는 샷, 6번 = 1위 샷)
+  c6.S.shotEvents = sh6;
+  var G = c6.measSaveRecord('m1', sh6, { from: Date.parse('2026-12-22T07:00:00Z'), src: 'live' });
+  await flush(); await flush();
+  W6.now += 30 * MIN; assert.strictEqual(await c6.mvMaintTick(), 0, '영상이 올라오는 중인데 확정함');
+  assert.ok(!W6.rec(G.id).vs.fin);
+  // 영상이 붙음 → 다음 정리 때 확정, 1위 샷(46)이 보관에 들어 있다
+  delete W6.db['tm_gggggggg-s-6'].data._videoPending; W6.db['tm_gggggggg-s-6'].data.videoDL = 'bay1/tm_gggggggg-s-6_scene.mp4'; W6.files['bay1/tm_gggggggg-s-6_scene.mp4'] = 1;
+  W6.now += 30 * MIN; assert.strictEqual(await c6.mvMaintTick(), 1);
+  assert.strictEqual(ids(W6.rec(G.id), 0)[0], 'tm_gggggggg-s-6');
+  c6.S.shotEvents = [];   // 3일 뒤 이 기기의 최근 샷 목록에는 이 샷들이 없다
+  W6.now += 3 * DAY; await c6.mvMaintTick(); await c6.mvMaintTick();
+  assert.ok(W6.files['bay1/tm_gggggggg-s-6_scene.mp4'], '보관 샷이 쓰는 파일을 지움(같은 파일을 쓰는 빠진 샷 때문에)');
+  assert.ok(!W6.files['bay1/tm_gggggggg-s-0_fo.mp4'] && !W6.files['bay1/tm_gggggggg-s-1_scene.mp4']);
+  // 2시간이 지나도 올라오는 중 표시가 남아 있으면(타석 PC 가 꺼짐 등) 그대로 확정한다
+  var W7 = makeWorld(), c7 = W7.ctx, sh7 = [];
+  [40, 41, 42].forEach(function(bs, i){ sh7.push(W7.shot('tm_hhhhhhhh-s-' + i, '7Iron', i, bs, 100, i ? 'both' : 'none', i ? null : { _videoPending: 1 })); });
+  c7.S.shotEvents = sh7;
+  var Hh = c7.measSaveRecord('m1', sh7, { from: Date.parse('2026-12-22T07:00:00Z'), src: 'live' });
+  await flush(); await flush();
+  W7.now += 119 * MIN; assert.strictEqual(await c7.mvMaintTick(), 0);
+  W7.now += 2 * MIN; assert.strictEqual(await c7.mvMaintTick(), 1);
+  assert.ok(W7.rec(Hh.id).vs.fin);
+
   console.log('measvid.test.js 통과');
 })().catch(function(e){ console.error(e); process.exit(1); });

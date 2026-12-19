@@ -125,6 +125,50 @@ function measClubStats(rec, club){
   return out;
 }
 
+// ---------- 거리 3단계 (v10.08) — 회원 리포트에 '정타가 평균이 되면 · 헤드 속도가 오르면' 거리를 보여 준다 ----------
+//  1 지금 = 계산에 넣은 샷의 캐리 평균
+//  2 정타가 평균이 되면 = 볼스피드 상위 5구의 캐리 평균 (그날 실제로 친 거리)
+//  3 헤드 속도 +1 m/s 당 = (볼스피드 ÷ 클럽스피드 평균) × (그날 샷에서 볼스피드 1 m/s 당 캐리가 늘어난 기울기)
+//    · 볼스피드·캐리가 같이 잡힌 샷 6구 이상, 직선 설명력(R²) 0.7 이상, 클럽스피드가 잡힌 샷 3구 이상일 때만 낸다
+//    · 1 m/s 를 더한 볼스피드가 그날 친 최고 볼스피드를 넘으면 쓰지 않는다
+//      (상위 5구 기준으로 먼저 보고, 넘으면 평균 기준, 둘 다 넘으면 3단계는 안 보여 줌)
+//  방향 = 좌우 MEAS_BAND m 안에 떨어진 공 수 (계산 숫자로 바꾸지 않고 개수만)
+var MEAS_BAND = 20;
+function _tmAvg(a){ return a.length ? a.reduce(function(x,y){ return x+y; },0)/a.length : null; }
+function measLadder(rec, club){
+  var inc=measClubShots(rec, club).filter(function(s){ return !s.x; });
+  var ca=inc.map(function(s){ return s.ca; }).filter(function(x){ return x!=null; });
+  var pairs=inc.filter(function(s){ return s.bs!=null && s.ca!=null; });
+  if(ca.length<6 || pairs.length<6) return null;   // 상위 5구가 전체와 같아지지 않게 6구 이상
+  var top=pairs.slice().sort(function(a,b){ return b.bs-a.bs; }).slice(0,5);
+  var out={n:ca.length, now:_tmR(_tmAvg(ca),1), best5:_tmR(_tmAvg(top.map(function(s){ return s.ca; })),1), per:null, base:null};
+  if(pairs.length>=6){
+    var xs=pairs.map(function(s){ return s.bs; }), ys=pairs.map(function(s){ return s.ca; });
+    var mx=_tmAvg(xs), my=_tmAvg(ys), sxy=0, sxx=0, syy=0;
+    xs.forEach(function(x,i){ sxy+=(x-mx)*(ys[i]-my); sxx+=(x-mx)*(x-mx); syy+=(ys[i]-my)*(ys[i]-my); });
+    var slope=sxx>0 ? sxy/sxx : 0, r2=(sxx>0 && syy>0) ? (sxy*sxy)/(sxx*syy) : 0;
+    var rat=inc.filter(function(s){ return s.bs!=null && s.cs!=null && s.cs>0; }).map(function(s){ return s.bs/s.cs; });
+    if(slope>0 && r2>=0.7 && rat.length>=3){
+      var add=_tmAvg(rat), bsMax=Math.max.apply(null, xs), topBs=_tmAvg(top.map(function(s){ return s.bs; }));
+      var base=(topBs+add<=bsMax) ? 'best5' : ((mx+add<=bsMax) ? 'now' : null);
+      if(base){ out.per=_tmR(slope*add,1); out.base=base; out.r2=_tmR(r2,2); }
+    }
+  }
+  var sd=inc.map(function(s){ return s.sd; }).filter(function(x){ return x!=null; });
+  if(sd.length>=5){ out.sideN=sd.length; out.inBand=sd.filter(function(x){ return Math.abs(x)<=MEAS_BAND; }).length; }
+  return out;
+}
+// 회원 리포트용 — 가장 최근 측정 기록의 클럽별 거리 3단계 (없으면 null)
+function measLadderForReport(mid){
+  var recs=measRecords(mid); if(!recs.length) return null;
+  var last=recs[recs.length-1];
+  var clubs=(last.clubs||[]).map(function(c){
+    var L=measLadder(last, c); if(!L) return null;
+    L.name=measClubName(c.club); return L;
+  }).filter(function(x){ return !!x; });
+  return clubs.length ? {date:last.date, band:MEAS_BAND, clubs:clubs} : null;
+}
+
 // ---------- 기록 읽기 · 쓰기 ----------
 // 회원의 측정 기록 (지운 것 제외) — 오래된 측정이 앞 (첫 기록 = 비포, 마지막 = 애프터)
 function measRecords(mid){
