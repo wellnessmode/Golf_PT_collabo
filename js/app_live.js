@@ -392,6 +392,7 @@ function openShotVideo(shotId, shotObj){   // shotObj: 이 기기의 최근 샷 
     + '<div class="vv-speeds"><span>배속</span>'
       + [0.125,0.25,0.5,1].map(function(sp){ return '<button class="vv-sp" data-sp="'+sp+'">'+(sp===1?'1×':String(sp).replace('0.','.')+'×')+'</button>'; }).join('')
     + '</div>'
+    + ((typeof swOverlayBtn==='function') ? swOverlayBtn(s) : '')   // 자세 분석(시험 · v10.10, app_swing.js)
     + '<div style="text-align:center;margin-top:10px"><button onclick="this.closest(\'.media-overlay\').remove()" style="padding:9px 22px;background:rgba(255,255,255,.16);color:#fff;border:none;border-radius:10px;font-weight:700">닫기</button></div></div>';
   document.body.appendChild(div);
   var vid = div.querySelector('video');

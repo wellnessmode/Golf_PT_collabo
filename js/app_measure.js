@@ -346,6 +346,7 @@ function _renderMeasureCard(mid){
   var m=(S.members||[]).find(function(x){ return x.id===mid; }); if(!m || m.ownerWatch) return '';
   var recs=measRecords(mid), last=recs[recs.length-1], first=recs[0];
   var open=!!S.measOpen;
+  try{ if(open && typeof swAfterCard==='function') swAfterCard(mid, recs); }catch(e){}   // 보관 영상이 확정된 최근 기록의 자세 분석을 스스로 시작 (v10.10)
   var head='<div class="section-header'+(open?' open':'')+'" onclick="toggleMeasure()"><div class="section-label"><div class="dot dot-tm"></div>트랙맨 측정<span class="sec-count">('+recs.length+'회)'+(last?' · 최근 '+esc(last.date):'')+'</span></div><div class="chevron">▼</div></div>';
   if(!open){
     var peek='';
@@ -395,6 +396,7 @@ function _measClubBlock(r, c, ci){
     +'<table class="tm-table"><thead><tr><th class="tm-l">항목</th><th>평균</th><th>표준편차</th></tr></thead><tbody>'
     +grp('m','회원에게 보여 줄 수치')+grp('t','트레이너 참고 수치')+'</tbody></table>'
     +((typeof mvClubHtml==='function') ? mvClubHtml(r, c, ci) : '')
+    +((typeof swClubHtml==='function') ? swClubHtml(r, c, ci) : '')   // 자세 자동 판별(시험 · v10.10, app_swing.js)
     +'<button class="tm-shots-btn" onclick="measToggleShots(\''+safeId(r.id)+'|'+ci+'\')">스윙별 보기 '+(showShots?'▲':'▼')+'</button>';
   if(showShots){
     var shots=measClubShots(r, c), no=0;
