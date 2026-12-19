@@ -1,4 +1,4 @@
-const CACHE_NAME = 'golf-pt-v10.09';
+const CACHE_NAME = 'golf-pt-v10.10';
 const ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,8 @@ const ASSETS = [
   './js/app_inbody.js',
   './js/app_measure.js',
   './js/app_measvid.js',
+  './js/swing_core.js',
+  './js/app_swing.js',
   './js/angle_fix.js',
   './js/exercises_data.js',
   './js/golf_lesson_data.js',
