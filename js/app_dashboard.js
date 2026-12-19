@@ -569,6 +569,7 @@ function _confirmPendingExcluded(mid, what){
 }
 function _buildReportContent(mid, m, data){
   var shots=data.shots||[];
+  try{ if(typeof mvReportShots==='function') shots=mvReportShots(mid, shots); }catch(e){}   // 측정 선별에서 빠진 샷의 영상은 싣지 않는다 (v10.09)
   // 트랙맨 요약 (기존 발송 리포트와 같은 스키마 + 앵글·비포/애프터 확장)
   var trackman=null;
   try{
