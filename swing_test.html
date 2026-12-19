@@ -87,7 +87,8 @@
       var raw = await swPoseFromVideo(url, { want: want, onProgress: function(a, b){ $('status').textContent = '분석 중 — ' + Math.min(99, Math.round(a / b * 100)) + '%'; } });
       var res = swAnalyze(raw, want), sec = ((Date.now() - t0) / 1000).toFixed(1);
       var got = raw.frames.filter(function(f){ return f.lm; }).length;
-      $('status').textContent = '끝 — ' + sec + '초 · 장면 ' + raw.frames.length + '개 중 자세 인식 ' + got + '개 · 처리 방식 ' + raw.delegate;
+      $('status').textContent = '끝 — ' + sec + '초 · 장면 ' + raw.frames.length + '개 중 자세 인식 ' + got + '개 · 처리 방식 ' + raw.delegate
+        + (raw.errs ? ' · 자세 추정 오류 ' + raw.errs + '회(첫 오류: ' + raw.err1 + ')' : '') + (raw.gpuErr ? ' · GPU 방식은 실패(' + raw.gpuErr + ')' : '');
       var j = swJudge(res.view === 'dl' ? res : null, res.view === 'fo' ? res : null), html;
       if(!res.ok) html = '<b>분석하지 못했습니다</b> — ' + esc(res.why || '');
       else html = '<b>' + (res.view === 'dl' ? '측면' : '정면') + ' 영상으로 봄</b>' + (res.swapped ? ' (고른 방향과 달라 자세로 본 방향을 따름)' : '') + (res.weak ? ' · 어드레스 장면이 짧음' : '')
@@ -99,7 +100,7 @@
       $('raw').textContent = JSON.stringify(res, null, 1); $('rawbox').style.display = '';
       await draw(url, raw, res);
     }catch(e){
-      $('status').textContent = '분석하지 못했습니다 — ' + ((e && e.message) || e);
+      $('status').textContent = '분석하지 못했습니다 — ' + ((e && e.message) || e) + ' · 그래픽 가속(WebGL2) ' + (_swGl2() ? '있음' : '없음');
     } finally { btn.disabled = false; setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(e){} }, 60000); }
   });
 })();
