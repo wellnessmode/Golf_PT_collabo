@@ -173,6 +173,15 @@ async function mvCleanup(mid, rec){
   try{ save(); }catch(e){}
   return true;
 }
+// 뒤에서 끝난 일로 화면을 다시 그릴 때 — 글을 쓰는 중(입력 칸에 커서)이거나 일지·회원 등록 창이 열려 있으면 그리지 않는다(다음에 화면이 바뀔 때 반영됨)
+function mvSafeRender(){
+  try{
+    var el=document.activeElement, tag=el && el.tagName;
+    if(tag==='INPUT' || tag==='TEXTAREA' || tag==='SELECT' || (el && el.isContentEditable)) return false;
+    if(S.showAddSession || S.showAddMember) return false;
+    render(); return true;
+  }catch(e){ return false; }
+}
 // 주기 실행 — 샷 자동 정리(shotMaintTick: 앱 시작·로그인·30분마다·앱으로 돌아올 때)가 부른다. 프로·트레이너·관리자 기기만
 var _mvBusy=false;
 async function mvMaintTick(){
@@ -197,7 +206,7 @@ async function mvMaintTick(){
       try{ ok=(t.op==='fin') ? await mvFinalize(t.mid, t.r) : await mvCleanup(t.mid, t.r); }catch(e){ try{ console.warn('[measvid] tick fail:', e&&e.message); }catch(_){} }
       if(ok) done++;
     }
-    if(done && S.selectedMember && !S.showLiveSession){ try{ render(); }catch(e){} }
+    if(done && S.selectedMember && !S.showLiveSession) mvSafeRender();
   } finally { _mvBusy=false; }
   return done;
 }
