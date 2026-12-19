@@ -2487,6 +2487,14 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
 .sw-b.flag{background:#fde8e6;color:#c0392b}
 .sw-b.ok{background:#eef0f3;color:#4a5260}
 .sw-b.na{background:#f5f6f8;color:#a3a9b1}
+.sw-sum{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sw-sum small{font-size:11.5px;color:#6b7480;margin-left:2px}
+.sw-none{font-size:12.5px;color:#4a5260;background:#fff;border-radius:8px;padding:8px 10px;margin-top:8px}
+.sw-rest{font-size:12px;line-height:1.6;color:#4a5260;margin-top:6px}
+.sw-rest b{display:inline-block;font-size:11.5px;color:#4a5260;background:#eef0f3;border-radius:999px;padding:1px 8px;margin-right:4px}
+.sw-rest.na,.sw-rest.na b{color:#a3a9b1}
+.sw-table tr.sw-g td{font-size:11.5px;font-weight:700;color:#6b7480;background:#f5f6f8;padding:4px 8px}
+.sw-rules small{color:#8a919b}
 .sw-prog{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--tm);background:var(--tm-bg);border-radius:8px;padding:7px 10px;margin:8px 0 2px}
 .sw-prog small{font-weight:500;color:#4a6591}
 .sw-go{margin:8px 0 2px;font-size:13px}

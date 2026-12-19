@@ -15,23 +15,32 @@ function norm(a){ var n = len(a) || 1; return mul(a, 1 / n); }
 // 자세 하나(키프레임) — 단위 m · 도. 타깃 쪽 = tgt, 공 쪽 = fwd
 //  pelT 골반이 타깃 쪽으로 간 거리 · pelF 공 쪽으로 간 거리 · pelYaw/shYaw 백스윙 방향 회전(+), 타깃 쪽으로 열림(−)
 //  bend 상체 앞으로 숙임 · tilt 상체가 타깃 쪽으로 기움 · hands [타깃 쪽, 공 쪽, 위] (어깨 중심 기준) · elbow 앞팔 팔꿈치 각
+//  pelZ 골반 높이 변화(− = 내려앉음) · flat 어깨가 도는 축(0 = 척추 축을 따라, 1 = 수직 축 = 어깨가 수평으로 돎)
+//  down(없어도 됨) = 다운스윙 중간 자세 — 넣으면 톱 → down → 임팩트로 이어진다(손이 바깥으로 나가는 다운스윙을 만들 때)
 var GOOD = {
-  addr: { pelT: 0, pelF: 0, pelYaw: 0, shYaw: 0, bend: 33, tilt: -3, hands: [0.02, 0.28, -0.50], elbow: 172 },
-  top:  { pelT: -0.02, pelF: 0, pelYaw: 45, shYaw: 88, bend: 32, tilt: -6, hands: [-0.30, 0.05, 0.22], elbow: 165 },
-  imp:  { pelT: 0.07, pelF: 0.02, pelYaw: -35, shYaw: -15, bend: 31, tilt: -10, hands: [0.10, 0.27, -0.52], elbow: 172 },
-  post: { pelT: 0.09, pelF: 0.03, pelYaw: -55, shYaw: -50, bend: 28, tilt: -12, hands: [0.42, 0.18, -0.20], elbow: 170 },
-  fin:  { pelT: 0.12, pelF: 0.05, pelYaw: -85, shYaw: -100, bend: 8, tilt: -4, hands: [0.12, -0.10, 0.36], elbow: 95 }
+  addr: { pelT: 0, pelF: 0, pelZ: 0, pelYaw: 0, shYaw: 0, flat: 0, bend: 33, tilt: -3, hands: [0.02, 0.28, -0.50], elbow: 172 },
+  top:  { pelT: -0.02, pelF: 0, pelZ: 0, pelYaw: 45, shYaw: 88, flat: 0, bend: 32, tilt: -6, hands: [-0.30, 0.05, 0.22], elbow: 165 },
+  imp:  { pelT: 0.07, pelF: 0.02, pelZ: 0, pelYaw: -35, shYaw: -15, flat: 0, bend: 31, tilt: -10, hands: [0.10, 0.27, -0.52], elbow: 172 },
+  post: { pelT: 0.09, pelF: 0.03, pelZ: 0.01, pelYaw: -55, shYaw: -50, flat: 0, bend: 28, tilt: -12, hands: [0.42, 0.18, -0.20], elbow: 170 },
+  fin:  { pelT: 0.12, pelF: 0.05, pelZ: 0.04, pelYaw: -85, shYaw: -100, flat: 0, bend: 8, tilt: -4, hands: [0.12, -0.10, 0.36], elbow: 95 }
 };
+// 두 자세 사이의 자세(k = 0 → a, 1 → b)
+function mix(a, b, k){ var o = {}; Object.keys(a).forEach(function(q){ o[q] = Array.isArray(a[q]) ? a[q].map(function(v, j){ return lerp(v, b[q][j], k); }) : lerp(a[q], b[q], k); }); return o; }
+function cross(a, b){ return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a, b){ return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function turnAbout(v, axis, rad){ var c = Math.cos(rad), si = Math.sin(rad); return add(mul(v, c), mul(cross(axis, v), si), mul(axis, dot(axis, v) * (1 - c))); }
 function clone(o){ return JSON.parse(JSON.stringify(o)); }
 function pose(k, hand){   // → 관절 3차원 좌표 (세계 좌표: 타깃 = +X, 위 = +Z)
   var s = hand === 'L' ? -1 : 1;                       // 오른손잡이: 왼쪽이 타깃 쪽
   var tgt = [1, 0, 0], fwd = [0, -s, 0], up = [0, 0, 1], right = [-s, 0, 0];   // 골퍼의 오른쪽
   var rot = function(deg){ var a = deg * D2R; return add(mul(right, Math.cos(a)), mul(fwd, -s * Math.sin(a))); };   // 회전한 '오른쪽' 축 (+ = 타깃 쪽 몸이 공 쪽으로)
-  var P = add([0, 0, 0.93], mul(tgt, k.pelT), mul(fwd, k.pelF));
+  var P = add([0, 0, 0.93 + (k.pelZ || 0)], mul(tgt, k.pelT), mul(fwd, k.pelF));
   var pr = rot(k.pelYaw), RH = add(P, mul(pr, 0.09)), LH = add(P, mul(pr, -0.09));
   var sb = Math.sin(k.bend * D2R), st = Math.sin(k.tilt * D2R);
   var C = add(P, mul(add(mul(fwd, sb), mul(tgt, st), mul(up, Math.sqrt(Math.max(0, 1 - sb * sb - st * st)))), 0.50));
-  var sr = rot(k.shYaw), RS = add(C, mul(sr, 0.19)), LS = add(C, mul(sr, -0.19));
+  // 어깨는 척추 축(골반 → 어깨 중심)을 따라 돈다. flat = 1 이면 수직 축을 따라(어깨선이 수평으로) 돈다
+  var spine = norm(sub(C, P)), fl = k.flat || 0, axis = norm(add(mul(spine, 1 - fl), mul(up, fl)));
+  var sr = turnAbout(right, axis, -s * k.shYaw * D2R), RS = add(C, mul(sr, 0.19)), LS = add(C, mul(sr, -0.19));
   var hands = add(C, mul(tgt, k.hands[0]), mul(fwd, k.hands[1]), mul(up, k.hands[2]));
   var leadS = s === 1 ? LS : RS, trailS = s === 1 ? RS : LS;
   var elbowOf = function(sh, ang, outward){   // 어깨–손목 사이에 팔꿈치 각이 ang 이 되게
@@ -64,14 +73,13 @@ function swing(keys, opt){
   opt = opt || {};
   var hand = opt.hand || 'R', view = opt.view || 'fo', camHand = opt.camHand || hand, fps = opt.fps || FPS, r = rnd(opt.seed || 7), noise = opt.noise == null ? 1.2 : opt.noise;
   // 시간표(초): 어드레스 0~1.6 → 톱 2.5 → (멈춤 2.62) → 임팩트 2.90 → 직후 3.02 → 피니시 3.7 → 4.3 까지 유지
-  var seg = [[0, 'addr', 'addr'], [1.6, 'addr', 'top'], [2.5, 'top', 'top'], [2.62, 'top', 'imp'], [2.90, 'imp', 'post'], [3.02, 'post', 'fin'], [3.7, 'fin', 'fin'], [4.3, 'fin', 'fin']];
+  var seg = [[0, 'addr', 'addr'], [1.6, 'addr', 'top'], [2.5, 'top', 'top']].concat(keys.down ? [[2.62, 'top', 'down'], [2.78, 'down', 'imp']] : [[2.62, 'top', 'imp']]).concat([[2.90, 'imp', 'post'], [3.02, 'post', 'fin'], [3.7, 'fin', 'fin'], [4.3, 'fin', 'fin']]);
   var at = function(t){
     for(var i = 0; i < seg.length - 1; i++){
       if(t <= seg[i + 1][0]){
         var a = keys[seg[i][1]], b = keys[seg[i][2]], k = (t - seg[i][0]) / (seg[i + 1][0] - seg[i][0]);
-        k = (seg[i][1] === 'top' && seg[i][2] === 'imp') ? k * k : (seg[i][1] === 'imp' ? k : smooth(k));   // 다운스윙은 가속, 임팩트 뒤는 그대로 이어서
-        var o = {}; Object.keys(a).forEach(function(q){ o[q] = Array.isArray(a[q]) ? a[q].map(function(v, j){ return lerp(v, b[q][j], k); }) : lerp(a[q], b[q], k); });
-        return o;
+        k = (seg[i][1] === 'top' && seg[i][2] !== 'top') ? k * k : ((seg[i][1] === 'imp' || seg[i][1] === 'down') ? k : smooth(k));   // 다운스윙은 가속, 임팩트 뒤는 그대로 이어서
+        return mix(a, b, k);
       }
     }
     return keys.fin;
@@ -89,4 +97,4 @@ function swing(keys, opt){
   for(var t = t0; t <= 4.3 + 1e-9; t += 1 / fps) emit(shift + t - t0, t);
   return { w: W, h: H, frames: frames };
 }
-module.exports = { W: W, H: H, GOOD: GOOD, clone: clone, swing: swing };
+module.exports = { W: W, H: H, GOOD: GOOD, clone: clone, mix: mix, swing: swing };
