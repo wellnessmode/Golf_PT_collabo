@@ -231,14 +231,18 @@
     return {
       t: 's', v: 1, br: s.branch || S.set.branch || '', tr: s.trainer || S.set.trainer || '', n: m.name,
       d: s.startAt, e: s.endAt, no: s.no || null, tot: s.tot || null,
-      // 종목 한 줄 = [이름, 부위, 세트 요약, 메모, 최고 기록이면 이전 최고(아니면 ''), 볼륨, 무게를 썼는지 1·0]
+      // 종목 한 줄 = [이름, 부위, 세트 요약, 메모, 최고 기록이면 이전 최고(아니면 ''), 볼륨, 무게를 썼는지 1·0, 사진·영상]
       ex: (s.entries || []).map(function (en) {
         var pr = L.prOf(all, s, en), wt = NG.XI ? NG.XI.weightedOf(en) : null;
-        return [en.name, en.part || '', L.setsSummary(en, true), en.note || '', pr ? pr.prevLabel : '', L.entryVolume(en), wt === true ? 1 : wt === false ? 0 : null];
+        // 8번째 칸: 올린 사진·영상 [키, 'p'|'v'] (올리기 끝난 것만, 종목당 6개)
+        var md = (en.media || []).filter(function (x) { return x && x.k && x.up && !x.bad; }).slice(0, 6).map(function (x) { return [x.k, x.t === 'v' ? 'v' : 'p']; });
+        var row = [en.name, en.part || '', L.setsSummary(en, true), en.note || '', pr ? pr.prevLabel : '', L.entryVolume(en), wt === true ? 1 : wt === false ? 0 : null];
+        if (md.length) row.push(md);
+        return row;
       }).filter(function (r) { return r[2]; }),
       vo: L.sessionVolume(s), imp: s.imp ? 1 : 0,
       cp: U.lines(s.coaching), cd: s.cond || '', hw: U.lines(s.homework), sm: s.summary || '',
-      np: s.next && s.next.items && s.next.items.length ? { f: s.next.focus || '', it: s.next.items.map(function (it) { return [it.name, L.planItemText(it)]; }) } : null
+      np: s.next && s.next.items && s.next.items.length ? { f: s.next.focus || '', it: s.next.items.map(function (it) { return [it.name, L.planItemText(it), it.note || '']; }) } : null
     };
   };
   // 회원 운동일지 주소에 올리는 내용: 확정한 수업 최근 L.LOG_MAX 개(새것부터)

@@ -31,7 +31,9 @@
     var h = '<section class="hero">' + (opt.preview ? '<p class="pv">미리보기 · 회원은 받은 주소에서 이 화면을 봅니다</p>' : '') +
       '<p class="kind">PT 운동일지</p><h1>' + esc(RP.str(d.n, 30)) + ' 회원님</h1>' +
       '<p class="meta">' + (up ? '마지막 업데이트 ' + esc(U.ymdw(up) + ' ' + U.hm(up)) : '') + '</p>' +
-      (!opt.preview && seen && up && up > seen ? '<p class="upd">레슨 일지가 업데이트되었습니다</p>' : '') + '</section>';
+      '</section>' +
+      (!opt.preview && seen && up && up > seen ? '<section class="upd-bar"><b>새 레슨 기록이 올라왔습니다</b><span>' + (ss[0] ? esc(when(ss[0])) + ' 수업' : '') + '</span></section>' : '') +
+      (opt.preview ? '' : guideHtml(opt.id));
     if (!ss.length) h += '<section class="card"><p class="sum">아직 올라온 수업이 없습니다. 수업이 끝나면 이 주소에 기록이 올라갑니다.</p></section>';
     else {
       var isNew = function (x) { return !opt.preview && seen && RP.ts(x.d) > seen; };
@@ -51,6 +53,30 @@
       '<p>이 주소를 가진 사람은 누구나 내용을 볼 수 있습니다. 다른 사람에게 전달하지 마세요.</p>';
     try { document.title = RP.str(d.n, 30) + ' 회원님 PT 운동일지 · 내셔널짐'; } catch (e) { }
   }
+  // 카카오톡 등 앱 안에서 열렸을 때 바깥 브라우저로 열기, 홈 화면에 추가 안내(홈 화면에서 연 경우에는 보이지 않는다)
+  function inApp() { var ua = (g.navigator && navigator.userAgent) || ''; return /KAKAOTALK/i.test(ua) ? 'kakao' : /NAVER\(inapp|Line\/|FBAN|FBAV|Instagram/i.test(ua) ? 'other' : ''; }
+  function standalone() { try { return !!(g.navigator.standalone || (g.matchMedia && g.matchMedia('(display-mode: standalone)').matches)); } catch (e) { return false; } }
+  function ios() { var ua = (g.navigator && navigator.userAgent) || ''; return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && g.navigator && navigator.maxTouchPoints > 1); }
+  function hidden(id) { try { return g.localStorage.getItem('ngpt_a2hs_' + (id || 'x')) === '1'; } catch (e) { return false; } }
+  function guideHtml(id) {
+    if (standalone() || hidden(id)) return '';
+    var ia = inApp();
+    var steps = ia === 'kakao'
+      ? '<p>카카오톡 안에서는 홈 화면에 둘 수 없습니다. 아래 단추로 ' + (ios() ? '사파리' : '크롬') + '에서 연 뒤 다음 순서로 추가하세요.</p><button class="g-btn" data-g="ext">' + (ios() ? '사파리' : '기본 브라우저') + '로 열기</button>'
+      : ia ? '<p>오른쪽 위 메뉴의 “다른 브라우저로 열기”로 연 뒤 다음 순서로 추가하세요.</p>' : '';
+    var how = ios()
+      ? '<ol><li>사파리 아래쪽 공유 단추(네모에 위쪽 화살표)를 누릅니다.</li><li>“홈 화면에 추가”를 누르고 오른쪽 위 “추가”를 누릅니다.</li></ol>'
+      : '<ol><li>크롬은 오른쪽 위 ⋮, 삼성 인터넷은 아래쪽 ≡ 단추를 누릅니다.</li><li>“홈 화면에 추가”(또는 “앱 설치”)를 누릅니다.</li></ol>';
+    return '<section class="a2hs" id="a2hs"><b>홈 화면에 추가해 두세요</b><p>한 번 추가해 두면 링크를 다시 찾지 않아도 됩니다. 수업이 끝날 때마다 이 화면이 새 기록으로 바뀝니다.</p>' + steps + how +
+      '<button class="g-x" data-g="hide">다음에 보기</button></section>';
+  }
+  function onGuide(ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest('[data-g]') : null; if (!t) return;
+    var k = t.getAttribute('data-g');
+    if (k === 'ext') { try { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); } catch (e) { } }
+    if (k === 'hide') { try { g.localStorage.setItem('ngpt_a2hs_' + (rid() || 'x'), '1'); } catch (e) { } var a = document.getElementById('a2hs'); if (a) a.remove(); }
+  }
+  document.addEventListener('click', onGuide);
   function fail(t, b) { document.getElementById('rp').innerHTML = RP.notice(t, b); document.getElementById('rp-foot').innerHTML = ''; }
 
   async function main() {
@@ -70,7 +96,7 @@
     try { var tx = await res.text(); if (tx.length > 3000000) throw new Error('big'); d = JSON.parse(tx); } catch (e) { d = null; }
     if (!d || typeof d !== 'object' || d.t !== 'm') { fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }
     lastLoad = Date.now();
-    show(d, { seen: seenGet(id) });
+    show(d, { seen: seenGet(id), id: id });
     var up = RP.ts(d.up); if (up) seenSet(id, up);
   }
   // 열어 둔 화면으로 돌아오면 1분이 지났을 때 다시 읽는다

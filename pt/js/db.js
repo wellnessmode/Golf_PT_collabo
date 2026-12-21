@@ -86,7 +86,7 @@
       for (var i = 0; i < names.length; i++) out.data[names[i]] = await DB.all(names[i]);
       // 오늘 사용량(하루 요청 한도)은 그 기기의 것이라 백업에 담지 않는다
       // CRM 연결 열쇠·주소 확인 결과도 그 기기(그 주소)의 것이라 담지 않는다
-      out.data.kv = out.data.kv.filter(function (r) { return r && DEVICE_KV.indexOf(r.key) < 0; });
+      out.data.kv = out.data.kv.filter(function (r) { return r && DEVICE_KV.indexOf(r.key) < 0 && !/^mq:/.test(String(r.key)); });
       return out;
     },
     importAll: async function (dump) {

@@ -151,7 +151,10 @@
     r.onerror = function () { try { if (r.state !== 'inactive') r.stop(); } catch (e) { } };
     try { r.start(); } catch (e) { st.rec = null; recover(e); return; }
     clearTimeout(st.timer);
-    st.timer = setTimeout(function () { try { if (r.state !== 'inactive') r.stop(); } catch (e) { } }, st.segMs);
+    // 첫 구간은 짧게(기본 30초) 끊어, 녹음을 켠 뒤 받아쓰기가 되는지 바로 확인할 수 있게 한다
+    var ms = st.firstMs && !st.segN ? Math.min(st.firstMs, st.segMs) : st.segMs;
+    st.segN = (st.segN || 0) + 1; st.segAt = Date.now(); st.segLen = ms;
+    st.timer = setTimeout(function () { try { if (r.state !== 'inactive') r.stop(); } catch (e) { } }, ms);
   }
   function handle(blob) {
     if (!blob || blob.size <= 2000) {
@@ -211,6 +214,8 @@
     isOn: function () { return st.on; },
     error: function () { return st.err; },
     startedAt: function () { return st.startedAt; },
+    // 지금 녹음 중인 구간: 시작 시각과 길이(ms). 이 구간이 끝나면 받아쓰기로 보낸다
+    segment: function () { return st.on && st.segAt ? { at: st.segAt, len: st.segLen, n: st.segN } : null; },
     // 수업 전체 녹음 시작. onBlob(blob): 구간이 끝날 때마다 호출
     start: async function (o) {
       o = o || {};
@@ -224,6 +229,7 @@
       st.mime = pickMime();
       st.segMs = Math.max(10000, Math.min(300000, (o.segSec || 180) * 1000));
       st.onBlob = o.onBlob || null; st.onState = o.onState || null; st.onAlert = o.onAlert || null;
+      st.firstMs = o.firstSec === 0 ? 0 : Math.max(10000, Math.min(st.segMs, (o.firstSec || 30) * 1000)); st.segN = 0; st.segAt = 0; st.segLen = 0;
       st.on = true; st.tiny = 0; st.reacq = false; st.lastRe = 0; st.startedAt = Date.now();
       meterOn(st.stream);
       segment();
