@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>자세 분석 시험 — 내셔널짐 피티앤골프</title>
+<style>
+  body{font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;margin:0;background:#f4f5f7;color:#1d2530}
+  .wrap{max-width:860px;margin:0 auto;padding:18px 14px 60px}
+  h1{font-size:19px;margin:6px 0 4px}
+  .sub{font-size:13px;color:#5b6470;line-height:1.6;margin-bottom:14px}
+  .card{background:#fff;border:1px solid #dfe3e8;border-radius:12px;padding:14px;margin-bottom:12px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  label{font-size:13px;font-weight:700}
+  select,input[type=file]{font-size:14px}
+  button{font-size:14px;font-weight:700;padding:9px 18px;border-radius:10px;border:none;background:#1f5fbf;color:#fff}
+  button:disabled{opacity:.45}
+  #status{font-size:13px;color:#1f5fbf;font-weight:700;margin-top:10px;min-height:18px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #e6e9ee}
+  th{font-size:12px;color:#4a5260}
+  .b{display:inline-block;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px}
+  .b.flag{background:#fde8e6;color:#c0392b}.b.ok{background:#eef0f3;color:#4a5260}.b.na{background:#f5f6f8;color:#a3a9b1}
+  .frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+  .frames figure{margin:0}.frames canvas{width:100%;border-radius:8px;background:#000;display:block}
+  .frames figcaption{font-size:12px;color:#4a5260;text-align:center;margin-top:3px}
+  pre{font-size:11.5px;background:#f6f7f9;border-radius:8px;padding:10px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+  .note{font-size:12px;color:#5b6470;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>자세 분석 시험</h1>
+  <div class="sub">스윙 영상 파일 하나를 골라 앱의 자세 자동 판별과 같은 방식으로 분석해 봅니다. 영상은 이 기기 안에서만 처리하고 어디에도 올리지 않습니다.</div>
+  <div class="card">
+    <div class="row">
+      <label for="f">영상 파일</label><input type="file" id="f" accept="video/*">
+      <label for="want">방향</label>
+      <select id="want"><option value="">자동으로 알아보기</option><option value="dl">측면(뒤에서)</option><option value="fo">정면</option></select>
+      <button id="go" disabled>분석</button>
+    </div>
+    <div id="status"></div>
+  </div>
+  <div class="card" id="out" style="display:none">
+    <div id="summary"></div>
+    <div class="frames" id="frames"></div>
+    <div class="note" id="legend"></div>
+  </div>
+  <div class="card" id="rawbox" style="display:none"><b style="font-size:13px">분석 값 원문</b><pre id="raw"></pre></div>
+</div>
+<script src="js/swing_core.js"></script>
+<script src="js/app_swing.js"></script>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var file = null;
+  $('f').addEventListener('change', function(){ file = this.files && this.files[0]; $('go').disabled = !file; });
+  var LINES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+  function nearest(frames, t){ var best = null, bd = 1e9; frames.forEach(function(f){ if(!f.lm) return; var d = Math.abs(f.t - t); if(d < bd){ bd = d; best = f; } }); return best; }
+  function seek(v, t){ return new Promise(function(res){ var to = setTimeout(res, 2500); v.addEventListener('seeked', function h(){ v.removeEventListener('seeked', h); clearTimeout(to); res(); }); v.currentTime = t; }); }
+  async function draw(url, raw, res){
+    var box = $('frames'); box.innerHTML = '';
+    if(!res.ok) return;
+    var v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+    await new Promise(function(r){ v.onloadeddata = r; v.onerror = r; setTimeout(r, 8000); });
+    try{ var p = v.play(); if(p && p.then) await p; v.pause(); }catch(e){}
+    var items = [['어드레스', res.t.addr], ['톱', res.t.top], ['임팩트', res.t.imp], ['피니시', res.t.fin]];
+    for(var i = 0; i < items.length; i++){
+      await seek(v, items[i][1]);
+      var c = document.createElement('canvas'), k = Math.min(1, 480 / raw.w); c.width = Math.round(raw.w * k); c.height = Math.round(raw.h * k);
+      var g = c.getContext('2d'); try{ g.drawImage(v, 0, 0, c.width, c.height); }catch(e){}
+      var f = nearest(raw.frames, items[i][1]);
+      if(f){ g.strokeStyle = '#39ff88'; g.lineWidth = 2.5; LINES.forEach(function(L){ var a = f.lm[L[0]], b = f.lm[L[1]]; g.beginPath(); g.moveTo(a[0] * c.width, a[1] * c.height); g.lineTo(b[0] * c.width, b[1] * c.height); g.stroke(); });
+        g.fillStyle = '#ffd400'; [11,12,13,14,15,16,23,24,25,26,27,28].forEach(function(j){ var q = f.lm[j]; g.beginPath(); g.arc(q[0] * c.width, q[1] * c.height, 3.5, 0, 6.3); g.fill(); }); }
+      var fig = document.createElement('figure'), cap = document.createElement('figcaption'); cap.textContent = items[i][0] + ' · ' + items[i][1].toFixed(2) + '초';
+      fig.appendChild(c); fig.appendChild(cap); box.appendChild(fig);
+    }
+  }
+  $('go').addEventListener('click', async function(){
+    if(!file) return;
+    var btn = this; btn.disabled = true; $('out').style.display = 'none'; $('rawbox').style.display = 'none';
+    var url = URL.createObjectURL(file), want = $('want').value, t0 = Date.now();
+    try{
+      $('status').textContent = '분석 프로그램을 준비하는 중… (처음 한 번은 약 23MB 내려받음)';
+      var raw = await swPoseFromVideo(url, { want: want, onProgress: function(a, b){ $('status').textContent = '분석 중 — ' + Math.min(99, Math.round(a / b * 100)) + '%'; } });
+      var res = swAnalyze(raw, want), sec = ((Date.now() - t0) / 1000).toFixed(1);
+      var got = raw.frames.filter(function(f){ return f.lm; }).length;
+      $('status').textContent = '끝 — ' + sec + '초 · 장면 ' + raw.frames.length + '개 중 자세 인식 ' + got + '개 · 처리 방식 ' + raw.delegate;
+      var j = swJudge(res.view === 'dl' ? res : null, res.view === 'fo' ? res : null), html;
+      if(!res.ok) html = '<b>분석하지 못했습니다</b> — ' + esc(res.why || '');
+      else html = '<b>' + (res.view === 'dl' ? '측면' : '정면') + ' 영상으로 봄</b>' + (res.swapped ? ' (고른 방향과 달라 자세로 본 방향을 따름)' : '') + (res.weak ? ' · 어드레스 장면이 짧음' : '')
+        + '<table><thead><tr><th>항목</th><th>판정</th><th>근거</th></tr></thead><tbody>'
+        + SW_ITEMS.filter(function(it){ return it.view === res.view; }).map(function(it){ var x = j[it.k]; return '<tr><td>' + esc(it.name) + '</td><td><span class="b ' + x.s + '">' + (x.s === 'flag' ? '의심' : (x.s === 'ok' ? '기준 안' : '잴 수 없음')) + '</span></td><td>' + esc(x.t || '') + '</td></tr>'; }).join('') + '</tbody></table>';
+      $('summary').innerHTML = html;
+      $('legend').innerHTML = '초록 선 = 인식한 자세. 선이 몸과 어긋나 있으면 그 장면의 수치는 믿기 어렵습니다.<br>판정 기준은 임시값입니다: ' + SW_ITEMS.map(function(it){ return esc(it.name) + ' — ' + esc(swRuleText(it.k)); }).join(' / ');
+      $('out').style.display = '';
+      $('raw').textContent = JSON.stringify(res, null, 1); $('rawbox').style.display = '';
+      await draw(url, raw, res);
+    }catch(e){
+      $('status').textContent = '분석하지 못했습니다 — ' + ((e && e.message) || e);
+    } finally { btn.disabled = false; setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(e){} }, 60000); }
+  });
+})();
+</script>
+</body>
+</html>

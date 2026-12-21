@@ -2460,6 +2460,58 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
 .tm-d.good{color:#0a8a4a}
 .tm-d.bad{color:#c0392b}
 .tm-d.same{color:#8a929c}
+/* 측정 영상 자동 선별 (v10.09) */
+.tm-vid{margin:10px 0 4px;border:1px solid var(--tm-brd);background:#f6f9fe;border-radius:10px;padding:9px 10px}
+.tm-vid-h{font-size:13px;color:#1d2530;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tm-vid-h small{color:#6b7480;font-weight:500}
+.tm-vedit{margin-left:auto;font-size:12px;font-weight:700;color:var(--tm);background:#fff;border:1px solid var(--tm-brd);border-radius:14px;padding:4px 11px}
+.tm-club-h .tm-vedit{margin-left:8px}
+.tm-vlist{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.tm-vchip{font-size:12.5px;color:#1d2530;background:#fff;border:1px solid var(--tm-brd);border-radius:10px;padding:7px 10px;text-align:left}
+.tm-vchip b{color:var(--tm);margin-right:4px}
+.tm-vnote{font-size:11.5px;color:#5b6470;margin-top:6px;line-height:1.5}
+.tm-vnote.warn{color:#7a4303;background:#fff3dc;border-radius:8px;padding:5px 8px;margin:6px 0}
+.tm-vpick{margin-top:8px;border-top:1px dashed var(--tm-brd);padding-top:6px}
+.tm-vrow{display:flex;align-items:center;gap:8px;font-size:12.5px;padding:6px 6px;border-radius:8px}
+.tm-vrow.on{background:var(--tm-bg)}
+.tm-vrow .tm-vrk{font-weight:700;color:#4a5260;min-width:84px}
+.tm-vrow .tm-vsee{margin-left:auto;font-size:12px;color:var(--tm);background:transparent;border:1px solid var(--tm-brd);border-radius:12px;padding:3px 9px}
+.tm-vrow .tm-vkeep{font-size:12px;font-weight:700;color:#6b7480;background:#eef0f3;border:none;border-radius:12px;padding:4px 10px;min-width:78px}
+.tm-vrow .tm-vkeep.on{color:#fff;background:var(--tm)}
+/* 자세 자동 판별 (v10.10 · 시험) */
+.sw-box{background:#fbfbf7;border-color:#e3dfcf}
+.sw-table{margin-top:8px;background:#fff;border-radius:8px}
+.sw-table th,.sw-table td{text-align:left}
+.sw-table td.sw-v{white-space:normal;font-size:12.5px;color:#3a4250}
+.sw-b{display:inline-block;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.sw-b.flag{background:#fde8e6;color:#c0392b}
+.sw-b.ok{background:#eef0f3;color:#4a5260}
+.sw-b.na{background:#f5f6f8;color:#a3a9b1}
+.sw-sum{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sw-sum small{font-size:11.5px;color:#6b7480;margin-left:2px}
+.sw-none{font-size:12.5px;color:#4a5260;background:#fff;border-radius:8px;padding:8px 10px;margin-top:8px}
+.sw-rest{font-size:12px;line-height:1.6;color:#4a5260;margin-top:6px}
+.sw-rest b{display:inline-block;font-size:11.5px;color:#4a5260;background:#eef0f3;border-radius:999px;padding:1px 8px;margin-right:4px}
+.sw-rest.na,.sw-rest.na b{color:#a3a9b1}
+.sw-table tr.sw-g td{font-size:11.5px;font-weight:700;color:#6b7480;background:#f5f6f8;padding:4px 8px}
+.sw-rules small{color:#8a919b}
+.sw-prog{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--tm);background:var(--tm-bg);border-radius:8px;padding:7px 10px;margin:8px 0 2px}
+.sw-prog small{font-weight:500;color:#4a6591}
+.sw-go{margin:8px 0 2px;font-size:13px}
+.sw-detail{margin-top:4px;border-top:1px dashed #e3dfcf;padding-top:6px}
+.sw-shot{padding:6px 0;border-bottom:1px solid var(--brd)}
+.sw-shot-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#1d2530}
+.sw-shot-h small{color:#6b7480;flex-basis:100%}
+.sw-shot-h .tm-vsee{font-size:12px;color:var(--tm);background:transparent;border:1px solid var(--tm-brd);border-radius:12px;padding:3px 9px}
+.sw-shot ul,.sw-rules ul{margin:4px 0 2px;padding-left:16px;font-size:12px;line-height:1.7;color:#4a5260}
+.sw-shot li.flag{color:#c0392b;font-weight:700}
+.sw-shot li.na{color:#a3a9b1}
+.sw-rules{font-size:12px;color:#4a5260;padding:8px 0 2px}
+.sw-ov{margin-top:10px;text-align:center}
+.sw-ov-btn{padding:8px 18px;background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;font-weight:700;font-size:13px}
+.sw-ov-btn:disabled{opacity:.5}
+.sw-ov-out{color:#fff;font-size:12.5px;margin-top:8px}
+.sw-ov-card{background:#fff;color:#1d2530;border-radius:12px;padding:8px 10px;text-align:left;max-height:40vh;overflow-y:auto}
 .tm-modal{width:520px;max-width:96vw}
 .tm-days{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow-y:auto}
 .tm-day{border:1px solid var(--brd);border-radius:var(--r);padding:9px 12px;cursor:pointer;font-size:13.5px}

@@ -357,8 +357,8 @@ if (!window.__vidPctTimer){
   }, 1500);
 }
 // 라이브 화면에서 샷 영상 즉시 재생 (오버레이) — 측면(DL)·정면(FO) 있으면 전환 탭 제공
-function openShotVideo(shotId){
-  var s = (S.shotEvents||[]).find(function(x){return x.id===shotId;}); if(!s) return;
+function openShotVideo(shotId, shotObj){   // shotObj: 이 기기의 최근 샷 목록에 없는 샷을 바로 줄 때(측정 기록의 보관 영상 — app_measvid.js)
+  var s = shotObj || (S.shotEvents||[]).find(function(x){return x.id===shotId;}); if(!s) return;
   var d = s.data||{};
   var dl = d.videoDL || d.videoMp4R2Key || s.videoR2Key;   // 측면(주)
   var fo = d.videoFO || null;                              // 정면
@@ -392,6 +392,7 @@ function openShotVideo(shotId){
     + '<div class="vv-speeds"><span>배속</span>'
       + [0.125,0.25,0.5,1].map(function(sp){ return '<button class="vv-sp" data-sp="'+sp+'">'+(sp===1?'1×':String(sp).replace('0.','.')+'×')+'</button>'; }).join('')
     + '</div>'
+    + ((typeof swOverlayBtn==='function') ? swOverlayBtn(s) : '')   // 자세 분석(시험 · v10.10, app_swing.js)
     + '<div style="text-align:center;margin-top:10px"><button onclick="this.closest(\'.media-overlay\').remove()" style="padding:9px 22px;background:rgba(255,255,255,.16);color:#fff;border:none;border-radius:10px;font-weight:700">닫기</button></div></div>';
   document.body.appendChild(div);
   var vid = div.querySelector('video');
@@ -606,6 +607,7 @@ async function shotMaintTick(reason){
     try{ await purgeStaleUnassigned(); }catch(e){}     // 24시간 넘은 미배정 샷(행 + 영상)
     try{ await purgeOldShotVideos(); }catch(e){}       // 3일 지난 미보관 샷 영상(수치는 유지)
     try{ await purgeOldOrigVideos(); }catch(e){}       // 7일 지난 원본 영상
+    try{ if(typeof mvMaintTick==='function') await mvMaintTick(); }catch(e){}   // 측정 영상 자동 선별 — 확정 · 나머지 영상 정리 (v10.09)
   } finally { _maint.busy = false; _maint.lastAt = Date.now(); try{ save(); }catch(e){} }
   return true;
 }
@@ -697,7 +699,7 @@ async function _delAutoRecheck(jobs){
     var s=rows[j.id], d=(s && s.data)||{};
     if(s){
       if(j.op==='del' && (d._kept || !_staleWanted(s, now))){ j.x=1; return; }      // 그 사이 회원에게 배정·저장됨 → 지우지 않음
-      if(j.op==='clear' && (d._kept || prot[s.id])){ j.x=1; return; }               // 그 사이 [저장]됨
+      if(j.op==='clear' && (d._kept || (j.a!=='meas' && prot[s.id]))){ j.x=1; return; }   // 그 사이 [저장]됨 (측정 선별에서 빠진 샷('meas')은 '최근 8개 보호'를 따르지 않는다 — 보관 영상이 따로 있음)
       if(j.op==='orig' && d.orig && !(Date.parse(d.orig.at) < oc)){ var cur=shotVideoKeys(s,'orig'); j.k=j.k.filter(function(k){ return cur.indexOf(k)===-1; }); }   // 새로 받은 원본은 그대로
     }
     var ex={}; ex[j.id]=1; var used=_keysInUse(ex);
