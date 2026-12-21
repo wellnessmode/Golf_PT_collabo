@@ -206,6 +206,9 @@ export default {
   },
 };
 
+// 배포 판 표시: GitHub Actions(worker-storage.yml)가 올릴 때 커밋 번호로 바꿔 넣는다. /__ver 로 지금 올라간 판을 확인한다.
+const BUILD = 'repo';
+
 async function handle(request, env, ctx, L) {
   // CORS preflight
   if (request.method === 'OPTIONS') {
@@ -214,6 +217,7 @@ async function handle(request, env, ctx, L) {
   }
   const url = new URL(request.url);
   const p = url.pathname;
+  if (p === '/__ver') { L.route = 'ver'; return json({ build: BUILD }, 200, { 'cache-control': 'no-store' }); }
   if (p === '/claude') { L.route = 'claude'; return handleClaude(request, env, ctx, L); }
   if (p === '/db') { L.route = 'db'; return handleDb(request, env, L); }
   if (p === '/stt') { L.route = 'stt'; return handleStt(request, env, ctx, L); }
