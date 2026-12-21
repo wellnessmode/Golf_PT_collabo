@@ -59,6 +59,7 @@
     if (Rec.clip) { Rec.clipStop(); }
     if (!sheetOpen) return;
     if (sheetOpen === 'mic') micRelease();
+    if (sheetOpen === 'cam' && NG.Media) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }
     sheetOpen = null; ui.voice = null; ui.onOk = null;
     $('sheet-root').innerHTML = '';
     document.body.classList.remove('has-sheet');
@@ -441,7 +442,7 @@
     if (!ui.csEnd) { csCheck(); if (!ui.csEnd) { toast('동의 글을 끝까지 내려 읽어 주세요.', 'warn', 3500); return; } }
     if (!c || !c._ink) { toast('회원 서명이 필요합니다. 서명 칸에 서명해 주세요.', 'warn', 3500); return; }
     var sig = ''; try { sig = c.toDataURL('image/png'); } catch (e) { }
-    m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
+    m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, media: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
     M.putMember(m); ui.csEnd = false; toast('동의를 저장했습니다.');
     if (NG.IB) NG.IB.apply();
     var live = M.live();
@@ -552,6 +553,8 @@
       DB.del('audio', it.id).catch(function () { });
       S.sttErr = ''; Q.net = 0; Q.srv = false;
       if (text) M.addTx(it.sessionId, it.seq, text);
+      var ss = M.session(it.sessionId);
+      if (ss) { ss.sttOk = (ss.sttOk || 0) + 1; ss.sttAt = Date.now(); if (!text) ss.sttEmpty = (ss.sttEmpty || 0) + 1; M.touchSession(ss); }
       // 방금 보낸 것이 오늘의 마지막 한 번이었으면, 뒤 구간이 조용히 버려지지 않게 바로 녹음을 끄고 알린다
       if (AI.left('stt') <= 0 && (Rec.isOn() || ui.recSid || Q.items.length)) sttOff();
     } catch (e) {
@@ -616,7 +619,7 @@
     if (!m || !m.consent || !m.consent.rec) return false;
     if (AI.left('stt') <= 0) { onRecState(); return false; }
     try { await Rec.setPref({ id: S.set.micId || '', label: S.set.micLabel || '', raw: !!S.set.micRaw }); } catch (e) { }
-    var ok = await Rec.start({ segSec: Math.max(180, Number(S.set.segSec) || 180), onBlob: function (b) { enqueue(sid, b); }, onState: onRecState, onAlert: recAlert });
+    var ok = await Rec.start({ segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, onBlob: function (b) { enqueue(sid, b); }, onState: onRecState, onAlert: recAlert });
     if (ok) { ui.recSid = sid; s.rec = true; M.touchSession(s); }
     onRecState();
     return ok;
@@ -636,6 +639,19 @@
     }
     onRecState();
   }
+  // 녹음 중 시계: 녹음 시간과 다음 받아쓰기까지 남은 시간을 1초마다 바꾼다(화면 전체를 다시 그리지 않는다)
+  function mmss(ms) { ms = Math.max(0, Math.round(ms / 1000)); var m = Math.floor(ms / 60), x = ms % 60; return (m < 10 ? '0' : '') + m + ':' + (x < 10 ? '0' : '') + x; }
+  NG.mmss = mmss;
+  function recTick() {
+    if (!Rec.isOn()) return;
+    var c = $('rec-clock'), n = $('rec-next'), now = Date.now();
+    if (c && Rec.startedAt()) c.textContent = mmss(now - Rec.startedAt());
+    var sg = Rec.segment && Rec.segment();
+    if (n && sg) n.textContent = mmss(sg.at + sg.len - now);
+    var la = $('rec-last'), rs = ui.recSid ? M.session(ui.recSid) : null;
+    if (la && rs && rs.sttAt) la.textContent = mmss(now - rs.sttAt) + ' 전';
+  }
+  try { setInterval(recTick, 1000); } catch (e) { }
   // 소리 크기 막대(녹음 줄, 마이크 창)
   function meterTick() {
     var a = $('rec-lv'), b = $('mic-lv'); if (!a && !b) return;
@@ -883,6 +899,9 @@
         memos: (s.memos || []).map(function (x) { return x.text; }),
         condition_input: { feel: feelLabel(s.feel), pain: ho ? (s.pain || '') : '' },
         previous_lesson: last ? { date: U.ymd(last.startAt), entries: doneEntries(last).map(function (e) { return e.name + ' ' + L.setsSummary(e, true); }) } : null,
+        recent_parts: L.recentParts(M.sessionsOf(s.memberId), s.id, 4),
+        today_parts: L.partSetCounts([s]),
+        known_exercises: L.knownExercises(M.sessionsOf(s.memberId), 40),
         transcript: txt
       };
       var r = await AI.organize(input);
@@ -1003,6 +1022,91 @@
       s.entries = s.entries.filter(function (x) { return x.id !== id; }); M.putSession(s); refreshEntries(s);
     }, true);
   };
+  // ---------- 동작별 사진·영상 ----------
+  var Media = NG.Media;
+  function mediaOk(m) { return !!(m && ((m.consent && m.consent.media) || m.mediaOk)); }
+  A.camOpen = function (el) {
+    var s = curSession(), eid = el.getAttribute('data-e'), kind = el.getAttribute('data-kind') === 'v' ? 'v' : 'p', e = s && entryOf(s, eid);
+    if (!e) return;
+    var m = M.member(s.memberId);
+    if (m && m.sample) { toast('보기 예시 회원은 사진·영상을 올리지 않습니다.', 'warn'); return; }
+    if (!mediaOk(m)) {
+      ui.camAsk = { eid: eid, kind: kind };
+      openSheet('camok', '사진·영상 촬영 동의', '<p class="sub">' + esc(m ? m.name : '') + ' 회원은 사진·영상 촬영 항목이 들어간 동의서를 쓰기 전에 서명했습니다. 운동 자세 사진·영상을 찍어 운동일지에 올리는 것을 회원에게 말로 확인했으면 기록을 남기고 찍습니다. 새 동의서로 다시 받아도 됩니다.</p>',
+        '<button class="btn ghost" data-act="sheetClose">취소</button><a class="btn tonal" href="#/consent/' + (m ? m.id : '') + '">새 동의서 받기</a><button class="btn primary" data-act="camOkSave">말로 동의받음</button>');
+      return;
+    }
+    if (Media.countSession(s) >= Media.PER_SESSION) { toast('한 수업에 사진·영상은 ' + Media.PER_SESSION + '개까지 올릴 수 있습니다. 필요 없는 것을 지우고 찍어 주세요.', 'warn', 5000); return; }
+    if (!Media.supported()) { toast('이 브라우저에서는 카메라를 쓸 수 없습니다. 크롬이나 사파리로 열어 주세요.', 'warn', 5000); return; }
+    if (kind === 'v' && !Media.canVideo()) { toast('이 폰 브라우저는 영상 녹화를 지원하지 않습니다. 사진으로 남겨 주세요.', 'warn', 5000); return; }
+    ui.cam = { sid: s.id, eid: eid, kind: kind, busy: false };
+    openSheet('cam', e.name + (kind === 'v' ? ' · 영상(최대 10초)' : ' · 사진'),
+      '<div class="cam"><video id="cam-v" playsinline muted autoplay></video>' + (kind === 'v' ? '<div class="cam-t" id="cam-t">10초</div>' : '') + '</div>' +
+      (kind === 'v' ? '<p class="hint">영상은 10초가 되면 저절로 멈춥니다. 동작 한두 번만 짧게 찍어 주세요.</p>' : ''),
+      '<button class="btn ghost" data-act="camClose">닫기</button><button class="btn tonal" data-act="camFlip">전환</button><button class="btn primary" id="cam-go" data-act="camShoot">' + (kind === 'v' ? '녹화 시작' : '찍기') + '</button>', { full: true, lock: true });
+    Media.startCam($('cam-v')).catch(function (err) {
+      closeCam(); toast(err && err.name === 'NotAllowedError' ? '카메라 사용이 막혀 있습니다. 브라우저 설정에서 카메라를 허용해 주세요.' : '카메라를 열지 못했습니다.', 'warn', 6000);
+    });
+  };
+  A.camOkSave = function () {
+    var s = curSession(), a = ui.camAsk; if (!s || !a) { closeSheet(); return; }
+    var m = M.member(s.memberId); if (!m) { closeSheet(); return; }
+    m.mediaOk = { at: Date.now(), by: S.set.trainer || '', how: 'verbal' }; M.putMember(m);
+    closeSheet(); ui.camAsk = null;
+    A.camOpen({ getAttribute: function (k) { return k === 'data-e' ? a.eid : k === 'data-kind' ? a.kind : null; } });
+  };
+  function closeCam() { try { Media.stopCam(); } catch (e) { } ui.cam = null; closeSheet(); }
+  A.camClose = function () { closeCam(); };
+  A.camFlip = function () { if (ui.cam && !ui.cam.busy) Media.flip($('cam-v')).catch(function () { toast('카메라를 바꾸지 못했습니다.', 'warn'); }); };
+  A.camShoot = async function () {
+    var c = ui.cam; if (!c) return;
+    var btn = $('cam-go');
+    if (c.kind === 'v' && c.busy) { Media.stopRecord(); return; }
+    if (c.busy) return;
+    c.busy = true;
+    var blob;
+    try {
+      if (c.kind === 'p') blob = await Media.photo($('cam-v'));
+      else {
+        if (btn) btn.textContent = '멈추기';
+        blob = await Media.record(function (left) { var t = $('cam-t'); if (t) t.textContent = Math.ceil(left / 1000) + '초'; });
+      }
+    } catch (err) { c.busy = false; if (btn) btn.textContent = c.kind === 'v' ? '녹화 시작' : '찍기'; toast((err && err.message) || '찍지 못했습니다.', 'warn'); return; }
+    closeCam();
+    if (blob.size > Media.MAX_BYTES) { toast('파일이 너무 커서 올리지 않았습니다. 더 짧게 찍어 주세요.', 'warn', 5000); return; }
+    var s = M.session(c.sid), e = s && entryOf(s, c.eid), m = s && M.member(s.memberId); if (!e || !m) return;
+    var k = Media.keyFor(m, s.id, e.id, blob.type); M.putMember(m);
+    (e.media = e.media || []).push({ k: k, t: c.kind, at: Date.now(), up: 0 });
+    M.putSession(s); refreshEntries(s);
+    toast(c.kind === 'v' ? '영상을 올리는 중입니다.' : '사진을 올리는 중입니다.');
+    await Media.enqueue(k, blob);
+  };
+  Media.onDone = function (keys) {
+    var changed = {};
+    keys.forEach(function (k0) {
+      var bad = k0.charAt(0) === '!', k = bad ? k0.slice(1) : k0;
+      S.sessions.forEach(function (s) {
+        (s.entries || []).forEach(function (e) {
+          (e.media || []).forEach(function (x) { if (x.k === k) { if (bad) x.bad = 1; else x.up = 1; changed[s.id] = s; } });
+        });
+      });
+    });
+    Object.keys(changed).forEach(function (id) { var s = changed[id]; M.putSession(s); if (NG.Live) NG.Live.mark(s.memberId); if (curSession() && curSession().id === id) refreshEntries(s); });
+    if (keys.some(function (k) { return k.charAt(0) === '!'; })) toast('저장 서버가 받지 않은 사진·영상이 있습니다. 다시 찍어 주세요.', 'warn', 5000);
+  };
+  A.mediaDel = function (el) {
+    var s = curSession(), e = s && entryOf(s, el.getAttribute('data-e')), k = el.getAttribute('data-k'); if (!e || !k) return;
+    confirmSheet('사진·영상 삭제', '이 사진·영상을 지웁니다. 회원 운동일지에서도 빠집니다.', '삭제', function () {
+      e.media = (e.media || []).filter(function (x) { return x.k !== k; }); M.putSession(s); refreshEntries(s);
+      DB.del('kv', 'mq:' + k).catch(function () { }); Media.del(k);
+      if (NG.Live && s.status === 'done') NG.Live.mark(s.memberId);
+    }, true);
+  };
+  A.mediaView = function (el) {
+    var k = el.getAttribute('data-k'), t = el.getAttribute('data-t'), src = Media.local(k) || Media.url(k); if (!src) return;
+    openSheet('mview', '사진·영상', t === 'v' ? '<video class="mview" src="' + esc(src) + '" controls playsinline autoplay muted></video>' : '<img class="mview" src="' + esc(src) + '" alt="">', '<button class="btn ghost" data-act="sheetClose">닫기</button>', { full: true });
+  };
+
   A.feel = function (el) {
     var s = curSession(); if (!s) return;
     var v = el.getAttribute('data-v'); s.feel = s.feel === v ? '' : v; M.touchSession(s);
@@ -1305,12 +1409,19 @@
       var r = await sendLive(m);
       if (r.ok) { if (r.sent) { s.sharedAt = Date.now(); M.putSession(s); } render(true); return; }
       toast('운동일지 주소에 올리지 못해 이번 수업 링크로 보냅니다(' + (r.why || '오류') + ').', 'warn', 6000);
+    } else if (s.status === 'done' && m.id && !m.sample && !ui.shareOnce) {
+      // 1.7.0: 고정 주소를 못 쓰는 회원(새 동의서·녹음 동의 전)은 말없이 긴 링크로 보내지 않고 먼저 알린다
+      openSheet('shareask', '고정 운동일지 주소를 쓰려면', '<p class="sub">' + esc(m.name) + ' 회원은 새 동의서(녹음 동의 포함)를 아직 받지 않아 고정 주소를 만들 수 없습니다. 동의서를 받으면 한 번 보낸 주소가 수업마다 새 기록으로 바뀌고, 회원은 홈 화면에 추가해 두고 볼 수 있습니다. 지금은 이번 수업만 담긴 긴 링크로 보낼 수 있습니다.</p>',
+        '<button class="btn ghost" data-act="shareOnce">이번 수업 링크로 보내기</button><a class="btn primary" href="#/consent/' + esc(m.id) + '">동의서 받기</a>');
+      return;
     }
+    ui.shareOnce = false;
     var url = await reportUrl(M.reportPayload(s));
     if (sheetOpen === 'preview') closeSheet();
     var ok = await shareUrl(url, '[내셔널짐] ' + m.name + ' 회원님, ' + U.mdw(s.startAt) + ' PT 운동일지입니다.');
     if (ok) { s.sharedAt = Date.now(); M.putSession(s); }
   };
+  A.shareOnce = function () { closeSheet(); ui.shareOnce = true; return A.share(); };
   // ---- 내셔널짐 CRM ----
   function crmPull(mid, force) {
     if (!NG.CRM || !NG.CRM.on()) return;
@@ -1772,6 +1883,7 @@
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
     NG.Live.probe(false).then(function (ok) { if (ok && location.origin !== L.PUBLIC_BASE && (cur.name === 'home' || cur.name === 'settings') && !sheetOpen && !typing()) render(true); }, function () { });
     if (S.members.some(function (m) { return m.rid; })) NG.Live.resume();
+    try { NG.Media.flush(); } catch (e) { }
   }
   NG.boot = boot; NG._flushStale = flushStale;
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, trimQueue: trimQueue, AUDIO_MAX: AUDIO_MAX, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, tick: tick, cleanTx: cleanTx, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert };

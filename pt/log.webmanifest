@@ -1,0 +1,17 @@
+{
+  "name": "내셔널짐 PT 운동일지",
+  "short_name": "운동일지",
+  "description": "수업이 끝날 때마다 새 기록이 올라오는 회원 전용 운동일지입니다.",
+  "lang": "ko",
+  "id": "./log.html",
+  "scope": "./log.html",
+  "display": "standalone",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

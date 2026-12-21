@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
-  NG.VER = '1.6.1';
+  NG.VER = '1.7.1';
   var U = NG.U = {};
 
   U.esc = function (s) {

@@ -46,6 +46,7 @@ h2 { font-size: 13px; font-weight: 700; color: var(--tx-2); margin-bottom: 8px; 
 .plan li:first-child { border-top: 0; }
 .plan li::before { content: counter(p); position: absolute; left: 0; top: 9px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--tx-2); font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .plan b { flex: 1; min-width: 50%; } .plan span { color: var(--tx); font-weight: 600; font-variant-numeric: tabular-nums; }
+.plan em.why { flex-basis: 100%; font-style: normal; color: var(--tx-2); font-size: 12.5px; margin-top: 2px; }
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .stats .stat:last-child { grid-column: 1 / -1; }
 .stat { background: var(--in); border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; min-width: 0; }
@@ -86,3 +87,15 @@ footer b { color: var(--tx-2); }
   :root { color-scheme: light; --bg: #fff; --card: #fff; --in: #f2f2ef; --line: #d9d9d5; --line-2: #c2c2bd; --track: #e3e3df; --tx: #0a0a0b; --tx-2: #44443f; --tx-3: #66665f; --ac: #b84a00; }
   html, body { background: #fff; } .card, .tiles { break-inside: avoid; }
 }
+/* 1.7.0 사진·영상 */
+.ex-mm { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; flex-basis: 100%; }
+.ex-mm .mm, .ex-mm video { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 10px; background: #000; display: block; overflow: hidden; }
+.ex-mm img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 1.7.0 최신화 표시·홈 화면 안내 */
+.upd-bar { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--ac, #ff6b00); color: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.upd-bar b { font-size: 15px; } .upd-bar span { font-size: 13px; font-weight: 600; }
+.a2hs { margin: 0 0 12px; padding: 14px; border: 1px solid var(--line-2); border-radius: 12px; font-size: 13.5px; line-height: 1.55; position: relative; }
+.a2hs b { display: block; font-size: 15px; margin-bottom: 4px; }
+.a2hs ol { margin: 6px 0 0 18px; padding: 0; } .a2hs p { margin: 4px 0; color: var(--tx-2); }
+.a2hs .g-btn { margin: 6px 0; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--ac, #ff6b00); color: var(--bg); font-weight: 800; }
+.a2hs .g-x { margin-top: 8px; background: transparent; border: 0; color: var(--tx-3); text-decoration: underline; padding: 4px 0; }
