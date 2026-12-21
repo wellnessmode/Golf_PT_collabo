@@ -36,14 +36,18 @@ function swEngine(){
     var make = function(delegate){
       return Vision.PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: base + SW_MODEL, delegate: delegate }, runningMode: 'VIDEO', numPoses: 1 });
     };
-    var lm, delegate = 'GPU';
-    try{ lm = await make('GPU'); }catch(e){ delegate = 'CPU'; lm = await make('CPU'); }
-    return { lm: lm, delegate: delegate };
+    var lm, delegate = 'GPU', gpuErr = '';
+    try{ lm = await make('GPU'); }catch(e){ delegate = 'CPU'; gpuErr = String((e && e.message) || e || '').slice(0, 120); lm = await make('CPU'); }
+    return { lm: lm, delegate: delegate, gpuErr: gpuErr };
   })();
   _swEng.then(null, function(){ _swEng = null; });   // 실패하면 다음에 다시 시도할 수 있게
   return _swEng;
 }
 
+// 이 브라우저에서 그래픽 가속(WebGL2)을 쓸 수 있나 — 자세 추정 프로그램은 영상 장면을 읽을 때 CPU 방식이어도 WebGL 이 필요하다
+function _swGl2(){
+  try{ var c = document.createElement('canvas'), g = c.getContext && c.getContext('webgl2'); return !!g; }catch(e){ return false; }
+}
 // ---------- 영상 → 자세 좌표 ----------
 function _swWait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 function _swSeek(v, t){
@@ -76,7 +80,7 @@ async function swPoseFromVideo(url, opt){
     try{ var p = v.play(); if(p && p.then) await Promise.race([p, _swWait(4000)]); v.pause(); }catch(e){ try{ v.pause(); }catch(_){} }
     var D = v.duration, W = v.videoWidth, H = v.videoHeight, started = Date.now();
     if(!isFinite(D) || !(D > 0.5) || !W || !H) throw new Error('영상 길이·크기를 읽지 못했습니다');
-    var step = Math.max(1 / SW_FPS_A, D / SW_MAX_A), frames = [], total = Math.ceil(D / step) + 18, done = 0;
+    var step = Math.max(1 / SW_FPS_A, D / SW_MAX_A), frames = [], total = Math.ceil(D / step) + 18, done = 0, errs = 0, err1 = '';
     var grab = async function(t){
       if(Date.now() - started > 150000) throw new Error('영상 분석이 너무 오래 걸려 멈췄습니다');
       await _swSeek(v, t);
@@ -87,8 +91,10 @@ async function swPoseFromVideo(url, opt){
         var r = eng.lm.detectForVideo(v, _swTs);
         var L = r && r.landmarks && r.landmarks[0];
         if(L && L.length >= 29) lm = L.map(function(q){ return [q.x, q.y, q.z, q.visibility == null ? 1 : q.visibility]; });
-      }catch(e){ lm = null; }
+      }catch(e){ lm = null; errs++; if(!err1) err1 = String((e && e.message) || e || '알 수 없는 오류').slice(0, 120); }
       frames.push({ t: Math.round(t * 1e4) / 1e4, lm: lm });
+      // 처음 8장면이 전부 오류면 이 기기에서는 자세 추정이 돌지 않는 것 — 끝까지 가지 않고 이유를 알린다('자세가 안 잡힘'과 구분)
+      if(frames.length === 8 && errs === 8) throw new Error(_swGl2() ? '자세 추정이 이 기기에서 돌지 않습니다 — ' + err1 : '이 기기의 브라우저는 그래픽 가속(WebGL2)이 꺼져 있어 자세 분석을 돌릴 수 없습니다');
       done++; if(opt.onProgress){ try{ opt.onProgress(done, total); }catch(e){} }
       await _swWait(0);   // 화면이 멈추지 않게 한 장면마다 쉰다
     };
@@ -106,7 +112,7 @@ async function swPoseFromVideo(url, opt){
         await grab(t2);
       }
     }
-    return { w: W, h: H, dur: D, frames: frames, delegate: eng.delegate };
+    return { w: W, h: H, dur: D, frames: frames, delegate: eng.delegate, gpuErr: eng.gpuErr || '', errs: errs, err1: err1 };
   } finally {
     try{ v.pause(); v.removeAttribute('src'); v.load(); }catch(e){}
     try{ v.remove(); }catch(e){}
