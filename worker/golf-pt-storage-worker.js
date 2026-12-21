@@ -529,8 +529,16 @@ async function handleStt(request, env, ctx, L) {
   //   조각별 지표로 걸러냄: 무음확률 높음 / 평균 logprob 매우 낮음(불확실) /
   //   압축비 높음(같은 말 반복 = 전형적 환각). 걸러도 조각이 하나도 안 남으면
   //   원문 text 로 폴백(진짜 말인데 지표만 나쁠 수 있어 유실 방지).
-  let cleaned = '';
+  //   단, 반복(압축비 높음)이나 무음 판정으로 버린 조각은 폴백에도 넣지 않는다(“네. 네. 네.” 같은 헛인식이 그대로 붙던 문제).
+  let cleaned = '', soft = '', segs = false;
   if (Array.isArray(out.segments) && out.segments.length) {
+    segs = true;
+    soft = out.segments.filter(function (s) {
+      const ns = typeof s.no_speech_prob === 'number' ? s.no_speech_prob : 0;
+      const lp = typeof s.avg_logprob === 'number' ? s.avg_logprob : 0;
+      const cr = typeof s.compression_ratio === 'number' ? s.compression_ratio : 0;
+      return !(ns > 0.8 && lp < -0.6) && !(cr > 2.6);
+    }).map(function (s) { return (s.text || '').trim(); }).filter(Boolean).join(' ').trim();
     const kept = out.segments.filter(function (s) {
       const ns = typeof s.no_speech_prob === 'number' ? s.no_speech_prob : 0;
       const lp = typeof s.avg_logprob === 'number' ? s.avg_logprob : 0;
@@ -542,7 +550,7 @@ async function handleStt(request, env, ctx, L) {
     });
     cleaned = kept.map(function (s) { return (s.text || '').trim(); }).filter(Boolean).join(' ').trim();
   }
-  const text = cleaned || (out.text || '').trim();
+  const text = segs ? (cleaned || soft) : (out.text || '').trim();
   return json({ text: text }, 200);
 }
 // ────────────────────────────────────────────────────────

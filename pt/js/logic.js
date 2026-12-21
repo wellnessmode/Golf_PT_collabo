@@ -193,6 +193,7 @@
       remain += q;
       if (l.type === 'add') total += q;
       if (l.type === 'use') used += 1;
+      if (l.type === 'prior') used += Math.abs(q);   // 이 앱을 쓰기 전에 이미 진행한 수업(기존 회원 옮겨 오기)
     });
     return { total: total, remain: remain, used: used };
   };
