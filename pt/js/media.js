@@ -88,7 +88,7 @@
 
   // 올리기 ----------------------------------------------------------
   var local = {};      // 키 → 이 기기의 사진·영상(아직 못 올렸을 때 미리보기용 주소)
-  var busy = false;
+  var busy = false, more = false;
   function extOf(type) { return /mp4/.test(type) ? 'mp4' : /webm/.test(type) ? 'webm' : 'jpg'; }
   // 회원마다 한 번 만드는 임의 글자(주소를 짐작할 수 없게)
   function scopeOf(m) {
@@ -106,10 +106,15 @@
       return { ok: r.ok, status: r.status, why: r.ok ? '' : '저장 서버 오류 ' + r.status };
     } catch (e) { return { ok: false, status: 0, why: '인터넷 연결 확인' }; }
   }
+  // 저장 서버에서 하나 지우기. 다시 해 보는 일은 부르는 쪽(NG.Live 의 지울 것 목록)이 한다.
   async function delOne(k) {
-    var c = cfg(); if (!c.base || !KEY_RE.test(k)) return;
-    var h = {}; if (c.key) h['X-API-Key'] = c.key;
-    try { await fetch(c.base + '/' + k, { method: 'DELETE', headers: h }); } catch (e) { }
+    var c = cfg(); if (!KEY_RE.test(k)) return { ok: true, status: 0 };   // 우리가 올린 파일이 아니다
+    if (!c.base) return { ok: false, status: 0 };
+    var h = {}, ac = typeof AbortController !== 'undefined' ? new AbortController() : null; if (c.key) h['X-API-Key'] = c.key;
+    var t = ac ? setTimeout(function () { ac.abort(); }, 15000) : null;
+    try { var r = await fetch(c.base + '/' + k, Object.assign({ method: 'DELETE', headers: h }, ac ? { signal: ac.signal } : {})); return { ok: r.ok, status: r.status }; }
+    catch (e) { return { ok: false, status: 0 }; }
+    finally { clearTimeout(t); }
   }
   // 대기열: kv 저장소의 'mq:<키>' 로 둔다(백업 파일에는 담지 않는다)
   async function enqueue(k, blob) {
@@ -117,22 +122,30 @@
     try { await DB.kvSet('mq:' + k, { k: k, blob: blob, at: Date.now() }); } catch (e) { }
     return flush();
   }
+  async function waiting(key) { try { return !!(await DB.get('kv', key)); } catch (e) { return true; } }
   async function flush(onDone) {
-    if (busy) return; busy = true;
+    if (busy) { more = true; return; }   // 올리는 사이에 찍은 것은 이어서 올린다
+    busy = true;
     var done = [];
     try {
-      var rows = [];
-      try { rows = (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); } catch (e) { }
-      for (var i = 0; i < rows.length; i++) {
-        var v = rows[i].val;
-        if (g.navigator && navigator.onLine === false) break;
-        var r = await putOne(v.k, v.blob);
-        if (r.ok) { await DB.del('kv', rows[i].key).catch(function () { }); done.push(v.k); }
-        else if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
-          // 서버가 받지 않는 파일(형식·크기)은 다시 보내지 않는다
-          await DB.del('kv', rows[i].key).catch(function () { }); done.push('!' + v.k);
-        } else break;
-      }
+      do {
+        more = false;
+        var rows = [];
+        try { rows = (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); } catch (e) { }
+        for (var i = 0; i < rows.length; i++) {
+          var v = rows[i].val;
+          if (g.navigator && navigator.onLine === false) break;
+          if (!(await waiting(rows[i].key))) continue;   // 차례를 기다리는 사이에 지웠다
+          var r = await putOne(v.k, v.blob);
+          // 올리는 사이에 지웠다: 서버에 남지 않게 지울 것으로 적는다
+          if (!(await waiting(rows[i].key))) { if (NG.Live) NG.Live.trash([v.k]); continue; }
+          if (r.ok) { await DB.del('kv', rows[i].key).catch(function () { }); done.push(v.k); }
+          else if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
+            // 서버가 받지 않는 파일(형식·크기)은 다시 보내지 않는다
+            await DB.del('kv', rows[i].key).catch(function () { }); done.push('!' + v.k);
+          } else break;
+        }
+      } while (more);
     } finally { busy = false; }
     if (Media.onDone && done.length) { try { Media.onDone(done); } catch (e) { } }
     return done;

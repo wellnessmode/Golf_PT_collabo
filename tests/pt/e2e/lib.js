@@ -66,8 +66,23 @@ async function open(name, opt, pw) {
     p.on('pageerror', (e) => { t.pageErrors.push(String((e && e.stack) || e)); });
   });
   t.page = await ctx.newPage();
+  await pace(t.page);
   helpers(t);
   return t;
+}
+
+// 사람처럼 누른다: 앱은 같은 자리에서 0.45초 안에 이어진 "다른" 버튼 누름을 두 번 톡톡 누른 것으로 보고 무시한다(app.js strayTap).
+// 시험은 사람보다 빨라서, 바로 앞에 누른 자리와 겹치는 다른 버튼이면 그만큼 기다렸다가 누른다. 같은 버튼을 두 번 누르는 시험은 그대로다.
+async function pace(page) {
+  const P = Object.getPrototypeOf(page.locator('body')), click = P.click;
+  if (P._paced) return; P._paced = true;
+  let last = null;
+  P.click = async function (o) {
+    let me = null;
+    try { me = await this.evaluate((e) => { const b = e.closest('[data-act]') || e, r = b.getBoundingClientRect(); return { a: b.getAttribute('data-act'), x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, null, { timeout: 5000 }); } catch (e) { }
+    if (last && me && me.a !== last.a && Math.abs(me.x - last.x) < 60 && Math.abs(me.y - last.y) < 60) await new Promise((r) => setTimeout(r, Math.max(0, 480 - (Date.now() - last.at))));
+    try { return await click.call(this, o); } finally { if (me) last = Object.assign(me, { at: Date.now() }); }
+  };
 }
 
 function helpers(t) {

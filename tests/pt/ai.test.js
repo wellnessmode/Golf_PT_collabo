@@ -307,11 +307,14 @@ test('organize(흘려 받기): 오류 알림·끊긴 응답은 답으로 쓰지 
     fresh({ ver: VER_S, on: (c) => (c.u.indexOf(ST) === 0 ? r1() : msg(RAW)) });
     await AI.organize(INPUT); assert.deepStrictEqual(where(), ['store:opus-5-6', 'pass:opus-5-6']); assert.strictEqual(calls[1].body.stream, undefined); assert.strictEqual(calls[1].body.max_tokens, 16000);
   }
+  // 두 번 다 길이 한도에 걸리면 한도가 더 작은 AI 전용 서버에 같은 모델로 또 묻지 않고 옛 모델로 간다
+  fresh({ ver: VER_S, on: (c) => (/haiku/.test(c.body.model) ? hai(JSON.stringify(RAW).slice(1)) : sse(start() + textBlock(0, '{"ex') + fin('max_tokens'), 50)) });
+  const lr = await AI.organize(INPUT); assert.deepStrictEqual(where(), ['store:opus-5-6', 'store:opus-5-6', 'pass:haiku-4-5']); assert.strictEqual(lr.mode, 'legacy'); assert.strictEqual(lr.exercises.length, 1);
   // 흘려 받기에서도 max_tokens·형식 실패는 같은 서버로 한 번 더
   fresh({ ver: VER_S, on: (c, n) => (n === 1 ? sse(start() + textBlock(0, '{"ex') + fin('max_tokens'), 50) : sse(full + fin('end_turn'), 500)) });
   await AI.organize(INPUT); assert.deepStrictEqual(calls.map((c) => c.body.output_config.effort), ['high', 'medium']);
 });
-test('시간 초과: 75초 무응답 · 전체 300초 · 흘려 받지 않을 때 240초 · 정리 전체 8분 · 받아쓰기 75초', async () => {
+test('시간 초과: 75초 무응답 · 전체 420초 · 흘려 받지 않을 때 240초 · 정리 전체 10분 · 받아쓰기 75초', async () => {
   const st = G.setTimeout, cl = G.clearTimeout, dn = Date.now, T = Date.now(); let now = 0, q = [], id = 1;
   const real = () => new Promise((r) => setImmediate(r));
   G.setTimeout = (f, ms) => { q.push({ id: ++id, at: now + (ms || 0), f }); return id; }; G.clearTimeout = (i) => { q = q.filter((x) => x.id !== i); };
@@ -320,21 +323,36 @@ test('시간 초과: 75초 무응답 · 전체 300초 · 흘려 받지 않을 �
   const NONE = { cfg: { AI_WORKER_URL: '' } };
   const never = (c) => new Promise(() => { });
   const tick = (every) => () => new Response(new ReadableStream({ pull: (c) => new Promise((r) => G.setTimeout(() => { c.enqueue(Buffer.from(PING)); r(); }, every)) }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  const cutOff = (c) => new Promise((_, rej) => c.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))));   // 진짜 fetch 처럼, 끊으면 실패한다
   const isH = (c) => /haiku/.test(c.body.model);
   try {
     const when = async (ver, on, ms) => { fresh(Object.assign({}, NONE, { ver, on: (c) => (isH(c) ? js({}, 500) : on(c)) })); let e = null; AI.organize(INPUT).catch((x) => { e = x; }); await adv(ms - 1000); const before = calls.length; const aborted = calls[0].signal.aborted; await adv(2000); assert.deepStrictEqual([before, aborted, calls.length, calls[0].signal.aborted], [1, false, 2, true]); assert.ok(e); };
     await when(VER_S, never, 75000);           // 머리말도 오지 않음
     await when(VER_S, tick(1000000), 75000);   // 머리말만 오고 글자가 없음
-    await when(VER_S, tick(30000), 300000);    // 살아 있다는 신호만 계속 옴
+    await when(VER_S, tick(30000), 420000);    // 살아 있다는 신호만 계속 옴
     await when(undefined, never, 240000);
     // 받아쓰기와, 끝까지 시간 초과면 err.net
     fresh({ on: never }); let e = null; AI.stt(blob()).catch((x) => { e = x; }); await adv(74000); assert.strictEqual(e, null); await adv(2000); assert.strictEqual(e.message, '응답 시간 초과'); assert.strictEqual(calls.length, 1);
     fresh(Object.assign({ ver: null }, NONE, { on: (c) => new Promise((_, rej) => c.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) }));
     e = null; AI.organize(INPUT).catch((x) => { e = x; }); await adv(151000); assert.strictEqual(e.net, true); assert.ok(/시간 초과/.test(e.message));
-    // 모든 서버가 답 없이 매달려도 정리 한 번은 8분을 넘기지 않는다(서버마다 끝까지 기다리면 14분)
+    // 모든 서버가 답 없이 매달려도 정리 한 번은 10분을 넘기지 않는다. 420초 동안 끝나지 않은 새 모델은 다른 서버에 다시 묻지 않고, 옛 모델이 2분 넘게 쓴다
     Date.now = () => T + now;
-    fresh({ ver: VER_S, on: (c) => (c.u.indexOf(ST) === 0 && !isH(c) ? tick(30000)() : never()) });
-    e = null; AI.organize(INPUT).catch((x) => { e = x; }); await adv(470000); assert.strictEqual(e, null); await adv(15000); assert.ok(e && e.net === true && /시간 초과/.test(e.message)); assert.deepStrictEqual(where(), ['store:opus-5-6', 'pass:opus-5-6']);
+    fresh({ ver: VER_S, on: (c) => (c.u.indexOf(ST) === 0 && !isH(c) ? tick(30000)() : cutOff(c)) });
+    e = null; AI.organize(INPUT).catch((x) => { e = x; }); await adv(421000); assert.deepStrictEqual(where(), ['store:opus-5-6', 'pass:haiku-4-5']);
+    await adv(148000); assert.strictEqual(calls.length, 2); assert.strictEqual(calls[1].signal.aborted, false); await adv(2000); assert.strictEqual(calls[1].signal.aborted, true);
+    await adv(24000); assert.strictEqual(e, null); await adv(10000); assert.ok(e && e.net === true && /시간 초과/.test(e.message)); assert.strictEqual(where().filter((x) => /opus/.test(x)).length, 1);
+    // 420초를 넘긴 답: 옛 모델이 이번 정리를 끝낸다. 답이 계속 오던 저장 서버를 막힌 서버로 적지 않는다(이어지는 계획은 다시 새 모델로)
+    fresh({ ver: VER_S, on: (c, n) => (n === 1 ? tick(1000)() : isH(c) ? hai(JSON.stringify(RAW).slice(1)) : msg(PLAN)) });
+    let got = null; AI.organize(INPUT).then((x) => { got = x; }); await adv(425000); assert.ok(got && got.mode === 'legacy' && got.exercises.length === 1); assert.deepStrictEqual(where(), ['store:opus-5-6', 'pass:haiku-4-5']);
+    AI.plan(PLAN_IN); await settle(); assert.strictEqual(where()[2], 'store:opus-5-6');
+    // 끝에 오는 답을 천천히 흘려 보내는 서버: n 번째 신호 뒤에 글을 보낸다
+    const slow = (n, every, all) => { let k = 0; return new Response(new ReadableStream({ pull: (c) => new Promise((res) => G.setTimeout(() => { if (k++ < n) c.enqueue(Buffer.from(PING)); else { c.enqueue(Buffer.from(all)); c.close(); } res(); }, every)) }), { status: 200, headers: { 'content-type': 'text/event-stream' } }); };
+    // 400초 넘게 걸리는 답도 이제 끝까지 받는다
+    fresh({ ver: VER_S, on: () => slow(40, 10000, start() + textBlock(0, JSON.stringify(RAW)) + fin('end_turn')) });
+    got = null; AI.organize(INPUT).then((x) => { got = x; }); await adv(415000); assert.ok(got && got.mode === 'v2'); assert.strictEqual(calls.length, 1);
+    // 두 번째 시도도 옛 모델 몫 2분은 남긴다: 첫 답이 300초 만에 잘리면 다음 시도는 180초까지
+    fresh({ ver: VER_S, on: (c, n) => (isH(c) ? never() : n > 1 ? tick(30000)() : slow(9, 30000, start() + textBlock(0, '{"ex') + fin('max_tokens'))) });
+    AI.organize(INPUT).catch(() => { }); await adv(301000); assert.deepStrictEqual(calls.map((c) => c.body.output_config && c.body.output_config.effort), ['high', 'medium']); await adv(178000); assert.strictEqual(calls.length, 2); await adv(2000); assert.strictEqual(where()[2], 'pass:haiku-4-5');
   } finally { G.setTimeout = st; G.clearTimeout = cl; Date.now = dn; }
 });
 

@@ -97,7 +97,7 @@
         body: {
           event_id: s.id + ':' + at, session_id: s.id, used: !!used,
           member: { crm_id: m.crmId, name: m.name || '', phone_last4: last4(m.phone) },
-          lesson_no: s.no || null, started_at: iso(s.startAt), ended_at: iso(s.endAt),
+          lesson_no: M.lessonNo(s).no, started_at: iso(s.startAt), ended_at: iso(s.endAt),
           method: (s.confirm && s.confirm.m) || null, trainer: s.trainer || S.set.trainer || '', branch: s.branch || S.set.branch || '', at: iso(at)
         }
       };

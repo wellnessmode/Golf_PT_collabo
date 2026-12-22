@@ -63,10 +63,11 @@
     inbody.push({ id: 'sample-ia0', memberId: a.id, date: U.ymd(at(28, 9)), weight: 62.4, smm: 22.1, fatMass: 19.8, fatPct: 31.7, bmi: 23.5, bmr: 1290, visceral: 7, score: 70, memo: '' });
     inbody.push({ id: 'sample-ia1', memberId: a.id, date: U.ymd(at(2, 9)), weight: 61.1, smm: 22.6, fatMass: 18.2, fatPct: 29.8, bmi: 23.0, bmr: 1302, visceral: 6, score: 72, memo: '' });
 
-    // ---- 회원 2: 동의 전, 검토할 일지가 하나 있는 회원 ----
+    // ---- 회원 2: 검토할 일지가 하나 있는 회원("AI로 정리"를 시험해 볼 수 있게 샘플 동의를 넣어 둔다) ----
     var b = {
       id: 'sample-b', name: '박도윤', sample: true, phone: '', gender: '남', birthYear: 1988,
-      goal: '상체 근력, 굽은 어깨 자세 개선', caution: '', memo: '', createdAt: at(8, 19), consent: null, nextPlan: null
+      goal: '상체 근력, 굽은 어깨 자세 개선', caution: '', memo: '', createdAt: at(8, 19),
+      consent: { v: 2, rec: true, health: true, auto: true, at: at(8, 19), sig: null, sample: true }, nextPlan: null
     };
     members.push(b);
     ledger.push({ id: 'sample-lb0', memberId: b.id, type: 'add', qty: 10, at: at(8, 19), note: 'PT 10회 등록' });

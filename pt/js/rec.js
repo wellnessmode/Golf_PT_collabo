@@ -17,7 +17,7 @@
     // 2.0.0
     reacqAt: 0, reGen: 0, runId: 0, startP: null, info: null, log: [], hT: null, visT: null, muteT: null, mutedAt: 0, hid: false, hidAt: 0, visAt: 0,
     rc: null, wantRe: false, hang: 0, hangAt: 0, extDone: false, extBusy: false, extId: '', extLab: '', extTry: 0,
-    stopReq: false, prGen: 0, prP: null, clGen: 0, testEnd: null,
+    cutAt: 0, stopReq: false, prGen: 0, prP: null, clGen: 0, testEnd: null,
     gap: 0, ga: null, sg: null, tsg: null, tinfo: null, testing: false, clipP: null,
     mStream: null, mCt: null, pk: 0, pdb: -100, pollAt: 0, sigPk: -1, sigRms: -1, judgeAt: 0, deadMs: 0, deadOn: false, deadFix: false, noSpMs: 0, noSpOn: false, spWant: false, speechAt: 0, clipQ: [], clipAt: 0 };
   // 이 시간 동안 소리가 전혀 들어오지 않으면 한 번 알린다(송신기 전원 꺼짐·음소거·거리 벗어남)
@@ -35,6 +35,9 @@
   var LIST_MS = 3000;         // 마이크 목록을 기다리는 한도
   var CUT_MIN_MS = 1500;      // 입력을 바꾸느라 끊긴 조각이 이보다 짧으면 받아쓰기로 넘기지 않는다
   var ZERO_MS = 4000;         // 완전한 0 만 이만큼 이어지면 소리 재는 연결을 새로 맺어 본다
+  var HIDE_MIN_MS = 10000;    // 화면이 꺼질 때 구간이 이보다 길면 받은 데까지 바로 끊어 넘긴다(폰이 앱을 닫아도 남게)
+  var HIDE_GAP_MS = 20000;    // 그렇게 끊는 것은 이 시간에 한 번까지만
+  var EMPTY_MS = 5000;        // 이보다 긴 구간이 비어 나오면 소리를 놓친 것이다: 바로 다시 잡고 알린다
   var CLIP_MAX_MS = 180000;   // 짧은 녹음(말로 기록)의 안전 한도: 닫는 것을 잊어도 마이크가 계속 열려 있지 않게
   var CLIP_X = 0.985, SPEECH_RMS = 0.0178, DEAD_DB = -70, DEAD_MS = 10000, NOSPEECH_MS = 120000, CLIP_GAP_MS = 60000, LOG_MAX = 200;
   var BACKOFF = [2000, 5000, 10000, 20000], BACKOFF_MAX = 30000;
@@ -566,16 +569,23 @@
     try { acct(st.segAt); flow(st.segAt); } catch (e) { }
   }
   // 입력을 바꾸느라 끊긴 아주 짧은 조각인가(받아쓸 말이 없고, 첫 구간이면 "알아들은 말이 없다"는 헛경고만 낸다)
-  function cutShort(blob, info, r) { return !!(r && r._cut && (!blob || blob.size <= 2000 || (info && info.ms < CUT_MIN_MS))); }
+  function cutShort(blob, info, r) { return !!(r && r._cut && ((info && info.ms < CUT_MIN_MS) || ((!blob || blob.size <= 2000) && lostMs(info) <= EMPTY_MS))); }
+  // 비어 나온 구간에서 놓친 시간(입력이 꺼져 있던 동안은 이미 공백으로 셌으므로 뺀다)
+  function lostMs(info) { return info ? Math.max(0, info.ms - (info.mutedMs || 0)) : 0; }
   function handle(blob, info, r) {
     var mine = !r || r._run === st.runId, cb = r ? r._cb : st.onBlob;
     try { if (mine) logAdd('seg', (info ? info.ms : 0) + 'ms ' + (blob ? blob.size : 0) + 'B ' + (info && info.metered ? 'pk' + db1(info.peak) + 'dB act' + Math.round(info.act * 100) + '%' : 'unmetered')); } catch (e) { }
     if (cutShort(blob, info, r)) return;   // 빈 구간으로도 세지 않는다
     if (!blob || blob.size <= 2000) {
       if (!mine) return;
+      var lost = lostMs(info);
+      if (lost > EMPTY_MS) st.gap += lost; else lost = 0;
       st.tiny++;
-      // 빈 구간이 연달아 나오면 마이크를 다시 잡는다(일부 폰에서 화면이 꺼졌다 켜진 뒤 생기는 현상)
-      if (st.tiny >= 2 && st.on) reacquire();
+      // 비어 나온 구간이 있으면 마이크를 다시 잡는다(일부 폰에서 화면이 꺼졌다 켜진 뒤 생기는 현상). 아주 짧은 조각이면 연달아 나올 때만.
+      if (st.on && (lost || st.tiny >= 2)) {
+        if (!(r && r._cut)) reacquire();   // 다시 잡느라 끊긴 구간이면 이미 새로 잡았다
+        if (lost) { alertApp('lostseg'); emit(); }
+      }
       return;
     }
     if (mine) st.tiny = 0;
@@ -700,6 +710,17 @@
       else { st.rc.want = false; tick(); }
     } catch (e) { }
   }
+  // 화면이 꺼지는 순간: 돌던 구간을 평소 길로 끊어 넘긴다. 폰이 곧 앱을 닫아도 여기까지는 저장소에 남는다.
+  // 다음 구간은 onstop 에서 같은 마이크로 이어진다(마이크를 새로 요청하지 않고, 말로 기록하던 녹음기는 건드리지 않는다).
+  function hideCut(now) {
+    try {
+      var r = st.rec;
+      if (st.reacq || !r || r._dead || r._stopAt || r.state !== 'recording') return;
+      if (now - st.segAt <= HIDE_MIN_MS || (st.cutAt && now - st.cutAt < HIDE_GAP_MS)) return;
+      st.cutAt = now;
+      stopRec(r);
+    } catch (e) { }
+  }
   function onVis() {
     try {
       var h = hidden(), now = Date.now();
@@ -708,7 +729,7 @@
       st.hid = h;
       if (h) {
         st.hidAt = now; clearTimeout(st.visT); st.visT = null;
-        if (st.on) logAdd('hidden', '');
+        if (st.on) { logAdd('hidden', ''); hideCut(now); }
       } else {
         st.visAt = now;
         if (st.on) {
@@ -785,7 +806,7 @@
     try {
       st.runId++; st.reGen++; st.log = []; st.gap = 0; st.ga = null; st.sg = null; st.rec = null;
       clearTimeout(st.rc.timer); st.rc = newRc();
-      st.wantRe = false; st.extDone = false; st.extBusy = false; st.extId = ''; st.extLab = ''; st.extTry = 0; st.stopAt = 0; st.meterWarned = false; st.spWant = true; st.clipAt = 0; st.deadFix = false;
+      st.wantRe = false; st.extDone = false; st.extBusy = false; st.extId = ''; st.extLab = ''; st.extTry = 0; st.stopAt = 0; st.meterWarned = false; st.spWant = true; st.clipAt = 0; st.deadFix = false; st.cutAt = 0;
       st.hid = hidden();
     } catch (e) { }
     watch(st.stream);
@@ -1023,6 +1044,8 @@
     // o.maxMs: 이 시간이 지나면 저절로 멈춘다(주지 않으면 3분). 그 뒤 clipStop() 을 부르면 저절로 멈춘 녹음을 돌려준다. o.onStop(blob): 저절로 멈췄을 때 불린다.
     clipStart: async function (o) {
       o = o || {};
+      // 마이크가 바뀌면서 저절로 끊긴 앞 녹음이 남아 있으면 치우고 새로 시작한다(그대로 두면 지난번 말을 다시 받아쓴다)
+      if (Rec.clip && Rec.clip.r.state === 'inactive') await clipEnd(Rec.clip);
       if (Rec.clip) return true;
       if (!supported()) throw new Error('이 브라우저는 녹음을 지원하지 않습니다');
       st.clipP = null;

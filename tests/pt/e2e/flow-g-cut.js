@@ -54,6 +54,7 @@ require('./lib').flow('g-cut', '정리 답이 중간에 끊김 → 저절로 다
   await t.sheet(/음성에서 찾은 운동 1개를 아직 확인하지 않았습니다/);
   eq((await t.s('s_g2')).status, 'draft', '남은 제안이 있으면 먼저 묻는다');
   await page.locator('#sheet-root [data-act="finDrop"]').click();
+  await t.sheet(/확신하지 못한 운동 1개.*랫풀다운/); await page.locator('#sheet-root [data-act="finSusSkip"]').click();   // 근거가 없던 운동도 한 번 묻는다
   await t.wait(() => window.NG.M.session('s_g2').status === 'done', null, 6000, '확정');
   const pay = await t.payload('s_g2');
   eq([(await t.s('s_g2')).entries.map((e) => e.name), pay.ex.map((x) => x[0]), (await t.pack('m_2')).remain], [['스쿼트'], ['스쿼트'], 20], '맞음으로 확인한 것만 남고, 수업 확인이 없으니 차감도 없다');

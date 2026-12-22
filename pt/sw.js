@@ -54,7 +54,8 @@ self.addEventListener('fetch', function (e) {
       return res;
     }).catch(function () {
       return caches.open(CACHE).then(function (c) {
-        return c.match(req.url, { ignoreSearch: true }).then(function (hit) {
+        // 두 판의 파일이 함께 들어 있을 수 있다: 부른 주소와 똑같은 것을 먼저 찾고, 없을 때만 다른 판을 준다
+        return c.match(req.url).then(function (hit) { return hit || c.match(req.url, { ignoreSearch: true }); }).then(function (hit) {
           if (hit) return hit;
           if (req.mode === 'navigate') return c.match('./').then(function (idx) { return idx || Response.error(); });
           return Response.error();

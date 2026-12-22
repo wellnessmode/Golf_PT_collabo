@@ -102,16 +102,16 @@
   // ---------- 요청 한 번을 끝까지 ----------
   // 응답 머리말뿐 아니라 본문을 다 받을 때까지 시간을 잰다. total = 전체 한도, idle = 아무 글자도 오지 않는 시간의 한도(없으면 재지 않음).
   // 돌려주는 값: { status, ok, text, sse } — 흘려 보내는 응답(SSE)이면 sse 에 읽은 결과가, 아니면 text 에 본문이 들어 있다.
-  // 통신 실패·시간 초과는 err.net = true 로 던진다.
+  // 통신 실패·시간 초과는 err.net = true 로 던진다(전체 한도를 넘긴 것이면 err.total = true).
   async function exchange(url, init, total, idle) {
     var ac = typeof AbortController !== 'undefined' ? new AbortController() : null, tAll = null, tIdle = null, stop = null, over = false;
     var halt = new Promise(function (_, rej) {
-      stop = function () { if (over) return; var e = new Error('응답 시간 초과'); e.net = true; rej(e); if (ac) { try { ac.abort(); } catch (x) { } } };
+      stop = function (all) { if (over) return; var e = new Error('응답 시간 초과'); e.net = true; e.total = all === true; rej(e); if (ac) { try { ac.abort(); } catch (x) { } } };
     });
     halt.catch(function () { });
-    var beat = function () { if (!idle) return; clearTimeout(tIdle); tIdle = setTimeout(stop, idle); };
+    var beat = function () { if (!idle) return; clearTimeout(tIdle); tIdle = setTimeout(function () { stop(false); }, idle); };
     var wait = function (p) { return Promise.race([p, halt]); };
-    tAll = setTimeout(stop, total); beat();
+    tAll = setTimeout(function () { stop(true); }, total); beat();
     try {
       var res = await wait(fetch(url, Object.assign({}, init, ac ? { signal: ac.signal } : {})));
       beat();
@@ -296,6 +296,7 @@
   // 새 모델(구조화된 답) 길: 저장 서버 v2 → AI 전용 서버. 고른 모델이 400 이면 Sonnet 으로 한 번 더.
   // q = { app(사용량을 나눠 적는 이름), system, user, max, maxStream, effort, schema, ms, msStream, read(글) → 값 또는 null(못 쓰는 답) }
   // 성공하면 { val, model }, 모두 실패하면 null 이고 이유는 fail 에 남는다. 하루 한도는 부르는 쪽에서 센다.
+  // 답이 전체 시간 한도를 넘겼거나 두 번 다 길이 한도에 걸리면(fail.long) 다른 서버에 같은 것을 또 묻지 않는다: 한도가 더 작아 또 못 끝내고 값만 두 번 든다.
   async function askV2(q, fail) {
     var c = cfg(), cp = capsNow(), tos = [], got400 = false, dead = {};
     if (c.stt && cp.claude.v >= 2) tos.push({ base: c.stt, store: true, stream: cp.claude.stream && !!q.msStream });
@@ -317,7 +318,12 @@
         var lim = Math.min(to.stream ? q.msStream : q.ms, (q.until || Infinity) - Date.now());
         if (lim < LEAST_MS) { bad('AI 서버 통신 오류: 응답 시간 초과', '', true); return null; }
         try { r = await postV2(to, body, c, lim); }
-        catch (e) { bad('AI 서버 통신 오류: ' + ((e && e.message) || e), '', true); dead[to.base] = 1; markDown(dk, 120000); return null; }
+        catch (e) {
+          bad('AI 서버 통신 오류: ' + ((e && e.message) || e), '', true);
+          if (e && e.total) fail.long = true;
+          if (!(e && e.total && to.stream)) { dead[to.base] = 1; markDown(dk, 120000); }   // 답이 계속 오던 서버는 막힌 것이 아니다
+          return null;
+        }
         if (!r.ok) {
           bad(httpErr(r.status, r.text), 'http' + r.status);
           if (r.status === 400) got400 = true;
@@ -345,7 +351,7 @@
         }
         if (m.stop === 'max_tokens' && q.schema) {
           bad('AI 응답이 길어 잘렸습니다', m.stop);
-          if (again.len) return null;
+          if (again.len) { fail.long = true; return null; }
           again.len = true; effort = effort === 'high' ? 'medium' : 'low'; continue;
         }
         var val = q.read(m.text);
@@ -356,10 +362,10 @@
       }
     }
     var model = modelId(), i, a;
-    for (i = 0; i < tos.length; i++) { a = await tryOne(tos[i], model); if (a) return a; }
+    for (i = 0; i < tos.length; i++) { a = await tryOne(tos[i], model); if (a) return a; if (fail.long) return null; }
     if (got400 && model !== SONNET) {
       // 연결이 안 되거나 인증이 막힌 서버는 모델을 바꿔도 같으므로 다시 치지 않는다
-      for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await tryOne(tos[i], SONNET); if (a) return a; }
+      for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await tryOne(tos[i], SONNET); if (a) return a; if (fail.long) return null; }
     }
     return null;
   }
@@ -439,7 +445,9 @@
 
   // 정리·계획이 함께 쓰는 사다리: 새 모델 → (모두 안 되면) 옛 모델(형식 강제 없이 "{" 로 시작하게 하고 형식 뼈대를 붙인다).
   // q = { app, system, input, schema, main:'exercises'|'items', effort, max, maxStream, ms, msStream, all(사다리 전체의 시간 한도) }
-  // 서버마다 시간 초과까지 기다리면 한 번에 10분이 넘을 수 있어 전체 한도를 둔다. 넘으면 통신 실패(err.net)로 끝나고 화면이 나중에 다시 해 본다.
+  // 서버마다 시간 초과까지 기다리면 너무 길어질 수 있어 전체 한도를 둔다. 넘으면 통신 실패(err.net)로 끝나고 화면이 나중에 다시 해 본다.
+  // 전체 한도의 마지막 2분(LEGACY_MS)은 옛 모델 몫으로 남겨, 새 모델이 끝내지 못해도 이번에 초안이 나오게 한다.
+  var LEGACY_MS = 120000;
   var LEGACY_TAIL = '출력은 아래 JSON 형식 하나만. 설명, 인사, 코드블록 표시는 쓰지 않습니다. 문자열 안에는 큰따옴표와 줄바꿈을 쓰지 않습니다.';
   var LEGACY_SHORT_PLAN = '출력이 길어 잘렸습니다. items 는 최대 4개로 줄이고 note 는 30자 이내로 쓰십시오.';
   var LEGACY_SHORT = '출력이 길어 잘렸습니다. exercises 는 최대 8개, 그 밖의 배열은 최대 3개로 줄이고 quote 는 30자 이내로 쓰십시오.';
@@ -453,7 +461,7 @@
     // 형식의 칸이 하나도 없는 답({} 등)은 답으로 치지 않는다 — 빈 일지가 "정리됨"으로 보이지 않게
     function shaped(o) { return isObj(o) && keys.some(function (k) { return o[k] !== undefined; }) ? o : null; }
     var a = await askV2({
-      app: q.app, system: q.system, user: packInput(q.input, 520 * 1024), schema: q.schema, effort: q.effort, max: q.max, maxStream: q.maxStream, ms: q.ms, msStream: q.msStream, until: until,
+      app: q.app, system: q.system, user: packInput(q.input, 520 * 1024), schema: q.schema, effort: q.effort, max: q.max, maxStream: q.maxStream, ms: q.ms, msStream: q.msStream, until: until - LEGACY_MS,
       read: function (t) { try { return shaped(JSON.parse(t)); } catch (e) { return null; } }
     }, fail);
     if (a) { AI.lastError = ''; return { raw: a.val, model: a.model, mode: 'v2' }; }
@@ -679,7 +687,7 @@
     // 돌려주는 값: L.gateAi 결과 + { model, mode }. 실패하면 던진다(err.net = 통신 문제라 다시 해 볼 만함, err.budget = 이 기기 한도).
     organize: async function (input) {
       input = isObj(input) ? input : {};
-      var a = await ladder({ app: 'pt', system: SYS_ORG, input: input, schema: L.aiSchema(), main: 'exercises', effort: 'high', max: 16000, maxStream: 32000, ms: 240000, msStream: 300000, all: 480000 });
+      var a = await ladder({ app: 'pt', system: SYS_ORG, input: input, schema: L.aiSchema(), main: 'exercises', effort: 'high', max: 16000, maxStream: 32000, ms: 240000, msStream: 420000, all: 600000 });
       var r = L.gateAi(a.raw, {
         segs: input.segments, recap: input.recap, memos: input.memos,
         manual: (Array.isArray(input.manual_entries) ? input.manual_entries : []).map(function (e) { return e && e.name; }).filter(Boolean),

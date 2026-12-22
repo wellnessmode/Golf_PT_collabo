@@ -81,6 +81,8 @@ module.exports = async function lesson(t, legacy) {
 
   step('일지 확정');
   await t.act('finalize').click();
+  await t.sheet(/확신하지 못한 운동 1개.*랫풀다운/);   // 근거가 없던 랫풀다운은 확정 전에 한 번 묻는다
+  await page.locator('#sheet-root [data-act="finSusSkip"]').click();
   await t.wait((id) => window.NG.M.session(id).status === 'done', sid, 6000, '확정');
   eq((await t.pack(mid)).remain, 19, '확정해도 차감은 한 번뿐');
   const pay = await t.payload(sid);

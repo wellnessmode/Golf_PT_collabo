@@ -45,6 +45,7 @@ require('./lib').flow('j-edge', '늦게 열리는 마이크 · 말로 정리 초
   ok(/20kg/.test(await t.field('summary')), '처음 요약은 20kg', await t.field('summary'));
   const sq = (await t.s(sid)).entries.find((e) => e.name === '스쿼트').id, w = page.locator('#entries [data-inp="setw"][data-e="' + sq + '"]');
   eq(await w.count(), 3, '스쿼트 세 세트');
+  await page.locator('#entries .ex[data-e="' + sq + '"] details[data-ned] > summary').click();   // 확인한 AI 운동은 접혀 있다: 펼쳐서 고친다
   for (let i = 0; i < 3; i++) { await w.nth(i).fill('25'); await w.nth(i).dispatchEvent('change'); }
   ok(!/20kg/.test(await t.field('summary')) && /깊이가 깊어졌습니다/.test(await t.field('summary')), '25kg 로 고치면 20kg 라고 한 문장은 빠지고 나머지는 남는다', await t.field('summary'));
 

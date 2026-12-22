@@ -103,8 +103,9 @@
   }
   function durMin(s) { return s.endAt ? Math.max(0, Math.round((s.endAt - s.startAt) / 60000)) : 0; }
   function countText(s) {
-    if (s.tot && s.no) return s.tot + '회 중 ' + s.no + '회차';
-    if (s.no) return s.no + '회차';
+    var c = M.lessonNo(s);
+    if (c.tot && c.no) return c.tot + '회 중 ' + c.no + '회차';
+    if (c.no) return c.no + '회차';
     return '';
   }
   function confirmDetail(s) {
@@ -118,10 +119,10 @@
   function sesRow(s, hideName) {
     var m = M.member(s.memberId) || { name: '(삭제된 회원)' }, st = V.statusOf(s);
     var n = (s.entries || []).filter(function (e) { return !e.need && (performed(e) || filled(e).length); }).length, nd = needList(s).length;
-    var href = '#/' + (s.status === 'live' ? 'lesson' : 'review') + '/' + s.id;
+    var href = '#/' + (s.status === 'live' ? 'lesson' : 'review') + '/' + s.id, no = M.lessonNo(s).no;
     return '<a class="row" href="' + href + '"><i class="dot ' + st[0] + '"></i><span class="row-main"><span class="row-t">' +
       (hideName ? U.mdw(s.startAt) + ' ' + U.hm(s.startAt) : esc(m.name) + badge(m)) + '</span><span class="row-s">' +
-      (hideName ? '' : U.mdw(s.startAt) + ' ' + U.hm(s.startAt) + ' · ') + (s.no ? s.no + '회차 · ' : '') + '운동 ' + n + '개' + (nd ? ' · 확인할 운동 ' + nd + '개' : '') + (s.confirm ? ' · ' + L.confirmLabel(s.confirm.m) : s.imp ? '' : ' · 수업 확인 전') +
+      (hideName ? '' : U.mdw(s.startAt) + ' ' + U.hm(s.startAt) + ' · ') + (no ? no + '회차 · ' : '') + '운동 ' + n + '개' + (nd ? ' · 확인할 운동 ' + nd + '개' : '') + (s.confirm ? ' · ' + L.confirmLabel(s.confirm.m) : s.imp ? '' : ' · 수업 확인 전') +
       '</span></span><span class="row-r ' + st[0] + '">' + st[1] + '</span></a>';
   }
   function memberRow(m, act) {
@@ -218,6 +219,14 @@
     var tile = function (n, l, on) { return '<div class="st' + (on ? ' on' : '') + '"><span class="st-n">' + n + '</span><span class="st-l">' + l + '</span></div>'; };
     return '<section class="stats">' + tile(c(d0), '오늘 수업', true) + tile(c(wk), '이번 주') + tile(c(mo), '이번 달') + tile(mem, '담당 회원') + '</section>';
   }
+  // 진행 중인 수업 칸. 녹음이 돌고 있을 때만 살아 있는 점을 보이고, 꺼졌거나 멈췄으면 그대로 말한다(app.js 가 녹음 상태가 바뀔 때마다 다시 그린다).
+  V.lessonCard = function (live) {
+    var lm = M.member(live.memberId) || { name: '' }, on = rc('isOn', false) === true && ui.recSid === live.id, halt = on && rc('needTap', false) === true, warn = '';
+    if (!on) warn = '녹음 꺼짐 · ' + (live.rec ? '눌러서 이어가기' : '지금은 수업이 녹음되지 않습니다.');
+    else if (halt) warn = '녹음 멈춤 · 눌러서 이어가기';
+    return '<a class="card live-card" id="lesson-now" href="#/lesson/' + esc(live.id) + '"' + (halt ? ' data-act="recHeal"' : '') + '><span class="lc-l"><i class="dot ' + (warn ? 'bad' : 'live pulse') + '"></i>진행 중인 수업</span><span class="lc-m">' + esc(lm.name) + ' · <b id="live-el">' + U.clock((Date.now() - live.startAt) / 1000) + '</b> 경과</span>' +
+      (warn ? '<span class="rec-err">' + warn + '</span>' : '') + '<span class="lc-r">수업 화면으로</span></a>';
+  };
   V.home = function () {
     var live = M.live(), html = topMain('<span class="who">' + esc(S.set.trainer || '') + (S.set.branch ? ' · ' + esc(S.set.branch) : '') + '</span>');
     html += '<main class="page">';
@@ -226,8 +235,7 @@
     html += statStrip();
     if (ui.inapp) html += '<section class="card warn-card"><h2>카카오톡 안에서 열렸습니다</h2><p>이 화면에서는 녹음이 되지 않을 수 있습니다. 오른쪽 위 메뉴에서 “다른 브라우저로 열기”를 눌러 크롬이나 사파리로 여세요.</p></section>';
     if (live) {
-      var lm = M.member(live.memberId) || { name: '' };
-      html += '<a class="card live-card" href="#/lesson/' + live.id + '"><span class="lc-l"><i class="dot live pulse"></i>진행 중인 수업</span><span class="lc-m">' + esc(lm.name) + ' · <b id="live-el">' + U.clock((Date.now() - live.startAt) / 1000) + '</b> 경과</span><span class="lc-r">수업 화면으로</span></a>';
+      html += V.lessonCard(live);
     }
     html += '<section class="card start-card"><h2 class="eyebrow">수업 시작</h2><p class="hero-n">' + (S.set.lessonMin || 50) + ':00<small>타이머</small></p><p class="sub">회원을 고르면 ' + (S.set.lessonMin || 50) + '분 타이머가 시작됩니다. 시간이 끝나면 수업 확인과 일지 초안이 자동으로 만들어집니다.</p>' +
       '<button class="btn primary big wide" data-act="pickMember"' + (live ? ' disabled' : '') + '>수업 시작</button>' + (live ? '<p class="hint">진행 중인 수업을 먼저 종료하세요.</p>' : '') + '</section>';
@@ -261,12 +269,23 @@
 
   // ---------- 회원 상세 ----------
   function consentRows(m) {
-    var c = m.consent;
-    if (!c) return '<p class="empty">아직 동의를 받지 않았습니다. 동의 전에는 녹음하지 않고, 수업 확인은 회원 서명, 종이 서명, 트레이너 확인 가운데 하나로 남깁니다.</p>';
+    var c = m.consent, was = m.consentWas;
+    if (!c && was) {
+      return '<p class="empty">회원이 동의를 철회했습니다(' + U.ymd(was.offAt) + ' ' + U.hm(was.offAt) + '). 다시 동의를 받기 전에는 녹음과 AI 정리를 하지 않고, 수업 확인은 회원 서명, 종이 서명, 트레이너 확인 가운데 하나로 남깁니다.</p>' +
+        '<dl class="kv"><div><dt>예전 동의</dt><dd>' + U.ymd(was.at) + (was.sig ? ' · 서명 보관' : '') + '</dd></div></dl>' +
+        (m.rid ? '<p class="hint warn-t">예전에 만든 운동일지 주소가 아직 열려 있습니다.</p><button class="link danger" data-act="liveOff" data-id="' + esc(m.id) + '">주소 끄기</button>' : '');
+    }
+    if (!c) return '<p class="empty">아직 동의를 받지 않았습니다. 동의 전에는 녹음과 AI 정리를 하지 않고, 수업 확인은 회원 서명, 종이 서명, 트레이너 확인 가운데 하나로 남깁니다.</p>';
     var yn = function (v) { return v ? '<b class="ok">동의</b>' : '<b class="off">미동의</b>'; };
     return '<dl class="kv"><div><dt>수업 녹음과 글 기록</dt><dd>' + yn(c.rec) + '</dd></div><div><dt>건강 관련 내용 기록</dt><dd>' + yn(c.health) + '</dd></div><div><dt>수업 자동 확인</dt><dd>' + yn(c.auto) + '</dd></div>' +
       '<div><dt>동의 일자</dt><dd>' + U.ymd(c.at) + (c.sample ? ' (샘플)' : c.sig ? ' · 서명 보관' : '') + '</dd></div></dl>' +
-      (M.consentOld(m) ? (M.liveLogOk(m) ? '<p class="hint">' + (scribeOn() ? V.OLD_CONSENT4 : V.OLD_CONSENT4B) + '</p>' : '<p class="hint warn-t">' + V.OLD_CONSENT + '</p>') : '');
+      (M.consentOld(m) ? (M.liveLogOk(m) ? '<p class="hint">' + (scribeOn() ? V.OLD_CONSENT4 : V.OLD_CONSENT4B) + '</p>' : '<p class="hint warn-t">' + V.OLD_CONSENT + '</p>') : '') +
+      '<button class="link danger" data-act="csOff" data-id="' + esc(m.id) + '">동의 철회</button>';
+  }
+  // 녹음 동의가 없어 AI로 정리하지 않는 일지인가(동의 전, 또는 철회한 뒤)
+  function noCs(s) {
+    var m = M.member(s.memberId);
+    return !s.imp && !(m && m.consent && m.consent.rec) && (s.status !== 'done' || s.aiState === 'nocs');
   }
   V.OLD_CONSENT = '동의 문구가 바뀌었습니다(회원 전용 운동일지 주소, 받아쓰기 업체 추가). 이 회원은 예전 문구로 서명했으니 새 문구로 다시 받아 주세요. 다시 받기 전까지는 예전 문구대로 동작하고, 운동일지는 수업마다 따로 링크로 보내며, 녹음은 기존 받아쓰기로 기록합니다.';
   V.OLD_CONSENT4 = '동의 문구가 4판으로 바뀌었습니다(받아쓰기 업체 추가). 새 문구로 다시 받으면 정확도가 높은 새 받아쓰기로 기록합니다. 다시 받기 전까지는 기존 받아쓰기로 기록합니다.';
@@ -372,7 +391,7 @@
     var html = topSub(esc(m.name) + badge(m), '#/members', '<button class="btn ghost sm" data-act="memberForm" data-id="' + m.id + '">수정</button>');
     html += '<main class="page">';
     var pct = p.total ? Math.max(0, Math.min(100, Math.round(p.used / p.total * 100))) : 0;
-    html += '<section class="card remain-card"><h2 class="eyebrow">진행한 회차</h2><div class="remain-row"><span class="remain-n">' + (p.total ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
+    html += '<section class="card remain-card"><h2 class="eyebrow">진행한 회차</h2><div class="remain-row"><span class="remain-n">' + (p.total || p.used ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
       (p.total ? '<span class="remain-note' + (p.remain <= 3 ? ' warn' : '') + '">남은 ' + p.remain + '회</span>' : '') + '</div>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + (p.total && p.remain > 0 ? '다음 수업 ' + (p.used + 1) + '회차' : p.total ? '등록 횟수를 다 썼습니다' : '') + '</span><span>등록 ' + p.total + '회</span></div>' +
       '<button class="btn primary big wide" data-act="startFor" data-id="' + m.id + '"' + (live ? ' disabled' : '') + '>수업 시작</button>' +
@@ -451,7 +470,7 @@
   V.needSumTick = function (id) {
     var d = g.document, a = d && d.getElementById('nsum-' + id), b = d && d.getElementById('nfb-' + id), e = null; if (!a) return;
     S.sessions.forEach(function (s) { (s.entries || []).forEach(function (x) { if (x && x.id === id) e = x; }); });
-    if (e) { a.innerHTML = needSum(e); if (b) b.innerHTML = needFb(e); }
+    if (e) { a.innerHTML = e.need ? needSum(e) : okSum(e); if (b) b.innerHTML = needFb(e); }
   };
   try {
     if (g.document && g.document.addEventListener) {
@@ -460,11 +479,13 @@
         if (x.open) ui.needOpen[id] = 1; else delete ui.needOpen[id];
       }, true);
       var onEdit = function (ev) {
-        var c = ev.target && ev.target.closest ? ev.target.closest('.ex.need') : null; if (!c) return;
+        var c = ev.target && ev.target.closest ? ev.target.closest('.ex.need, .ex.okd') : null; if (!c) return;
+        if (ev.type === 'click' && !ev.target.closest('[data-act="setDone"]')) return;
         setTimeout(function () { try { V.needSumTick(c.getAttribute('data-e')); } catch (x) { } }, 0);   // app.js 가 값을 넣은 뒤에
       };
       g.document.addEventListener('input', onEdit);
       g.document.addEventListener('change', onEdit);   // 첫 세트를 고치고 칸을 떠나면 나머지 세트도 따라 바뀐다
+      g.document.addEventListener('click', onEdit);    // 접힌 확인 카드에서 세트 완료를 켜고 끌 때
     }
   } catch (e) { }
   // 확인 전 운동 카드: 이름 · 세트 요약 · 근거 · 맞음/아님만 보이고, 고치는 칸은 접어 둔다(여러 개를 빨리 확인할 수 있게)
@@ -478,6 +499,20 @@
       '<button class="btn ghost big" data-act="aiNo" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 아님">아님</button></div></div>' +
       '<details class="need-ed" data-ned="' + e.id + '"' + (ui.needOpen[e.id] ? ' open' : '') + '><summary>무게·횟수·피드백 고치기</summary>' +
       p.plan + p.sets + p.links + p.note + (s.imp ? '' : fbHtml(e)) + '</details></div>';
+  }
+  // 확인한 AI 운동의 한 줄: 회원에게 나가는 세트(완료한 것)만
+  function okSum(e) {
+    var t = filled(e).length ? tryFn(function () { return L.setsSummary(e, true); }, '') : '';
+    return t ? '<b>' + esc(t) + '</b>' : performed(e) ? '무게·횟수 없이 “한 운동”으로 회원 운동일지에 나갑니다.' : '완료 표시한 세트가 없어 회원 운동일지에 나가지 않습니다.';
+  }
+  // 맞음을 누른 AI 운동(검토 중): 바로 다음 카드의 맞음이 화면에 남도록 접어 둔다. 고치는 칸은 확인 전 카드와 같은 자리에 있다.
+  function okCard(s, e, p, tag) {
+    var X = NG.XI, id = 'ok:' + e.id, media = V.mediaHtml(s, e), shot = !!(e.media && e.media.length);
+    return '<div class="ex okd" data-e="' + e.id + '"><div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) +
+      tag + '<span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span></div><button class="link danger" data-act="delEntry" data-e="' + e.id + '">삭제</button></div>' +
+      '<p class="need-sum" id="nsum-' + e.id + '">' + okSum(e) + '</p><div id="nfb-' + e.id + '">' + needFb(e) + '</div>' + (shot ? media : '') +
+      '<details class="need-ed" data-ned="' + id + '"' + (ui.needOpen[id] ? ' open' : '') + '><summary>무게·횟수·피드백 고치기</summary>' +
+      evHtml(e, true) + p.prev + p.plan + p.sets + p.links + p.note + fbHtml(e) + (shot ? '' : media) + '</details></div>';
   }
   // 두 가지 운동 카드가 함께 쓰는 조각
   function parts(s, e) {
@@ -496,6 +531,7 @@
     if (e.need) return needCard(s, e);
     var X = NG.XI, p = parts(s, e), isAi = e.src === 'ai', okAi = isAi && (e.did === true || !!e.ai);
     var tag = okAi ? '<span class="tag">음성에서 찾음 · 확인함</span>' : isAi ? '<span class="tag">음성에서 찾음</span>' : '';
+    if (okAi && s.status === 'draft' && !s.imp) return okCard(s, e, p, tag);
     var noNum = e.did === true && !filled(e).length;
     return '<div class="ex" data-e="' + e.id + '"><div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) +
       tag + '<span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span></div><button class="link danger" data-act="delEntry" data-e="' + e.id + '">삭제</button></div>' +
@@ -604,7 +640,7 @@
     var sttLeft = has(AI, 'left') ? tryFn(function () { return AI.left('stt'); }, 1) : 1;
     var capMsg = function () { return has(AI, 'capMsg') ? tryFn(function () { return AI.capMsg('stt'); }, '') : ''; };
     if (on) {
-      var sg = rc('segment', null), now = Date.now(), t0 = rc('startedAt', 0), ll = levelLine(), gap = Number(rc('gapMs', 0)) || 0;
+      var sg = rc('segment', null), now = Date.now(), t0 = rc('startedAt', 0), ll = levelLine(), gap = (Number(rc('gapMs', 0)) || 0) + (Number(s.gapMs) || 0);
       var okN = s.sttOk || 0, lost = s.sttLost || 0, sent = okN + lost;
       var raw = info ? (info.raw !== false ? '소리 그대로' : '폰 처리') : '';
       var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap');   // 멈춘 동안에는 REC 로 보이지 않게
@@ -638,7 +674,10 @@
       else if (err) html += '<p class="rec-err">' + esc(err) + '</p>';
     }
     if (old && scribeOn()) html += '<p class="rec-note">예전 동의 문구라 기존 받아쓰기로 기록' + (on ? ' 중입니다.' : '합니다.') + ' <a class="link" href="#/consent/' + (m.id || '') + '">동의 받기</a></p>';
-    if (S.sttErr && pend) html += '<p class="rec-err">받아쓰기 대기 중: ' + esc(S.sttErr) + ' 녹음은 이 폰에 보관하고 있다가 다시 보냅니다.</p>';
+    if (!on && s.gapMs > 5000) html += '<p class="rec-err">녹음 공백 ' + mmss(s.gapMs) + ' · 이 시간만큼은 녹음되지 않았습니다.</p>';
+    var sbad = tryFn(function () { return NG.storeBad() === true; }, false);
+    if (S.sttErr && pend) html += '<p class="rec-err">받아쓰기 대기 중: ' + esc(S.sttErr) + (sbad ? '' : ' 녹음은 이 폰에 보관하고 있다가 다시 보냅니다.') + '</p>';
+    if (sbad) html = '<div class="rec-warn soft" role="alert" id="rec-store"><i class="rw-i">!</i><span class="rw-t">폰에 저장하지 못하고 있습니다. 앱을 닫지 마세요.</span></div>' + html;
     return html;
   };
   V.memosHtml = function (s) {
@@ -677,6 +716,7 @@
   // AI 정리 뒤에 받아쓴 글이 더 도착했는가(늦게 끝난 구간). app.js 가 표시해 둔 값이 있으면 그것도 본다.
   function lateTx(s) { return !!(s.aiLate || s.txLate || (s.aiTx != null && (s.tx || []).length > s.aiTx)); }
   function aiStateHtml(s) {
+    if (noCs(s)) return '<div class="ai-st fail"><span>동의 전이라 AI로 정리하지 않습니다. 동의를 받으면 AI가 정리합니다.</span><a class="btn primary sm" href="#/consent/' + esc(encodeURIComponent(s.memberId || '')) + '">동의 받기</a></div>';
     var st = s.aiState, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0;
     var done = s.status === 'done', a2 = s.ai2 || null;
     var late = !done && lateTx(s) ? '<small class="warn-t">받아쓴 글이 더 도착했습니다. “다시 정리”를 누르면 새 글까지 넣어 정리합니다.</small>' : '';
@@ -698,6 +738,7 @@
   // "AI 정리" 카드 안쪽 전체(#ai-card). 상태 줄 → 받아쓴 글 상태 알림 → 확인할 운동 수 → 확인이 필요한 항목 → 말로 정리하기.
   V.aiCardHtml = function (s) {
     if (s.imp) return '';
+    if (noCs(s) && !s.ai2 && !s.recap && !needList(s).length) return '<div class="card-h"><h2>AI 정리</h2></div><div id="ai-st">' + aiStateHtml(s) + '</div>';   // 동의 전: 까닭과 동의 받기만
     var st = s.aiState, a2 = s.ai2 || {}, done = s.status === 'done', nd = needList(s).length;
     var susAll = Array.isArray(a2.suspects) ? a2.suspects : [], may = '', not = '', nMay = 0, nNot = 0;
     var unc = (Array.isArray(s.uncertain) ? s.uncertain : []).map(str).filter(Boolean);
@@ -708,7 +749,7 @@
       if (!x || typeof x !== 'object' || !x.name) return;
       var sets = tryFn(function () { return L.setsSummary({ unit: x.unit, sets: x.sets || [] }, false); }, '');
       var h = '<div class="sus"><div class="sus-h"><span class="sus-n">' + esc(x.name) + '</span>' + (x.why ? '<span class="tag">' + esc(x.why) + '</span>' : '') + '</div>' +
-        (str(x.q).trim() ? '<p class="q">“' + esc(str(x.q).trim()) + '”</p>' : '') + (sets ? '<p class="q">' + esc(sets) + '</p>' + missHtml({ unit: x.unit, sets: x.sets, ai: { miss: x.miss } }) : '') +
+        (str(x.q).trim() ? '<p class="q">' + (x.seg < 0 ? '받아쓴 글에 없는 문장: ' : '') + '“' + esc(str(x.q).trim()) + '”</p>' : '') + (sets ? '<p class="q">' + esc(sets) + '</p>' + missHtml({ unit: x.unit, sets: x.sets, ai: { miss: x.miss } }) : '') +
         (done ? '' : '<div class="btn-row"><button class="btn tonal sm" data-act="susAdd" data-i="' + i + '">오늘 한 운동에 추가</button><button class="btn ghost sm" data-act="susDrop" data-i="' + i + '">지우기</button></div>') + '</div>';
       if (/^(다음에 하겠다고|이름만 나온)/.test(str(x.why))) { not += h; nNot++; } else { may += h; nMay++; }
     });
@@ -721,6 +762,9 @@
       if (s.gapMs > 5000) bits.push('녹음 공백 ' + mmss(s.gapMs));
       html += '<div class="banner warn"><p class="bn-s">' + bits.join(' · ') + '</p><p>수업에서 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말하면 그 내용으로 일지를 만듭니다.</p>' + recapBtn + '</div>';
       big = true;
+    } else if (st === 'ok' && rcp && (a2.q === 'partial' || a2.q === 'unusable')) {
+      // 이미 말로 정리했으면 다시 말하라고 하지 않는다
+      html += '<div class="banner"><p>받아쓴 글이 부족해 말로 정리한 내용을 기준으로 정리했습니다.</p></div>';
     } else if (st === 'ok' && (a2.q === 'partial' || a2.q === 'unusable')) {
       html += '<div class="banner warn"><p class="bn-t">받아쓴 글 상태가 좋지 않아 확인된 내용만 정리했습니다.</p>' + (a2.why ? '<p class="bn-s">' + esc(a2.why) + '</p>' : '') +
         '<p>빠진 내용은 30초쯤 말로 정리하면 채워집니다.</p>' + recapBtn + '</div>';
@@ -893,9 +937,9 @@
       sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
       sec('5. 운동 자세 사진·영상', '<ul><li>수업 중 자세 확인을 위해 운동 동작 사진과 10초 이내의 짧은 영상을 찍어 4번 운동일지에 올립니다. 얼굴이 함께 찍힐 수 있습니다.</li><li>사진·영상은 운동일지 주소를 아는 사람이 볼 수 있습니다. 찍지 않기를 원하시거나 지워 달라고 하시면 지웁니다.</li></ul>') +
       '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
-      row('이전받는 자와 국가', 'ElevenLabs, Inc.(미국), Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리합니다.<br>Cloudflare, Inc.(미국): 위 두 업체로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
-      row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항, 운동 자세 사진·영상. 음성과 글을 정리하는 업체에는 회원 이름과 연락처를 보내지 않습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
-      row('이전 시기와 방법', '수업 중 3~5분 녹음 구간이 끝날 때마다, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다.') +
+      row('이전받는 자와 국가', 'ElevenLabs, Inc.(미국), Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리합니다.<br>Cloudflare, Inc.(미국): 위 업체들로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
+      row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항, 인바디 측정값, 운동 자세 사진·영상. 음성과 글을 정리하는 업체에는 앱이 회원 이름과 연락처를 따로 붙여 보내지 않습니다. 수업 중에 말한 이름은 녹음과 받아쓴 글에 들어갈 수 있습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
+      row('이전 시기와 방법', '수업 중 녹음 구간(30초~5분)이 끝날 때마다, 사진·영상은 찍은 직후, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다. 연결이 끊겨 보내지 못한 녹음은 3일 안에 다시 보냅니다.') +
       row('이용 목적과 보유 기간', '받아쓰기와 수업일지 정리에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용과 5번 사진·영상은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
       row('거부 방법과 결과', '“동의하고 시작”을 누르지 않으면 보내지 않습니다. 그때는 녹음하지 않고 트레이너가 손으로 기록하며, 수업 확인은 종이 수업일지 서명으로 합니다. 동의한 뒤에도 담당 트레이너나 데스크에 말씀하시면 언제든 철회할 수 있습니다.') +
       '</dl></details>' +

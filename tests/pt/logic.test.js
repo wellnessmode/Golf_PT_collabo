@@ -402,6 +402,8 @@ test('gateAi: 건강정보 동의가 없으면 건강 이야기는 회원 칸에
   ok(!/통증/.test(JSON.stringify(L.gateAi(raw, { segs: SEG }).sum)), '동의 여부를 모르면 없는 것으로 본다');
   ['허리가 말리지 않게', '무릎이 안 좋은 방향으로 가지 않게', '다치지 않게 천천히', '오늘 수업 요약을 보냅니다'].forEach((t) => ok(!L.HEALTH_RE.test(t), t));
   ['허리 통증', '무릎이 아파요', '디스크', '작년에 다쳤어요', '약을 먹어요', '혈압약을 복용', '임신 중'].forEach((t) => ok(L.HEALTH_RE.test(t), t));
+  ['근육통이 있다고 하셨습니다', '발목을 접질렀다고', '발목을 삐었다고', '감기 기운이 있습니다', '감기에 걸려서', '몸살', '어깨가 결린다고', '무릎이 시큰거린다고', '무릎이 쑤신다고', '생리 중이라', '회전근개가 안 좋다고', '인대가 늘어나', '십자인대', '천식이 있어', '심장이 안 좋', '빈혈', '깁스를 풀고', '연골', '목에 담이 걸려'].forEach((t) => ok(L.HEALTH_RE.test(t), t));
+  ['밴드를 감기 전에 발을 모으세요', '눈을 감기지 않게', '개인대로 하세요', '연결리본', '심장 박동을 올려 주세요', '생리학', '부담이 들지 않게', '부담에 들었습니다', '몸을 담갔다가', '무릎이 안 좋은 방향'].forEach((t) => ok(!L.HEALTH_RE.test(t), t));
 });
 test('gateAi: 코칭·숙제·잘한 점·다음 수업은 근거가 있어야 남는다', () => {
   const g = gate([], { segs: SEG }, { coaching: [{ text: '숨을 참지 마세요.', about: '', quote: '숨 참지 말고 내쉬세요' }, { text: '배에 힘을 주세요.', about: '없는 운동 이름', quote: '배에 힘. 좋아요' }, { text: '근거 없음', about: '' }], homework: [{ text: '매일 걷기', quote: '매일 걸으세요 꼭이요' }],
@@ -413,6 +415,94 @@ test('gateAi: 코칭·숙제·잘한 점·다음 수업은 근거가 있어야 �
 test('gateAi: 요약에 나온 운동 이름은 about 이 비어 있어도 묶인다', () => {
   const g = gate([row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩 세 세트 할게요')], { segs: SEG }, { summary: [{ text: '데드리프트 자세가 좋았습니다.', about: [] }, { text: '스쿼트를 했습니다.', about: [] }, { text: '수고하셨습니다.', about: [] }, '글자만 온 줄'] });
   eq(g.sum.map((x) => x.about), [['데드리프트'], ['스쿼트'], [], []]);
+});
+const did = (name, o) => Object.assign({ id: U.uid('e'), name, part: '하체', unit: 'rep', sets: [{ w: 20, r: 10, done: true }] }, o || {});
+const ai2 = (o) => Object.assign({ v: 2, sum: [], coach: [], hw: [], hl: [], cond: '', said: [], tnote: '', uncertain: [], suspects: [] }, o);
+// 스쿼트·런지만 한 수업에 모델이 글(more)을 덧붙인 결과를 모두 맞음(no 만 아님)으로 확인한 일지
+const LEG = segsOf('자 스쿼트 할게요 이십 킬로 열두 개 하나 둘 셋 무릎 밖으로 밀고 좋아요 아주 잘하셨어요', '런지 할게요 맨몸으로 열 개 상체 세우고 천천히 내려가세요', '물 드시고 집에서 꼭 해 오세요. 집에서 데드버그는 하셔도 돼요 다음 시간에 만나서 또 합시다');
+const legs = (fb) => [row('스쿼트', '스쿼트', '스쿼트 할게요 이십 킬로 열두 개', Object.assign({ sets: [{ w: 20, r: 12 }] }, fb)), row('런지', '런지', '런지 할게요 맨몸으로 열 개', { seg: 2, sets: [{ w: null, r: 10 }] })];
+const QT = '무릎 밖으로 밀고 좋아요';
+function lesson(more, fb, no) {
+  const g = gate(legs(fb), { segs: LEG }, more), s = { entries: g.exercises, aiNo: {}, ai2: g }; eq(g.exercises.length, 2);
+  s.entries.forEach((e) => { delete e.need; e.did = true; });
+  if (no) { s.aiNo[no] = 1; s.entries = s.entries.filter((e) => e.name !== no); }
+  return L.composeAi(s);
+}
+test('gateAi: 운동 목록에 없는 운동을 말하는 요약·코칭·잘한 점은 회원에게 가지 않는다', () => {
+  ['불가리안 스플릿 스쿼트도 3세트 했습니다.', '랫풀다운을 할 때 팔꿈치를 당겨 주세요.', '랫풀다운도 스쿼트처럼 천천히 해 주세요.', '렛풀다운도 3세트 했습니다.', '렛 풀 다운을 했습니다.', '랩풀다운을 했습니다.', '풀다운으로 등 운동도 했습니다.', 'RDL을 했습니다.', '사이드 플랭크를 버텼습니다.', '레그컬과 스쿼트를 했습니다.', '실내 사이클을 10분 탔습니다.']
+    .forEach((t) => ['', '스쿼트'].forEach((about) => { const s = lesson({ summary: [{ text: t, about: about ? [about] : [] }], coaching: [{ text: t, about, quote: QT }], highlights: [{ text: t, about, quote: QT }] }); eq([s.summary, s.coaching, s.high], ['', '', ''], t); }));
+  // 목록에도 없는 이름을 about 에 적은 줄
+  const k = '케틀벨 쓰러스터', u = lesson({ summary: [{ text: '마무리로 ' + k + '를 했습니다.', about: [k] }], coaching: [{ text: k + '는 천천히 합니다.', about: k, quote: QT }] }); eq([u.summary, u.coaching], ['', '']);
+  // 두 운동을 말하는 줄은 둘 다 있어야 남는다
+  const two = { coaching: [{ text: '스쿼트와 런지 모두 숨을 참지 마세요.', about: '스쿼트', quote: QT }] };
+  eq(gate(legs(), { segs: LEG }, two).coach[0].about, ['스쿼트', '런지']); eq(lesson(two).coaching, two.coaching[0].text); eq(lesson(two, null, '런지').coaching, '');
+});
+test('gateAi: 진짜 조언과 짧게 부른 이름은 그대로 남는다', () => {
+  ['무릎을 밖으로 밀어 주세요.', '자전거를 타고 출근하실 때 안장을 높여 주세요.', '아침마다 스트레칭을 해 주세요.', '오버헤드 케이블을 잡고 섭니다.', '덤벨을 가까이 붙여 주세요.', '풀을 때는 천천히 숨을 내쉬세요.', '스쿼트와 런지 모두 숨을 참지 마세요.', '스텝을 밟을 때 무릎이 모이지 않게 해 주세요.']
+    .forEach((t) => ['', '스쿼트', '자세', '하체 운동', '호흡'].forEach((about) => { const s = lesson({ coaching: [{ text: t, about, quote: QT }], highlights: [{ text: t, about, quote: QT }] }); eq([s.coaching, s.high], [t, t], about + ' ' + t); }));
+  eq(lesson({ coaching: [{ text: '집에서 데드버그는 하셔도 됩니다.', about: '', quote: '집에서 데드버그는 하셔도 돼요' }] }).coaching, '집에서 데드버그는 하셔도 됩니다.');
+  // 긴 이름의 운동을 했으면 "벤치프레스"는 그 운동이고, 긴 이름 안의 "스쿼트"는 (아님으로 지운) 스쿼트가 아니다
+  const b = gate(row('덤벨 벤치프레스', '덤벨 벤치프레스', '덤벨 벤치프레스 십 킬로 열 개'), { segs: segsOf('덤벨 벤치프레스 십 킬로 열 개 하나 둘 셋') }, { summary: [{ text: '벤치프레스를 10회 했습니다.', about: ['벤치프레스'] }] }); eq(b.sum[0].about, ['덤벨 벤치프레스']);
+  const c = gate([row('불가리안 스플릿 스쿼트', '불가리안', '불가리안 열 개 갈게요'), row('스쿼트', '스쿼트', '스쿼트는 다음에 할게요', { status: 'next_time' })], { segs: segsOf('불가리안 열 개 갈게요. 스쿼트는 다음에 할게요') }, { summary: [{ text: '불가리안 스플릿 스쿼트를 했습니다.', about: [] }] }); eq(c.sum[0].about, ['불가리안 스플릿 스쿼트']);
+});
+test('gateAi·composeAi: 피드백·회원 상태·숙제에 든 다른 운동', () => {
+  // 수업에 나오지도 않은 운동
+  const a = lesson({ condition: { text: '랫풀다운 뒤 피곤하다고 하셨습니다.', quote: '물 드시고 집에서' }, homework: [{ text: '오늘 한 랫풀다운을 집에서 밴드로 해 주세요.', quote: '집에서 꼭 해 오세요' }, { text: '플랭크를 하루 30초 해 주세요.', quote: '집에서 꼭 해 오세요' }] }, { well: '스쿼트와 랫풀다운 모두 좋았습니다.', cues: ['랫풀다운은 팔꿈치를 아래로', '무릎을 밖으로'] });
+  eq([a.entries[0].fb, a.cond || '', a.homework], [{ w: '', f: '', c: ['무릎을 밖으로'] }, '', '플랭크를 하루 30초 해 주세요.']);
+  // 아님으로 지운 운동: 줄이 빠지고, 돌아오면 되살아난다
+  const more = { condition: { text: '런지 뒤 다리가 후들거린다고 하셨습니다.', quote: '물 드시고 집에서' }, homework: [{ text: '런지 10개를 집에서 해 주세요.', quote: '집에서 꼭 해 오세요' }, { text: '하루 10분 걷기', quote: '집에서 꼭 해 오세요' }] }, fb = { well: '깊이가 좋았습니다.', fix: '런지처럼 무릎이 모이지 않게 해 주세요.' };
+  const s = lesson(more, fb), run = s.entries[1]; eq([s.entries[0].fb.f, s.cond, U.lines(s.homework).length, s.entries[0].ai.fb], [fb.fix, more.condition.text, 2, undefined]);
+  s.entries = [s.entries[0]]; s.aiNo = { '런지': 1 }; L.composeAi(s);
+  eq([s.entries[0].fb, s.cond, s.homework, s.entries[0].ai.fb.f], [{ w: '깊이가 좋았습니다.', f: '', c: [] }, '', '하루 10분 걷기', fb.fix]);
+  const snap = JSON.stringify(s); L.composeAi(s); eq(JSON.stringify(s), snap);
+  s.entries.push(run); s.aiNo = {}; L.composeAi(s); eq([s.entries[0].fb.f, s.entries[0].ai.fb, s.cond, U.lines(s.homework).length], [fb.fix, undefined, more.condition.text, 2]);
+  // 트레이너가 고친 피드백, 손 입력 운동에 적은 피드백, 직접 적은 회원 상태는 건드리지 않는다
+  const m = lesson(more, fb); m.entries[0].fbEd = 1; m.edited = { cond: 1 }; m.entries = [m.entries[0], did('데드버그', { fb: { w: '런지보다 쉬웠습니다.', f: '', c: [] } })]; m.aiNo = { '런지': 1 }; L.composeAi(m);
+  eq([m.entries[0].fb.f, m.entries[1].fb.w, m.cond], [fb.fix, '런지보다 쉬웠습니다.', more.condition.text]);
+  // 걷어 낸 뒤 새 피드백이 들어오면 그것이 원본이다
+  s.entries.pop(); s.aiNo = { '런지': 1 }; L.composeAi(s); s.entries[0].fb = { w: '', f: '배에 힘을 줍니다.', c: [] }; L.composeAi(s); eq([s.entries[0].fb.f, s.entries[0].ai.fb], ['배에 힘을 줍니다.', undefined]);
+  // 확인이 필요한 항목에만 있는 운동은 정말 했을 수 있어 상태·피드백에서 빼지 않는다
+  eq(L.composeAi({ entries: [did('스쿼트')], ai2: ai2({ cond: '딥스 뒤 가슴이 뻐근하다고 하셨습니다.', suspects: [{ name: '딥스' }] }) }).cond, '딥스 뒤 가슴이 뻐근하다고 하셨습니다.');
+});
+test('gateAi: 이미 있는 운동과 이름이 겹칠 때 흔적 없이 사라지지 않는다', () => {
+  const t = '맨몸 스쿼트 열 개 갈게요. 다시 스쿼트 십 킬로 열 개 할게요 하나 둘 셋', c = (m) => ({ segs: segsOf(t), manual: [].concat(m) }), fb = { well: '깊이가 좋았습니다.' };
+  // 같은 이름: 조용히 피드백만
+  let g = gate(row('스쿼트', '스쿼트', '스쿼트 십 킬로 열 개 할게요', fb), c('스쿼트')); eq([g.exercises.length, g.suspects.length, g.fbManual[0].fb.w, g.uncertain], [0, 0, fb.well, []]);
+  // 부른 말은 스쿼트인데 모델이 꾸밈말을 붙였다: 같은 운동으로 보고 알린다
+  ['고블릿 스쿼트', '바벨 스쿼트'].forEach((n) => {
+    g = gate(row(n, '스쿼트', '스쿼트 십 킬로 열 개 할게요', fb), c('스쿼트'), { summary: [{ text: n + '를 했습니다.', about: [n] }] });
+    eq([g.exercises.length, g.suspects.length, g.fbManual, g.sum[0].about], [0, 0, [{ name: '스쿼트', fb: { w: fb.well, f: '', c: [] } }], ['스쿼트']]);
+    eq(g.uncertain, ['‘' + n + '’로 정리된 부분은 이미 있는 스쿼트와 같은 운동으로 보았습니다. 다른 운동이면 직접 추가해 주세요.']);
+  });
+  // 부른 말에 다른 낱말이 있다: 확인할 항목으로 두고 피드백은 붙이지 않는다
+  g = gate(row('맨몸 스쿼트', '맨몸 스쿼트', '맨몸 스쿼트 열 개 갈게요', fb), c('스쿼트'), { summary: [{ text: '맨몸 스쿼트를 했습니다.', about: [] }] });
+  eq([g.exercises.length, g.suspects.map((x) => x.name + '|' + x.why), g.fbManual, g.uncertain], [0, ['맨몸 스쿼트|이미 있는 스쿼트와 같은 운동일 수 있음'], [], []]); eq(g.suspects[0].fb.w, fb.well);
+  eq(L.composeAi({ entries: [did('스쿼트')], ai2: g }).summary, '');
+  eq(gate(row('맨몸 스쿼트', '스쿼트', '맨몸 스쿼트 열 개 갈게요'), c('스쿼트')).suspects.length, 1);          // 부른 말을 줄여 적었어도 근거 문장에 있다
+  eq(gate([], c('스쿼트'), { feedback_manual: [{ name: '맨몸 스쿼트', well: fb.well, fix: '', cues: [], quote: '맨몸 스쿼트 열 개 갈게요' }] }).fbManual, []);
+  eq(gate(row('랫풀다운', '랫풀다운', '랫풀다운 열 개 갈게요', fb), { segs: segsOf('랫풀다운 열 개 갈게요'), manual: ['렛풀다운'] }).fbManual[0].name, '렛풀다운');   // 다르게 적어 넣은 같은 운동
+});
+test('gateAi: 다음에 할 운동은 이름이 근거에 있어야 한다', () => {
+  const S = segsOf('스쿼트 할게요 이십 킬로 열두 개 하나 둘 셋', '다음 시간에 만나서 또 합시다. 다음엔 여덟 개 두 번이 목표. 다음 주에는 스커트로 삼십 킬로 가고 벤치도 하고 아까 말한 런지랑 할게요'), sq = row('스쿼트', '스쿼트', '스쿼트 할게요 이십 킬로 열두 개', { sets: [{ w: 20, r: 12 }] });
+  const n = (name, detail, quote, exs) => { const g = gate(exs || [], { segs: S }, { next_said: [{ name, detail, quote }] }); return g.said.map((x) => [x.name, x.detail, x.td || 0]).concat(g.uncertain.length ? ['알림'] : []); };
+  eq(n('랫풀다운', '40kg', '다음 시간에 만나서 또 합시다'), ['알림']);
+  eq(n('스쿼트', '30kg로', '다음 주에는 스커트로 삼십 킬로 가고'), [['스쿼트', '30kg로', 0]]); eq(n('스쿼트', '50kg로', '다음 주에는 스커트로 삼십 킬로 가고'), [['스쿼트', '', 0]]);   // 받아쓰기 오타, 말하지 않은 숫자
+  eq(n('벤치프레스', '', '벤치도 하고'), [['벤치프레스', '', 0]]); eq(n('덤벨 런지', '', '아까 말한 런지랑 할게요'), [['덤벨 런지', '', 0]]);
+  eq(n('스쿼트', '20kg 8회 두 세트', '다음엔 여덟 개 두 번이 목표', [sq]), [['스쿼트', '20kg 8회 두 세트', 1]]);   // 이름이 빠졌지만 오늘 한 운동
+  eq(gate(row('랫풀다운', '랫풀다운', '다음 시간에 만나서 또 합시다', { status: 'next_time' }), { segs: S }).said, []);
+  // 그 운동을 아님으로 지우면 계획에서도 빠지고, 돌아오면 되살아난다
+  const g = gate([sq], { segs: S }, { next_said: [{ name: '스쿼트', detail: '', quote: '다음엔 여덟 개 두 번이 목표' }] }), s = { entries: [], aiNo: { '스쿼트': 1 }, ai2: g };
+  L.composeAi(s); eq(g.said, []); s.entries = g.exercises; s.aiNo = {}; L.composeAi(s); eq([g.said.length, g.saidOff], [1, undefined]);
+});
+test('gateAi: 현장에서 쓰는 짧은 말도 제안이 된다(확신은 보통까지)', () => {
+  const v = (name, said, q) => { const g = gate(row(name, said, q), { segs: segsOf(q + ' 하나 둘 셋') }); return g.exercises.length ? g.exercises[0].ai.conf : g.suspects[0].why; };
+  [['루마니안 데드리프트', 'RDL', 'RDL 할게요 빈 봉으로 열두 개'], ['루마니안 데드리프트', '알디엘', '알디엘 할게요 열두 개'], ['덤벨 컬', '이두', '이두 할게요 오 킬로 열두 개'], ['덤벨 컬', '이두', '이두 운동 들어갈게요 오 킬로'], ['트라이셉 푸쉬다운', '삼두', '삼두 갈게요 케이블 눌러 십 킬로'], ['카프 레이즈', '종아리', '종아리 스무 개 뒤꿈치 들고'],
+    ['벤치프레스', '밴치', '밴치 갈게요 사십 킬로 열 개'], ['시티드 로우', '롱풀', '롱풀 할게요 줄 당기고 열두 개'], ['사이드 래터럴 레이즈', '사래래', '사래래 삼 킬로 열다섯 개'], ['사이드 래터럴 레이즈', '사레레', '사레레 삼 킬로 열다섯 개'], ['숄더프레스', '오버헤드 프레스', '오버헤드 프레스 십 킬로 열 개'], ['러닝머신', '런닝', '런닝 십 분 뛰고 시작할게요'], ['원암 덤벨 로우', '원암 로우', '원암 로우 팔 킬로 열두 개'], ['원 암 덤벨 로우', '원 암 로우', '원 암 로우 팔 킬로 열두 개']]
+    .forEach((a) => eq(v(...a), 'medium', a[1] + '→' + a[0]));
+  // 부위 말은 그 부위 운동일 때만, 운동으로 부른 말일 때만. 다른 확인은 그대로다
+  [['레그 컬', '이두', '이두 할게요 오 킬로 열두 개'], ['랫풀다운', '이두', '이두 할게요 오 킬로 열두 개'], ['덤벨 컬', '삼두', '삼두 할게요 십 킬로 열 개'], ['스쿼트', '종아리', '종아리 스무 개 뒤꿈치 들고'], ['덤벨 컬', '이두', '이두에 힘 들어가죠 천천히 내려요'], ['덤벨 컬', '이두', '이두 쓰지 말고 등으로 당기세요 열 개'], ['레그 프레스 카프', '레그 업', '레그 업 스무 개']].forEach((a) => eq(v(...a), GUESS, a.join()));
+  eq(v('덤벨 로우', '바벨 로우', '바벨 로우 팔 킬로 열두 개'), DIFF); eq(v('러닝머신', '런닝', '다음 시간에는 런닝 십 분 할게요'), NEXT); eq(v('시티드 로우', '롱풀', '롱풀은 오늘 빼고 갈게요'), UNSURE);
+  eq([L.matchExercise('RDL').n, L.matchExercise('알디엘').n, L.matchExercise('롱풀').n, L.matchExercise('밴치').n], ['루마니안 데드리프트', '루마니안 데드리프트', '시티드 로우', '벤치프레스']);
 });
 test('gateAi: 받아쓴 글 상태', () => {
   eq(gate([], { segs: segsOf('네') }).quality, 'unusable'); eq(gate([], { segs: [] }).quality, 'unusable'); eq(gate([], { segs: [], recap: '스쿼트 3세트 했습니다' }).quality, 'good');
@@ -485,8 +575,6 @@ test('긴 수업(60구간)도 몇 초 안에 끝난다', () => {
 });
 
 // ==================== 5. 회원에게 보이는 글 조립 ====================
-const did = (name, o) => Object.assign({ id: U.uid('e'), name, part: '하체', unit: 'rep', sets: [{ w: 20, r: 10, done: true }] }, o || {});
-const ai2 = (o) => Object.assign({ v: 2, sum: [], coach: [], hw: [], hl: [], cond: '', said: [], tnote: '', uncertain: [], suspects: [] }, o);
 test('composeAi: 지운 운동 이야기가 함께 사라진다', () => {
   const s = { entries: [did('스쿼트'), did('런지', { need: true, sets: [] })], ai2: ai2({
     sum: [{ t: '스쿼트를 했습니다.', about: ['스쿼트'] }, { t: '런지도 했습니다.', about: ['런지'] }, { t: '랫풀다운을 했습니다.', about: ['랫풀다운'] }, { t: '수고하셨습니다.', about: [] }],
@@ -538,6 +626,16 @@ test('composeAi: 같은 말은 회원에게 한 번만 보인다(운동 칸 ↔ 
   eq([U.lines(e.coaching).length, e.summary], [5, sum[1].t]);
   // 손으로 고친 칸은 그대로 둔다
   const m = mk(); m.edited = { coaching: 1 }; m.coaching = '무릎을 다 펴지 말아 주세요.'; L.composeAi(m); eq(m.coaching, '무릎을 다 펴지 말아 주세요.');
+});
+test('composeAi: 지난 정리가 올렸다가 이번에 빠진 운동(seen)은 새 글에서도 빠진다', () => {
+  const s = { entries: [did('스쿼트')], summary: '', cond: '', ai2: ai2({ seen: ['랫풀다운'], sum: [{ t: '스쿼트를 했습니다.', about: ['스쿼트'] }, { t: '랫풀다운은 30kg으로 12회 했습니다.', about: [] }], hl: [{ t: '랫풀다운이 좋아졌습니다.', about: '' }], cond: '랫풀다운 뒤 팔이 뻐근합니다.' }) };
+  L.composeAi(s); eq([s.summary, s.high, s.cond], ['스쿼트를 했습니다.', '', '']);
+  s.cond = '컨디션 좋음.'; L.composeAi(s); eq(s.cond, '컨디션 좋음.');                          // 컨디션 버튼으로 채운 글은 둔다
+});
+test('composeAi: about 이 글자 하나여도 여러 개여도 된다', () => {
+  const mk = (about) => ({ entries: [did('스쿼트', { fb: { w: '', f: '무릎을 끝까지 다 펴지 말아 주세요.', c: [] } }), did('런지')], ai2: ai2({ coach: [{ t: '무릎을 끝까지 다 펴지 말아 주세요.', about }, { t: '숨을 참지 마세요.', about }], hl: [{ t: '깊이가 좋았습니다.', about }] }) });
+  [['스쿼트', '런지'], ['스쿼트'], '스쿼트', '', []].forEach((a) => { const s = L.composeAi(mk(a)); eq([s.coaching, s.high], ['숨을 참지 마세요.', '깊이가 좋았습니다.'], JSON.stringify(a)); });
+  eq(U.lines(L.composeAi(mk(['런지'])).coaching).length, 2); eq([L.composeAi(mk(['스쿼트', '딥스'])).coaching, L.composeAi(mk('딥스')).high], ['', '']);
 });
 test('composeAi: 고친 칸·규칙 요약은 두고, ai2 가 없으면 아무것도 하지 않는다', () => {
   const s = { entries: [did('스쿼트')], edited: { summary: 1, homework: true }, summary: '직접 쓴 글', homework: '직접 쓴 숙제', ai2: ai2({ sum: [{ t: 'AI 글', about: [] }], hw: [{ t: 'AI 숙제' }], coach: [{ t: 'AI 코칭', about: '' }] }) };

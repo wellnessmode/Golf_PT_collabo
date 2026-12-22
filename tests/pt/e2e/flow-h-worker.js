@@ -75,6 +75,7 @@ require('./lib').flow('h-worker', '진짜 워커 코드에 붙여 보기', { rea
 
   step('확정 · 회원 주소 올리기');
   await t.answer('스쿼트', 'aiOk'); await t.act('finalize').click();
+  await t.sheet(/확신하지 못한 운동 1개.*랫풀다운.*원문에서 근거를 찾지 못함.*받아쓴 글에 없는 문장/); await page.locator('#sheet-root [data-act="finSusSkip"]').click();   // 지어낸 운동은 까닭과 함께 한 번 묻는다
   await t.wait((id) => window.NG.M.session(id).status === 'done', sid, 6000, '확정');
   const pub = await page.evaluate((id) => window.NG.Live.publish(window.NG.M.member(id)), mid);
   ok(pub.ok, '운동일지를 진짜 PUT /ptr/<주소>.json 으로 올림', pub);
