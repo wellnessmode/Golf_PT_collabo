@@ -210,7 +210,8 @@ input::placeholder, textarea::placeholder { color: var(--ph); }
 .remain-n { font-size: 64px; font-weight: 800; line-height: 1.05; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .remain-n.warn { color: var(--ac); }
 .remain-of { font-size: 16px; font-weight: 600; color: var(--tx-3); font-variant-numeric: tabular-nums; }
-.remain-note { margin-left: auto; font-size: 12.5px; font-weight: 700; color: var(--ac); }
+.remain-note { margin-left: auto; font-size: 14px; font-weight: 700; color: var(--tx-2); font-variant-numeric: tabular-nums; }
+.remain-note.warn { color: var(--ac); }
 .remain-card .kv { margin-top: 12px; }
 .remain-card .btn.big { margin-top: 14px; }
 .remain-card .btn-row { margin-top: 8px; }

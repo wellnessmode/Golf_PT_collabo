@@ -97,8 +97,24 @@
       st.lvT = setInterval(sample, 250);
     } catch (e) { meterOff(); }
   }
+  // 소리 재기가 멈춰 있으면 다시 깨운다. 아이폰은 통화가 오면 'interrupted', 화면을 오래 끄면 'suspended' 로 둔다.
+  function wake() {
+    if (!st.ac || st.ac.state === 'running' || st.ac.state === 'closed') return;
+    var now = Date.now();
+    if (now - (st.wakeAt || 0) < 2000) return;
+    st.wakeAt = now;
+    try { var p = st.ac.resume(); if (p && p.catch) p.catch(function () { }); } catch (e) { }
+  }
   function sample() {
     var now = Date.now();
+    if (st.ac && st.ac.state !== 'running') {
+      wake();
+      if (st.on) {
+        if (!st.stopAt) st.stopAt = now;
+        // 20초 넘게 소리 크기를 못 재면 한 번 알린다(화면을 한 번 누르면 다시 깨어남)
+        if (now - st.stopAt > 20000 && !st.meterWarned) { st.meterWarned = true; alertApp('meter'); }
+      }
+    } else { st.stopAt = 0; if (st.meterWarned) { st.meterWarned = false; emit(); } }
     if (!st.an || !st.ac || st.ac.state !== 'running') { st.lastSound = st.lastTick = now; return; }
     if (now - st.lastTick > 5000) st.lastSound = now;   // 화면이 꺼져 재지 못한 동안은 무음으로 세지 않는다
     st.lastTick = now;
@@ -134,6 +150,14 @@
   function watch(stream) {
     var t = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
     if (t) t.onended = function () { if (st.on && st.stream === stream) recover({ _txt: '마이크 연결이 끊겨 녹음이 멈췄습니다. “녹음 켜기”를 눌러 다시 시작하세요.' }); };
+    // 통화 같은 일로 입력이 꺼짐(mute) 상태가 되면, 5초 뒤에도 그대로일 때 마이크를 다시 잡는다
+    if (t) {
+      t.onmute = function () {
+        clearTimeout(st.muteT);
+        st.muteT = setTimeout(function () { if (st.on && st.stream === stream && t.muted) { st.mutedAt = Date.now(); reacquire(); } }, 5000);
+      };
+      t.onunmute = function () { clearTimeout(st.muteT); };
+    }
   }
   function segment() {
     if (!st.on || !st.stream || st.reacq) return;
@@ -204,6 +228,11 @@
     }
   }
   try {
+    if (g.document && g.document.addEventListener) {
+      ['touchend', 'pointerup', 'keydown'].forEach(function (ev) { g.document.addEventListener(ev, function () { st.wakeAt = 0; wake(); }, true); });
+    }
+  } catch (e) { }
+  try {
     if (g.navigator && navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
       navigator.mediaDevices.addEventListener('devicechange', function () { clearTimeout(st.devT); st.devT = setTimeout(onDevChange, 800); });
     }
@@ -256,6 +285,7 @@
     },
     // 화면이 다시 보일 때: 마이크가 끊겼으면 다시 잡는다
     heal: function () {
+      st.wakeAt = 0; wake();
       if (!st.on || !st.stream) return;
       if (trackDead()) recover({ _txt: '마이크 연결이 끊겨 녹음이 멈췄습니다. “녹음 켜기”를 눌러 다시 시작하세요.' });
       else if (!st.reacq && (!st.rec || st.rec.state === 'inactive')) segment();
@@ -268,6 +298,10 @@
     fellBack: function () { return !!st.fell && !!(st.stream || st.probe); },
     // 녹음 중인데 한동안 소리가 전혀 없는가
     silent: function () { return !!st.silent; },
+    // 녹음 중인데 소리 크기를 잴 수 없는 상태인가(통화 뒤 등)
+    meterStopped: function () { return !!(st.on && st.ac && st.ac.state !== 'running' && st.meterWarned); },
+    // 마이크를 처음부터 다시 잡는다(받아쓴 글이 연달아 비었을 때 등)
+    reset: function () { if (st.on) reacquire(); },
     // 마지막으로 소리가 들어온 시각(녹음 중이고 소리 크기를 재고 있을 때만, 아니면 0)
     heard: function () { return st.on && st.an && st.ac && st.ac.state === 'running' ? st.lastSound : 0; },
     // 소리 크기 0~1. 이 폰에서 잴 수 없으면 null
