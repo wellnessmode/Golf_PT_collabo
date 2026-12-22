@@ -72,7 +72,7 @@
     var p = M.pack(m.id), last = M.lastDone(m.id);
     var inner = '<span class="row-main"><span class="row-t">' + esc(m.name) + badge(m) + '</span><span class="row-s">' +
       (m.goal ? esc(m.goal) : '목표 미입력') + (last ? ' · 최근 ' + U.mdw(last.startAt) : '') + '</span></span>' +
-      '<span class="row-r' + (p.total && p.remain <= 3 ? ' warn' : '') + '">' + (p.total ? '남은 ' + p.remain + '회' : '횟수 미등록') + '</span>';
+      '<span class="row-r' + (p.total && p.remain <= 3 ? ' warn' : '') + '">' + (p.total ? p.used + ' / ' + p.total + '회 진행' : '횟수 미등록') + '</span>';
     if (act) return '<button class="row" data-act="' + act + '" data-id="' + m.id + '">' + inner + '</button>';
     return '<a class="row" href="#/member/' + m.id + '">' + inner + '</a>';
   }
@@ -312,9 +312,9 @@
     var html = topSub(esc(m.name) + badge(m), '#/members', '<button class="btn ghost sm" data-act="memberForm" data-id="' + m.id + '">수정</button>');
     html += '<main class="page">';
     var pct = p.total ? Math.max(0, Math.min(100, Math.round(p.used / p.total * 100))) : 0;
-    html += '<section class="card remain-card"><h2 class="eyebrow">남은 수업</h2><div class="remain-row"><span class="remain-n' + (p.total && p.remain <= 3 ? ' warn' : '') + '">' + (p.total ? p.remain : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
-      (p.total && p.remain <= 3 ? '<span class="remain-note">3회 이하</span>' : '') + '</div>' +
-      '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + p.used + '회 진행' + (p.total && p.remain > 0 ? ' · 다음 수업 ' + (p.used + 1) + '회차' : '') + '</span><span>등록 ' + p.total + '회</span></div>' +
+    html += '<section class="card remain-card"><h2 class="eyebrow">진행한 회차</h2><div class="remain-row"><span class="remain-n">' + (p.total ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
+      (p.total ? '<span class="remain-note' + (p.remain <= 3 ? ' warn' : '') + '">남은 ' + p.remain + '회</span>' : '') + '</div>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + (p.total && p.remain > 0 ? '다음 수업 ' + (p.used + 1) + '회차' : p.total ? '등록 횟수를 다 썼습니다' : '') + '</span><span>등록 ' + p.total + '회</span></div>' +
       '<button class="btn primary big wide" data-act="startFor" data-id="' + m.id + '"' + (live ? ' disabled' : '') + '>수업 시작</button>' +
       '<div class="btn-row"><button class="btn tonal" data-act="inbodyForm" data-id="' + m.id + '">인바디 입력</button><a class="btn tonal" href="#/period/' + m.id + '">기간 리포트</a></div>' +
       crmRow(m, p) +
@@ -530,7 +530,7 @@
       (s.memos && s.memos.length ? '<p class="sub">수업 중 메모</p>' + V.memosHtml(s) : '') + '</section>';
     if (!s.imp) html += '<section class="card"><div class="card-h"><h2>다음 수업 계획</h2><span class="tag">' + (s.next && s.next.by === 'ai' ? 'AI 초안' : '규칙 초안') + '</span></div><div id="plan-edit">' + planEditHtml(s) + '</div>' +
       '<p class="hint">확정하면 회원에게 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p></section>';
-    if (!s.imp) html += '<section class="card">' + (s.mics && s.mics.length ? '<p class="hint">녹음 입력: ' + esc(s.mics.join(' → ')) + (s.micFell ? ' · 고른 마이크' + (s.micWant ? '(' + esc(s.micWant) + ')' : '') + '를 찾지 못해 폰 마이크로 녹음한 구간이 있습니다.' : '') + (s.autoExt ? ' · 말소리가 이어져 수업 시간을 ' + s.autoExt + '분 자동 연장' : '') + '</p>' : (s.rec ? '<p class="hint">녹음 입력: 이 수업은 기록이 없습니다(1.7.2 이전 수업).</p>' : '')) + '<details><summary>받아쓴 원문 (' + txt.length.toLocaleString() + '자' + (s.sttLost ? ' · 받아쓰지 못한 구간 ' + s.sttLost + '개' : '') + ')</summary><p class="tx">' + (txt ? esc(txt) : '받아쓴 내용이 없습니다.') + '</p></details></section>';
+    if (!s.imp) html += '<section class="card">' + (s.mics && s.mics.length ? '<p class="hint">녹음 입력: ' + esc(s.mics.join(' → ')) + (s.micFell ? ' · 고른 마이크' + (s.micWant ? '(' + esc(s.micWant) + ')' : '') + '를 찾지 못해 폰 마이크로 녹음한 구간이 있습니다.' : '') + (s.autoExt ? ' · 말소리가 이어져 수업 시간을 ' + s.autoExt + '분 자동 연장' : '') + (s.recIssue ? ' · 녹음 중 소리가 안 들어온다는 알림 ' + s.recIssue + '번' : '') + '</p>' : (s.rec ? '<p class="hint">녹음 입력: 이 수업은 기록이 없습니다(1.7.3 이전 수업).</p>' : '')) + '<details><summary>받아쓴 원문 (' + txt.length.toLocaleString() + '자' + (s.sttLost ? ' · 받아쓰지 못한 구간 ' + s.sttLost + '개' : '') + ')</summary><p class="tx">' + (txt ? esc(txt) : '받아쓴 내용이 없습니다.') + '</p></details></section>';
     html += '<section class="card"><button class="link danger" data-act="delSession">이 수업 기록 삭제</button></section>';
     var lm = M.member(s.memberId), live = s.status === 'done' && lm && !lm.sample && M.liveLogOk(lm) && lm.rid && lm.ridSharedAt;
     if (live) html += '<p class="hint" style="padding:0 4px 8px">이 회원에게는 운동일지 주소를 ' + U.ymd(lm.ridSharedAt) + '에 보냈습니다. 이 수업도 같은 주소에 자동으로 올라가니 다시 보내지 않아도 됩니다.' + (lm.ridErr ? ' 지금은 올리지 못한 상태입니다(' + esc(lm.ridErr) + '). 회원 화면에서 다시 올릴 수 있습니다.' : '') + '</p>';

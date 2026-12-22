@@ -574,7 +574,7 @@
       S.sttErr = ''; Q.net = 0; Q.srv = false;
       if (text) M.addTx(it.sessionId, it.seq, text);
       var ss = M.session(it.sessionId);
-      if (ss) { ss.sttOk = (ss.sttOk || 0) + 1; ss.sttAt = Date.now(); if (text && text.length >= 15) ss.txAt = ss.sttAt; if (!text) ss.sttEmpty = (ss.sttEmpty || 0) + 1; M.touchSession(ss); }
+      if (ss) { ss.sttOk = (ss.sttOk || 0) + 1; ss.sttAt = Date.now(); if (text && text.length >= 15) ss.txAt = ss.sttAt; ss.emptyRun = text && text.length >= 15 ? 0 : (ss.emptyRun || 0) + 1; if (ss.emptyRun === 2 && ss.status === 'live' && ui.recSid === ss.id && Rec.isOn()) { Rec.reset(); recAlert('empty'); } if (!text) ss.sttEmpty = (ss.sttEmpty || 0) + 1; M.touchSession(ss); }
       // 방금 보낸 것이 오늘의 마지막 한 번이었으면, 뒤 구간이 조용히 버려지지 않게 바로 녹음을 끄고 알린다
       if (AI.left('stt') <= 0 && (Rec.isOn() || ui.recSid || Q.items.length)) sttOff();
     } catch (e) {
@@ -656,11 +656,14 @@
   // 녹음 중 생긴 일을 알린다. 폰을 멀리 두고 무선 마이크로 수업하므로 소리·진동도 같이 낸다.
   function recAlert(kind) {
     var msg = '', alarm = true;
-    if (kind === 'fell' || kind === 'changed' || kind === 'micback') { var rs = ui.recSid && M.session(ui.recSid); if (rs) { noteMic(rs); M.touchSession(rs); } }
+    if (kind === 'fell' || kind === 'changed' || kind === 'micback') { var rs = ui.recSid && M.session(ui.recSid); if (rs) { noteMic(rs); M.touchSession(rs); } if (sheetOpen === 'mic') micList(); }
+    if (kind === 'empty' || kind === 'meter') { var es = ui.recSid && M.session(ui.recSid); if (es) { es.recIssue = (es.recIssue || 0) + 1; M.touchSession(es); } }
     if (kind === 'fell') msg = '고른 마이크(' + (S.set.micLabel || '무선 마이크') + ')를 찾지 못해 폰 마이크로 녹음합니다. 수신기가 꽂혀 있는지 확인하세요.';
     else if (kind === 'changed') msg = '녹음 입력이 바뀌었습니다: ' + (Rec.label() || '폰 마이크') + '. 무선 마이크 수신기가 빠지지 않았는지 확인하세요.';
     else if (kind === 'micback') { msg = '고른 마이크로 다시 녹음합니다.'; alarm = false; }
     else if (kind === 'silent') msg = '3분 넘게 소리가 들어오지 않습니다. 마이크 전원과 음소거를 확인하세요.';
+    else if (kind === 'empty') msg = '받아쓴 글이 두 구간 연달아 거의 비었습니다. 마이크를 다시 잡았습니다. 말할 때 막대가 움직이지 않으면 녹음 끄기→켜기, 그래도 안 되면 앱을 닫았다 다시 여세요.';
+    else if (kind === 'meter') msg = '소리 크기를 잴 수 없는 상태입니다(통화 뒤 등). 화면을 한 번 눌러 주세요. 막대가 계속 비어 있으면 녹음 끄기→켜기를 누르세요.';
     else if (kind !== 'lost') alarm = false;   // 'lost'는 녹음 상태 줄이 알림 글을 띄운다
     if (msg) toast(msg, alarm ? 'warn' : '', alarm ? 9000 : 3500);
     if (alarm && S.set.beep !== false) {
