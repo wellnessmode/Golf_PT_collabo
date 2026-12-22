@@ -21,36 +21,90 @@
   function seenGet(id) { try { return Number(g.localStorage.getItem('ngpt_seen_' + id)) || 0; } catch (e) { return 0; } }
   function seenSet(id, v) { try { g.localStorage.setItem('ngpt_seen_' + id, String(v)); } catch (e) { } }
   function when(d) { var st = RP.ts(d.d); return st ? U.ymdw(st) + ' ' + U.hm(st) : ''; }
-  function no(d) { var n = RP.num(d.no), t = RP.num(d.tot); return n ? n + '회차' + (t ? ' / ' + t + '회' : '') : (RP.num(d.imp) === 1 ? '지난 기록' : ''); }
-  function exCount(d) { return RP.arr(d.ex, 30).filter(function (r) { return Array.isArray(r) && RP.str(r[0]); }).length; }
+  function no(d) { var n = RP.cnt(d.no), t = RP.cnt(d.tot); return n ? n + '회차' + (t ? ' / ' + t + '회' : '') : (RP.num(d.imp) === 1 ? '지난 기록' : ''); }
+  function exCount(d) { return RP.exRows(d).length; }
 
-  function show(d, opt) {
-    var root = document.getElementById('rp'), foot = document.getElementById('rp-foot'), br = document.getElementById('rp-br');
+  // 작은 꺾은선(축 없음). 숫자가 2개 이상일 때만 그린다
+  function spark(vals) {
+    var v = RP.arr(vals, 60).filter(function (x) { return typeof x === 'number' && isFinite(x); }).slice(-8);
+    if (v.length < 2) return '';
+    var W = 72, H = 26, P = 4, mn = Math.min.apply(null, v), mx = Math.max.apply(null, v), span = mx - mn;
+    var pts = v.map(function (x, i) {
+      var px = P + (W - 2 * P) * i / (v.length - 1), py = span > 0 ? H - P - (H - 2 * P) * (x - mn) / span : H / 2;
+      return [Math.round(px * 10) / 10, Math.round(py * 10) / 10];
+    });
+    var last = pts[pts.length - 1];
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" aria-hidden="true" focusable="false">' +
+      '<polyline points="' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.6" fill="currentColor"/></svg>';
+  }
+  // 누적 기록 카드. st = { done, tot, m4, since, parts:[[부위, 세트]], lifts:[[이름, 단위, 처음, 최근, 횟수, [값…]]] } — 모두 없어도 된다
+  function statsHtml(st, now) {
+    if (!st || typeof st !== 'object' || Array.isArray(st)) return '';
+    var done = RP.cnt(st.done), tot = RP.cnt(st.tot), m4 = RP.cnt(st.m4), since = RP.ts(st.since);
+    var lifts = RP.arr(st.lifts, 5).filter(function (r) { return Array.isArray(r) && RP.str(r[0]).trim() && (RP.str(r[2]).trim() || RP.str(r[3]).trim()); });
+    var parts = RP.arr(st.parts, 6).filter(function (r) { return Array.isArray(r) && RP.str(r[0]).trim() && RP.cnt(r[1]); });
+    if (!done && !lifts.length && !parts.length) return '';
+    var h = '';
+    if (done) {
+      var meta = [m4 ? '<span>최근 4주 <b>' + m4 + '회</b></span>' : '', since ? '<span>' + esc(RP.md(since, now)) + '부터</span>' : ''].join('');
+      h += '<p class="st-no"><b>' + done + '</b><em>회차 진행</em>' + (tot ? '<small>/ ' + tot + '회</small>' : '') + '</p>' +
+        (tot && tot >= done ? RP.bar(done / tot) : '') + (meta ? '<p class="st-meta">' + meta + '</p>' : '');
+    }
+    if (lifts.length) {
+      h += '<h3>주요 운동 변화</h3><ul class="lifts">' + lifts.map(function (r) {
+        var a = RP.str(r[2], 24).trim(), b = RP.str(r[3], 24).trim(), n = RP.cnt(r[4]);
+        var chg = a && b && a !== b ? '<i>' + esc(a) + '</i><u>→</u><b>' + esc(b) + '</b>' : '<b>' + esc(b || a) + '</b>';
+        return '<li><span class="lf-n">' + esc(RP.str(r[0], 60).trim()) + '</span><span class="lf-v">' + chg + (n && n > 1 ? '<small>' + n + '회 기록</small>' : '') + '</span>' + spark(r[5]) + '</li>';
+      }).join('') + '</ul>';
+    }
+    if (parts.length) {
+      var mx = 1; parts.forEach(function (r) { if (RP.cnt(r[1]) > mx) mx = RP.cnt(r[1]); });
+      h += '<h3>최근 4주 운동 부위</h3>' + parts.map(function (r) {
+        return '<div class="hbar w"><span class="l">' + esc(RP.str(r[0], 12).trim()) + '</span><span class="t"><i style="width:' + Math.round(RP.cnt(r[1]) / mx * 100) + '%"></i></span><span class="v">' + RP.cnt(r[1]) + '<small>세트</small></span></div>';
+      }).join('');
+    }
+    return '<section class="card st"><h2>누적 기록</h2>' + h + '</section>';
+  }
+
+  // 화면 본문(글자로 돌려준다). opt: { preview, seen, id, now }
+  function html(d, opt) {
+    opt = opt || {};
+    if (!d || typeof d !== 'object') d = {};
     var ss = RP.arr(d.ss, 40).filter(function (x) { return x && typeof x === 'object' && RP.ts(x.d); });
     var up = RP.ts(d.up), seen = opt.seen || 0;
+    var stats = statsHtml(d.st, opt.now || up || Date.now());
     var h = '<section class="hero">' + (opt.preview ? '<p class="pv">미리보기 · 회원은 받은 주소에서 이 화면을 봅니다</p>' : '') +
       '<p class="kind">PT 운동일지</p><h1>' + esc(RP.str(d.n, 30)) + ' 회원님</h1>' +
       '<p class="meta">' + (up ? '마지막 업데이트 ' + esc(U.ymdw(up) + ' ' + U.hm(up)) : '') + '</p>' +
       '</section>' +
       (!opt.preview && seen && up && up > seen ? '<section class="upd-bar"><b>새 레슨 기록이 올라왔습니다</b><span>' + (ss[0] ? esc(when(ss[0])) + ' 수업' : '') + '</span></section>' : '') +
-      (opt.preview ? '' : guideHtml(opt.id));
+      (opt.preview ? '' : guideHtml(opt.id)) + stats;
     if (!ss.length) h += '<section class="card"><p class="sum">아직 올라온 수업이 없습니다. 수업이 끝나면 이 주소에 기록이 올라갑니다.</p></section>';
     else {
       var isNew = function (x) { return !opt.preview && seen && RP.ts(x.d) > seen; };
       h += '<div class="sec-h"><span>최근 수업' + (isNew(ss[0]) ? '<span class="new">새 기록</span>' : '') + '</span><b>' + esc(when(ss[0])) + '</b></div>';
-      h += RP.sessionHtml(ss[0], { noHero: true });
+      // 누적 기록 카드가 회차를 크게 보여 줄 때는 수업 안의 회차 칸을 작게 그린다
+      h += RP.sessionHtml(ss[0], { noHero: true, compact: !!stats });
       if (ss.length > 1) {
         h += '<section class="card past"><h2>지난 수업 ' + (ss.length - 1) + '회</h2>' + ss.slice(1).map(function (x) {
-          var c = exCount(x), meta = [no(x), c ? '운동 ' + c + '개' : ''].filter(Boolean).join(' · ');
-          return '<details><summary><b>' + esc(RP.ts(x.d) ? U.ymdw(RP.ts(x.d)) : '') + (isNew(x) ? '<span class="new">새 기록</span>' : '') + '</b><span>' + esc(meta) + '</span></summary><div class="inner">' + RP.sessionHtml(x, { noHero: true }) + '</div></details>';
+          var c = exCount(x), meta = [no(x), c ? '운동 ' + c + '개' : '', RP.isEmpty(x) ? '기록 없음' : ''].filter(Boolean).join(' · ');
+          return '<details><summary><b>' + esc(RP.ts(x.d) ? U.ymdw(RP.ts(x.d)) : '') + (isNew(x) ? '<span class="new">새 기록</span>' : '') + '</b><span>' + esc(meta) + '</span></summary><div class="inner">' + RP.sessionHtml(x, { noHero: true, compact: true }) + '</div></details>';
         }).join('') + '</section>';
       }
     }
-    root.innerHTML = h;
-    br.textContent = RP.str(d.br, 24);
-    foot.innerHTML = '<p><b>내셔널짐' + (RP.str(d.br) ? ' ' + esc(RP.str(d.br, 24)) : '') + '</b>' + (RP.str(d.tr) ? ' · 담당 트레이너 ' + esc(RP.str(d.tr, 20)) : '') + '</p>' +
+    return h;
+  }
+  function footHtml(d) {
+    return '<p><b>내셔널짐' + (RP.str(d.br) ? ' ' + esc(RP.str(d.br, 24)) : '') + '</b>' + (RP.str(d.tr) ? ' · 담당 트레이너 ' + esc(RP.str(d.tr, 20)) : '') + '</p>' +
       '<p>수업이 끝나면 이 주소의 내용이 새 기록으로 바뀝니다. 따로 알림은 가지 않습니다.</p>' +
       '<p>이 주소를 가진 사람은 누구나 내용을 볼 수 있습니다. 다른 사람에게 전달하지 마세요.</p>';
+  }
+  function show(d, opt) {
+    var root = document.getElementById('rp'), foot = document.getElementById('rp-foot'), br = document.getElementById('rp-br');
+    root.innerHTML = html(d, opt);
+    br.textContent = RP.str(d.br, 24);
+    foot.innerHTML = footHtml(d);
     try { document.title = RP.str(d.n, 30) + ' 회원님 PT 운동일지 · 내셔널짐'; } catch (e) { }
   }
   // 카카오톡 등 앱 안에서 열렸을 때 바깥 브라우저로 열기, 홈 화면에 추가 안내(홈 화면에서 연 경우에는 보이지 않는다)
@@ -76,7 +130,6 @@
     if (k === 'ext') { try { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); } catch (e) { } }
     if (k === 'hide') { try { g.localStorage.setItem('ngpt_a2hs_' + (rid() || 'x'), '1'); } catch (e) { } var a = document.getElementById('a2hs'); if (a) a.remove(); }
   }
-  document.addEventListener('click', onGuide);
   function fail(t, b) { document.getElementById('rp').innerHTML = RP.notice(t, b); document.getElementById('rp-foot').innerHTML = ''; }
 
   async function main() {
@@ -96,12 +149,18 @@
     try { var tx = await res.text(); if (tx.length > 3000000) throw new Error('big'); d = JSON.parse(tx); } catch (e) { d = null; }
     if (!d || typeof d !== 'object' || d.t !== 'm') { fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }
     lastLoad = Date.now();
-    show(d, { seen: seenGet(id), id: id });
+    try { show(d, { seen: seenGet(id), id: id }); }
+    catch (e) { fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }
     var up = RP.ts(d.up); if (up) seenSet(id, up);
   }
-  // 열어 둔 화면으로 돌아오면 1분이 지났을 때 다시 읽는다
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !location.hash && lastLoad && Date.now() - lastLoad > 60000) main(); });
-  g.addEventListener('hashchange', main);
-  NG.LOG = { main: main, rid: rid };
-  main();
+  NG.LOG = { main: main, rid: rid, html: html, statsHtml: statsHtml, spark: spark, footHtml: footHtml };
+  // 화면이 없는 곳(검사)에서는 그리기 함수만 내놓는다
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', onGuide);
+    // 열어 둔 화면으로 돌아오면 1분이 지났을 때 다시 읽는다
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !location.hash && lastLoad && Date.now() - lastLoad > 60000) main(); });
+    g.addEventListener('hashchange', main);
+    main();
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = NG;
 })(typeof window !== 'undefined' ? window : globalThis);

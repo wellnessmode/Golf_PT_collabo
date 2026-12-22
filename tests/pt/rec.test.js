@@ -1,0 +1,400 @@
+/* PT 수업일지 — rec.js 검사(node tests/pt/rec.test.js). 실패하면 종료 코드 1.
+   진짜 마이크는 쓰지 않는다: 가짜 시계, 가짜 입력(track), 가짜 녹음기(MediaRecorder), 가짜 AudioContext 로 흐름만 본다. */
+'use strict';
+const assert = require('assert'), path = require('path');
+const REC = path.join(__dirname, '../../pt/js/rec.js');
+const realImmediate = setImmediate, G = globalThis;
+
+// ---------- 가짜 시계 ----------
+const clock = { now: 0, seq: 0, map: new Map() };
+const T0 = 1800000000000;
+G.Date.now = () => clock.now;
+G.setTimeout = (f, ms) => { const id = ++clock.seq; clock.map.set(id, { at: clock.now + Math.max(0, ms || 0), f, id }); return id; };
+G.setInterval = (f, ms) => { const id = ++clock.seq; clock.map.set(id, { at: clock.now + ms, f, id, every: ms }); return id; };
+G.clearTimeout = G.clearInterval = (id) => { clock.map.delete(id); };
+const flush = () => new Promise((r) => realImmediate(r));
+async function adv(ms) {
+  const end = clock.now + ms;
+  await flush();
+  for (;;) {
+    let n = null;
+    for (const t of clock.map.values()) if (t.at <= end && (!n || t.at < n.at || (t.at === n.at && t.id < n.id))) n = t;
+    if (!n) break;
+    clock.now = Math.max(clock.now, n.at);
+    if (n.every) n.at += n.every; else clock.map.delete(n.id);
+    n.f();
+    await flush();
+  }
+  clock.now = end; await flush();
+}
+const later = (ms, f) => G.setTimeout(f, ms);
+
+// ---------- 가짜 폰 ----------
+let W;   // 지금 장면의 상태
+function err(name, extra) { return Object.assign(new Error(name), { name }, extra || {}); }
+function mkTrack(label) {
+  const t = { label, readyState: 'live', muted: false, onended: null, onmute: null, onunmute: null, stopped: 0, recs: new Set(),
+    stop() { if (t.readyState !== 'ended') { t.readyState = 'ended'; t.stopped++; t.recs.forEach((r) => r._auto()); } },
+    getSettings() { if (W.bad.settings) throw new Error('settings'); return { deviceId: 'secret-id', echoCancellation: W.ec, sampleRate: 48000 }; },
+    // 폰 쪽에서 일어나는 일
+    end() { t.readyState = 'ended'; t.recs.forEach((r) => r._auto()); if (t.onended) t.onended(); },
+    mute() { t.muted = true; if (t.onmute) t.onmute(); },
+    unmute() { t.muted = false; if (t.onunmute) t.onunmute(); } };
+  W.tracks.push(t);
+  return t;
+}
+function mkStream(label) { const t = mkTrack(label); return { track: t, getTracks: () => [t], getAudioTracks: () => [t] }; }
+class FakeMR {
+  static isTypeSupported(m) { return m === 'audio/mp4'; }
+  constructor(stream) { if (W.bad.recorder) throw err('NotSupportedError'); this.stream = stream; this.state = 'inactive'; this.mimeType = 'audio/mp4;codecs=mp4a'; this.ondataavailable = this.onstop = this.onerror = null; W.recs.push(this); }
+  start() {
+    if (this.stream.track.readyState === 'ended') throw err('InvalidStateError');
+    this.state = 'recording'; this.at = clock.now; this.stream.track.recs.add(this);
+    W.maxRec = Math.max(W.maxRec, W.recs.filter((r) => r.state === 'recording').length);
+  }
+  stop() { if (this.state === 'inactive') throw err('InvalidStateError'); this._auto(); }
+  _auto() {
+    if (this.state === 'inactive') return;
+    this.state = 'inactive'; this.stream.track.recs.delete(this);
+    const size = W.empty ? 100 : Math.round((clock.now - this.at) * 6), mode = W.stopMode;
+    if (mode === 'never') return;
+    later(20, () => { if (this.ondataavailable) this.ondataavailable({ data: new Blob([new Uint8Array(size)]) }); });
+    if (mode === 'data-only') return;
+    later(mode === 'late' ? 5000 : 30, () => { if (this.onstop) this.onstop(); });
+  }
+}
+class FakeAC {
+  constructor() { if (W.bad.ac) throw new Error('ac'); this.state = W.acState; this.sampleRate = 48000; this.t0 = clock.now; this.onstatechange = null; W.acs.push(this); }
+  get currentTime() { return (clock.now - this.t0) / 1000; }
+  resume() { if (W.acState === 'running') this.state = 'running'; return Promise.resolve(); }
+  close() { this.state = 'closed'; return Promise.resolve(); }
+  createMediaStreamSource() { if (W.bad.source) throw new Error('source'); W.srcs++; return { connect() { }, disconnect() { W.srcs--; } }; }
+  createAnalyser() {
+    let fft = 2048;
+    return { get fftSize() { return fft; }, set fftSize(v) { fft = v; },
+      getFloatTimeDomainData(b) { if (W.bad.analyser) throw new Error('analyser'); const a = W.amp * (1 - (clock.now / 250 % 7) * 0.001); for (let i = 0; i < b.length; i++) b[i] = i % 2 ? a : -a; } };
+  }
+}
+class FakeOC {
+  constructor() { W.oc++; }
+  decodeAudioData(ab, ok, no) {
+    if (W.decode === 'hang') return undefined;
+    if (W.decode === 'fail') { no(new Error('decode')); return undefined; }
+    const d = W.decode; ok({ duration: d.dur, numberOfChannels: 1, getChannelData: () => new Float32Array([0, d.peak, -d.peak / 2]) }); return undefined;
+  }
+}
+const listeners = {};
+function on(ev, f) { (listeners[ev] = listeners[ev] || []).push(f); }
+function fire(ev) { (listeners[ev] || []).forEach((f) => f({ type: ev })); }
+function scene(o) {
+  clock.now = T0; clock.map.clear();
+  for (const k in listeners) delete listeners[k];
+  W = Object.assign({ tracks: [], recs: [], acs: [], gum: [], srcs: 0, oc: 0, maxRec: 0, amp: 0.3, ec: false, acState: 'running', stopMode: 'ok', empty: false, bad: {}, active: undefined,
+    devs: [], defLabel: '폰 마이크', gumMode: 'ok', decode: { dur: 3, peak: 0.3 }, hidden: false, ua: 'Mozilla/5.0 (Linux; Android 14)' }, o || {});
+  G.document = { get hidden() { return W.hidden; }, get visibilityState() { return W.hidden ? 'hidden' : 'visible'; }, addEventListener: on };
+  G.addEventListener = on;
+  Object.defineProperty(G, 'navigator', { configurable: true, value: {
+    get userAgent() { return W.ua; }, platform: '', maxTouchPoints: 5,
+    get userActivation() { return W.active === undefined ? undefined : { isActive: W.active }; },
+    mediaDevices: { addEventListener: on,
+      getUserMedia(c) {
+        W.gum.push({ at: clock.now - T0, c, hidden: W.hidden });
+        const a = c.audio, id = a && a.deviceId && a.deviceId.exact;
+        const mode = typeof W.gumMode === 'function' ? W.gumMode(c, id, W.gum.length) : W.gumMode;
+        const give = () => { const d = id ? W.devs.find((x) => x.deviceId === id) : null; const s = mkStream(d ? d.label : W.defLabel); if (W.newMuted) s.track.muted = true; return s; };
+        return new Promise((res, rej) => {
+          if (mode === 'hang') { W.release = () => res(give()); return; }
+          if (typeof mode === 'number') { later(mode, () => res(give())); return; }
+          if (mode !== 'ok') { rej(typeof mode === 'string' ? err(mode) : mode); return; }
+          if (id && !W.devs.some((x) => x.deviceId === id)) { rej(err('OverconstrainedError', { constraint: 'deviceId' })); return; }
+          later(50, () => res(give()));
+        });
+      },
+      enumerateDevices() { if (W.bad.devs === 'hang') return new Promise(() => { }); if (W.bad.devs) return Promise.reject(new Error('devs')); return Promise.resolve(W.devs.map((d) => Object.assign({ kind: 'audioinput' }, d))); } } } });
+  G.MediaRecorder = FakeMR; G.AudioContext = FakeAC; G.OfflineAudioContext = FakeOC;
+  delete require.cache[require.resolve(REC)]; G.NG = {};
+  require(REC);
+  const Rec = G.NG.Rec, x = { Rec, blobs: [], alerts: [], states: 0 };
+  x.opt = (p) => Object.assign({ segSec: 180, firstSec: 30, onBlob: (b, i) => { x.blobs.push({ size: b.size, i, at: clock.now - T0 }); }, onAlert: (k) => { x.alerts.push(k); }, onState: () => { x.states++; } }, p || {});
+  x.start = async (p) => { const q = Rec.start(x.opt(p)); await adv(100); return q; };
+  x.run = async (p) => { const q = p; let v, e, done = false; q.then((r) => { v = r; done = true; }, (r) => { e = r; done = true; }); for (let i = 0; i < 4000 && !done; i++) await adv(50); if (!done) throw new Error('끝나지 않음'); if (e) throw e; return v; };
+  x.stop = () => x.run(Rec.stop());
+  x.live = () => W.tracks.filter((t) => t.readyState === 'live').length;
+  x.vis = (h) => { W.hidden = h; fire('visibilitychange'); };
+  x.count = (k) => x.alerts.filter((a) => a === k).length;
+  // 끝난 뒤 남은 것이 없어야 한다: 살아 있는 마이크, 재던 연결, 돌고 있는 타이머
+  x.clean = async () => { await adv(20000); assert.strictEqual(x.live(), 0, '마이크가 열린 채 남음'); assert.strictEqual(W.srcs, 0, '소리 재기 연결이 남음'); assert.strictEqual(clock.map.size, 0, '타이머가 남음'); assert.ok(W.acs.length <= 1, 'AudioContext 가 둘 이상'); assert.ok(W.gum.every((g) => !g.hidden), '화면이 안 보일 때 마이크 요청'); };
+  return x;
+}
+
+const tests = [];
+const test = (name, f) => tests.push([name, f]);
+const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, (m || '') + ' ' + a + ' ≉ ' + b);
+
+// ---------- 계산 ----------
+test('계산: dB·막대·백분위·구간 통계', () => {
+  const t = scene().Rec._t;
+  assert.strictEqual(t.db(1), 0); near(t.db(0.5), -6.02, 0.01); assert.strictEqual(t.db(0), -100); assert.strictEqual(t.db(NaN), -100);
+  assert.strictEqual(t.lvl(-60), 0); assert.strictEqual(t.lvl(-30), 0.5); assert.strictEqual(t.lvl(3), 1); assert.strictEqual(t.lvl(-90), 0); assert.strictEqual(t.lvl(NaN), 0);
+  assert.strictEqual(t.pct([], 0.5), 0); assert.strictEqual(t.pct([3, 1, 2], 0.5), 2); near(t.pct([0, 10], 0.95), 9.5, 1e-9);
+  const p = t.pollOf(new Float32Array([0, 1, -1, 0.5]), 1, false);
+  assert.strictEqual(p.n, 3); assert.strictEqual(p.pk, 1); assert.strictEqual(p.clip, 2); near(p.rms, Math.sqrt(2.25 / 3), 1e-6);
+  near(t.pollOf(new Uint8Array([128, 192]), 0, true).pk, 0.5, 1e-9);
+  const sg = t.segNew(5);
+  for (let i = 0; i < 8; i++) t.segAdd(sg, { n: 100, pk: i < 4 ? 0.5 : 0.001, rms: i < 4 ? 0.1 : 0.0005, clip: i === 0 ? 10 : 0 });
+  t.segAdd(sg, { n: 0, pk: 9, rms: 9 }); t.segAdd(null, {});
+  const o = t.segOut(sg, 2000);
+  assert.strictEqual(o.n, 8); assert.strictEqual(o.peak, 0.5); assert.strictEqual(o.act, 0.5); near(o.clip, 10 / 800, 1e-9); assert.strictEqual(o.metered, true);
+  assert.strictEqual(t.segOut(sg, 4000).metered, false); assert.strictEqual(t.segOut(null, 1000).metered, false);
+});
+test('계산: 내장·바깥 마이크 이름, 재시도 간격, 공백 셈', () => {
+  const t = scene().Rec._t;
+  assert.deepStrictEqual(['iPhone 마이크', 'iPad Microphone', 'Built-in', 'MacBook 내장'].map(t.isBuiltin), [true, true, true, true]);
+  assert.strictEqual(t.isBuiltin('Wireless Microphone RX'), false); assert.strictEqual(t.isExtName('Wireless microphone RX'), true); assert.strictEqual(t.isExtName('Speakerphone'), false);
+  assert.strictEqual(t.isIOS('Mozilla/5.0 (iPhone; CPU)', '', 5), true); assert.strictEqual(t.isIOS('Mozilla/5.0 (Macintosh; Intel)', 'MacIntel', 5), true); assert.strictEqual(t.isIOS('Mozilla/5.0 (Macintosh; Intel)', 'MacIntel', 0), false);
+  const l = [{ deviceId: 'a', label: 'iPhone 마이크' }, { deviceId: 'b', label: 'ABC-1' }];
+  assert.strictEqual(t.extCands(l, true).length, 1); assert.strictEqual(t.extCands(l, false).length, 0);
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 9].map(t.backoff), [0, 2000, 5000, 10000, 20000, 30000, 30000]);
+  assert.strictEqual(t.gapOf([{ t: 0 }, { t: 1000, muted: true }, { t: 4000 }, { t: 6000 }]), 3000);
+  assert.strictEqual(t.gapOf([{ t: 0, hidden: true }, { t: 60000 }]), 0, '재워진 동안 입력이 멀쩡했으면 세지 않는다');
+  assert.strictEqual(t.gapOf([{ t: 0, hidden: true }, { t: 60000, muted: true }]), 60000);
+  assert.strictEqual(t.gapOf([{ t: 0, down: true }, { t: 200 }]), 200);
+  assert.strictEqual(t.gapStep({ t: 5 }, { t: 1 }), 0);
+});
+
+// ---------- 기본 흐름 ----------
+test('시작 → 구간 → 멈춤: 구간마다 한 번, 마지막 구간까지, 녹음기는 한 번에 하나', async () => {
+  const x = scene(); assert.strictEqual(await x.start(), true);
+  assert.strictEqual(W.gum.length, 1);
+  assert.deepStrictEqual(W.gum[0].c.audio, { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 1 } });
+  await adv(400000); await x.stop();
+  assert.strictEqual(x.blobs.length, 4);   // 30초, 180초, 180초, 나머지
+  assert.deepStrictEqual(x.blobs.map((b) => Math.round(b.i.ms / 1000)), [30, 180, 180, 10]);
+  assert.strictEqual(W.maxRec, 1); assert.strictEqual(W.recs.length, 4);
+  const i = x.blobs[1].i;
+  assert.strictEqual(i.metered, true); near(i.peak, 0.3, 0.01); near(i.rms95, 0.3, 0.01); assert.strictEqual(i.act, 1); assert.strictEqual(i.clip, 0); assert.strictEqual(i.label, '폰 마이크'); assert.strictEqual(i.raw, true); assert.strictEqual(i.mutedMs, 0);
+  assert.strictEqual(i.at, T0 + x.blobs[0].at);
+  const n = x.Rec.inputInfo(); assert.deepStrictEqual(n, { label: '폰 마이크', raw: true, ec: false, rate: 48000, mime: 'audio/mp4', fell: false });
+  assert.ok(!JSON.stringify([n, x.Rec.log()]).includes('secret-id'));
+  assert.deepStrictEqual(x.Rec.log().map((l) => l.k).filter((k) => k !== 'seg'), ['start', 'input', 'stop']);
+  assert.ok(x.Rec.gapMs() < 500); assert.deepStrictEqual(x.alerts, ['speech']);
+  await x.clean(); assert.strictEqual(x.blobs.length, 4);
+});
+test('시작이 겹쳐 불려도 한 번만, 시작하는 중에 끄면 마이크를 닫는다', async () => {
+  const x = scene(), a = x.Rec.start(x.opt()), b = x.Rec.start(x.opt()); await adv(100);
+  assert.deepStrictEqual([await a, await b], [true, true]); assert.strictEqual(W.gum.length, 1); assert.strictEqual(W.recs.length, 1);
+  await x.stop(); await x.clean();
+  const y = scene(), p = y.Rec.start(y.opt()); y.Rec.stop(); const q = y.Rec.start(y.opt()); await adv(300);
+  assert.strictEqual(await p, false); assert.strictEqual(await q, true, '거둔 시작 뒤의 새 시작은 된다'); assert.strictEqual(y.live(), 1);
+  await y.stop(); await y.clean();
+});
+test('허용을 8초 안에 받지 못하면 false, 늦게 온 마이크는 바로 닫는다', async () => {
+  const x = scene({ gumMode: 'hang' }), p = x.Rec.start(x.opt()); await adv(8100);
+  assert.strictEqual(await p, false); assert.strictEqual(x.Rec.error(), '마이크 허용을 기다리다 시작하지 못했습니다. 화면에 뜬 마이크 허용 창을 확인하세요.');
+  W.release(); await adv(10); assert.strictEqual(W.tracks.length, 1); assert.strictEqual(x.live(), 0); assert.strictEqual(x.Rec.isOn(), false);
+  W.gumMode = 'ok'; assert.strictEqual(await x.start(), true); await x.stop(); await x.clean();
+});
+test('권한 거절은 바로 false', async () => {
+  const x = scene({ gumMode: 'NotAllowedError' }); assert.strictEqual(await x.start(), false); assert.ok(/권한/.test(x.Rec.error())); assert.strictEqual(W.gum.length, 1); await x.clean();
+});
+test('원음 조건이 안 되면 폰 처리 → 조건 없이', async () => {
+  const x = scene({ gumMode: (c) => (c.audio === true ? 'ok' : 'TypeError') }); assert.strictEqual(await x.start(), true);
+  assert.deepStrictEqual(W.gum.map((g) => (g.c.audio === true ? 'bare' : g.c.audio.echoCancellation)), [false, true, 'bare']); assert.strictEqual(x.Rec.inputInfo().raw, false);
+  await x.stop(); await x.clean();
+});
+test('화면이 안 보일 때 시작: 보일 때까지 기다렸다 요청하고, 끝내 안 보이면 false', async () => {
+  const x = scene({ hidden: true }), p = x.Rec.start(x.opt()); await adv(3000); assert.strictEqual(W.gum.length, 0);
+  x.vis(false); await adv(500); assert.strictEqual(await p, true); await x.stop(); await x.clean();
+  const y = scene({ hidden: true }), q = y.Rec.start(y.opt()); await adv(9000); assert.strictEqual(await q, false); assert.ok(y.Rec.error()); await y.clean();
+});
+
+// ---------- 끊김과 되살리기 ----------
+test('입력 꺼짐(보이는 화면): 3초 뒤 다시 잡고 이어서 녹음', async () => {
+  const x = scene(); await x.start(); await adv(10000);
+  W.tracks[0].mute(); await adv(2500); assert.strictEqual(W.gum.length, 1); await adv(1500);
+  assert.strictEqual(W.gum.length, 2); assert.strictEqual(x.live(), 1); assert.strictEqual(W.tracks[0].readyState, 'ended');
+  assert.strictEqual(x.count('micback'), 1); assert.strictEqual(x.blobs.length, 1, '끊기기 전 조각을 넘긴다'); near(x.Rec.gapMs(), 3150, 400);
+  assert.strictEqual(x.Rec.needTap(), false); await adv(60000); assert.strictEqual(W.gum.length, 2);
+  await x.stop(); assert.strictEqual(W.maxRec, 1); await x.clean();
+});
+test('잠깐 꺼졌다 스스로 돌아오면 다시 잡지 않는다', async () => {
+  const x = scene(); await x.start(); await adv(5000); W.tracks[0].mute(); await adv(2000); W.tracks[0].unmute(); await adv(20000);
+  assert.strictEqual(W.gum.length, 1); assert.strictEqual(x.count('micback'), 0); await x.stop(); await x.clean();
+});
+test('화면이 꺼진 동안에는 마이크를 요청하지 않고, 보이면 1.5초 뒤 다시 잡는다', async () => {
+  const x = scene({ active: false }); await x.start(); await adv(40000);
+  x.vis(true); W.tracks[0].mute(); await adv(120000); fire('devicechange'); x.Rec.reset(); x.Rec.heal(); await adv(2000);
+  assert.strictEqual(W.gum.length, 1);
+  x.vis(false); x.Rec.heal(); await adv(1000); assert.strictEqual(W.gum.length, 1, '스스로 돌아올 시간을 준다'); await adv(700); assert.strictEqual(W.gum.length, 2);
+  await adv(3000); assert.strictEqual(x.count('micback'), 1); near(x.Rec.gapMs(), 123600, 600);
+  await adv(1000); x.vis(true); await adv(5000); x.vis(false); await adv(5000); assert.strictEqual(W.gum.length, 2, '다음에 화면을 켰을 때 괜히 또 잡지 않는다');
+  await x.stop(); await x.clean();
+});
+test('화면이 꺼진 사이 꺼졌다가 켜지며 돌아온 입력은 그대로 쓴다', async () => {
+  const x = scene(); await x.start(); x.vis(true); W.tracks[0].mute(); await adv(60000); x.vis(false); await adv(800); W.tracks[0].unmute(); await adv(10000);
+  assert.strictEqual(W.gum.length, 1); await x.stop(); await x.clean();
+});
+test('입력이 끝나고 다시 잡기도 실패: 간격을 늘려 계속, 두 번 실패하면 needtap 한 번, 누르면 바로 이어진다', async () => {
+  const x = scene(); await x.start(); await adv(10000);
+  W.gumMode = 'NotReadableError'; const t = clock.now - T0; W.tracks[0].end(); await adv(100);
+  assert.strictEqual(x.count('needtap'), 0); assert.strictEqual(x.Rec.needTap(), false); await adv(100000);
+  const at = W.gum.slice(1).map((g) => Math.round((g.at - t) / 1000)); assert.deepStrictEqual(at, [0, 2, 7, 17, 37, 67, 97]);
+  assert.strictEqual(x.count('needtap'), 1); assert.strictEqual(x.Rec.needTap(), true); assert.strictEqual(x.Rec.isOn(), true); assert.strictEqual(x.count('lost'), 0);
+  assert.strictEqual(x.blobs.length, 1, '끊기기 전 소리는 넘어갔다');
+  W.gumMode = 'ok'; W.active = true; const n = W.gum.length; x.Rec.heal(); assert.strictEqual(W.gum.length, n + 1, '누른 그 순간에 요청한다'); await adv(200);
+  assert.strictEqual(x.count('micback'), 1); assert.strictEqual(x.Rec.needTap(), false); near(x.Rec.gapMs(), 100200, 400);
+  await adv(60000); assert.strictEqual(W.gum.length, n + 1); await x.stop(); assert.strictEqual(x.blobs.length, 2); assert.strictEqual(W.maxRec, 1);
+  const ks = x.Rec.log().map((l) => l.k); ['ended', 'reacq-fail', 'needtap', 'reacq-ok', 'seg', 'stop'].forEach((k) => assert.ok(ks.includes(k), k)); await x.clean();
+});
+test('다시 잡았는데 계속 꺼져 있는 입력(통화 중)도 실패로 센다', async () => {
+  const x = scene(); await x.start(); await adv(5000); W.newMuted = true; W.tracks[0].mute(); await adv(20000);
+  assert.strictEqual(x.count('needtap'), 1); assert.strictEqual(x.count('micback'), 0); assert.strictEqual(x.live(), 1);
+  W.newMuted = false; await adv(30000); assert.strictEqual(x.count('micback'), 1); await x.stop(); await x.clean();
+});
+test('되살리는 중 8초 무응답: needtap, 늦게 온 마이크는 닫고 새로 잡는다', async () => {
+  const x = scene(); await x.start(); await adv(5000); W.gumMode = 'hang'; W.tracks[0].end(); await adv(8200);
+  assert.strictEqual(x.Rec.needTap(), true); assert.strictEqual(x.count('needtap'), 1); assert.strictEqual(x.live(), 0); await adv(20000); assert.strictEqual(W.gum.length, 2, '허용 창이 떠 있는 동안 요청을 쌓지 않는다');
+  W.gumMode = 'ok'; W.release(); await adv(500); assert.strictEqual(x.live(), 1); assert.strictEqual(x.count('micback'), 1); await x.stop(); await x.clean();
+});
+test('다시 잡기가 10초 넘게 걸리면 풀고, 버린 결과는 닫는다', async () => {
+  const x = scene({ devs: [{ deviceId: 'w', label: 'Wireless RX' }] }); await x.Rec.setPref({ id: 'w', label: 'Wireless RX' }); await x.start(); await adv(5000);
+  // 고른 기기는 바로 실패 → 목록 3초 → 기본 마이크 7.9초 → 목록 3초: 모두 더해 10초를 넘긴다
+  W.devs = []; W.bad.devs = 'hang'; W.gumMode = (c, id) => (id ? err('NotFoundError') : 7900);
+  W.tracks[0].end(); await adv(11500); assert.ok(x.Rec.log().some((l) => l.v === 'StuckError')); await adv(3000); assert.strictEqual(x.live(), 0, '버린 결과는 닫는다');
+  W.gumMode = 'ok'; W.bad.devs = false; await adv(60000);
+  assert.strictEqual(x.live(), 1); assert.strictEqual(x.Rec.needTap(), false); const n = x.blobs.length; await adv(200000); assert.ok(x.blobs.length > n); await x.stop(); await x.clean();
+});
+test('다시 잡는 중에 끄면 새로 온 마이크를 닫는다', async () => {
+  const x = scene(); await x.start(); await adv(5000); W.gumMode = 3000; W.tracks[0].end(); await adv(100); await x.stop(); assert.strictEqual(x.blobs.length, 1); await x.clean(); assert.strictEqual(W.tracks.length, 2);
+});
+test('빈 구간이 두 번 이어지면 다시 잡는다(예전 동작)', async () => {
+  const x = scene({ empty: true }); await x.start({ segSec: 10, firstSec: 10 }); await adv(21000); assert.strictEqual(W.gum.length, 2); assert.strictEqual(x.blobs.length, 0); await x.stop(); await x.clean();
+});
+
+// ---------- 녹음기 이상 ----------
+test('onstop 이 오지 않아도 3초 뒤 다음 구간, 받은 소리는 한 번 넘긴다', async () => {
+  const x = scene({ stopMode: 'data-only' }); await x.start(); await adv(30000 + 2800); assert.strictEqual(W.recs.length, 1); await adv(400); assert.strictEqual(W.recs.length, 2);
+  await adv(11000); assert.strictEqual(x.blobs.length, 1); near(x.blobs[0].i.ms, 30000, 50);
+  W.stopMode = 'late'; await adv(180000); W.stopMode = 'ok'; await adv(20000); assert.strictEqual(x.blobs.length, 2, '늦은 onstop 은 한 번만'); await x.stop(); assert.strictEqual(x.blobs.length, 3); assert.strictEqual(W.maxRec, 1); await x.clean();
+});
+test('끌 때 onstop 이 늦으면 2.5초에 끝나고, 그 구간은 새로 시작한 다른 수업이 아니라 원래 수업으로 간다', async () => {
+  const x = scene({ stopMode: 'late' }), b2 = []; await x.start(); await adv(20000); await x.stop(); assert.strictEqual(x.blobs.length, 0); assert.strictEqual(x.live(), 0);
+  W.stopMode = 'ok'; await x.start({ onBlob: (b) => b2.push(b) }); await adv(10000); assert.strictEqual(x.blobs.length, 1); assert.strictEqual(b2.length, 0);
+  assert.strictEqual(x.Rec.log().filter((l) => l.k === 'seg').length, 0); await x.stop(); assert.strictEqual(b2.length, 1); assert.strictEqual(x.blobs.length, 1); await x.clean();
+});
+test('녹음기가 저절로 멈춰도(입력은 살아 있음) 이어서 녹음', async () => {
+  const x = scene(); await x.start(); await adv(10000); W.recs[0]._auto(); await adv(100); assert.strictEqual(W.recs.length, 2); assert.strictEqual(x.blobs.length, 1);
+  W.stopMode = 'data-only'; W.recs[1].at = clock.now - 9000; W.recs[1]._auto(); await adv(2100); assert.strictEqual(W.recs.length, 3); W.stopMode = 'ok'; await adv(14000); assert.strictEqual(x.blobs.length, 2, '신호 없이 멈춘 구간도 넘긴다'); await x.stop(); await x.clean();
+});
+test('마지막 구간이 마무리되는 중에 꺼도 그 구간을 기다린다', async () => {
+  const x = scene(); await x.start({ segSec: 20, firstSec: 20 }); W.recs[0]._auto(); const at = clock.now; await x.stop(); assert.ok(clock.now - at >= 30);
+  await adv(100); assert.strictEqual(x.Rec.log().filter((l) => l.k === 'seg').length, 1); await x.clean();
+});
+
+// ---------- 덧붙인 기능의 오류는 녹음을 막지 않는다 ----------
+for (const [nm, bad] of [['AudioContext', { ac: true }], ['연결', { source: true }], ['재기', { analyser: true }], ['설정 읽기', { settings: true }], ['기기 목록', { devs: true }], ['기기 목록 무응답', { devs: 'hang' }]]) {
+  test('오류 견디기: ' + nm, async () => {
+    const x = scene({ bad }); assert.strictEqual(await x.start(), true); await adv(220000); await x.stop(); assert.strictEqual(x.blobs.length, 3);
+    if (bad.ac || bad.source || bad.analyser) { assert.ok(x.blobs.every((b) => b.i.metered === false)); assert.ok(!x.alerts.includes('dead') && !x.alerts.includes('nospeech')); assert.strictEqual(x.Rec.level(), null); }
+    await x.clean();
+  });
+}
+test('오류 견디기: 앱의 콜백이 모두 오류를 내도 녹음은 계속', async () => {
+  const x = scene({ amp: 0 }), boom = () => { throw new Error('app'); }; let n = 0;
+  await x.start({ onBlob: () => { n++; throw new Error('app'); }, onAlert: boom, onState: boom }); await adv(400000); W.amp = 1; await adv(5000); await x.stop(); assert.strictEqual(n, 4); await x.clean();
+});
+
+// ---------- 소리 크기와 알림 ----------
+test('무입력: 10초에 한 번 dead, 다시 들어오면 speech, 재기 연결은 하나', async () => {
+  const x = scene({ amp: 0 }); await x.start(); await adv(9500); assert.strictEqual(x.count('dead'), 0); await adv(1000); assert.strictEqual(x.count('dead'), 1); assert.strictEqual(x.Rec.levelInfo().dead, true); assert.strictEqual(x.Rec.level(), 0);
+  await adv(15000); assert.strictEqual(x.count('dead'), 1); assert.strictEqual(x.count('speech'), 0); assert.strictEqual(W.srcs, 1);
+  W.amp = 0.2; await adv(500); assert.strictEqual(x.count('speech'), 1); const li = x.Rec.levelInfo(); assert.strictEqual(li.dead, false); assert.strictEqual(li.speech, true); near(li.db, -14, 0.5);
+  await adv(5000); assert.strictEqual(x.blobs[0].i.metered, true); W.amp = 0; await adv(11000); assert.strictEqual(x.count('dead'), 2);
+  W.active = true; const n = W.gum.length; x.Rec.heal(); assert.strictEqual(W.gum.length, n + 1, '경고를 누르면 마이크를 새로 잡는다'); await x.stop(); await x.clean();
+});
+test('화면이 안 보이거나 입력이 꺼졌거나 재기가 멈췄으면 경고하지 않는다', async () => {
+  const x = scene({ amp: 0 }); await x.start(); x.vis(true); await adv(170000); assert.strictEqual(x.count('dead') + x.count('nospeech') + x.count('clip'), 0); await x.stop(); await x.clean();
+  const y = scene({ amp: 0, acState: 'suspended' }); await y.start(); await adv(200000); assert.strictEqual(y.count('dead') + y.count('nospeech'), 0); assert.strictEqual(y.count('meter'), 1); assert.strictEqual(y.blobs[0].i.metered, false); assert.strictEqual(y.Rec.level(), null); assert.strictEqual(y.Rec.levelInfo().db, null); await y.stop(); await y.clean();
+});
+test('말소리 없음 120초에 한 번, 깨짐은 60초에 한 번까지', async () => {
+  const x = scene({ amp: 0.005 }); await x.start(); await adv(118000); assert.strictEqual(x.count('nospeech'), 0); await adv(60000); assert.strictEqual(x.count('nospeech'), 1); assert.strictEqual(x.count('dead'), 0);
+  W.amp = 1; await adv(2000); assert.strictEqual(x.count('clip'), 1); assert.strictEqual(x.Rec.levelInfo().clip, true); await adv(50000); assert.strictEqual(x.count('clip'), 1); await adv(15000); assert.strictEqual(x.count('clip'), 2);
+  W.amp = 0.1; await adv(3000); assert.strictEqual(x.Rec.levelInfo().clip, false); await x.stop(); await x.clean();
+});
+
+// ---------- 마이크 고르기 ----------
+const RX = { deviceId: 'rx1', label: 'Wireless Microphone RX' }, PH = { deviceId: 'ph', label: '폰 마이크' };
+test('자동: 바깥 마이크가 하나면 한 번 넘어가고, 짧은 첫 조각은 넘기지 않는다', async () => {
+  const x = scene({ devs: [PH, RX] }); await x.start(); await adv(400); assert.strictEqual(x.Rec.label(), RX.label); assert.strictEqual(x.count('extmic'), 1); assert.strictEqual(x.count('changed'), 0); assert.strictEqual(x.live(), 1);
+  assert.strictEqual(x.blobs.length, 0); assert.strictEqual(x.Rec.segment().len, 30000); await adv(31000); assert.strictEqual(x.blobs.length, 1); assert.strictEqual(x.blobs[0].i.label, RX.label); assert.strictEqual(W.gum.length, 2);
+  // 수신기가 빠지면 폰 마이크로, 다시 꽂으면(식별값이 바뀌어도) 돌아온다
+  W.devs = [PH]; W.tracks[1].end(); await adv(300); assert.strictEqual(x.Rec.label(), '폰 마이크'); assert.strictEqual(x.count('changed'), 1); await adv(20000);
+  W.devs = [PH, { deviceId: 'rx2', label: RX.label }]; fire('devicechange'); await adv(1200); assert.strictEqual(x.Rec.label(), RX.label); assert.strictEqual(x.count('extmic'), 2); assert.strictEqual(x.live(), 1);
+  const n = W.gum.length; fire('devicechange'); await adv(30000); assert.strictEqual(W.gum.length, n); await x.stop(); assert.strictEqual(W.maxRec, 1); await x.clean();
+});
+test('자동: 넘어가기에 실패하면 지금 마이크로 계속, 후보가 둘이면 바꾸지 않는다', async () => {
+  const x = scene({ devs: [PH, RX], gumMode: (c, id) => (id ? 'NotReadableError' : 'ok') }); await x.start(); await adv(35000); assert.strictEqual(x.blobs.length, 1); assert.strictEqual(x.Rec.label(), '폰 마이크'); assert.strictEqual(x.count('extmic'), 0); assert.strictEqual(W.recs.length, 2); assert.strictEqual(x.Rec.needTap(), false); await x.stop(); await x.clean();
+  const y = scene({ devs: [RX, { deviceId: 'u', label: 'USB Audio' }] }); await y.start(); await adv(2000); assert.strictEqual(W.gum.length, 1); await y.stop(); await y.clean();
+  const z = scene({ devs: [{ deviceId: 'i', label: 'iPhone 마이크' }, { deviceId: 'k', label: 'ABC-1' }], defLabel: 'iPhone 마이크', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)' }); await z.start(); await adv(500); assert.strictEqual(z.Rec.label(), 'ABC-1'); await z.stop(); await z.clean();
+});
+test('고른 마이크: 없으면 폰 마이크(fell), 꽂으면 되찾는다. 녹음 중에 바꾸기', async () => {
+  const x = scene({ devs: [PH] }); await x.Rec.setPref({ id: 'rx1', label: RX.label, raw: true }); await x.start(); assert.strictEqual(x.Rec.fellBack(), true); assert.strictEqual(x.count('fell'), 1);
+  await adv(5000); W.devs = [PH, RX]; fire('devicechange'); await adv(1500); assert.strictEqual(x.Rec.fellBack(), false); assert.strictEqual(x.count('micback'), 1); assert.strictEqual(x.Rec.label(), RX.label);
+  await adv(5000); const p = x.Rec.setPref({ id: 'ph', label: PH.label, raw: false }); await adv(200); await p; assert.strictEqual(x.Rec.label(), PH.label); assert.strictEqual(W.gum[W.gum.length - 1].c.audio.echoCancellation, true); assert.strictEqual(x.Rec.inputInfo().raw, false); assert.strictEqual(x.live(), 1);
+  await x.stop(); assert.strictEqual(W.maxRec, 1); await x.clean();
+});
+
+// ---------- 짧은 녹음·시험 ----------
+test('말로 기록: 수업 녹음이 없을 때 직접 열고 닫는다', async () => {
+  const x = scene(); assert.strictEqual(x.Rec.clipOn(), false); await x.run(x.Rec.clipStart()); assert.strictEqual(x.Rec.clipOn(), true); await adv(3000); assert.ok(x.Rec.level() > 0);
+  const b = await x.run(x.Rec.clipStop()); assert.ok(b.size > 10000); assert.strictEqual(x.Rec.clipOn(), false); assert.strictEqual(x.live(), 0); assert.strictEqual(await x.Rec.clipStop(), null); await x.clean();
+});
+test('말로 기록: 수업 녹음 중에는 그 마이크를 쓰고 수업 녹음을 건드리지 않는다', async () => {
+  const x = scene(); await x.start(); await adv(5000); await x.Rec.clipStart(); await adv(3000); assert.ok(await x.run(x.Rec.clipStop())); assert.strictEqual(x.live(), 1); assert.strictEqual(W.gum.length, 1); await adv(30000); assert.strictEqual(x.blobs.length, 1); assert.ok(x.Rec.level() > 0); await x.stop(); await x.clean();
+});
+test('말로 기록: maxMs 에서 저절로 멈추고 clipStop 이 그 녹음을 돌려준다, 주지 않으면 3분', async () => {
+  const x = scene(); let got = null; await x.run(x.Rec.clipStart({ maxMs: 5000, onStop: (b) => { got = b; } })); await adv(6000); assert.strictEqual(x.Rec.clipOn(), false); assert.strictEqual(x.live(), 0); const b = await x.run(x.Rec.clipStop()); near(b.size, 30000, 400); assert.strictEqual(got, b);
+  await x.run(x.Rec.clipStart()); await adv(181000); assert.strictEqual(x.live(), 0); await x.clean();
+});
+test('말로 기록: 여는 중에 닫거나 겹쳐 눌러도 마이크가 남지 않는다', async () => {
+  const x = scene(), p = x.Rec.clipStart(); const r = assert.rejects(p); x.Rec.clipStop(); await adv(200); await r; assert.strictEqual(x.live(), 0);
+  const a = x.Rec.clipStart(), b = x.Rec.clipStart(); await adv(200); await a; await b; assert.strictEqual(x.live(), 1); await x.run(x.Rec.clipStop()); await x.clean();
+  const y = scene({ gumMode: 'hang' }), q = y.Rec.clipStart(), rj = assert.rejects(q, /허용/); await adv(8100); await rj; W.release(); await adv(10); assert.strictEqual(y.live(), 0); await y.clean();
+});
+test('마이크 창: 여는 중에 닫으면 닫힌다, 빠진 마이크는 새로 연다', async () => {
+  const x = scene(), p = x.Rec.probeStart(); x.Rec.probeStop(); await adv(200); await p; assert.strictEqual(x.live(), 0); assert.strictEqual(x.Rec.label(), '');
+  await x.run(x.Rec.probeStart()); await adv(1000); assert.ok(x.Rec.level() > 0); W.tracks[1].end(); await x.run(x.Rec.probeStart()); assert.strictEqual(x.live(), 1); x.Rec.probeStop(); await x.clean();
+  const y = scene({ gumMode: 500 }), a = y.Rec.probeStart(), s = y.Rec.start(y.opt()); await adv(1200); await a; assert.strictEqual(await s, true); assert.strictEqual(y.live(), 1); y.Rec.probeStop(); assert.strictEqual(y.live(), 1); await y.stop(); await y.clean();
+});
+test('시험 녹음: 마이크 창 없이도 되고 통계를 남긴다', async () => {
+  const x = scene(); assert.strictEqual(x.Rec.testInfo(), null); const b = await x.run(x.Rec.test(8000)), i = x.Rec.testInfo(); near(b.size, 48000, 400);
+  assert.strictEqual(i.ms, 8000); near(i.wallMs, 8000, 60); assert.strictEqual(i.bytes, b.size); assert.strictEqual(i.mime, 'audio/mp4'); assert.strictEqual(i.raw, true); assert.strictEqual(i.metered, true); near(i.peakDb, -10.5, 0.3); assert.strictEqual(i.act, 1); assert.strictEqual(x.live(), 0);
+  await x.run(x.Rec.probeStart()); await x.run(x.Rec.test(3000)); assert.strictEqual(x.live(), 1); x.Rec.probeStop(); await x.clean();
+  await x.start(); await assert.rejects(x.Rec.test(1000)); await x.stop(); await x.clean();
+});
+test('시험 녹음 중에 수업 녹음을 시작하면 시험을 끝낸다', async () => {
+  const x = scene(), p = x.Rec.test(8000); await adv(3000); await x.start(); await p; assert.strictEqual(x.live(), 1); await adv(32000); assert.strictEqual(x.blobs.length, 1); assert.strictEqual(x.blobs[0].i.metered, true); await x.stop(); await x.clean();
+});
+test('파일 확인(check): 정상·짧음·무음·못 풀음·무응답·빈 파일', async () => {
+  const x = scene(), b = new Blob([new Uint8Array(5000)]), c = (d, ms, bl) => { W.decode = d; return x.run(x.Rec.check(bl === undefined ? b : bl, ms)); };
+  let r = await c({ dur: 3, peak: 0.5 }, 3000); assert.strictEqual(r.ok, true); assert.strictEqual(r.dur, 3); near(r.peakDb, -6, 0.1);
+  r = await c({ dur: 1, peak: 0.5 }, 3000); assert.strictEqual(r.ok, false); assert.ok(r.why);
+  r = await c({ dur: 1, peak: 0.5 }); assert.strictEqual(r.ok, true);
+  r = await c({ dur: 3, peak: 0.0001 }, 3000); assert.strictEqual(r.ok, false); assert.ok(r.peakDb < -70);
+  for (const d of ['fail', 'hang']) { r = await c(d, 3000); assert.strictEqual(r.ok, null); assert.strictEqual(r.peakDb, null); }
+  r = await c('fail', 3000, null); assert.strictEqual(r.ok, null); assert.strictEqual(W.acs.length, 0); await x.clean();
+});
+test('기록은 200개까지', async () => {
+  const x = scene(); await x.start(); for (let i = 0; i < 150; i++) { x.vis(true); x.vis(false); } assert.strictEqual(x.Rec.log().length, 200); await x.stop(); await x.clean();
+});
+
+(async () => {
+  let bad = 0, n = 0;
+  for (const [name, f] of tests) {
+    try { await f(); console.log('ok ' + (++n) + ' ' + name); }
+    catch (e) { bad++; console.log('실패 ' + name + '\n   ' + String((e && e.stack) || e).split('\n').slice(0, 12).join('\n   ')); }
+  }
+  console.log(bad ? '실패 ' + bad + '개 / ' + tests.length : 'rec.js 검사 ' + n + '개 통과');
+  process.exit(bad ? 1 : 0);
+})();
+process.on('unhandledRejection', (e) => { console.error('처리되지 않은 거절', e); process.exit(1); });
