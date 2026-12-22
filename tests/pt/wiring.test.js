@@ -3,7 +3,7 @@
  *  1) pt/js/*.js 의 화면 글(HTML)에 나오는 data-act / data-inp 이름마다 NG.A.<이름> / NG.I.<이름> 처리기가 있다
  *  2) pt/js 어디서든 부르는 NG.V / NG.L / NG.AI / NG.Rec / NG.M … 의 함수가 실제로 만들어져 있다
  *  3) index.html · report.html · log.html 의 script·css 파일이 저장소에 있고 sw.js 의 CORE 목록에도 있다
- *  4) 버전 표시가 모두 같고 2.0.0 이다
+ *  4) 버전 표시가 모두 같고 2.0.0 이다. 파일마다 맨 끝에 제 판을 적는다
  * 테스트를 일부러 고장 낸 사본으로 확인하려면 PT_DIR=/다른/pt 를 준다.
  */
 'use strict';
@@ -189,6 +189,21 @@ check('pt/js 의 파일이 모두 CORE 에 있다', orphan);
 // ---------- 4. 버전 ----------
 vers.push(['sw.js VER', swVer], ['util.js NG.VER', NG.VER], ['util.js 소스', (/NG\.VER\s*=\s*'([^']+)'/.exec(raw['util.js']) || [])[1]]);
 check('버전 표시 ' + vers.length + '곳이 모두 ' + WANT_VER, vers.filter((v) => v[1] !== WANT_VER).map((v) => v[0] + ' = ' + v[1]));
+
+// 파일마다 맨 끝에 적은 판(NG.F). index.html 이 위 주소의 판 번호와 견주고, 하나라도 다르면 앱을 시작하지 않는다
+const html = fs.readFileSync(path.join(PT, 'index.html'), 'utf8'), markBad = [], names = [];
+html.replace(/<script src="js\/([\w.]+)\.js\?v=/g, (_, n) => names.push(n));
+names.forEach((n) => {
+  if (!NG.F || NG.F[n] !== WANT_VER) markBad.push(n + '.js 의 NG.F.' + n + ' = ' + (NG.F && NG.F[n]));
+  const all = (src[n + '.js'] || '').match(/\.F\.\w+\s*=(?!=)/g) || [], after = (src[n + '.js'] || '').split(new RegExp("\\.F\\." + n + "\\s*=\\s*'[^']*';"))[1];
+  if (all.length !== 1) markBad.push(n + '.js 에 판을 적은 줄이 ' + all.length + '개입니다');
+  const rest = String(after).replace(/\s+/g, '');
+  if (!(n === 'app' ? /^if\(document\.readyState==='loading'\).*?;elseboot\(\);\}\)\(/ : /^\}\)\(/).test(rest)) markBad.push(n + '.js 의 판을 적은 줄이 파일의 마지막 문장이 아닙니다');
+});
+if (Object.keys(NG.F || {}).length !== names.length) markBad.push('index.html 의 파일 수와 판을 적은 파일 수가 다릅니다');
+if ((/--ngpt-ver:\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PT, 'css/app.css'), 'utf8').trim().split('\n').pop()) || [])[1] !== WANT_VER) markBad.push('css/app.css 의 맨 끝 줄에 --ngpt-ver 가 없거나 다릅니다');
+if (!/js\/app\.js\?v=[^"]+"><\/script>\s*<script>[\s\S]*NG\.F/.test(html)) markBad.push('index.html: app.js 바로 뒤에 판을 견주는 스크립트가 없습니다');
+check('파일 ' + names.length + '개와 app.css 가 맨 끝에 제 판을 적는다', markBad);
 
 console.log('\n' + total + ' checks, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

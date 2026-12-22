@@ -135,10 +135,10 @@
         for (var i = 0; i < rows.length; i++) {
           var v = rows[i].val;
           if (g.navigator && navigator.onLine === false) break;
-          if (!(await waiting(rows[i].key))) continue;   // 차례를 기다리는 사이에 지웠다
+          if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) continue;   // 차례를 기다리는 사이에 지웠다
           var r = await putOne(v.k, v.blob);
           // 올리는 사이에 지웠다: 서버에 남지 않게 지울 것으로 적는다
-          if (!(await waiting(rows[i].key))) { if (NG.Live) NG.Live.trash([v.k]); continue; }
+          if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) { if (NG.Live) NG.Live.trash([v.k]); continue; }
           if (r.ok) { await DB.del('kv', rows[i].key).catch(function () { }); done.push(v.k); }
           else if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
             // 서버가 받지 않는 파일(형식·크기)은 다시 보내지 않는다
@@ -166,4 +166,5 @@
     countSession: function (s) { var n = 0; ((s && s.entries) || []).forEach(function (e) { n += (e.media || []).length; }); return n; }
   };
   try { g.addEventListener('online', function () { Media.flush(); }); } catch (e) { }
+  NG.F = NG.F || {}; NG.F.media = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

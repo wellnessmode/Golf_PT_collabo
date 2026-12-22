@@ -496,6 +496,10 @@ function writeSamples(dir) {
   console.log('견본 화면: ' + dir);
 }
 
+test('9. 차감 없이 확정한 수업(no 없음)은 리포트에 회차 칸이 없고 나머지는 그대로다', () => {
+  const d = fullLesson(), was = RP.sessionHtml(d); d.no = null; const h = RP.sessionHtml(d);
+  assert.ok(/진행 회차/.test(was) && !/진행 회차|회차<\/em>|null|NaN/.test(h) && /수업 시간/.test(h));
+});
 (async () => {
   for (const run of pending) await run();
   if (process.env.REPORT_SAMPLES) writeSamples(process.env.REPORT_SAMPLES);

@@ -48,6 +48,9 @@ require('./lib').flow('e-upgrade', '1.7 저장소에서 올라옴 · 예전 동�
   await t.shot('1-draft');
   await t.answer('랫풀다운', 'aiNo');
   await t.act('finalize').click();
+  await t.sheet(/아직 정리하지 않은 글이 있습니다/);   // 못 보냈던 옛 녹음의 글이 뒤늦게 왔고 아직 정리하지 않았다: 확정하기 전에 묻는다
+  eq(await page.evaluate(() => window.NG.M.session('s_drf').status), 'draft', '늦게 온 글이 있으면 묻기 전에는 확정하지 않는다');
+  await t.act('finNoTx').click();
   await t.wait(() => window.NG.M.session('s_drf').status === 'done', null, 8000, '확정');
   eq([(await t.pack('m_a')).remain, (await t.db('ledger')).filter((l) => l.sessionId === 's_drf').length], [18, 1], '이미 차감한 수업은 다시 차감하지 않음');
 

@@ -123,6 +123,7 @@
     return '<a class="row" href="' + href + '"><i class="dot ' + st[0] + '"></i><span class="row-main"><span class="row-t">' +
       (hideName ? U.mdw(s.startAt) + ' ' + U.hm(s.startAt) : esc(m.name) + badge(m)) + '</span><span class="row-s">' +
       (hideName ? '' : U.mdw(s.startAt) + ' ' + U.hm(s.startAt) + ' · ') + (no ? no + '회차 · ' : '') + '운동 ' + n + '개' + (nd ? ' · 확인할 운동 ' + nd + '개' : '') + (s.confirm ? ' · ' + L.confirmLabel(s.confirm.m) : s.imp ? '' : ' · 수업 확인 전') +
+      (s.txLate && s.status === 'done' ? ' <span class="tag ai">늦게 도착한 녹음 있음</span>' : '') +
       '</span></span><span class="row-r ' + st[0] + '">' + st[1] + '</span></a>';
   }
   function memberRow(m, act) {
@@ -454,7 +455,7 @@
     var a = e.ai, q = a ? str(a.q).trim() : '';
     if (!q) return small ? '' : '<p class="ev">근거 문장 없음 — 이전 버전에서 AI가 넣은 운동입니다.</p>';
     var seg = a.seg == null ? NaN : Number(a.seg);
-    return '<p class="ev' + (small ? ' sm' : '') + '">근거: <span class="q">“' + esc(q) + '”</span>' + (seg > 0 ? ' · ' + seg + '번째 구간' : seg === 0 ? ' · 말로 정리' : '') + (!small && a.conf === 'medium' ? ' · AI가 조금 덜 확신함' : '') + '</p>';
+    return '<p class="ev' + (small ? ' sm' : '') + '">' + (seg < 0 ? '받아쓴 글에 없는 문장: ' : '근거: ') + '<span class="q">“' + esc(q) + '”</span>' + (seg > 0 ? ' · ' + seg + '번째 구간' : seg === 0 ? ' · 말로 정리' : '') + (!small && a.conf === 'medium' ? ' · AI가 조금 덜 확신함' : '') + '</p>';
   }
   // 운동별 피드백(회원 운동일지의 그 운동 아래에 나간다). 적은 것이 있으면 펼쳐 둔다.
   function fbHtml(e) {
@@ -477,15 +478,24 @@
     var l = has(L, 'numMiss') ? tryFn(function () { return L.numMiss(e); }, []) : [];
     return l.length ? '<span class="need-miss">받아쓴 글에 없는 숫자: ' + esc(l.join(', ')) + (tell ? '. ' + tell : '') + '</span>' : '';
   }
+  // 말로 정리한 숫자가 기록과 다를 때 카드에서 고르게 한다. 숫자를 손으로 고치면 사라진다(L.sayDiff 가 견준다).
+  function sayInner(s, e) {
+    var d = s && s.status === 'draft' && has(L, 'sayDiff') ? tryFn(function () { return L.sayDiff(e); }, null) : null; if (!d) return '';
+    return '<div class="say"><p class="say-t">말로 정리한 숫자와 다릅니다</p>' +
+      '<p class="say-n"><span><i>기록</i> <b>' + esc(d.rec || '숫자 없음') + '</b></span><span><i>말한 숫자</i> <b>' + esc(d.said) + '</b></span></p>' + (d.q ? '<p class="q">“' + esc(d.q) + '”</p>' : '') +
+      '<div class="btn-row"><button class="btn primary" data-act="sayUse" data-e="' + e.id + '">말한 대로 바꾸기</button><button class="btn tonal" data-act="sayKeep" data-e="' + e.id + '">기록 그대로 두기</button></div></div>';
+  }
+  function sayHtml(s, e) { var h = sayInner(s, e); return h ? '<div id="say-' + e.id + '">' + h + '</div>' : ''; }
   function needFb(e) {
     var f = entryFb(e), li = function (k, v) { return v ? '<span><i>' + k + '</i> ' + esc(v) + '</span>' : ''; };
     return f.w || f.f ? '<p class="need-fb">' + li('잘된 점', f.w) + li('다음에', f.f) + '</p>' : '';
   }
   // 확인 전 카드에서 숫자나 피드백을 고치면 요약 줄도 바꾼다. 펼친 카드는 목록을 다시 그려도 펼친 채로 둔다.
   V.needSumTick = function (id) {
-    var d = g.document, a = d && d.getElementById('nsum-' + id), b = d && d.getElementById('nfb-' + id), e = null; if (!a) return;
-    S.sessions.forEach(function (s) { (s.entries || []).forEach(function (x) { if (x && x.id === id) e = x; }); });
-    if (e) { a.innerHTML = e.need ? needSum(e) : okSum(e); if (b) b.innerHTML = needFb(e); }
+    var d = g.document, a = d && d.getElementById('nsum-' + id), b = d && d.getElementById('nfb-' + id), c = d && d.getElementById('say-' + id), e = null, es = null; if (!a && !c) return;
+    S.sessions.forEach(function (s) { (s.entries || []).forEach(function (x) { if (x && x.id === id) { e = x; es = s; } }); });
+    if (e && c) { var h = sayInner(es, e); if (!h || !c.firstChild) c.innerHTML = h; }   // 같은 단추를 다시 그려 누르던 손가락을 놓치지 않게
+    if (e && a) { a.innerHTML = e.need ? needSum(e) : okSum(e); if (b) b.innerHTML = needFb(e); }
   };
   try {
     if (g.document && g.document.addEventListener) {
@@ -494,7 +504,7 @@
         if (x.open) ui.needOpen[id] = 1; else delete ui.needOpen[id];
       }, true);
       var onEdit = function (ev) {
-        var c = ev.target && ev.target.closest ? ev.target.closest('.ex.need, .ex.okd') : null; if (!c) return;
+        var c = ev.target && ev.target.closest ? ev.target.closest('.ex.need, .ex.okd, .ex.asks') : null; if (!c) return;
         if (ev.type === 'click' && !ev.target.closest('[data-act="setDone"]')) return;
         setTimeout(function () { try { V.needSumTick(c.getAttribute('data-e')); } catch (x) { } }, 0);   // app.js 가 값을 넣은 뒤에
       };
@@ -508,7 +518,7 @@
     var X = NG.XI, p = parts(s, e);
     return '<div class="ex need" data-e="' + e.id + '"><p class="need-tag"><span class="tag ai">음성에서 찾음 · 확인 필요</span></p>' +
       '<div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) + '<span id="pr-' + e.id + '"></span></div></div>' +
-      '<p class="need-sum" id="nsum-' + e.id + '">' + needSum(e) + '</p>' + p.prev + evHtml(e, false) + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' +
+      '<p class="need-sum" id="nsum-' + e.id + '">' + needSum(e) + '</p>' + sayHtml(s, e) + p.prev + evHtml(e, false) + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' +
       '<div class="need-act"><p class="need-q">오늘 실제로 한 운동이 맞습니까?</p><div class="need-btns">' +
       '<button class="btn primary big" data-act="aiOk" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 맞음">맞음</button>' +
       '<button class="btn ghost big" data-act="aiNo" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 아님">아님</button></div></div>' +
@@ -525,7 +535,7 @@
     var X = NG.XI, id = 'ok:' + e.id, media = V.mediaHtml(s, e), shot = !!(e.media && e.media.length);
     return '<div class="ex okd" data-e="' + e.id + '"><div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) +
       tag + '<span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span></div><button class="link danger" data-act="delEntry" data-e="' + e.id + '">삭제</button></div>' +
-      '<p class="need-sum" id="nsum-' + e.id + '">' + okSum(e) + '</p><div id="nfb-' + e.id + '">' + needFb(e) + '</div>' + (shot ? media : '') +
+      '<p class="need-sum" id="nsum-' + e.id + '">' + okSum(e) + '</p>' + sayHtml(s, e) + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' + (shot ? media : '') +
       '<details class="need-ed" data-ned="' + id + '"' + (ui.needOpen[id] ? ' open' : '') + '><summary>무게·횟수·피드백 고치기</summary>' +
       evHtml(e, true) + p.prev + p.plan + p.sets + p.links + p.note + fbHtml(e) + (shot ? '' : media) + '</details></div>';
   }
@@ -547,10 +557,10 @@
     var X = NG.XI, p = parts(s, e), isAi = e.src === 'ai', okAi = isAi && (e.did === true || !!e.ai);
     var tag = okAi ? '<span class="tag">음성에서 찾음 · 확인함</span>' : isAi ? '<span class="tag">음성에서 찾음</span>' : '';
     if (okAi && s.status === 'draft' && !s.imp) return okCard(s, e, p, tag);
-    var noNum = e.did === true && !filled(e).length;
-    return '<div class="ex" data-e="' + e.id + '"><div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) +
+    var noNum = e.did === true && !filled(e).length, ask = sayHtml(s, e);
+    return '<div class="ex' + (ask ? ' asks' : '') + '" data-e="' + e.id + '"><div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) +
       tag + '<span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span></div><button class="link danger" data-act="delEntry" data-e="' + e.id + '">삭제</button></div>' +
-      (okAi ? evHtml(e, true) : '') + p.prev + p.plan +
+      ask + (okAi ? evHtml(e, true) : '') + p.prev + p.plan +
       (e.carry && e.src === 'plan' ? '<div class="ex-prev">지난 수업에서 하지 못해 넘어온 운동입니다.</div>' : '') + p.sets +
       (noNum ? '<p class="hint">무게·횟수 없이 “한 운동”으로 회원 운동일지에 나갑니다. 숫자를 알면 “세트 추가”로 적어 주세요.</p>' : '') +
       p.links + p.note + (s.imp ? '' : fbHtml(e)) + V.mediaHtml(s, e) + '</div>';
@@ -575,6 +585,9 @@
     if (nd) html += '<div class="undone need"><span><b>확인이 필요한 운동 ' + nd + '개</b> — 회원 리포트에는 맞음으로 확인한 운동만 나갑니다.</span><button class="btn tonal" data-act="aiOkAll">모두 맞음</button></div>';
     var n = (s.entries || []).filter(function (e) { return !e.need && !performed(e) && filled(e).length; }).length;
     if (n) html += '<div class="undone"><span>완료 표시가 없는 운동 ' + n + '개는 리포트의 “오늘 한 운동”에 나오지 않습니다. 한 세트는 오른쪽 완료 단추를 눌러 완료로 바꿉니다.</span><button class="btn tonal sm" data-act="allDone">적힌 무게·횟수대로 모두 완료</button></div>';
+    // (3) 일부 세트만 완료한 운동. 수업 중에 그 세트를 하지 않은 것일 수도 있어 따로 묻는다
+    var part = (s.entries || []).filter(function (e) { return !e.need && filled(e).some(function (x) { return x.done; }) && filled(e).some(function (x) { return !x.done; }); });
+    if (part.length) html += '<div class="undone"><span>일부 세트만 완료로 표시한 운동: ' + part.map(function (e) { return esc(e.name) + ' ' + filled(e).filter(function (x) { return x.done; }).length + '/' + filled(e).length + '세트'; }).join(', ') + '. 완료한 세트만 리포트에 나갑니다.</span><button class="btn tonal sm" data-act="allDone" data-v="part">적힌 세트 모두 완료</button></div>';
     return html;
   };
   V.entriesHtml = function (s) {
@@ -734,7 +747,13 @@
     if (noCs(s)) return '<div class="ai-st fail"><span>동의 전이라 AI로 정리하지 않습니다. 동의를 받으면 AI가 정리합니다.</span><a class="btn primary sm" href="#/consent/' + esc(encodeURIComponent(s.memberId || '')) + '">동의 받기</a></div>';
     var st = s.aiState, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0;
     var done = s.status === 'done', a2 = s.ai2 || null;
-    var late = !done && lateTx(s) ? '<small class="warn-t">받아쓴 글이 더 도착했습니다. “다시 정리”를 누르면 새 글까지 넣어 정리합니다.</small>' : '';
+    // 아직 글로 바뀌지 않은 구간. 트레이너가 이미 확인하거나 고쳤으면 저절로 정리하지 않으므로 그렇게 적는다
+    var left = '아직 글로 바뀌지 않은 녹음 ' + pend + '구간이 있습니다. ', more = st === 'empty' || (NG.lateAuto && tryFn(function () { return NG.lateAuto(s); }, false));
+    if (done && (s.txLate || pend)) {
+      return '<div class="ai-st' + (s.txLate ? ' fail' : '') + '"><span>' + (s.txLate ? '확정한 뒤에 받아쓴 글이 더 도착했습니다.<small>이 글은 일지와 회원 리포트에 들어가 있지 않습니다. 일지를 다시 고치기로 연 뒤 “다시 정리”를 누르면 넣을 수 있습니다.</small>' : left + '바뀌면 알려 드립니다.') +
+        (s.txLate && pend ? '<small>' + left + '</small>' : '') + '</span>' + (s.txLate ? '<button class="btn primary sm" data-act="reopen">일지 다시 고치기</button>' : '') + '</div>';
+    }
+    var late = !done && pend ? '<small class="warn-t">' + left + (more ? '바뀌면 이어서 정리합니다.' : '바뀌면 “다시 정리”로 넣을 수 있습니다.') + '</small>' : !done && lateTx(s) ? '<small class="warn-t">받아쓴 글이 더 도착했습니다. “다시 정리”를 누르면 새 글까지 넣어 정리합니다.</small>' : '';
     var again = function (label, strong) { return done ? '' : '<button class="btn ' + (strong ? 'primary' : 'ghost') + ' sm" data-act="reorganize">' + label + '</button>'; };
     if (st === 'wait') {
       if (!pend && s.aiTry) return '<div class="ai-st run"><i class="spin"></i><span>인터넷 연결이 끊겨 AI 정리를 마치지 못했습니다. 연결되면 자동으로 다시 시도합니다.<small>이 화면을 켜 두세요.</small></span>' + again('지금 다시 시도') + '</div>';
@@ -748,14 +767,14 @@
     if (st === 'fail') return '<div class="ai-st fail"><span>AI 정리 실패' + (s.aiErr ? ': ' + esc(s.aiErr) : '') + '<small>손으로 넣은 기록만으로 초안을 채웠습니다.</small>' + late + '</span>' + again('다시 시도', true) + '</div>';
     if (st === 'sample') return '<div class="ai-st ok"><span>샘플 일지입니다. ' + (done ? '아래 “일지 다시 고치기”를 누른 뒤 “AI로 정리”로 실제 AI 정리를 시험할 수 있습니다.' : '“AI로 정리”를 누르면 실제 AI 정리를 시험할 수 있습니다.') + '</span>' + again('AI로 정리') + '</div>';
     if (st === 'empty') return '<div class="ai-st fail"><span>받아쓴 내용이 없어 정리하지 못했습니다.' + late + '</span>' + again('다시 정리', !!late) + '</div>';
-    return '<div class="ai-st"><span>손 입력 기준 초안입니다.</span>' + again('AI로 정리') + '</div>';
+    return '<div class="ai-st"><span>손 입력 기준 초안입니다.' + late + '</span>' + again('AI로 정리') + '</div>';
   }
   // "AI 정리" 카드 안쪽 전체(#ai-card). 상태 줄 → 받아쓴 글 상태 알림 → 확인할 운동 수 → 확인이 필요한 항목 → 말로 정리하기.
   V.aiCardHtml = function (s) {
     if (s.imp) return '';
     if (noCs(s) && !s.ai2 && !s.recap && !needList(s).length) return '<div class="card-h"><h2>AI 정리</h2></div><div id="ai-st">' + aiStateHtml(s) + '</div>';   // 동의 전: 까닭과 동의 받기만
     var st = s.aiState, a2 = s.ai2 || {}, done = s.status === 'done', nd = needList(s).length;
-    var susAll = Array.isArray(a2.suspects) ? a2.suspects : [], may = '', not = '', nMay = 0, nNot = 0;
+    var susAll = Array.isArray(a2.suspects) ? a2.suspects : [], may = '', not = '', nMay = 0, nNot = 0, nSay = done || !has(L, 'sayDiff') ? 0 : (s.entries || []).filter(function (e) { return tryFn(function () { return !!L.sayDiff(e); }, false); }).length;
     var unc = (Array.isArray(s.uncertain) ? s.uncertain : []).map(str).filter(Boolean);
     var rcp = s.recap && str(s.recap.t).trim(), big = false, busy = !done && (st === 'run' || st === 'wait');
     var recapBtn = '<button class="btn primary wide" data-act="recap">' + IC.mic + '<span>말로 정리하기</span></button>';
@@ -768,7 +787,7 @@
         (done ? '' : '<div class="btn-row"><button class="btn tonal sm" data-act="susAdd" data-i="' + i + '">오늘 한 운동에 추가</button><button class="btn ghost sm" data-act="susDrop" data-i="' + i + '">지우기</button></div>') + '</div>';
       if (/^(다음에 하겠다고|이름만 나온)/.test(str(x.why))) { not += h; nNot++; } else { may += h; nMay++; }
     });
-    var html = '<div class="card-h"><h2>AI 정리</h2>' + (nd + nMay && !busy ? '<span class="count warn" title="확인할 것">' + (nd + nMay) + '</span>' : '') + '</div><div id="ai-st">' + aiStateHtml(s) + '</div>';
+    var html = '<div class="card-h"><h2>AI 정리</h2>' + (nd + nMay + nSay && !busy ? '<span class="count warn" title="확인할 것">' + (nd + nMay + nSay) + '</span>' : '') + '</div><div id="ai-st">' + aiStateHtml(s) + '</div>';
     if (st === 'empty') {
       var q = txQuality(s), bits = ['받아쓴 구간 ' + (q.segs || 0) + '개', '글자 ' + Number(q.chars || 0).toLocaleString() + '자'];
       if (q.empty) bits.push('빈 구간 ' + q.empty + '개');
@@ -787,6 +806,7 @@
     }
     if (nd && !busy) html += '<div class="banner"><p><b>음성에서 찾은 운동 ' + nd + '개</b>가 확인을 기다립니다. 아래 “오늘 한 운동”에서 맞음 또는 아님을 눌러 주세요.' + (s.ai2 ? ''
       : ' 요약과 코칭 포인트는 이전 버전에서 쓴 글이라, 하지 않은 운동 이야기가 있으면 직접 지우거나 “다시 정리”를 눌러 주세요.') + '</p></div>';
+    if (nSay && !busy) html += '<div class="banner"><p><b>말로 정리한 숫자와 기록이 다른 운동 ' + nSay + '개</b>가 있습니다. 아래 “오늘 한 운동”에서 어느 쪽이 맞는지 골라 주세요.</p></div>';
     if ((nMay || unc.length) && !busy) {
       html += '<div class="uncertain"><b>확인이 필요한 항목</b>' + (nMay ? '<p class="bn-s">AI가 오늘 한 운동이라고 확신하지 못한 것입니다. 실제로 했으면 추가를 눌러 주세요. 추가하지 않으면 회원 리포트에 나가지 않습니다.</p>' + may : '') +
         (unc.length ? '<ul>' + unc.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
@@ -898,7 +918,7 @@
       : '<button class="btn tonal big" data-act="preview">리포트 미리보기</button><button class="btn primary big" data-act="finalize">일지 확정</button>') + '</footer>';
     return html;
   };
-  V.aiStateHtml = aiStateHtml; V.planEditHtml = planEditHtml;
+  V.lateTx = lateTx; V.aiStateHtml = aiStateHtml; V.planEditHtml = planEditHtml;
 
   // ---------- 기록 ----------
   V.log = function () {
@@ -1137,4 +1157,5 @@
   };
 
   V.notFound = function () { return topSub('찾을 수 없음', '#/') + '<main class="page"><section class="card"><p class="empty">이 화면의 자료를 찾지 못했습니다.</p><a class="btn tonal" href="#/">오늘 화면으로</a></section></main>'; };
+  NG.F = NG.F || {}; NG.F.views = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

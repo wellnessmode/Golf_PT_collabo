@@ -449,7 +449,7 @@ function idb() {
         if (c.closed) throw err('InvalidStateError');
         const t = { error: null }, m = F.data[st] = F.data[st] || new Map(), todo = []; let bad = '';
         t.objectStore = () => ({ get: (k) => { const q = {}; todo.push(() => { q.result = m.get(k); }); return q; }, getAll: () => { const q = {}; todo.push(() => { q.result = Array.from(m.values()); }); return q; },
-          put: (o) => { if (F.putFail) bad = F.putFail; todo.push(() => m.set(o.id || o.key, o)); return {}; }, delete: (k) => { todo.push(() => m.delete(k)); return {}; }, clear: () => { todo.push(() => m.clear()); return {}; } });
+          put: (o) => { if (F.never) throw err('DataCloneError'); if (F.putFail || (F.deny && F.deny(o))) bad = F.putFail || 'QuotaExceededError'; todo.push(() => m.set(o.id || o.key, o)); return {}; }, delete: (k) => { todo.push(() => m.delete(k)); return {}; }, clear: () => { todo.push(() => m.clear()); return {}; } });
         if (F.hang) return t;
         later(1, () => { const e = bad || F.abort || (c.closed ? 'AbortError' : ''); if (F.abort) F.abort = ''; if (e) { t.error = err(e); t.onabort(); return; } todo.forEach((f) => f()); t.oncomplete(); });
         return t;
@@ -474,7 +474,35 @@ test('저장소: 다시 맺지 못해도 임시 저장으로 넘어가지 않고
   assert.strictEqual(await F.run(F.DB.open()), false); assert.strictEqual(F.DB.memOnly, false, '한 번 쓰던 저장소를 버리지 않는다');
   F.openFail = false; await F.run(F.DB.put('audio', { id: 'a2' })); assert.strictEqual(F.DB.failing, false); assert.deepStrictEqual(seen, [true, false]); assert.strictEqual((await F.run(F.DB.all('audio'))).length, 2);
   F.putFail = 'QuotaExceededError'; const n = F.opens; await assert.rejects(F.run(F.DB.put('audio', { id: 'a3' })), /Quota/); assert.strictEqual(F.opens, n, '공간이 없을 때는 다시 맺지 않는다'); F.putFail = '';
-  F.hang = true; await assert.rejects(F.run(F.DB.put('audio', { id: 'a4' }))); assert.strictEqual(F.DB.failing, true); F.hang = false; await F.run(F.DB.put('audio', { id: 'a4' })); assert.strictEqual(F.DB.failing, false);
+  F.hang = true; await assert.rejects(F.run(F.DB.put('audio', { id: 'a4' }))); assert.strictEqual(F.DB.failing, true); F.hang = false; await F.run(F.DB.put('audio', { id: 'a4' })); assert.strictEqual(F.DB.failing, true, 'a3 은 아직 저장되지 않았다'); await F.run(F.DB.put('audio', { id: 'a3' })); assert.strictEqual(F.DB.failing, false);
+});
+test('저장소: 못 쓴 것은 모두 저장될 때까지 5초마다 다시 쓰고, 그동안 failing 이 켜져 있다', async () => {
+  const F = idb(), seen = [], s1 = { id: 's1', v: 1 }, no = (p) => assert.rejects(F.run(p)); F.DB.onWrite = (b) => seen.push([b, F.DB.full]);
+  await F.run(F.DB.put('ledger', { id: 'old' })); await F.run(F.DB.put('kv', { key: 'k', val: 1 }));
+  F.putFail = 'QuotaExceededError'; await no(F.DB.put('sessions', s1)); await no(F.DB.put('ledger', { id: 'use_s1' })); await no(F.DB.put('kv', { key: 'mq:x', val: 9 }));
+  F.putFail = 'UnknownError'; await no(F.DB.put('members', { id: 'm1', a: 1 }));
+  assert.deepStrictEqual([F.DB.failing, F.DB.full, seen], [true, true, [[true, true]]]);
+  s1.v = 2; F.putFail = ''; await F.run(F.DB.put('kv', { key: 'k', val: 2 }));                       // 다른 쓰기가 되면 바로 뒤따라 쓴다
+  assert.strictEqual(F.DB.failing, true, '하나가 써졌다고 다 된 것이 아니다'); await adv(1500); await adv(5000);
+  assert.deepStrictEqual([F.DB.failing, F.DB.full, seen.length, seen[seen.length - 1], F.data.sessions.get('s1').v, F.data.ledger.has('use_s1'), F.data.kv.get('mq:x').val, F.data.members.has('m1')], [false, false, seen.length, [false, false], 2, true, 9, true]);
+  // 지우기도 다시 한다. 새로 쓰면 그것으로 바뀐다
+  F.conns.forEach((c) => { c.closed = true; }); F.openFail = true; await no(F.DB.del('ledger', 'old')); await no(F.DB.del('kv', 'k')); await no(F.DB.put('members', { id: 'm1', a: 2 })); await no(F.DB.put('members', { id: 'm1', a: 3 })); await no(F.DB.del('kv', 'mq:x'));
+  await adv(20000); assert.strictEqual(F.DB.failing, true); F.openFail = false; await F.run(F.DB.put('kv', { key: 'k', val: 3 })); await adv(6000);
+  assert.deepStrictEqual([F.DB.failing, F.data.ledger.has('old'), F.data.kv.get('k').val, F.data.members.get('m1').a, F.data.kv.has('mq:x')], [false, false, 3, 3, false]);
+});
+test('저장소: 다시 쓰기가 막힌 큰 것 하나가 다른 것을 막지 않고, 백업 파일에는 못 쓴 것까지 담긴다', async () => {
+  const F = idb(), bad = (f) => assert.rejects(F.run(f)); await F.run(F.DB.put('kv', { key: 'a', val: 1 })); await F.run(F.DB.put('ledger', { id: 'gone' }));
+  F.putFail = 'QuotaExceededError'; for (let i = 0; i < 6; i++) await bad(F.DB.put('sessions', { id: 's' + i })); await bad(F.DB.put('audio', { id: 'a1', blob: 1 }));
+  const d = await F.run(F.DB.exportAll()); assert.deepStrictEqual([d.data.sessions.length, d.data.ledger.length, d.data.audio], [6, 1, undefined]);
+  F.deny = (o) => o.id === 's0' || o.id === 's1'; F.putFail = ''; await adv(40000); assert.deepStrictEqual([F.DB.failing, Array.from(F.data.sessions.keys()).sort()], [true, ['s2', 's3', 's4', 's5']]);
+  F.deny = null; await adv(12000); assert.deepStrictEqual([F.data.sessions.size, F.DB.failing], [6, true], '녹음 구간은 app.js 가 다시 넣는다');
+  await F.run(F.DB.del('audio', 'a1')); assert.strictEqual(F.DB.failing, false);
+  // 저장할 수 없는 모양(앱의 잘못)은 기다려도 소용없다: 계속 못 쓴다고 하지 않는다
+  F.never = true; await bad(F.DB.put('kv', { key: 'z' })); F.never = false; assert.strictEqual(F.DB.failing, false);
+});
+test('저장소: 다른 창이 이어받으면 다시 쓰기도 멈춘다', async () => {
+  const F = idb(); await F.run(F.DB.put('kv', { key: 'a', val: 1 })); F.putFail = 'UnknownError'; await assert.rejects(F.run(F.DB.put('sessions', { id: 's1' }))); assert.strictEqual(F.DB.failing, true);
+  F.DB.freeze(); F.putFail = ''; assert.strictEqual(F.DB.failing, false); await adv(20000); assert.ok(!F.data.sessions || !F.data.sessions.has('s1')); await F.run(F.DB.put('audio', { id: 'a1' })); await adv(6000); assert.ok(F.data.audio.has('a1') && !F.data.sessions.has('s1'));
 });
 test('저장소: 처음부터 못 쓰는 브라우저는 예전처럼 임시 저장', async () => {
   const F = idb(); F.openFail = true; assert.strictEqual(await F.run(F.DB.open()), false); assert.strictEqual(F.DB.memOnly, true); await F.run(F.DB.put('kv', { key: 'k', val: 1 })); assert.strictEqual(await F.run(F.DB.kvGet('k')), 1);

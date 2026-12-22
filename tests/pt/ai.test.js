@@ -92,16 +92,21 @@ test('stt: 새 서버 — 주소·머리말·말차례', async () => {
   assert.strictEqual(calls[1].u, ST + '/stt?app=pt&v=2&eng=groq');
   assert.strictEqual(AI.usage().stt, 2);
 });
+test('stt: 1.7.3 의 app.js 처럼 옵션 없이 부르면 아무것도 보내지 않고 fatal 로 멈춘다', async () => {
+  fresh({ on: () => js({ v: 2, text: 'A: 가', turns: [{ s: 0, e: 1, sp: 0, t: '가' }] }) });
+  for (const x of [undefined, null, 'scribe']) { const e = await thrown(AI.stt(blob(), x)); assert.strictEqual(e.fatal, true); }
+  assert.deepStrictEqual([calls.length, AI.usage().stt], [0, 0]);
+});
 test('stt: 새 서버의 빈 답(소리 없음)은 정상', async () => {
   fresh({ on: () => js({ v: 2, text: '', engine: 'whisper-large-v3', dur: 30, turns: [] }) });
-  const r = await AI.stt(blob()); assert.deepStrictEqual([r.text, r.turns, r.v], ['', [], 2]);
+  const r = await AI.stt(blob(), {}); assert.deepStrictEqual([r.text, r.turns, r.v], ['', [], 2]);
 });
 test('stt: 옛 서버({text}만) — 다듬은 글, turns 없음', async () => {
   fresh({ ver: null, on: () => js({ text: ' ' + L.STT_NEUTRAL + ' 스쿼트 스무 킬로로 갈게요 ' }) });
   assert.deepStrictEqual(await AI.stt(blob(), { eng: 'groq' }), { text: '스쿼트 스무 킬로로 갈게요', turns: null, engine: 'whisper-large-v3-turbo(구)', dur: 0, v: 0 });
 });
 test('stt: 오류 표시', async () => {
-  const run = async (st, body) => { fresh({ on: () => js(body, st) }); const e = await thrown(AI.stt(blob())); return [!!e.busy, e.retry, !!e.bad, !!e.fatal, !!e.cap, !!e.budget]; };
+  const run = async (st, body) => { fresh({ on: () => js(body, st) }); const e = await thrown(AI.stt(blob(), {})); return [!!e.busy, e.retry, !!e.bad, !!e.fatal, !!e.cap, !!e.budget]; };
   assert.deepStrictEqual(await run(503, { error: 'stt-upstream-busy', retry: 45 }), [true, 45, false, false, false, false]);
   assert.deepStrictEqual(await run(503, { error: 'stt-upstream-busy' }), [true, 120, false, false, false, false]);
   assert.deepStrictEqual(await run(502, { error: 'groq 429', detail: 'rate limit' }), [true, 120, false, false, false, false]);
@@ -112,16 +117,16 @@ test('stt: 오류 표시', async () => {
 });
 test('stt: 통신 실패는 TypeError 그대로, 안에서 다시 보내도 하루 횟수는 1회', async () => {
   fresh({ on: () => { throw new TypeError('Failed to fetch'); } });
-  const e = await thrown(AI.stt(blob()));
+  const e = await thrown(AI.stt(blob(), {}));
   assert.ok(e instanceof TypeError); assert.strictEqual(calls.length, 2); assert.strictEqual(calls[1].h['X-STT-Prompt'], undefined); assert.strictEqual(AI.usage().stt, 1);
   // 힌트를 붙인 요청이 답을 받은 뒤에는 통신이 끊겨도 힌트 없이 다시 보내지 않는다
   let cut = false; fresh({ on: () => { if (cut) throw new TypeError('x'); return js({ text: '안녕하세요 반갑습니다' }); } });
-  await AI.stt(blob()); cut = true; await thrown(AI.stt(blob())); assert.strictEqual(calls.length, 2);
+  await AI.stt(blob(), {}); cut = true; await thrown(AI.stt(blob(), {})); assert.strictEqual(calls.length, 2);
 });
 test('stt: 이 기기 한도를 다 쓰면 보내지 않는다', async () => {
   fresh({ on: () => js({ text: '가나다' }) });
   kv.budget = { d: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), stt: 300, ai: 80 };
-  assert.strictEqual((await thrown(AI.stt(blob()))).budget, true);
+  assert.strictEqual((await thrown(AI.stt(blob(), {}))).budget, true);
   assert.strictEqual((await thrown(AI.organize(INPUT))).budget, true);
   assert.strictEqual((await thrown(AI.plan(PLAN_IN))).budget, true);
   assert.strictEqual(calls.length, 0);
@@ -332,7 +337,7 @@ test('시간 초과: 75초 무응답 · 전체 420초 · 흘려 받지 않을 �
     await when(VER_S, tick(30000), 420000);    // 살아 있다는 신호만 계속 옴
     await when(undefined, never, 240000);
     // 받아쓰기와, 끝까지 시간 초과면 err.net
-    fresh({ on: never }); let e = null; AI.stt(blob()).catch((x) => { e = x; }); await adv(74000); assert.strictEqual(e, null); await adv(2000); assert.strictEqual(e.message, '응답 시간 초과'); assert.strictEqual(calls.length, 1);
+    fresh({ on: never }); let e = null; AI.stt(blob(), {}).catch((x) => { e = x; }); await adv(74000); assert.strictEqual(e, null); await adv(2000); assert.strictEqual(e.message, '응답 시간 초과'); assert.strictEqual(calls.length, 1);
     fresh(Object.assign({ ver: null }, NONE, { on: (c) => new Promise((_, rej) => c.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) }));
     e = null; AI.organize(INPUT).catch((x) => { e = x; }); await adv(151000); assert.strictEqual(e.net, true); assert.ok(/시간 초과/.test(e.message));
     // 모든 서버가 답 없이 매달려도 정리 한 번은 10분을 넘기지 않는다. 420초 동안 끝나지 않은 새 모델은 다른 서버에 다시 묻지 않고, 옛 모델이 2분 넘게 쓴다
@@ -365,6 +370,37 @@ test('plan: 요청 모양과 정돈(건강 동의 없으면 건강 메모를 비
   assert.deepStrictEqual([AI.usage().ai, AI.lastModel], [1, '']);   // lastModel 은 수업 정리만 바꾼다
   fresh({ ver: VER_S, on: () => sse(start() + textBlock(0, JSON.stringify(PLAN)) + fin('end_turn'), 9) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual([calls[0].body.stream, calls[0].body.max_tokens], [true, 8000]);
   fresh({ ver: null, cfg: { AI_WORKER_URL: '' }, on: () => hai(JSON.stringify(PLAN).slice(1)) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual(where(), ['store:haiku-4-5']);
+});
+// ---- 말로 고쳐 말한 숫자(이미 적은 운동): 기록은 바꾸지 않고 diff 로만 알린다 ----
+const S3 = (w, r, n) => Array.from({ length: n || 3 }, () => ({ w, r }));
+const fixIn = (recap, rec) => Object.assign({}, INPUT, { recap, manual_entries: rec || [{ name: '스쿼트', unit: 'rep', sets: S3(20, 12), note: '' }], rejected: [] });
+async function diffOf(recap, exs, rec) {
+  fresh({ on: () => msg(Object.assign({}, RAW, { exercises: [].concat(exs).map((o) => ex(Object.assign({ seg: 0, fix: '' }, o))), summary: [] })) });
+  const r = await AI.organize(fixIn(recap, rec));
+  return { d: r.diff.map((x) => x.name + ' ' + L.setsSummary(x) + (x.bare ? ' 맨몸' : '')), ex: r.exercises.map((e) => e.name), unc: r.uncertain.length };
+}
+test('말로 고친 숫자: 말한 것만 바꾸고 말하지 않은 것은 기록에서 가져온다', async () => {
+  const one = async (recap, quote, sets, rec, o) => (await diffOf(recap, Object.assign({ quote, sets }, o), rec)).d;
+  assert.deepStrictEqual(await one('스쿼트는 25킬로였습니다. 깊이가 좋았습니다.', '스쿼트는 25킬로였습니다', S3(25, null, 1)), ['스쿼트 25kg × 12회 × 3세트']);
+  assert.deepStrictEqual(await one('스쿼트는 25킬로였습니다.', '스쿼트는 25킬로였습니다', S3(25, 12)), ['스쿼트 25kg × 12회 × 3세트']);   // 모델이 기록의 횟수를 옮겨 적어도 같다
+  assert.deepStrictEqual(await one('스쿼트는 네 세트 했습니다', '스쿼트는 네 세트 했습니다', S3(null, null, 4)), ['스쿼트 20kg × 12회 × 4세트']);
+  assert.deepStrictEqual(await one('스쿼트 20킬로로 12개씩 세 세트 했습니다', '스쿼트 20킬로로 12개씩 세 세트', S3(20, 12)), []);
+  assert.deepStrictEqual(await one('런지는 맨몸으로 했습니다', '런지는 맨몸으로 했습니다', S3(0, null, 1), [{ name: '런지', unit: 'rep', sets: S3(10, 10, 2) }], { name: '런지', said_as: '런지' }), ['런지 10회 × 2세트 맨몸']);
+  assert.deepStrictEqual(await one('플랭크는 1분씩 했습니다', '플랭크는 1분씩 했습니다', S3(null, 1, 1), [{ name: '플랭크', unit: 'sec', sets: S3(null, 60) }], { name: '플랭크', said_as: '플랭크', unit: 'min' }), []);
+});
+test('말로 고친 숫자: 근거가 recap 에 없거나 다른 운동의 숫자면 받지 않고, 다른 운동을 더하는 것은 막지 않는다', async () => {
+  assert.deepStrictEqual(await diffOf('런지를 했습니다', { quote: '스쿼트는 25킬로였습니다', sets: S3(25, null, 1) }), { d: [], ex: [], unc: 1 });   // 문장이 없다
+  assert.deepStrictEqual(await diffOf('스쿼트는 25킬로였습니다', { quote: '스쿼트는 25킬로였습니다', sets: S3(30, null, 1) }), { d: [], ex: [], unc: 1 });   // 그 숫자를 말하지 않았다
+  assert.deepStrictEqual(await diffOf('스쿼트는 좋았고 런지는 30킬로였습니다.', { quote: '스쿼트는 좋았고', sets: S3(30, null, 1) }), { d: [], ex: [], unc: 1 });   // 런지의 숫자다
+  assert.deepStrictEqual(await diffOf('오늘 좋았습니다', { seg: 1, quote: '자 스쿼트 시작할게요 하나 둘 셋', sets: S3(30, null, 1) }), { d: [], ex: [], unc: 0 });   // 수업 녹음의 숫자는 기록을 이기지 못한다
+  assert.deepStrictEqual(await diffOf('스쿼트는 25킬로였고 레그프레스 60킬로 15개 세 세트도 했습니다', [{ quote: '스쿼트는 25킬로였고', sets: S3(25, null, 1) }, { name: '레그프레스', said_as: '레그프레스', quote: '레그프레스 60킬로 15개 세 세트도 했습니다', sets: S3(60, 15) }]), { d: ['스쿼트 25kg × 12회 × 3세트'], ex: ['레그 프레스'], unc: 0 });
+});
+test('sayDiff: 물어본 뒤에 손으로 고친 숫자는 묻지 않고, 완료 표시만 바꾼 것은 그대로 묻는다', async () => {
+  const e = { name: '스쿼트', unit: 'rep', sets: S3(20, 12).map((x) => Object.assign(x, { done: true })) };
+  assert.strictEqual(L.sayDiff(e), null);
+  e.say = { unit: 'rep', sets: S3(25, 12), q: '스쿼트는 25킬로', was: L.numSig(e) };
+  assert.deepStrictEqual(L.sayDiff(e), { rec: '20kg × 12회 × 3세트', said: '25kg × 12회 × 3세트', q: '스쿼트는 25킬로' });
+  e.sets[2].done = false; assert.ok(L.sayDiff(e)); e.sets[0].w = 22; assert.strictEqual(L.sayDiff(e), null);
 });
 test('checkAi2: 새 모델 길만 본다', async () => {
   fresh({ on: () => js({ model: 'claude-opus-5-6', stop_reason: 'max_tokens', content: [] }) });

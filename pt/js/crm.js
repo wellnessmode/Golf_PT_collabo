@@ -15,11 +15,12 @@
   function load() {
     if (!loaded) loaded = Promise.all([kv('crm'), kv('crmOut')]).then(function (v) {
       if (v[0] && typeof v[0] === 'object') cfg = v[0];
-      if (v[1] && typeof v[1] === 'object') out = v[1];
+      if (v[1] && typeof v[1] === 'object') out = Object.assign({}, v[1], out);   // 읽기 전에 생긴 것을 남긴다(같은 수업이면 새것이 맞다)
     });
     return loaded;
   }
-  function saveOut() { try { DB.kvSet('crmOut', out).catch(function () { }); } catch (e) { } }
+  // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 남은 것을 덮어쓴다)
+  function saveOut() { return load().then(function () { return DB.kvSet('crmOut', out); }).catch(function () { }); }
   function base() { return cfg && cfg.url ? String(cfg.url).replace(/\/+$/, '') : ''; }
   function on() { return !!(base() && cfg.key); }
   function linked(m) { return !!(m && !m.sample && m.crmId && ID_RE.test(m.crmId)); }
@@ -97,7 +98,7 @@
         body: {
           event_id: s.id + ':' + at, session_id: s.id, used: !!used,
           member: { crm_id: m.crmId, name: m.name || '', phone_last4: last4(m.phone) },
-          lesson_no: M.lessonNo(s).no, started_at: iso(s.startAt), ended_at: iso(s.endAt),
+          lesson_no: M.lessonNo(s).no || s.no || null, started_at: iso(s.startAt), ended_at: iso(s.endAt),
           method: (s.confirm && s.confirm.m) || null, trainer: s.trainer || S.set.trainer || '', branch: s.branch || S.set.branch || '', at: iso(at)
         }
       };
@@ -129,4 +130,5 @@
     resume: function () { return load().then(function () { if (on() && Object.keys(out).length) return flush(); }); }
   };
   try { g.addEventListener('online', function () { CRM.resume(); }); } catch (e) { }
+  NG.F = NG.F || {}; NG.F.crm = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

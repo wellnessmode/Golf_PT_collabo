@@ -1,6 +1,7 @@
 /* 내셔널짐 PT 수업일지 — 회원 전용 운동일지 주소
    회원마다 주소 하나를 한 번 보내고, 수업을 확정·수정·삭제할 때마다 그 주소의 내용을 새로 올린다(회원에게 알림은 가지 않는다).
-   3판 동의(회원 전용 운동일지 주소 포함)를 받은 회원만 쓴다. 보기 예시 회원은 올리지 않는다. */
+   3판 동의(회원 전용 운동일지 주소 포함)를 받은 회원만 쓴다. 보기 예시 회원은 올리지 않는다.
+   동의만 철회하고 주소는 끄지 않은 회원(M.logShut)의 주소에서는 지운 수업·운동·사진만 빠진다. 새로 더해지는 것은 없다. */
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
@@ -47,7 +48,7 @@
   function pushOne(mid) {
     return inLine(async function () {
       var m = M.member(mid), n = pending[mid];
-      if (!usable(m)) { delete pending[mid]; save(); return { ok: true, skip: true }; }
+      if (!usable(m) && !M.logShut(m)) { delete pending[mid]; save(); return { ok: true, skip: true }; }
       var rid = m.rid, r = await AI.putLog(rid, M.livePayload(mid));
       if (r.ok && pending[mid] === n) { delete pending[mid]; save(); }
       m = M.member(mid); if (!m || m.rid !== rid) return r;   // 올리는 사이에 회원을 지웠거나 주소를 껐다
@@ -61,6 +62,7 @@
     if (running) { again = true; return running; }
     running = (async function () {
       await load();
+      if (!NG.S.ready) return;   // 회원을 아직 읽지 않았다: 없는 회원으로 보고 목록에서 지우면 안 된다
       do {
         again = false;
         var ids = Object.keys(pending);
@@ -70,7 +72,7 @@
     var end = function () { running = null; };
     running.then(end, end);
     return running.then(function () {
-      if (Object.keys(bin).length && !Object.keys(pending).length) sweep().catch(function () { });   // 바뀐 내용이 올라갔으니, 그 전까지 보이던 사진을 이제 지운다
+      if (NG.S.ready && Object.keys(bin).length && !Object.keys(pending).length) sweep().catch(function () { });   // 바뀐 내용이 올라갔으니, 그 전까지 보이던 사진을 이제 지운다
       if (Live.onChange) try { Live.onChange(); } catch (e) { }
     });
   }
@@ -146,7 +148,7 @@
     usable: usable,
     // 수업을 확정·수정·삭제했을 때. 주소가 있는 회원이면 3초 모았다가 올린다.
     mark: function (mid) {
-      var m = M.member(mid); if (!usable(m)) return;
+      var m = M.member(mid); if (!usable(m) && !(M.logShut(m) && M.logTrim(m))) return;
       pending[mid] = ++tick; save();
       clearTimeout(timer); timer = setTimeout(function () { flush(); }, 3000);
     },
@@ -172,6 +174,7 @@
         l.forEach(function (k) { Live.cutMedia(s, k); });
         M.putSession(s);
       });
+      if (m.consentWas) delete m.consentWas.page;
       M.putMember(m); save();
       await trash(keys, true);
       var r = await dropOne(page);
@@ -190,7 +193,24 @@
         while (r.length > 7 && r[r.length - 1] === 0) r.pop();
       });
     },
+    // 이 회원의 사진·영상 가운데 아직 올리지 못한 것
+    unsent: function (mid) {
+      var o = [];
+      NG.S.sessions.forEach(function (s) { if (s.memberId === mid) (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && !x.up && !x.bad) o.push(x.k); }); }); });
+      return o;
+    },
+    // 그것을 올리지 않고 버린다(동의 철회). 마침 올라가던 것이 있으면 서버에서도 지운다.
+    cutUnsent: function (mid) {
+      var ks = Live.unsent(mid); if (!ks.length) return 0;
+      NG.S.sessions.forEach(function (s) {
+        if (s.memberId !== mid || !mediaKeys(s).some(function (k) { return ks.indexOf(k) >= 0; })) return;
+        ks.forEach(function (k) { Live.cutMedia(s, k); }); M.putSession(s);
+      });
+      trash(ks);
+      return ks.length;
+    },
     trash: trash,
+    binned: function (k) { return !!bin[k] && !inUse(k); },   // 지우기로 한 것(아직 못 올렸으면 올리지 않는다)
     trashLeft: function () { return Object.keys(bin).length; },
     sweep: sweep,
     flush: flush,
@@ -198,4 +218,5 @@
     resume: function () { return load().then(function () { if (Object.keys(pending).length) return flush(); }); }
   };
   try { g.addEventListener('online', function () { Live.resume(); sweep().catch(function () { }); }); } catch (e) { }
+  NG.F = NG.F || {}; NG.F.live = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

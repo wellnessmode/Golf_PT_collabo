@@ -44,5 +44,43 @@ if (/\/index\.html$/.test(location.pathname)) location.replace(location.pathname
 <script src="js/views.js?v=2.0.0"></script>
 <script src="js/media.js?v=2.0.0"></script>
 <script src="js/app.js?v=2.0.0"></script>
+<script>
+// 파일들이 한 판인지 본다. 약한 와이파이에서 하나만 받다가 끊기면 옛 서비스 워커가 그 파일만 예전 것으로 준다. 그대로 열리면 받아쓴 글이 망가진다.
+// 파일마다 맨 끝에 제 판(NG.F.<이름>)을 적는다. 위 주소에 붙은 판 번호와 하나라도 다르거나 없으면 앱을 시작하지 않는다. 다른 파일은 옛것이거나 없을 수 있으므로 여기서 쓰지 않는다.
+(function () {
+  var W = window, D = document, KEY = 'ngpt_mixed', CSSKEY = 'ngpt_css', MAX = 9;
+  var F = (W.NG && W.NG.F) || {}, tags = D.querySelectorAll('script[src]'), ver = '', bad = false, i, m;
+  for (i = 0; i < tags.length; i++) {
+    m = /js\/(\w+)\.js[?]v=([\w.]+)$/.exec(tags[i].getAttribute('src') || '');
+    if (m) { ver = m[2]; if (F[m[1]] !== m[2]) bad = true; }
+  }
+  function get(k) { try { return parseInt(W.sessionStorage.getItem(k), 10) || 0; } catch (e) { return 0; } }
+  function put(k, n) { try { W.sessionStorage.setItem(k, String(n)); return get(k) === n; } catch (e) { return false; } }
+  // 페이지를 읽는 중이라 앱(옛것도)은 아직 시작하지 않았다. 창에서 먼저 받아 멈추면 앱의 시작도, 앱이 듣는 다른 일도 일어나지 않는다.
+  function stop() {
+    ['DOMContentLoaded', 'online', 'hashchange', 'pagehide', 'visibilitychange', 'click', 'input', 'change', 'focusout'].forEach(function (n) {
+      W.addEventListener(n, function (e) {
+        e.stopImmediatePropagation();
+        if (n === 'click' && e.target && e.target.id === 'mix-again') { put(KEY, 1); location.reload(); }
+      }, true);
+    });
+  }
+  if (!bad) {
+    // 화면 꾸밈 파일만 옛것이면 한 번 다시 읽어 보고, 그래도 옛것이면 그대로 연다
+    var cv = ''; try { cv = W.getComputedStyle(D.documentElement).getPropertyValue('--ngpt-ver').replace(/[\s"']/g, ''); } catch (e) { cv = ver; }
+    if (cv === ver) { try { W.sessionStorage.removeItem(CSSKEY); } catch (e) { } }
+    else if (!get(CSSKEY) && put(CSSKEY, 1)) { stop(); location.reload(); }
+    return;
+  }
+  stop();
+  var n = get(KEY);
+  if (!n && put(KEY, 1)) { location.reload(); return; }   // 한 번은 바로 다시 읽어 본다
+  D.body.className = 'no-tabs';
+  D.getElementById('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>새 버전을 다 받지 못했습니다</h2><p>인터넷 연결을 확인하고 다시 여세요. 연결되어 있으면 앱이 스스로 다시 받아 봅니다. 이 폰에 저장된 자료와 녹음은 그대로 있습니다.</p><div class="btn-col" style="margin-top:12px"><button class="btn primary" id="mix-again">다시 열기</button></div></section></main>';
+  try { if (navigator.serviceWorker && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () { }); } catch (e) { }
+  // 인터넷이 될 때 15초마다, 여덟 번까지
+  if (n < MAX) var tm = setInterval(function () { if (navigator.onLine !== false) { clearInterval(tm); if (put(KEY, n + 1)) location.reload(); } }, 15000);
+})();
+</script>
 </body>
 </html>

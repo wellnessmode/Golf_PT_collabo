@@ -166,4 +166,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
+  NG.F = NG.F || {}; NG.F.util = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

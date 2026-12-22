@@ -507,7 +507,7 @@
     '10. said_as 에는 quote 안에서 그 운동을 가리키는 말을 원문 그대로 적습니다(원문이 "렛풀 다운"이면 "렛풀 다운"). name 에는 표준 한국어 운동 이름을 적습니다. 어떤 운동인지 확신할 수 없으면 name 에 원문 표현을 그대로 쓰고 confidence 를 "low" 로 합니다.',
     '11. sets 에는 원문에서 말한 무게(kg)와 횟수만 적습니다. 말하지 않은 숫자는 null 입니다. 세트 수만 알면 그 수만큼 {"w":null,"r":null} 을 넣고, 세트 수도 모르면 빈 배열입니다. 횟수를 세는 소리가 있으면 마지막으로 센 수가 횟수입니다. 시간으로 하는 운동은 unit 을 "sec" 또는 "min" 으로 하고 r 에 그 숫자를 적습니다.',
     '12. confidence: 운동 이름과 수행이 모두 분명하면 "high", 하나가 흐리면 "medium", 추측에 가까우면 "low".',
-    '13. manual_entries 에 이미 있는 운동과 rejected 에 있는 운동은 exercises 에 넣지 않습니다. manual_entries 운동에 대한 피드백은 feedback_manual 에 적습니다.',
+    '13. rejected 에 있는 운동은 exercises 에 넣지 않습니다. manual_entries 에 이미 있는 운동도 다시 넣지 않고, 그 운동에 대한 피드백만 feedback_manual 에 적습니다. 예외는 하나입니다. recap 에서 그 운동의 무게, 횟수, 세트 수를 manual_entries 와 다르게 말했으면 그 운동을 exercises 에 status "done" 으로 넣습니다. 이때 name 은 manual_entries 의 이름 그대로, quote 는 그 운동과 숫자를 말한 recap 의 토막, seg 는 0 입니다. sets 에는 recap 에서 말한 숫자만 적고, 말하지 않은 무게와 횟수는 manual_entries 에서 옮겨 적지 않고 null 로 둡니다. 세트 수를 말하지 않았으면 세트를 하나만 적습니다. 세트마다 다르게 말했으면 세트 순서대로 모두 적습니다. 무게 없이 맨몸으로 했다고 고쳐 말했으면 w 는 0 입니다. recap 의 숫자가 manual_entries 와 같거나 recap 에 그 운동의 숫자가 없으면 exercises 에 넣지 않습니다. segments 의 숫자만 다르면 manual_entries 가 맞는 것이므로 넣지 않습니다. recap 에서 manual_entries 의 운동을 하지 않았다고 말하면 uncertain 에 적습니다.',
     '14. well(잘된 점), fix(다음에 신경 쓸 점), cues(트레이너가 준 자세 지시)는 그 운동을 하는 동안 트레이너가 실제로 한 말에만 근거합니다. 없으면 빈 문자열, 빈 배열입니다. 회원이 읽는 글이므로 존댓말 한 문장씩으로 씁니다.',
     '',
     '[그 밖의 칸]',
@@ -604,6 +604,8 @@
     // 던지는 오류의 표시: fatal(설정·한도 문제), cap(서버 하루 한도), busy + retry(초)(받아쓰기 업체가 붐빔), bad(소리로 풀 수 없는 파일), budget(이 기기 한도)
     stt: async function (blob, opt) {
       var c = cfg(), eng = opt && opt.eng === 'groq' ? '&eng=groq' : '';
+      // 1.7.3 의 app.js 는 이 칸 없이 부르고, 돌아온 것을 글자 그대로 저장한 뒤 녹음을 지운다. 옛 파일이 섞인 것이므로 보내기 전에 멈춘다(fatal 이면 1.7.3 도 녹음을 남긴다).
+      if (!isObj(opt)) { var eo = new Error('새 버전을 다 받지 못했습니다. 앱을 닫았다가 다시 여세요. 녹음은 이 폰에 보관합니다.'); eo.fatal = true; throw eo; }
       if (!c.stt) { var e0 = new Error('받아쓰기 서버 설정이 없습니다'); e0.fatal = true; throw e0; }
       var type = blob.type || 'application/octet-stream';
       if (!(await take('stt'))) throw capErr('stt');
@@ -691,7 +693,7 @@
       var r = L.gateAi(a.raw, {
         segs: input.segments, recap: input.recap, memos: input.memos,
         manual: (Array.isArray(input.manual_entries) ? input.manual_entries : []).map(function (e) { return e && e.name; }).filter(Boolean),
-        rejected: input.rejected, healthOk: input.health_consent === true
+        record: input.manual_entries, rejected: input.rejected, healthOk: input.health_consent === true
       });
       r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode;
       return r;
@@ -708,4 +710,5 @@
       return AI.claude(sys, JSON.stringify(input), 600);
     }
   };
+  NG.F = NG.F || {}; NG.F.ai = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -17,13 +17,14 @@
 
   function kv(k) { try { return Promise.resolve(DB.kvGet(k)).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
   function save() { try { DB.kvSet('ib', conf).catch(function () { }); } catch (e) { } }
-  function saveHide() { try { DB.kvSet('ibHide', hide).catch(function () { }); } catch (e) { } }
-  function saveGone() { try { DB.kvSet('ibGone', gone).catch(function () { }); } catch (e) { } }
+  // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 숨긴 것을 덮어쓴다)
+  function saveHide() { load().then(function () { return DB.kvSet('ibHide', hide); }).catch(function () { }); }
+  function saveGone() { load().then(function () { return DB.kvSet('ibGone', gone); }).catch(function () { }); }
   function load() {
     if (!loaded) loaded = Promise.all([kv('ib'), kv('ibHide'), kv('ibGone')]).then(function (v) {
       if (v[0] && Array.isArray(v[0].codes)) conf = { codes: v[0].codes.filter(function (c) { return c && CODE_RE.test(c.code); }).slice(0, MAX_CODES) };
-      if (v[1] && typeof v[1] === 'object') hide = v[1];
-      if (v[2] && typeof v[2] === 'object') gone = v[2];
+      if (v[1] && typeof v[1] === 'object') hide = Object.assign({}, v[1], hide);
+      if (v[2] && typeof v[2] === 'object') gone = Object.assign({}, v[2], gone);
     });
     return loaded;
   }
@@ -264,4 +265,5 @@
     _t: { open: open, parse: parse, digits: digits, target: target, set: function (x) { items = x; }, reset: function () { conf = { codes: [] }; hide = {}; gone = {}; items = []; loaded = null; last = 0; made = 0; } }
   };
   if (g.addEventListener) g.addEventListener('online', function () { sync().then(function (r) { if (!(r && r.got) && conf.codes.length) fetchAll(true); }, function () { }); });
+  NG.F = NG.F || {}; NG.F.inbox = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

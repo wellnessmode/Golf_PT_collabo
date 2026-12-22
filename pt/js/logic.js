@@ -1049,16 +1049,68 @@
     });
     return out;
   };
+  // ---- 말로 정리한 숫자와 기록 ----
+  // 이미 확인한(또는 손으로 적은) 운동의 숫자를 트레이너가 말로 고쳐 말했을 때 쓴다. 앱이 기록을 스스로 바꾸지 않고 카드에서 묻는다(e.say).
+  // 적힌 세트를 견주는 값: 단위와 무게·횟수. 완료 표시는 보지 않는다.
+  L.numSig = function (e) {
+    var f = function (v) { v = U.num(v); return v == null ? '' : String(Math.round(v * 100) / 100); };
+    return ((e && e.unit) || 'rep') + '|' + L.filledSets(e || {}).map(function (x) { return f(x.w) + 'x' + f(x.r); }).join(' ');
+  };
+  // 카드에 물어볼 것: { rec: 기록한 숫자, said: 말한 숫자, q: 말로 정리한 글의 그 문장 } 또는 null. 물어본 뒤에 숫자를 손으로 고쳤으면 묻지 않는다.
+  L.sayDiff = function (e) {
+    var a = e && isObj(e.say) ? e.say : null;
+    if (!a || !list(a.sets).length || a.was !== L.numSig(e)) return null;
+    return { rec: L.setsSummary(e, !e.need), said: L.setsSummary({ unit: a.unit, sets: a.sets }, false) + (a.bare ? ' (맨몸)' : ''), q: String(a.q || '') };
+  };
+  var ORD_SET = /(첫|마지막|(?:한|두|세|네|다섯|여섯|\d{1,2})\s?번째)\s?(?:세트|셋트)/;
+  // 말한 숫자(모델이 옮긴 raw.sets)를 기록(rec = 완료한 세트들)과 합친다. 말하지 않은 무게·횟수·세트 수는 기록에서 가져온다.
+  // text = 그 운동을 말한 부분. 거기에 없는 숫자가 있으면 { bad: true }, 기록과 같으면 null, 다르면 { unit, sets, bare }
+  L.saidSets = function (rec, unit, raw, text) {
+    rec = list(rec); raw = isObj(raw) ? raw : {}; unit = unit || 'rep'; text = String(text || '');
+    var has = L.numsIn(text), noW = /맨몸|무게\s?없이|빈\s?손/.test(text), u = unitOf(raw.unit, unit), bad = false, rSaid = false;
+    function mine(k, v) { return rec.some(function (x) { return U.num(x[k]) === v; }); }
+    function saidR(v) { return !!has[v] || (u === 'sec' && v >= 60 && !!has[Math.floor(v / 60)] && (v % 60 === 0 || v % 60 === 30 || !!has[v % 60])); }
+    var sp = list(raw.sets).slice(0, 10).map(function (s) {
+      var w = isObj(s) ? U.num(s.w) : null, r = isObj(s) ? U.num(s.r) : null;
+      if (w === 0 && !noW) w = null;
+      if (w && !has[w]) { if (!mine('w', w)) bad = true; w = null; }   // 기록을 그대로 옮겨 적은 숫자는 말한 것으로 치지 않는다
+      if (r != null && !(r > 0)) r = null;
+      if (r && !saidR(r)) { if (!mine('r', r)) bad = true; r = null; }
+      if (r) rSaid = true;
+      return { w: w, r: r };
+    });
+    if (bad) return { bad: true };
+    if (!sp.length) sp.push({ w: null, r: null });
+    if (!rSaid) u = unit;
+    function conv(v) { v = U.num(v); return v == null || u === unit ? v : unit === 'min' && u === 'sec' ? v * 60 : unit === 'sec' && u === 'min' ? v / 60 : null; }
+    // 세트 수: 말한 것 → 세트마다 다르게 말한 것 → 기록. "두 번째 세트는 30킬로"처럼 한 세트만 말했으면 그 세트만 바꾼다
+    var cnt = [], m, re = /(\d{1,2}|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|[삼사오육칠팔구십])\s?(?:세트|셋트)/g, i, n, od = sp.length === 1 ? ORD_SET.exec(text) : null, at = -1;
+    while ((m = re.exec(text))) { n = Number(m[1]) || ONES[m[1]] || TENS[m[1]] || sinoNum(m[1]); if (n >= 1 && n <= 12 && cnt.indexOf(n) < 0) cnt.push(n); }
+    var one = sp.every(function (x) { return x.w === sp[0].w && x.r === sp[0].r; });
+    if (od && !cnt.length) {
+      at = od[1] === '첫' ? 0 : od[1] === '마지막' ? rec.length - 1 : (function (k) { return Number(k) || ONES[k] || 0; })(od[1].replace(/\s?번째$/, '')) - 1;
+      if (!rec[at]) return { bad: true };
+    }
+    n = at >= 0 ? rec.length : !one ? sp.length : cnt.length === 1 ? cnt[0] : cnt.indexOf(sp.length) >= 0 ? sp.length : rec.length || sp.length;
+    var out = [], f = function (x) { return (x.w == null ? '' : x.w) + 'x' + (x.r == null ? '' : x.r); };
+    for (i = 0; i < n; i++) {
+      var s = at >= 0 ? (i === at ? sp[0] : {}) : one ? sp[0] : sp[i], b = rec[i] || rec[rec.length - 1] || {};
+      out.push({ w: s.w === 0 ? null : s.w != null ? s.w : U.num(b.w), r: s.r != null ? s.r : conv(b.r) });
+    }
+    out = L.filledSets({ sets: out });
+    if (!out.length || out.map(f).sort().join(' ') === rec.map(function (x) { return f({ w: U.num(x.w), r: conv(x.r) }); }).sort().join(' ')) return null;
+    return { unit: u, sets: out, bare: sp.some(function (x) { return x.w === 0; }) };
+  };
 
   var COND_PLAIN = /^(오늘\s*)?(컨디션\s*(은|이)?\s*)?(매우\s*|아주\s*|조금\s*|약간\s*|다소\s*)?(좋음|좋다|좋습니다|좋아요|좋은\s*편|보통|보통입니다|보통이에요|양호|양호합니다|괜찮음|괜찮습니다|괜찮아요|피곤|피곤함|피곤합니다|피곤해요|피곤한\s*편)(\s*(입니다|이에요|임))?[.\s]*$/;
 
   // AI 응답(raw)을 받아쓴 글과 대조해, 근거가 확인된 것만 남긴다. 운동은 "제안"(need:true)으로 돌려주고 트레이너가 맞음/아님으로 확인한다.
-  // ctx = { segs:[{i,t}], recap:'', memos:[], manual:[이름], rejected:[이름], healthOk:bool }. 어떤 raw 가 와도 예외를 던지지 않는다.
+  // ctx = { segs:[{i,t}], recap:'', memos:[], manual:[이름], record:[{name,unit,sets}](손 입력 기록의 숫자, 없어도 된다), rejected:[이름], healthOk:bool }. 어떤 raw 가 와도 예외를 던지지 않는다.
   L.gateAi = function (raw, ctx) {
     raw = isObj(raw) ? raw : {};
     ctx = isObj(ctx) ? ctx : {};
     var idx = evIndex(ctx), healthOk = ctx.healthOk === true;
-    var res = { v: 2, quality: 'partial', why: '', exercises: [], suspects: [], fbManual: [], coach: [], hw: [], hl: [], cond: '', sum: [], said: [], tnote: '', uncertain: [] };
+    var res = { v: 2, quality: 'partial', why: '', exercises: [], suspects: [], fbManual: [], diff: [], coach: [], hw: [], hl: [], cond: '', sum: [], said: [], tnote: '', uncertain: [] };
     var manual = {}, rejected = {};
     list(ctx.manual).forEach(function (n) { if (typeof n === 'string' && U.norm(n)) manual[U.norm(n)] = n; });
     list(ctx.manual).forEach(function (n) { var x = typeof n === 'string' ? exExact(n) : null; if (x && !manual[x.k]) manual[x.k] = n; });   // "렛풀다운"이라고 적어 넣은 것도 랫풀다운
@@ -1119,7 +1171,7 @@
     function hasFb(fb) { return !!(fb.w || fb.f || fb.c.length); }
 
     // ---- 운동 ----
-    var byName = {}, spans = {}, alias = {}, notes = [], known = [];   // known: 모델이 exercises 에 적은 모든 운동(상태와 관계없이) — 글에서 운동 이름을 찾을 때 쓴다
+    var byName = {}, spans = {}, alias = {}, notes = [], known = [], fixes = [];   // fixes: 이미 넣은 운동인데 말로 정리한 글에서 숫자를 다르게 말했다고 모델이 적은 것 · known: 모델이 exercises 에 적은 모든 운동(상태와 관계없이) — 글에서 운동 이름을 찾을 때 쓴다
     function suspect(nm, e, why, q, seg) {
       if (res.suspects.length >= 12) return;
       if (res.suspects.some(function (x) { return U.norm(x.name) === U.norm(nm.name); })) return;
@@ -1160,6 +1212,7 @@
         // 이미 넣은 운동: 다시 넣지 않고, 근거가 확인된 피드백만 그 운동에 붙인다
         var mfb = fbOf(e);
         alias[U.norm(nm.name)] = mine.name;
+        if (e.status === 'done' && L.evNorm(ctx.recap)) fixes.push({ e: e, nm: nm, name: mine.name, quote: quote, own: pf.seg === 0 || Number(e.seg) === 0 });
         if (e.status !== 'done' || pf.seg < 0) return;
         if (hasFb(mfb)) addFbManual(mine.name, mfb);
         if (mine.added) notes.push('‘' + nm.name + '’' + josa(nm.name, '으로', '로') + ' 정리된 부분은 이미 있는 ' + mine.name + josa(mine.name, '과', '와') + ' 같은 운동으로 보았습니다. 다른 운동이면 직접 추가해 주세요.');
@@ -1239,6 +1292,44 @@
       var nm = nameOf(e.name), mine = nm && manualOf(nm, '', cut(e.quote, 300)); if (!mine || mine.near) return;
       if (proof(e.quote).seg < 0) return;
       addFbManual(mine.name, fbOf(e));
+    });
+
+    // ---- 말로 고쳐 말한 숫자 ----
+    // 이미 넣은 운동의 숫자를 말로 정리한 글(recap)에서 다르게 말했으면 diff 에 적는다. 기록은 바꾸지 않는다(카드에서 트레이너가 고른다).
+    // 근거 문장이 recap 에 그대로 있고, 그 운동을 말하는 자리(다음 운동 이름이 나오기 전까지)에 숫자가 모두 있을 때만 받는다.
+    function recapSpan(quote) {
+      var t = String(ctx.recap), q = L.evNorm(stripSpk(quote)), n = '', at = [], i, j, c;
+      try { t = t.normalize('NFC'); } catch (e) { }
+      for (i = 0; i < t.length; i++) { c = L.evNorm(t[i]); n += c; for (j = 0; j < c.length; j++) at.push(i); }
+      var p = q.length >= 4 ? n.indexOf(q) : -1;
+      return p < 0 ? null : { pre: t.slice(0, at[p]), mid: t.slice(at[p], at[p + q.length - 1] + 1), post: t.slice(at[p + q.length - 1] + 1) };
+    }
+    function fixWin(x) {
+      var sp = recapSpan(x.quote); if (!sp) return '';
+      var CL = /[?!\n]+|[.,](?!\d)/, win = sp.mid, me = nameOf(x.name), i, l, ns;
+      function mine(n) { var k = U.norm(n); return k === U.norm(x.name) || k === U.norm(x.nm.name) || alias[k] === x.name; }
+      function called(t) { return calls(t, x.nm, x.e.name) || (me && calls(t, me, x.name)); }
+      var ok = called(sp.mid);
+      // 앞쪽: 같은 문장에서 이 운동을 부른 말까지. 다른 운동 이름이 먼저 나오면 이 운동 이야기로 보지 않는다
+      l = sp.pre.split(CL);
+      for (i = l.length - 1; i >= 0 && !ok; i--) {
+        ns = namesOf(l[i]);
+        if (ns.length ? !mine(ns[ns.length - 1]) : !called(l[i])) { if (ns.length) return ''; win = l[i] + ' ' + win; continue; }
+        win = l[i] + ' ' + win; ok = true;
+      }
+      if (!ok) return '';
+      l = sp.post.split(CL);
+      for (i = 0; i < l.length; i++) { if (!namesOf(l[i]).every(mine)) break; win += ' ' + l[i]; }
+      return win;
+    }
+    fixes.forEach(function (x) {
+      var recs = list(ctx.record).filter(function (r) { return isObj(r) && U.norm(r.name) === U.norm(x.name); }), r = recs[0], win, d;
+      if (!r || res.diff.some(function (y) { return y.name === x.name; })) return;
+      win = fixWin(x);
+      d = win ? L.saidSets(L.filledSets(r), r.unit, x.e, win) : L.saidSets(L.filledSets(r), r.unit, x.e, '');
+      if (!d) return;
+      if (win && !d.bad && recs.length === 1) { res.diff.push({ name: x.name, unit: d.unit, sets: d.sets, bare: d.bare, q: cut(x.quote, 120), seg: 0 }); return; }
+      if (win || x.own) notes.push('말로 정리한 글의 ' + x.name + ' 숫자가 기록과 다를 수 있습니다. 카드의 무게·횟수를 확인해 주세요.');
     });
 
     // ---- 글 칸 ----
@@ -1385,11 +1476,278 @@
   // "오늘 한 랫풀다운을 집에서도"처럼 숙제가 오늘 한 운동이라고 말하는 표현
   var DONE_TODAY = /오늘(?:은|도)?\s*(?:수업(?:에서|때)?\s*)?(?:한|하신|했던|하셨던|배운|배우신)(?![가-힣])/;
 
+  // ---------- 글이 말하는 숫자 ↔ 운동 카드 ----------
+  // 회원이 읽는 글이 운동 칸과 다른 무게·횟수·시간·세트 수를 말하지 않게, 문장마다 어느 운동의 어떤 숫자인지 읽어 카드와 견준다. 숫자는 25kg 도 이십오 킬로도, 12회도 열두 번씩도 읽는다.
+  // 오늘 세트의 숫자가 아닌 것은 견주지 않는다: 늘거나 준 양(5kg 올렸습니다), 세트의 일부(마지막 3회·첫 두 세트·한 세트 더·세트 사이), 지난 기록, 앞으로의 계획.
+  var NUM_ALIAS = [['트라이셉푸쉬다운', '트라이셉스푸쉬다운', '삼두푸쉬다운', '케이블푸쉬다운', '푸쉬다운'], ['랫풀다운', '렛풀다운', '랫플다운', '렛플다운'], ['사이드래터럴레이즈', '사레레', '사래래'], ['루마니안데드리프트', 'rdl', '알디엘'],
+    ['시티드로우', '롱풀로우', '롱풀'], ['실내사이클', '사이클', '자전거'], ['러닝머신', '런닝머신', '트레드밀'], ['덤벨컬', '암컬', '이두컬', '바이셉컬'], ['싯업', '윗몸일으키기'], ['풀업', '턱걸이'], ['푸쉬업', '팔굽혀펴기'],
+    ['푸쉬', '푸시', '푸싱'], ['래터럴', '레터럴'], ['벤치', '밴치'], ['쓰러스트', '스러스트', '트러스트'], ['스쿼트', '스쿼드', '스퀏'], ['익스텐션', '익스텐숀']];
+  function nameKeys(n) {
+    var l = [L.evNorm(n), L.evNorm(spokenKey(n))].filter(function (k, i, a) { return k.length >= 2 && a.indexOf(k) === i; });
+    NUM_ALIAS.forEach(function (g) {
+      l.slice().forEach(function (k) {
+        for (var i = 0; i < g.length; i++) if (k.indexOf(g[i]) >= 0) { g.forEach(function (x) { var y = k.split(g[i]).join(x); if (l.indexOf(y) < 0 && l.length < 60) l.push(y); }); break; }
+      });
+    });
+    return l.filter(function (k) { return k.length >= 2 && !NOT_NAME.test(k); });
+  }
+  var _numList = null, _numListOf = null, _numKeys = {};
+  function keysOf(n) { return _numKeys[n] || (_numKeys[n] = nameKeys(n)); }
+  function listKeys() {
+    var x = L.exList();
+    if (_numListOf !== x) { _numListOf = x; _numList = {}; x.forEach(function (o) { nameKeys(o.n).forEach(function (k) { (_numList[k[0]] = _numList[k[0]] || []).push({ k: k, c: [] }); }); }); }
+    return _numList;
+  }
+  var N_NAT = '(?:열|스물|스무|서른|마흔|쉰|예순)(?:\\s?(?:하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|여덜|아홉))?|한|두|세|석|네|넉|다섯|여섯|일곱|여덟|여덜|아홉', N_SINO = '[일이삼사오육륙칠팔구십백]+(?:\\s?점\\s?[일이삼사오육칠팔구])?', N_DIG = '\\d+(?:\\.\\d+)?(?:\\s*[~∼〜–-]\\s*\\d+(?:\\.\\d+)?)?';
+  var N_UNIT = '(kg|㎏|킬로그램|킬로(?!칼로리|미터)|키로(?!미터)|세트|셋트|회(?!차|원|전|복|의)|개(?!월|인|선)|번(?!째|갈|호|거)|분(?!들|위|께)|초(?!반|기|보))';
+  function numOf(w) {
+    var m;
+    if (/^\d/.test(w)) { m = w.split(/\s*[~∼〜–-]\s*/).map(Number); return { lo: Math.min(m[0], m.length > 1 ? m[1] : m[0]), hi: Math.max(m[0], m.length > 1 ? m[1] : m[0]) }; }
+    var v = -1; w = w.replace(/\s/g, '').replace('석', '세').replace('넉', '네');
+    if ((m = /^(열|스물|스무|서른|마흔|쉰|예순)(.*)$/.exec(w))) v = TENS[m[1]] + (m[2] ? ONES[m[2]] || 0 : 0);
+    else if (ONES[w]) v = ONES[w];
+    else { m = w.split('점'); v = sinoNum(m[0]); if (v >= 0 && m[1]) v += SINO[m[1]] / 10; }
+    return { lo: v, hi: v };
+  }
+  // s 의 운동 카드로 견주는 함수를 만든다. off(글, 어느 운동 이야기인지 아는 이름들, {prev: 앞 문장이 말한 운동(이어지는 글일 때), today: 오늘 것이라고 밝힌 숫자만}) → 카드와 다른 숫자를 말하면 true
+  function numChecker(s) {
+    var cards = [], by = {};
+    list(s && s.entries).forEach(function (e) {
+      var k = e && e.name ? U.norm(e.name) : ''; if (!k || !(e.need || L.performed(e))) return;
+      var c = by[k]; if (!c) { c = by[k] = { n: e.name, unit: e.unit || 'rep', sets: [], none: {}, all: 0 }; cards.push(c); }
+      var f = L.filledSets(e), d = e.need ? f : f.filter(function (x) { return x.done; }), mul = c.unit === 'min' ? 60 : 1;
+      c.all += f.length;
+      d.forEach(function (x) { var w = U.num(x.w), r = U.num(x.r); c.sets.push({ w: w, r: r == null ? null : r * mul }); });
+      if (isObj(e.cut)) { if (e.cut.w) c.none.w = 1; if (e.cut.r) c.none.r = 1; }   // 트레이너가 지운 숫자(app.js 의 setVal)
+    });
+    cards.forEach(function (c) { c.hw = c.sets.some(function (x) { return x.w != null; }) || !!(c.none.w && c.sets.length); c.hr = c.sets.some(function (x) { return x.r != null; }) || !!(c.none.r && c.sets.length); });
+    var keys = [];
+    function addKey(k, c) { var o = null; keys.forEach(function (x) { if (x.k === k) o = x; }); if (!o) keys.push(o = { k: k, c: [] }); if (o.c.indexOf(c) < 0) o.c.push(c); }
+    cards.forEach(function (c) { keysOf(c.n).forEach(function (k) { addKey(k, c); }); });
+    var own = keys.map(function (x) { return x.k; });
+    cards.forEach(function (c) {   // 바벨 스쿼트 카드를 글은 "스쿼트"라고, 스쿼트 카드를 글은 "바벨 스쿼트"라고 부를 수 있다. 그 이름의 카드가 따로 있으면 그 카드 이야기다
+      var x = nameOf(c.n), l = x && x.base ? keysOf(x.base) : [];
+      keysOf(c.n).forEach(function (k) { ['바벨', '덤벨', '스미스', '스미스머신', '머신', '케이블', '맨몸', '케틀벨'].forEach(function (p) { l = l.concat(p + k); }); });
+      l.forEach(function (k) { if (own.indexOf(k) < 0) addKey(k, c); });
+    });
+    // 글에서 운동 이름을 찾아 한 글자 표시로 바꾼다. 가장 긴 이름으로 읽는다. 카드에 없는 운동도 찾아야 그 숫자를 다른 운동의 것으로 읽지 않는다
+    function mark(t) {
+      var P = '', at = [], i, all = listKeys(), out = '', names = [], end = 0;
+      for (i = 0; i < t.length; i++) if (/[0-9a-z\uac00-\ud7a3]/.test(t[i])) { P += t[i]; at.push(i); }
+      for (i = 0; i < P.length;) {
+        var b = null, ks = keys.concat(all[P[i]] || []);
+        for (var j = 0; j < ks.length; j++) if ((!b || ks[j].k.length > b.k.length) && P.substr(i, ks[j].k.length) === ks[j].k) b = ks[j];
+        if (!b) { i++; continue; }
+        out += t.slice(end, at[i]) + '\u0001'; end = at[i + b.k.length - 1] + 1; names.push({ i: out.length - 1, c: b.c }); i += b.k.length;
+      }
+      return { t: out + t.slice(end), names: names };
+    }
+    function tokens(t, today) {
+      var re = new RegExp('(?:(^|[^0-9.])(' + N_DIG + ')|(^|[^가-힣0-9])(' + N_NAT + '|' + N_SINO + '))\\s?' + N_UNIT + '(\\s?반(?=으로|을|씩|[^가-힣]|$))?', 'g'), m, out = [];
+      while ((m = re.exec(t))) {
+        re.lastIndex = Math.max(m.index + 1, re.lastIndex - 1);
+        var w = m[2] || m[4], u = m[5], v = numOf(w), x = { i: m.index + (m[2] ? m[1] : m[3]).length, end: m.index + m[0].length, lo: v.lo, hi: v.hi, dig: !!m[2] }, pre = t.slice(0, x.i), post = t.slice(x.end), nat = new RegExp('^(?:' + N_NAT + ')$').test(w), one = !x.dig && !nat && w.length === 1;
+        if (!(v.lo > 0)) continue;
+        x.each = /^\s?씩/.test(post);
+        if (/^(kg|㎏|킬로|키로)/.test(u)) { x.k = 'w'; if (m[6]) { x.lo += 0.5; x.hi += 0.5; } if (nat) continue; }
+        else if (/^[세셋]트/.test(u)) { x.k = 'c'; if (one && /[일이]/.test(w)) continue; }
+        else if (u === '분' || u === '초') {
+          x.k = 't'; if (nat) continue; if (u === '분') { x.lo *= 60; x.hi *= 60; }
+          var s2 = out[out.length - 1]; if (u === '초' && s2 && s2.min && /^\s*$/.test(t.slice(s2.end, x.i))) { s2.lo += x.lo; s2.hi += x.hi; s2.end = x.end; s2.min = 0; continue; }
+          x.min = u === '분';
+        } else {
+          x.k = 'r'; if (u !== '회' && one) continue;
+          if (u !== '회' && x.hi < 5 && !x.each) { if (u === '번' && x.hi > 1 && /^\s?(?:하|했|진행|버티|버텼|반복|수행)/.test(post)) x.k = 'c'; else continue; }   // "플랭크를 세 번 하셨습니다"는 세트 수, "두 번 쉬었습니다"·"밴드 두 개"는 아니다
+          if (x.hi === 1 && u !== '회') continue;
+        }
+        if (skip(x, pre, post, today)) continue;
+        out.push(x);
+      }
+      // "1세트 20kg, 2세트 25kg"의 1·2 는 몇 번째 세트인지다
+      var cs = out.filter(function (x) { return x.k === 'c'; });
+      if (cs.length > 1 && cs.every(function (x, n) { return x.dig && x.lo === n + 1; })) cs.forEach(function (x) { x.part = 1; });
+      return out;
+    }
+    function since(pre, re, end) { var m, at = -1, r = new RegExp(re.source, 'g'); while ((m = r.exec(pre))) at = m.index + m[0].length; return at >= 0 && !end.test(pre.slice(at)); }
+    function skip(x, pre, post, today) {
+      if (today && !/오늘|이번\s?수업/.test(pre)) return true;
+      if (/^\s*(?:을|를|이|가|만|정도|씩)?\s*(?:보다|더|올|늘|높|증|추가|줄|낮|내려|내렸|많|적게|차이|감량|이상|이하|미만|넘|남기|남겨|남았)/.test(post) || /^\s*(?:정도|만|씩)?\s*(?:가벼|무거)/.test(post)) return true;
+      if (/^\s*(?:으로|로|을|를|씩)?\s*(?:이었던|였던|이던|하던|하시던|했던|하셨던)/.test(post)) return true;
+      if (/(?:^|[^가-힣])(?:매일|매주|주|하루(?:에)?|일주일(?:에)?|한\s?달(?:에)?)\s*$/.test(pre) || since(pre, /매일|하루에|일주일에|집에서(?:도|는)?|숙제/, /오늘|이번/)) return true;
+      if (since(pre, /지난\s?(?:번|주|달|수업|시간|회)|저번|이전|예전|작년|어제|처음(?!\s?(?:한|두|세|네|\d|으로))(?!\s?세트)/, /오늘|이번|지금|현재|에서|보다|같|처럼|만큼|대비|지만|는데|다가|으나/)) return true;
+      var near = post.split(/\u0001|다음\s?(?:번|시간|수업|에|엔|주)|앞으로/)[0], past = near.search(/했|셨|었|았|였|졌|됐|냈|봤/), fut = near.search(/겠|예정|계획|목표|도전|기로|시다(?!가)|려고|(?:올|늘|높|줄|낮)[가-힣]*\s?(?:[가-힣]+\s?)?(?:세요|십시오|면)/);
+      if (fut >= 0 && (past < 0 || fut <= past)) return true;
+      if (past < 0 && since(pre, /다음\s?(?:번|시간|수업|주|달|부터|에는|엔|에)|앞으로|목표|나중에|언젠가/, /오늘|이번/)) return true;
+      if (/(?:쉬는\s?시간|휴식|세트\s?사이|세트\s?간)\S*\s*$/.test(pre)) return true;
+      if (x.k !== 'w' && x.k !== 'c' && /^\s?(?:째|부터|까지[는만]|쯤|중|에서|이후|만에|지점|[이가]\s?(?:지나|넘|되))/.test(post)) return true;   // "8회부터 무릎이 모였습니다": 한 세트 안의 어느 때
+      if (x.k === 't') return /^\s?(?:간|동안|만|씩)?\s?(?:멈|정지|쉬|휴식)/.test(post) || /(?:마지막|첫|처음|남은|초반|후반)\s*$/.test(pre);
+      if (x.k === 'w') {
+        if (/(?:체중|몸무게|체지방|근육량|골격근)[^\u0001]{0,14}$/.test(pre)) return true;
+        if (/(?:총|합계|누적|전체|볼륨)\S*\s*$/.test(pre)) { x.sum = 1; return false; }
+        if (/^\s?에서/.test(post) && /\d\s?(?:kg|킬로|키로)|킬로|키로|시작|출발|올|늘|높|바꿔|바꾸|줄|낮/.test(post.slice(2))) return true;
+        if (/^\s?(?:에서|부터|까지|으로\s?시작|로\s?시작)/.test(post)) x.soft = 1;
+        if (/(?:한쪽|양쪽|한\s?손|양손|한\s?팔|한\s?다리)(?:에|은|으로)?\s?(?:각각)?\s*$/.test(pre)) x.side = 1;
+        return false;
+      }
+      if (x.k === 'r') {
+        if (/(?:마지막|남은|처음|첫|초반|후반|앞|뒤)\s*$/.test(pre)) return true;
+        if (/(?:총|합계|누적|모두|전체|합쳐|합해)\s*$/.test(pre)) { x.sum = 1; return false; }
+        return false;
+      }
+      // 세트 수
+      if (/^\s?(?:째|사이|간|마다|당|만에|후|뒤|전(?!부)|부터|이상|이하|쉬|연속)/.test(post) || /^\s?(?:를|을|만|는|은)?\s?(?:더|추가)/.test(post) || /^에(?!서)/.test(post)) return true;
+      if (x.dig && /^\s?(?:에서|중|때)/.test(post)) return true;   // "3세트에서"는 세 번째 세트일 수 있다
+      if (/(?:^|[^가-힣])(?:첫|처음|마지막|앞|뒤|앞쪽|뒤쪽|나머지|남은|이후|그중|중간|초반|후반|매|각|또|다시)\s*$/.test(pre)) x.part = 1;
+      else if (/(?:총|합계|모두|전체|전부|합쳐|합해)\s*$/.test(pre)) x.sum = 1;
+      else if (/^\s?(?:중|내내|모두)/.test(post)) x.sum = x.all = 1;
+      if (/^\s?(?:는|은)(?![가-힣])/.test(post)) x.next = 1;
+      return false;
+    }
+    function hit(v, x) { return v != null && v >= x.lo - 0.001 && v <= x.hi + 0.001; }
+    function wHit(st, x) { return hit(st.w, x) || (x.side && st.w != null && (hit(st.w / 2, x) || hit(st.w * 2, x))); }
+    function fits(c, st, ld) { return (!ld.w.length || st.w == null || ld.w.some(function (x) { return wHit(st, x); })) && (!ld.r.length || st.r == null || ld.r.some(function (x) { return hit(st.r, x); })); }
+    function count(c, lds) { return c.sets.filter(function (st) { return lds.some(function (l) { return fits(c, st, l); }); }).length; }
+    // 한 운동에 대해 말한 숫자들(글의 차례대로)이 그 카드와 다른가
+    function wrong(c, tk, solo) {
+      if (!c.all) return false;   // 숫자가 하나도 없는 카드: 견줄 것이 없다
+      if (!c.sets.length) return tk.some(function (x) { return !x.part; });
+      var timed = c.unit !== 'rep', lds = [{ w: [], r: [] }], seq = [], part = tk.some(function (x) { return x.part; });
+      for (var i = 0; i < tk.length; i++) {
+        var x = tk[i], cur = lds[lds.length - 1];
+        if (x.k === 'c') { seq.push({ c: x, at: lds.length - 1 }); lds.push({ w: [], r: [] }); continue; }
+        if ((x.k === 'w' && !c.hw) || (x.k !== 'w' && (!c.hr || (x.k === 't') !== timed))) continue;
+        if (x.sum && solo) {
+          var tot = 0; c.sets.forEach(function (st) { tot += x.k === 'w' ? (st.w || 0) * (st.r || 0) : st.r || 0; });
+          if (hit(tot, x)) continue;
+          if (x.k === 'r' && !x.each) return true;
+        } else if (x.sum) continue;
+        if (!c.sets.some(function (st) { return x.k === 'w' ? wHit(st, x) : hit(st.r, x); })) return true;
+        if (x.soft) continue;
+        if (x.k === 'w' && cur.r.length) lds.push(cur = { w: [], r: [] });
+        (x.k === 'w' ? cur.w : cur.r).push(x); if (x.each) cur.each = 1;
+      }
+      var full = function (l) { return l.w.length || l.r.length; };
+      // 무게와 횟수를 함께 말했으면 그런 세트가 있어야 한다. "12회씩"이라고만 하면 (그 무게의) 모든 세트가 그래야 한다
+      for (var n = 0; n < lds.length; n++) {
+        var l = lds[n]; if (!full(l)) continue;
+        if (l.w.length && l.r.length && !l.r.every(function (r) { return count(c, [{ w: l.w, r: [r] }]); })) return true;
+        if (l.each && !part && !seq.length && !c.sets.every(function (st) { return !fits(c, st, { w: l.w, r: [] }) || fits(c, st, l); })) return true;
+      }
+      return seq.some(function (q, m) {
+        var a = q.c, from = m ? seq[m - 1].at + 1 : 0, prev = lds.slice(from, q.at + 1).filter(full), nx = lds.slice(q.at + 1, m + 1 < seq.length ? seq[m + 1].at + 1 : lds.length).filter(full);
+        if (a.part) return a.lo > c.sets.length || !!(a.next && nx.length && count(c, [nx[0]]) < a.lo);
+        var ok = function (v) { return v >= a.lo && v <= a.hi; };
+        if (a.sum || !(prev.length || nx.length)) return !ok(c.sets.length) || !!(a.all && nx.length && !ok(count(c, [nx[0]])));
+        if (a.next || !prev.length) return !(nx.length ? ok(count(c, [nx[0]])) || ok(count(c, nx)) : ok(c.sets.length)) && !(a.next && a.dig && a.lo <= c.sets.length && !nx.length);
+        return !(ok(count(c, [prev[prev.length - 1]])) || ok(count(c, prev)));
+      });
+    }
+    function off(text, about, o) {
+      o = o || {};
+      var t = String(text || ''); try { t = t.normalize('NFC'); } catch (e) { }
+      t = t.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+      var ab = list(about).map(function (n) { return by[U.norm(n)]; }).filter(Boolean), m = mark(t), was;
+      t = m.t;
+      do { was = t; t = t.replace(/(\d+(?:\.\d+)?)(\s*(?:,|·|\/)\s*)(?=\d+(?:\.\d+)?\s*(회|개|번|kg|킬로|키로|초))/g, '$1$3$2'); } while (t !== was);   // "12, 10, 8회" → 12회, 10회, 8회
+      if (t !== m.t) { var z = 0; m.names.forEach(function (x) { x.i = z = t.indexOf('\u0001', z); z++; }); }
+      var names = m.names.filter(function (x) { return !/^\s?(?:보다|처럼|만큼|대신|(?:하기\s?)?(?:전|후|뒤)(?:에|에는|로)?\s)/.test(t.slice(x.i + 1)); });
+      // 어느 운동 이야기인지: 앞서 나온 가장 가까운 이름. 이어 적은 이름들("스쿼트와 런지를 12회씩")은 함께
+      if (ab.length === 1 && !names.some(function (x) { return x.c.length && x.c.indexOf(ab[0]) < 0; })) names.forEach(function (x) { x.c = ab; });
+      else if (ab.length) { var left = ab.filter(function (c) { return !names.some(function (x) { return x.c.indexOf(c) >= 0; }); }); if (left.length) names.forEach(function (x) { if (!x.c.length) x.c = left; }); }
+      var said = names.filter(function (x) { return x.c.length === 1; }).map(function (x) { return x.c[0]; });
+      if (o.out) o.out.prev = names.length ? (said.length ? said[said.length - 1] : null) : ab.length === 1 ? ab[0] : o.prev || null;
+      if (!cards.length) return false;
+      var tk = tokens(t, o.today), segs = [];
+      if (!tk.length && !/맨몸|무게\s?없이/.test(t)) return false;
+      if (!names.length) {
+        var one = ab.length ? ab : o.prev ? [o.prev] : cards.length === 1 && tk.some(function (x) { return x.k === 'w' || x.k === 'c'; }) ? cards : [];
+        if (!one.length) return false;
+        segs.push({ g: [{ c: one }], tk: tk, a: 0, b: t.length });
+      } else {
+        names.forEach(function (x, n) {
+          var p = segs[segs.length - 1], gap = p ? t.slice(p.last + 1, x.i) : '';
+          if (p && /^(?:\s|,|·|\/|와|과|랑|이랑|하고|및|그리고)*$/.test(gap)) { p.g.push(x); p.last = x.i; } else segs.push({ g: [x], last: x.i, a: x.i, tk: [] });
+        });
+        segs.forEach(function (g, n) { g.b = n + 1 < segs.length ? segs[n + 1].a : t.length; });
+        var early = tk.some(function (x) { return x.i < segs[0].a; });
+        if (early && segs.length > 1) segs = [{ g: [{ c: [].concat.apply([], names.map(function (x) { return x.c; })), any: 1 }], tk: tk, a: 0, b: t.length }];   // "20kg로 스쿼트를, 10kg로 런지를": 숫자가 이름보다 앞서면 어느 것인지 알 수 없다
+        else tk.forEach(function (x) { var g = segs[0]; segs.forEach(function (y) { if (y.a < x.i) g = y; }); g.tk.push(x); });
+        if (segs.length === 1) segs[0].a = 0;
+      }
+      return segs.some(function (g) {
+        var body = t.slice(g.a, g.b), bare = /(?:맨몸|무게\s?없이)(?!\s?(?:으로\s?(?:시작|자세|연습|먼저)|\u0001))/.test(body) && !g.tk.some(function (x) { return x.k === 'w'; }) && !(o.today && !/오늘/.test(body)) && !since(body.slice(0, body.search(/맨몸|무게\s?없이/)), /지난|저번|이전|처음|다음\s?(?:번|시간|수업|에는)|집에서|매일/, /오늘|이번|보다/);
+        function bad(c, solo) { return (g.tk.length && wrong(c, g.tk, solo)) || (bare && c.sets.length > 0 && c.sets.every(function (st) { return st.w > 0; })); }
+        var kinds = {}; g.tk.forEach(function (x) { kinds[x.k + ':' + x.lo] = 1; });
+        var ks = Object.keys(kinds), multi = ks.filter(function (k) { return k[0] === 'w'; }).length > 1 || ks.filter(function (k) { return k[0] === 'c'; }).length > 1 || ks.filter(function (k) { return k[0] === 'r'; }).length > 1;
+        var l = g.g.filter(function (x) { return x.c.length; }); if (!l.length) return false;
+        if (l.length === 1 || !multi) return l.some(function (x) { return x.c.every(function (c) { return x.any ? loose(c, x.c, g.tk) : bad(c, l.length === 1 && x.c.length === 1); }); });
+        var all = [].concat.apply([], l.map(function (x) { return x.c; })); return all.every(function (c) { return loose(c, all, g.tk); });
+      });
+    }
+    // 어느 운동의 숫자인지 알 수 없을 때: 그 운동들 가운데 어디에도 없는 숫자만 다르다고 본다
+    function loose(c, all, tk) {
+      return tk.some(function (x) {
+        if (x.part || x.sum || all.some(function (y) { return !y.sets.length || (x.k === 'w' ? !y.hw : x.k !== 'c' && !y.hr); })) return false;
+        return !all.some(function (y) { return x.k === 'c' ? x.lo <= y.sets.length : y.sets.some(function (st) { return x.k === 'w' ? wHit(st, x) : hit(st.r, x); }); });
+      });
+    }
+    return off;
+  }
+  // 글(여러 문장·여러 줄)에서 카드와 다른 숫자를 말하는 문장만 뺀다. 뺄 것이 없으면 받은 글 그대로
+  // box.prev = 앞 문장이 말한 운동(요약처럼 이어지는 글). 줄이 바뀌면 이어지지 않는다
+  function siftNums(off, text, about, o) {
+    o = o || {}; var cut = false, box = o.box || { prev: null };
+    var out = String(text).split('\n').map(function (line, n) {
+      if (n) box.prev = null;
+      var l = line.replace(/([.!?。])\s+/g, '$1\n').split('\n'), keep = l.filter(function (x) { return !off(x, about, { prev: box.prev, today: o.today, out: box }); });
+      if (keep.length === l.length) return line;
+      cut = true; return keep.length ? keep.join(' ') : null;
+    });
+    return cut ? out.filter(function (x) { return x != null; }).join('\n').trim() : text;
+  }
+  // t 가 원래 글들(l) 가운데 하나에서 문장을 빼고 남은 것인가
+  function partOf(t, l) { return l.some(function (o) { return String(t).replace(/([.!?。])\s+/g, '$1\n').split('\n').every(function (x) { return o.indexOf(x) >= 0; }); }); }
+  // 글이 카드와 다른 숫자를 말하는가(트레이너가 직접 쓴 글을 알려 줄 때 쓴다). name = 그 글이 어느 운동 칸에 있는지
+  L.numOff = function (s, text, name, today) { var t = String(text || ''); return !!t && siftNums(numChecker(s), t, name ? [name] : [], { today: today }) !== t; };
+  // 1.7 이 정리한 일지(ai2 없음): 글에서 카드와 다른 숫자를 말하는 문장을 뺀다. 직접 고친 칸은 둔다.
+  // 숫자를 되돌리면 문장도 돌아오도록 빼기 전 글을 s.old17 에 둔다. 그 사이에 글이 달라졌으면(직접 고침·운동 삭제·이름 바꿈) 지금 글을 원래 글로 본다.
+  function oldNums(s) {
+    if (s.imp || s.status === 'live' || !list(s.entries).length) return s;
+    var off = numChecker(s), ed = isObj(s.edited) ? s.edited : {}, was = isObj(s.old17) ? s.old17 : {}, now = {}, here = [], gone = [];
+    list(s.entries).forEach(function (e) { if (e && e.name) here = here.concat(keysOf(e.name)); });
+    Object.keys(isObj(s.gone) ? s.gone : {}).concat(isObj(s.aiNo) ? Object.keys(s.aiNo) : []).forEach(function (n) { gone = gone.concat(keysOf(n)); });
+    gone = gone.filter(function (k) { return here.indexOf(k) < 0; }); here.sort(function (a, b) { return b.length - a.length; });
+    // 그 사이에 뺀 운동의 문장이 되살아나지 않게
+    function live(t) { var k = L.evNorm(t); here.forEach(function (n) { k = k.split(n).join(' '); }); return !gone.some(function (n) { return k.indexOf(n) >= 0; }); }
+    function sift(key, cur, about, today, rule) {
+      var w = was[key], from = isObj(w) && typeof w.from === 'string' && (w.out === cur || rule) ? w.from : cur;
+      if (from !== cur) from = from.split('\n').map(function (l) { return l.replace(/([.!?])\s+/g, '$1\n').split('\n').filter(live).join(' '); }).filter(Boolean).join('\n');
+      var out = siftNums(off, from, about, { today: today });
+      if (out !== from) now[key] = { from: from, out: out };
+      return out;
+    }
+    ['summary', 'coaching', 'high', 'cond', 'homework'].forEach(function (f) {
+      if (ed[f] || !(s[f] || was[f])) return;
+      s[f] = sift(f, String(s[f] || ''), [], f === 'homework', f === 'summary' && !!s.sumRule && s.summary === s.sumRule);
+    });
+    // 1.7 의 AI가 쓴 운동 메모(직접 쓴 메모와 구분할 수 있는 것만)
+    list(s.entries).forEach(function (e) {
+      if (!e || !e.id || e.src !== 'ai') return;
+      var key = 'n:' + e.id, n = String(e.note || ''), w = was[key]; if (!n && !w) return;
+      if (e.touched && !(isObj(e.ai) && e.ai.note === n) && e.aiNote !== n && !(isObj(w) && w.out === n)) return;
+      e.note = sift(key, n, [e.name], false, false);
+    });
+    if (Object.keys(now).length) s.old17 = now; else delete s.old17;
+    return s;
+  }
+
   // ---------- 회원에게 보이는 글 조립 ----------
   // s.ai2(관문을 통과한 AI 결과)에서, 트레이너가 손대지 않은 칸만 다시 만든다.
   // 어떤 운동을 말하는 줄은 그 운동이 "한 운동"이거나 아직 확인 대기 중일 때만 넣는다 → 아님으로 지운 운동 이야기는 함께 사라진다.
+  // 운동 카드의 숫자·완료 표시·세트 수를 고칠 때마다, 그리고 확정할 때 다시 부른다.
   L.composeAi = function (s) {
-    if (!s || !isObj(s.ai2)) return s;
+    if (!s) return s;
+    if (!isObj(s.ai2)) return oldNums(s);
     var a = s.ai2, ed = isObj(s.edited) ? s.edited : {}, okNames = {}, done = 0;
     list(s.entries).forEach(function (e) {
       if (!e || !e.name) return;
@@ -1422,18 +1780,20 @@
       return false;
     }
     function dropped(t, hard) { return names0(t, 0, hard) || names0(t, 1, hard); }
-    // AI 가 쓴 운동 칸 피드백: 트레이너가 고치지 않은 동안(fbEd 없음)에는 지운 운동을 말하는 줄을 뺀다. 원래 글은 box.fb 에 두었다가 그 운동이 돌아오면 되살린다.
+    // 운동 카드와 다른 무게·횟수·시간·세트 수를 말하는 문장은 어느 칸에서든 뺀다(트레이너가 고쳤거나 모델이 다르게 적었으면). 원래 줄은 s.ai2 에 그대로 있어 숫자를 되돌리면 돌아온다
+    var off = numChecker(s);
+    // AI 가 쓴 운동 칸 피드백: 트레이너가 고치지 않은 동안(fbEd 없음)에는 지운 운동을 말하는 줄과 카드와 다른 숫자를 말하는 문장을 뺀다. 원래 글은 box.fb 에 두었다가 그 운동이 돌아오면 되살린다.
     // box = e.ai, 근거가 없는 AI 운동·손 입력 운동에 붙은 AI 피드백은 e.fbAi
     list(s.entries).forEach(function (e) {
       if (!isObj(e) || e.fbEd || !isObj(e.fb) || !(isObj(e.ai) || e.src === 'ai' || e.fbAi)) return;
       var box = isObj(e.ai) ? e.ai : isObj(e.fbAi) ? e.fbAi : null, now = L.entryFb(e), old = box && isObj(box.fb) ? L.entryFb(box) : null;
       function all(f) { return [f.w, f.f].concat(f.c).filter(Boolean); }
-      if (old && all(now).some(function (t) { return all(old).indexOf(t) < 0; })) old = null;   // 그 사이에 새 피드백이 들어왔다
-      var from = old || now, keep = function (t) { return !!t && !dropped(t, 1); };
-      if (all(from).every(keep)) { if (old) e.fb = old; if (box) delete box.fb; return; }
+      if (old && all(now).some(function (t) { return !partOf(t, all(old)); })) old = null;   // 그 사이에 새 피드백이 들어왔다
+      var from = old || now, keep = function (t) { return t && !dropped(t, 1) ? siftNums(off, t, [e.name]) : ''; };
+      if (all(from).every(function (t) { return keep(t) === t; })) { if (old) e.fb = old; if (box) delete box.fb; return; }
       if (!box) box = e.fbAi = {};
       box.fb = from;
-      e.fb = { w: keep(from.w) ? from.w : '', f: keep(from.f) ? from.f : '', c: from.c.filter(keep) };
+      e.fb = { w: keep(from.w), f: keep(from.f), c: from.c.map(keep).filter(Boolean) };
     });
     // 이름은 말하지 않았지만 오늘 한 운동이라서 받아들인 "다음에 할 운동"(td)은 그 운동이 빠지면 함께 뺀다. 돌아오면 되살린다
     var td = list(a.said).concat(list(a.saidOff)).filter(function (x) { return isObj(x) && x.td; }), tdOff = td.filter(function (x) { return okNames[U.norm(x.name)] !== 1; });
@@ -1441,31 +1801,14 @@
       a.said = list(a.said).filter(function (x) { return !isObj(x) || !x.td; }).concat(td.filter(function (x) { return tdOff.indexOf(x) < 0; }));
       if (tdOff.length) a.saidOff = tdOff; else delete a.saidOff;
     }
-    // 요약 문장이 말하는 무게·횟수가 그 운동 카드의 숫자와 다르면(트레이너가 고쳤거나 모델이 다르게 적었으면) 그 문장을 뺀다. 회원 리포트에서 요약과 운동 칸이 서로 다른 숫자를 말하지 않게.
-    // 카드에 숫자가 없거나, "5kg 올렸습니다"·"15kg에서"·"마지막 3회"처럼 오늘 세트의 숫자가 아닌 것은 견주지 않는다. 코칭·잘한 점은 근거 문장이 따로 확인된 것이라 보지 않는다.
-    var nums = {};
-    list(s.entries).forEach(function (e) {
-      var k = e && e.name ? U.norm(e.name) : ''; if (!k || okNames[k] !== 1) return;
-      var n = nums[k] = nums[k] || { w: {}, r: {}, hw: 0, hr: 0 };
-      list(e.sets).forEach(function (x) { var w = x ? U.num(x.w) : null, c = x ? U.num(x.r) : null; if (w != null) { n.w[w] = 1; n.hw++; } if (c != null && (e.unit || 'rep') === 'rep') { n.r[c] = 1; n.hr++; } });
-    });
-    function off(t, about) {
-      var l = (Array.isArray(about) ? about : [about]).map(function (x) { return nums[U.norm(x)]; }).filter(Boolean); if (!l.length) return false;
-      function bad(re, k, h) {
-        if (!l.every(function (n) { return n[h]; })) return false;
-        for (var m; (m = re.exec(t));) { if (!/(?:총|합계|누적|모두|마지막|남은|처음|첫|지난\s*(?:번|주|수업|시간)\S*|이전\S*)\s*$/.test(t.slice(0, m.index)) && !l.some(function (n) { return n[k][Number(m[1])]; })) return true; }
-        return false;
-      }
-      var up = '(?!\\s*(?:을|를|이|가|만|정도|씩)?\\s*(?:에서|보다|더|올|늘|높|증|추가|줄|낮|내려|내렸|가벼|무거|많))';
-      return bad(new RegExp('(\\d+(?:\\.\\d+)?)\\s*(?:kg|킬로그램|킬로)' + up, 'gi'), 'w', 'hw') || bad(new RegExp('(\\d+)\\s*회(?!차)' + up, 'g'), 'r', 'hr');
-    }
     // about 은 글자 하나(예전 결과)이거나 이름 여러 개다
     function abouts(x) { return (Array.isArray(x.about) ? x.about : [x.about]).filter(function (n) { return typeof n === 'string' && n; }); }
     function one(x) { return abouts(x).every(function (n) { return okNames[U.norm(n)] === 1; }); }
     function txt(x) { return isObj(x) && typeof x.t === 'string' ? x.t.trim() : ''; }
-    var sums = list(a.sum).filter(function (x) { return txt(x) && one(x) && !dropped(txt(x)) && !off(txt(x), abouts(x)); }).map(txt);
+    function said(x, o) { return siftNums(off, txt(x), abouts(x), o); }
+    var box = { prev: null }, sums = list(a.sum).filter(function (x) { return txt(x) && one(x) && !dropped(txt(x)); }).map(function (x) { return said(x, { box: box }); }).filter(Boolean);
     // 요약 바로 밑에 "오늘 잘한 점"이 나온다. 거기 있는 칭찬을 요약에서 똑같이 되풀이하지 않는다(그러면 빈 요약이 될 때는 그대로 둔다)
-    var praise = list(a.hl).filter(function (x) { return txt(x) && one(x) && !dropped(txt(x)); }).map(txt);
+    var praise = list(a.hl).filter(function (x) { return txt(x) && one(x) && !dropped(txt(x)); }).map(function (x) { return said(x); }).filter(Boolean);
     var sum1 = sums.filter(function (t) { return !praise.some(function (h) { return sameSay(t, h); }); });
     var sum = (sum1.length ? sum1 : sums).join(' ');
     if (!ed.summary) {
@@ -1474,11 +1817,12 @@
       else {
         // 지금 적힌 요약이 지난번에 AI 문장으로만 만든 것이면(그 운동들이 지워졌으면) 비운다. 그 밖의 글(규칙 요약 등)은 둔다.
         var left = String(s.summary || '');
-        list(a.sum).map(txt).filter(Boolean).sort(function (x, y) { return y.length - x.length; }).forEach(function (t) { left = left.split(t).join(' '); });
+        var raw = list(a.sum).map(txt).filter(Boolean); raw.slice().forEach(function (t) { raw = raw.concat(t.replace(/([.!?。])\s+/g, '$1\n').split('\n')); });   // 문장 하나만 빠진 채 남아 있었을 수 있다
+        raw.sort(function (x, y) { return y.length - x.length; }).forEach(function (t) { left = left.split(t).join(' '); });
         if (!left.trim()) s.summary = '';
       }
     }
-    function join(v, about) { return list(v).filter(function (x) { return txt(x) && (!about || (one(x) && !dropped(txt(x)))); }).map(txt).join('\n'); }
+    function join(v, about) { return list(v).filter(function (x) { return txt(x) && (!about || (one(x) && !dropped(txt(x)))); }).map(function (x) { return said(x, { today: !about }); }).filter(Boolean).join('\n'); }
     // 운동 칸의 피드백이 이미 한 말은 코칭 포인트에서 되풀이하지 않는다. 그 운동이 빠지면 다시 견주므로 잃는 말은 없다
     var fbs = [];
     list(s.entries).forEach(function (e) {
@@ -1496,8 +1840,9 @@
     // 지운 운동을 말하는 회원 상태는 비운다. AI가 쓴 글이 아니면(컨디션 버튼 등) 그대로 둔다
     var cond = typeof a.cond === 'string' ? a.cond.trim() : '';
     if (!ed.cond && cond) {
-      if (!dropped(cond, 1)) s.cond = cond;
-      else if (s.cond === cond) s.cond = '';
+      var cond1 = dropped(cond, 1) ? '' : siftNums(off, cond, []);
+      if (cond1) s.cond = cond1;
+      else if (s.cond && partOf(s.cond, [cond])) s.cond = '';
     }
     if (!ed.tnote && typeof a.tnote === 'string' && a.tnote.trim()) s.tnote = a.tnote.trim();
     s.uncertain = list(a.uncertain).filter(function (x) { return typeof x === 'string' && x.trim(); });
@@ -1950,4 +2295,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
+  NG.F = NG.F || {}; NG.F.logic = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

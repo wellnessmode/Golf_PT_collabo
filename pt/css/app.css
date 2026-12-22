@@ -598,6 +598,15 @@ button.lasttx:active { background: var(--in); }
 .need-sum { margin-top: 8px; font-size: 13.5px; color: var(--tx-3); }
 .need-sum b { font-size: 18px; font-weight: 800; color: var(--tx); font-variant-numeric: tabular-nums; }
 .need-miss { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--ac); }
+/* 말로 정리한 숫자와 기록이 다를 때 */
+.say { margin: 10px 0; padding: 12px; border-radius: var(--r-s); border: 1px solid var(--ac-d); }
+.say-t { font-size: 14.5px; font-weight: 800; color: var(--ac); }
+.say-n { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.say-n i { display: inline-block; min-width: 62px; font-style: normal; font-size: 12px; font-weight: 700; color: var(--tx-3); }
+.say-n b { font-size: 16px; font-weight: 800; color: var(--tx); font-variant-numeric: tabular-nums; }
+.say .q { margin-top: 6px; }
+.say .btn-row { margin-top: 10px; }
+.say .btn { min-height: 50px; }
 .need-fb { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; font-size: 13.5px; line-height: 1.45; color: var(--tx-2); }
 .need-fb i { font-style: normal; font-weight: 700; font-size: 12px; color: var(--tx-3); margin-right: 7px; }
 .need-act { margin-top: 10px; }
@@ -691,3 +700,11 @@ div.tx { white-space: normal; }
 @media (prefers-reduced-motion: reduce) {
   .rec-warn.tap, .recap-btn.on { animation: none; }
 }
+
+/* ---------- 폰에 저장하지 못하는 동안 맨 위에 붙어 있는 한 줄(#app 밖) ---------- */
+#store-bad { position: sticky; top: 0; z-index: 45; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: var(--ac); color: var(--on-ac); font-size: 14px; font-weight: 800; line-height: 1.4; }
+.store-bad .top { top: var(--sb, 40px); padding-top: 8px; }
+.store-bad body.has-sheet #toast-root { top: calc(var(--sb, 40px) + 8px); }
+
+/* 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다 */
+:root { --ngpt-ver: "2.0.0"; }
