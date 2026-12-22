@@ -173,6 +173,8 @@ input::placeholder, textarea::placeholder { color: var(--ph); }
 .check small { display: block; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--ctl-2); border-radius: var(--r-s); overflow: hidden; margin-top: 10px; }
 .seg.three { grid-template-columns: 1fr 1fr 1fr; margin-top: 0; }
+.seg.four { grid-template-columns: 1fr 1fr 1fr 1fr; margin-top: 0; }
+.seg.four button { font-size: 13px; }
 .seg button { min-height: 46px; text-align: center; font-size: 14px; font-weight: 700; color: var(--tx-2); background: transparent; border-left: 1px solid var(--ctl-2); }
 .seg button:first-child { border-left: 0; }
 .seg button.on { background: var(--tx); color: var(--on-ac); font-weight: 800; }

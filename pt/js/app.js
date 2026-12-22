@@ -6,7 +6,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var cur = { name: '', id: '' };
   var A = NG.A = {}, I = NG.I = {};
-  ui.orgBusy = {}; ui.recTried = {}; ui.overToast = {};
+  ui.orgBusy = {}; ui.recTried = {}; ui.overToast = {}; ui.longToast = {};
 
   function healthOk(m) { return !!(m && m.consent && m.consent.health); }
   function curSession() { return (cur.name === 'lesson' || cur.name === 'review') ? M.session(cur.id) : null; }
@@ -292,7 +292,8 @@
   A.memberForm = function (el) {
     var id = el.getAttribute('data-id'), m = id ? M.member(id) : null;
     var body = fld('이름', '<input id="mf-name" type="text" maxlength="20" autocomplete="off" placeholder="회원 이름" value="' + esc(m ? m.name : '') + '">') +
-      (m ? '' : '<div class="fld"><span>등록 횟수</span><input id="mf-pack" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [10, 20, 30, 50].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>') +
+      (m ? '' : '<div class="fld"><span>등록 횟수</span><input id="mf-pack" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [10, 20, 30, 50].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
+        '<div class="fld"><span>이미 진행한 횟수 (이 앱을 쓰기 전, 기존 회원만)</span><input id="mf-done" type="text" inputmode="numeric" placeholder="예: 30회 중 12회 했으면 12"></div>') +
       fld('목표', '<input id="mf-goal" type="text" maxlength="60" placeholder="예: 체지방 감량, 하체 근력" value="' + esc(m ? m.goal : '') + '">') +
       fld('주의사항 (운동할 때 조심할 점)', '<textarea id="mf-caution" rows="2" placeholder="예: 오른쪽 무릎이 깊게 굽힐 때 불편함">' + esc(m ? m.caution : '') + '</textarea>') +
       fld('연락처 (선택)', '<input id="mf-phone" type="tel" maxlength="20" autocomplete="off" value="' + esc(m ? m.phone : '') + '">') +
@@ -318,8 +319,10 @@
       M.putMember(m); closeSheet(); toast('저장했습니다.'); render(true);
       if (crmChanged && d.crmId) crmPull(m.id, true);
     } else {
-      var q = parseInt(val('mf-pack'), 10) || 0;
-      var nm = M.addMember(d, Math.max(0, Math.min(500, q)));
+      var q = Math.max(0, Math.min(500, parseInt(val('mf-pack'), 10) || 0)), dn = Math.max(0, parseInt(val('mf-done'), 10) || 0);
+      if (dn && !q) { toast('이미 진행한 횟수를 넣으려면 등록 횟수도 넣으세요.', 'warn'); return; }
+      if (dn > q) { toast('이미 진행한 횟수가 등록 횟수(' + q + '회)보다 많습니다.', 'warn'); return; }
+      var nm = M.addMember(d, q, dn);
       closeSheet(); toast(name + ' 회원을 추가했습니다.'); go('#/member/' + nm.id);
     }
   };
@@ -337,10 +340,10 @@
   A.ledgerForm = function (el) {
     var id = el.getAttribute('data-id');
     ui.ledType = 'add';
-    openSheet('ledger', '횟수 추가·정정', '<div class="fld"><span>구분</span><div class="seg three" id="lf-type"><button class="on" data-act="ledType" data-v="add">등록(결제)</button><button data-act="ledType" data-v="plus">정정 +</button><button data-act="ledType" data-v="minus">정정 −</button></div></div>' +
+    openSheet('ledger', '횟수 추가·정정', '<div class="fld"><span>구분</span><div class="seg four" id="lf-type"><button class="on" data-act="ledType" data-v="add">등록(결제)</button><button data-act="ledType" data-v="prior">이전 진행</button><button data-act="ledType" data-v="plus">정정 +</button><button data-act="ledType" data-v="minus">정정 −</button></div></div>' +
       '<div class="fld"><span>횟수</span><input id="lf-qty" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [1, 10, 20, 30].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
       fld('내용 (선택)', '<input id="lf-note" type="text" maxlength="60" placeholder="예: 재등록, 서비스 1회, 잘못 차감한 것 되돌림">') +
-      '<p class="hint">등록은 결제한 횟수를 더합니다. 정정은 등록 횟수와 별개로 남은 횟수만 더하거나 뺍니다.</p>',
+      '<p class="hint">등록은 결제한 횟수를 더합니다. 이전 진행은 이 앱을 쓰기 전에 이미 한 수업 수로, 진행 회차에 더하고 남은 횟수에서 뺍니다(예: 30회 중 12회 진행 → 등록 30, 이전 진행 12, 다음 수업은 13회차). 정정은 남은 횟수만 더하거나 뺍니다.</p>',
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="ledgerSave" data-id="' + esc(id) + '">저장</button>');
   };
   A.ledType = function (el) {
@@ -351,6 +354,11 @@
     var id = el.getAttribute('data-id'), q = parseInt(val('lf-qty'), 10) || 0, note = val('lf-note');
     if (q <= 0 || q > 500) { toast('횟수를 1 이상으로 입력하세요.', 'warn'); return; }
     if (ui.ledType === 'add') M.addLedger(id, 'add', q, note || 'PT ' + q + '회 등록');
+    else if (ui.ledType === 'prior') {
+      var pk = M.pack(id);
+      if (q > pk.remain) { toast('남은 횟수(' + pk.remain + '회)보다 많습니다. 등록 횟수를 먼저 넣으세요.', 'warn'); return; }
+      M.addLedger(id, 'prior', -q, note || '이 앱 쓰기 전 ' + q + '회 진행');
+    }
     else M.addLedger(id, 'adj', ui.ledType === 'minus' ? -q : q, note || '정정');
     closeSheet(); toast('저장했습니다.'); render(true);
   };
@@ -515,10 +523,22 @@
   // 무음 구간에서 받아쓰기 모델이 지어내는 문장을 걸러낸다
   var NOISE = [/자막\s*(제공|제작|정보)[^.]*\.?/g, /광고\s*(문의|포함|는)[^.]*\.?/g, /구독[과와]?\s*좋아요[^.]*\.?/g, /구독\s*부탁[^.]*\.?/g, /좋아요[와과]?\s*구독[^.]*\.?/g, /알림\s*설정[^.]*\.?/g,
     /시청해\s*주?셔서\s*감사[^.]*\.?/g, /시청\s*감사[^.]*\.?/g, /다음\s*(영상|시간)에서?\s*만나[^.]*\.?/g, /(MBC|KBS|SBS|JTBC|YTN)\s*뉴스[^.]*\.?/g, /이\s*영상은\s*유료\s*광고[^.]*\.?/g, /한글\s*자막\s*by[^.]*\.?/gi, /www\.[a-z0-9.\-]+/gi];
+  // 받아쓰기가 무음·잡음에서 같은 말을 되풀이해 지어내는 것을 줄인다: “네. 네. 네. 네.” → “네.”, 같은 문장 3번 이상 → 1번
+  function dedupe(t) {
+    var prev;
+    do {
+      prev = t;
+      t = t.replace(/(^|\s)(\S{1,8})(?:\s+\2){2,}(?=\s|$)/g, '$1$2');
+      t = t.replace(/(\S[^.?!]{3,60}?[.?!])(?:\s*\1){2,}/g, '$1');
+    } while (t !== prev);
+    return t;
+  }
+  NG.dedupeTx = dedupe;
   function cleanTx(t) {
     t = String(t || '');
     NOISE.forEach(function (re) { t = t.replace(re, ' '); });
     t = t.replace(/\s{2,}/g, ' ').trim();
+    t = dedupe(t);
     return t.length < 2 ? '' : t;
   }
   function enqueue(sid, blob) {
@@ -554,7 +574,7 @@
       S.sttErr = ''; Q.net = 0; Q.srv = false;
       if (text) M.addTx(it.sessionId, it.seq, text);
       var ss = M.session(it.sessionId);
-      if (ss) { ss.sttOk = (ss.sttOk || 0) + 1; ss.sttAt = Date.now(); if (!text) ss.sttEmpty = (ss.sttEmpty || 0) + 1; M.touchSession(ss); }
+      if (ss) { ss.sttOk = (ss.sttOk || 0) + 1; ss.sttAt = Date.now(); if (text && text.length >= 15) ss.txAt = ss.sttAt; if (!text) ss.sttEmpty = (ss.sttEmpty || 0) + 1; M.touchSession(ss); }
       // 방금 보낸 것이 오늘의 마지막 한 번이었으면, 뒤 구간이 조용히 버려지지 않게 바로 녹음을 끄고 알린다
       if (AI.left('stt') <= 0 && (Rec.isOn() || ui.recSid || Q.items.length)) sttOff();
     } catch (e) {
@@ -620,13 +640,23 @@
     if (AI.left('stt') <= 0) { onRecState(); return false; }
     try { await Rec.setPref({ id: S.set.micId || '', label: S.set.micLabel || '', raw: !!S.set.micRaw }); } catch (e) { }
     var ok = await Rec.start({ segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, onBlob: function (b) { enqueue(sid, b); }, onState: onRecState, onAlert: recAlert });
-    if (ok) { ui.recSid = sid; s.rec = true; M.touchSession(s); }
+    if (ok) { ui.recSid = sid; s.rec = true; noteMic(s); M.touchSession(s); }
     onRecState();
     return ok;
+  }
+  // 이 수업이 실제로 어느 입력으로 녹음됐는지 남긴다(검토 화면에 보인다). 고른 마이크를 못 찾아 폰 마이크로 내려간 적이 있으면 표시한다.
+  function noteMic(s) {
+    if (!s) return;
+    var lab = String(Rec.label() || '').slice(0, 60) || '이름 없음(폰 기본 입력)';
+    var l = s.mics || (s.mics = []);
+    if (l.indexOf(lab) < 0 && l.length < 5) l.push(lab);
+    if (Rec.fellBack()) s.micFell = true;
+    if (S.set.micLabel) s.micWant = String(S.set.micLabel).slice(0, 60);
   }
   // 녹음 중 생긴 일을 알린다. 폰을 멀리 두고 무선 마이크로 수업하므로 소리·진동도 같이 낸다.
   function recAlert(kind) {
     var msg = '', alarm = true;
+    if (kind === 'fell' || kind === 'changed' || kind === 'micback') { var rs = ui.recSid && M.session(ui.recSid); if (rs) { noteMic(rs); M.touchSession(rs); } }
     if (kind === 'fell') msg = '고른 마이크(' + (S.set.micLabel || '무선 마이크') + ')를 찾지 못해 폰 마이크로 녹음합니다. 수신기가 꽂혀 있는지 확인하세요.';
     else if (kind === 'changed') msg = '녹음 입력이 바뀌었습니다: ' + (Rec.label() || '폰 마이크') + '. 무선 마이크 수신기가 빠지지 않았는지 확인하세요.';
     else if (kind === 'micback') { msg = '고른 마이크로 다시 녹음합니다.'; alarm = false; }
@@ -739,6 +769,12 @@
       if (!ui.overToast[s.id]) { ui.overToast[s.id] = true; toast('수업 시간이 끝났습니다. “수업 종료”를 눌러 주세요.', 'warn', 6000); }
       return;
     }
+    // 녹음 중이고 최근 2분 안에 말소리가 들어왔으면 수업이 이어지는 것으로 보고 5분씩 늘린다(수업 전체 최대 120분)
+    if (stillTalking(s, now)) {
+      autoExtend(s, now);
+      if (!ui.longToast[s.id]) { ui.longToast[s.id] = true; toast('수업 시간이 지났지만 말소리가 계속 들려 녹음을 이어갑니다. 끝나면 “수업 종료”를 눌러 주세요.', '', 7000); }
+      return;
+    }
     // 화면이 꺼져 있다가 한참 뒤에 열린 경우: 예정 종료 시각으로 바로 마무리
     if (!ui.auto && now - end > 60000) { finishLesson(s.id, { auto: true, endAt: end }); return; }
     if (!ui.auto) ui.auto = { sid: s.id, until: now + 10000 };
@@ -754,6 +790,24 @@
         '<button class="btn tonal" data-act="extend">5분 연장</button><button class="btn primary" data-act="endNow">지금 종료</button>', { lock: true });
     }
     var c = $('auto-count'); if (c) c.textContent = left;
+  }
+  var LONG_MAX = 120, TALK_MS = 120000;
+  function stillTalking(s, now) {
+    if (!Rec.isOn() || ui.recSid !== s.id) return false;
+    var h = Rec.heard ? Rec.heard() : 0;
+    if (!h || now - h > TALK_MS) return false;
+    // 마이크에 소리가 들어오는 것만으로는 음악·잡음일 수 있다: 최근 5분 안에 받아쓴 말이 있거나, 받아쓰기를 기다리는 구간이 있어야 한다
+    if (!(s.txAt && now - s.txAt < 300000) && !NG.pendingOf(s.id)) return false;
+    return (s.planMin || 50) + (s.extraMin || 0) + 5 <= LONG_MAX;
+  }
+  function autoExtend(s, now) {
+    var need = Math.ceil((now - s.startAt) / 60000) + 5 - (s.planMin || 50);
+    var was = s.extraMin || 0;
+    s.extraMin = Math.min(LONG_MAX - (s.planMin || 50), Math.max(was + 5, need));
+    s.autoExt = (s.autoExt || 0) + (s.extraMin - was);
+    ui.auto = null; if (sheetOpen === 'autoend') closeSheet();
+    M.putSession(s);
+    if (cur.name === 'lesson' && cur.id === s.id && !sheetOpen && !typing()) render(true);
   }
   A.extend = function () {
     var s = M.live(); if (!s) return;
