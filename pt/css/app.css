@@ -644,9 +644,10 @@ button.lasttx:active { background: var(--in); }
 .uncertain .bn-s { margin: 2px 0 6px; }
 .uncertain .sus + ul, .uncertain .bn-s + ul { margin-top: 8px; }
 .sus { padding: 10px 0; border-top: 1px solid var(--line); }
-.sus-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; }
+.sus-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .sus-n { font-size: 15px; font-weight: 800; }
 .sus .q { margin-top: 3px; }
+.sus-h .tag { margin-left: 0; white-space: normal; }
 .sus .btn-row { margin-top: 8px; }
 .sus-not { margin-top: 8px; border-top: 1px solid var(--line); }
 .sus-not > summary { padding: 12px 0; font-size: 13.5px; color: var(--tx-2); }

@@ -12,15 +12,16 @@
 
   M.load = async function () {
     await DB.open();
-    var set = await DB.kvGet('settings');
+    // 모두 읽은 뒤에 한꺼번에 바꾼다: 하나라도 읽지 못하면 던진다(못 읽은 것을 '없음'으로 보고 덮어쓰거나, 새것과 옛것이 섞이면 안 된다)
+    var set = await DB.kvGet('settings'), ms = await DB.all('members'), ss = await DB.all('sessions'), ib = await DB.all('inbody'), led = await DB.all('ledger');
     S.set = Object.assign({}, DEF, set || {});
     // 녹음 구간은 3분 이상만 쓴다(서버 호출 수를 줄이기 위해). 예전 값이 더 짧으면 3분으로 올린다.
     if (!(Number(S.set.segSec) >= 180)) S.set.segSec = 180;
-    S.members = await DB.all('members');
-    S.sessions = await DB.all('sessions');
+    S.members = ms;
+    S.sessions = ss;
     S.sessions.forEach(oldDraft);
-    S.inbody = await DB.all('inbody');
-    S.ledger = await DB.all('ledger');
+    S.inbody = ib;
+    S.ledger = led;
     ledAgain();
     S.ready = true;
   };
@@ -417,7 +418,8 @@
     var p = res.put;
     try { await DB.merge({ members: p.members, sessions: p.sessions, inbody: p.inbody, ledger: p.ledger }, { ledger: res.del.ledger }); } catch (e) { return false; }
     M.dropDirty();
-    await M.load();
+    // 합친 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
+    try { await M.load(); } catch (e) { g.location.reload(); }
     return true;
   };
   M.current = function () { return { members: S.members, sessions: S.sessions, inbody: S.inbody, ledger: S.ledger }; };

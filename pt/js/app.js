@@ -85,6 +85,7 @@
     if (sheetOpen === 'recap') recapKeep();   // clipEnd 보다 먼저: 말하던 녹음을 버리지 않고 받아쓰기로 넘긴다
     clipEnd();
     if (sheetOpen === 'mic' && name !== 'mic') micRelease();
+    if (sheetOpen === 'cam' && name !== 'cam' && NG.Media && !(ui.cam && ui.cam.busy)) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }   // 자동 종료 안내가 카메라 창을 대신하면 카메라를 끈다(찍는 중이면 다 찍은 뒤 camShoot 이 끈다)
     sheetOpen = name;
     $('sheet-root').innerHTML = '<div class="sheet-bg"' + (opt.lock ? '' : ' data-act="sheetClose"') + '></div>' +
       '<div class="sheet' + (opt.full ? ' full' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
@@ -137,9 +138,12 @@
     return { name: p[0] || 'home', id: p[1] ? dec(p[1]) : '', sub: p.length > 2 ? dec(p.slice(2).join('/')) : '' };
   }
   function go(hash) { if (location.hash === hash) render(false); else location.hash = hash; }
+  // 치던 칸에서 손을 뗀다. 화면을 바꾸면 치던 칸이 사라지면서 뒤늦게 change 가 오는데, 그때 cur 가 이미 다음 수업이면 그 글이 다른 회원의 일지에 들어간다. 그래서 cur 를 바꾸기 전에 부른다
+  function blurOut() { var a = document.activeElement; if (a && a !== document.body && a.blur) { try { a.blur(); } catch (e) { } } }
   function render(keep) {
     if (!S.ready || lockLost) return;
     var app = $('app'), y = g.scrollY || 0, r = parse(), html, m, s;
+    if (r.name !== cur.name || r.id !== cur.id || (r.sub || '') !== (cur.sub || '')) blurOut();
     if (!NG.Auth.ok()) { cur = { name: 'login', id: '' }; app.innerHTML = V.login(); document.body.className = 'no-tabs'; return; }
     if (!S.set.onboarded) { cur = { name: 'onboard', id: '' }; app.innerHTML = V.onboard(); document.body.className = 'no-tabs'; return; }
     var same = cur.name === r.name && cur.id === r.id && (cur.sub || '') === (r.sub || '');
@@ -522,7 +526,9 @@
     if (!c || !c._ink) { toast('회원 서명이 필요합니다. 서명 칸에 서명해 주세요.', 'warn', 3500); return; }
     var sig = ''; try { sig = c.toDataURL('image/png'); } catch (e) { }
     m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, media: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
+    if (m.consentWas) delete m.consentWas.page;   // 철회할 때 남겨 둔 주소 내용은 이제 쓰지 않는다
     M.putMember(m); ui.csEnd = false; toast('동의를 저장했습니다.');
+    if (m.rid && NG.Live) NG.Live.mark(m.id);   // 철회한 동안 올리지 않은 수업까지 주소에 올린다
     if (NG.IB) NG.IB.apply();
     var live = M.live(), mine = !!(live && live.memberId === m.id);
     go(mine ? '#/lesson/' + live.id : '#/member/' + m.id);
@@ -741,9 +747,28 @@
     }
     onRecState();
   }
+  function wait(ms, v) { return new Promise(function (r) { setTimeout(function () { r(v); }, ms); }); }
+  // 올리거나 지우려고 기다리는 것(운동일지 주소·사진·저장 서버에서 지울 것·CRM)을 이어서 한다. 기다리는 것이 없으면 아무것도 하지 않는다.
+  // 앱으로 돌아오면(back) 바로, 켜 둔 채면 1분·2분·5분 뒤와 그 뒤로 10분마다. 하나라도 됐거나 앱으로 돌아오면 처음부터 다시 센다.
+  var UP_MIN = [1, 2, 5, 10], up = { n: 0, at: 0, left: 0, look: 0 };
+  function goOn() {
+    try { NG.Live.resume().then(NG.Live.sweep).catch(function () { }); NG.Media.flush(); NG.CRM.resume(); } catch (e) { }
+  }
+  function upTick(back) {
+    var now = Date.now(), n = 0;
+    if (lockLost || !S.ready || (!back && now - up.look < 5000)) return;
+    up.look = now;
+    try { n = NG.Live.waiting() + NG.Media.waiting() + NG.CRM.waiting(); } catch (e) { }
+    if (!n) { up.at = 0; return; }
+    if (back || !up.at || n < up.left) { up.n = 0; up.at = now + UP_MIN[0] * 60000; }
+    up.left = n;
+    if (g.navigator && navigator.onLine === false) return;
+    if (now >= up.at) { up.n = Math.min(up.n + 1, UP_MIN.length - 1); up.at = now + UP_MIN[up.n] * 60000; goOn(); }
+    else if (back) goOn();
+  }
   // 저장해 둔 녹음 파일을 읽을 수 있는가. 앱이 오래 떠 있으면 파일이 읽히지 않을 때가 있어, 그때는 저장소에서 다시 꺼내 본다.
   async function readable(it) {
-    async function one(b) { try { return !!(b && (!b.slice || !b.arrayBuffer || (await b.slice(0, 1).arrayBuffer()).byteLength)); } catch (e) { return false; } }
+    async function one(b) { try { return !!(b && (!b.slice || !b.arrayBuffer || (await Promise.race([b.slice(0, 1).arrayBuffer(), wait(8000, {})])).byteLength)); } catch (e) { return false; } }
     if (await one(it.blob)) return true;
     var row = null; try { row = await DB.get('audio', it.id); } catch (e) { }
     if (row && await one(row.blob)) { it.blob = row.blob; return true; }
@@ -908,11 +933,14 @@
     autoSweep();
     if (Q.items.length) later(SEND_GAP);
   }
-  async function loadQueue() {
-    var rows = [];
-    try { rows = await DB.all('audio'); } catch (e) { }
+  async function loadQueue(late) {   // late: 앱을 열 때 읽지 못해 뒤늦게 다시 읽는 것
+    var rows;
+    // 읽지 못했으면 '녹음이 없다'고 보지 않고 30초 뒤에 다시 읽는다
+    try { rows = await DB.all('audio'); } catch (e) { setTimeout(function () { if (!lockLost) loadQueue(true); }, 30000); return; }
+    var have = {}; Q.items.concat(Q.chk, Q.txt, Q.cur ? [Q.cur] : []).forEach(function (x) { have[x.id] = 1; });
     rows.sort(function (a, b) { return a.at - b.at; });
     rows.forEach(function (r) {
+      if (have[r.id]) return;
       var rs = M.session(r.sessionId);
       if (!r.blob || !rs) { DB.del('audio', r.id).catch(function () { }); return; }
       // 글은 저장됐는데 녹음을 지우기 전에 앱이 꺼진 구간: 다시 받아쓰면 같은 글이 두 번 들어간다
@@ -922,9 +950,11 @@
       // 3일이 지난 녹음은 지운다(동의서에 적은 보관 기간). 받아쓰지 못한 구간으로 센다.
       if (Date.now() - r.at > AUDIO_KEEP) { lose({ id: r.id, sessionId: r.sessionId }); return; }
       Q.items.push({ id: r.id, sessionId: r.sessionId, seq: r.seq, blob: r.blob, at: r.at, tries: 0, net: 0, eng: r.eng === 'groq' ? 'groq' : (r.eng === '' ? '' : (sttNewOk(M.member(rs.memberId)) ? '' : 'groq')), info: r.info || null, sv: 1 });
+      if (late && rs.status !== 'live' && rs.autoMiss && !rs.confirm) { delete rs.autoMiss; rs.autoWait = true; M.touchSession(rs); }
     });
     trimQueue();
     if (Q.items.length) pump();
+    if (late) onRecState();
   }
   function dropQueue(sid) {
     Q.items = Q.items.filter(function (x) { if (x.sessionId !== sid) return true; DB.del('audio', x.id).catch(function () { }); return false; });
@@ -1209,6 +1239,7 @@
   }
   function tick() {
     if (lockLost) return;
+    upTick(false);
     var live = M.live();
     if (!live) { syncWake(reviewBusy()); return; }   // 검토 화면에서 AI 정리를 기다리는 동안에도 화면을 켜 둔다
     var le = $('live-el'); if (le) le.textContent = U.clock((Date.now() - live.startAt) / 1000);
@@ -1261,10 +1292,15 @@
     } else if ((cur.name === 'home' || cur.name === 'log' || (cur.name === 'member' && cur.id === s.memberId)) && !sheetOpen && !typing()) render(true);
   }
   function autoSweep() { S.sessions.slice().forEach(function (s) { if (s.autoWait) autoLate(s.id); }); }
+  // 쓰던 메모가 있으면 그 메모를 쓰던 수업에 저장해 두고 종료한다
+  function keepMemo(s) {
+    var t = sheetOpen === 'memo' ? val('memo-text') : ''; if (!t) return;
+    s = curSession() || s; s.memos = s.memos || []; s.memos.push({ at: Date.now(), text: t }); M.putSession(s);
+  }
   function checkAuto(s) {
     if (ui.finishing) return;
     var end = M.plannedEnd(s), now = Date.now();
-    if (now < end) { if (ui.auto) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); } return; }
+    if (now < end) { ui.signWait = null; if (ui.auto) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); } return; }
     if (s.autoEnd === false) {
       if (!ui.overToast[s.id]) { ui.overToast[s.id] = true; toast('수업 시간이 끝났습니다. “수업 종료”를 눌러 주세요.', 'warn', 6000); }
       return;
@@ -1275,17 +1311,21 @@
       if (!ui.longToast[s.id]) { ui.longToast[s.id] = true; toast('수업 시간이 지났지만 말소리가 계속 들려 녹음을 이어갑니다. 끝나면 “수업 종료”를 눌러 주세요.', '', 7000); }
       return;
     }
+    // 회원이 서명하는 중(회원 서명 창·동의서 화면)이면 서명이 끝날 때까지 종료 안내를 미룬다(3분까지). 그 뒤에 10초를 그대로 세고, 종료 시각은 예정 시각이다
+    var held = ui.signWait && ui.signWait.sid === s.id;
+    if (!ui.auto && (sheetOpen === 'sign' || cur.name === 'consent')) {
+      if (!held) { ui.signWait = { sid: s.id, at: now }; return; }
+      if (now - ui.signWait.at < 180000) return;
+    }
     // 화면이 꺼져 있다가 한참 뒤에 열린 경우: 예정 종료 시각으로 바로 마무리
-    if (!ui.auto && now - end > 60000) { finishLesson(s.id, { auto: true, endAt: end }); return; }
+    if (!ui.auto && !held && now - end > 60000) { keepMemo(s); finishLesson(s.id, { auto: true, endAt: end }); return; }
     if (!ui.auto) { ui.auto = { sid: s.id, until: now + 10000 }; buzz(); }   // 폰을 멀리 두고 수업하므로 소리·진동으로도 알린다
     var left = Math.ceil((ui.auto.until - now) / 1000);
     if (left <= 0) { ui.auto = null; finishLesson(s.id, { auto: true, endAt: end }); return; }
     if (sheetOpen !== 'autoend') {
-      if (sheetOpen === 'memo') {   // 쓰던 메모가 있으면 저장해 두고 종료 안내를 띄운다
-        var mt = val('memo-text');
-        if (mt) { s.memos = s.memos || []; s.memos.push({ at: Date.now(), text: mt }); M.putSession(s); }
-      }
-      openSheet('autoend', '수업 시간이 끝났습니다', '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 자동으로 종료합니다.</p><p class="sub">' +
+      keepMemo(s);
+      var am = M.member(s.memberId);   // 다른 회원의 일지를 보는 중일 수 있으므로 누구의 수업인지 적는다
+      openSheet('autoend', (am && am.name ? am.name + ' 회원 ' : '') + '수업 시간이 끝났습니다', '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 자동으로 종료합니다.</p><p class="sub">' +
         autoText(autoPlan(s)) + '</p>',
         '<button class="btn tonal" data-act="extend">5분 연장</button><button class="btn primary" data-act="endNow">지금 종료</button>', { lock: true });
     }
@@ -1392,7 +1432,9 @@
     ui.finishing = true;
     try {
       var fresh = null;
-      try { fresh = await DB.get('sessions', sid); } catch (e) { }
+      // 저장소가 답하지 않으면 3초만 기다리고 이 창의 내용으로 끝낸다
+      try { fresh = await Promise.race([DB.get('sessions', sid), wait(3000, null)]); } catch (e) { }
+      if (M.session(sid) !== s || s.status !== 'live') return;   // 기다리는 사이에 취소한 수업
       if (fresh && fresh.status !== 'live') {
         // 다른 창에서 이미 끝낸 수업: 이 창의 옛 내용으로 덮어쓰지 않고 저장된 자료를 다시 읽는다
         ui.auto = null; closeSheet(); M.dropDirty();
@@ -1444,19 +1486,57 @@
     if (!out.length) out.push({ w: null, r: null, done: false });
     return out;
   }
+  // 이름이 같거나 한쪽이 다른 쪽에 들어 있는가(스쿼트 / 바벨 스쿼트)
+  function likeName(a, b) { a = U.norm(a); b = U.norm(b); return !!a && !!b && (a === b || (Math.min(a.length, b.length) > 1 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0))); }
+  // 같은 이름의 카드 가운데 하나: 한 운동 → 맞음을 기다리는 제안 → 그 밖의 줄 차례로 고른다
+  function sameEntry(s, name) {
+    var k = U.norm(name), hit = null, rank = function (e) { return perf(e) ? 2 : e.need ? 1 : 0; };
+    if (k) (s.entries || []).forEach(function (e) { if (U.norm(e.name) === k && (!hit || rank(e) > rank(hit))) hit = e; });
+    return hit;
+  }
+  // 이 줄(e) 말고 같은 이름의 운동이 이미 들어 있거나(한 운동) 맞음을 기다리는가. 그런 줄을 완료로 바꾸면 회원에게 같은 운동이 두 번 나간다
+  function twinOf(s, e) { var t = sameEntry(s, e.name); return t && t !== e && !perf(e) && (perf(t) || t.need) ? t : null; }
+  // 완료한 세트가 없는 줄(계획에서 왔거나 손으로 넣은 것)을 그 자리에서 제안으로 바꾼다. 사진·메모·직접 쓴 피드백은 그대로 두고, 바꾸기 전 모습은 e.was 에 적어 둔다(unNeed 가 되돌린다).
+  // AI가 숫자를 듣지 못했으면 적혀 있던 숫자를 완료 표시 없이 둔다
+  function toNeed(e, sets, unit, ev, fb) {
+    var w = { sets: U.clone(e.sets || []), unit: e.unit || 'rep', src: e.src || 'manual' };
+    if (e.touched) w.touched = true;
+    ['fb', 'ai', 'aiNew', 'fbAi'].forEach(function (k) { if (e[k] != null) w[k] = U.clone(e[k]); });
+    if (L.filledSets({ sets: sets || [] }).length) { e.sets = aiSets(sets); if (unit) e.unit = unit; }
+    else (e.sets || []).forEach(function (x) { x.done = false; delete x.off; });
+    e.was = w; e.need = true; e.src = 'ai'; e.aiNew = true; e.ai = ev; delete e.touched; delete e.fbAi;
+    if (!e.fbEd) e.fb = fb;
+  }
+  function unNeed(e) {
+    var w = e.was; e.sets = w.sets || []; e.unit = w.unit || e.unit; e.src = w.src || 'plan';
+    ['need', 'was', 'ai', 'aiNew', 'fbAi', 'touched'].forEach(function (k) { delete e[k]; });
+    if (!e.fbEd) delete e.fb;
+    if (w.touched) e.touched = true;
+    ['fb', 'ai', 'aiNew', 'fbAi'].forEach(function (k) { if (w[k] != null && !(k === 'fb' && e.fbEd)) e[k] = w[k]; });
+  }
+  // 앞선 정리가 제안했는데(또는 다시 고치는 1.7 일지에 있던 운동인데) 답하지 않은 채 이번 결과에서 빠진 운동. 말없이 없애지 않고 '확인이 필요한 항목'에 둔다(lost: 1)
+  function lostRow(s, e) {
+    var a = e.ai || {}, q = String(a.q || ''), x = { name: e.name, part: e.part || '기타', why: s.reopened && !s.ai2 ? '지난 일지에 있던 운동인데 이번 정리에서는 찾지 못했습니다' : '앞선 정리에는 있었는데 이번 정리에서는 나오지 않은 운동입니다',
+      q: q, seg: q && typeof a.seg === 'number' ? a.seg : -1, said: String(a.said || ''), unit: e.unit || 'rep', sets: L.filledSets(e).map(function (t) { return { w: t.w, r: t.r }; }), fb: hasFb(e) ? entryFb(e) : null, lost: 1 };
+    if (a.miss && a.miss.length) x.miss = a.miss;
+    if (e.note) x.note = String(e.note);   // 회원이 보던 메모. 다시 넣으면 함께 돌아온다
+    return x;
+  }
   function applyAi(s, r) {
     r = r || {};
     var no = s.aiNo || {}, noFb = { w: '', f: '', c: [] }, noEv = { q: '', seg: -1, conf: 'medium', said: '' };
-    var old = {}, lost = [], act = document.activeElement, onE = (act && act.getAttribute && act.getAttribute('data-e')) || '', ed = s.edited || {};
-    // 지난 정리가 제안했고 아직 확인하지 않은 운동은 새 결과로 바꾼다. 계획에서 온 줄은 계획 줄로 되돌리고, 손댄 제안과 지금 그 카드의 칸에 글을 치고 있는 제안은 그대로 남긴다.
+    var old = {}, lost = [], gone = [], act = document.activeElement, onE = (act && act.getAttribute && act.getAttribute('data-e')) || '', ed = s.edited || {};
+    // 지난 정리가 제안했고 아직 확인하지 않은 운동은 새 결과로 바꾼다. 계획에서 왔거나 손으로 넣은 줄은 그 모습으로 되돌리고, 손댄 제안과 지금 그 카드의 칸에 글을 치고 있는 제안은 그대로 남긴다.
     s.entries = (s.entries || []).filter(function (e) {
       if (!(e.src === 'ai' && e.need) || e.touched || (e.id && e.id === onE)) return true;
-      if (e.was) { e.sets = e.was.sets || []; e.unit = e.was.unit || e.unit; e.src = 'plan'; delete e.need; delete e.ai; delete e.fb; delete e.aiNew; delete e.was; return true; }
+      gone.push(lostRow(s, e));
+      if (e.was) { unNeed(e); return true; }
       lost.push(e.name); if (!old[U.norm(e.name)]) old[U.norm(e.name)] = e;
       return false;
     });
+    // 이름 하나에 카드 하나: 한 운동 → 맞음을 기다리는 카드 → 그 밖의 줄 차례로 짝을 찾는다
     var have = {};
-    s.entries.forEach(function (e) { var k = U.norm(e.name); if (k && (!have[k] || (!perf(have[k]) && perf(e)))) have[k] = e; });
+    s.entries.forEach(function (e) { var k = U.norm(e.name); if (k && !have[k]) have[k] = sameEntry(s, k); });
     (r.exercises || []).forEach(function (p) {
       if (!p || !p.name) return;
       var k = U.norm(p.name); if (!k || no[k]) return;   // 트레이너가 아님이라고 한 이름은 다시 제안하지 않는다
@@ -1466,30 +1546,35 @@
         if (ex.need) { if (ev.seg === 0 && ex.touched && has(L, 'saidSets')) askSay(s, ex, Object.assign({ q: ev.q }, L.saidSets(L.filledSets(ex), ex.unit, p, ev.q))); ex.ai = ev; if (!ex.fbEd && (!hasFb(ex) || hasFb({ fb: fb }))) ex.fb = fb; return; }
         // 이미 한 운동으로 확인된 것: 피드백이 비어 있을 때만 채운다(트레이너가 일부러 지운 피드백은 비워 둔다)
         if (perf(ex)) { if (!hasFb(ex) && !ex.fbEd) { ex.fb = fb; if (!ex.ai) ex.fbAi = {}; } return; }
-        // 계획에서 들어와 손대지 않은 줄: 그 줄을 제안으로 바꾼다(AI가 세트를 들었으면 그 세트, 아니면 계획한 세트를 완료 표시 없이)
-        if (ex.src === 'plan' && !ex.touched && !setsDone(ex)) {
-          ex.was = { sets: U.clone(ex.sets || []), unit: ex.unit || 'rep' };
-          if (p.sets && p.sets.length) { ex.sets = aiSets(p.sets); if (p.unit) ex.unit = p.unit; }
-          else (ex.sets || []).forEach(function (x) { x.done = false; });
-          ex.need = true; ex.src = 'ai'; ex.aiNew = true; ex.ai = ev; ex.fb = fb;
-          return;
-        }
+        // 완료한 세트가 없는 줄(계획에서 왔거나 손으로 넣은 것): 카드를 하나 더 만들지 않고 그 줄을 제안으로 바꾼다
+        toNeed(ex, p.sets, p.unit, ev, fb); return;
       }
       // 같은 운동을 지난 정리도 제안했으면 그 기록(id)을 이어 쓴다: 화면에 남은 카드의 칸이 없는 운동을 가리키지 않게
       var e = Object.assign(old[k] || { id: p.id || U.uid('e') }, { name: String(p.name).slice(0, 40), part: p.part || '기타', unit: p.unit || 'rep', sets: aiSets(p.sets), note: p.note || '', src: 'ai', aiNew: true, need: true, ai: ev, fb: fb });
       s.entries.push(e); have[k] = e;
     });
+    // 이번 결과에 없지만 트레이너가 사진·영상을 찍어 둔 제안은 카드째로 남겨 다시 묻는다(찍은 것이 말없이 없어지지 않게)
+    Object.keys(old).forEach(function (k) { var e = old[k]; if ((e.media || []).length && !have[k] && !no[k]) { s.entries.push(e); have[k] = e; } });
     // 손으로 넣은 운동에 대한 피드백
     (r.fbManual || []).forEach(function (x) { var ex = x && have[U.norm(x.name)]; if (ex && perf(ex) && !hasFb(ex) && !ex.fbEd && x.fb && typeof x.fb === 'object') { ex.fb = x.fb; ex.fbAi = {}; } });   // fbAi: AI가 쓴 피드백이라는 표시(composeAi 가 지운 운동을 말하는 줄을 뺄 수 있게)
     // 이미 확인했거나 손으로 적은 운동의 숫자를 말로 정리하며 다르게 말한 것: 기록은 그대로 두고 카드에서 묻는다
     (r.diff || []).forEach(function (x) { var ex = x && have[U.norm(x.name)]; if (ex && !ex.need && perf(ex)) askSay(s, ex, x); });
+    // 답하지 않은 채 이번 결과에서 빠진 운동(gone)과, 앞에서 그렇게 두었는데 아직 답하지 않은 것. 이번 결과에 이름이 같거나 한쪽에 들어 있는 운동이 있으면 빠진 것이 아니다
+    var sus = (r.suspects || []).filter(function (x) { return x && x.name && !no[U.norm(x.name)]; });
+    gone.forEach(function (x) { if (s.susAsk) delete s.susAsk[U.norm(x.name)]; });
+    var now = s.entries.filter(function (e) { return e.need || perf(e); }).concat(sus);
+    gone.concat(((s.ai2 && s.ai2.suspects) || []).filter(function (x) { return x && x.lost === 1 && x.name; })).forEach(function (x) {
+      var k = U.norm(x.name);
+      if (!k || no[k] || now.some(function (e) { return likeName(e.name, x.name); }) || sus.some(function (e) { return U.norm(e.name) === k; })) return;
+      sus.push(x); lost = lost.filter(function (n) { return U.norm(n) !== k; });
+    });
     // 앞에서 일지에 올랐던 이름(seen)과 이번에 빠진 제안, 트레이너가 뺀 운동의 이름을 이어 적는다: 그 운동을 말하는 문장과 계획이 남지 않는다.
     // 이번에 더 긴 이름(바벨 스쿼트)으로 정리된 운동의 짧은 이름(스쿼트)은 빠진 것이 아니다.
-    var seen = ((s.ai2 && s.ai2.seen) || []).concat(lost).filter(function (n) { var k = U.norm(n); return k && !s.entries.some(function (e) { return U.norm(e.name).indexOf(k) >= 0; }); }).concat(goneOf(s));
+    var seen = ((s.ai2 && s.ai2.seen) || []).concat(lost).filter(function (n) { var k = U.norm(n); return k && !s.entries.some(function (e) { return U.norm(e.name).indexOf(k) >= 0; }) && !sus.some(function (x) { return x.lost && U.norm(x.name) === k; }); }).concat(goneOf(s));
     s.ai2 = {
       v: 2, q: r.quality || '', why: r.why || '', model: r.model || '', mode: r.mode || '', at: Date.now(),
       sum: r.sum || [], coach: r.coach || [], hw: r.hw || [], hl: r.hl || [], cond: r.cond || '', said: r.said || [], tnote: r.tnote || '', uncertain: r.uncertain || [],
-      suspects: (r.suspects || []).filter(function (x) { return x && x.name && !no[U.norm(x.name)]; }), seen: seen
+      suspects: sus, seen: seen
     };
     s.uncertain = s.ai2.uncertain;
     // 고치지 않은 칸에 남은 글은 지난 정리(1.7 이 쓴 것 포함)의 것이다. 비우고 새 결과로만 채운다(빈 칸은 organize 끝의 fallbackDraft 가 규칙으로 채운다)
@@ -1644,7 +1729,7 @@
     var ok = {}, bad = {};
     ((s.ai2 && s.ai2.said) || []).forEach(function (x) { var k = U.norm(x && x.name); if (k) ok[k] = 1; });
     (s.entries || []).forEach(function (e) { var k = U.norm(e.name); if (k) ok[k] = 1; });
-    Object.keys(s.aiNo || {}).concat(goneOf(s), ((s.ai2 && s.ai2.seen) || []).map(function (n) { return U.norm(n); })).forEach(function (k) { if (k && !ok[k]) bad[k] = 1; });
+    Object.keys(s.aiNo || {}).concat(goneOf(s), ((s.ai2 && s.ai2.seen) || []).concat(((s.ai2 && s.ai2.suspects) || []).map(function (x) { return x && x.lost ? x.name : ''; })).map(function (n) { return U.norm(n); })).forEach(function (k) { if (k && !ok[k]) bad[k] = 1; });
     var bl = Object.keys(bad); if (!bl.length) return false;
     var names = teller(Object.keys(ok), bl);
     function cut(q) {
@@ -1917,6 +2002,7 @@
       if (e.need) return;   // AI가 찾은 운동은 맞음/아님으로 따로 확인한다
       var f = L.filledSets(e);
       if (!f.length || f.some(function (x) { return x.done; }) !== part || f.every(function (x) { return x.done; })) return;
+      if (!part && twinOf(s, e)) return;   // 같은 이름의 운동이 이미 들어 있다
       f.forEach(function (x) { x.done = true; delete x.off; }); touch(s, e); n++; ch.push(e);
     });
     if (!n) return;
@@ -2049,8 +2135,7 @@
   A.susAdd = function (el) {
     var s = curSession(), l = s && s.ai2 && s.ai2.suspects, i = +el.getAttribute('data-i'), x = l && l[i]; if (!x || !x.name) return;
     l.splice(i, 1);
-    var k = U.norm(x.name), ex = null;
-    (s.entries || []).forEach(function (e) { if (U.norm(e.name) === k && (!ex || (!perf(ex) && perf(e)))) ex = e; });
+    var k = U.norm(x.name), ex = sameEntry(s, x.name);
     if (s.aiNo && s.aiNo[k]) delete s.aiNo[k];
     var sets = (x.sets || []).slice(0, 12).map(function (st) { var w = st && st.w != null ? st.w : null, r = st && st.r != null ? st.r : null; return { w: w, r: r, done: w != null || r != null }; });
     var fb = x.fb && typeof x.fb === 'object' ? x.fb : null;
@@ -2060,7 +2145,7 @@
     } else {
       var mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), seg = evSeg(s, x.q);
       if (!sets.length) sets.push({ w: null, r: null, done: false });
-      ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : '기타', unit: x.unit || (hit ? mx.u : '') || 'rep', sets: sets, note: '', src: 'ai', did: true, touched: true };
+      ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : '기타', unit: x.unit || (hit ? mx.u : '') || 'rep', sets: sets, note: x.note || '', src: 'ai', did: true, touched: true };
       if (seg >= 0) ex.ai = { q: String(x.q), seg: seg, conf: 'low', said: '' };   // 원문에서 찾은 글만 근거로 남긴다
       if (fb) ex.fb = fb;
       s.entries = s.entries || []; s.entries.push(ex);
@@ -2070,16 +2155,14 @@
   };
   // 받아쓴 글에 없는 숫자나 문장이 든 항목은 확인 전 카드로만 올린다(맞음을 눌러야 회원에게 나간다)
   function susCard(s, i) {
-    var x = s.ai2.suspects.splice(i, 1)[0], k = U.norm(x.name), mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), ex = null;
-    (s.entries || []).forEach(function (e) { if (U.norm(e.name) === k && !ex) ex = e; });
+    var x = s.ai2.suspects.splice(i, 1)[0], k = U.norm(x.name), mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), ex = sameEntry(s, x.name);
     if (ex && (ex.need || perf(ex))) return;
     var ai = { q: String(x.q || ''), seg: typeof x.seg === 'number' ? x.seg : -1, conf: 'low', said: String(x.said || '') }, fb = x.fb && typeof x.fb === 'object' ? x.fb : { w: '', f: '', c: [] };
     if (x.miss && x.miss.length) ai.miss = x.miss;
     s.entries = s.entries || [];
-    if (!ex) { ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : '기타', note: '' }; s.entries.push(ex); }
-    else if (ex.src === 'plan') ex.was = { sets: U.clone(ex.sets || []), unit: ex.unit || 'rep' };
-    ex.unit = x.unit || (hit ? mx.u : '') || ex.unit || 'rep'; ex.sets = aiSets(x.sets); ex.src = 'ai'; ex.aiNew = true; ex.need = true; ex.ai = ai;
-    if (!ex.fbEd && !hasFb(ex)) ex.fb = fb;
+    if (ex) { toNeed(ex, x.sets, x.unit, ai, fb); return; }
+    ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : '기타', note: x.note || '' }; s.entries.push(ex);
+    ex.unit = x.unit || (hit ? mx.u : '') || ex.unit || 'rep'; ex.sets = aiSets(x.sets); ex.src = 'ai'; ex.aiNew = true; ex.need = true; ex.ai = ai; ex.fb = fb;
   }
   A.susDrop = function (el) {
     var s = curSession(), l = s && s.ai2 && s.ai2.suspects, i = +el.getAttribute('data-i'), x = l && l[i]; if (!x) return;
@@ -2171,12 +2254,12 @@
         blob = await Media.record(function (left) { var t = $('cam-t'); if (t) t.textContent = Math.ceil(left / 1000) + '초'; });
       }
     } catch (err) { c.busy = false; if (btn) btn.textContent = c.kind === 'v' ? '녹화 시작' : '찍기'; toast((err && err.message) || '찍지 못했습니다.', 'warn'); return; }
-    closeCam();
+    if (sheetOpen === 'cam') closeCam(); else { try { Media.stopCam(); } catch (e) { } ui.cam = null; }   // 찍는 사이에 자동 종료로 창이 바뀌었으면 그 창은 닫지 않는다
     if (blob.size > Media.MAX_BYTES) { toast('파일이 너무 커서 올리지 않았습니다. 더 짧게 찍어 주세요.', 'warn', 5000); return; }
     var s = M.session(c.sid), e = s && entryOf(s, c.eid), m = s && M.member(s.memberId); if (!e || !m) return;
     var k = Media.keyFor(m, s.id, e.id, blob.type); M.putMember(m);
     (e.media = e.media || []).push({ k: k, t: c.kind, at: Date.now(), up: 0 });
-    M.putSession(s); refreshEntries(s);
+    M.putSession(s); if (curSession() === s) refreshEntries(s);
     toast(c.kind === 'v' ? '영상을 올리는 중입니다.' : '사진을 올리는 중입니다.');
     await Media.enqueue(k, blob);
   };
@@ -2626,18 +2709,25 @@
   };
   // ---- 일지 확정
   // pre: 방금 이 확정에 앞서 한 일(수업 확인·차감). 확정 알림에 함께 적는다.
-  function doFinalize(s, pre) {
-    M.flush();
+  // 확정할 때 회원에게 나갈 모습으로 만든다. 확정하기 전에 보여 주는 창(lateRows)도 수업을 베낀 것에 이것을 불러, 보인 것과 나가는 것이 같게 한다
+  function finShape(s) {
     // 확인하지 않은 제안은 뺀다. 한 운동은 숫자가 없어도 남기고, 하지 않았더라도 무게·횟수가 적힌 줄은 예전처럼 남긴다(다음 계획에 쓴다).
     dropNeeds(s);
     var kept = function (e) { return perf(e) || L.filledSets(e).length; }, out = (s.entries || []).filter(function (e) { return !kept(e); });
     s.entries = (s.entries || []).filter(kept); cutShots(s, out);
-    // 아직 도는 정리·계획은 여기서 끊는다(늦게 온 결과는 organize·planAi 가 버린다)
-    delete ui.orgBusy[s.id]; delete ui.orgAgain[s.id]; delete ui.planBusy[s.id]; ui.finO = null;
     if (s.planState === 'run') s.planState = '';
     composeAi(s);
     prunePlan(s); rulePlan(s);
     fallbackDraft(s);
+    return s;
+  }
+  function doFinalize(s, pre) {
+    M.flush();
+    // 아직 도는 정리·계획은 여기서 끊는다(늦게 온 결과는 organize·planAi 가 버린다)
+    delete ui.orgBusy[s.id]; delete ui.orgAgain[s.id]; delete ui.planBusy[s.id]; ui.finO = null;
+    finShape(s);
+    // 앞선 정리에서 나왔다가 빠진 운동은 여기까지 오면서 물었다. 다시 고치기로 열어 다시 정리해도 또 꺼내지 않는다
+    ((s.ai2 && s.ai2.suspects) || []).forEach(function (x) { if (x && x.lost) x.lost = 2; });
     if (reportReady(s).ok) delete s.emptyOk;
     if (!s.confirm) { delete s.autoWait; delete s.autoMiss; }   // 확인 없이 확정했으므로 늦은 자동 확인도 하지 않는다
     // "지금 확정"을 고른 뒤 확정하기 전에 도착한 글도 확정한 뒤에 온 글처럼 표시한다
@@ -2675,7 +2765,8 @@
     var miss = need.filter(missNum).length, only = miss === need.length;
     o.seen = {}; need.forEach(function (e) { o.seen[e.id] = needSig(e); });
     openSheet('needgate', '음성에서 찾은 운동 ' + need.length + '개를 아직 확인하지 않았습니다', '<div class="gate"><p class="sub">' + (o.fresh ? '묻는 사이에 새로 찾은 운동이 있습니다. ' : '') +
-      (only ? '' : '회원 리포트에는 맞음으로 확인한 운동만 나갑니다.' + (miss ? ' ' : '')) + (miss ? missText(miss, need) : '') + '</p>' + quoteRows(need) +
+      (only ? '' : '회원 리포트에는 맞음으로 확인한 운동만 나갑니다.' + (miss ? ' ' : '')) + (miss ? missText(miss, need) : '') +
+      (need.some(function (e) { return (e.media || []).length; }) ? ' 빼면 이 운동의 사진·영상도 지웁니다.' : '') + '</p>' + quoteRows(need) +
       '<div class="btn-col">' + (only ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button>'
         : '<button class="btn primary" data-act="finOkAll">모두 맞음으로 확정</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="needBack">돌아가서 확인</button>') + '</div></div>');
   }
@@ -2688,8 +2779,8 @@
       return k && !asked[k] && !no[k] && !have[k] && !/^(다음에 하겠다고|이름만 나온)/.test(String(x.why || ''));
     });
   }
-  // why = 확신하지 못한 까닭, off = AI가 적은 근거 문장이 받아쓴 글에 없음(실제로 한 말처럼 보이지 않게 한다)
-  function heldRow(x) { return { why: x.why || '', off: x.seg < 0, name: x.name, unit: x.unit || 'rep', sets: Array.isArray(x.sets) ? x.sets : [], ai: { q: x.q, miss: x.miss } }; }
+  // why = 확신하지 못한 까닭, off = AI가 적은 근거 문장이 받아쓴 글에 없음(실제로 한 말처럼 보이지 않게 한다). 근거 문장이 처음부터 없던 1.7 의 운동(lost)은 그렇게 보지 않는다
+  function heldRow(x) { return { why: x.why || '', off: x.seg < 0 && !(x.lost && !x.q), name: x.name, unit: x.unit || 'rep', sets: Array.isArray(x.sets) ? x.sets : [], ai: { q: x.q, miss: x.miss } }; }
   function heldGate(s, o, held) {
     var rows = held.map(heldRow), odd = rows.some(function (e) { return e.off || missNum(e); });   // 받아쓴 글에 없는 숫자나 문장이 섞여 있으면 추가를 앞세우지 않는다
     o.held = {}; rows.forEach(function (e) { o.held[U.norm(e.name)] = needSig(e); });
@@ -2709,19 +2800,24 @@
   }
   function lateRows(s) {
     var p = finSnap, r = { ai: [], plan: [] }; if (!p || p.sid !== s.id) return r;
+    s = finShape(U.clone(s));
     if ((s.aiAt || 0) !== p.aiAt) {
       SEE_F.forEach(function (f) { var t = String(s[f[0]] || '').trim(); if (t !== p.f[f[0]].trim()) r.ai.push([f[1], t || '(비었습니다)']); });
       perfEntries(s).forEach(function (e) { var t = fbText(e); if (t && t !== (p.fb[e.id] || '')) r.ai.push([e.name + ' 피드백', t]); });
     }
-    if ((s.planAt || 0) !== p.planAt && s.next && s.next.by === 'ai' && s.next.items && s.next.items.length && JSON.stringify(s.next) !== p.plan) {
+    // 일지 확정을 누를 때 보이던 AI 계획의 운동이 하나도 남지 않고 규칙으로 만든 계획으로 바뀌었는가(묻는 창에서 그 운동들을 뺐을 때)
+    var was = JSON.parse(p.plan), nx = s.next, names = function (q) { return ((q && q.items) || []).map(function (it) { return U.norm(it && it.name); }).filter(Boolean); }, now = names(nx);
+    r.swap = !!(was && was.by === 'ai' && names(was).length && now.length && nx.by !== 'ai' && !names(was).some(function (k) { return now.indexOf(k) >= 0; }));
+    if (r.swap || ((s.planAt || 0) !== p.planAt && nx && nx.by === 'ai' && now.length && JSON.stringify(nx) !== p.plan)) {
       if (s.next.focus) r.plan.push(['다음 수업 초점', s.next.focus]);
       s.next.items.forEach(function (it) { r.plan.push(['다음 수업 · ' + it.name, [L.planItemText(it), it.note].filter(Boolean).join(' · ')]); });
     }
     return r;
   }
   function lateGate(s, r) {
-    var what = [r.ai.length ? 'AI 정리' : '', r.plan.length ? '다음 수업 계획' : ''].filter(Boolean).join('와 ');
-    openSheet('lategate', '묻는 사이에 ' + what + (r.plan.length ? '이' : '가') + ' 들어왔습니다', '<div class="gate"><p class="sub">일지 확정을 누를 때는 없던 내용입니다. 이대로 확정하면 회원에게 나갑니다.</p><div class="gate-list">' +
+    var what = [r.ai.length ? 'AI 정리' : '', r.plan.length && !r.swap ? '다음 수업 계획' : ''].filter(Boolean).join('와 ');
+    openSheet('lategate', !r.swap ? '묻는 사이에 ' + what + (r.plan.length ? '이' : '가') + ' 들어왔습니다' : r.ai.length ? '묻는 사이에 AI 정리가 들어오고 다음 수업 계획이 바뀌었습니다' : '다음 수업 계획이 바뀌었습니다',
+      '<div class="gate"><p class="sub">' + (r.swap ? 'AI가 짠 계획에 있던 운동이 모두 빠져 규칙으로 계획을 다시 만들었습니다.' + (r.ai.length ? ' 새로 들어온 글도 아래에 있습니다.' : '') : '일지 확정을 누를 때는 없던 내용입니다.') + ' 이대로 확정하면 회원에게 나갑니다.</p><div class="gate-list">' +
       r.ai.concat(r.plan).map(function (x) { return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(x[0]) + '</span><span class="row-s q">' + esc(x[1]) + '</span></span></div>'; }).join('') +
       '</div><div class="btn-col"><button class="btn primary" data-act="finLateBack">돌아가서 확인</button><button class="btn tonal" data-act="finLateOk">그대로 확정</button></div></div>');
   }
@@ -2778,22 +2874,39 @@
   A.finSayUse = function () { finSay(true); };
   A.finSayKeep = function () { finSay(false); };
   A.finSayBack = function () { backTo('#entries .say'); };
-  // 손으로 넣어 무게·횟수까지 적혀 있는데 완료한 세트가 하나도 없는 운동. 계획에서 온 줄을 하지 않은 것은 묻지 않는다.
-  function handList(s) { return (s.entries || []).filter(function (e) { return e && e.name && !e.need && e.src !== 'plan' && !perf(e) && L.filledSets(e).length > 0; }); }
+  // 손으로 넣어 무게·횟수가 적혀 있거나 사진·영상을 찍어 두었는데 완료한 세트가 하나도 없는 운동. 계획에서 온 줄을 하지 않은 것은 묻지 않는다.
+  function handList(s) { return (s.entries || []).filter(function (e) { return e && e.name && !e.need && e.src !== 'plan' && !perf(e) && (L.filledSets(e).length > 0 || (e.media || []).length > 0); }); }
+  // 이미 일지에 든 운동과 이름이 같거나 비슷한 줄은 그 운동을 함께 보여 준다. 적힌 대로 넣으면 같은 운동이 두 번 나가므로 모두 그런 줄이면 빼는 쪽을, 섞여 있으면 돌아가서 고르는 쪽을 앞세운다
   function handGate(o, l) {
-    o.hand = {}; l.forEach(function (e) { o.hand[e.id] = needSig(e); });
+    var s = M.session(o.sid); o.hand = {}; l.forEach(function (e) { o.hand[e.id] = needSig(e); });
+    var like = 0, same = 0, rows = l.map(function (e) {
+      var t = twinOf(s, e), in1 = t ? [t] : perfEntries(s).filter(function (p) { return likeName(p.name, e.name); });
+      if (t) same++;
+      if (!in1.length) return L.filledSets(e).length ? e : Object.assign({}, e, { why: '숫자 없이 사진·영상만 있습니다' });
+      like++; return Object.assign({}, e, { why: '이미 들어 있는 운동: ' + in1.map(function (p) { return (p.name + ' ' + L.setsSummary(p, true)).trim(); }).join(', ') });
+    }), main = !like ? 0 : like === l.length ? 1 : 2, cls = function (i) { return main === i ? 'primary' : i === 2 ? 'ghost' : 'tonal'; };
+    var bs = [same === l.length ? '' : '<button class="btn ' + cls(0) + '" data-act="finHandOk">적힌 대로 한 것으로 하고 확정</button>', '<button class="btn ' + cls(1) + '" data-act="finHandDrop">빼고 확정</button>', '<button class="btn ' + cls(2) + '" data-act="finHandBack">돌아가서 확인</button>'];
     openSheet('handgate', '완료 표시가 없는 운동 ' + l.length + '개가 있습니다', '<div class="gate"><p class="sub">직접 넣은 운동인데 완료한 세트가 없습니다. 이대로 확정하면 회원 리포트에 나가지 않습니다. 오늘 한 운동입니까?' +
-      (l.some(function (e) { return (e.media || []).length; }) ? ' 빼면 이 운동의 사진·영상도 지웁니다.' : '') + '</p>' + quoteRows(l) +
-      '<div class="btn-col"><button class="btn primary" data-act="finHandOk">적힌 대로 한 것으로 하고 확정</button><button class="btn tonal" data-act="finHandDrop">빼고 확정</button><button class="btn ghost" data-act="finHandBack">돌아가서 확인</button></div></div>');
+      (like ? ' 이미 들어 있는 운동과 같은 것이면 빼 주세요.' : '') + (same && same < l.length ? ' 이름까지 같은 줄은 적힌 대로 확정해도 더하지 않습니다.' : '') +
+      (l.some(function (e) { return (e.media || []).length && !twinOf(s, e); }) ? ' 빼면 이 운동의 사진·영상도 지웁니다.' : '') + '</p>' + quoteRows(rows) +
+      '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
   function finHand(drop) {
     var s = curSession(), p = ui.finO, m = (s && p && p.sid === s.id && p.hand) || {}, o = finOpt(s); if (!s || s.status !== 'draft') return;
-    var l = handList(s).filter(function (e) { return m[e.id] === needSig(e); });
+    var twin = false, l = handList(s).filter(function (e) { return m[e.id] === needSig(e); });
+    // 같은 이름의 운동이 이미 들어 있는 줄에 찍어 둔 사진은 그 운동으로 옮긴다
+    var shots = function (e) { var t = twinOf(s, e); if (t && (e.media || []).length) { t.media = (t.media || []).concat(e.media); e.media = []; } return t; };
     if (l.length && drop) {
+      l.forEach(shots);
       s.entries = s.entries.filter(function (e) { return l.indexOf(e) < 0; });
       cutShots(s, l); dropOldText(s, l.map(function (e) { return e.name; }));
-    } else l.forEach(function (e) { L.filledSets(e).forEach(function (x) { x.done = true; delete x.off; }); touch(s, e); numPlan(s, e); });
-    if (l.length) afterConfirm(s);
+    } else l = l.filter(function (e) {
+      // 같은 이름의 운동이 이미 들어 있으면 완료로 바꾸지 않는다
+      if (shots(e)) { s.entries = s.entries.filter(function (x) { return x !== e; }); twin = true; return false; }
+      var f = L.filledSets(e); f.forEach(function (x) { x.done = true; delete x.off; }); if (!f.length) e.did = true;
+      touch(s, e); numPlan(s, e); return true;
+    });
+    if (l.length || twin) afterConfirm(s);
     finalizeNext(s, o);
     if (!drop) l.forEach(function (e) { tellNum(s, e); });
   }
@@ -2940,13 +3053,19 @@
   A.preview = async function () {
     var s = curSession(); if (!s) return; M.flush();
     var m = M.member(s.memberId);
-    if (s.status === 'done' && liveFor(m)) { previewSheet(await logPreviewUrl(m.id), 'share', '', m.ridSharedAt ? '주소 다시 보내기' : '회원에게 보내기'); return; }
+    if (s.status === 'done' && liveFor(m)) {
+      var lu = await logPreviewUrl(m.id); if (curSession() !== s || sheetOpen) return;
+      previewSheet(lu, 'share', '', m.ridSharedAt ? '주소 다시 보내기' : '회원에게 보내기'); return;
+    }
     // 아직 보낼 수 없는 초안이면(shareGate) 이유를 적고, 누를 수 없는 보내기 대신 할 일을 단추로 둔다
     var n = s.status === 'done' ? 0 : needEntries(s).length, url = await reportUrl(outPayload(s));
+    if (curSession() !== s || sheetOpen) return;   // 만드는 사이에 다른 수업으로 넘어갔거나 다른 창이 떴다
     if (s.aiState === 'wait' || s.aiState === 'run') previewSheet(url, 'sheetClose', '', '정리가 끝날 때까지 기다리기', 'AI 정리가 아직 끝나지 않아 지금까지의 내용만 보입니다.');
     else if (n) previewSheet(url, 'needBack', '', '돌아가서 확인', '확인하지 않은 운동 ' + n + '개는 빠져 있습니다. 맞음을 누르면 들어갑니다.');
+    else if (s.status !== 'done') previewSheet(url, 'prevFinal', '', '일지 확정');   // 확정하지 않은 일지는 보내지 않는다
     else previewSheet(url, 'share');
   };
+  A.prevFinal = function () { closeSheet(); return A.finalize(); };
   // 운동일지 주소를 처음 보내거나 다시 보낸다. 저장 서버가 받지 못하면 이번 수업 링크로 보낸다.
   async function sendLive(m) {
     toast('운동일지 주소를 준비하는 중입니다.');
@@ -2959,10 +3078,9 @@
     if (ok) { m.ridSharedAt = Date.now(); M.putMember(m); }
     return { ok: true, sent: ok };
   }
-  // 보내기 전에: AI 정리가 도는 중이면 기다리게 하고, 회원에게 보일 내용이 없으면 먼저 묻는다
+  // 보내기 전에: 확정하지 않은 일지는 보내지 않고(확정할 때 묻는 것을 건너뛰게 된다), 회원에게 보일 내용이 없으면 먼저 묻는다
   function shareGate(s) {
-    if (s.aiState === 'wait' || s.aiState === 'run') { toast('AI 정리가 끝난 뒤 보낼 수 있습니다.', 'warn', 4000); return false; }
-    if (s.status !== 'done' && needEntries(s).length) { toast('음성에서 찾은 운동을 맞음/아님으로 확인한 뒤 보낼 수 있습니다.', 'warn', 4500); return false; }
+    if (s.status !== 'done') { toast('일지를 확정한 뒤 보낼 수 있습니다.', 'warn', 4000); return false; }
     if (!reportReady(s).ok && !s.emptyOk) { emptySheet(s); return false; }
     return true;
   }
@@ -3456,7 +3574,11 @@
       if (!dump || dump.app !== 'ngpt' || !dump.data) { toast('이 앱의 백업 파일이 아닙니다.', 'warn', 4000); return; }
       var n = (dump.data.members || []).length, k = (dump.data.sessions || []).length;
       confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.', '가져오기', async function () {
-        await DB.importAll(dump); await M.load(); toast('백업을 가져왔습니다.'); render(false);
+        M.flush();
+        try { await DB.importAll(dump); }
+        catch (e) { toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
+        try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
+        toast('백업을 가져왔습니다.'); render(false);
       }, true);
     };
     rd.readAsText(file);
@@ -3509,9 +3631,11 @@
       if (ev.type === 'change' && el._seen === el.value) return;
       el._seen = el.value;
     }
+    // 다른 수업의 칸에서 온 입력은 받지 않는다(data-s = 그 칸을 그린 수업)
+    var ds = el.getAttribute('data-s'); if (ds && ((cur.name !== 'lesson' && cur.name !== 'review') || ds !== cur.id)) return;
     if (k && I[k]) { try { I[k](el, ev); } catch (e) { fail(e); } return; }
     if (el.id === 'period-text') {
-      var m = M.member(cur.id); if (!m) return;
+      var m = cur.name === 'period' ? M.member(cur.id) : null; if (!m) return;
       m.period = { text: el.value, at: Date.now() };
       clearTimeout(perT); perT = setTimeout(function () { M.putMember(m); }, 600);
     } else if (el.id === 'imp-file' && ev.type === 'change') importFile(el);
@@ -3521,7 +3645,7 @@
   document.addEventListener('input', onInp);
   document.addEventListener('change', onInp);
   document.addEventListener('focusout', function () { if (ui.staleReview) setTimeout(flushStale, 200); });
-  g.addEventListener('hashchange', function () { M.flush(); closeSheet(); ui.staleReview = false; render(false); });
+  g.addEventListener('hashchange', function () { blurOut(); M.flush(); closeSheet(); ui.staleReview = false; render(false); });
   // 화면을 떠날 때: 열어 둔 "말로 정리하기" 창에 적던 글까지 담고 저장한다(뒤에 있는 앱은 아무 말 없이 꺼질 수 있다)
   function leaveSave() {
     if (lockLost) return;
@@ -3532,7 +3656,7 @@
     if (lockLost) return;
     if (document.visibilityState === 'visible') {
       try { Rec.heal(); } catch (e) { }
-      tick(); pump(); flushStale();
+      tick(); pump(); upTick(true); flushStale();
       var lv = M.live(); if (lv) resumeRec(lv);
       recoverAi();
     }
@@ -3629,7 +3753,12 @@
     if (!mine) { lockNotice(false); return; }
     if (g.visualViewport) { try { g.visualViewport.addEventListener('resize', syncKb); g.visualViewport.addEventListener('scroll', syncKb); } catch (e) { } }
     try { await M.load(); }
-    catch (e) { $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>앱을 열지 못했습니다</h2><p>저장소를 읽지 못했습니다. 브라우저를 완전히 닫았다가 다시 열어 주세요.</p></section></main>'; return; }
+    catch (e) {
+      document.body.className = 'no-tabs';
+      $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>저장소를 열지 못했습니다</h2><p>자료는 이 폰에 그대로 있습니다. 앱을 완전히 닫았다가 다시 여세요.</p>' +
+        '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button></div></section></main>';
+      return;
+    }
     ui.inapp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test((g.navigator && navigator.userAgent) || '');
     ui.wakeBad = iosOldStandalone();
     try { await AI.loadBudget(); } catch (e) { }

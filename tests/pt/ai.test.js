@@ -132,6 +132,14 @@ test('stt: 이 기기 한도를 다 쓰면 보내지 않는다', async () => {
   assert.strictEqual(calls.length, 0);
 });
 
+test('이 기기 한도: 쓴 횟수를 읽지 못하면 0부터 세어 덮어쓰지 않고, 다음 요청 때 다시 읽는다', async () => {
+  fresh({ on: () => js({ text: '가나다' }) });
+  const d = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), get = NG.DB.kvGet; kv.budget = { d, stt: 120, ai: 30 };
+  NG.DB.kvGet = async () => { throw new Error('저장소가 답하지 않습니다'); };
+  await AI.stt(blob(), {}); assert.deepStrictEqual([kv.budget.stt, kv.budget.ai], [120, 30]);
+  NG.DB.kvGet = get; await AI.stt(blob(), {}); assert.deepStrictEqual([kv.budget.stt, kv.budget.ai], [121, 30]);
+});
+
 // ================= 서버 기능·모델 =================
 test('caps: 기본값·캐시·강제·옛 서버·잠깐 끊김', async () => {
   fresh({ ver: VER_S, on: () => js({}) });
@@ -394,6 +402,14 @@ test('말로 고친 숫자: 근거가 recap 에 없거나 다른 운동의 숫�
   assert.deepStrictEqual(await diffOf('스쿼트는 좋았고 런지는 30킬로였습니다.', { quote: '스쿼트는 좋았고', sets: S3(30, null, 1) }), { d: [], ex: [], unc: 1 });   // 런지의 숫자다
   assert.deepStrictEqual(await diffOf('오늘 좋았습니다', { seg: 1, quote: '자 스쿼트 시작할게요 하나 둘 셋', sets: S3(30, null, 1) }), { d: [], ex: [], unc: 0 });   // 수업 녹음의 숫자는 기록을 이기지 못한다
   assert.deepStrictEqual(await diffOf('스쿼트는 25킬로였고 레그프레스 60킬로 15개 세 세트도 했습니다', [{ quote: '스쿼트는 25킬로였고', sets: S3(25, null, 1) }, { name: '레그프레스', said_as: '레그프레스', quote: '레그프레스 60킬로 15개 세 세트도 했습니다', sets: S3(60, 15) }]), { d: ['스쿼트 25kg × 12회 × 3세트'], ex: ['레그 프레스'], unc: 0 });
+});
+// 진짜 모델(claude-opus-5-6)이 지어낸 수업 하나에 준 답 셋: 무게만 고쳐 말함 · 하나를 고치고 하나를 더함 · 적은 그대로 다시 말함. 운동 칸만 옮겨 적었다
+test('말로 고친 숫자: 진짜 모델의 답 세 가지', async () => {
+  const rec = [{ name: '스쿼트', unit: 'rep', sets: S3(20, 12), note: '' }, { name: '런지', unit: 'rep', sets: S3(null, 10, 2), note: '' }];
+  const one = '스쿼트는 25킬로로 했습니다', two = '스쿼트 마지막 두 세트가 아니라 세 세트 모두 25킬로로 10개씩 했습니다', leg = '레그프레스도 60킬로로 15개씩 세 세트 했습니다';
+  assert.deepStrictEqual(await diffOf(one + '. 깊이가 지난번보다 좋았고 다음에는 무릎 방향을 더 보겠습니다.', { quote: one, sets: S3(25, null, 1) }, rec), { d: ['스쿼트 25kg × 12회 × 3세트'], ex: [], unc: 0 });
+  assert.deepStrictEqual(await diffOf(two + '. 그리고 ' + leg + '. 끝까지 힘을 일정하게 준 점이 좋았습니다.', [{ quote: two, sets: S3(25, 10) }, { name: '레그프레스', said_as: '레그프레스', quote: leg, sets: S3(60, 15) }], rec), { d: ['스쿼트 25kg × 10회 × 3세트'], ex: ['레그 프레스'], unc: 0 });
+  assert.deepStrictEqual(await diffOf('오늘 스쿼트 20킬로로 12개씩 세 세트, 런지는 맨몸으로 10개씩 두 세트 했습니다. 스쿼트는 앉는 깊이가 좋았고 런지는 상체를 더 세워야 합니다.', [], rec), { d: [], ex: [], unc: 0 });
 });
 test('sayDiff: 물어본 뒤에 손으로 고친 숫자는 묻지 않고, 완료 표시만 바꾼 것은 그대로 묻는다', async () => {
   const e = { name: '스쿼트', unit: 'rep', sets: S3(20, 12).map((x) => Object.assign(x, { done: true })) };

@@ -15,17 +15,26 @@
   var GAP = 2 * 60000, MAX_CODES = 3, SHOW_DAYS = 30;
   var conf = { codes: [] }, hide = {}, gone = {}, items = [], loaded = null, busy = null, last = 0, syncing = null;
 
-  function kv(k) { try { return Promise.resolve(DB.kvGet(k)).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
-  function save() { try { DB.kvSet('ib', conf).catch(function () { }); } catch (e) { } }
-  // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 숨긴 것을 덮어쓴다)
-  function saveHide() { load().then(function () { return DB.kvSet('ibHide', hide); }).catch(function () { }); }
-  function saveGone() { load().then(function () { return DB.kvSet('ibGone', gone); }).catch(function () { }); }
-  function load() {
-    if (!loaded) loaded = Promise.all([kv('ib'), kv('ibHide'), kv('ibGone')]).then(function (v) {
-      if (v[0] && Array.isArray(v[0].codes)) conf = { codes: v[0].codes.filter(function (c) { return c && CODE_RE.test(c.code); }).slice(0, MAX_CODES) };
-      if (v[1] && typeof v[1] === 'object') hide = Object.assign({}, v[1], hide);
-      if (v[2] && typeof v[2] === 'object') gone = Object.assign({}, v[2], gone);
+  // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 넣거나 숨긴 것을 덮어쓴다). 읽지 못했으면 적지 않고 두었다가 다시 해 본다.
+  var putT = {};
+  function put1(key, get) {
+    load().then(function () { return DB.kvSet(key, get()).catch(function () { }); }, function () {
+      if (!putT[key] && !DB.frozen) putT[key] = setTimeout(function () { delete putT[key]; put1(key, get); }, 10000);
     });
+  }
+  function save() { put1('ib', function () { return conf; }); }
+  function saveHide() { put1('ibHide', function () { return hide; }); }
+  function saveGone() { put1('ibGone', function () { return gone; }); }
+  // 읽지 못하면 '없음'으로 보지 않고 실패로 돌려준다(다음에 부르면 다시 읽는다)
+  function load() {
+    if (!loaded) {
+      var p = loaded = Promise.all([DB.kvGet('ib'), DB.kvGet('ibHide'), DB.kvGet('ibGone')]).then(function (v) {
+        if (v[0] && Array.isArray(v[0].codes)) conf = { codes: v[0].codes.filter(function (c) { return c && CODE_RE.test(c.code); }).slice(0, MAX_CODES) };
+        if (v[1] && typeof v[1] === 'object') hide = Object.assign({}, v[1], hide);
+        if (v[2] && typeof v[2] === 'object') gone = Object.assign({}, v[2], gone);
+      });
+      p.catch(function () { if (loaded === p) loaded = null; });
+    }
     return loaded;
   }
   function digits(s) { var d = String(s == null ? '' : s).replace(/\D/g, ''); if (d.indexOf('82') === 0 && d.length >= 11) d = '0' + d.slice(2); return d; }
@@ -135,7 +144,8 @@
 
   async function fetchAll(force) {
     await load();
-    if (!conf.codes.length) return { ok: true, added: 0, skipped: true };
+    // 회원을 아직 읽지 않았거나(읽지 못했거나) 다른 창이 이어받았다: 지금 맞추면 있는 회원을 새 회원으로 또 등록한다
+    if (!conf.codes.length || S.ready === false || DB.frozen) return { ok: true, added: 0, skipped: true };
     if (busy) return busy;
     if (!force && Date.now() - last < GAP) return { ok: true, added: 0, skipped: true };
     busy = (async function () {
@@ -181,6 +191,7 @@
   async function sync() {
     if (syncing) return syncing;
     syncing = (async function () {
+      if (S.ready === false || DB.frozen) return { ok: false, got: 0, sent: 0 };
       await load();
       var t = tok(), b = base();
       if (!t || !/^https:\/\//.test(b)) return { ok: false, got: 0, sent: 0 };

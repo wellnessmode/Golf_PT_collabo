@@ -145,9 +145,10 @@
     if (!list.length) return '<p class="empty">' + (k ? '찾는 회원이 없습니다.' : mf === 'ib' ? '인바디로 등록된 회원이 없습니다.' : '등록된 회원이 없습니다. 회원을 먼저 추가하세요.') + '</p>';
     return list.map(function (m) { return memberRow(m, act); }).join('');
   };
-  function ta(field, val, ph, rows) {
-    var n = Math.max(rows || 2, String(val || '').split('\n').length + 1);
-    return '<textarea data-inp="sfield" data-f="' + field + '" rows="' + n + '" placeholder="' + esc(ph || '') + '">' + esc(val || '') + '</textarea>';
+  // 수업의 글 칸. data-s = 이 칸을 그린 수업(app.js 의 onInp 가 다른 수업의 입력을 거른다)
+  function ta(s, field, ph, rows) {
+    var val = s[field], n = Math.max(rows || 2, String(val || '').split('\n').length + 1);
+    return '<textarea data-inp="sfield" data-s="' + esc(s.id) + '" data-f="' + field + '" rows="' + n + '" placeholder="' + esc(ph || '') + '">' + esc(val || '') + '</textarea>';
   }
 
   // ---------- 로그인 ----------
@@ -433,10 +434,10 @@
   };
 
   // ---------- 운동 카드(수업 진행·검토 공용) ----------
-  function setRow(e, st, i) {
+  function setRow(s, e, st, i) {
     return '<div class="set' + (st.done ? ' done' : '') + '" data-i="' + i + '"><span class="set-n">' + (i + 1) + '</span>' +
-      '<input type="text" inputmode="decimal" data-inp="setw" data-e="' + e.id + '" data-i="' + i + '" value="' + U.fnum(st.w) + '" placeholder="-" aria-label="' + (i + 1) + '세트 무게">' +
-      '<input type="text" inputmode="decimal" data-inp="setr" data-e="' + e.id + '" data-i="' + i + '" value="' + U.fnum(st.r) + '" placeholder="-" aria-label="' + (i + 1) + '세트 횟수">' +
+      '<input type="text" inputmode="decimal" data-inp="setw" data-s="' + esc(s.id) + '" data-e="' + e.id + '" data-i="' + i + '" value="' + U.fnum(st.w) + '" placeholder="-" aria-label="' + (i + 1) + '세트 무게">' +
+      '<input type="text" inputmode="decimal" data-inp="setr" data-s="' + esc(s.id) + '" data-e="' + e.id + '" data-i="' + i + '" value="' + U.fnum(st.r) + '" placeholder="-" aria-label="' + (i + 1) + '세트 횟수">' +
       '<button class="chk' + (st.done ? ' on' : '') + '" data-act="setDone" data-e="' + e.id + '" data-i="' + i + '" aria-label="' + (i + 1) + '세트 완료" aria-pressed="' + (st.done ? 'true' : 'false') + '">' + IC.check + '</button></div>';
   }
   // 최고 기록 꼬리표. 이 회원의 앞선 수업 기록을 넘었을 때만 나온다.
@@ -458,10 +459,10 @@
     return '<p class="ev' + (small ? ' sm' : '') + '">' + (seg < 0 ? '받아쓴 글에 없는 문장: ' : '근거: ') + '<span class="q">“' + esc(q) + '”</span>' + (seg > 0 ? ' · ' + seg + '번째 구간' : seg === 0 ? ' · 말로 정리' : '') + (!small && a.conf === 'medium' ? ' · AI가 조금 덜 확신함' : '') + '</p>';
   }
   // 운동별 피드백(회원 운동일지의 그 운동 아래에 나간다). 적은 것이 있으면 펼쳐 둔다.
-  function fbHtml(e) {
+  function fbHtml(s, e) {
     var f = entryFb(e), any = !!(f.w || f.f || f.c.length);
     var box = function (k, label, val, ph) {
-      return '<label class="fb-f"><span>' + label + '</span><textarea rows="' + (val.length > 28 ? 3 : 2) + '" data-inp="efb" data-e="' + e.id + '" data-k="' + k + '" placeholder="' + esc(ph) + '">' + esc(val) + '</textarea></label>';
+      return '<label class="fb-f"><span>' + label + '</span><textarea rows="' + (val.length > 28 ? 3 : 2) + '" data-inp="efb" data-s="' + esc(s.id) + '" data-e="' + e.id + '" data-k="' + k + '" placeholder="' + esc(ph) + '">' + esc(val) + '</textarea></label>';
     };
     return '<details class="fb"' + (any ? ' open' : '') + '><summary>' + (any ? '피드백' : '피드백 적기') + '</summary>' +
       box('w', '잘된 점', f.w, '예: 내려가는 깊이가 좋아졌습니다') + box('f', '다음에 신경 쓸 점', f.f, '예: 무릎이 안쪽으로 모이지 않게 합니다') +
@@ -523,7 +524,7 @@
       '<button class="btn primary big" data-act="aiOk" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 맞음">맞음</button>' +
       '<button class="btn ghost big" data-act="aiNo" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 아님">아님</button></div></div>' +
       '<details class="need-ed" data-ned="' + e.id + '"' + (ui.needOpen[e.id] ? ' open' : '') + '><summary>무게·횟수·피드백 고치기</summary>' +
-      p.plan + p.sets + p.links + p.note + (s.imp ? '' : fbHtml(e)) + '</details></div>';
+      p.plan + p.sets + p.links + p.note + (s.imp ? '' : fbHtml(s, e)) + '</details></div>';
   }
   // 확인한 AI 운동의 한 줄: 회원에게 나가는 세트(완료한 것)만
   function okSum(e) {
@@ -537,7 +538,7 @@
       tag + '<span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span></div><button class="link danger" data-act="delEntry" data-e="' + e.id + '">삭제</button></div>' +
       '<p class="need-sum" id="nsum-' + e.id + '">' + okSum(e) + '</p>' + sayHtml(s, e) + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' + (shot ? media : '') +
       '<details class="need-ed" data-ned="' + id + '"' + (ui.needOpen[id] ? ' open' : '') + '><summary>무게·횟수·피드백 고치기</summary>' +
-      evHtml(e, true) + p.prev + p.plan + p.sets + p.links + p.note + fbHtml(e) + (shot ? '' : media) + '</details></div>';
+      evHtml(e, true) + p.prev + p.plan + p.sets + p.links + p.note + fbHtml(s, e) + (shot ? '' : media) + '</details></div>';
   }
   // 두 가지 운동 카드가 함께 쓰는 조각
   function parts(s, e) {
@@ -546,10 +547,10 @@
       prev: prev ? '<div class="ex-prev">지난번(' + U.mdw(prev.at) + ') ' + esc(prev.text) + '</div>' : '',
       plan: e.planNote ? '<div class="ex-prev">계획 근거: ' + esc(e.planNote) + '</div>' : '',
       sets: (sets.length ? '<div class="sets-h"><span>세트</span><span>무게 kg</span><span>' + (ul === '회' ? '횟수' : '시간 ' + ul) + '</span><span>완료</span></div>' : '') +
-        sets.map(function (st, i) { return setRow(e, st, i); }).join('') +
+        sets.map(function (st, i) { return setRow(s, e, st, i); }).join('') +
         '<div class="ex-f"><button class="link" data-act="addSet" data-e="' + e.id + '">+ 세트 추가</button>' + (sets.length > 1 ? '<button class="link" data-act="delSet" data-e="' + e.id + '">마지막 세트 삭제</button>' : '') + '<span class="ex-vol" id="vol-' + e.id + '">' + V.volText(e) + '</span></div>',
       links: '<div class="ex-links"><a class="link" href="#/ex/' + s.memberId + '/' + encodeURIComponent(e.name) + '">지난 기록·그래프</a><button class="link" data-act="renameEx" data-e="' + e.id + '">이름 수정</button></div>',
-      note: '<input class="ex-note" type="text" data-inp="enote" data-e="' + e.id + '" value="' + esc(e.note || '') + '" placeholder="이 운동 메모 (예: 무릎이 안쪽으로 모임)" aria-label="운동 메모">'
+      note: '<input class="ex-note" type="text" data-inp="enote" data-s="' + esc(s.id) + '" data-e="' + e.id + '" value="' + esc(e.note || '') + '" placeholder="이 운동 메모 (예: 무릎이 안쪽으로 모임)" aria-label="운동 메모">'
     };
   }
   V.entryCard = function (s, e) {
@@ -563,7 +564,7 @@
       ask + (okAi ? evHtml(e, true) : '') + p.prev + p.plan +
       (e.carry && e.src === 'plan' ? '<div class="ex-prev">지난 수업에서 하지 못해 넘어온 운동입니다.</div>' : '') + p.sets +
       (noNum ? '<p class="hint">무게·횟수 없이 “한 운동”으로 회원 운동일지에 나갑니다. 숫자를 알면 “세트 추가”로 적어 주세요.</p>' : '') +
-      p.links + p.note + (s.imp ? '' : fbHtml(e)) + V.mediaHtml(s, e) + '</div>';
+      p.links + p.note + (s.imp ? '' : fbHtml(s, e)) + V.mediaHtml(s, e) + '</div>';
   };
   // 동작별 사진·영상: 찍기 단추와 찍은 것 목록
   V.mediaHtml = function (s, e) {
@@ -583,7 +584,8 @@
     if (s.imp) return '';
     var html = '', nd = needList(s).length;
     if (nd) html += '<div class="undone need"><span><b>확인이 필요한 운동 ' + nd + '개</b> — 회원 리포트에는 맞음으로 확인한 운동만 나갑니다.</span><button class="btn tonal" data-act="aiOkAll">모두 맞음</button></div>';
-    var n = (s.entries || []).filter(function (e) { return !e.need && !performed(e) && filled(e).length; }).length;
+    // 같은 이름의 운동이 이미 들어 있거나 확인을 기다리는 줄은 세지 않는다(완료로 바꾸면 회원에게 두 번 나간다. app.js 의 A.allDone 도 바꾸지 않는다)
+    var n = (s.entries || []).filter(function (e) { return !e.need && !performed(e) && filled(e).length && !s.entries.some(function (x) { return x !== e && U.norm(x.name) === U.norm(e.name) && (x.need || performed(x)); }); }).length;
     if (n) html += '<div class="undone"><span>완료 표시가 없는 운동 ' + n + '개는 리포트의 “오늘 한 운동”에 나오지 않습니다. 한 세트는 오른쪽 완료 단추를 눌러 완료로 바꿉니다.</span><button class="btn tonal sm" data-act="allDone">적힌 무게·횟수대로 모두 완료</button></div>';
     // (3) 일부 세트만 완료한 운동. 수업 중에 그 세트를 하지 않은 것일 수도 있어 따로 묻는다
     var part = (s.entries || []).filter(function (e) { return !e.need && filled(e).some(function (x) { return x.done; }) && filled(e).some(function (x) { return !x.done; }); });
@@ -733,7 +735,7 @@
       (m.consent && m.consent.rec && (s.entries || []).length ? '<p class="hint">손으로 넣지 않은 운동은 수업이 끝나면 AI가 받아쓴 글에서 찾아 보여 주고, 맞음·아님으로 확인을 받습니다.</p>' : '') + '</section>';
     html += '<section class="card"><h2>컨디션</h2><div class="chips">' + feel.map(function (f) { return '<button class="chip' + (s.feel === f[0] ? ' on' : '') + '" data-act="feel" data-v="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
       (m.consent && m.consent.health
-        ? '<label class="fld"><span>통증·특이사항</span><input type="text" data-inp="sfield" data-f="pain" value="' + esc(s.pain || '') + '" placeholder="예: 오른쪽 어깨 뻐근함"></label>'
+        ? '<label class="fld"><span>통증·특이사항</span><input type="text" data-inp="sfield" data-s="' + esc(s.id) + '" data-f="pain" value="' + esc(s.pain || '') + '" placeholder="예: 오른쪽 어깨 뻐근함"></label>'
         : '<p class="hint">통증·특이사항 칸은 “건강 관련 내용 기록”에 동의한 회원에게만 열립니다. ' + (m.id ? '<a class="link" href="#/consent/' + m.id + '">동의 받기</a>' : '') + '</p>') +
       '<div id="memos">' + V.memosHtml(s) + '</div></section>';
     html += '</main><footer class="foot"><button class="btn solid big wide" data-act="endLesson">수업 종료</button></footer>';
@@ -817,19 +819,19 @@
     return html;
   };
   function planEditHtml(s) {
-    var pl = s.next || { focus: '', items: [] }, items = pl.items || [], ps = s.planState, done = s.status === 'done';
+    var pl = s.next || { focus: '', items: [] }, items = pl.items || [], ps = s.planState, done = s.status === 'done', ds = ' data-s="' + esc(s.id) + '"';
     var by = '<span class="tag">' + (pl.by === 'ai' ? 'AI 초안' : '규칙 초안') + '</span>';
     var html = ps === 'run' ? '<div class="plan-st run">' + by + '<i class="spin"></i><span>AI가 다음 수업 계획을 짜는 중입니다</span></div>'
       : ps === 'fail' ? '<div class="plan-st fail">' + by + '<span>AI 계획을 만들지 못해 규칙 초안을 보여 줍니다' + (s.planErr ? '<small>' + esc(s.planErr) + '</small>' : '') + '</span>' + (done ? '' : '<button class="btn ghost sm" data-act="planAi">AI로 다시</button>') + '</div>'
       : '<div class="plan-st">' + by + '<span>' + (pl.by === 'ai' ? '오늘 확인한 운동과 지난 기록으로 AI가 짠 계획입니다.' : '오늘 기록에서 규칙으로 만든 계획입니다.') + '</span></div>';
-    html += '<label class="fld"><span>다음 수업 초점</span><input type="text" data-inp="pfocus" value="' + esc(pl.focus || '') + '" placeholder="예: 하체 근력, 무릎 부담 없는 범위"></label>';
+    html += '<label class="fld"><span>다음 수업 초점</span><input type="text" data-inp="pfocus"' + ds + ' value="' + esc(pl.focus || '') + '" placeholder="예: 하체 근력, 무릎 부담 없는 범위"></label>';
     if (items.length) {
       html += items.map(function (it, i) {
-        return '<div class="plan-row"><input class="pr-name" type="text" data-inp="pitem" data-k="name" data-i="' + i + '" value="' + esc(it.name) + '" aria-label="운동 이름">' +
+        return '<div class="plan-row"><input class="pr-name" type="text" data-inp="pitem"' + ds + ' data-k="name" data-i="' + i + '" value="' + esc(it.name) + '" aria-label="운동 이름">' +
           '<button class="link danger" data-act="pdel" data-i="' + i + '" aria-label="' + esc(it.name) + ' 삭제">삭제</button>' +
-          '<label class="pr-f"><span>세트</span><input type="text" inputmode="numeric" data-inp="pitem" data-k="sets" data-i="' + i + '" value="' + U.fnum(it.sets) + '"></label>' +
-          '<label class="pr-f"><span>' + (it.unit === 'sec' ? '초' : it.unit === 'min' ? '분' : '횟수') + '</span><input type="text" inputmode="decimal" data-inp="pitem" data-k="reps" data-i="' + i + '" value="' + U.fnum(it.reps) + '"></label>' +
-          '<label class="pr-f"><span>kg</span><input type="text" inputmode="decimal" data-inp="pitem" data-k="w" data-i="' + i + '" value="' + U.fnum(it.w) + '" placeholder="-"></label>' +
+          '<label class="pr-f"><span>세트</span><input type="text" inputmode="numeric" data-inp="pitem"' + ds + ' data-k="sets" data-i="' + i + '" value="' + U.fnum(it.sets) + '"></label>' +
+          '<label class="pr-f"><span>' + (it.unit === 'sec' ? '초' : it.unit === 'min' ? '분' : '횟수') + '</span><input type="text" inputmode="decimal" data-inp="pitem"' + ds + ' data-k="reps" data-i="' + i + '" value="' + U.fnum(it.reps) + '"></label>' +
+          '<label class="pr-f"><span>kg</span><input type="text" inputmode="decimal" data-inp="pitem"' + ds + ' data-k="w" data-i="' + i + '" value="' + U.fnum(it.w) + '" placeholder="-"></label>' +
           (it.note ? '<span class="plan-note">' + esc(it.note) + '</span>' : '') + '</div>';
       }).join('');
     } else html += '<p class="empty">계획이 비어 있습니다.</p>';
@@ -899,12 +901,12 @@
     if (!s.imp) html += '<section class="card" id="ai-card">' + V.aiCardHtml(s) + '</section>';
     html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2>' + '<span class="count" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button></section>';
     html += '<section class="card"><h2>회원에게 보이는 내용</h2><p class="sub">아래 다섯 칸은 회원 리포트에 그대로 들어갑니다. ' + (s.ai2 ? 'AI가 채운 글은 근거가 확인된 것만이지만, 보내기 전에 한 번 읽어 주세요.' : '보내기 전에 한 번 읽어 주세요.') + '</p>' +
-      '<label class="fld"><span>회원에게 보내는 요약</span>' + ta('summary', s.summary, '오늘 한 것, 잘된 점, 다음에 신경 쓸 점', 3) + '</label>' +
-      '<label class="fld"><span>오늘 잘한 점 (한 줄에 하나)</span>' + ta('high', s.high, '예: 스쿼트 깊이가 지난번보다 좋아졌습니다') + '</label>' +
-      '<label class="fld"><span>코칭 포인트 (한 줄에 하나)</span>' + ta('coaching', s.coaching, '예: 스쿼트 내려갈 때 무릎이 안쪽으로 모이지 않게') + '</label>' +
-      '<label class="fld"><span>회원 상태</span>' + ta('cond', s.cond, '예: 컨디션 보통. 어깨 뻐근함 있음.') + '</label>' +
-      '<label class="fld"><span>숙제 (한 줄에 하나)</span>' + ta('homework', s.homework, '예: 하루 20분 걷기') + '</label></section>';
-    html += '<section class="card private"><h2>트레이너 메모</h2><p class="sub">회원 리포트에 들어가지 않습니다.</p>' + ta('tnote', s.tnote, '다음 수업에서 확인할 점') +
+      '<label class="fld"><span>회원에게 보내는 요약</span>' + ta(s, 'summary', '오늘 한 것, 잘된 점, 다음에 신경 쓸 점', 3) + '</label>' +
+      '<label class="fld"><span>오늘 잘한 점 (한 줄에 하나)</span>' + ta(s, 'high', '예: 스쿼트 깊이가 지난번보다 좋아졌습니다') + '</label>' +
+      '<label class="fld"><span>코칭 포인트 (한 줄에 하나)</span>' + ta(s, 'coaching', '예: 스쿼트 내려갈 때 무릎이 안쪽으로 모이지 않게') + '</label>' +
+      '<label class="fld"><span>회원 상태</span>' + ta(s, 'cond', '예: 컨디션 보통. 어깨 뻐근함 있음.') + '</label>' +
+      '<label class="fld"><span>숙제 (한 줄에 하나)</span>' + ta(s, 'homework', '예: 하루 20분 걷기') + '</label></section>';
+    html += '<section class="card private"><h2>트레이너 메모</h2><p class="sub">회원 리포트에 들어가지 않습니다.</p>' + ta(s, 'tnote', '다음 수업에서 확인할 점') +
       (s.memos && s.memos.length ? '<p class="sub">수업 중 메모</p>' + V.memosHtml(s) : '') + '</section>';
     if (!s.imp) html += '<section class="card"><div class="card-h"><h2>다음 수업 계획</h2></div><div id="plan-edit">' + planEditHtml(s) + '</div>' +
       '<p class="hint">확정하면 회원에게 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p></section>';

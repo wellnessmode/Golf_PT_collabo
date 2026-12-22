@@ -73,7 +73,7 @@
       budP = p.then(function (v) {
         roll();
         if (v && v.d === bud.d) { bud.stt = Math.max(bud.stt, Number(v.stt) || 0); bud.ai = Math.max(bud.ai, Number(v.ai) || 0); }
-      }, function () { roll(); });
+      }, function () { budP = null; roll(); });   // 읽지 못했다: 다음 요청 때 다시 읽는다
     }
     return budP;
   }
@@ -82,7 +82,7 @@
     await loadBudget(); roll();
     if (bud[kind] >= CAP[kind]) return false;
     bud[kind]++;
-    try { if (NG.DB) NG.DB.kvSet('budget', { d: bud.d, stt: bud.stt, ai: bud.ai }).catch(function () { }); } catch (e) { }
+    try { if (NG.DB && budP) NG.DB.kvSet('budget', { d: bud.d, stt: bud.stt, ai: bud.ai }).catch(function () { }); } catch (e) { }
     return true;
   }
   function capErr(kind) { var e = new Error(CAP_MSG[kind]); e.budget = true; return e; }
@@ -514,7 +514,7 @@
     '15. coaching: 트레이너가 실제로 한 조언. 항목마다 근거 quote 를 붙입니다. about 에는 관련 운동 name, 특정 운동과 관계없으면 빈 문자열.',
     '16. homework: 트레이너가 집에서 하라고 실제로 말한 것만. quote 필수.',
     '17. condition: 회원이 말한 오늘 컨디션. health_consent 가 false 이면 좋음·보통·피곤 수준만 적고 통증, 부상, 질병, 임신, 약 같은 건강 내용은 어느 칸에도 적지 않습니다. true 여도 진단·치료 표현 없이 회원이 말한 그대로 짧게 적습니다.',
-    '18. highlights: 오늘 회원이 잘한 점. 트레이너의 칭찬이나 수행 결과가 원문에 있을 때만. quote 필수.',
+    '18. highlights: 오늘 회원이 잘한 점. 트레이너의 칭찬이나 수행 결과가 원문에 있을 때만. 한 운동의 무게, 횟수, 세트 수를 그대로 다시 말하는 문장은 잘한 점이 아니므로 넣지 않습니다(summary 에 적습니다). quote 필수.',
     '19. summary: 회원에게 보내는 요약. 존댓말, 과장과 감탄 없이, 문장 하나에 사실 하나. exercises, coaching, highlights 에 적은 사실만 다시 말합니다. 오늘 한 것, 잘된 점, 다음에 신경 쓸 점 순서로 3~8문장. 근거가 적으면 더 짧게, 없으면 빈 배열. about 에는 그 문장이 말하는 운동 name 들을 적습니다(없으면 빈 배열).',
     '20. next_said: 트레이너가 다음 수업에 하겠다고 실제로 말한 것. quote 필수.',
     '21. trainer_note: 트레이너만 보는 메모. 다음 수업에서 확인할 점.',

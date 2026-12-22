@@ -1394,6 +1394,13 @@
     }
     // 집에서·평소에 하라는 조언은 오늘 한 운동 이야기가 아니다. 근거 문장에 그 이름이 그대로 있으면 묶지 않는다("집에서 스쿼트는 하셔도 돼요")
     var LATER = /집에서|집에|평소|매일|하루|일주일|다음|나중|앞으로|혼자/;
+    // "스쿼트를 20kg으로 12회씩 3세트 했습니다"처럼 운동 이름과 숫자뿐인 문장은 한 일이지 잘한 점이 아니다(운동 카드와 요약에 이미 있다). 다른 말이 하나라도 있으면 그대로 둔다
+    var BARE_REC = /^(?:오늘은?|총|맨몸|무게|\d+|kg|킬로(?:그램)?|회|개|번|세트|셋트|초|분|한쪽|양쪽|각|한|두|세|네|다섯|여섯|열|씩|동안|으로|로|을|를|은|는|도|과|와)*(?:했습니다|하였습니다|하셨습니다|진행했습니다|수행했습니다|실시했습니다)$/;
+    function bareRec(t, about) {
+      var k = L.evNorm(t);
+      namesOf(t).concat(typeof about === 'string' ? [about] : []).map(L.evNorm).filter(Boolean).sort(function (a, b) { return b.length - a.length; }).forEach(function (n) { k = k.split(n).join(''); });
+      return BARE_REC.test(k);
+    }
     function lines(v, max, kind) {
       var out = [];
       list(v).forEach(function (x) {
@@ -1401,6 +1408,7 @@
         var t = cut(x.text, 200);
         if (!ok(t) || proof(x.quote).seg < 0) return;
         if (out.some(function (y) { return y.t === t; })) return;
+        if (kind === 'hl' && bareRec(t, x.about)) return;
         if (kind === 'hw') {
           // 숙제는 오늘 하지 않은 운동일 수 있다. "오늘 한 ○○"인데 모델이 그 운동을 적지 않았으면 뺀다. nq = 운동 이름이 근거 문장에는 없음 → 그 운동을 아님으로 지우면 함께 뺀다
           var hn = namesOf(t);

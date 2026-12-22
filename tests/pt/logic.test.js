@@ -437,6 +437,12 @@ test('gateAi: 운동 목록에 없는 운동을 말하는 요약·코칭·잘한
   const two = { coaching: [{ text: '스쿼트와 런지 모두 숨을 참지 마세요.', about: '스쿼트', quote: QT }] };
   eq(gate(legs(), { segs: LEG }, two).coach[0].about, ['스쿼트', '런지']); eq(lesson(two).coaching, two.coaching[0].text); eq(lesson(two, null, '런지').coaching, '');
 });
+test('gateAi: 한 운동의 숫자만 다시 말한 문장은 잘한 점에 넣지 않고 요약에 남긴다', () => {
+  const hl = (t) => gate(legs(), { segs: LEG }, { highlights: [{ text: t, about: '스쿼트', quote: QT }] }).hl.map((x) => x.t).join();
+  ['스쿼트를 20kg으로 12회씩 3세트 했습니다.', '오늘 런지를 맨몸으로 10회씩 두 세트 진행했습니다.', '스쿼트와 런지를 했습니다.'].forEach((t) => eq(hl(t), '', t));
+  ['스쿼트를 20kg으로 12회씩 3세트 끝까지 했습니다.', '스쿼트를 지난번보다 5kg 더 들었습니다.', '런지 10회를 쉬지 않고 했습니다.', '깊이가 좋아졌습니다.'].forEach((t) => eq(hl(t), t, t));
+  const T = '런지를 했습니다.', s = lesson({ summary: [{ text: T, about: ['런지'] }], highlights: [{ text: T, about: '런지', quote: QT }] }); eq([s.summary, s.high], [T, '']);
+});
 test('gateAi: 진짜 조언과 짧게 부른 이름은 그대로 남는다', () => {
   ['무릎을 밖으로 밀어 주세요.', '자전거를 타고 출근하실 때 안장을 높여 주세요.', '아침마다 스트레칭을 해 주세요.', '오버헤드 케이블을 잡고 섭니다.', '덤벨을 가까이 붙여 주세요.', '풀을 때는 천천히 숨을 내쉬세요.', '스쿼트와 런지 모두 숨을 참지 마세요.', '스텝을 밟을 때 무릎이 모이지 않게 해 주세요.']
     .forEach((t) => ['', '스쿼트', '자세', '하체 운동', '호흡'].forEach((about) => { const s = lesson({ coaching: [{ text: t, about, quote: QT }], highlights: [{ text: t, about, quote: QT }] }); eq([s.coaching, s.high], [t, t], about + ' ' + t); }));

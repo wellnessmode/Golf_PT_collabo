@@ -8,23 +8,32 @@
   var L = NG.L, M = NG.M, DB = NG.DB, AI = NG.AI;
 
   // pending: 회원 → 몇 번째 변경인지(tick). 올리는 사이에 또 바뀌면 수가 달라지므로, 보낸 뒤에도 그대로일 때만 지운다.
-  var pending = {}, tick = 1, loaded = null, timer = null, running = null, again = false;
+  var pending = {}, tick = 1, loaded = null, ready = false, timer = null, running = null, again = false;
   var pub = null, PUB_TTL = 12 * 3600000;   // 내셔널짐 주소 확인 결과 {t, ok} — 이 앱의 저장소(IndexedDB)에만 둔다
 
-  // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 남은 것을 덮어쓴다)
-  function put(key, o) { return load().then(function () { return DB.kvSet(key, Object.keys(o)); }).catch(function () { }); }
+  // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 남은 것을 덮어쓴다). 읽지 못했으면 적지 않고 두었다가 다시 해 본다.
+  var putT = {};
+  function put(key, o) {
+    return load().then(function () { return DB.kvSet(key, Object.keys(o)).catch(function () { }); }, function () {
+      if (!putT[key] && !DB.frozen) putT[key] = setTimeout(function () { delete putT[key]; put(key, o); }, 10000);
+    });
+  }
   function save() { return put('livePending', pending); }
-  function kv(k) { try { return Promise.resolve(DB.kvGet(k)).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
+  // 저장해 둔 목록을 읽는다. 읽지 못하면 '없음'으로 보지 않고 실패로 돌려준다(다음에 부르면 다시 읽는다).
   function load() {
     if (!loaded) {
-      loaded = Promise.all([kv('livePending'), kv('pubOk'), kv('delQ')]).then(function (v) {
+      var p = loaded = Promise.all([DB.kvGet('livePending'), DB.kvGet('pubOk'), DB.kvGet('delQ')]).then(function (v) {
+        ready = true;
         (Array.isArray(v[0]) ? v[0] : []).forEach(function (id) { pending[id] = pending[id] || 1; });
         (Array.isArray(v[2]) ? v[2] : []).forEach(function (k) { bin[k] = bin[k] || 1; });
         if (!pub && v[1] && typeof v[1] === 'object') pub = v[1];
       });
+      p.catch(function () { if (loaded === p) loaded = null; });
     }
     return loaded;
   }
+  // 읽지 못했어도 지금 알고 있는 것으로 이어 갈 때
+  function tryLoad() { return load().catch(function () { }); }
   function usable(m) { return !!(m && m.rid && !m.sample && M.liveLogOk(m)); }
 
   // 내셔널짐 주소가 열려 있는지(기억해 둔 값). 앱이 그 주소에서 돌고 있으면 당연히 열려 있다.
@@ -33,7 +42,7 @@
     return !!(pub && pub.ok);
   }
   async function probe(force) {
-    await load();
+    await tryLoad();
     if (!force && pub && pub.t && Date.now() - pub.t < PUB_TTL) return !!pub.ok;
     var ok = await AI.probe(L.PUBLIC_BASE);
     pub = { t: Date.now(), ok: ok ? 1 : 0 };
@@ -61,12 +70,12 @@
   function flush() {
     if (running) { again = true; return running; }
     running = (async function () {
-      await load();
-      if (!NG.S.ready) return;   // 회원을 아직 읽지 않았다: 없는 회원으로 보고 목록에서 지우면 안 된다
+      await tryLoad();
+      if (!NG.S.ready || DB.frozen) return;   // 회원을 아직 읽지 않았다: 없는 회원으로 보고 목록에서 지우면 안 된다
       do {
         again = false;
         var ids = Object.keys(pending);
-        for (var i = 0; i < ids.length; i++) await pushOne(ids[i]);
+        for (var i = 0; i < ids.length && !DB.frozen; i++) await pushOne(ids[i]);
       } while (again);
     })();
     var end = function () { running = null; };
@@ -111,13 +120,13 @@
   function sweep() {
     if (sweeping) { sweepMore = true; return sweeping; }
     sweeping = (async function () {
-      await load();
+      await tryLoad();
       do {
         sweepMore = false;
-        if (!NG.S.ready) return;
+        if (!NG.S.ready || DB.frozen) return;
         var ks = Object.keys(bin).sort(function (a, b) { return (a.indexOf('ptr/') === 0 ? 0 : 1) - (b.indexOf('ptr/') === 0 ? 0 : 1); });
         for (var i = 0; i < ks.length; i++) {
-          if (g.navigator && g.navigator.onLine === false) return;
+          if (DB.frozen || (g.navigator && g.navigator.onLine === false)) return;
           var r = await dropOne(ks[i]);
           if (!r.ok && !r.keep && !r.status) break;   // 연결이 안 된다: 다음에 이어서
         }
@@ -157,7 +166,7 @@
     publish: async function (m) {
       if (!m || m.sample || !M.liveLogOk(m)) return { ok: false, why: '3판 동의가 필요합니다' };
       if (!m.rid || !L.RID_RE.test(m.rid)) { m.rid = L.newRid(); M.putMember(m); }
-      await load();
+      await tryLoad();
       return pushOne(m.id);
     },
     // 주소 끄기: 서버의 운동일지와 이 회원의 사진·영상을 지우고 주소를 버린다(다시 보내면 새 주소가 생긴다).
@@ -212,11 +221,13 @@
     trash: trash,
     binned: function (k) { return !!bin[k] && !inUse(k); },   // 지우기로 한 것(아직 못 올렸으면 올리지 않는다)
     trashLeft: function () { return Object.keys(bin).length; },
+    // 올리거나 지우려고 기다리는 것의 수(app.js 의 goOn 이 본다). 목록을 아직 읽지 못했으면 있다고 본다.
+    waiting: function () { return Object.keys(pending).length + Object.keys(bin).filter(function (k) { return !inUse(k); }).length + (ready ? 0 : 1); },
     sweep: sweep,
     flush: flush,
     // 앱을 열 때·인터넷이 다시 연결될 때: 못 올린 것을 올린다
-    resume: function () { return load().then(function () { if (Object.keys(pending).length) return flush(); }); }
+    resume: function () { return tryLoad().then(function () { if (Object.keys(pending).length) return flush(); }); }
   };
-  try { g.addEventListener('online', function () { Live.resume(); sweep().catch(function () { }); }); } catch (e) { }
+  try { g.addEventListener('online', function () { if (DB.frozen) return; Live.resume(); sweep().catch(function () { }); }); } catch (e) { }
   NG.F = NG.F || {}; NG.F.live = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -34,7 +34,7 @@ let W;   // 지금 장면의 상태
 function err(name, extra) { return Object.assign(new Error(name), { name }, extra || {}); }
 function mkTrack(label) {
   const t = { label, readyState: 'live', muted: false, onended: null, onmute: null, onunmute: null, stopped: 0, recs: new Set(),
-    stop() { if (t.readyState !== 'ended') { t.readyState = 'ended'; t.stopped++; t.recs.forEach((r) => r._auto()); } },
+    stop() { if (t.readyState !== 'ended') { t.readyState = 'ended'; t.stopped++; t.recs.forEach((r) => r._auto(W.webkit)); } },
     getSettings() { if (W.bad.settings) throw new Error('settings'); return { deviceId: 'secret-id', echoCancellation: W.ec, sampleRate: 48000 }; },
     // 폰 쪽에서 일어나는 일
     end() { t.readyState = 'ended'; t.recs.forEach((r) => r._auto()); if (t.onended) t.onended(); },
@@ -53,10 +53,10 @@ class FakeMR {
     W.maxRec = Math.max(W.maxRec, W.recs.filter((r) => r.state === 'recording').length);
   }
   stop() { if (this.state === 'inactive') throw err('InvalidStateError'); this._auto(); }
-  _auto() {
+  _auto(lost) {   // lost: 마이크가 먼저 꺼져서 멈췄고, 그때까지의 소리를 주지 않는다(사파리 계열)
     if (this.state === 'inactive') return;
     this.state = 'inactive'; this.stream.track.recs.delete(this);
-    const size = W.empty ? 100 : Math.round((clock.now - this.at) * 6), mode = W.stopMode;
+    const size = lost ? 0 : W.empty ? 100 : Math.round((clock.now - this.at) * 6), mode = W.stopMode;
     if (mode === 'never') return;
     later(20, () => { if (this.ondataavailable) this.ondataavailable({ data: new Blob([new Uint8Array(size)]) }); });
     if (mode === 'data-only') return;
@@ -399,6 +399,11 @@ test('말로 기록: maxMs 에서 저절로 멈추고 clipStop 이 그 녹음을
   const x = scene(); let got = null; await x.run(x.Rec.clipStart({ maxMs: 5000, onStop: (b) => { got = b; } })); await adv(6000); assert.strictEqual(x.Rec.clipOn(), false); assert.strictEqual(x.live(), 0); const b = await x.run(x.Rec.clipStop()); near(b.size, 30000, 400); assert.strictEqual(got, b);
   await x.run(x.Rec.clipStart()); await adv(181000); assert.strictEqual(x.live(), 0); await x.clean();
 });
+test('말로 기록: 마이크가 바뀌면 마이크를 끄기 전에 그 녹음을 먼저 마쳐, 사파리 계열에서도 그때까지의 말이 남는다', async () => {
+  const x = scene({ webkit: true }); await x.start(); await adv(5000); await x.Rec.clipStart(); await adv(4000); x.Rec.reset(); await adv(3000);
+  assert.strictEqual(x.Rec.clipOn(), false); near((await x.run(x.Rec.clipStop())).size, 24000, 600, '바뀌기 전까지 한 말');
+  await adv(5000); await x.stop(); assert.ok(x.blobs.length >= 2, '수업 녹음은 앞뒤 구간이 모두 있다'); await x.clean();
+});
 test('말로 기록: 마이크가 바뀌어 저절로 끊긴 녹음을 다음 녹음이 이어받지 않는다', async () => {
   const x = scene(); await x.start(); await adv(5000); await x.Rec.clipStart(); await adv(4000); x.Rec.reset(); await adv(3000); assert.strictEqual(x.Rec.clipOn(), false); const n = W.recs.length;
   await x.run(x.Rec.clipStart()); assert.strictEqual(x.Rec.clipOn(), true); assert.strictEqual(W.recs.length, n + 1, '새 녹음기를 만든다'); await adv(6000); near((await x.run(x.Rec.clipStop())).size, 36000, 600, '방금 말한 것만');
@@ -444,13 +449,13 @@ function idb() {
   F.indexedDB = { open() {
     F.opens++;
     return req((r) => {
-      if (F.openFail) { r.error = err('UnknownError'); r.onerror(); return; }
+      if (F.openFail) { if (F.openFail > 0 && F.openFail !== true) F.openFail--; r.error = err('UnknownError'); r.onerror(); return; }
       const c = { closed: false, close() { c.closed = true; }, transaction(st) {
         if (c.closed) throw err('InvalidStateError');
         const t = { error: null }, m = F.data[st] = F.data[st] || new Map(), todo = []; let bad = '';
         t.objectStore = () => ({ get: (k) => { const q = {}; todo.push(() => { q.result = m.get(k); }); return q; }, getAll: () => { const q = {}; todo.push(() => { q.result = Array.from(m.values()); }); return q; },
           put: (o) => { if (F.never) throw err('DataCloneError'); if (F.putFail || (F.deny && F.deny(o))) bad = F.putFail || 'QuotaExceededError'; todo.push(() => m.set(o.id || o.key, o)); return {}; }, delete: (k) => { todo.push(() => m.delete(k)); return {}; }, clear: () => { todo.push(() => m.clear()); return {}; } });
-        if (F.hang) return t;
+        if (F.hang === true || (F.hang === 'first' && c === F.conns[0]) || (F.hang && F.hang === st)) return t;
         later(1, () => { const e = bad || F.abort || (c.closed ? 'AbortError' : ''); if (F.abort) F.abort = ''; if (e) { t.error = err(e); t.onabort(); return; } todo.forEach((f) => f()); t.oncomplete(); });
         return t;
       } };
@@ -517,6 +522,69 @@ test('서비스 워커: 두 판이 함께 있으면 부른 판을, 없을 때만
   const get = async (u, mode) => { let p; h.fetch({ request: { method: 'GET', url: u, mode: mode || 'no-cors' }, waitUntil() { }, respondWith(x) { p = x; } }); return p; };
   store.push(['https://x/pt/js/a.js?v=1', 'old'], ['https://x/pt/js/a.js?v=2', 'new'], ['https://x/pt/js/b.js?v=1', 'b1'], ['./', 'home']);
   assert.deepStrictEqual([await get('https://x/pt/js/a.js?v=2'), await get('https://x/pt/js/a.js?v=1'), await get('https://x/pt/js/b.js?v=2'), await get('https://x/pt/js/c.js?v=2'), await get('https://x/pt/?x=1', 'navigate')], ['new', 'old', 'b1', 'none', 'home']);
+});
+
+// ---------- 읽기의 시간 한도와 처음 열기 ----------
+test('저장소: 읽기도 끝없이 기다리지 않는다(한 건 8초, 통째로 40초, 새로 맺어 한 번 더)', async () => {
+  const F = idb(), took = async (p) => { const t = clock.now; let r; p.then((v) => { r = ['ok', v]; }, (e) => { r = ['no', e.message]; }); while (!r && clock.now - t < 300000) await adv(500); return [Math.round((clock.now - t) / 1000), r]; };
+  await F.run(F.DB.put('kv', { key: 'k', val: 7 })); await F.run(F.DB.put('sessions', { id: 's1' }));
+  F.hang = 'first'; let r = await took(F.DB.kvGet('k')); assert.deepStrictEqual([r[1], r[0] >= 8 && r[0] <= 10, F.opens], [['ok', 7], true, 2], '죽은 연결을 버리고 새 연결에서 읽는다'); assert.ok(F.conns[0].closed);
+  F.hang = true; r = await took(F.DB.get('sessions', 's1')); assert.deepStrictEqual([r[1][0], r[0] >= 16 && r[0] <= 18], ['no', true]);
+  r = await took(F.DB.all('sessions')); assert.deepStrictEqual([r[1][0], r[0] >= 80 && r[0] <= 83], ['no', true]);
+  F.hang = false; assert.deepStrictEqual((await F.run(F.DB.all('sessions'))).map((x) => x.id), ['s1']); assert.strictEqual(F.DB.memOnly, false);
+});
+test('저장소: 앱을 열 때 한 번 안 열려도 다시 열고, 쓰던 폰이면 끝내 안 열려도 임시 저장으로 시작하지 않는다', async () => {
+  const had = Object.getOwnPropertyDescriptor(G, 'localStorage'), box = {};
+  Object.defineProperty(G, 'localStorage', { configurable: true, value: { getItem: (k) => (k in box ? box[k] : null), setItem: (k, v) => { box[k] = String(v); }, removeItem: (k) => { delete box[k]; } } });
+  try {
+    let F = idb(); F.openFail = 3; assert.strictEqual(await F.run(F.DB.open()), true); assert.deepStrictEqual([F.opens, F.DB.memOnly, box.ngpt_used], [4, false, '1']);
+    // 쓰던 폰: 임시 저장이 없고, 읽기도 쓰기도 실패로 알린다. 되살아나면 그대로 열린다
+    for (const k of ['ngpt_used', 'ngpt_auth']) {
+      Object.keys(box).forEach((x) => delete box[x]); box[k] = '1'; F = idb(); F.openFail = true;
+      assert.strictEqual(await F.run(F.DB.open()), false); assert.deepStrictEqual([F.opens, F.DB.memOnly], [4, false]); await assert.rejects(F.run(F.DB.kvGet('settings'))); await assert.rejects(F.run(F.DB.all('members'))); assert.strictEqual(F.DB.memOnly, false);
+      F.openFail = false; assert.strictEqual(await F.run(F.DB.open()), true);
+    }
+    // 답이 아예 없어도 멈추지 않는다
+    F = idb(); const o = F.indexedDB.open; G.indexedDB = { open: () => ({}) }; assert.strictEqual(await F.run(F.DB.open()), false); assert.strictEqual(F.DB.memOnly, false); G.indexedDB = { open: o };
+    // 저장소를 못 쓰는 창(사생활 보호): 예전처럼 임시 저장. 그 창에서 로그인하고 다시 열어도 그대로다
+    Object.keys(box).forEach((x) => delete box[x]); F = idb(); F.openFail = true; assert.strictEqual(await F.run(F.DB.open()), false); assert.strictEqual(F.DB.memOnly, true);
+    box.ngpt_auth = '1'; F = idb(); F.openFail = true; await F.run(F.DB.open()); assert.strictEqual(F.DB.memOnly, true);
+    F = idb(); await F.run(F.DB.open()); assert.deepStrictEqual([box.ngpt_used, box.ngpt_mem], ['1', undefined]);
+  } finally { if (had) Object.defineProperty(G, 'localStorage', had); else delete G.localStorage; }
+});
+test('목록(운동일지·지울 것·CRM·인바디)을 읽지 못하면 없는 것으로 보고 덮어쓰지 않는다', async () => {
+  const JS = path.join(__dirname, '../../pt/js/'), F = idb(), kv = async (k) => (F.data.kv.get(k) || {}).val;
+  for (const [k, v] of [['livePending', ['m1']], ['delQ', ['ptr/old']], ['crm', { url: 'https://crm.example', key: 'k' }], ['crmOut', { s1: { body: { event_id: 's1:1' }, stop: true } }], ['ib', { codes: [{ code: 'NGIB1.' + 'a'.repeat(24) + '.' + 'b'.repeat(43) }] }], ['ibHide', { h1: 1 }], ['ibGone', { 'n:x': 1 }]]) await F.run(F.DB.kvSet(k, v));
+  const mem = { m2: { id: 'm2', name: '김회원', rid: 'r2', crmId: 'C2' } }, sent = [];
+  Object.assign(G.NG, { S: { ready: true, set: {}, members: [], sessions: [], inbody: [], ledger: [] }, L: {}, AI: { putLog: async () => ({ ok: false, status: 503 }), delLog: async (r) => { sent.push(r); return { ok: false, status: 503 }; } },
+    M: { member: (id) => mem[id] || null, liveLogOk: () => true, logShut: () => false, livePayload: () => ({}), putMember() { }, lessonNo: () => ({ no: 1 }) } });
+  ['live', 'crm', 'inbox'].forEach((f) => { delete require.cache[require.resolve(JS + f + '.js')]; require(JS + f + '.js'); });
+  const N = G.NG; F.hang = 'kv';
+  N.Live.mark('m2'); N.Live.trash(['ptr/new']); N.CRM.lesson({ id: 's2', memberId: 'm2' }, true); N.IB.dropMember({ id: 'm9', name: '이회원', phone: '' });
+  assert.deepStrictEqual([N.Live.waiting() > 0, N.CRM.waiting()], [true, 1], '아직 모르면 기다리는 것이 있다고 본다');
+  await adv(30000); assert.strictEqual(F.data.kv.size, 7); F.hang = false; await adv(60000);
+  assert.deepStrictEqual([(await kv('livePending')).sort(), (await kv('delQ')).sort(), Object.keys(await kv('crmOut')).sort(), Object.keys(await kv('ibGone')).sort(), (await kv('ibHide')).h1, (await kv('ib')).codes.length, (await kv('crm')).key], [['m1', 'm2'], ['ptr/new', 'ptr/old'], ['s1', 's2'], ['n:x', 'n:이회원'], 1, 1, 'k'], '되살아나면 앞서 남은 것과 새것이 함께 남는다');
+});
+test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장본, 다른 판의 화면·파일은 저장하지 않는다', async () => {
+  const src = require('fs').readFileSync(path.join(__dirname, '../../pt/sw.js'), 'utf8'), V = /VER = '([^']+)'/.exec(src)[1], O = 'https://x/pt/', abs = (u) => new URL(u, O).href;
+  const world = () => {
+    const W = { h: {}, map: new Map(), net: {}, asked: [] }, cache = { match: async (u, o) => { u = abs(u); for (const [k, v] of W.map) if (o && o.ignoreSearch ? k.split('?')[0] === u.split('?')[0] : k === u) return v; }, put: async (u, r) => { W.map.set(abs(u), r.body); } };
+    const Rs = (b) => ({ ok: true, type: 'basic', body: b, clone() { return Rs(b); }, text: async () => b });
+    const ft = (r) => { const u = abs(r.url || r); W.asked.push(u); const a = W.net[u] !== undefined ? W.net[u] : W.all; return a === undefined ? Promise.reject(new TypeError('off')) : a === 'hang' ? new Promise(() => { }) : Array.isArray(a) ? new Promise((ok) => later(a[0], () => ok(Rs(a[1])))) : Promise.resolve(Rs(a)); };
+    new Function('self', 'caches', 'fetch', 'Response', 'URL', 'Request', src)({ addEventListener: (n, f) => { W.h[n] = f; }, location: { origin: 'https://x' }, skipWaiting: async () => { W.skip = 1; } }, { open: async () => cache }, ft, { error: () => 'none' }, URL, class { constructor(u) { this.url = u; } });
+    W.get = async (u, nav) => { let p, r, t = clock.now; W.h.fetch({ request: { method: 'GET', url: abs(u), mode: nav ? 'navigate' : 'no-cors' }, waitUntil(x) { x.catch(() => { }); }, respondWith(x) { p = x; } }); p.then((x) => { r = x.body || x; }); while (r === undefined && clock.now - t < 60000) await adv(100); return [r, Math.round((clock.now - t) / 1000)]; };
+    W.install = async () => { let r = ''; W.h.install({ waitUntil(p) { p.then(() => { r = 'ok'; }, () => { r = 'no'; }); } }); await adv(100); return [r, !!W.skip]; };
+    return W;
+  };
+  const page = (v) => '<script src="js/app.js?v=' + v + '"></script>', js = (v) => "NG.F.app = '" + v + "';", A = 'js/app.js?v=' + V;
+  let W = world(); W.map.set(O, page(V)); W.map.set(abs(A), js(V)); W.map.set(abs('../config.js'), 'c'); W.all = 'hang';
+  assert.deepStrictEqual([await W.get('./', 1), await W.get(A), await W.get('../config.js'), (await W.get('js/none.js'))[0]], [[page(V), 4], [js(V), 0], ['c', 4], undefined], '화면은 4초, 이 판의 파일은 바로, 저장한 것이 없으면 기다린다');
+  W = world(); W.map.set(O, page(V)); W.map.set(abs(A), js(V)); W.net[O] = [5000, page('9.9.9')]; W.net[abs(A)] = js('9.9.9'); W.net[abs('js/app.js?v=9.9.9')] = js('9.9.9'); W.net[abs('../config.js')] = [5000, 'new'];
+  assert.strictEqual((await W.get(A))[0], js('9.9.9'), '평소에는 인터넷이 먼저다'); await W.get('./', 1); await adv(12000); assert.deepStrictEqual([W.map.get(O), W.map.get(abs(A))], [page(V), js(V)], '새 판의 화면과 내용이 저장해 둔 이 판을 바꾸지 않는다');
+  W.map.set(abs('../config.js'), 'old'); assert.deepStrictEqual(await W.get('../config.js'), ['old', 4]); await adv(2000); assert.strictEqual(W.map.get(abs('../config.js')), 'new', '늦은 답도 저장한다'); await W.get('js/app.js?v=9.9.9'); assert.strictEqual(W.map.get(abs('js/app.js?v=9.9.9')), js('9.9.9'));
+  // 설치: 여는 데 드는 파일이 빠지면 끝내지 않는다(예전 판이 계속 맡는다). 그림은 빠져도 된다
+  W = world(); W.all = 'x'; W.net[O] = page(V); W.net[abs('icons/icon-192.png')] = undefined; assert.deepStrictEqual(await W.install(), ['ok', true]);
+  for (const [u, v] of [[A, js('9.9.9')], [O, page('9.9.9')], [abs('js/rec.js?v=' + V), 'cut']]) { W = world(); W.all = 'x'; W.net[O] = page(V); W.net[abs(u)] = v; if (v === 'cut') { const n = W.net; W.net = new Proxy(n, { get: (o, k) => { if (k === u) throw new TypeError('off'); return o[k]; } }); } let r; try { r = await W.install(); } catch (e) { r = ['no', false]; } assert.deepStrictEqual(r, ['no', false], u); }
 });
 
 (async () => {

@@ -5,7 +5,7 @@
   var DB_NAME = 'ngpt_db', VER = 1;
   var STORES = ['members', 'sessions', 'inbody', 'ledger', 'kv', 'audio'];
   var _db = null, _mem = null, _was = false, _opening = null;   // _was = 이 창에서 저장소가 한 번이라도 열렸다
-  var OPEN_MS = 6000, WRITE_MS = 15000, ALL_MS = 120000, RETRY_MS = 5000;
+  var OPEN_MS = 6000, GET_MS = 8000, LIST_MS = 40000, WRITE_MS = 15000, ALL_MS = 120000, RETRY_MS = 5000, FIRST = [500, 1000, 2000];
   // 다른 창이 이어받은 뒤에는 이 창의 옛 내용이 저장소를 덮어쓰지 않게 쓰기를 멈춘다(아직 글로 못 바꾼 녹음 조각만 예외)
   var frozen = false;
   function held(s) { return frozen && s !== 'audio'; }
@@ -16,14 +16,33 @@
   }
   function keyOf(store, o) { return store === 'kv' ? o.key : o.id; }
 
+  // 이 폰에서 이 앱을 쓴 적이 있는가. 있으면 저장소가 안 열려도 임시 저장으로 시작하지 않는다(자료가 모두 사라진 것처럼 보이고, 그 뒤에 적은 것은 정말 사라진다).
+  // ngpt_used: 저장소가 한 번이라도 열렸다 · ngpt_mem: 저장소를 못 쓰는 창이라 임시 저장으로 쓰고 있다(로그인 자국만으로 '쓰던 폰'이라고 보지 않게)
+  function mark(k, del) { try { if (del) g.localStorage.removeItem(k); else if (g.localStorage.getItem(k) !== '1') g.localStorage.setItem(k, '1'); } catch (e) { } }
+  function usedBefore() { try { var l = g.localStorage; return !!(l.getItem('ngpt_used') || (l.getItem('ngpt_auth') && !l.getItem('ngpt_mem'))); } catch (e) { return false; } }
+  // 이 창에서 처음 여는 것: 잠깐 안 열리는 때가 있어 세 번 더 해 본다. 저장소가 아예 없는 브라우저는 바로 안다.
+  async function first() {
+    for (var i = 0; ; i++) {
+      try { var d = await connect(); mark('ngpt_used'); mark('ngpt_mem', true); return d; }
+      catch (e) {
+        if (i < FIRST.length && g.indexedDB) { await new Promise(function (r) { setTimeout(r, FIRST[i]); }); if (_db) return _db; continue; }
+        if (!_was && !usedBefore()) { _mem = memStore(); DB.memOnly = true; mark('ngpt_mem'); }
+        throw e;
+      }
+    }
+  }
   function open() {
     if (_db) return Promise.resolve(_db);
     if (_mem) return Promise.reject(new Error('mem'));
     if (_opening) return _opening;
-    var p = _opening = new Promise(function (res, rej) {
+    var p = _opening = _was ? connect() : first(), end = function () { if (_opening === p) _opening = null; };
+    p.then(end, end);
+    return p;
+  }
+  function connect() {
+    return new Promise(function (res, rej) {
       var rq;
-      // 쓰던 연결이 끊겨 다시 맺을 때만 시간을 잰다(폰이 끝내 답하지 않으면 다음에 다시 해 본다)
-      if (_was) setTimeout(function () { rej(new Error('idb open timeout')); }, OPEN_MS);
+      setTimeout(function () { rej(new Error('저장소가 열리지 않습니다')); }, OPEN_MS);   // 폰이 끝내 답하지 않으면 다음에 다시 해 본다
       try { rq = g.indexedDB.open(DB_NAME, VER); } catch (e) { rej(e); return; }
       rq.onupgradeneeded = function () {
         var d = rq.result;
@@ -35,7 +54,8 @@
         if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv', { keyPath: 'key' });
       };
       rq.onsuccess = function () {
-        var d = rq.result; _db = d; _was = true;
+        var d = rq.result; if (_mem || _db) { try { d.close(); } catch (e) { } res(_db || d); return; }   // 기다리다 그만둔 뒤에 늦게 열린 것
+        _db = d; _was = true;
         d.onversionchange = function () { try { d.close(); } catch (e) { } drop(d); };
         d.onclose = function () { drop(d); };   // 폰이 연결을 끊었다: 다음에 쓸 때 다시 맺는다
         res(d);
@@ -43,18 +63,17 @@
       rq.onerror = function () { rej(rq.error || new Error('idb')); };
       rq.onblocked = function () { rej(new Error('blocked')); };
     });
-    var end = function () { if (_opening === p) _opening = null; };
-    p.then(end, end);
-    return p;
   }
   function drop(d) { if (_db === d) _db = null; }
-  function once(d, store, mode, fn) {
+  function once(d, store, mode, fn, ms) {
     return new Promise(function (res, rej) {
       var t, out, w = null;
       function no(e) { clearTimeout(w); rej(e); }
       try { t = d.transaction(store, mode); } catch (e) { e = e || new Error('tx'); try { e._again = e.name !== 'NotFoundError'; } catch (x) { } no(e); return; }
       try { out = fn(t.objectStore(store)); } catch (e2) { try { e2._never = /^(DataError|DataCloneError)$/.test(e2.name); } catch (x) { } no(e2); return; }
       if (mode === 'readwrite') w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, WRITE_MS);
+      // 읽기도 끝없이 기다리지 않는다: 답이 없으면 그 연결을 버리고 새로 맺어 한 번 더 읽는다(그래도 없으면 실패로 알린다)
+      else w = setTimeout(function () { var e = new Error('저장소가 답하지 않습니다'); e._again = true; drop(d); no(e); }, ms || GET_MS);
       t.oncomplete = function () { clearTimeout(w); res(out && typeof out === 'object' && 'result' in out ? out.result : out); };
       t.onerror = t.onabort = function () {
         var e = t.error || new Error('tx');
@@ -115,18 +134,17 @@
   }
   function still(id, e) { return function (st) { if (todo[id] === e) return doIt(e)(st); }; }   // 그 사이에 새로 쓴 것이 있으면 옛것을 쓰지 않는다
 
-  function tx(store, mode, fn) {
+  function tx(store, mode, fn, ms) {
     return open().then(function (d) {
-      return once(d, store, mode, fn).catch(function (e) {
+      return once(d, store, mode, fn, ms).catch(function (e) {
         if (!e || !e._again) throw e;
         // 쓰던 연결이 죽어 있다: 버리고 새로 맺어 한 번 더(하는 일이 모두 한 건짜리라 두 번 해도 같다)
         drop(d); try { d.close(); } catch (x) { }
-        return open().then(function (d2) { return once(d2, store, mode, fn); });
+        return open().then(function (d2) { return once(d2, store, mode, fn, ms); });
       });
     }, function (e) {
-      if (_was) throw e;   // 되던 저장소가 잠깐 안 열리는 것이다. 임시 저장으로 넘어가면 그 뒤의 자료가 모두 사라진다.
-      // IndexedDB 를 못 쓰는 브라우저(일부 사생활 보호 모드) → 화면을 닫으면 사라지는 임시 저장
-      if (!_mem) { _mem = memStore(); NG.DB.memOnly = true; }
+      if (!_mem) throw e;   // 되던 저장소가 잠깐 안 열리는 것이다. 임시 저장으로 넘어가면 그 뒤의 자료가 모두 사라진다.
+      // IndexedDB 를 못 쓰는 브라우저(일부 사생활 보호 모드) → 화면을 닫으면 사라지는 임시 저장(first 가 정한다)
       var m = _mem[store];
       return fn({
         get: function (k) { return m.get(k); },
@@ -192,13 +210,13 @@
     return rows;
   }
   var DB = NG.DB = {
-    memOnly: false, failing: false, full: false, onWrite: null,   // failing: 아직 저장하지 못한 것이 있다 · full: 폰 공간이 모자라서
-    open: function () { return open().then(function () { return true; }, function () { if (!_mem && !_was) { _mem = memStore(); DB.memOnly = true; } return false; }); },
+    memOnly: false, failing: false, full: false, frozen: false, onWrite: null,   // failing: 아직 저장하지 못한 것이 있다 · full: 폰 공간이 모자라서 · frozen: 다른 창이 이어받았다
+    open: function () { return open().then(function () { return true; }, function () { return false; }); },
     get: function (s, id) { return tx(s, 'readonly', function (st) { return st.get(id); }); },
-    all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }).then(function (r) { return r || []; }); },
+    all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }, LIST_MS).then(function (r) { return r || []; }); },
     put: function (s, o) { if (held(s)) return Promise.resolve(); return write({ s: s, k: o ? keyOf(s, o) : '', o: o }); },
     del: function (s, id) { if (frozen) return Promise.resolve(); return write({ s: s, k: id, del: true }); },
-    freeze: function () { frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },
+    freeze: function () { frozen = DB.frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },
     kvGet: function (key) { return DB.get('kv', key).then(function (r) { return r ? r.val : undefined; }); },
     kvSet: function (key, val) { return DB.put('kv', { key: key, val: val }); },
     exportAll: async function () {

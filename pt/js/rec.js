@@ -627,6 +627,8 @@
       st.rec._cut = true;
       try { stopRec(st.rec); } catch (e) { st.rec._dead = true; active = false; }
     }
+    // 옛 마이크로 '말로 기록'을 받던 중이면 마이크를 끄기 전에 그 녹음을 먼저 마친다(사파리 계열은 마이크가 꺼진 뒤에 멈추면 그때까지의 말이 비어 온다)
+    try { if (Rec.clip && Rec.clip.stream === old && old !== ns && Rec.clip.r.state === 'recording') Rec.clip.r.stop(); } catch (e) { }
     if (old && old !== ns) old.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } });
     if (!active) segment();
     logAdd('reacq-ok', st.lab);

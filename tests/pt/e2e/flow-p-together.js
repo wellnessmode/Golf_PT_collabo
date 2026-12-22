@@ -58,6 +58,7 @@ require('./lib').flow('p-together', '따로 고친 것들이 맞물리는 자리
   eq([dels.length, await page.evaluate(() => window.NG.Live.trashLeft())], [0, 1], '회원에게 아직 보이는 동안에는 지우지 않고 적어 둔다');
   const n0 = puts().length; await t.act('finalize').click(); await t.wait(() => window.NG.M.session('s_ph').status === 'done', null, 6000, '확정');
   await t.until(() => dels.length === 1, 12000, '사진 지우기');
+  await t.wait(() => window.NG.Live.trashLeft() === 0, null, 5000, '지웠다는 답을 받아 적어 둔 것도 지운다');
   eq([dels[0].k, dels[0].puts > n0, await page.evaluate(() => window.NG.Live.trashLeft())], [PH, true, 0], '바뀐 일지를 올린 다음에 지운다');
 
   step('말로 정리한 녹음: 오늘 받아쓰기 횟수를 다 썼다');

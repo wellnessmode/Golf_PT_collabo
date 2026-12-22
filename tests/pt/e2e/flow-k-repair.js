@@ -40,6 +40,8 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
     eq([np.n, /랫\s*풀/.test(np.t)], [planWant || want, false], k + ': 다음 수업에 미리 들어갈 운동');
     return row;
   };
+  // 지난 일지에 있었는데 새 정리에서 나오지 않은 운동은 말없이 없애지 않고 확정할 때 묻는다: 빼고 확정
+  const skipLost = async (n) => { await t.act('finalize').click(); await t.sheet(new RegExp('확신하지 못한 운동 ' + n + '개')); ok(new RegExp(LAT + '.*지난 일지에 있던 운동인데 이번 정리에서는 찾지 못했습니다').test(await t.text('#sheet-root')), '빠진 운동을 확정할 때 묻는다'); await t.act('finSusSkip').click(); };
   const cards = async () => (await t.cards()).map((c) => [c.name, c.need]);
 
   step('다시 고치기 → 삭제(트레이너가 손댄 AI 운동)');
@@ -67,13 +69,13 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
   const req = JSON.stringify(t.aiCalls('organize').pop().json.messages);
   ok(req.indexOf(LAT) < 0, 'AI 에 하지 않은 운동을 사실로 보내지 않는다', req.slice(0, 600));
   eq(await cards(), [['스쿼트', true]], '새 정리가 찾은 운동만 제안');
-  await t.answer('스쿼트', 'aiOk'); await check('redo', ['스쿼트']);
+  await t.answer('스쿼트', 'aiOk'); await skipLost(1); await check('redo', ['스쿼트']);
 
   step('확정한 일지에서 바로 말로 정리하기');
   t.script.organize = [{ json: D.RECAP_AI, delay: 200 }]; t.script.plan = [{ json: D.PLAN }];
   await openIt('recap'); await t.act('recap').click(); await t.recap(D.RECAP); await t.sheet(/다시 고치/); await t.sleep(600); await sheetOk();   // 같은 자리의 단추를 잇달아 누르면 두 번째는 무시된다
   await t.waitAi('s_recap', 'ok', 20000); await t.waitPlan('s_recap');
-  await t.answer('레그 프레스', 'aiOk'); await check('recap', ['레그 프레스'], ['시티드 로우', '플랭크']);
+  await t.answer('레그 프레스', 'aiOk'); await skipLost(2); await check('recap', ['레그 프레스'], ['시티드 로우', '플랭크']);
 
   step('이름 수정: 이 수업만 · 지난 기록까지');
   for (const k of ['one', 'all']) {

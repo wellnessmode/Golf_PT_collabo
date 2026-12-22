@@ -808,6 +808,26 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       const o = await kAll.call(DB, 'crmOut'); assert.deepStrictEqual([Object.keys(o).sort(), o.s_new.body.used, o.s_new.body.lesson_no, CRM.pendingCount()], [['s_new', 's_old'], true, 4, 2]);
     } finally { DB.kvGet = kAll; delete NG.CRM; reset(); }
     ok('CRM: 저장해 둔 목록을 읽기 전에 생긴 차감도 함께 남는다');
+
+    // 저장소 하나를 읽지 못하면 던지고, 들고 있던 자료는 하나도 바꾸지 않는다(빈 목록으로 보거나 새것과 옛것을 섞지 않는다)
+    reset(); const all0 = DB.all; S.members.push({ id: 'keep', name: '김회원' }); S.ready = true;
+    for (const bad of ['settings', 'members', 'sessions', 'inbody', 'ledger']) {
+      const set0 = S.set; DB.all = async (s) => { if (s === bad) throw new Error('저장소가 답하지 않습니다'); return all0.call(DB, s); }; DB.kvGet = async (k) => { if (k === bad) throw new Error('저장소가 답하지 않습니다'); return kAll.call(DB, k); };
+      try { await assert.rejects(M.load()); } finally { DB.all = all0; DB.kvGet = kAll; }
+      assert.deepStrictEqual([S.members.map((m) => m.id), S.set === set0], [['keep'], true], bad);
+    }
+    reset(); ok('자료를 읽다가 하나라도 실패하면 아무것도 바꾸지 않는다');
+
+    // 합치기는 저장됐는데 다시 읽지 못하면, 이 창의 옛 자료로 덮어쓰지 않게 앱을 다시 연다
+    { const mg = DB.merge, ld = M.load, had = 'location' in globalThis, loc = globalThis.location; let n = 0;
+      Object.defineProperty(globalThis, 'location', { configurable: true, writable: true, value: { reload: () => { n++; } } });
+      const res = { put: { members: [], sessions: [], inbody: [], ledger: [] }, del: { ledger: [] } };
+      try {
+        DB.merge = async () => true; M.load = async () => { throw new Error('저장소가 답하지 않습니다'); }; assert.deepStrictEqual([await M.applyMerge(res), n], [true, 1]);
+        M.load = async () => { }; assert.deepStrictEqual([await M.applyMerge(res), n], [true, 1]);
+        DB.merge = async () => { throw new Error('저장이 끝나지 않습니다'); }; assert.deepStrictEqual([await M.applyMerge(res), n], [false, 1]);
+      } finally { DB.merge = mg; M.load = ld; if (had) globalThis.location = loc; else delete globalThis.location; } }
+    ok('백업 합치기: 저장한 뒤 다시 읽지 못하면 앱을 다시 연다');
   })();
 
   console.log('\n' + n + '개 통과' + (stubbed.length ? ' (logic.js 에 아직 없어 이 파일 안에서 계약대로 채운 것: ' + stubbed.join(', ') + ')' : ''));
