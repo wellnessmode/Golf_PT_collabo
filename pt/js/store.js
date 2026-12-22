@@ -65,13 +65,14 @@
     DB.put('ledger', l).catch(function () { });
     return l;
   };
-  M.addMember = function (d, packQty) {
+  M.addMember = function (d, packQty, doneQty) {
     var m = {
       id: U.uid('m'), name: d.name, phone: d.phone || '', gender: d.gender || '', birthYear: d.birthYear || null,
       goal: d.goal || '', caution: d.caution || '', memo: d.memo || '', createdAt: Date.now(), consent: null, nextPlan: null
     };
     M.putMember(m);
     if (packQty > 0) M.addLedger(m.id, 'add', packQty, 'PT ' + packQty + '회 등록');
+    if (packQty > 0 && doneQty > 0) M.addLedger(m.id, 'prior', -Math.min(doneQty, packQty), '이 앱 쓰기 전 ' + Math.min(doneQty, packQty) + '회 진행');
     return m;
   };
   M.deleteMember = function (mid) {

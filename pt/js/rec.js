@@ -268,6 +268,8 @@
     fellBack: function () { return !!st.fell && !!(st.stream || st.probe); },
     // 녹음 중인데 한동안 소리가 전혀 없는가
     silent: function () { return !!st.silent; },
+    // 마지막으로 소리가 들어온 시각(녹음 중이고 소리 크기를 재고 있을 때만, 아니면 0)
+    heard: function () { return st.on && st.an && st.ac && st.ac.state === 'running' ? st.lastSound : 0; },
     // 소리 크기 0~1. 이 폰에서 잴 수 없으면 null
     level: function () { return st.an && st.ac && st.ac.state === 'running' ? st.lv : null; },
     pref: function () { return { id: st.pref.id, label: st.pref.label, raw: st.pref.raw }; },
