@@ -10,6 +10,10 @@
 //  · 기록이 둘 이상이면 첫 측정(비포) → 최근 측정(애프터) 비교가 자동으로 나온다 — 샷마다 비포·애프터를 누를 필요 없음.
 //  · 측정한 날의 일지 [트랙맨] 줄에 측정값이 자동으로 붙는다(회원에게 보여 줄 수치만 — 볼스피드·캐리·좌우 탄착 폭).
 //  · (v10.09) 영상도 고르지 않는다 — 클럽마다 볼스피드 상위 5구의 영상만 자동으로 보관하고 나머지 영상은 3일 뒤 지운다(app_measvid.js).
+//  · (v10.12) 하루 = 측정 1회. 같은 날 기록이 여러 건이면(클럽을 따로 쟀거나 다시 쟀을 때) 클럽마다 1건만 쓴다(measDayViews) —
+//    회원 화면 요약 · 비포→애프터 비교 · 일지 · 회원 리포트가 모두 같은 기준. 타석 카드에는 측정 중에도 평균·표준편차가 바로 보인다.
+//  · (v10.12) 회원 리포트에는 연습구를 뺀 '표준을 낸 샷'만 나간다(measReportFilter). 리포트의 [트랙맨 측정] 칸(measReportData)에
+//    10구 평균·표준편차 · 늘어나는 거리 · 가장 잘 맞은 샷의 영상이 자동으로 들어간다.
 //
 // 저장 위치 — DB 표·칸을 새로 만들지 않는다 (인바디 기록과 같은 방식, Supabase 에서 SQL 을 실행할 필요 없음)
 //  · 기록 1건 = assessments 표의 행 1개. item_key 'tmm_<날짜>_<구간>', result '측정'(지운 기록은 '삭제'), note 에 기록 내용(JSON).
@@ -27,15 +31,15 @@ var MEAS_MARK = '측정(평균±표준편차)';   // 일지 [트랙맨] 줄에�
 var MEAS_COLS = ['i','t','bs','cs','ca','fa','cp','fp','aa','sd','sm'];
 // 계산 항목 — 이 목록만 고치면 표·비교·일지 문구가 같이 바뀐다 (회원 자료를 줄일 때 여기서 뺀다)
 //  grp: 'm' 회원에게 보여 줄 수치 · 't' 트레이너 참고 수치 / good: 1 클수록 좋음 · -1 작을수록 좋음 · 0 방향 판단 없음
-//  one: 값 하나(표준편차 없음) / log: 일지에 넣음
+//  one: 값 하나(표준편차 없음) / log: 일지에 넣음 / hint: 표의 항목 이름 옆에 붙는 설명(회원에게 설명할 때 쓰는 말)
 var MEAS_FIELDS = [
   {k:'bs',    label:'볼스피드',          unit:'m/s', grp:'m', good:1,  dec:1, log:1},
   {k:'top5',  label:'볼스피드 상위 5구', unit:'m/s', grp:'m', good:1,  dec:1, one:1},
   {k:'ca',    label:'캐리',              unit:'m',   grp:'m', good:1,  dec:1, log:1},
   {k:'width', label:'좌우 탄착 폭',      unit:'m',   grp:'m', good:-1, dec:1, one:1, log:1},
   {k:'cs',    label:'클럽스피드',        unit:'m/s', grp:'t', good:1,  dec:1},
-  {k:'fa',    label:'페이스앵글',        unit:'°',   grp:'t', good:0,  dec:1},
-  {k:'cp',    label:'클럽패스',          unit:'°',   grp:'t', good:0,  dec:1},
+  {k:'fa',    label:'페이스앵글',        unit:'°',   grp:'t', good:0,  dec:1, hint:'출발 방향'},
+  {k:'cp',    label:'클럽패스',          unit:'°',   grp:'t', good:0,  dec:1, hint:'휘는 방향'},
   {k:'fp',    label:'페이스 투 패스',    unit:'°',   grp:'t', good:0,  dec:1}
 ];
 // v10.07 — 스매시팩터(sm)·어택앵글(aa)은 표준 지표에서 빼기로 해(2026-12-15 결정) 위 목록에서 뺐다 → 표·비교에 나오지 않는다.
@@ -52,6 +56,7 @@ function measClubName(c){ var k=(typeof _clubKo==='function') ? _clubKo(c) : c; 
 function _tmDayLabel(date){
   try{ var p=String(date||'').split('-'); if(p.length!==3) return String(date||''); var d=new Date(+p[0], +p[1]-1, +p[2]); return (+p[1])+'.'+(+p[2])+' ('+['일','월','화','수','목','금','토'][d.getDay()]+')'; }catch(e){ return String(date||''); }
 }
+function _tmHM(ms){ try{ var d=new Date(ms); if(isNaN(d.getTime())) return ''; return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }catch(e){ return ''; } }
 function _tmShotTime(s){ var t=Date.parse((s&&s.data&&s.data.measuredAt)||(s&&s.ts)); return isNaN(t) ? NaN : t; }
 
 // ---------- 계산 ----------
@@ -125,6 +130,35 @@ function measClubStats(rec, club){
   return out;
 }
 
+// ---------- 같은 날 측정 묶기 (v10.12) ----------
+// 하루 = 측정 1회로 본다. 같은 날 기록이 여러 건이면 클럽마다 1건만 쓴다:
+//  · 10구를 채운 기록 중 가장 나중 것. 10구를 채운 기록이 없으면 계산에 넣은 샷이 가장 많은 것(같으면 나중 것)
+//  · 아이언과 드라이버를 따로 재도(기록 2건) 한 날의 측정으로 같이 보이고, 다시 잰 클럽은 다시 잰 기록이 쓰인다.
+// recs = measRecords() 결과(오래된 것부터) → [{date, recs:[그날 기록], clubs:[{rec, c(기록 안의 클럽), ci(순번), n(계산에 넣은 샷)}]}] 오래된 날부터
+function measDayViews(recs){
+  var by={}, dates=[];
+  (recs||[]).forEach(function(r){ var d=String((r&&r.date)||''); if(!by[d]){ by[d]=[]; dates.push(d); } by[d].push(r); });
+  dates.sort();
+  return dates.map(function(d){
+    var pick={}, order=[];
+    by[d].forEach(function(r){
+      ((r&&r.clubs)||[]).forEach(function(c, ci){
+        var k=String(c.club||''), n=measClubStats(r, c).n, cur=pick[k];
+        if(!n) return;
+        if(!cur){ order.push(k); pick[k]={rec:r, c:c, ci:ci, n:n}; return; }
+        if(n>=MEAS_N || (cur.n<MEAS_N && n>=cur.n)) pick[k]={rec:r, c:c, ci:ci, n:n};
+      });
+    });
+    return {date:d, recs:by[d], clubs:order.map(function(k){ return pick[k]; })};
+  });
+}
+function _measViewOf(views, date){ for(var i=0;i<(views||[]).length;i++){ if(views[i].date===date) return views[i]; } return null; }
+// 이 기록의 이 클럽이 그날 '쓰이는' 것인가 (아니면 같은 날 다시 잰 기록이 대신 쓰인다)
+function _measViewUses(view, rec, ci){
+  return !!view && view.clubs.some(function(p){ return p.ci===ci && (p.rec===rec || (rec && rec.id!=null && p.rec.id===rec.id)); });
+}
+function measViewSummary(view){ return ((view&&view.clubs)||[]).map(function(p){ return measClubName(p.c.club)+' '+p.n+'구'; }).join(' · '); }
+
 // ---------- 거리 3단계 (v10.08) — 회원 리포트에 '정타가 평균이 되면 · 헤드 속도가 오르면' 거리를 보여 준다 ----------
 //  1 지금 = 계산에 넣은 샷의 캐리 평균
 //  2 정타가 평균이 되면 = 볼스피드 상위 5구의 캐리 평균 (그날 실제로 친 거리)
@@ -132,6 +166,8 @@ function measClubStats(rec, club){
 //    · 볼스피드·캐리가 같이 잡힌 샷 6구 이상, 직선 설명력(R²) 0.7 이상, 클럽스피드가 잡힌 샷 3구 이상일 때만 낸다
 //    · 1 m/s 를 더한 볼스피드가 그날 친 최고 볼스피드를 넘으면 쓰지 않는다
 //      (상위 5구 기준으로 먼저 보고, 넘으면 평균 기준, 둘 다 넘으면 3단계는 안 보여 줌)
+//    · (v10.12) 위 조건을 못 채우면 어림값(kind 'est') = (잘 맞은 5구의 캐리 ÷ 볼스피드) × (볼스피드 ÷ 클럽스피드 평균).
+//      직선으로 낸 값은 kind 'fit'. 클럽스피드가 3구 미만으로 잡힌 날은 헤드 속도 값 대신 perBall(볼스피드 +1 m/s 당 캐리)만 낸다
 //  방향 = 좌우 MEAS_BAND m 안에 떨어진 공 수 (계산 숫자로 바꾸지 않고 개수만)
 var MEAS_BAND = 20;
 function _tmAvg(a){ return a.length ? a.reduce(function(x,y){ return x+y; },0)/a.length : null; }
@@ -148,25 +184,129 @@ function measLadder(rec, club){
     xs.forEach(function(x,i){ sxy+=(x-mx)*(ys[i]-my); sxx+=(x-mx)*(x-mx); syy+=(ys[i]-my)*(ys[i]-my); });
     var slope=sxx>0 ? sxy/sxx : 0, r2=(sxx>0 && syy>0) ? (sxy*sxy)/(sxx*syy) : 0;
     var rat=inc.filter(function(s){ return s.bs!=null && s.cs!=null && s.cs>0; }).map(function(s){ return s.bs/s.cs; });
-    if(slope>0 && r2>=0.7 && rat.length>=3){
-      var add=_tmAvg(rat), bsMax=Math.max.apply(null, xs), topBs=_tmAvg(top.map(function(s){ return s.bs; }));
+    var topBs=_tmAvg(top.map(function(s){ return s.bs; })), topCa=_tmAvg(top.map(function(s){ return s.ca; }));
+    var fitOk=(slope>0 && r2>=0.7), ratio=(topBs>0 && topCa>0) ? topCa/topBs : null;
+    if(fitOk && rat.length>=3){
+      var add=_tmAvg(rat), bsMax=Math.max.apply(null, xs);
       var base=(topBs+add<=bsMax) ? 'best5' : ((mx+add<=bsMax) ? 'now' : null);
-      if(base){ out.per=_tmR(slope*add,1); out.base=base; out.r2=_tmR(r2,2); }
+      if(base){ out.per=_tmR(slope*add,1); out.base=base; out.r2=_tmR(r2,2); out.kind='fit'; }
     }
+    if(out.per==null && ratio!=null && rat.length>=3){ out.per=_tmR(ratio*_tmAvg(rat),1); out.base='best5'; out.kind='est'; }
+    if(out.per==null && ratio!=null){ out.perBall=_tmR(fitOk ? slope : ratio,1); out.kind=fitOk ? 'fit' : 'est'; }
   }
   var sd=inc.map(function(s){ return s.sd; }).filter(function(x){ return x!=null; });
   if(sd.length>=5){ out.sideN=sd.length; out.inBand=sd.filter(function(x){ return Math.abs(x)<=MEAS_BAND; }).length; }
   return out;
 }
-// 회원 리포트용 — 가장 최근 측정 기록의 클럽별 거리 3단계 (없으면 null)
+// 회원 리포트용 — 가장 최근 측정(그날 기록을 클럽마다 묶은 것)의 클럽별 거리 3단계 (없으면 null)
 function measLadderForReport(mid){
-  var recs=measRecords(mid); if(!recs.length) return null;
-  var last=recs[recs.length-1];
-  var clubs=(last.clubs||[]).map(function(c){
-    var L=measLadder(last, c); if(!L) return null;
-    L.name=measClubName(c.club); return L;
+  var views=measDayViews(measRecords(mid)); if(!views.length) return null;
+  var last=views[views.length-1];
+  var clubs=last.clubs.map(function(p){
+    var L=measLadder(p.rec, p.c); if(!L) return null;
+    L.name=measClubName(p.c.club); return L;
   }).filter(function(x){ return !!x; });
   return clubs.length ? {date:last.date, band:MEAS_BAND, clubs:clubs} : null;
+}
+
+// ---------- 회원 리포트 (v10.12) ----------
+// 리포트에는 '표준을 낸 샷'만 싣는다 — 측정 기록에 담겼지만 계산에서 빠진 샷(연습구 · 직접 뺀 샷 · 같은 날 다시 재서 안 쓰는 기록의 샷)과
+// 측정 구간에 쳤지만 기록에 못 담긴 샷(연습구가 많아 밀린 샷 · 수치 없는 샷)을 뺀 샷 목록을 돌려준다. 측정과 상관없는 샷은 그대로.
+function _measIdSets(mid){
+  var recs=measRecords(mid), views=measDayViews(recs);
+  var used={}, usedP={}, all={}, allP={}, wins=[];
+  var put=function(m, mp, id){ id=String(id==null?'':id); if(!id) return; if(id.length>8) m[id]=1; else mp[id]=1; };   // v10.08 까지의 기록은 샷 id 앞 8자만 담겨 있다
+  recs.forEach(function(r){
+    (r.clubs||[]).forEach(function(c){ measClubShots(r, c).forEach(function(s){ put(all, allP, s.i); }); });
+    if(r.src==='live'){ if(r.from && r.to) wins.push({from:r.from-MEAS_TOL, to:r.to+MEAS_TOL}); }
+    else { var cl={}; (r.clubs||[]).forEach(function(c){ cl[String(c.club||'')]=1; }); wins.push({date:r.date, clubs:cl}); }
+  });
+  views.forEach(function(v){ v.clubs.forEach(function(p){ measClubShots(p.rec, p.c).forEach(function(s){ if(!s.x) put(used, usedP, s.i); }); }); });
+  return {recs:recs, views:views, used:used, usedP:usedP, all:all, allP:allP, wins:wins};
+}
+function measReportFilter(mid, shots){
+  try{
+    var M=_measIdSets(mid); if(!M.recs.length) return shots;
+    var out=(shots||[]).filter(function(s){
+      if(!s) return false;
+      var id=String(s.id||''), p=id.slice(0,8);
+      if(M.used[id] || M.usedP[p]) return true;     // 표준을 낸 샷
+      if(M.all[id] || M.allP[p]) return false;       // 기록에 담겼지만 계산에서 빠진 샷
+      var t=_tmShotTime(s); if(isNaN(t)) return true;
+      var club=String((s.data&&s.data.club)||''), day=null;
+      for(var i=0;i<M.wins.length;i++){
+        var w=M.wins[i];
+        if(w.date){ if(day==null) day=localDay(t); if(day===w.date && w.clubs[club]) return false; }
+        else if(t>=w.from && t<=w.to) return false;
+      }
+      return true;
+    });
+    if(shots && shots._limited) out._limited=true;
+    return out;
+  }catch(e){ try{ console.warn('[meas] report filter skip:', e); }catch(_){} return shots; }
+}
+// '가장 잘 맞은 샷' 순서 — 계산에 넣은 샷 중 볼스피드 큰 순(같으면 캐리 큰 순, 그래도 같으면 먼저 친 샷). 영상 자동 선별(mvRank)과 같은 기준
+function measBestOrder(rec, club){
+  var L=measClubShots(rec, club).filter(function(s){ return !s.x && s.bs!=null; });
+  L.sort(function(a,b){ return (b.bs-a.bs) || ((b.ca==null?-1e9:b.ca)-(a.ca==null?-1e9:a.ca)) || (a.idx-b.idx); });
+  return L;
+}
+// 리포트의 [트랙맨 측정] 칸 — 가장 최근 측정의 클럽마다: 회원에게 보여 줄 수치 3가지(평균 ± 표준편차) · 늘어나는 거리 ·
+// 가장 잘 맞은 샷(영상이 있는 샷 중 볼스피드가 가장 높은 샷)과 그 영상 · 표준을 낸 샷 목록. shots = 리포트에 싣는 샷(영상 찾기용)
+function measReportData(mid, shots){
+  try{
+    var views=measDayViews(measRecords(mid)); if(!views.length) return null;
+    var last=views[views.length-1], byId={}, byP={};
+    (shots||[]).forEach(function(s){ if(!s || !s.id) return; var id=String(s.id), p=id.slice(0,8); byId[id]=s; if(!byP[p]) byP[p]=s; });
+    var find=function(i){ i=String(i==null?'':i); return i ? (i.length>8 ? byId[i] : byP[i]) : null; };
+    var nk=function(k){ return (k && !/\.mkv$/i.test(String(k))) ? k : null; };   // 변환 전 원본(.mkv)은 폰에서 재생 불가
+    var vkeys=function(s){
+      if(typeof _shotAngles!=='function') return null;
+      var a=_shotAngles(s), o={dl:nk(a.dl), fo:nk(a.fo), clubv:nk(a.club)};
+      return (o.dl||o.fo||o.clubv) ? o : null;
+    };
+    var r1=function(v){ return v==null ? null : _tmR(v,1); };
+    var clubs=last.clubs.map(function(p){
+      var st=measClubStats(p.rec, p.c); if(!st.n) return null;
+      var rows=measClubShots(p.rec, p.c).filter(function(s){ return !s.x; });
+      var order=measBestOrder(p.rec, p.c), pref=[];
+      (p.c.b||[]).forEach(function(i){ var s=order.filter(function(x){ return x.idx===i; })[0]; if(s) pref.push(s); });   // 보관 영상으로 고른 샷(순위 순)을 먼저
+      order.forEach(function(s){ if(pref.indexOf(s)===-1) pref.push(s); });
+      var best=null, bv=null, bts='';
+      for(var i=0;i<pref.length && !bv;i++){ var sh=find(pref[i].i), k=sh ? vkeys(sh) : null; if(k){ best=pref[i]; bv=k; bts=sh.ts||''; } }
+      if(!best) best=order[0]||null;
+      var L=measLadder(p.rec, p.c)||{};
+      var o={name:measClubName(p.c.club), n:st.n, skip:st.skip,
+        bs:{m:r1(st.f.bs.mean), sd:r1(st.f.bs.sd)}, ca:{m:r1(st.f.ca.mean), sd:r1(st.f.ca.sd)},
+        width:r1(st.f.width.mean), top5:r1(st.f.top5.mean),
+        now:(L.now==null?null:L.now), best5:(L.best5==null?null:L.best5), per:(L.per==null?null:L.per), perBall:(L.perBall==null?null:L.perBall),
+        kind:L.kind||null, base:L.base||null, inBand:(L.inBand==null?null:L.inBand), sideN:(L.sideN==null?null:L.sideN),
+        shots:rows.map(function(s){ return [s.bs, s.ca, s.sd, (best && s.idx===best.idx) ? 1 : 0]; })};
+      if(best){ o.best={bs:best.bs, ca:best.ca}; if(bv){ o.best.ts=bts; o.best.dl=bv.dl; o.best.fo=bv.fo; o.best.clubv=bv.clubv; } }
+      return o;
+    }).filter(function(x){ return !!x; });
+    return clubs.length ? {v:1, date:last.date, band:MEAS_BAND, of:MEAS_N, clubs:clubs} : null;
+  }catch(e){ try{ console.warn('[meas] report data skip:', e); }catch(_){} return null; }
+}
+// 앱의 성과 리포트 화면(담당자가 회원 링크에 반영하기 전에 보는 화면)에 넣는 [트랙맨 측정] 칸 — 회원 리포트와 같은 내용
+function measPerfHtml(mid, shots, secNo){
+  try{
+    var ms=measReportData(mid, shots); if(!ms) return '';
+    var pm=function(x, dec){ return (x && x.m!=null) ? '<b>'+_tmFmt(x.m,dec)+'</b>'+(x.sd!=null ? ' <small>± '+_tmFmt(x.sd,dec)+'</small>' : '') : '<span class="tm-na">측정 안 됨</span>'; };
+    var h='<div class="pv-sec"><div class="pv-sec-h"><div class="pv-sec-t">'+(secNo?'<i>'+esc(secNo)+'</i>':'')+'트랙맨 측정</div><div class="pv-sec-x">'+esc(_tmDayLabel(ms.date))+' · 연습구를 뺀 '+MEAS_N+'구 · 회원 리포트에 나가는 내용</div></div>';
+    h+=ms.clubs.map(function(c){
+      var rows='<tr><td class="tm-l">볼스피드 <small>(m/s)</small></td><td>'+pm(c.bs,1)+'</td></tr>'
+        +'<tr><td class="tm-l">캐리 <small>(m)</small></td><td>'+pm(c.ca,1)+'</td></tr>'
+        +'<tr><td class="tm-l">좌우 탄착 폭 <small>(m)</small></td><td>'+(c.width==null ? '<span class="tm-na">측정 안 됨</span>' : '<b>'+_tmFmt(c.width,1)+'</b>')+'</td></tr>';
+      if(c.now!=null && c.best5!=null && c.best5>c.now) rows+='<tr><td class="tm-l">정타가 평균이 되면 <small>평균 '+_tmFmt(c.now,1)+' → 잘 맞은 5구 '+_tmFmt(c.best5,1)+'</small></td><td><span class="tm-d good">+'+_tmFmt(c.best5-c.now,1)+' m</span></td></tr>';
+      if(c.per!=null && c.per>0) rows+='<tr><td class="tm-l">헤드 속도가 1 m/s 오르면 <small>'+(c.kind==='est'?'어림값':'이날 친 공으로 계산')+'</small></td><td><span class="tm-d good">+'+_tmFmt(c.per,1)+' m</span></td></tr>';
+      else if(c.perBall!=null && c.perBall>0) rows+='<tr><td class="tm-l">볼스피드가 1 m/s 오르면 <small>클럽스피드가 안 잡힌 날</small></td><td><span class="tm-d good">+'+_tmFmt(c.perBall,1)+' m</span></td></tr>';
+      var b=c.best, hasV=!!(b && (b.dl||b.fo||b.clubv));
+      rows+='<tr><td class="tm-l">가장 잘 맞은 샷 <small>리포트에 영상이 자동으로 들어감</small></td><td>'+(b ? '볼스피드 '+_tmFmt(b.bs,1)+(b.ca!=null ? ' · 캐리 '+_tmFmt(b.ca,1) : '')+' <small>'+(hasV?'영상 있음':'영상 아직 없음')+'</small>' : '<span class="tm-na">–</span>')+'</td></tr>';
+      return '<div class="tm-club"><div class="tm-club-h"><b>'+esc(c.name)+'</b> · '+c.n+'구'+(c.skip?' <small>(연습구·제외 '+c.skip+'구는 리포트에 안 나감)</small>':'')+'</div><table class="tm-table"><tbody>'+rows+'</tbody></table></div>';
+    }).join('');
+    return h+'</div>';
+  }catch(e){ try{ console.warn('[meas] perf html skip:', e); }catch(_){} return ''; }
 }
 
 // ---------- 기록 읽기 · 쓰기 ----------
@@ -189,6 +329,8 @@ function _tmPut(mid, id, rec, result){
   save();
   syncAssessUp(mid, MEAS_PREFIX+id, v);
 }
+// 측정 기록이 바뀌면 회원 리포트(이미 링크를 보낸 회원)에 '검토 대기' 표시 — 담당자가 [검토 완료]를 누르면 링크에 반영된다 (v10.12)
+function _measReportDirty(mid){ try{ if(typeof markReportDirty==='function') markReportDirty(mid, S.currentUser||''); }catch(e){} }
 // 샷 목록으로 기록을 만들어 저장. opt: {date, from(측정 시작 ms), to, src:'live'|'day', bay}
 function measSaveRecord(mid, shots, opt){
   opt=opt||{};
@@ -207,6 +349,7 @@ function measSaveRecord(mid, shots, opt){
   var m=(S.members||[]).find(function(x){ return x.id===mid; });
   try{ logActivity('트랙맨 측정 기록', mid, date+' · '+measSummary(rec)); }catch(e){}
   try{ logAudit('assess','트랙맨 측정 기록', m?m.name:'', {date:date, src:rec.src, clubs:measSummary(rec)}); }catch(e){}
+  _measReportDirty(mid);
   return rec;
 }
 // '7번 아이언 10구 · 드라이버 10구'
@@ -221,6 +364,7 @@ function deleteMeasure(id){
   _tmPut(mid, id, r, '삭제');
   var m=(S.members||[]).find(function(x){ return x.id===mid; });
   try{ logAudit('assess','트랙맨 측정 기록 삭제', m?m.name:'', {date:r.date||''}); }catch(e){}
+  _measReportDirty(mid);
   render();
 }
 // [스윙별 보기]에서 샷 1개를 계산에 넣기/빼기
@@ -245,6 +389,7 @@ function measToggleShot(id, ci, si){
   }catch(e){ mvCh=false; }
   _tmPut(mid, id, r);
   try{ if(mvCh && typeof mvAfterRecord==='function') mvAfterRecord(mid, r); }catch(e){}
+  _measReportDirty(mid);
   render();
 }
 
@@ -266,20 +411,49 @@ function _measLiveCounts(shots){
   (shots||[]).forEach(function(s){ var c=String((s.data&&s.data.club)||''); if(by[c]==null){ by[c]=0; order.push(c); } by[c]++; });
   return order.map(function(c){ return {club:c, n:by[c]}; });
 }
+// [측정 시작]을 누르기 전에 이번 수업에서 이미 친 샷(최근 MEAS_EARLY_MS 안 · 이 회원 것이거나 아직 주인 없는 것 · 수치가 있는 것) (v10.12)
+var MEAS_EARLY_MS = 20*60000;
+function measEarlyShots(bayId, act, now){
+  var st=Date.parse(act&&act.startedAt); if(!act || isNaN(st)) return [];
+  var lo=Math.max(st-MEAS_TOL, now-MEAS_EARLY_MS);
+  return (S.shotEvents||[]).filter(function(s){
+    if(!s || s.bayId!==bayId || s.source==='mock') return false;
+    var t=_tmShotTime(s); if(isNaN(t) || t<lo || t>now+MEAS_TOL) return false;
+    var free=(!s.memberId || !s.memberName || (typeof AGENT_EMPTY_MEMBER!=='undefined' && s.memberId===AGENT_EMPTY_MEMBER));
+    if(s.memberId!==act.memberId && !free) return false;
+    var v=measShotVals(s); return v.bs!=null || v.ca!=null;
+  });
+}
 function measLiveStart(bayId){
   var act=S.activeSessions[bayId]; if(!act || !measRole()) return;
   if(act._gone || (typeof isStaleSession==='function' && isStaleSession(act))){ liveToast('끝난 수업입니다 — 수업을 다시 시작한 뒤 측정하세요','err'); return; }
-  var now=Date.now(), skip={};
-  (S.shotEvents||[]).forEach(function(s){
-    if(s.bayId!==bayId) return;
-    var t=_tmShotTime(s);
-    if(isNaN(t) || t >= now - 2*MEAS_TOL) skip[s.id]=1;   // 방금 전까지 친 샷은 측정에 넣지 않는다
-  });
-  act._measFrom=now; act._measSkip=skip; delete act._measDone;
+  var now=Date.now(), skip={}, from=now, early=[], take=false;
+  // 치고 나서 누른 경우 — 이미 친 샷도 측정에 넣을지 묻는다(예전엔 말없이 빠져 다시 재야 했다)
+  try{ early=measEarlyShots(bayId, act, now); }catch(e){ early=[]; }
+  if(early.length){
+    var cnt=_measLiveCounts(early.slice().sort(function(a,b){ return _tmShotTime(a)-_tmShotTime(b); })).map(function(c){ return measClubName(c.club)+' '+c.n+'구'; }).join(' · ');
+    take=confirm('이번 수업에서 이미 친 샷이 있습니다.\n'+cnt+'\n\n[확인] 이 샷들도 측정에 넣습니다\n[취소] 지금부터 치는 샷만 넣습니다');
+  }
+  if(take){
+    var eid={}; early.forEach(function(s){ eid[s.id]=1; var t=_tmShotTime(s); if(t<from) from=t; });
+    (S.shotEvents||[]).forEach(function(s){
+      if(s.bayId!==bayId || eid[s.id]) return;
+      var t=_tmShotTime(s);
+      if(isNaN(t) || t >= from - MEAS_TOL) skip[s.id]=1;   // 넣기로 한 샷 말고 이미 있던 샷은 넣지 않는다
+    });
+  } else {
+    (S.shotEvents||[]).forEach(function(s){
+      if(s.bayId!==bayId) return;
+      var t=_tmShotTime(s);
+      if(isNaN(t) || t >= now - 2*MEAS_TOL) skip[s.id]=1;   // 방금 전까지 친 샷은 측정에 넣지 않는다
+    });
+  }
+  act._measFrom=from; act._measSkip=skip; delete act._measDone;
   save();
+  if(take){ try{ if(typeof reconcileAgentShots==='function') reconcileAgentShots(); }catch(e){} }   // 아직 주인 없는 샷을 바로 이 회원에게 저장
   try{ logActivity('측정 시작', act.memberId, getBay(bayId).name); }catch(e){}
   render();
-  liveToast('📏 측정 시작 — 지금부터 친 샷은 모두 저장됩니다','ok');
+  liveToast(take ? '📏 측정 시작 — 이미 친 '+early.length+'구도 넣었습니다. 지금부터 친 샷은 모두 저장됩니다' : '📏 측정 시작 — 지금부터 친 샷은 모두 저장됩니다','ok');
 }
 // 측정 마침 — 구간의 샷으로 기록을 만든다. quiet: 수업 종료가 부를 때(알림·화면 갱신 없이)
 function measLiveFinish(bayId, quiet){
@@ -310,23 +484,40 @@ function measLiveSig(bayId, act){
   if(act._measFrom) return 'on|'+act._measFrom+'|'+_measLiveCounts(measLiveShots(bayId, act)).map(function(c){ return c.club+':'+c.n; }).join(',');
   return 'off|'+(act._measDone ? (act._measDone.none ? 'none' : String(act._measDone.id||'')) : '');
 }
+// 타석 카드에 바로 보이는 결과 — 클럽마다 회원에게 보여 줄 수치 3가지(볼스피드 · 캐리 평균 ± 표준편차, 좌우 탄착 폭) (v10.12)
+// live = 측정 중(아직 10구가 안 됐으면 지금까지 친 샷으로)
+function measLiveStatsHtml(rec, live){
+  try{
+    return ((rec&&rec.clubs)||[]).map(function(c){
+      var st=measClubStats(rec, c); if(!st.n) return '';
+      var v=function(k){ var f=_tmField(k), s=st.f[k]; return (s && s.mean!=null) ? '<span>'+f.label+' <b>'+_tmFmt(s.mean,f.dec)+'</b>'+((f.one||s.sd==null) ? '' : ' ± '+_tmFmt(s.sd,f.dec))+' '+f.unit+'</span>' : ''; };
+      var note=st.skip ? '마지막 '+st.n+'구 · 앞의 '+st.skip+'구는 연습구로 뺌' : (st.n<MEAS_N ? (live ? '지금까지 '+st.n+'구 · '+MEAS_N+'구까지 '+(MEAS_N-st.n)+'구 남음' : st.n+'구') : st.n+'구');
+      return '<div class="meas-res"><div class="meas-res-h"><b>'+esc(measClubName(c.club))+'</b> <small>'+note+'</small></div><div class="meas-res-v">'+v('bs')+v('ca')+v('width')+'</div></div>';
+    }).join('');
+  }catch(e){ return ''; }
+}
 // 타석 카드에 넣는 측정 블록
 function measLiveHtml(bayId, act){
   if(!act || !measRole()) return '';
   if(typeof isOwnerWatchMember==='function' && isOwnerWatchMember(act.memberId)) return '';
   var b=safeId(bayId), h='<div class="meas-live" data-bay="'+b+'" data-msig="'+esc(measLiveSig(bayId, act))+'">';
   if(act._measFrom){
-    var cnt=_measLiveCounts(measLiveShots(bayId, act));
+    var lshots=measLiveShots(bayId, act), cnt=_measLiveCounts(lshots), lres='';
+    try{ if(lshots.length) lres=measLiveStatsHtml({cols:MEAS_COLS.join(','), clubs:measBuildClubs(lshots, act._measFrom)}, true); }catch(e){ lres=''; }
     h+='<div class="meas-on"><div class="meas-on-h"><span class="meas-dot"></span>측정 중 — 지금 친 샷은 고르지 않아도 모두 저장됩니다</div>'
       +'<div class="meas-on-cnt">'+(cnt.length ? cnt.map(function(c){ return esc(measClubName(c.club))+' <b>'+c.n+'</b>구'; }).join(' · ') : '아직 받은 샷 없음')+'</div>'
+      +lres
       +'<div class="meas-on-sub">클럽마다 마지막 '+MEAS_N+'구로 계산합니다 (앞의 연습구는 자동으로 빠짐)'+((typeof mvLiveNote==='function') ? '<br>'+esc(mvLiveNote()) : '')+'</div>'
       +'<div class="meas-on-act"><button class="btn primary meas-fin-btn" onclick="measLiveFinish(\''+b+'\')">✓ 측정 마침 · 기록 저장</button>'
       +'<button class="mode-switch" onclick="measLiveCancel(\''+b+'\')">그만두기</button></div></div>';
   } else {
     if(act._measDone){
-      h+='<div class="meas-done">'+(act._measDone.none ? '측정 구간에 저장된 샷이 없었습니다' : '✓ 측정 기록 저장됨 — '+esc(act._measDone.sum||'')+' <small>회원 화면 [트랙맨 측정] 칸에서 확인</small>')+'</div>';
+      var dres='';
+      try{ if(!act._measDone.none && act._measDone.id){ var drec=measRecords(act.memberId).filter(function(x){ return x.id===act._measDone.id; })[0]; if(drec) dres=measLiveStatsHtml(drec, false); } }catch(e){ dres=''; }
+      h+='<div class="meas-done">'+(act._measDone.none ? '측정 구간에 저장된 샷이 없었습니다' : '✓ 측정 기록 저장됨 — '+esc(act._measDone.sum||'')+dres+' <small>자세한 표는 회원 화면 [트랙맨 측정] 칸에 있습니다</small>')+'</div>';
     }
-    h+='<button class="btn meas-start-btn" onclick="measLiveStart(\''+b+'\')">📏 '+(act._measDone ? '다시 측정' : '측정 시작')+'<small>누른 뒤 친 샷은 모두 저장되고 평균·표준편차가 자동으로 계산됩니다</small></button>';
+    h+='<button class="btn meas-start-btn" onclick="measLiveStart(\''+b+'\')">📏 '+(act._measDone ? '다시 측정' : '측정 시작')+' — 치기 전에 먼저 누르세요'
+      +'<small>누르기 전에 친 샷은 계산에 들어가지 않습니다 · 클럽마다 연습 5구쯤 친 뒤 '+MEAS_N+'구<br>누른 뒤 친 샷은 모두 저장되고 평균·표준편차가 바로 계산됩니다</small></button>';
   }
   return h+'</div>';
 }
@@ -344,17 +535,21 @@ function renderMeasureCard(mid){
 function _renderMeasureCard(mid){
   if(!mid || !measRole()) return '';
   var m=(S.members||[]).find(function(x){ return x.id===mid; }); if(!m || m.ownerWatch) return '';
-  var recs=measRecords(mid), last=recs[recs.length-1], first=recs[0];
+  var recs=measRecords(mid), last=recs[recs.length-1];
+  // (v10.12) 하루 = 측정 1회 — 같은 날 기록이 여러 건이면 클럽마다 1건만 쓴다(클럽을 따로 재도 그날 친 클럽이 모두 보인다)
+  var views=measDayViews(recs), lastV=views[views.length-1], firstV=views[0];
   var open=!!S.measOpen;
   try{ if(open && typeof swAfterCard==='function') swAfterCard(mid, recs); }catch(e){}   // 보관 영상이 확정된 최근 기록의 자세 분석을 스스로 시작 (v10.10)
-  var head='<div class="section-header'+(open?' open':'')+'" onclick="toggleMeasure()"><div class="section-label"><div class="dot dot-tm"></div>트랙맨 측정<span class="sec-count">('+recs.length+'회)'+(last?' · 최근 '+esc(last.date):'')+'</span></div><div class="chevron">▼</div></div>';
+  var head='<div class="section-header'+(open?' open':'')+'" onclick="toggleMeasure()"><div class="section-label"><div class="dot dot-tm"></div>트랙맨 측정<span class="sec-count">('+views.length+'회)'+(lastV?' · 최근 '+esc(lastV.date):'')+'</span></div><div class="chevron">▼</div></div>';
   if(!open){
     var peek='';
-    if(last && last.clubs[0]){
-      var st0=measClubStats(last, last.clubs[0]);
-      peek='<div class="tm-peek"><span><b>'+esc(measClubName(last.clubs[0].club))+'</b> '+st0.n+'구</span>'
-        +['bs','ca'].map(function(k){ var f=_tmField(k), s=st0.f[k]; return (s&&s.mean!=null) ? '<span>'+f.label+' <b>'+_tmFmt(s.mean,f.dec)+'</b> ± '+_tmFmt(s.sd,f.dec)+' '+f.unit+'</span>' : ''; }).join('')
-        +(st0.f.width.mean!=null ? '<span>좌우 탄착 폭 <b>'+_tmFmt(st0.f.width.mean,1)+'</b> m</span>' : '')+'</div>';
+    if(lastV){
+      peek=lastV.clubs.map(function(p){   // 그날 친 클럽 모두
+        var st0=measClubStats(p.rec, p.c);
+        return '<div class="tm-peek"><span><b>'+esc(measClubName(p.c.club))+'</b> '+st0.n+'구</span>'
+          +['bs','ca'].map(function(k){ var f=_tmField(k), s=st0.f[k]; return (s&&s.mean!=null) ? '<span>'+f.label+' <b>'+_tmFmt(s.mean,f.dec)+'</b> ± '+_tmFmt(s.sd,f.dec)+' '+f.unit+'</span>' : ''; }).join('')
+          +(st0.f.width.mean!=null ? '<span>좌우 탄착 폭 <b>'+_tmFmt(st0.f.width.mean,1)+'</b> m</span>' : '')+'</div>';
+      }).join('');
     }
     return '<div class="section-card tm-card">'+head+peek+'</div>';
   }
@@ -364,35 +559,40 @@ function _renderMeasureCard(mid){
     body+='<div class="empty-state">측정 기록이 없습니다<br><span class="empty-sub">수업 센터 타석 카드에서 [📏 측정 시작]을 누르고 치면 클럽마다 마지막 '+MEAS_N+'구의 평균과 표준편차가 자동으로 계산됩니다</span></div>';
     return '<div class="section-card tm-card">'+head+body+'</div>';
   }
-  if(recs.length>1) body+=_measCompareBox(first, last);
-  body+='<div class="tm-list-h">측정 기록 <small>값은 트랙맨 화면과 같은 단위(m · m/s · °) · 표준편차는 트랙맨의 ± 와 같은 방식</small></div>';
+  body+='<div class="tm-goal">회원에게 보여 줄 수치는 <b>볼스피드 · 캐리 · 좌우 탄착 폭</b> 3가지 · 목표는 <b>잘 맞은 5구와 평균의 차이를 줄이는 것</b></div>';
+  if(views.length>1) body+=_measCompareBox(firstV, lastV);
+  body+='<div class="tm-list-h">측정 기록 <small>최근 측정이 위 · 값은 트랙맨 화면과 같은 단위(m · m/s · °) · 표준편차는 트랙맨의 ± 와 같은 방식</small></div>';
   body+=recs.slice().reverse().map(function(r){
-    var n=recs.indexOf(r)+1, isLast=(r===last), isFirst=(r===first);
-    var opened=_measRecIsOpen(r.id, isLast);
-    var badge=(recs.length>1 && isFirst) ? '<span class="tm-badge before">비포 (첫 측정)</span>' : ((recs.length>1 && isLast) ? '<span class="tm-badge after">애프터 (최근)</span>' : '');
-    var hd='<div class="tm-rec-h" onclick="measToggleRec(\''+safeId(r.id)+'\')"><div class="tm-rec-t"><b>'+esc(_tmDayLabel(r.date))+'</b><span class="tm-rec-n">'+n+'번째 측정</span>'+badge+'</div>'
-      +'<div class="tm-rec-s">'+esc(measSummary(r))+(r.by?' · '+esc(r.by):'')+'<span class="tm-rec-chev">'+(opened?'▲':'▼')+'</span></div></div>';
+    var view=_measViewOf(views, String(r.date||'')), n=views.indexOf(view)+1;
+    var uses=r.clubs.map(function(c, ci){ return _measViewUses(view, r, ci); }), usedAny=uses.some(function(u){ return u; });
+    var multi=!!(view && view.recs.length>1);
+    var opened=_measRecIsOpen(r.id, view===lastV && usedAny);
+    var badge=!usedAny ? '<span class="tm-badge before">같은 날 다시 측정함</span>'
+      : ((views.length>1 && view===firstV) ? '<span class="tm-badge before">비포 (첫 측정)</span>' : ((views.length>1 && view===lastV) ? '<span class="tm-badge after">애프터 (최근)</span>' : ''));
+    var hd='<div class="tm-rec-h" onclick="measToggleRec(\''+safeId(r.id)+'\')"><div class="tm-rec-t"><b>'+esc(_tmDayLabel(r.date))+'</b><span class="tm-rec-n">'+n+'번째 측정'+(multi && r.t0 ? ' · '+_tmHM(r.t0) : '')+'</span>'+badge+'</div>'
+      +'<div class="tm-rec-s">'+esc(measSummary(r))+(r.by?' · 기록한 사람 '+esc(r.by):'')+'<span class="tm-rec-chev">'+(opened?'▲':'▼')+'</span></div></div>';
     if(!opened) return '<div class="tm-rec">'+hd+'</div>';
-    var inner=r.clubs.map(function(c, ci){ return _measClubBlock(r, c, ci); }).join('')
+    var inner=r.clubs.map(function(c, ci){ return _measClubBlock(r, c, ci, !uses[ci]); }).join('')
       +'<div class="tm-rec-foot"><button class="btn danger" onclick="deleteMeasure(\''+safeId(r.id)+'\')">이 기록 삭제</button></div>';
     return '<div class="tm-rec open">'+hd+inner+'</div>';
   }).join('');
   return '<div class="section-card tm-card">'+head+body+'</div>';
 }
 // 기록 안의 클럽 1개 — 평균·표준편차 표 + [스윙별 보기]
-function _measClubBlock(r, c, ci){
+function _measClubBlock(r, c, ci, unused){
   var st=measClubStats(r, c), key=r.id+'|'+ci, showShots=!!(S.measShotsOpen||{})[key];
   var row=function(f){
     var s=st.f[f.k]||{n:0, mean:null, sd:null};
     var note=(s.mean!=null && s.n<st.n && !f.one) ? '<small class="tm-n">'+s.n+'구</small>' : '';
     if(f.k==='top5' && s.mean!=null && s.n<5) note='<small class="tm-n">'+s.n+'구</small>';
-    return '<tr><td class="tm-l">'+esc(f.label)+(f.unit?' <small>('+f.unit+')</small>':'')+'</td>'
+    return '<tr><td class="tm-l">'+esc(f.label)+(f.unit?' <small>('+f.unit+')</small>':'')+(f.hint?' <small>· '+esc(f.hint)+'</small>':'')+'</td>'
       +'<td>'+(s.mean==null ? '<span class="tm-na">측정 안 됨</span>' : '<b>'+_tmFmt(s.mean,f.dec)+'</b>'+note)+'</td>'
       +'<td>'+(f.one ? '<span class="tm-na">–</span>' : (s.sd==null ? '<span class="tm-na">–</span>' : _tmFmt(s.sd,f.dec)))+'</td></tr>';
   };
   var grp=function(g, title){ return '<tr class="tm-grp"><td colspan="3">'+title+'</td></tr>'+MEAS_FIELDS.filter(function(f){ return f.grp===g; }).map(row).join(''); };
   var h='<div class="tm-club"><div class="tm-club-h"><b>'+esc(measClubName(c.club))+'</b> · 계산에 넣은 샷 '+st.n+'구'+(st.skip?' <small>(연습구·제외 '+st.skip+'구)</small>':'')
     +(st.n!==MEAS_N ? ' <span class="tm-warn">'+MEAS_N+'구가 아님</span>' : '')+'</div>'
+    +(unused ? '<div class="tm-unused">같은 날 이 클럽을 다시 잰 기록이 있어 비교 · 일지 · 회원 리포트에는 이 기록을 쓰지 않습니다</div>' : '')
     +'<table class="tm-table"><thead><tr><th class="tm-l">항목</th><th>평균</th><th>표준편차</th></tr></thead><tbody>'
     +grp('m','회원에게 보여 줄 수치')+grp('t','트레이너 참고 수치')+'</tbody></table>'
     +((typeof mvClubHtml==='function') ? mvClubHtml(r, c, ci) : '')
@@ -412,29 +612,42 @@ function _measClubBlock(r, c, ci){
   }
   return h+'</div>';
 }
+// 클럽 1개의 비포(recA·ca) → 애프터(recB·cb) 비교 줄
+function _measCmpClub(recA, ca, recB, cb){
+  var a=measClubStats(recA, ca), b=measClubStats(recB, cb), rows=[];
+  MEAS_FIELDS.forEach(function(f){
+    var x=a.f[f.k], y=b.f[f.k]; if(!x || !y || x.mean==null || y.mean==null) return;
+    var d=y.mean-x.mean, noise=f.one ? null : Math.max(x.sd||0, y.sd||0);
+    // 판정: same 그날 표준편차보다 작은 차이 · good/bad 좋아진·나빠진 쪽 · none 방향 판단 없음
+    var verdict = (Math.abs(d) < Math.pow(10,-f.dec)/2) ? 'same' : ((noise!=null && Math.abs(d)<noise) ? 'same' : (!f.good ? 'none' : (((d>0)===(f.good>0)) ? 'good' : 'bad')));
+    rows.push({f:f, a:x, b:y, d:d, verdict:verdict});
+  });
+  return rows.length ? {club:cb.club, na:a.n, nb:b.n, rows:rows} : null;
+}
 // 첫 측정(비포) → 최근 측정(애프터) 자동 비교. 두 기록에 다 있는 클럽만
 function measCompare(first, last){
   var out=[];
   (last.clubs||[]).forEach(function(cb){
     var ca=(first.clubs||[]).filter(function(x){ return x.club===cb.club; })[0]; if(!ca) return;
-    var a=measClubStats(first, ca), b=measClubStats(last, cb), rows=[];
-    MEAS_FIELDS.forEach(function(f){
-      var x=a.f[f.k], y=b.f[f.k]; if(!x || !y || x.mean==null || y.mean==null) return;
-      var d=y.mean-x.mean, noise=f.one ? null : Math.max(x.sd||0, y.sd||0);
-      // 판정: same 그날 표준편차보다 작은 차이 · good/bad 좋아진·나빠진 쪽 · none 방향 판단 없음
-      var verdict = (Math.abs(d) < Math.pow(10,-f.dec)/2) ? 'same' : ((noise!=null && Math.abs(d)<noise) ? 'same' : (!f.good ? 'none' : (((d>0)===(f.good>0)) ? 'good' : 'bad')));
-      rows.push({f:f, a:x, b:y, d:d, verdict:verdict});
-    });
-    if(rows.length) out.push({club:cb.club, na:a.n, nb:b.n, rows:rows});
+    var r=_measCmpClub(first, ca, last, cb); if(r) out.push(r);
+  });
+  return out;
+}
+// 날짜 기준 비교(v10.12) — 첫 측정일 → 최근 측정일. 두 날에 다 있는 클럽만. ra · rb = 그 클럽이 쓰인 기록
+function measCompareViews(va, vb){
+  var out=[];
+  ((vb&&vb.clubs)||[]).forEach(function(pb){
+    var pa=((va&&va.clubs)||[]).filter(function(x){ return x.c.club===pb.c.club; })[0]; if(!pa) return;
+    var r=_measCmpClub(pa.rec, pa.c, pb.rec, pb.c); if(r){ r.ra=pa.rec; r.rb=pb.rec; out.push(r); }
   });
   return out;
 }
 function _measCompareBox(first, last){
-  var cmp=measCompare(first, last); if(!cmp.length) return '';
+  var cmp=measCompareViews(first, last); if(!cmp.length) return '';
   var pm=function(s, f){ return '<b>'+_tmFmt(s.mean,f.dec)+'</b>'+(s.sd!=null && !f.one ? ' <small>± '+_tmFmt(s.sd,f.dec)+'</small>' : ''); };
   var h='<div class="tm-change"><div class="tm-change-h">비포 → 애프터 자동 비교 <small>첫 측정 '+esc(_tmDayLabel(first.date))+' → 최근 측정 '+esc(_tmDayLabel(last.date))+'</small></div>';
   h+=cmp.map(function(c){
-    return '<div class="tm-club-h"><b>'+esc(measClubName(c.club))+'</b> <small>비포 '+c.na+'구 · 애프터 '+c.nb+'구</small>'+((typeof mvCompareBtn==='function') ? mvCompareBtn(first, last, c.club) : '')+'</div>'
+    return '<div class="tm-club-h"><b>'+esc(measClubName(c.club))+'</b> <small>비포 '+c.na+'구 · 애프터 '+c.nb+'구</small>'+((typeof mvCompareBtn==='function') ? mvCompareBtn(c.ra, c.rb, c.club) : '')+'</div>'
       +'<table class="tm-table tm-cmp"><thead><tr><th class="tm-l">항목</th><th>비포</th><th>애프터</th><th>변화</th></tr></thead><tbody>'
       +c.rows.map(function(r){
         var arrow=(r.verdict==='same' && Math.abs(r.d) < Math.pow(10,-r.f.dec)/2) ? '변화 없음' : ((r.d>0?'▲ ':'▼ ')+_tmFmt(Math.abs(r.d), r.f.dec));
@@ -516,17 +729,17 @@ function _renderMeasNewModal(){
 function measLogText(mid, date){
   try{
     if(!mid || !date) return '';
-    var recs=measRecords(mid), day=recs.filter(function(r){ return r.date===date; });
-    if(!day.length) return '';
-    var r=day[day.length-1], first=recs[0];
+    // (v10.12) 그날 기록을 클럽마다 묶어서 — 클럽을 따로 쟀어도 그날 친 클럽이 모두 들어간다
+    var views=measDayViews(measRecords(mid)), r=_measViewOf(views, date), first=views[0];
+    if(!r || !r.clubs.length) return '';
     var part=function(st, k){ var f=_tmField(k), s=st.f[k]; if(!s || s.mean==null) return ''; return f.label+' '+_tmFmt(s.mean,f.dec)+(f.one||s.sd==null ? '' : '±'+_tmFmt(s.sd,f.dec))+f.unit; };
-    var txt=MEAS_MARK+' '+r.clubs.map(function(c){
-      var st=measClubStats(r, c), bits=MEAS_FIELDS.filter(function(f){ return f.log; }).map(function(f){ return part(st, f.k); }).filter(Boolean);
+    var txt=MEAS_MARK+' '+r.clubs.map(function(p){
+      var st=measClubStats(p.rec, p.c), bits=MEAS_FIELDS.filter(function(f){ return f.log; }).map(function(f){ return part(st, f.k); }).filter(Boolean);
       var t5=st.f.top5; if(t5 && t5.mean!=null && bits.length) bits[0]+='(상위 5구 '+_tmFmt(t5.mean,1)+')';
-      return measClubName(c.club)+' '+st.n+'구: '+bits.join(' · ');
+      return measClubName(p.c.club)+' '+st.n+'구: '+bits.join(' · ');
     }).join(' / ');
     if(first && first!==r && first.date!==r.date){
-      var cmp=measCompare(first, r).map(function(c){
+      var cmp=measCompareViews(first, r).map(function(c){
         var ds=c.rows.filter(function(x){ return x.f.log; }).map(function(x){ return x.f.label+' '+_tmSigned(x.d, x.f.dec); });
         return ds.length ? measClubName(c.club)+' '+ds.join(' · ') : '';
       }).filter(Boolean);

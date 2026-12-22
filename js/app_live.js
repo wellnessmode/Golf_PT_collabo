@@ -449,7 +449,7 @@ function _buildPendingShotsHTML(bayId){
   });
   var all = savedRecent.concat(pend);
   if(!all.length) return '';
-  all.sort(function(a,b){ var ra=a._rcvAt||0, rb=b._rcvAt||0; if(ra&&rb) return rb-ra; return String(b.ts||'').localeCompare(String(a.ts||'')); });
+  all.sort(shotNewestFirst);   // 최신이 위 — 같은 때 받은 샷도 (v10.12)
   // 기본은 최근 6개(수업 중 라이브 선별용). [전체 샷]을 누르면 이 세션의 모든 샷을
   // "처음 친 샷부터" 펼쳐서 — 레슨 끝에 첫 샷을 📌 비포로 지정할 수 있다 (레슨 중 폰 조작 불필요).
   var showAll = !!(S._psShowAll && S._psShowAll[bayId]);
@@ -2694,11 +2694,7 @@ function _shotTimeLabel(s){
 }
 function renderShotLog(isAdmin){
   var canCoach = S.currentRole==='pro' || S.currentRole==='trainer' || isAdmin;
-  var all = S.shotEvents.slice().sort(function(a,b){
-    var ra=a._rcvAt||0, rb=b._rcvAt||0;
-    if(ra&&rb) return rb-ra;
-    return String(b.ts||'').localeCompare(String(a.ts||''));
-  });
+  var all = S.shotEvents.slice().sort(shotNewestFirst);   // 최신이 위 — 같은 때 받은 샷도 (v10.12, app_core.js)
   // 관찰용(타석 점검) 회원의 샷은 담당자·관리자 외의 샷 목록에 표시하지 않음
   if(!(typeof canSeeOwnerWatch==='function' && canSeeOwnerWatch())){
     all = all.filter(function(s){ return !(typeof isOwnerWatchMember==='function' && isOwnerWatchMember(s.memberId)); });

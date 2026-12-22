@@ -245,6 +245,7 @@ function buildPerfData(memberId){
   });
   // 라이브 세션에서 저장된 트랙맨 샷 (데모/가짜 mock 제외 — 실측만)
   var memberShots=(S.shotEvents||[]).filter(function(s){return s.memberId===memberId && s.source!=='mock';});
+  try{ if(typeof measReportFilter==='function') memberShots=measReportFilter(memberId, memberShots); }catch(e){}   // 측정한 날은 연습구를 뺀 '표준을 낸 샷'만 (v10.12)
   if(memberShots.length){
     // 날짜는 연도까지(_d) 비교 — 'MM-DD' 만 보면 해가 바뀐 뒤 1월이 앞에 오고, 다른 해 같은 날 일지가 그날 샷을 가렸다 (v10.00)
     var existDates={}; golf.forEach(function(g){existDates[g._d||g.date]=true;});
@@ -569,6 +570,7 @@ function _confirmPendingExcluded(mid, what){
 }
 function _buildReportContent(mid, m, data){
   var shots=data.shots||[];
+  try{ if(typeof measReportFilter==='function') shots=measReportFilter(mid, shots); }catch(e){}   // 측정한 날은 연습구를 뺀 '표준을 낸 샷'만 싣는다 (v10.12)
   try{ if(typeof mvReportShots==='function') shots=mvReportShots(mid, shots); }catch(e){}   // 측정 선별에서 빠진 샷의 영상은 싣지 않는다 (v10.09)
   // 트랙맨 요약 (기존 발송 리포트와 같은 스키마 + 앵글·비포/애프터 확장)
   var trackman=null;
@@ -635,6 +637,8 @@ function _buildReportContent(mid, m, data){
         trend:trend, trendClub:trendSrc.length?(_clubKo(trendSrc[trendSrc.length-1].club)||''):'',
         videos:vids, beforeAfter:beforeAfter, baDates:baDates, byClub:byClub, measuredBy:APP_BRAND.measuredBy};
       try{ var lad=(typeof measLadderForReport==='function') ? measLadderForReport(mid) : null; if(lad) trackman.ladder=lad; }catch(e){ console.warn('[share] ladder skip:', e); }   // 거리 3단계 (v10.08)
+      // [트랙맨 측정] 칸 (v10.12) — 10구 평균·표준편차 · 늘어나는 거리 · 가장 잘 맞은 샷의 영상. 리포트 페이지는 이 칸이 있으면 위의 거리 3단계 칸을 따로 그리지 않는다
+      try{ var ms=(typeof measReportData==='function') ? measReportData(mid, shots) : null; if(ms) trackman.meas=ms; }catch(e){ console.warn('[share] meas skip:', e); }
     }
   }catch(e){ console.warn('[share] trackman build skip:', e); }
   // 레슨 일지 — 고객에게 보이는 내용만 (녹음 원문 제외), 최근 40개 (페이지가 골프/PT 로 나눠 보여줌)
@@ -1099,6 +1103,9 @@ function renderPerformance(){
       +'</div>'
     +'</div>'
   +'</div>';
+
+  // ===== 트랙맨 측정 (v10.12) — 회원 리포트의 [트랙맨 측정] 칸과 같은 내용 =====
+  if(!S.perfDemo && typeof measPerfHtml==='function'){ try{ var _mh=measPerfHtml(m.id, data.shots||[], '··'); if(_mh){ html+=_mh.replace('<i>··</i>', '<i>'+_sn()+'</i>'); } }catch(e){} }
 
   // ===== 현재 상태 KPI — 베스트 샷 기준 (평균 아님, 실측 개별값) =====
   if(data.shots&&data.shots.length){
