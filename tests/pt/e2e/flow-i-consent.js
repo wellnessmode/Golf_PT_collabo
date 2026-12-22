@@ -71,7 +71,8 @@ require('./lib').flow('i-consent', '예전 동의(3판) 회원 · 다시 서명 
   await page.waitForSelector('#sign');
   await t.consent('m_a');
   eq(await page.evaluate(() => window.NG.M.member('m_a').consent.v), 4, '4판 동의');
-  eq(await tap('m_a'), 'lesson', '더 묻지 않는다');
-  r = await lesson(); eq([r.note, r.eng, r.tx], [false, [''], ['scribe_v3']], '엔진 제한 없이 보내고 Scribe 로 받아씀');
+  await t.wait(() => /^#\/lesson\//.test(location.hash) && !!document.querySelector('#recbar'), null, 8000, '서명한 뒤 수업 화면(수업 시작에서 온 동의서)');
+  r = await lesson(); eq([r.note, r.eng, r.tx], [false, [''], ['scribe_v3']], '그 수업이 바로 시작되고, 엔진 제한 없이 보내 Scribe 로 받아씀');
   eq(sent().filter((x) => x.engine === 'scribe_v3').length, 1, '예전 동의로 한 녹음 가운데 새 업체로 간 것은 없다');
+  eq(await tap('m_a'), 'lesson', '다음 수업부터는 더 묻지 않는다');
 });

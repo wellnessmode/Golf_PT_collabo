@@ -41,7 +41,7 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
     return row;
   };
   // 지난 일지에 있었는데 새 정리에서 나오지 않은 운동은 말없이 없애지 않고 확정할 때 묻는다: 빼고 확정
-  const skipLost = async (n) => { await t.act('finalize').click(); await t.sheet(new RegExp('확신하지 못한 운동 ' + n + '개')); ok(new RegExp(LAT + '.*지난 일지에 있던 운동인데 이번 정리에서는 찾지 못했습니다').test(await t.text('#sheet-root')), '빠진 운동을 확정할 때 묻는다'); await t.act('finSusSkip').click(); };
+  const skipLost = async (n) => { await t.act('finalize').click(); await t.sheet(new RegExp('지난 일지에만 있는 운동 ' + n + '개')); ok(new RegExp(LAT + '.*지난 일지에 있던 운동인데 이번 정리에서는 찾지 못했습니다').test(await t.text('#sheet-root')), '빠진 운동을 확정할 때 묻는다'); await t.act('finSusSkip').click(); };
   const cards = async () => (await t.cards()).map((c) => [c.name, c.need]);
 
   step('다시 고치기 → 삭제(트레이너가 손댄 AI 운동)');

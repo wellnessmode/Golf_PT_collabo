@@ -27,7 +27,7 @@
   function safe(x) { return String(x || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'x'; }
 
   // 카메라 ----------------------------------------------------------
-  var cam = { stream: null, facing: 'environment', rec: null, timer: null, tick: null };
+  var cam = { stream: null, facing: 'environment', rec: null, timer: null, tick: null, n: 0 };   // n = 켜고 끈 차례
   function supported() { return !!(g.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
   function videoMime() {
     if (typeof g.MediaRecorder === 'undefined') return '';
@@ -36,6 +36,7 @@
     return '';
   }
   function stopCam() {
+    cam.n++;
     clearTimeout(cam.timer); clearInterval(cam.tick); cam.timer = cam.tick = null;
     try { if (cam.rec && cam.rec.state !== 'inactive') cam.rec.stop(); } catch (e) { }
     cam.rec = null;
@@ -46,7 +47,11 @@
     stopCam();
     if (facing) cam.facing = facing;
     var c = { audio: false, video: { facingMode: { ideal: cam.facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } };
-    cam.stream = await navigator.mediaDevices.getUserMedia(c);
+    var n = cam.n, st;
+    try { st = await navigator.mediaDevices.getUserMedia(c); } catch (e) { if (n !== cam.n) return null; throw e; }
+    // 카메라 허용을 묻는 사이에 창을 닫았거나 다른 쪽 카메라로 바꿨다: 늦게 켜진 카메라를 바로 끈다
+    if (n !== cam.n) { st.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } }); return null; }
+    cam.stream = st;
     if (videoEl) { videoEl.srcObject = cam.stream; videoEl.muted = true; videoEl.setAttribute('playsinline', ''); try { await videoEl.play(); } catch (e) { } }
     return cam.stream;
   }
