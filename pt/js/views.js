@@ -209,6 +209,20 @@
       '<div class="btn-row"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><a class="btn primary" href="' + esc(L.PUBLIC_BASE) + '/" target="_blank" rel="noopener">새 주소 열기</a></div></section>';
   }
   V.moveCard = moveCard;
+  // 저장 서버가 2.0 판인지(PT 앱의 하루 횟수를 골프 앱과 따로 센다)
+  function newServer() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Number(c.stt.v) >= 2); }
+  // 1.x 를 쓰던 폰이 2.0 으로 올라온 뒤 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
+  function newsCard() {
+    if (S.set.news === NEWS || !S.members.some(function (m) { return !m.sample; })) return '';
+    return '<section class="card news" id="news"><h2>2.0에서 달라진 점</h2><ol class="help">' +
+      '<li>수업이 끝나면 AI가 찾은 운동이 나옵니다. 오늘 한 운동이면 “맞음”, 아니면 “아님”을 누르세요. 맞음을 누른 운동만 회원에게 보입니다.</li>' +
+      '<li>받아쓴 글이 부족하면 “말로 정리하기”를 누르고 오늘 한 운동을 30초쯤 말하세요. 그 말로 일지를 채웁니다.</li>' +
+      '<li>내용이 비었거나 틀리게 나간 지난 일지는 그 수업을 열고 “일지 다시 고치기”를 누르면 고칠 수 있습니다. 회원에게 보낸 주소는 그대로입니다.</li>' +
+      '<li>무선 마이크는 수업 전에 설정의 “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
+      (scribeOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '') +
+      '</ol><div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
+  }
+  var NEWS = V.NEWS = '2.0';
   // 오늘 화면 맨 위 숫자 4개: 오늘·이번 주(월요일부터)·이번 달 확정 수업, 담당 회원
   function statStrip() {
     var now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -232,6 +246,7 @@
     html += '<main class="page">';
     if (NG.DB.memOnly) html += '<section class="card warn-card"><h2>저장이 안 되는 브라우저입니다</h2><p>사생활 보호 모드이거나 저장소가 막혀 있습니다. 이 화면을 닫으면 자료가 사라집니다. 크롬이나 사파리의 일반 창에서 여세요.</p></section>';
     html += moveCard();
+    if (!live) html += newsCard();   // 수업 중에는 가리지 않는다
     html += statStrip();
     if (ui.inapp) html += '<section class="card warn-card"><h2>카카오톡 안에서 열렸습니다</h2><p>이 화면에서는 녹음이 되지 않을 수 있습니다. 오른쪽 위 메뉴에서 “다른 브라우저로 열기”를 눌러 크롬이나 사파리로 여세요.</p></section>';
     if (live) {
@@ -937,10 +952,10 @@
       sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
       sec('5. 운동 자세 사진·영상', '<ul><li>수업 중 자세 확인을 위해 운동 동작 사진과 10초 이내의 짧은 영상을 찍어 4번 운동일지에 올립니다. 얼굴이 함께 찍힐 수 있습니다.</li><li>사진·영상은 운동일지 주소를 아는 사람이 볼 수 있습니다. 찍지 않기를 원하시거나 지워 달라고 하시면 지웁니다.</li></ul>') +
       '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
-      row('이전받는 자와 국가', 'ElevenLabs, Inc.(미국), Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리합니다.<br>Cloudflare, Inc.(미국): 위 업체들로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
+      row('이전받는 자와 국가', 'ElevenLabs, Inc.(미국), Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리하고, 다음 수업 계획과 기간 리포트의 총평을 만듭니다.<br>Cloudflare, Inc.(미국): 위 업체들로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
       row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항, 인바디 측정값, 운동 자세 사진·영상. 음성과 글을 정리하는 업체에는 앱이 회원 이름과 연락처를 따로 붙여 보내지 않습니다. 수업 중에 말한 이름은 녹음과 받아쓴 글에 들어갈 수 있습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
-      row('이전 시기와 방법', '수업 중 녹음 구간(30초~5분)이 끝날 때마다, 사진·영상은 찍은 직후, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다. 연결이 끊겨 보내지 못한 녹음은 3일 안에 다시 보냅니다.') +
-      row('이용 목적과 보유 기간', '받아쓰기와 수업일지 정리에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용과 5번 사진·영상은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
+      row('이전 시기와 방법', '수업 중 녹음 구간(30초~5분)이 끝날 때마다, 사진·영상은 찍은 직후, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때, 기간 리포트의 총평을 만들 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다. 연결이 끊겨 보내지 못한 녹음은 3일 안에 다시 보냅니다.') +
+      row('이용 목적과 보유 기간', '받아쓰기, 수업일지 정리, 다음 수업 계획과 총평에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용과 5번 사진·영상은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
       row('거부 방법과 결과', '“동의하고 시작”을 누르지 않으면 보내지 않습니다. 그때는 녹음하지 않고 트레이너가 손으로 기록하며, 수업 확인은 종이 수업일지 서명으로 합니다. 동의한 뒤에도 담당 트레이너나 데스크에 말씀하시면 언제든 철회할 수 있습니다.') +
       '</dl></details>' +
       sec('보관과 권리', '<ul><li>기록은 담당 트레이너의 업무용 기기에 저장됩니다.</li><li>언제든 열람·정정·삭제를 요청하거나 동의를 철회할 수 있습니다.</li></ul>') +
@@ -1053,7 +1068,7 @@
       '<p class="hint">무선 마이크를 쓸 때: 수신기를 폰에 꽂고 “고르기·시험”에서 “녹음 품질 점검(8초)”으로 소리 크기와 받아쓴 결과를 확인하세요. “폰 소음 제거 쓰기”는 꺼 둡니다. 수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다. 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름이 나옵니다.</p></section>' +
       '<section class="card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) + sttEngineRow() + (ui.conn.ai2 ? connRow('새 AI 모델', ui.conn.ai2) : '') + lastAiRow() +
       '<div class="legend"><span><i class="dot good"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
-      '<p class="hint">피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다. AI 확인은 짧은 호출을 1~2회 사용합니다.</p>' + aiModelFld() + '</section>' +
+      '<p class="hint">' + (newServer() ? '하루 사용 횟수는 이 기기마다 위 숫자까지입니다. 저장 서버의 하루 한도는 피티앤골프 앱과 따로 셉니다.' : '피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다.') + ' AI 확인은 짧은 호출을 1~2회 사용합니다.</p>' + aiModelFld() + '</section>' +
       crmCard() + ibCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +

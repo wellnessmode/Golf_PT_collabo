@@ -342,7 +342,7 @@
     if (!name) { toast('트레이너 이름을 입력하세요.', 'warn'); if ($('ob-name')) $('ob-name').focus(); return; }
     var br = $('ob-branch') ? val('ob-branch') : ui.obBranch;
     var smp = $('ob-sample') && $('ob-sample').checked;
-    S.set.trainer = name; S.set.branch = br || ''; S.set.onboarded = true;
+    S.set.trainer = name; S.set.branch = br || ''; S.set.onboarded = true; S.set.news = V.NEWS;   // 처음 쓰는 폰에는 '달라진 점'을 보이지 않는다
     await M.saveSet();
     if (smp) await M.loadSample();
     persist();
@@ -3065,6 +3065,7 @@
     S.set[k] = k === 'lessonMin' ? Math.max(1, Math.min(180, parseInt(el.value, 10) || 50)) : el.value.trim();
     M.saveSet();
   };
+  A.newsOk = function () { S.set.news = V.NEWS; M.saveSet(); render(true); };
   A.setToggle = function (el) { var k = el.getAttribute('data-k'); S.set[k] = S.set[k] === false; M.saveSet(); render(true); };
   A.segSec = function (el) { S.set.segSec = Math.max(180, +el.getAttribute('data-v') || 180); M.saveSet(); render(true); };
   A.connCheck = async function () {
