@@ -174,6 +174,38 @@ button{font-family:inherit;-webkit-tap-highlight-color:transparent;line-height:1
 .lad-v{font-size:1.35rem;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
 .lad-v small{font-size:.85rem;color:var(--tx3);font-weight:800;margin-left:2px}
 .lad-v.up{color:var(--acd)}
+/* ── 트랙맨 측정 (v10.12) ── */
+.ms-goal{font-size:.95rem;font-weight:800;color:var(--acd);background:linear-gradient(135deg,#eefaf4,#e4f6ee);border:1.5px solid rgba(0,184,132,.25);border-radius:14px;padding:10px 14px;line-height:1.45;word-break:keep-all}
+.ms-club{background:var(--bg);border-radius:16px;padding:14px 12px 12px;margin-top:12px}
+.ms-club-t{font-size:1.1rem;font-weight:900;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ms-club-t small{font-size:.82rem;color:var(--tx3);font-weight:700}
+.ms-3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.ms-k{min-width:0;background:var(--card);border-radius:12px;padding:9px 6px 7px;text-align:center}
+.ms-k span{display:block;font-size:.78rem;color:var(--tx3);font-weight:800;white-space:nowrap}
+.ms-k b{display:block;font-size:1.3rem;font-weight:900;letter-spacing:-.02em;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ms-k b small{display:block;font-size:.78rem;color:var(--tx3);font-weight:800;letter-spacing:0}
+.ms-k u{display:block;text-decoration:none;font-size:.72rem;color:var(--tx3);font-weight:700}
+.ms-na{color:var(--tx3);font-size:.85rem;font-weight:700}
+.ms-ups{margin-top:10px;background:var(--card);border:1.5px solid rgba(0,184,132,.3);border-radius:14px;padding:10px 12px 4px}
+.ms-ups-t{font-size:.85rem;font-weight:900;color:var(--acd);margin-bottom:2px}
+.ms-up{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--brd)}
+.ms-up:first-of-type{border-top:0}
+.ms-up-l{font-size:.95rem;font-weight:800;color:var(--tx2);word-break:keep-all}
+.ms-up-l small{display:block;font-size:.78rem;color:var(--tx3);font-weight:700;margin-top:1px}
+.ms-up-v{font-size:1.5rem;font-weight:900;color:var(--acd);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ms-up-v small{font-size:.85rem;font-weight:800;margin-left:2px}
+.ms-dir{margin-top:8px;font-size:.9rem;font-weight:700;color:var(--tx2)}
+.ms-dir b{font-size:1.1rem;font-weight:900;color:var(--tx)}
+.ms-best{margin-top:10px;background:var(--card);border-radius:14px;padding:10px 12px 12px}
+.ms-best-t{font-size:.95rem;font-weight:900}
+.ms-best-t small{display:block;font-size:.82rem;color:var(--tx3);font-weight:700}
+.ms-best .angles{margin-top:8px}
+.ms-tbl{width:100%;border-collapse:collapse;margin-top:10px;background:var(--card);border-radius:12px;overflow:hidden;font-variant-numeric:tabular-nums}
+.ms-tbl th{font-size:.78rem;color:var(--tx3);font-weight:800;text-align:right;padding:7px 10px;border-bottom:1.5px solid var(--brd);white-space:nowrap}
+.ms-tbl td{font-size:.95rem;font-weight:800;text-align:right;padding:7px 10px;border-bottom:1px solid rgba(13,20,28,.05);white-space:nowrap}
+.ms-tbl th:first-child,.ms-tbl td:first-child{text-align:left;color:var(--tx3)}
+.ms-tbl tr.best td{background:#e8f6ef;color:var(--acd)}
+.ms-tbl tr.best td span{font-size:.72rem;font-weight:900;color:#fff;background:var(--acd);border-radius:999px;padding:2px 7px;margin-left:4px}
 .note{margin-top:14px;font-size:.85rem;color:var(--tx3);line-height:1.6;word-break:keep-all;overflow-wrap:anywhere;background:var(--bg);border-radius:12px;padding:10px 12px;font-weight:600}
 .foot{text-align:center;padding:30px 20px 10px;color:var(--tx3);font-size:.85rem;line-height:1.8;font-weight:600}
 .foot b{color:var(--tx2);font-size:1rem}
@@ -303,6 +335,7 @@ function __fixSnapAngles(t){
   each(t.videos, one);
   if(t.beforeAfter){ one(t.beforeAfter.b); one(t.beforeAfter.a); }
   each(t.baDates, function(p){ if(!p) return; one(p.b); one(p.a); each(p.clubs, function(c){ if(c){ one(c.b); one(c.a); } }); });
+  if(t.meas) each(t.meas.clubs, function(c){ if(c) one(c.best); });   // [트랙맨 측정] 칸의 가장 잘 맞은 샷 (v10.12)
 }
 
 // ===== 렌더 (데이터 → 화면). 테스트를 위해 전역 함수로 분리 =====
@@ -356,6 +389,9 @@ function renderReport(c, meta){
     +(updDay?'<div class="hero-upd">레슨 때마다 자동으로 최신 내용이 반영됩니다 · 업데이트 '+esc(updDay.replace(/-/g,'.'))+'</div>':'')
     +'</div>';
 
+  // ── 0. 트랙맨 측정 (v10.12) — 가장 최근 측정: 연습구를 뺀 10구의 평균·표준편차 · 늘어나는 거리 · 가장 잘 맞은 샷 영상
+  try{ html+=__measHTML(t&&t.meas, canVid); }catch(e){}
+
   // ── 1. 클럽별 기록 — 드롭다운으로 클럽을 고르면 그 클럽의 영상·측정 데이터가 전부
   html+='<div class="sec" id="sec-clubs"><div class="sec-h"><div class="sec-t"><i>🏌️</i>클럽별 기록</div><div class="sec-x">'+esc(t&&t.measuredBy||BR.measuredBy)+' 측정</div></div>';
   if(byClub.length){
@@ -372,7 +408,7 @@ function renderReport(c, meta){
 
   // ── 1-1. 거리 3단계 (v10.08) — 최근 트랙맨 측정(클럽마다 10구)으로: 지금 → 정타가 평균이 되면 → 헤드 속도가 오르면
   var lad=(t&&t.ladder&&Array.isArray(t.ladder.clubs))?t.ladder:null;
-  if(lad && lad.clubs.length){
+  if(lad && lad.clubs.length && !(t.meas && Array.isArray(t.meas.clubs) && t.meas.clubs.length)){   // [트랙맨 측정] 칸(v10.12)이 있으면 그 안에 들어 있다
     var band=num(lad.band)||20, ldate=String(lad.date||''), anyPer=false;
     var nz=function(v){ if(v==null||v==='') return null; var n=Number(v); return isFinite(n)?n:null; };
     html+='<div class="sec" id="sec-ladder"><div class="sec-h"><div class="sec-t"><i>📏</i>비거리 3단계</div><div class="sec-x">'+(ldate?esc(ldate.replace(/-/g,'.'))+' ':'')+'측정</div></div>';
@@ -434,6 +470,55 @@ function renderReport(c, meta){
   _rptApplyZoom();
   __backGuard();
 }
+// ── 트랙맨 측정 칸 (v10.12) — ms = content.trackman.meas {date, band, of, clubs:[{name,n,skip,bs:{m,sd},ca:{m,sd},width,now,best5,per,perBall,kind,inBand,sideN,best:{bs,ca,ts,dl,fo,clubv},shots:[[볼스피드,캐리,좌우,BEST]]}]}
+// 값은 전부 m · m/s. 없는 값은 줄째 빼고 그린다. 영상 버튼은 숫자 순번만 핸들러에 넣는다(vwOpenMeas)
+function __measHTML(ms, canVid){
+  if(!ms || !Array.isArray(ms.clubs) || !ms.clubs.length) return '';
+  var esc=__esc, fmt=__fmt, num=__num;
+  var nz=function(v){ if(v==null||v==='') return null; var n=Number(v); return isFinite(n)?n:null; };
+  var band=num(ms.band)||20, date=String(ms.date||''), of=num(ms.of)||10;
+  __RPT.meas=[];
+  var h='<div class="sec" id="sec-meas"><div class="sec-h"><div class="sec-t"><i>📏</i>트랙맨 측정</div><div class="sec-x">'+(date?esc(date.replace(/-/g,'.'))+' · ':'')+'연습구를 뺀 '+of+'구</div></div>'
+    +'<div class="ms-goal">🎯 목표 · 잘 맞은 5구와 평균의 차이 줄이기</div>';
+  ms.clubs.slice(0,6).forEach(function(c){
+    if(!c) return;
+    var pm=function(x, dec){ var m=nz(x&&x.m), sd=nz(x&&x.sd); return m==null ? '<span class="ms-na">기록 없음</span>' : fmt(m,dec)+(sd!=null?'<small>± '+fmt(sd,dec)+'</small>':''); };
+    var now=nz(c.now), b5=nz(c.best5), per=nz(c.per), pb=nz(c.perBall), wd=nz(c.width), gap=(now!=null&&b5!=null)?b5-now:null;
+    h+='<div class="ms-club"><div class="ms-club-t">'+esc(c.name||'')+'<small>'+num(c.n)+'구 평균 ± 표준편차</small></div>'
+      +'<div class="ms-3">'
+      +'<div class="ms-k"><span>볼스피드</span><b>'+pm(c.bs,1)+'</b><u>m/s</u></div>'
+      +'<div class="ms-k"><span>캐리</span><b>'+pm(c.ca,1)+'</b><u>m</u></div>'
+      +'<div class="ms-k"><span>좌우 탄착 폭</span><b>'+(wd==null?'<span class="ms-na">기록 없음</span>':fmt(wd,1))+'</b><u>m</u></div>'
+      +'</div>';
+    var up='';
+    if(gap!=null && gap>0) up+='<div class="ms-up"><div class="ms-up-l">정타가 평균이 되면<small>지금 평균 '+fmt(now,1)+'m → 잘 맞은 5구 '+fmt(b5,1)+'m</small></div><div class="ms-up-v">+'+fmt(gap,1)+'<small>m</small></div></div>';
+    if(per!=null && per>0) up+='<div class="ms-up"><div class="ms-up-l">헤드 속도가 1 m/s 오르면<small>'+(c.kind==='est'?'잘 맞은 5구의 볼스피드와 캐리로 어림한 값':'이날 친 공으로 계산한 값')+'</small></div><div class="ms-up-v">+'+fmt(per,1)+'<small>m</small></div></div>';
+    else if(pb!=null && pb>0) up+='<div class="ms-up"><div class="ms-up-l">볼스피드가 1 m/s 오르면<small>'+(c.kind==='est'?'잘 맞은 5구의 볼스피드와 캐리로 어림한 값':'이날 친 공으로 계산한 값')+'</small></div><div class="ms-up-v">+'+fmt(pb,1)+'<small>m</small></div></div>';
+    if(up) h+='<div class="ms-ups"><div class="ms-ups-t">늘어나는 거리</div>'+up+'</div>';
+    if(nz(c.inBand)!=null && nz(c.sideN)) h+='<div class="ms-dir">방향 · 좌우 '+band+'m 안에 떨어진 공 <b>'+num(c.inBand)+'</b> / '+num(c.sideN)+'구</div>';
+    var b=c.best||null, dl=b&&__playable(b.dl)?b.dl:null, fo=b&&__playable(b.fo)?b.fo:null, cv=b&&__playable(b.clubv)?b.clubv:null;
+    if(b && (dl||fo||cv) && canVid){
+      var mi=__RPT.meas.length;
+      __RPT.meas.push({ts:b.ts||'', club:String(c.name||'')+' · 가장 잘 맞은 샷', carry:nz(b.ca), ball:nz(b.bs), dl:dl, fo:fo, clubv:cv});
+      h+='<div class="ms-best"><div class="ms-best-t">🎬 가장 잘 맞은 샷<small>볼스피드 '+fmt(nz(b.bs),1)+'m/s'+(nz(b.ca)!=null?' · 캐리 '+fmt(nz(b.ca),1)+'m':'')+'</small></div><div class="angles">'
+        +(dl?'<button class="ang" onclick="vwOpenMeas('+mi+',\'dl\')">▶ 측면</button>':'')
+        +(fo?'<button class="ang fo" onclick="vwOpenMeas('+mi+',\'fo\')">▶ 정면</button>':'')
+        +(cv?'<button class="ang cl" onclick="vwOpenMeas('+mi+',\'clubv\')">▶ 클럽</button>':'')
+        +'</div></div>';
+    }
+    if(Array.isArray(c.shots) && c.shots.length){
+      h+='<table class="ms-tbl"><thead><tr><th>표준을 낸 샷</th><th>볼스피드</th><th>캐리</th><th>좌우</th></tr></thead><tbody>'
+        +c.shots.slice(0,20).map(function(r, i){
+          r=Array.isArray(r)?r:[]; var bs=nz(r[0]), ca=nz(r[1]), sd=nz(r[2]);
+          return '<tr'+(r[3]?' class="best"':'')+'><td>'+(i+1)+'구'+(r[3]?'<span>BEST</span>':'')+'</td><td>'+(bs==null?'—':fmt(bs,1))+'</td><td>'+(ca==null?'—':fmt(ca,1))+'</td><td>'+(sd==null?'—':((sd>0?'오 ':(sd<0?'왼 ':''))+fmt(Math.abs(sd),1)))+'</td></tr>';
+        }).join('')+'</tbody></table>';
+    }
+    h+='</div>';
+  });
+  h+='<div class="note">보여 드리는 수치는 볼스피드 · 캐리 · 좌우 탄착 폭 3가지입니다(단위 m/s · m). 좌우의 오 · 왼은 목표선에서 오른쪽 · 왼쪽으로 벗어난 거리예요. 공이 출발하는 방향은 클럽 페이스, 휘는 방향은 클럽 패스가 정합니다.</div></div>';
+  return h;
+}
+function vwOpenMeas(i, angle){ var s=(__RPT.meas||[])[i]; if(!s) return; __vwStart([s], 0, angle||'dl', '트랙맨 측정'); }
 // 앱 안 브라우저 감지 — 카카오톡은 외부 브라우저로 여는 전용 주소가 있다
 function __inApp(){ var ua=navigator.userAgent||''; if(/KAKAOTALK/i.test(ua)) return 'kakao'; if(/NAVER\(inapp|Line\/|FBAN|FBAV|Instagram/i.test(ua)) return 'other'; return ''; }
 function rptOpenExternal(){
