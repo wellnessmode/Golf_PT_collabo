@@ -1,7 +1,7 @@
 ﻿# ============================================================
 #  Golf PT - ftmf 파싱 진단 (최근 파일 3개의 내부 구조를 출력)
 #  사용법 - PowerShell 에 아래 두 줄:
-#    iwr https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/ftmf-diag.ps1 -OutFile "$env:TEMP\ftmf-diag.ps1"
+#    iwr https://wellnessmode.github.io/Golf_PT_collabo/agent/ftmf-diag.ps1 -OutFile "$env:TEMP\ftmf-diag.ps1"
 #    powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\ftmf-diag.ps1"
 # ============================================================
 $ErrorActionPreference = 'Continue'

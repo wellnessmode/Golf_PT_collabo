@@ -28,10 +28,15 @@ jobs:
         uses: actions/checkout@v4
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      # 2026-12-23: 저장소 전체가 아니라 앱이 쓰는 파일만 올린다(서버 쪽 코드·시험·문서·시안은 제외).
+      # 무엇을 올리고 빼는지는 .github/scripts/build_site.sh 에 있다. 이 단계는 필요한 파일이 하나라도
+      # 빠지면 실패로 끝나고, 그러면 아래 올리기·배포가 돌지 않아 앱 주소는 이전 그대로 남는다.
+      - name: Build site (app files only)
+        run: bash .github/scripts/build_site.sh _site
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
