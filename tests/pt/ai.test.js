@@ -577,6 +577,10 @@ test('organize(옛 모델): 만들다 만 AI 전용 서버의 기본 화면은 �
   const n = calls.length; await AI.organize(INPUT); assert.ok(calls.slice(n).filter((c) => /haiku/.test(c.body.model)).every((c) => c.u.indexOf(ST) === 0));   // 잠시 그 서버를 건너뛴다
   fresh({ ver: null, on: hello }); assert.ok((await thrown(AI.organize(INPUT))).message.indexOf('AI 서버가 AI 답이 아닌 글을 보냈습니다') === 0);
   fresh({ ver: null, on: () => js({ content: [] }) }); assert.ok(!/답이 아닌 글/.test((await thrown(AI.organize(INPUT))).message));   // AI 의 빈 답은 다르다
+  // AI 의 답 꼴이 아닌 JSON 도 답이 아니다. 이런 서버는 건너뛰지 않고 다음에 또 묻는다
+  fresh({ ver: null, on: () => js({ ok: true }) }); assert.ok((await thrown(AI.organize(INPUT))).message.indexOf('AI 응답이 비어 있습니다') === 0);
+  fresh({ ver: null, on: (c) => (c.u.indexOf(ST) === 0 ? hai(JSON.stringify(RAW).slice(1)) : js({ ok: true })) });
+  for (let i = 0; i < 2; i++) { const k = calls.length; assert.strictEqual((await AI.organize(INPUT)).exercises.length, 1); assert.ok(calls.slice(k).some((c) => /haiku/.test(c.body.model) && c.u.indexOf(ST) !== 0)); }
 });
 test('저장 서버의 404 는 이 계정이 그 모델을 쓸 수 없다는 답이다: Sonnet 으로 한 번 더 묻고, 다음 수업에도 다시 묻는다', async () => {
   const no = (m) => js({ type: 'error', error: { type: 'not_found_error', message: 'model: ' + m } }, 404), hk = (c) => /haiku/.test(c.body.model), st = (c) => c.u.indexOf(ST) === 0;
