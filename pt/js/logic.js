@@ -908,6 +908,28 @@
     if (!xs && ws.length >= 2 && ws.some(function (w) { return !NOT_NAME.test(w); }) && B.some(function (x) { return ws.every(function (w) { return w.length >= 2 && (x.indexOf(w) >= 0 || x.indexOf(L.evNorm(spokenKey(w))) >= 0); }); })) return 1;
     return xs ? -1 : 0;
   }
+  // 이 운동을 부르는 말이 그 글에 있는가(정식 이름·줄임말·받아쓰기 오타). 세 낱말까지 붙여 견준다
+  function calls(text, nm, rawName) {
+    var t = L.evNorm(stripSpk(text)), ts = L.evNorm(spokenKey(stripSpk(text)));
+    if ([nm.name, rawName, spokenKey(nm.name)].some(function (n) { var k = L.evNorm(n); return k.length >= 2 && (t.indexOf(k) >= 0 || ts.indexOf(k) >= 0); })) return true;
+    var ws = stripSpk(text).split(/[^0-9A-Za-z\uac00-\ud7a3]+/).filter(Boolean);
+    for (var i = 0; i < ws.length; i++) for (var n = 1; n <= 3 && i + n <= ws.length; n++) {
+      var w = ws.slice(i, i + n).join(' '), bare = w.replace(/(?:이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만)$/, '');
+      if (saidFits(w, nm, rawName, text) > 0 || (bare !== w && saidFits(bare, nm, rawName, text) > 0)) return true;
+    }
+    return false;
+  }
+  // 트레이너가 새로 말한 글이 이 운동을 부르는가(벤치 = 벤치프레스). 아님·빼기로 답한 운동을 다시 찾게 할지 정할 때 쓴다.
+  // 다른 운동의 이름으로 쓰인 낱말은 치지 않는다: "숄더 프레스"의 프레스는 레그 프레스가 아니고, "고블릿 스쿼트"는 스쿼트를 부른 것이 아니다
+  L.callsEx = function (text, name) {
+    var nm = nameOf(name); if (!nm) return false;
+    var ws = stripSpk(String(text || '')).split(/[^0-9A-Za-z\uac00-\ud7a3]+/).filter(Boolean), me = U.norm(nm.name);
+    for (var n = 3; n; n--) for (var i = 0; i + n <= ws.length; i++) {
+      var w = ws.slice(i, i + n).join(' '), x = w.indexOf('|') < 0 && (exExact(w) || exExact(w.replace(/(?:이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만)$/, '')));
+      if (x && U.norm(x.n) !== me) for (var j = 0; j < n; j++) ws[i + j] = '|';
+    }
+    return ws.join(' ').split('|').some(function (t) { return !!t.trim() && calls(t, nm, name); });
+  };
   // 모델이 "했다"고 적었지만 근거 문장 스스로가 오늘 한 일이 아니라고 말하는 경우. 사유를 돌려주고, 해당 없으면 ''
   // 하지 않는다("안 할게요", "빼고", "하려고 했는데 … 못 했네요"), 앞으로 한다("다음 시간에", "나중에"), 집에서 한다, 지난 일이다("어제 … 했어요")
   function notToday(quote, said) {
@@ -1184,17 +1206,6 @@
       if (res.said.length >= 6 || saidNext(name)) return;
       var o = { name: name, detail: detail }; if (td) o.td = 1;
       res.said.push(o);
-    }
-    // 이 운동을 부르는 말이 그 글에 있는가(정식 이름·줄임말·받아쓰기 오타). 세 낱말까지 붙여 견준다
-    function calls(text, nm, rawName) {
-      var t = L.evNorm(stripSpk(text)), ts = L.evNorm(spokenKey(stripSpk(text)));
-      if ([nm.name, rawName, spokenKey(nm.name)].some(function (n) { var k = L.evNorm(n); return k.length >= 2 && (t.indexOf(k) >= 0 || ts.indexOf(k) >= 0); })) return true;
-      var ws = stripSpk(text).split(/[^0-9A-Za-z\uac00-\ud7a3]+/).filter(Boolean);
-      for (var i = 0; i < ws.length; i++) for (var n = 1; n <= 3 && i + n <= ws.length; n++) {
-        var w = ws.slice(i, i + n).join(' '), bare = w.replace(/(?:이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만)$/, '');
-        if (saidFits(w, nm, rawName, text) > 0 || (bare !== w && saidFits(bare, nm, rawName, text) > 0)) return true;
-      }
-      return false;
     }
     list(raw.exercises).forEach(function (e) {
       if (!isObj(e)) return;
@@ -1939,14 +1950,15 @@
 
   // ---------- 다음 수업 계획(AI) ----------
   // 다음 수업 계획을 따로 묻는 호출의 입력. 수업 정리 호출과 달리 회원 목표·지난 기록을 담는다(오늘 한 것은 확인된 사실만).
-  L.planInput = function (member, sessions, s, healthOk) {
+  // focus = 트레이너가 직접 적은 다음 수업 초점(적지 않았으면 비움)
+  L.planInput = function (member, sessions, s, healthOk, focus) {
     member = member || {}; s = s || {};
     var ho = healthOk === true, all = list(sessions);
     var goal = cut(member.goal, 300);
     var mine = list(s.entries).filter(function (e) { return e && e.name && (L.performed(e) || e.need); });
     var prev = all.filter(function (x) { return x && x.id !== s.id && x.status === 'done' && (!s.startAt || x.startAt < s.startAt); })
       .sort(function (a, b) { return b.startAt - a.startAt; }).slice(0, 3);
-    return {
+    var tf = cut(focus, 200), o = {
       member: { goal: ho || !hasHealth(goal) ? goal : '', caution: ho ? cut(member.caution, 300) : '' },
       health_consent: ho,
       today: mine.map(function (e) { var o = { name: e.name, sets: L.setsSummary(e, !e.need) }; if (e.need) o.pending = true; return o; }),
@@ -1959,6 +1971,8 @@
       }).filter(function (x) { return x.entries.length; }),
       known_exercises: L.knownExercises(all, 40)
     };
+    if (tf && (ho || !hasHealth(tf))) o.trainer_focus = tf;
+    return o;
   };
   // AI 가 준 계획(raw: {focus, items:[{name,sets,reps,weight,unit,note}]})을 앱 형식으로. healthOk 가 false 이면 건강 내용이 든 초점·메모는 비운다.
   L.normalizePlan = function (raw, healthOk) {

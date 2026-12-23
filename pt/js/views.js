@@ -827,7 +827,7 @@
     var pl = s.next || { focus: '', items: [] }, items = pl.items || [], ps = s.planState, done = s.status === 'done', ds = ' data-s="' + esc(s.id) + '"';
     var by = '<span class="tag">' + (pl.by === 'ai' ? 'AI 초안' : '규칙 초안') + '</span>';
     var html = ps === 'run' ? '<div class="plan-st run">' + by + '<i class="spin"></i><span>AI가 다음 수업 계획을 짜는 중입니다</span></div>'
-      : ps === 'fail' ? '<div class="plan-st fail">' + by + '<span>AI 계획을 만들지 못해 규칙 초안을 보여 줍니다' + (s.planErr ? '<small>' + esc(s.planErr) + '</small>' : '') + '</span>' + (done ? '' : '<button class="btn ghost sm" data-act="planAi">AI로 다시</button>') + '</div>'
+      : ps === 'fail' ? '<div class="plan-st fail">' + by + '<span>' + (pl.by === 'ai' ? 'AI 계획을 새로 만들지 못해 앞서 만든 계획을 그대로 둡니다' : 'AI 계획을 만들지 못해 규칙 초안을 보여 줍니다') + (s.planErr ? '<small>' + esc(s.planErr) + '</small>' : '') + '</span>' + (done ? '' : '<button class="btn ghost sm" data-act="planAi">AI로 다시</button>') + '</div>'
       : '<div class="plan-st">' + by + '<span>' + (pl.by === 'ai' ? '오늘 확인한 운동과 지난 기록으로 AI가 짠 계획입니다.' : '오늘 기록에서 규칙으로 만든 계획입니다.') + '</span></div>';
     html += '<label class="fld"><span>다음 수업 초점</span><input type="text" data-inp="pfocus"' + ds + ' value="' + esc(pl.focus || '') + '" placeholder="예: 하체 근력, 무릎 부담 없는 범위"></label>';
     if (items.length) {
