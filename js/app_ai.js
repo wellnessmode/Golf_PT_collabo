@@ -361,7 +361,7 @@ function renderDashboard(){
   });
   Object.keys(instructorStats).forEach(function(k){ instructorStats[k].idle.sort(function(a,b){ return a.last.localeCompare(b.last); }); });
   // 리포트 링크 없는 활성 회원 (D2) — 레슨 기록은 있는데 링크를 한 번도 못 받은 회원, 최근 레슨 순
-  var noLink = visibleMembers.filter(function(m){ return !m.reportId && !isTrialMember(m) && memberActive(m) && (S.sessions[m.id]||[]).length>0; })   // 체험 회원은 링크를 보내지 않는다 (v10.13)
+  var noLink = visibleMembers.filter(function(m){ return !m.reportId && memberActive(m) && (S.sessions[m.id]||[]).length>0; })
     .map(function(m){ return {m:m, last:_dashLast(S.sessions[m.id])}; })
     .sort(function(a,b){ return b.last.localeCompare(a.last); });
   // 인포데스크 확인 목록 (D5) — ① 유효기간이 지났거나 비었는데 최근 30일 레슨이 있는 회원(레슨·PT 각각) ② 구매 횟수보다 일지가 많은 회원
@@ -426,7 +426,7 @@ function renderDashboard(){
     ${S.currentRole!=='infodesk'?'<button class="dash-live-btn" onclick="openLiveSession()">🏌️ 수업 센터 <small>타석 레슨 시작 · 트랙맨 샷 자동 저장</small></button>':''}
     ${S.currentRole!=='infodesk'?(function(){ try{ setTimeout(function(){ if(typeof _rvFillPushCta==='function') _rvFillPushCta(); },0); }catch(e){} return '<div id="dash-push-cta" class="rvn-push dash-push-cta">'+(window.__rvCtaHtml||'')+'</div>'; })():''}
     ${(function(){
-      var dm=visibleMembers.filter(function(m){return m.reportDirty&&m.reportId&&!isTrialMember(m)&&(isInfo||(typeof _canReview==='function'&&_canReview(m)));});
+      var dm=visibleMembers.filter(function(m){return m.reportDirty&&m.reportId&&(isInfo||(typeof _canReview==='function'&&_canReview(m)));});
       if(!dm.length) return '';
       // 오래 밀린 순으로 — 며칠씩 방치된 검토부터 위에
       dm.sort(function(a,b){ return String(a.reportDirty).localeCompare(String(b.reportDirty)); });

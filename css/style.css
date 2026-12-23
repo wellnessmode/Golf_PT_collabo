@@ -1294,11 +1294,6 @@ body.role-select .app{background:#0d1117}
 .pv-cta-t{font-size:0.781em;font-weight:700;line-height:1.35}
 .pv-cta-s{font-size:0.656em;color:#7a8089;margin-top:2px;line-height:1.4}
 .pv-cta.primary .pv-cta-s{color:rgba(255,255,255,.6)}
-/* v10.13 — 체험 회원: 리포트 링크를 보내지 않음 */
-.pv-cta.off{background:#f4f5f7;border-style:dashed;cursor:default}
-.pv-cta.off:hover{border-color:rgba(15,20,28,.07);box-shadow:none}
-.pv-cta.off .pv-cta-t{color:#4a515c}
-.pv-nolink.pv-trial{background:#f4f5f7;color:#3d4450;border-color:#dfe2e7}
 
 /* 푸터 */
 .pv-foot{padding:18px 26px;background:#fafbfc;color:#7a8089;font-size:0.625em;line-height:1.8;text-align:center}

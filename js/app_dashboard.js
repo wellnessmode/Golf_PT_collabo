@@ -349,12 +349,6 @@ function _shotAngles(s){
   if(dl&&(dl===d.videoClub||dl===d.videoFO)) dl=null;
   return {dl:dl, fo:d.videoFO||null, club:d.videoClub||null};
 }
-// 체험 회원(등록 전)에게는 리포트 링크를 보내지 않는다 (v10.13) — 리포트는 매장 화면으로만 보여 준다.
-//  · 새 링크를 만들지 않는다([리포트 공유] 막음).
-//  · 전에 보낸 링크가 있어도 새 내용을 반영하지 않는다([검토 완료] 막음 · '검토 대기' 표시도 만들지 않는다).
-//  · 회원 유형을 등록 회원으로 바꾸면 그대로 다시 쓴다(같은 링크).
-function reportLinkBlocked(m){ return !!m && !m.demo && (typeof isTrialMember==='function') && isTrialMember(m); }
-var REPORT_BLOCK_MSG='체험 회원에게는 리포트 링크를 보내지 않습니다.\n이 화면을 매장에서 보여 주세요.\n\n회원 유형을 등록 회원으로 바꾸면 링크를 보낼 수 있습니다.';
 // [리포트 공유] — 예전엔 요약 텍스트 몇 줄만 카톡에 보내 "엉망"이었음.
 // 이제 고객용 웹 리포트 페이지(report.html)를 생성해 링크를 공유한다:
 // 회원은 링크만 열면 측정 데이터·비포/애프터 비교·스윙 영상·레슨 일지를 본다.
@@ -364,7 +358,6 @@ async function sharePerfSummary(){
   var m=S.members.find(function(x){return x.id===mid;});
   var data=buildPerfData(mid);
   if(!m){ alert('회원을 찾을 수 없습니다.'); return; }
-  if(reportLinkBlocked(m)){ alert(REPORT_BLOCK_MSG); return; }   // 체험 회원 — 링크를 만들지 않는다 (v10.13)
   if(m.reportDirty && !_canReview(m)){ alert('검토 대기 중인 리포트입니다. 검토는 마지막으로 일지를 남긴 '+_reviewOwner(m)+' 담당이에요.\n검토가 끝난 뒤 공유해 주세요.'); return; }
   if(!data){ alert('공유할 데이터가 없습니다.'); return; }
   if(typeof cloud==='undefined'||!cloud.enabled){ alert('클라우드 미연결 — 공유 링크를 만들 수 없습니다.'); return; }
@@ -436,10 +429,6 @@ function markReportDirty(mid, by){
   try{
     var m=S.members.find(function(x){return x.id===mid;});
     if(!m || !m.reportId) return;                       // 링크를 준 적 없는 회원은 대상 아님
-    if(reportLinkBlocked(m)){                           // 체험 회원 — 링크에 반영하지 않으므로 대기 표시도 없다 (v10.13)
-      if(m.reportDirty){ delete m.reportDirty; delete m.reportDirtyBy; try{ window.__rvLocalAt=Date.now(); }catch(e){} try{ syncMemberUp(m,{clearReportDirty:true}); }catch(e){ try{ save(); }catch(_){} } }
-      return;
-    }
     var who=by||S.currentUser||'';
     if(m.reportDirty && (!who || m.reportDirtyBy===who)) return;
     if(!m.reportDirty) m.reportDirty=new Date().toISOString();
@@ -468,7 +457,6 @@ function _canReview(m){
 async function reviewPublishReport(mid){
   var m=S.members.find(function(x){return x.id===mid;});
   if(!m){ alert('회원을 찾을 수 없습니다'); return; }
-  if(reportLinkBlocked(m)){ alert(REPORT_BLOCK_MSG); return; }   // 체험 회원 — 전에 보낸 링크에도 반영하지 않는다 (v10.13)
   if(!m.reportId){ alert('아직 리포트 링크를 공유한 적이 없는 회원입니다.\n[리포트 공유]로 먼저 링크를 만들어 보내주세요.'); return; }
   if(!_canReview(m)){ alert('이 회원의 검토는 마지막으로 일지를 남긴 '+_reviewOwner(m)+' 담당입니다.\n(가장 최근에 레슨·일지를 올린 담당자만 검토 완료를 누를 수 있어요)'); return; }
   if(typeof cloud==='undefined' || !cloud.enabled){ alert('클라우드 미연결 — 반영할 수 없습니다.'); return; }
@@ -1079,10 +1067,7 @@ function renderPerformance(){
     +'</div>'
     +'<div class="pv-title">PERFORMANCE <span>REPORT</span>'+(S.perfDemo?'<span class="pv-demo">DEMO</span>':'')+'</div>'
     +'<div class="pv-meta">'+esc(m.registeredDate||'')+' – 현재 · MEASURED BY '+APP_BRAND.measuredBy+'</div>'
-    +((!S.perfDemo && S.currentRole && reportLinkBlocked(m))
-      ? '<div class="pv-nolink pv-trial"><span>🔒 체험 회원에게는 리포트 링크를 보내지 않습니다 — 이 화면을 매장에서 보여 주세요'+(m.reportId ? ' · 전에 보낸 링크에는 새 내용이 반영되지 않습니다' : '')+'</span></div>'
-      : '')
-    +((!S.perfDemo && !reportLinkBlocked(m) && (S.currentRole==='pro'||S.currentRole==='trainer'||S.currentRole==='admin') && m.reportId)
+    +((!S.perfDemo && (S.currentRole==='pro'||S.currentRole==='trainer'||S.currentRole==='admin') && m.reportId)
       ? '<div class="pv-review'+(m.reportDirty?' dirty':'')+'">'
         +(m.reportDirty
           ? (_canReview(m)
@@ -1094,7 +1079,7 @@ function renderPerformance(){
         +'</div>'
       : '')
     // 링크를 아직 안 보낸 회원 — 대시보드 '리포트 링크 없는 활성 회원'에서 바로 오는 곳 (D2)
-    +((!S.perfDemo && !m.reportId && S.currentRole && !reportLinkBlocked(m)) ? '<div class="pv-nolink"><span>📤 아직 회원님께 리포트 링크를 보낸 적이 없어요 — 아래 내용을 확인하고 보내 주세요</span><button onclick="sharePerfSummary()">📤 리포트 공유</button></div>' : '')
+    +((!S.perfDemo && !m.reportId && S.currentRole) ? '<div class="pv-nolink"><span>📤 아직 회원님께 리포트 링크를 보낸 적이 없어요 — 아래 내용을 확인하고 보내 주세요</span><button onclick="sharePerfSummary()">📤 리포트 공유</button></div>' : '')
     // 'AI 정리 대기' 일지는 회원 리포트에서 빠진다 (D3)
     +(pendN ? '<div class="pv-aiwarn">⚠️ AI 정리가 끝나지 않은 일지 <b>'+pendN+'</b>건은 회원 리포트에서 빠져요 — 회원 화면의 일지 카드에서 AI 정리 표시를 눌러 정리해 주세요</div>' : '')
     +(S.perfDemo?'<div class="pv-meta" style="color:#d97706;font-weight:700">※ 상담용 데모 데이터입니다 — 실제 회원 측정값이 아닙니다</div>':'')
@@ -1410,9 +1395,7 @@ function renderPerformance(){
 
   // ===== CTA — 실동작 (공유 · 인쇄) =====
   html+='<div class="pv-sec"><div class="pv-cta-wrap">'
-    +((!S.perfDemo && reportLinkBlocked(m))
-      ? '<div class="pv-cta off" onclick="sharePerfSummary()"><div class="pv-cta-ic">🔒</div><div><div class="pv-cta-t">리포트 공유 — 체험 회원은 보내지 않음</div><div class="pv-cta-s">매장 화면으로 보여 주세요 · 등록 회원으로 바꾸면 보낼 수 있음</div></div></div>'
-      : '<div class="pv-cta primary" onclick="sharePerfSummary()"><div class="pv-cta-ic">📤</div><div><div class="pv-cta-t">리포트 공유</div><div class="pv-cta-s">요약을 카카오톡 등으로 전송</div></div></div>')
+    +'<div class="pv-cta primary" onclick="sharePerfSummary()"><div class="pv-cta-ic">📤</div><div><div class="pv-cta-t">리포트 공유</div><div class="pv-cta-s">요약을 카카오톡 등으로 전송</div></div></div>'
     +'<div class="pv-cta" onclick="printPerf()"><div class="pv-cta-ic">🖨</div><div><div class="pv-cta-t">인쇄 · PDF 저장</div><div class="pv-cta-s">상담용 출력</div></div></div>'
     +'<div class="pv-cta" onclick="publishDemoReport()"><div class="pv-cta-ic">🎬</div><div><div class="pv-cta-t">상담 예시로 발행</div><div class="pv-cta-s">이 데이터로 예시 리포트 갱신 (이름·일지는 예시로 교체)</div></div></div>'
   +'</div></div>';
@@ -1602,7 +1585,6 @@ function _rvPending(user, role){
   var isAdmin=(role==='admin');
   return (S.members||[]).filter(function(m){
     if(!m || m.ownerWatch || !m.reportDirty || !m.reportId) return false;
-    if(reportLinkBlocked(m)) return false;   // 체험 회원은 링크에 반영하지 않는다 (v10.13)
     if(isAdmin) return true;
     if(!(Array.isArray(m.assignedTo) && m.assignedTo.indexOf(user)!==-1)) return false;
     var o=_reviewOwner(m); return !o || o===user;   // 마지막으로 최신화한 담당자만 검토
