@@ -12,7 +12,7 @@
 #  (sshd 를 공개로 먼저 띄웠다가 나중에 잠그는 창을 만들지 않는다.)
 #
 #  사용법 (관리자 권한 필요, 처음 한 번은 PC 앞에서):
-#    iwr https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/remote-admin-setup.ps1 -OutFile "$env:TEMP\remote-admin-setup.ps1"
+#    iwr https://wellnessmode.github.io/Golf_PT_collabo/agent/remote-admin-setup.ps1 -OutFile "$env:TEMP\remote-admin-setup.ps1"
 #    powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\remote-admin-setup.ps1"
 #  -AdminPublicKey "<관리 PC/폰 SSH 공개키>"  (안 주면 실행 중 붙여넣기)
 #  -TailscaleAuthKey "<tskey-...>"            (안 주면 브라우저로 1회 로그인)
@@ -157,7 +157,7 @@ if ($ts) {
 Say '[6/6] 관리 명령 설치 + 상태 점검 스케줄...' Cyan
 $dir = 'C:\golfpt-sync'
 try { if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null } } catch {}
-try { Invoke-WebRequest 'https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/gpt-admin.ps1' -OutFile (Join-Path $dir 'gpt-admin.ps1') -UseBasicParsing } catch { Say ('  gpt-admin.ps1 다운로드 실패: ' + $_.Exception.Message) Yellow }
+try { Invoke-WebRequest 'https://wellnessmode.github.io/Golf_PT_collabo/agent/gpt-admin.ps1' -OutFile (Join-Path $dir 'gpt-admin.ps1') -UseBasicParsing } catch { Say ('  gpt-admin.ps1 다운로드 실패: ' + $_.Exception.Message) Yellow }
 try {
   $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $dir 'gpt-admin.ps1') + '" health -NotifyIfDown')
   # -RepetitionDuration 을 명시하지 않으면 일부 빌드에서 1회만 뛰고 반복이 저장 안 됨 → 길게 지정

@@ -4,7 +4,7 @@
 #  RustDesk = 오픈소스·무료(상업적 사용 가능)·계정 가입 불필요. PC마다 한 번만 실행하세요.
 #
 #  사용법 (설치는 관리자 권한 필요 - 처음 한 번은 PC 앞에서):
-#    iwr https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/remote-setup.ps1 -OutFile "$env:TEMP\remote-setup.ps1"
+#    iwr https://wellnessmode.github.io/Golf_PT_collabo/agent/remote-setup.ps1 -OutFile "$env:TEMP\remote-setup.ps1"
 #    powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\remote-setup.ps1"
 #  실행하면 ① RustDesk 를 설치하고 ② 접속 비밀번호를 물어보고 ③ 이 PC의 접속 ID 를 알려줍니다.
 #  그 ID + 비밀번호를 폰/노트북의 RustDesk 앱에 넣으면 언제든 이 PC에 접속됩니다.
@@ -134,7 +134,7 @@ $isBay = (Test-Path 'C:\ProgramData\TrackMan') -or (Test-Path 'C:\golfpt-sync\co
 $syncDir = 'C:\golfpt-sync'
 if ($isBay) {
   try { if (-not (Test-Path $syncDir)) { New-Item -ItemType Directory -Path $syncDir -Force | Out-Null } } catch {}
-  try { Invoke-WebRequest 'https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/player-diag.ps1' -OutFile (Join-Path $syncDir 'player-diag.ps1') -UseBasicParsing } catch {}
+  try { Invoke-WebRequest 'https://wellnessmode.github.io/Golf_PT_collabo/agent/player-diag.ps1' -OutFile (Join-Path $syncDir 'player-diag.ps1') -UseBasicParsing } catch {}
   $noteDir = Join-Path $syncDir 'diag'
 } else {
   $noteDir = [Environment]::GetFolderPath('Desktop'); if (-not $noteDir) { $noteDir = $env:USERPROFILE }

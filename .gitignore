@@ -10,3 +10,6 @@ agent/inbody/*.log
 agent/inbody/*.log.1
 agent/inbody/node-path.txt
 agent/inbody/agent.stop
+
+# 배포용으로 모은 폴더 (.github/scripts/build_site.sh 가 만든다)
+_site/

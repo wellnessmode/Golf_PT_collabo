@@ -1,12 +1,12 @@
 ﻿# ============================================================
 #  Golf PT 에이전트 - 올인원 업데이트 (중지 → 최신 교체 → 재시작 → 진단)
 #  사용법(관리자 아니어도 됨) - PowerShell 에 아래 두 줄만 붙여넣기:
-#    iwr https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/update.ps1 -OutFile "$env:TEMP\gpt-update.ps1"
+#    iwr https://wellnessmode.github.io/Golf_PT_collabo/agent/update.ps1 -OutFile "$env:TEMP\gpt-update.ps1"
 #    powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\gpt-update.ps1"
 # ============================================================
 $ErrorActionPreference = 'Continue'
 $dir  = 'C:\golfpt-sync'
-$base = 'https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent'
+$base = 'https://wellnessmode.github.io/Golf_PT_collabo/agent'
 $files = @('agent.js','ftmf-parser.js')
 
 # >>> gpt-fresh-config — 신규 설치 때만 쓰는 config.json 생성 (기존 config.json 은 절대 건드리지 않음)
