@@ -155,7 +155,7 @@ test('caps: 기본값·캐시·강제·옛 서버·잠깐 끊김', async () => {
   fresh({ session: { ngpt_caps: JSON.stringify(Object.assign({}, saved, { until: 1 })) }, ver: null, on: () => js({}) });
   assert.strictEqual((await AI.capsLoad()).claude.v, 0); await AI.capsLoad(); assert.strictEqual(fresh.ver, 1);
 });
-test('caps: 물은 지 10분(답을 못 받았으면 2분)이 지나야 다시 묻고, 늦게 실패한 물음이 새 답을 덮지 않는다', async () => {
+test('caps: 물은 지 10분(답을 못 받았으면 2분)이 지나야 다시 묻고, 겹친 물음에서는 나중에 물은 것의 답이 남고, 실패는 아는 답을 지우지 않는다', async () => {
   const real = Date.now; let shift = 0; Date.now = () => real() + shift;
   const min = (m) => { shift = m * 60000; };
   try {
@@ -170,14 +170,33 @@ test('caps: 물은 지 10분(답을 못 받았으면 2분)이 지나야 다시 �
       min(1); await AI.capsLoad(); assert.strictEqual(fresh.ver, 1, '1분 뒤에는 묻지 않는다');
       min(3); await AI.capsLoad(); assert.strictEqual(fresh.ver, 2, '3분 뒤에는 다시 묻는다');
     }
-    // 설정 화면에 들어오며 보낸 물음이 매달려 있는 사이 "연결 확인"이 새 답을 받았다 → 매달린 물음이 실패로 끝나도 새 답이 남는다
-    min(0); let n = 0, fail = null;
-    fresh({ ver: () => (++n === 1 ? new Promise((_, rej) => { fail = rej; }) : js(VER_S)), on: () => js({}) });
-    const slow = AI.capsLoad(), c = await AI.capsLoad(true);
-    assert.strictEqual(c.claude.v, 2); assert.strictEqual(typeof fail, 'function');
-    fail(new TypeError('timeout')); await slow;
-    assert.strictEqual(AI.caps().claude.v, 2, '새 답이 남는다'); assert.ok(AI.caps().at > 0);
-    min(9); await AI.capsLoad(); assert.strictEqual(fresh.ver, 2, '그 답을 10분 동안 쓴다(실패한 물음의 2분으로 줄지 않는다)');
+    // 서버에 물었는데 답을 받지 못했다(끊김, 서버 오류, 뜻 모를 답): 아는 답이 있으면 "연결 확인"이 실패했어도 그대로 쓰고(now = 이번에 답을 들었는가), 2분 뒤에 다시 묻는다
+    const ONE = { stt: { v: 2, engines: ['scribe'] }, claude: { v: 2, models: ['claude-sonnet-5-6'] } }, use = () => [AI.caps().claude.v, AI.caps().claude.models.length, AI.modelUse().id];
+    for (const bad of [() => { throw new TypeError('x'); }, () => js({ error: 'busy' }, 503), () => new Response('<html>로그인</html>', { status: 200 })]) {
+      min(0); let down = false; fresh({ ver: () => (down ? bad() : js(ONE)), on: () => js({}) });
+      assert.strictEqual((await AI.capsLoad()).now, true); const at = AI.caps().at; down = true; min(1);
+      assert.strictEqual((await AI.capsLoad(true)).now, false); assert.deepStrictEqual([use(), AI.caps().at], [[2, 1, 'claude-sonnet-5-6'], at], '아는 답을 그대로 쓴다');
+      min(2.5); await AI.capsLoad(); assert.strictEqual(fresh.ver, 2, '2분이 지나기 전에는 묻지 않는다'); min(3.5); await AI.capsLoad(); assert.strictEqual(fresh.ver, 3, '2분이 지나면 다시 묻는다');
+      fresh({ ver: bad, on: () => js({}) }); assert.deepStrictEqual([(await AI.capsLoad()).now, AI.caps().at, AI.caps().claude.v], [false, 0, 0], '아는 답이 없으면 아직 모르는 것이다');
+    }
+    // 옛 서버(404)의 답은 답이다: 서버를 되돌렸으면 새 길을 쓰지 않는다
+    min(0); let old = false; fresh({ ver: () => (old ? js({ error: 'not found' }, 404) : js(ONE)), on: () => js({}) }); await AI.capsLoad(); old = true;
+    assert.strictEqual((await AI.capsLoad(true)).now, true); assert.deepStrictEqual([AI.caps().claude.v, AI.caps().at > 0], [0, true]);
+    // 설정 화면에 들어오며 보낸 물음이 매달려 있는 사이 "연결 확인"이 새 답을 받았다 → 매달린 물음이 늦게 어떻게 끝나든(실패, 서버 오류, 옛 서버의 답, 바꾸기 전의 목록) 새 답이 남는다
+    for (const late of [() => { throw new TypeError('timeout'); }, () => js({ error: 'busy' }, 503), () => js({ error: 'not found' }, 404), () => js(VER_S)]) {
+      min(0); let n = 0, go = null;
+      fresh({ ver: () => (++n === 1 ? new Promise((res) => { go = res; }).then(late) : js(ONE)), on: () => js({}) });
+      const slow = AI.capsLoad(), c = await AI.capsLoad(true); assert.deepStrictEqual([c.now, use()], [true, [2, 1, 'claude-sonnet-5-6']]);
+      go(); await slow; assert.deepStrictEqual(use(), [2, 1, 'claude-sonnet-5-6'], '새 답이 남는다'); assert.ok(AI.caps().at > 0);
+      min(9); await AI.capsLoad(); assert.strictEqual(fresh.ver, 2, '그 답을 10분 동안 쓴다(늦게 끝난 물음의 2분으로 줄지 않는다)');
+    }
+    // 나중에 물은 것이 실패했으면 먼저 물은 것의 늦은 답을 쓴다. 둘 다 실패하면 전에 알던 답을 쓴다
+    for (const both of [false, true]) {
+      min(0); let n = 0, go = null;
+      fresh({ ver: () => (++n === 1 ? js(ONE) : n === 2 ? new Promise((res) => { go = res; }).then(() => { if (both) throw new TypeError('timeout'); return js(VER_S); }) : Promise.reject(new TypeError('x'))), on: () => js({}) });
+      await AI.capsLoad(); min(11); const slow = AI.capsLoad(); assert.strictEqual((await AI.capsLoad(true)).now, false); assert.deepStrictEqual(use(), [2, 1, 'claude-sonnet-5-6']);
+      go(); assert.strictEqual((await slow).now, !both); assert.strictEqual(AI.caps().claude.models.length, both ? 1 : VER_S.claude.models.length);
+    }
   } finally { Date.now = real; }
 });
 test('모델 고르기', async () => {

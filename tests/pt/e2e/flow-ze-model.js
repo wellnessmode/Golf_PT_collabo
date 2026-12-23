@@ -3,7 +3,8 @@
       저장 서버가 허용한 모델(PT_AI_MODELS)만 쓰고, 허용되지 않은 칸은 고를 수 없다 · 고른 값은 지우지 않아 서버가 다시 풀면 돌아온다 ·
       서버에서 허용 모델을 바꾸면 설정 화면에 들어올 때·앱으로 돌아올 때 화면이 따라온다(10분에 한 번만 묻는다) ·
       그때 "연결 상태" 카드만 다시 그린다: 저장 전인 칸(CRM 주소, 인바디 코드)과 커서가 그대로 남고, 칸을 치는 중이어도 카드는 바뀐다 · 모델을 골라도, "연결 확인"을 눌러도 같다 ·
-      "연결 확인"이 도는 동안 단추는 "확인 중"이고, 그 사이 다른 화면으로 갔으면 그 화면은 다시 그리지 않는다 */
+      "연결 확인"이 도는 동안 단추는 "확인 중"이고, 그 사이 다른 화면으로 갔으면 그 화면은 다시 그리지 않는다 · 앱을 막 연 뒤 서버의 첫 답이 늦게 와도 같다 ·
+      "연결 확인"에서 서버의 답을 듣지 못하면 그렇다고 보이고, 조금 전에 들은 답(허용 모델)은 그대로 쓴다 */
 'use strict';
 const D = require('./data');
 require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생각 깊이 · 서버가 허용한 모델', { mode: 'scribe' }, async (t) => {
@@ -16,6 +17,7 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
   // 저장 전인 칸에 적어 둔 글과 커서가 있는 칸
   const draft = () => page.evaluate(() => [document.getElementById('crm-url').value, document.getElementById('ib-code').value, document.activeElement && document.activeElement.id || '']);
   const hint = () => t.text('.model-fld + .hint'), pick = () => page.evaluate(() => [localStorage.getItem('ngpt_model'), window.NG.AI.modelKey(), window.NG.AI.modelUse().id]);
+  const fill = async (code) => { await page.fill('#crm-url', 'https://crm.example.test'); await page.fill('#ib-code', code); await page.evaluate(() => document.activeElement.blur()); };   // 저장하기 전인 칸. 칸에서 손을 뗀다
   const settings = async () => { await t.go('#/'); await t.go('#/settings'); await page.waitForSelector('.model-fld'); await t.sleep(150); };   // 다른 화면에 갔다 와서 새로 그린다
   // 서버가 받은 AI 요청: [어느 서버, 무엇, 모델, 생각 깊이]
   const sent = (n) => t.aiCalls().slice(n).map((r) => [r.host === t.hosts.store ? 'store' : 'pass', r.kind, String(r.json.model).replace('claude-', ''), (r.json.output_config || {}).effort, r.status]);
@@ -64,16 +66,20 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
   step('화면이 옛 목록으로 그려져 있을 때 허용되지 않는 칸을 눌러도 골라지지 않고, 화면이 지금 값으로 바뀐다');
   await allow(null); await settings(); await page.locator('.model-fld [data-act="aiModel"][data-v="sonnet"]').click(); await t.sleep(200);
   eq([await chips(), await pick()], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '(둘 다 허용일 때 Sonnet 을 골라 둔다)');
+  await fill('NGIB1.T1');
   await allow([SON]);   // 서버가 Sonnet 만 허용하게 바뀌었고 앱도 알았지만, 화면은 아직 다시 그려지지 않았다
   eq((await chips())[0], ['opus', false, 'false', false], '(화면의 Opus 칸은 아직 눌리는 모양이다)');
   await page.locator('.model-fld [data-act="aiModel"][data-v="opus"]').click(); await t.sleep(200);
   eq([await chips(), await pick()], [[['opus', false, 'false', true], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '골라지지 않는다: 저장된 값은 Sonnet 그대로이고 Opus 칸이 고를 수 없게 바뀐다');
+  eq(await draft(), ['https://crm.example.test', 'NGIB1.T1', ''], '저장 전인 칸은 그대로다');
 
   step('저장 서버가 Opus 만 허용: Sonnet 을 골랐어도 Opus 로, 다시 둘 다 풀리면 고른 대로');
   await allow([OPU]); await settings();
   eq(await chips(), [['opus', true, 'true', false], ['sonnet', false, 'false', true]], 'Sonnet 칸은 고를 수 없고 Opus 가 켜져 있다');
+  await fill('NGIB1.T2');
   await page.locator('.model-fld [data-act="aiModel"][data-v="opus"]').click(); await t.sleep(200);   // 서버가 정해 줘서 켜져 있는 칸을 눌러 본다
   eq([await chips(), await pick()], [[['opus', true, 'true', false], ['sonnet', false, 'false', true]], ['sonnet', 'sonnet', OPU]], '켜져 있는 칸을 눌러도 골라 둔 값(Sonnet)은 바뀌지 않는다');
+  eq(await draft(), ['https://crm.example.test', 'NGIB1.T2', ''], '저장 전인 칸은 그대로다');
   r = await again('d'); eq(r.sent, [['store', 'organize', 'opus-5-6', 'high', 200], ['store', 'plan', 'opus-5-6', 'medium', 200]], 'Opus 로 high');
   await allow(null); await settings();
   eq([await chips(), await pick()], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '서버가 풀면 골라 둔 Sonnet 으로 돌아온다');
@@ -103,6 +109,10 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
   eq([await chips(), vers() - n, await draft()], [[['opus', true, 'true', false], ['sonnet', false, 'false', true]], 1, ['https://crm.example.test', 'NGIB1.TEST', '']], '카드는 바뀌고 저장 전인 칸은 그대로다');
   ok(await page.evaluate(() => document.querySelectorAll('#conn-card').length === 1 && !!document.getElementById('imp-file') && !!document.getElementById('mrg-file')), '연결 상태 카드는 하나이고 백업 파일 고르기 칸도 그대로 있다');
 
+  delete t.script.models; await later(11); await t.act('tableSheet').click(); await page.waitForSelector('#tbl-text'); await page.fill('#tbl-text', '붙여 넣던 표');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await t.until(async () => (await chips())[1][3] === false, 8000, '창이 열려 있어도 그 뒤의 카드는 바뀐다');
+  eq([await chips(), await page.inputValue('#tbl-text')], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], '붙여 넣던 표'], '열려 있는 창과 적던 글은 그대로다'); await t.closeSheet();
   await t.go('#/'); await later(11); n = vers(); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await t.sleep(400);
   eq(vers() - n, 0, '설정 화면이 아닐 때는 돌아왔다고 묻지 않는다(정리하기 직전에 묻는다)');
 
@@ -119,6 +129,9 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
   await t.until(async () => (await btn())[0] === '연결 확인' && (await conn()).some((x) => /^AI 정리 서버.*준비됨/.test(x)), 20000, '연결 확인이 끝난다');
   ok((await conn()).some((x) => /^받아쓰기 서버.*준비됨/.test(x)) && (await conn()).some((x) => /^새 AI 모델.*준비됨/.test(x)), '확인 결과가 카드에 나온다', JSON.stringify(await conn()));
   eq([vers() - n, (await draft()).slice(0, 2)], [1, ['https://crm2.example.test', 'NGIB1.TEST']], '서버에 바로 다시 물었고, 저장 전인 칸은 그대로다');
+  await fill('NGIB1.T3'); n = vers(); await t.act('connCheck').click();
+  await t.until(async () => vers() === n + 1 && (await btn())[0] === '연결 확인', 20000, '한 번 더 누른 연결 확인이 끝난다');
+  eq(await draft(), ['https://crm.example.test', 'NGIB1.T3', ''], '칸에서 손을 뗀 뒤에 끝나도 그대로다');
   // 확인이 끝나기 전에 다른 화면으로 갔으면, 확인이 끝나도 그 화면을 다시 그리지 않는다(그 화면에 표시를 해 두고 남아 있는지 본다)
   n = vers(); await hold(); await t.act('connCheck').click(); await t.sleep(150); await t.go('#/');
   await page.evaluate(() => { document.getElementById('app').firstElementChild.setAttribute('data-kept', '1'); });
@@ -129,6 +142,25 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
   await t.until(async () => (await btn())[0] === '연결 확인' && (await conn()).some((x) => /^새 AI 모델.*준비됨/.test(x)), 20000, '설정 화면에 돌아오면 확인 결과가 보인다');
   delete t.script.models; await page.evaluate(() => window.NG.AI.capsLoad(true)); await settings();
   eq([await chips(), await pick()], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '(서버를 다시 풀어 둔다)');
+
+  step('"연결 확인"에서 저장 서버의 답을 듣지 못하면 그렇다고 보이고, 조금 전에 들은 답(허용 모델)은 그대로 쓴다');
+  const engine = () => page.$$eval('#conn-card .conn', (l) => { const x = l.find((y) => /^받아쓰기 엔진/.test(y.textContent)); return [x.querySelector('.conn-v').textContent, x.querySelector('.dot').className]; }), READY = ['새 엔진(Scribe) 준비됨', 'dot good'], isVer = /\/__w\/__ver(?:\?|$)/, only = [['opus', true, 'true', false], ['sonnet', false, 'false', true]];
+  await allow([OPU]); await settings(); eq([await engine(), await chips()], [READY, only], '(서버가 Opus 만 허용한다고 들었다)');
+  t.okNet.push(['/__ver', 'net']); await t.ctx.route(isVer, (route) => route.abort()); await fill('NGIB1.T4');
+  await t.act('connCheck').click(); await t.until(async () => (await engine())[0] === '확인하지 못했습니다' && (await btn())[0] === '연결 확인', 20000, '연결 확인이 끝난다');
+  eq([await engine(), await chips(), await pick(), await draft()], [['확인하지 못했습니다', 'dot bad'], only, ['sonnet', 'sonnet', OPU], ['https://crm.example.test', 'NGIB1.T4', '']], '엔진 줄만 바뀐다: 허용하지 않은 모델로 보내지 않는다');
+  await t.ctx.unroute(isVer); t.script.mode = 'v2'; await allow(null); await settings();   // 새 받아쓰기 키를 빼 둔 서버
+  eq([await engine(), (await chips())[1]], [['Groq large-v3 (새 키를 넣으면 Scribe)', 'dot off'], ['sonnet', true, 'true', false]], '그 뒤에 새 답을 들으면 그 답을 보인다'); t.script.mode = 'scribe';
+
+  step('앱을 막 연 뒤 서버의 첫 답이 늦게 와도 연결 상태 카드만 다시 그린다');
+  let letGo = null; const held = new Promise((r) => { letGo = r; });
+  await t.ctx.route(isVer, async (route) => { await held; await route.continue().catch(() => { }); });   // 느린 망: 서버의 첫 답을 붙잡아 둔다
+  await t.go('#/'); await page.evaluate(() => sessionStorage.removeItem('ngpt_caps')); await t.reload();   // 새로 연 앱: 서버에 대해 아는 것이 없다
+  await page.locator('nav.tabs a[href="#/settings"]').click(); await page.waitForSelector('#ib-code'); await fill('NGIB1.T5');
+  eq(await engine(), ['확인 전', 'dot off'], '(아직 답이 없다)'); n = vers(); t.script.models = [OPU]; letGo();
+  await t.until(async () => (await chips())[1][3] === true, 8000, '첫 답이 오면 카드가 바뀐다');
+  eq([await engine(), vers() - n, await draft()], [READY, 1, ['https://crm.example.test', 'NGIB1.T5', '']], '저장 전인 칸은 그대로다(물음도 한 번뿐이다)');
+  await t.ctx.unroute(isVer); await allow(null);
 
   step('앱이 쓰는 모델이 서버 목록에 하나도 없으면 고른 그대로 보내고 다음 길로 넘어간다');
   await allow(['claude-opus-5-5']); await settings();

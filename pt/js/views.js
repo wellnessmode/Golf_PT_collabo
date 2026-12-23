@@ -1041,11 +1041,11 @@
       '</section>';
   }
   V.ibInbox = ibInbox;
-  // 설정: 지금 어떤 받아쓰기 엔진을 쓰는가(서버가 알려 준 값). 한 번도 확인하지 않았으면 "확인 전".
+  // 설정: 지금 어떤 받아쓰기 엔진을 쓰는가(서버가 알려 준 값). 한 번도 확인하지 않았으면 "확인 전", "연결 확인"에서 답을 듣지 못했으면 그 뒤에 새 답을 들을 때까지 "확인하지 못했습니다".
   function sttEngineRow() {
-    var c = ui.conn.stt2, caps = !c && has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null;
-    if (!c && caps && caps.at && caps.stt) c = caps.stt;
-    var eng = c && Array.isArray(c.engines) ? c.engines : [], cls = 'off', t = '확인 전';
+    var r = ui.conn.stt2, no = r && r.no, c = no ? null : r, caps = !c && has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null;
+    if (!c && caps && caps.at > (no || 0) && caps.stt) c = caps.stt;
+    var eng = c && Array.isArray(c.engines) ? c.engines : [], cls = c || !no ? 'off' : 'bad', t = no ? '확인하지 못했습니다' : '확인 전';
     if (c) {
       if (c.v >= 2 && eng.indexOf('scribe') >= 0) { cls = 'good'; t = '새 엔진(Scribe) 준비됨'; }
       else if (c.v >= 2) t = 'Groq large-v3 (새 키를 넣으면 Scribe)';

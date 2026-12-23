@@ -207,7 +207,7 @@
   // ---------- 서버가 할 수 있는 일 ----------
   // 저장 서버의 /__ver 를 읽어 새 받아쓰기·새 AI 길이 있는지 안다. 옛 서버에는 이 주소가 없으므로(404 등) v:0 이고, 그때는 기존 방식으로 보낸다.
   // at = 서버의 답을 들은 때. 0 이면 아직 확인하지 못한 것(인터넷 끊김 포함).
-  var CAPS_OK = 600000, CAPS_NG = 120000, caps = null, capsP = null;
+  var CAPS_OK = 600000, CAPS_NG = 120000, caps = null, capsP = null, asked = 0, heard = 0;   // asked = 물은 차례 · heard = 지금 값을 알려 준 물음의 차례
   function noCaps(at) { return { at: at || 0, until: 0, stt: { v: 0, engines: [] }, claude: { v: 0, models: [], stream: false } }; }
   function strs(v) { return (Array.isArray(v) ? v : []).filter(function (x) { return typeof x === 'string'; }); }
   function readCaps(j, at) {
@@ -235,20 +235,22 @@
     var c = capsNow();
     return { at: c.at, stt: { v: c.stt.v, engines: c.stt.engines.slice() }, claude: { v: c.claude.v, models: c.claude.models.slice(), stream: c.claude.stream } };
   }
-  async function capsFetch(force) {
-    var base = cfg().stt, old = capsNow();
-    if (!base) { setCaps(noCaps(0), CAPS_NG); return; }
+  // 서버에 묻고, 이번 물음에 서버가 답했으면(또는 나중에 물은 것이 먼저 답을 받았으면) true
+  async function capsFetch() {
+    var base = cfg().stt, me = ++asked, o = null, ms = CAPS_NG;
+    if (!base) { setCaps(noCaps(0), CAPS_NG); return false; }
     try {
-      var r = await exchange(base + '/__ver', { method: 'GET', cache: 'no-store' }, 6000);
-      var j = null; if (r.ok) { try { j = JSON.parse(r.text); } catch (e) { } }
-      if (j && typeof j === 'object' && (j.stt || j.claude)) setCaps(readCaps(j, Date.now()), CAPS_OK);
-      else setCaps(noCaps(Date.now()), CAPS_NG);
-    } catch (e) {
-      // 기다리는 사이에 다른 물음("연결 확인" 등)이 새 답을 받았으면 그 답을 그대로 둔다: 늦게 실패한 물음이 옛 값으로 덮지 않게
-      if (caps !== old) return;
-      // 잠깐 끊긴 것뿐이면 조금 전에 확인한 값을 그대로 쓴다(그 사이 서버가 바뀌었어도 안 되는 길은 다음 길로 넘어간다)
-      if (!force && old.at) setCaps(old, CAPS_NG); else setCaps(noCaps(0), CAPS_NG);
-    }
+      var r = await exchange(base + '/__ver', { method: 'GET', cache: 'no-store' }, 6000), j = null;
+      if (r.ok) { try { j = JSON.parse(r.text); } catch (e) { } }
+      if (j && typeof j === 'object' && (j.stt || j.claude)) { o = readCaps(j, Date.now()); ms = CAPS_OK; }
+      else if (r.status === 404) o = noCaps(Date.now());   // 이 주소를 모르는 옛 서버
+    } catch (e) { }
+    // 물음은 겹칠 수 있다("연결 확인"은 앞선 물음을 기다리지 않는다). 나중에 물은 것이 답을 받은 뒤에 온 옛 답(서버를 바꾸기 전의 목록, 실패)은 버린다
+    if (me < heard) return true;
+    if (o) { heard = me; setCaps(o, ms); return true; }
+    // 답을 받지 못했다(끊김·시간 초과·서버 오류): 전에 들은 답이 있으면 그대로 쓰고 2분 뒤에 다시 묻는다(그 사이 서버가 바뀌었어도 안 되는 길은 다음 길로 넘어간다)
+    setCaps(capsNow().at ? capsNow() : noCaps(0), CAPS_NG);
+    return false;
   }
 
   // ---------- AI 정리 모델 ----------
@@ -578,12 +580,12 @@
     modelUse: function () { var m = modelUse(); return { k: m.k, id: m.id }; },
     modelOk: function (k) { var m = MODELS.filter(function (x) { return x.k === k; })[0]; return !!m && (modelOk(m) || !MODELS.some(modelOk)); },
     setModelKey: function (k) { if (MODELS.some(function (m) { return m.k === k; })) { modelPick = k; try { g.localStorage.setItem('ngpt_model', k); } catch (e) { } } },
-    // 서버가 할 수 있는 일(마지막으로 안 값). capsLoad 는 10분에 한 번만 실제로 묻는다(실패했으면 2분 뒤 다시).
+    // 서버가 할 수 있는 일(마지막으로 안 값). capsLoad 는 10분에 한 번만 실제로 묻는다(실패했으면 2분 뒤 다시). 실제로 물었을 때 now = 이번에 서버의 답을 들었는가("연결 확인"이 본다)
     caps: capsOut,
     capsLoad: function (force) {
       if (capsP && !force) return capsP;
       if (!force && capsNow().until > Date.now()) return Promise.resolve(capsOut());
-      var p = capsP = capsFetch(!!force).then(function () { if (capsP === p) capsP = null; return capsOut(); });
+      var p = capsP = capsFetch().then(function (got) { if (capsP === p) capsP = null; var o = capsOut(); o.now = got; return o; });
       return p;
     },
     // 시험용: 흘려 보내는 응답의 글자 토막들(또는 글 하나) → { stop_reason, stop_details, model, usage, text, all, error, done }

@@ -3,6 +3,7 @@
 //   2) PT 받아쓰기 새 길 (/stt?app=pt)   3) /__ver   4) PT 새 AI 모델 길 (/claude + X-PT-Token)
 // 외부 서버(ElevenLabs·Groq·Anthropic)는 모두 가짜다. 열쇠도 전부 지어낸 값.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   loadNew, loadBase, baseSource, newSource, fakeBucket, mockFetch, hang, jsonRes, call, openCall, firstPtUser, mintPtToken, fakeTimers,
 } from './_worker_harness.mjs';
@@ -13,6 +14,7 @@ const EL = 'test-el-key';
 const ANT = 'test-anthropic-key';
 const ADMIN = 'test-admin-key';
 const baseEnv = () => ({ APP_API_KEY: KEY, GROQ_API_KEY: GROQ, ANTHROPIC_API_KEY: ANT, BUCKET: fakeBucket() });
+const GUIDE = fs.readFileSync(new URL('../../worker/PT-2.0-서버-올리기.md', import.meta.url), 'utf8');   // 서버 안내문: 적힌 확인 방법과 계산이 서버의 실제 동작과 맞는지 본다
 
 let fails = 0, count = 0;
 const say = console.log;   // 시험 도중 가로챈 console.log 를 되돌리지 못한 채 실패해도 결과가 보이게
@@ -620,6 +622,14 @@ async function verTests() {
     assert.deepEqual(d.json.stt.engines, ['scribe']);
     const e = await call(worker, { ...baseEnv(), PT_AI_MODELS: ' claude-sonnet-5-6 , claude-haiku-4-5, nope ,claude-opus-5-6' }, 'GET', '/__ver');
     assert.deepEqual(e.json.claude.models, ['claude-sonnet-5-6', 'claude-opus-5-6'], 'PT_AI_MODELS 는 표에 있는 새 모델만');
+    // 안내문의 예시 값을 따옴표째 넣으면 맞는 이름이 하나도 없어 빈 목록이 된다. 앱 화면은 바르게 적었을 때와 똑같아 보이므로, 안내문이 /__ver 의 "models" 를 보라고 알려야 한다
+    const q = await call(worker, { ...baseEnv(), PT_AI_MODELS: '"claude-opus-5-6,claude-sonnet-5-6"' }, 'GET', '/__ver');
+    assert.deepEqual(q.json.claude.models, [], '이름이 하나도 맞지 않으면 빈 목록');
+    assert.match(GUIDE, /`PT_AI_MODELS`[^\n]*__ver[^\n]*`"models"`/, '안내문이 PT_AI_MODELS 를 넣은 뒤 /__ver 의 "models" 를 확인하라고 알린다');
+  });
+  await t('안내문의 비용 예시가 제 근거(요금·토큰 수)와 맞는다', async () => {
+    const m = /16,000 × \$4 \+ 6,200~7,300 × \$20 = \$(\d+\.\d+)~(\d+\.\d+), 계획 \$(\d+\.\d+) 을 더해 \$(\d+\.\d+)~(\d+\.\d+)/.exec(GUIDE), usd = (i, o) => (i * 4 + o * 20) / 1e6, plan = usd(3000, 830);
+    assert.deepEqual(m && m.slice(1), [usd(16000, 6200), usd(16000, 7300), plan, usd(16000, 6200) + plan, usd(16000, 7300) + plan].map((x) => x.toFixed(2)));
   });
   await t('/__ver: 예전 워커에는 rev 가 없음 (안내문의 "되돌린 뒤 확인"이 맞는지)', async () => {
     const r = await call(await loadBase(), { ...baseEnv(), ELEVENLABS_API_KEY: EL }, 'GET', '/__ver');

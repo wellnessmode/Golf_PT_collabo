@@ -3823,7 +3823,7 @@
     try { stt = await AI.checkStt(); } catch (e) { stt = { ok: false, msg: (e && e.message) || '확인하지 못했습니다.' }; }
     try { ai = await AI.checkAi(); } catch (e) { ai = { ok: false, msg: (e && e.message) || '확인하지 못했습니다.' }; }
     // 저장 서버가 새 받아쓰기 엔진·새 AI 모델을 받는 판인지(서버를 올리기 전이면 기존 방식으로 동작한다)
-    try { if (has(AI, 'capsLoad')) { var c = await AI.capsLoad(true); if (c && c.stt && c.at) stt2 = { v: c.stt.v || 0, engines: c.stt.engines || [] }; } } catch (e) { stt2 = null; }
+    try { if (has(AI, 'capsLoad')) { var c = await AI.capsLoad(true); stt2 = c.now ? { v: c.stt.v, engines: c.stt.engines } : { no: Date.now() }; } } catch (e) { stt2 = null; }   // no = 이번에는 답을 듣지 못한 때
     try { if (has(AI, 'checkAi2')) ai2 = await AI.checkAi2(); } catch (e) { ai2 = { ok: false, msg: (e && e.message) || '확인하지 못했습니다.' }; }
     ui.conn = { stt: stt, ai: ai, stt2: stt2, ai2: ai2, busy: false };
     connDraw();
@@ -4053,8 +4053,7 @@
     try { await AI.loadBudget(); } catch (e) { }
     // 저장 서버가 어느 판인지 미리 알아 둔다(새 받아쓰기 엔진·새 AI 모델을 쓸 수 있는지). 기다리지 않는다.
     try { if (has(AI, 'capsLoad')) AI.capsLoad(false).then(function () {
-      if (cur.name === 'settings' && !sheetOpen && !typing()) render(true);
-      var n = $('news'); if (n && cur.name === 'home') n.outerHTML = V.newsCard();   // 새 받아쓰기를 쓸 수 있는 서버인지에 따라 한 줄이 더 있다
+      var n = $('news'); if (n && cur.name === 'home') n.outerHTML = V.newsCard();   // 새 받아쓰기를 쓸 수 있는 서버인지에 따라 한 줄이 더 있다. 설정 화면은 들어갈 때 물은 것(capsFresh)이 연결 상태 카드를 다시 그린다
     }, function () { }); } catch (e) { }
     try { Rec.setPref(micPref()).catch(function () { }); } catch (e) { }
     NG.DB.onWrite = onStore; if (DB.failing) onStore(true);
