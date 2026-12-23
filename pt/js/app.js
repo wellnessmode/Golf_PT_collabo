@@ -1827,13 +1827,13 @@
   }
   // AI 계획은 아직 확인하지 않은 제안까지 보고 만든다. 그 운동을 나중에 아님으로 지우거나 빼고 확정하면 계획에서도 뺀다.
   // 트레이너가 다음에 하자고 말한 운동(ai2.said)과 직접 고친 계획은 그대로 둔다. 남는 운동이 없으면 규칙 초안으로 돌아간다.
-  // "하체 운동 (이너타이, 레그 컬)"의 괄호 안이나 "하체 운동"에 붙은 설명("레그 컬로 합니다")이 부른 운동도 다음에 하자고 말한 것이다("런지 말고", "런지 대신"은 아니다)
+  // "하체 운동 (이너타이, 레그 컬)"의 괄호 안이나 "하체 운동"에 붙은 설명("레그 컬로 합니다")이 부른 운동도 다음에 하자고 말한 것이다("런지 말고", "런지보다", "런지는 안 합니다"는 아니다: L.agreed)
   // 이 수업에서 나와 회원에게 이미 저장된 계획(확정했던 일지를 고치는 중)에서도 뺀다: 다음 수업에 하지 않은 운동이 미리 들어가지 않게.
   function prunePlan(s) {
     var p = s.next, m = M.member(s.memberId), np = m && m.nextPlan;
     if (s.imp || s.status === 'live' || (s.edited && s.edited.next)) return false;
     var ok = {}, bad = {}, own = ownFocus(s) != null, told = '';
-    ((s.ai2 && s.ai2.said) || []).forEach(function (x) { var k = U.norm(x && x.name); if (!k) return; ok[k] = 1; told += (' ' + String(x.name).replace(/^[^(]*/, '') + '. ' + String(x.detail || '')).replace(/[^.,()]*(?:대신|말고|빼고|제외|쉬고)/g, ' '); });
+    ((s.ai2 && s.ai2.said) || []).forEach(function (x) { var k = U.norm(x && x.name); if (!k) return; ok[k] = 1; told += ' ' + L.agreed(String(x.name).replace(/^[^(]*/, '') + '. ' + String(x.detail || '')) + ' . '; });
     (s.entries || []).forEach(function (e) { var k = U.norm(e.name); if (k) ok[k] = 1; });
     Object.keys(s.aiNo || {}).concat(goneOf(s), ((s.ai2 && s.ai2.seen) || []).concat(((s.ai2 && s.ai2.suspects) || []).map(function (x) { return x && x.lost ? x.name : ''; })).map(function (n) { return U.norm(n); })).forEach(function (k) { if (k && !ok[k] && !(told && has(L, 'callsEx') && L.callsEx(told, k))) bad[k] = 1; });
     var bl = Object.keys(bad); if (!bl.length) return false;

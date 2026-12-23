@@ -103,7 +103,7 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
 
   step('오늘 카드에서 아님을 눌러도, 다음에 하기로 한 그 운동은 계획에 남는다');
   const kept = (said) => page.evaluate((l) => { const N = window.NG, s = JSON.parse(JSON.stringify(N.M.session('named'))); s.edited = {}; s.entries = []; s.gone = []; s.aiNo = { '레그컬': 1, '플랭크': 1 }; s.ai2 = Object.assign({}, s.ai2, { said: l, seen: [], suspects: [] }); s.next = { by: 'ai', focus: '', items: ['이너타이', '레그 컬', '플랭크', '레그 익스텐션'].map((n) => ({ name: n, sets: 3, reps: 12, weight: null, unit: 'rep', note: '' })) }; N._t.prunePlan(s); return s.next.items.map((x) => x.name); }, said);
-  eq([await kept([{ name: '하체 운동 (이너타이, 레그 컬)', detail: '' }]), await kept([{ name: '하체 운동', detail: '이너타이와 레그 컬로 합니다.' }]), await kept([{ name: '레그 컬', detail: '' }])], [0, 0, 0].map(() => ['이너타이', '레그 컬', '레그 익스텐션']), '괄호 안에 적힌 운동도, 부위에 붙은 설명이 부른 운동도, 따로 적힌 운동도 남는다');
+  eq([await kept([{ name: '하체 운동 (이너타이, 레그 컬)', detail: '' }]), await kept([{ name: '하체 운동', detail: '이너타이와 레그 컬로 합니다.' }]), await kept([{ name: '레그 컬', detail: '' }]), await kept([{ name: '하체 운동 (불가리안 스플릿 스쿼트, 이너타이, 레그 컬', detail: '플랭크 대신 가볍게 합니다.' }])], [0, 0, 0, 0].map(() => ['이너타이', '레그 컬', '레그 익스텐션']), '괄호 안에 적힌 운동도(길어서 잘린 것도), 부위에 붙은 설명이 부른 운동도, 따로 적힌 운동도 남는다');
   eq([await kept([]), await kept([{ name: '하체 운동', detail: '가볍게 합니다.' }]), await kept([{ name: '스티프 레그 데드리프트', detail: '' }]), await kept([{ name: '하체 운동', detail: '레그 컬 말고 이너타이로 합니다.' }]), await kept([{ name: '하체 운동 (레그 컬 빼고 이너타이)', detail: '플랭크 대신, 가볍게 합니다.' }])], [0, 0, 0, 0, 0].map(() => ['이너타이', '레그 익스텐션']), '다음에 하자고 하지 않은 운동은 빠진다');
 
   step('정리하는 동안 줄을 고쳐도, 한 운동을 하지 못했다고 하지 않는다');

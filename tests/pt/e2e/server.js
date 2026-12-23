@@ -11,7 +11,7 @@
  *   organize    [답,…] 수업 정리, 다 쓰면 마지막 것 되풀이.   plan: 같은 방식(다음 수업 계획)
  *               답 = {json} | {status, body} | {cut:'<이 글자까지 보내고>', clean:bool} | {abort:true} | {stop:'refusal'|…}
  *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
- *   v2Fail      {status, body}: 있는 동안 새 모델 요청은 어느 서버로 가든, 무엇을 묻든 모두 이 답이다(Anthropic 이 거절하거나 붐비는 때)
+ *   v2Fail      {status, body}: 있는 동안 새 모델 요청은 어느 서버로 가든, 무엇을 묻든 모두 이 답이다(Anthropic 이 거절하거나 붐비는 때). only:'opus' 면 그 모델만
  *   models      저장 서버가 허용하는 새 모델(서버 변수 PT_AI_MODELS 흉내). 없으면 전부. /__ver 가 이 목록을 알리고 저장 서버의 /claude 가 그 밖의 모델을 400 으로 거절한다(AI 전용 서버는 그대로 전부 받는다)
  */
 'use strict';
@@ -166,7 +166,7 @@ function start(opt) {
     if (!Array.isArray(b.messages) || !b.messages.length) return send(res, r, 400, { error: 'unsupported content' });
     if (isV2) checkV2(b, r);
     else if (b.output_config) complain('claude-haiku-4-5 요청에 output_config 가 있습니다');
-    if (isV2 && S().v2Fail) return send(res, r, S().v2Fail.status, S().v2Fail.body);
+    if (isV2 && S().v2Fail && (!S().v2Fail.only || String(b.model).indexOf(S().v2Fail.only) >= 0)) return send(res, r, S().v2Fail.status, S().v2Fail.body);
     // 이 서버까지 온 요청만 답 순서를 쓴다(거절된 것은 쓰지 않는다)
     const src = r.kind === 'organize' ? S().organize : r.kind === 'plan' ? S().plan : [{ text: '확인' }];
     let it = S().cutAll ? { abort: true } : next(src, { status: 500, body: { error: 'mock: ' + r.kind + ' 답을 정하지 않았습니다' } });
