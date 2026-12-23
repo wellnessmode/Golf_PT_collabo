@@ -52,7 +52,7 @@ async function open(name, opt, pw) {
   const out = path.join(OUT, name);
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
   const server = await serve.start({ root, aiHost: hosts.ai && hosts.ai !== hosts.store ? hosts.ai : '', real: opt.real });
-  Object.assign(server.state.script, { mode: opt.mode || 'scribe' });
+  Object.assign(server.state.script, { mode: opt.mode || 'scribe', aiHost: opt.aiHost || '' });
   const browser = await pw.chromium.launch({ headless: process.env.PT_E2E_HEADED !== '1', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--proxy-server=http://127.0.0.1:9'] });   // 9번 포트에는 아무것도 없다: 막지 못한 요청이 있어도 밖으로 못 나간다
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'], serviceWorkers: 'block' });
   await ctx.addInitScript(shim, { hosts: Object.values(hosts).filter(Boolean) });

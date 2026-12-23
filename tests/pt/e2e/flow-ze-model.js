@@ -4,7 +4,8 @@
       서버에서 허용 모델을 바꾸면 설정 화면에 들어올 때·앱으로 돌아올 때 화면이 따라온다(10분에 한 번만 묻는다) ·
       그때 "연결 상태" 카드만 다시 그린다: 저장 전인 칸(CRM 주소, 인바디 코드)과 커서가 그대로 남고, 칸을 치는 중이어도 카드는 바뀐다 · 모델을 골라도, "연결 확인"을 눌러도 같다 ·
       "연결 확인"이 도는 동안 단추는 "확인 중"이고, 그 사이 다른 화면으로 갔으면 그 화면은 다시 그리지 않는다 · 앱을 막 연 뒤 서버의 첫 답이 늦게 와도 같다 ·
-      "연결 확인"에서 서버의 답을 듣지 못하면 그렇다고 보이고, 조금 전에 들은 답(허용 모델)은 그대로 쓴다 */
+      "연결 확인"에서 서버의 답을 듣지 못하면 그렇다고 보이고, 조금 전에 들은 답(허용 모델)은 그대로 쓴다 ·
+      설정 화면에서 앱을 새로 열어도 저장해 둔 CRM 주소가 칸에 보인다(빈칸으로 두면 열쇠만 적어 저장할 때 주소가 지워진다) */
 'use strict';
 const D = require('./data');
 require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생각 깊이 · 서버가 허용한 모델', { mode: 'scribe' }, async (t) => {
@@ -161,6 +162,14 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
   await t.until(async () => (await chips())[1][3] === true, 8000, '첫 답이 오면 카드가 바뀐다');
   eq([await engine(), vers() - n, await draft()], [READY, 1, ['https://crm.example.test', 'NGIB1.T5', '']], '저장 전인 칸은 그대로다(물음도 한 번뿐이다)');
   await t.ctx.unroute(isVer); await allow(null);
+
+  step('CRM 주소만 저장해 둔 채 설정 화면에서 앱을 새로 열어도 주소가 칸에 보이고, 열쇠만 적어 저장하면 주소가 남는다');
+  const crm = () => page.evaluate(() => { const c = window.NG.CRM.conf(); return [document.getElementById('crm-url').value, c.url, c.hasKey]; }), URL1 = 'https://crm.example.test', save = async () => { await t.act('crmSave').click(); await t.sleep(300); };
+  await settings(); await page.fill('#crm-url', URL1); await save(); eq(await crm(), [URL1, URL1, false], '(주소만 저장했다)');
+  await t.reload(); await page.waitForSelector('#crm-url'); await t.until(async () => (await crm())[0] === URL1, 8000, '새로 열면 저장해 둔 주소가 칸에 채워진다'); await t.sleep(300);
+  eq(await crm(), [URL1, URL1, false], '새로 연 설정 화면'); await page.evaluate(() => { window.NG.CRM.ping = () => Promise.resolve({ ok: true }); });   // 연결이 되는지는 여기서 보지 않는다(바깥 주소를 부르지 않게)
+  await page.fill('#crm-key', 'test-only'); await save(); eq(await crm(), [URL1, URL1, true], '열쇠만 적어 저장해도 주소가 남아 연결된다');
+  await page.fill('#crm-url', ''); await save(); eq(await crm(), ['', '', false], '(주소를 비우고 저장하면 연결이 꺼진다)');
 
   step('앱이 쓰는 모델이 서버 목록에 하나도 없으면 고른 그대로 보내고 다음 길로 넘어간다');
   await allow(['claude-opus-5-5']); await settings();

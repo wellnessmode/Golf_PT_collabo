@@ -1654,7 +1654,7 @@
     // 이번에 더 긴 이름(바벨 스쿼트)으로 정리된 운동의 짧은 이름(스쿼트)은 빠진 것이 아니다.
     var seen = ((s.ai2 && s.ai2.seen) || []).concat(lost).filter(function (n) { var k = U.norm(n); return k && !s.entries.some(function (e) { return U.norm(e.name).indexOf(k) >= 0; }) && !sus.some(function (x) { return x.lost && U.norm(x.name) === k; }); }).concat(goneOf(s));
     s.ai2 = {
-      v: 2, q: r.quality || '', why: r.why || '', model: r.model || '', mode: r.mode || '', at: Date.now(),
+      v: 2, q: r.quality || '', why: r.why || '', model: r.model || '', mode: r.mode || '', fell: r.fell || '', at: Date.now(),
       sum: r.sum || [], coach: r.coach || [], hw: r.hw || [], hl: r.hl || [], cond: r.cond || '', said: r.said || [], tnote: r.tnote || '', uncertain: r.uncertain || [],
       suspects: sus, seen: seen
     };
@@ -4081,8 +4081,10 @@
       if (r && r.made && !sheetOpen) toast('인바디 회원 ' + r.made + '명을 새로 등록했습니다.', '', 4000);
       if (r && (r.added || cur.name === 'settings' || cur.name === 'home' || cur.name === 'members')) ibRefresh();
     };
-    NG.IB.load().then(function () { if (NG.IB.on()) NG.IB.fetch(true); }, function () { });
-    NG.CRM.load().then(function () { if (NG.CRM.on()) { NG.CRM.resume(); if (cur.name === 'settings' || cur.name === 'member') render(true); } }, function () { });
+    // 설정 화면에서 앱을 새로 열면 첫 그림에는 저장해 둔 연결 값이 아직 없다. 읽고 나면 다시 그린다
+    // (CRM 주소만 저장해 둔 때도: 빈칸으로 두면 열쇠만 적어 저장할 때 먼저 저장한 주소가 지워진다)
+    NG.IB.load().then(function () { if (!NG.IB.on()) return; if (cur.name === 'settings') ibRefresh(); NG.IB.fetch(true); }, function () { });
+    NG.CRM.load().then(function () { var on = NG.CRM.on(); if (on) NG.CRM.resume(); if (cur.name === 'settings' ? on || NG.CRM.conf().url : on && cur.name === 'member') render(true); }, function () { });
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
     NG.Live.probe(false).then(function (ok) { if (ok && location.origin !== L.PUBLIC_BASE && (cur.name === 'home' || cur.name === 'settings') && !sheetOpen && !typing()) render(true); }, function () { });
     if (S.members.some(function (m) { return m.rid; })) NG.Live.resume();

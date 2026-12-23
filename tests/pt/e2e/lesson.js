@@ -1,14 +1,17 @@
 /* A·B 가 함께 쓰는 한 수업: 로그인 → 회원 → 동의 서명 → 가짜 마이크로 녹음 → 정리 → 맞음/아님 → 확정 → 회원 리포트 → 누적 기록.
- * 새 워커(scribe)와 지금 배포된 옛 워커(legacy)에서 회원이 받는 결과가 같아야 한다. */
+ * 새 워커(scribe)와 지금 배포된 옛 워커(legacy)에서 회원이 받는 결과가 같아야 한다.
+ * legacy 만: 저장 서버는 옛 워커이고 AI 전용 서버 주소는 비어 있다. 받아쓰기도 정리도 옛 길이다.
+ * early 도: 저장 서버는 옛 워커이고 AI 전용 서버는 받은 모델을 그대로 넘긴다. 받아쓰기는 옛 길, 정리와 계획은 새 모델이다 */
 'use strict';
 const D = require('./data');
 
-module.exports = async function lesson(t, legacy) {
+module.exports = async function lesson(t, legacy, early) {
   const { page, ok, eq, step } = t;
   t.script.stt = [D.SEG1, D.SEG2]; t.script.sttDefault = D.SEG3;
   t.script.organize = [{ json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN, delay: 300 }];
   t.secrets.texts = D.words(D.SEG1).concat(D.words(D.SEG2), D.words(D.SEG3));
-  if (legacy) t.okNet.push(['/__ver', 404], ['/claude', 400]);
+  if (legacy) t.okNet.push(['/__ver', 404]);
+  if (legacy && !early) t.okNet.push(['/claude', 'net']);
 
   step('앱 열기 · 로그인 · 처음 설정');
   await t.go(); await t.loginUI(); await t.onboard();
@@ -45,9 +48,12 @@ module.exports = async function lesson(t, legacy) {
   ok(s.confirm && s.confirm.m === 'auto', '받아쓴 기록으로 수업 확인 자동 기록', s.confirm);
   eq((await t.pack(mid)).remain, 19, '1회 차감(20 → 19)');
   const org = t.aiCalls('organize'), good = org[org.length - 1], b = good.json;
-  if (legacy) {
-    eq([b.model, good.prefill, s.ai2.mode], ['claude-haiku-4-5', '{', 'legacy'], '하이쿠 옛 방식(첫머리 "{")으로 정리됨');
-    ok(org.slice(0, -1).every((r) => r.status === 400), '그 앞의 시도는 모두 400 model not allowed', org.map((r) => [r.host === t.hosts.store ? 'store' : 'ai', r.json.model, r.status]));
+  if (early) {
+    eq([org.length, b.model, 'stream' in b, b.max_tokens, good.host === t.hosts.ai, s.ai2.mode, s.ai2.model], [1, 'claude-opus-5-6', false, 16000, true, 'v2', 'claude-opus-5-6'], '저장 서버가 옛것이어도 AI 전용 서버로 한 번, Opus 5.6 · 흘려받지 않음 · 16000');
+    eq([b.output_config.effort, b.output_config.format.type], ['high', 'json_schema'], '형식 강제(json_schema)와 effort high');
+  } else if (legacy) {
+    eq([b.model, good.prefill, good.host === t.hosts.store, s.ai2.mode], ['claude-haiku-4-5', '{', true, 'legacy'], '저장 서버에서 하이쿠 옛 방식(첫머리 "{")으로 정리됨');
+    ok(org.length > 1 && org.slice(0, -1).every((r) => r.host === t.hosts.ai && r.note === 'down'), '그 앞의 시도는 모두 비어 있는 AI 전용 서버 주소로 간 것', org.map((r) => [r.host === t.hosts.store ? 'store' : 'ai', r.json.model, r.status]));
   } else {
     eq([org.length, b.model, b.stream, b.max_tokens, good.host === t.hosts.store, s.ai2.mode, s.ai2.model], [1, 'claude-opus-5-6', true, 32000, true, 'v2', 'claude-opus-5-6'], '저장 서버로 한 번, Opus 5.6 · 흘려받기 · 32000');
     eq([b.output_config.effort, b.output_config.format.type], ['high', 'json_schema'], '형식 강제(json_schema)와 effort high');
@@ -64,7 +70,7 @@ module.exports = async function lesson(t, legacy) {
   ok(cards[0].ev.indexOf(D.SQUAT.quote) >= 0 && /1번째 구간/.test(cards[0].ev) && cards[1].ev.indexOf(D.LUNGE.quote) >= 0 && /2번째 구간/.test(cards[1].ev), '제안마다 근거 문장과 구간이 보인다', cards.map((c) => c.ev));
   const aiCard = await t.text('#ai-card');
   ok(/확인이 필요한 항목.*랫풀다운/.test(aiCard) && /원문에서 근거를 찾지 못함/.test(aiCard), '근거가 없는 랫풀다운은 “확인이 필요한 항목”에만', aiCard.slice(0, 400));
-  if (legacy) ok(/기존 모델/.test(aiCard), 'AI 정리 칸에 “기존 모델” 표시', aiCard.slice(0, 160));
+  if (legacy) ok(early ? /Opus 5\.6/.test(aiCard) && !/기존 모델/.test(aiCard) : /기존 모델/.test(aiCard) && !/이유:/.test(aiCard), 'AI 정리 칸에 “' + (early ? 'Opus 5.6' : '기존 모델') + '” 표시', aiCard.slice(0, 160));
   eq((await t.payload(sid)).ex, [], '확인하기 전에는 회원 리포트에 운동이 없다');
   ok(!/랫풀다운/.test(await t.field('summary')) && !/랫풀다운/.test(await t.field('coaching')), '요약·코칭에 랫풀다운 이야기가 없다');
   await t.shot('2-review');
@@ -77,7 +83,7 @@ module.exports = async function lesson(t, legacy) {
   await t.waitPlan(sid);
   s = await t.s(sid);
   eq([s.planState, s.next.by, s.next.items.map((x) => x.name)], ['ok', 'ai', ['시티드 로우', '플랭크']], '다음 수업 계획은 따로 불러 채움');
-  if (!legacy) { const p = t.aiCalls('plan').pop(); eq([p.json.max_tokens, p.json.output_config.effort], [8000, 'medium'], '계획 호출은 8000 · medium'); }
+  if (!legacy || early) { const p = t.aiCalls('plan').pop(); eq([p.json.model, p.json.max_tokens, p.json.output_config.effort, p.host === (early ? t.hosts.ai : t.hosts.store)], ['claude-opus-5-6', 8000, 'medium', true], '계획도 같은 서버와 모델로 · 8000 · medium'); }
 
   step('일지 확정');
   await t.act('finalize').click();

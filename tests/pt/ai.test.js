@@ -187,7 +187,7 @@ test('caps: 물은 지 10분(답을 못 받았으면 2분)이 지나야 다시 �
       min(0); let n = 0, go = null;
       fresh({ ver: () => (++n === 1 ? new Promise((res) => { go = res; }).then(late) : js(ONE)), on: () => js({}) });
       const slow = AI.capsLoad(), c = await AI.capsLoad(true); assert.deepStrictEqual([c.now, use()], [true, [2, 1, 'claude-sonnet-5-6']]);
-      go(); await slow; assert.deepStrictEqual(use(), [2, 1, 'claude-sonnet-5-6'], '새 답이 남는다'); assert.ok(AI.caps().at > 0);
+      go(); assert.strictEqual((await slow).now, true, '그 사이 들은 답이 있으니 들은 것이다'); assert.deepStrictEqual(use(), [2, 1, 'claude-sonnet-5-6'], '새 답이 남는다'); assert.ok(AI.caps().at > 0);
       min(9); await AI.capsLoad(); assert.strictEqual(fresh.ver, 2, '그 답을 10분 동안 쓴다(늦게 끝난 물음의 2분으로 줄지 않는다)');
     }
     // 나중에 물은 것이 실패했으면 먼저 물은 것의 늦은 답을 쓴다. 둘 다 실패하면 전에 알던 답을 쓴다
@@ -216,10 +216,10 @@ test('모델별 생각 깊이: Sonnet 은 medium 까지만(정리 high → mediu
   // Opus 가 400 이라 Sonnet 으로 넘어갈 때도 Sonnet 의 한도를 따른다
   fresh({ on: (c) => (/sonnet/.test(c.body.model) ? msg(RAW, { model: 'claude-sonnet-5-6' }) : js({ error: 'x' }, 400)) });
   await AI.organize(INPUT); assert.deepStrictEqual(sent().map((x) => [x[0], x[2]]), [['opus-5-6', 'high'], ['opus-5-6', 'high'], ['sonnet-5-6', 'medium']]);
-  // 계획(medium)과 연결 확인(low)은 한도 아래라 그대로
+  // 계획(medium)은 한도 그대로, 연결 확인은 수업 정리와 같은 깊이로 묻는다
   fresh({ on: () => msg(PLAN, { model: 'claude-sonnet-5-6' }) }); AI.setModelKey('sonnet'); await AI.plan(PLAN_IN); assert.deepStrictEqual(sent(), [['sonnet-5-6', 8000, 'medium']]);
   fresh({ on: () => msg('확인', { model: 'claude-sonnet-5-6' }) }); AI.setModelKey('sonnet');
-  assert.deepStrictEqual(await AI.checkAi2(), { ok: true, msg: '준비됨 · Sonnet 5.6' }); assert.deepStrictEqual(sent(), [['sonnet-5-6', 64, 'low']]);
+  assert.deepStrictEqual(await AI.checkAi2(), { ok: true, msg: '준비됨 · Sonnet 5.6' }); assert.deepStrictEqual(sent(), [['sonnet-5-6', 64, 'medium']]);
 });
 test('서버가 허용한 모델 안에서만 쓴다(PT_AI_MODELS): 고른 모델이 없으면 있는 모델로, 목록을 모르면 고른 그대로', async () => {
   const ver = (models) => ({ stt: { v: 2, engines: ['groq'] }, claude: { v: 2, models } }), SON = 'claude-sonnet-5-6', OPU = 'claude-opus-5-6';
@@ -456,6 +456,11 @@ test('plan: 요청 모양과 정돈(건강 동의 없으면 건강 메모를 비
   assert.ok(b.system.indexOf('당신은 퍼스널 트레이닝 다음 수업 계획을 짜는 보조자입니다.') === 0); assert.deepStrictEqual([b.max_tokens, b.output_config.effort], [8000, 'medium']); assert.deepStrictEqual(b.output_config.format.schema, L.planSchema());
   assert.deepStrictEqual([p.by, p.focus, p.items[0].name, p.items[0].reps, p.items[0].w, p.items[0].note], ['ai', '상체 위주', '스쿼트', 12, 20, '']);
   assert.deepStrictEqual([AI.usage().ai, AI.lastModel], [1, '']);   // lastModel 은 수업 정리만 바꾼다
+  // 트레이너가 다음 운동에 붙인 말(detail)을 보내고, 안내문이 그 말을 따르게 한다. "등 운동" 같은 부위는 종목으로 받지 않는다(이 회원이 해 온 이름이면 받는다)
+  const SAID = [{ name: '데드리프트', detail: '빈 봉으로 동작부터 합니다.' }, { name: '등 운동', detail: '' }], PART = { focus: '', items: ['데드리프트', '등 운동'].map((name) => Object.assign({}, PLAN.items[0], { name, note: '' })) };
+  fresh({ on: () => msg(PART) }); const q = await AI.plan(Object.assign({}, PLAN_IN, { next_said: SAID }));
+  assert.deepStrictEqual(JSON.parse(calls[0].body.messages[0].content).next_said, SAID); assert.ok(/detail 은 트레이너가 그 운동에 붙인 말이므로 그대로 따릅니다/.test(calls[0].body.system)); assert.deepStrictEqual(q.items.map((x) => x.name), ['데드리프트']);
+  fresh({ on: () => msg(PART) }); assert.deepStrictEqual((await AI.plan(Object.assign({}, PLAN_IN, { known_exercises: ['등 운동'] }))).items.map((x) => x.name), ['데드리프트', '등 운동']);
   fresh({ ver: VER_S, on: () => sse(start() + textBlock(0, JSON.stringify(PLAN)) + fin('end_turn'), 9) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual([calls[0].body.stream, calls[0].body.max_tokens], [true, 8000]);
   fresh({ ver: null, cfg: { AI_WORKER_URL: '' }, on: () => hai(JSON.stringify(PLAN).slice(1)) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual(where(), ['store:haiku-4-5']);
 });
@@ -498,12 +503,36 @@ test('sayDiff: 물어본 뒤에 손으로 고친 숫자는 묻지 않고, 완료
   assert.deepStrictEqual(L.sayDiff(e), { rec: '20kg × 12회 × 3세트', said: '25kg × 12회 × 3세트', q: '스쿼트는 25킬로' });
   e.sets[2].done = false; assert.ok(L.sayDiff(e)); e.sets[0].w = 22; assert.strictEqual(L.sayDiff(e), null);
 });
-test('checkAi2: 새 모델 길만 본다', async () => {
+test('checkAi2: 새 모델 길만, 수업 정리와 같은 모양(답 형식·깊이·흘려받기)으로 묻는다', async () => {
   fresh({ on: () => js({ model: 'claude-opus-5-6', stop_reason: 'max_tokens', content: [] }) });
-  assert.deepStrictEqual(await AI.checkAi2(), { ok: true, msg: '준비됨 · Opus 5.6' });
-  assert.deepStrictEqual(calls[0].body, { model: 'claude-opus-5-6', max_tokens: 64, messages: [{ role: 'user', content: '"확인"이라고만 답하세요.' }], output_config: { effort: 'low' } });
-  fresh({ on: () => js({ error: 'model not allowed' }, 400) }); const r = await AI.checkAi2(); assert.strictEqual(r.ok, false); assert.ok(/새 모델을 쓸 수 없습니다/.test(r.msg)); assert.ok(where().every((x) => !/haiku/.test(x)));
-  fresh({ on: () => { throw new TypeError('x'); } }); assert.ok(/확인하지 못했습니다/.test((await AI.checkAi2()).msg));
+  assert.deepStrictEqual(await AI.checkAi2(), { ok: true, msg: '준비됨 · Opus 5.6' }); assert.strictEqual(calls.length, 1);   // 짧은 한도라 잘린 답이어도 받아 준 것이다: 다시 묻지 않는다
+  assert.deepStrictEqual(calls[0].body, { model: 'claude-opus-5-6', max_tokens: 64, messages: [{ role: 'user', content: '"확인"이라고만 답하세요.' }], output_config: { effort: 'high', format: { type: 'json_schema', schema: L.aiSchema() } } });
+  // 흘려보내는 서버면 수업 정리처럼 흘려받고, 토큰 수는 "점검"으로 알린다. 수업 정리가 보낸 것과 모양(깊이·답 형식·흘려받기)이 같다
+  fresh({ ver: VER_S, on: () => sse(start() + textBlock(0, '{"tr') + fin('max_tokens')) }); assert.strictEqual((await AI.checkAi2()).ok, true); const k = calls[0].body; assert.deepStrictEqual([k.stream, k.max_tokens, uses.map((u) => u.body.app)], [true, 64, ['check']]);
+  fresh({ ver: VER_S, on: () => sse(start() + textBlock(0, JSON.stringify(RAW)) + fin('end_turn')) }); await AI.organize(INPUT); assert.deepStrictEqual([calls[0].body.output_config, calls[0].body.stream], [k.output_config, k.stream]);
+  // 새 서버인데 답하지 못했으면 저장 서버가 준 이유를 보인다(뒤이어 물은 AI 전용 서버의 오류가 아니라). 예전 모델로는 묻지 않는다
+  fresh({ on: (c) => { if (c.u.indexOf(PASS) === 0) throw new TypeError('x'); return js({ type: 'error', error: { type: 'invalid_request_error', message: '답 형식을 받지 않음 ' + '가'.repeat(200) + '끝' } }, 400); } });
+  assert.deepStrictEqual(await AI.checkAi2(), { ok: false, msg: '새 모델이 답하지 못했습니다(AI 서버 오류 400: 답 형식을 받지 않음 ' + '가'.repeat(200) + '끝)' }); assert.ok(where().every((x) => !/haiku/.test(x)));
+  // 서버를 올리기 전: AI 전용 서버가 비어 있어도, 새 모델을 거절해도 같은 말
+  const NO = { ok: false, msg: '새 모델을 쓸 수 없습니다(서버를 올리기 전이거나 허용되지 않음). 기존 모델로 정리합니다.' };
+  fresh({ ver: null, on: () => { throw new TypeError('x'); } }); assert.deepStrictEqual(await AI.checkAi2(), NO);
+  fresh({ ver: null, on: () => js({ error: 'model not allowed' }, 400) }); assert.deepStrictEqual(await AI.checkAi2(), NO); assert.ok(where().every((x) => !/haiku/.test(x)));
+  // 어느 서버에도 닿지 않으면 확인하지 못한 것이다
+  fresh({ ver: () => { throw new TypeError('x'); }, on: () => { throw new TypeError('x'); } }); assert.deepStrictEqual(await AI.checkAi2(), { ok: false, msg: '확인하지 못했습니다(AI 서버 통신 오류: x)' });
+});
+test('organize: 새 모델을 받는 서버인데 기존 모델로 내려왔으면 저장 서버의 첫 이유(fell)를 남긴다', async () => {
+  const old = () => hai(JSON.stringify(RAW).slice(1)), er = (st, m) => js({ type: 'error', error: { message: m } }, st), run = async (o) => { fresh(o); const r = await AI.organize(INPUT); return [r.mode, r.fell]; };
+  const hk = (c) => /haiku/.test(c.body.model), st = (c) => c.u.indexOf(ST) === 0;
+  assert.deepStrictEqual(await run({ on: (c) => (hk(c) ? old() : st(c) ? er(529, '붐빔') : er(500, '다른 서버')) }), ['legacy', 'AI 서버 오류 529: 붐빔']);
+  assert.deepStrictEqual(await run({ on: (c) => (hk(c) ? old() : er(400, c.body.model)) }), ['legacy', 'AI 서버 오류 400: claude-opus-5-6']);   // Sonnet 으로 한 번 더 물은 답이 덮지 않는다
+  assert.deepStrictEqual(await run({ on: (c) => (hk(c) ? old() : msg('', { stop_reason: 'refusal' })) }), ['legacy', 'AI 가 이 내용의 정리를 거절했습니다']);
+  assert.deepStrictEqual(await run({ ver: null, on: (c) => { if (hk(c)) return old(); throw new TypeError('x'); } }), ['legacy', '']);   // 서버를 올리기 전에 기존 모델로 정리하는 것은 정해진 일이다
+  assert.deepStrictEqual(await run({ on: () => msg(RAW) }), ['v2', '']);
+  assert.deepStrictEqual(await run({ on: (c) => (st(c) ? er(403, '막힘') : msg(RAW)) }), ['v2', '']);   // 다른 서버의 새 모델이 정리했으면 내려온 것이 아니다
+  // 방금 막혔던 저장 서버를 건너뛴 때에도 이유가 빈 칸이 아니다
+  let first = true; fresh({ on: (c) => (hk(c) ? old() : st(c) ? er(529, '붐빔') : first ? msg(RAW) : er(400, 'x')) });
+  assert.strictEqual((await AI.organize(INPUT)).fell, ''); first = false; const n = calls.length, r = await AI.organize(INPUT);
+  assert.ok(calls.slice(n).filter((c) => !hk(c)).every((c) => !st(c))); assert.deepStrictEqual([r.mode, r.fell], ['legacy', '조금 전에 답하지 않아 잠시 건너뛰었습니다']);
 });
 test('옛 함수: claude·periodSummary·checkAi·checkStt·putLog·delLog·probe', async () => {
   fresh({ on: (c) => (c.u.indexOf(PASS) === 0 ? js({}, 500) : hai('안녕하세요')) });

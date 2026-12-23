@@ -292,7 +292,7 @@
   var LEAST_MS = 15000;   // 전체 한도(until)까지 이만큼도 남지 않았으면 새 요청을 보내지 않는다
   function errText(body) {
     var msg = body; try { var j = JSON.parse(body); msg = (j.error && (j.error.message || j.error.type)) || j.detail || j.error || body; } catch (e) { }
-    return String(typeof msg === 'string' ? msg : JSON.stringify(msg)).slice(0, 120);
+    return String(typeof msg === 'string' ? msg : JSON.stringify(msg)).slice(0, 240);   // 화면에 보이는 이유다. 무엇이 거절됐는지는 문장 끝에 있을 때가 많다
   }
   function httpErr(status, body) {
     return status === 429 ? '오늘 AI 서버 한도를 넘었습니다(429)' : status === 401 ? 'AI 서버 인증 실패(401)' : 'AI 서버 오류 ' + status + ': ' + errText(body);
@@ -315,8 +315,9 @@
     exchange(base + '/pt-usage', { method: 'POST', headers: h, body: JSON.stringify({ app: app, model: r.model, usage: u }) }, 15000).catch(function () { });
   }
   // 새 모델(구조화된 답) 길: 저장 서버 v2 → AI 전용 서버. 고른 모델이 400 이면 Sonnet 으로 한 번 더.
-  // q = { app(사용량을 나눠 적는 이름), system, user, max, maxStream, effort, schema, ms, msStream, read(글) → 값 또는 null(못 쓰는 답) }
+  // q = { app(사용량을 나눠 적는 이름), system, user, max, maxStream, effort, schema, ms, msStream, read(글) → 값 또는 null(못 쓰는 답), probe(답의 내용은 보지 않고 요청을 받아 주는지만 본다) }
   // 성공하면 { val, model }, 모두 실패하면 null 이고 이유는 fail 에 남는다. 하루 한도는 부르는 쪽에서 센다.
+  // fail.why = 새 모델을 받는 저장 서버가 이번에 답하지 못한 첫 이유(그런 서버가 아니면 빈 글). 뒤이어 물은 다른 길의 오류가 덮지 않게 따로 둔다: 화면에 보이는 것은 이것이다.
   // 답이 전체 시간 한도를 넘겼거나 두 번 다 길이 한도에 걸리면(fail.long) 다른 서버에 같은 것을 또 묻지 않는다: 한도가 더 작아 또 못 끝내고 값만 두 번 든다.
   async function askV2(q, fail) {
     var c = cfg(), cp = capsNow(), tos = [], got400 = false, dead = {};
@@ -325,6 +326,7 @@
     // 방금 안 된 길은 잠깐 건너뛴다. 옛 모델 길과 따로 적고, 모두 안 됐던 길이면 다시 다 해 본다(잠깐 끊겼다고 오래 옛 모델로 내려가지 않게).
     var now = Date.now(), up = tos.filter(function (t) { return !(down['v2|' + t.base] > now); });
     if (up.length) tos = up;
+    fail.why = c.stt && cp.claude.v >= 2 && !tos.some(function (t) { return t.store; }) ? '조금 전에 답하지 않아 잠시 건너뛰었습니다' : '';
     function bad(msg, stop, net) { fail.err = msg; fail.stop = stop || ''; fail.net = !!net; }
     async function tryOne(to, model) {
       var effort = effortFor(model, q.effort), again = {}, dk = 'v2|' + to.base;
@@ -365,6 +367,7 @@
           m = { stop: String(j.stop_reason || ''), model: String(j.model || ''), text: tx.length ? String(tx[tx.length - 1].text || '') : '', all: tx.map(function (b) { return String(b.text || ''); }).join('') };
         }
         if (m.stop === 'refusal') { bad('AI 가 이 내용의 정리를 거절했습니다', m.stop); return null; }
+        if (q.probe) { markUp(dk); return { val: true, model: m.model || model }; }
         if (m.stop === 'schema_enforcement_failed') {
           bad('AI 응답 형식이 맞지 않습니다', m.stop);
           if (again.form) return null;
@@ -382,11 +385,16 @@
         return { val: val, model: m.model || model };
       }
     }
+    async function ask(to, model) {
+      var a = await tryOne(to, model);
+      if (!a && to.store && !fail.why) fail.why = fail.err;
+      return a;
+    }
     var model = modelId(), i, a;
-    for (i = 0; i < tos.length; i++) { a = await tryOne(tos[i], model); if (a) return a; if (fail.long) return null; }
+    for (i = 0; i < tos.length; i++) { a = await ask(tos[i], model); if (a) return a; if (fail.long) return null; }
     if (got400 && model !== SONNET) {
       // 연결이 안 되거나 인증이 막힌 서버는 모델을 바꿔도 같으므로 다시 치지 않는다
-      for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await tryOne(tos[i], SONNET); if (a) return a; if (fail.long) return null; }
+      for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await ask(tos[i], SONNET); if (a) return a; if (fail.long) return null; }
     }
     return null;
   }
@@ -500,7 +508,7 @@
       var cut = AI.lastStop === 'max_tokens', o = null;
       try { o = shaped(L.parseAiJson(text)); } catch (e2) { }
       // 잘린 답을 살려 낸 것은 본 내용(운동·계획 항목)까지 왔을 때만 쓴다
-      if (o && (!cut || Array.isArray(o[q.main]))) { AI.lastError = ''; return { raw: o, model: legacyModel || c.model, mode: 'legacy' }; }
+      if (o && (!cut || Array.isArray(o[q.main]))) { AI.lastError = ''; return { raw: o, model: legacyModel || c.model, mode: 'legacy', fell: fail.why }; }
       AI.lastDiag = 'stop=' + (AI.lastStop || '?') + ' mode=legacy len=' + String(text || '').length;
       short = cut;
     }
@@ -551,7 +559,7 @@
     '입력은 오늘 한 운동(today), 트레이너가 다음에 하겠다고 말한 운동(next_said), 트레이너가 직접 적은 다음 수업 초점(trainer_focus, 적었을 때만 있음), 회원 목표와 주의사항(member), 최근 수업 기록(previous_lessons), 부위별 세트 수(recent_parts, today_parts), 이 회원이 해 본 운동(known_exercises)입니다. 이것만 근거로 트레이너가 고쳐 쓸 다음 수업 계획 초안을 만듭니다.',
     '',
     '[정하는 순서]',
-    '1. next_said 에 있는 운동을 가장 먼저 넣습니다. trainer_focus 가 있으면 나머지 운동은 그 초점에 맞춰 고르고, focus 에는 trainer_focus 를 그대로 적습니다.',
+    '1. next_said 에 있는 운동을 가장 먼저 넣습니다. detail 은 트레이너가 그 운동에 붙인 말이므로 그대로 따릅니다. 무게, 횟수, 움직이는 범위, 도구(빈 봉, 밴드 등)는 weight, sets, reps, note 에 맞춰 적고, "컨디션이 좋으면" 같은 조건은 note 에 적습니다. "다음 달에"처럼 다음 수업보다 뒤의 때를 말한 운동은 이번 계획에 넣지 않습니다. 이름이 "등 운동"처럼 부위이면 그 이름을 종목으로 적지 않고 그 부위의 운동을 골라 넣습니다. trainer_focus 가 있으면 나머지 운동은 그 초점에 맞춰 고르고, focus 에는 trainer_focus 를 그대로 적습니다.',
     '2. 회원의 목표와 주의사항에 맞춥니다. 주의사항에 걸리는 동작은 넣지 않습니다.',
     '3. recent_parts(최근 수업에서 부위별로 한 세트 수)와 today_parts(오늘 한 부위)를 보고 덜 한 부위를 우선합니다. 오늘 주로 한 부위(예: 하체)를 다음 수업 초점으로 다시 잡지 않습니다. 목표나 next_said, trainer_focus 가 그 부위를 원할 때만 예외로 하고, 그 이유를 focus 에 적습니다.',
     '',
@@ -698,19 +706,21 @@
     },
 
     // 새 모델 길이 되는지. 옛 모델로는 내려가지 않는다. 답을 받으면 된 것으로 본다(짧은 한도라 글 없이 끝나기도 한다).
+    // 수업 정리와 같은 모양(답 형식·생각 깊이·흘려받기)으로 묻는다: 짧은 물음만 통하고 수업 정리는 거절되는 서버를 여기서 알아채게.
     checkAi2: async function () {
       var no = '새 모델을 쓸 수 없습니다(서버를 올리기 전이거나 허용되지 않음). 기존 모델로 정리합니다.';
       if (!cfg().ai.length) return { ok: false, msg: '서버 설정 없음' };
       if (!(await take('ai'))) return { ok: false, msg: CAP_MSG.ai };
       await AI.capsLoad();
       var fail = { err: '', stop: '', net: false };
-      var a = await askV2({ user: '"확인"이라고만 답하세요.', max: 64, effort: 'low', ms: 40000, read: function () { return true; } }, fail);
+      var a = await askV2({ app: 'check', user: '"확인"이라고만 답하세요.', schema: L.aiSchema(), effort: 'high', max: 64, maxStream: 64, ms: 90000, msStream: 90000, probe: true }, fail);
       if (a) return { ok: true, msg: '준비됨 · ' + modelName(a.model) };
-      return { ok: false, msg: fail.net ? '확인하지 못했습니다(' + fail.err + ')' : no };
+      if (fail.why) return { ok: false, msg: '새 모델이 답하지 못했습니다(' + fail.why + ')' };
+      return { ok: false, msg: fail.net && !capsNow().at ? '확인하지 못했습니다(' + fail.err + ')' : no };
     },
 
     // 수업 기록 → 일지 초안. 모델이 준 답은 어느 길로 왔든 L.gateAi 로 받아쓴 글과 대조한 뒤에만 돌려준다.
-    // 돌려주는 값: L.gateAi 결과 + { model, mode }. 실패하면 던진다(err.net = 통신 문제라 다시 해 볼 만함, err.budget = 이 기기 한도).
+    // 돌려주는 값: L.gateAi 결과 + { model, mode, fell(새 모델을 받는 서버인데 기존 모델로 내려왔으면 그 이유) }. 실패하면 던진다(err.net = 통신 문제라 다시 해 볼 만함, err.budget = 이 기기 한도).
     organize: async function (input) {
       input = isObj(input) ? input : {};
       var a = await ladder({ app: 'pt', system: SYS_ORG, input: input, schema: L.aiSchema(), main: 'exercises', effort: 'high', max: 16000, maxStream: 32000, ms: 240000, msStream: 420000, all: 600000 });
@@ -719,14 +729,14 @@
         manual: (Array.isArray(input.manual_entries) ? input.manual_entries : []).map(function (e) { return e && e.name; }).filter(Boolean),
         record: input.manual_entries, rejected: input.rejected, healthOk: input.health_consent === true
       });
-      r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode;
+      r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode; r.fell = a.fell || '';
       return r;
     },
     // 다음 수업 계획(L.planInput 의 결과를 받는다) → { focus, items:[{name,part,unit,sets,reps,w,note}], by:'ai' }
     plan: async function (input) {
       input = isObj(input) ? input : {};
       var a = await ladder({ app: 'pt-plan', system: SYS_PLAN, input: input, schema: L.planSchema(), main: 'items', effort: 'medium', max: 8000, maxStream: 8000, ms: 120000, msStream: 150000, all: 270000 });
-      return L.normalizePlan(a.raw, input.health_consent === true);
+      return L.normalizePlan(a.raw, input.health_consent === true, input);
     },
 
     periodSummary: async function (input) {

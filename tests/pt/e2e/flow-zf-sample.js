@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+/* ZF) 서버 안내문(worker/PT-2.0-서버-올리기.md) 4번의 2·3을 적힌 그대로 따라 한다:
+ *   연결 확인의 "새 AI 모델" 줄 → 샘플 회원 불러오기 → 샘플 일지 → AI로 정리 → 어느 모델이 정리했는지 보기 → 샘플 회원 지우기.
+ * 새 모델이 정리한 때, 잠깐 붐벼 예전 모델이 정리한 때(다시 정리로 돌아온다), 새 모델이 요청을 거절하는 때가 화면에서 갈리고 이유가 보여야 한다. 진짜 회원은 그대로다.
+ * AI 전용 서버는 마지막으로 확인한 실제 상태대로 비어 있다(aiHost down). */
+'use strict';
+const fs = require('fs'), path = require('path');
+const D = require('./data');
+require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인과 샘플 회원으로 새 모델이 수업을 정리하는지 본다', { mode: 'scribe', aiHost: 'down' }, async (t) => {
+  const { page, ok, eq, step } = t, at = Date.now() - 40 * D.DAY;
+  // 안내문 4번에 적힌 말. 아래에서 화면의 말과 견준다
+  const sec = fs.readFileSync(path.join(__dirname, '../../../worker/PT-2.0-서버-올리기.md'), 'utf8').split('\n## 4. ')[1].split('\n## 5. ')[0];
+  const says = (n, w) => sec.split('\n' + n + '. ')[1].split('\n' + (n + 1) + '. ')[0].indexOf(w) >= 0;
+  await t.seed({ settings: D.SETTINGS17, sessions: [], ledger: [D.added('m_a', 40, at)], members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })] });
+  t.script.organize = [{ json: D.organize({ exercises: [] }) }]; t.script.plan = [{ json: D.PLAN }];
+  t.okNet.push(['/claude', 'net'], ['/stt', 400]);   // 빈 AI 전용 서버, 빈 음성으로 하는 받아쓰기 확인
+  const BUSY = { status: 529, body: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } } }, NO = { status: 400, body: { type: 'error', error: { type: 'invalid_request_error', message: '모의 서버: 답 형식을 받지 않음' } } };
+  const row = async () => (await page.$$eval('#conn-card .conn', (l) => l.map((x) => x.textContent.replace(/\s+/g, ' ').trim()))).filter((x) => /^새 AI 모델/.test(x))[0] || '';
+  // 설정 → 연결 확인. 확인이 끝난 뒤 "새 AI 모델" 줄
+  const check = async () => {
+    await t.go('#/settings'); await page.waitForSelector('#conn-card [data-act="connCheck"]'); await t.act('connCheck').click();
+    await t.until(async () => (await t.text('#conn-card [data-act="connCheck"]')) === '연결 확인' && !!(await row()), 20000, '연결 확인이 끝난다'); return row();
+  };
+  const card = () => t.text('#ai-st'), again = () => page.locator('#ai-st [data-act="reorganize"]');
+  // 정리 단추를 누르고, 새 정리가 화면에 나온 뒤의 AI 정리 칸
+  const run = async (sid) => {
+    const was = (await t.s(sid)).aiAt || 0; await again().click();
+    await t.wait((a) => { const s = window.NG.M.session(a[0]); return s.aiState === 'ok' && s.aiAt > a[1] && /AI 정리 완료/.test((document.querySelector('#ai-st') || {}).textContent || ''); }, [sid, was], 30000, '정리 완료 줄'); return card();
+  };
+
+  step('4번의 2: 연결 확인의 "새 AI 모델" 줄');
+  let st = await check();
+  ok(st === '새 AI 모델준비됨 · Opus 5.6' && says(2, '"새 AI 모델" 줄') && says(2, '`준비됨 · Opus 5.6`'), '새 모델이 받아 주면 안내문대로 보인다', st);
+  const ask = t.aiCalls('other').filter((r) => r.json.model === 'claude-opus-5-6').pop().json;
+
+  step('4번의 3: 설정에서 샘플 회원 불러오기');
+  const load = await t.text('[data-act="sampleLoad"]'); ok(load === '샘플 회원 불러오기' && says(3, '**' + load + '**'), '단추 이름이 안내문과 같다', load);
+  await page.locator('[data-act="sampleLoad"]').click();
+  await t.wait(() => window.NG.S.members.some((m) => m.sample), null, 8000, '샘플 회원이 들어옴');
+
+  step('첫 화면의 "검토 필요" 샘플 일지 → AI로 정리');
+  await t.go('#/');
+  const line = page.locator('#app a[href*="review"]').filter({ hasText: '샘플' }).filter({ hasText: '검토 필요' });
+  await line.first().waitFor({ timeout: 8000 }); ok(says(3, '"검토 필요"인 샘플 일지'), '첫 화면에 안내문이 말한 샘플 일지가 있다', await line.first().textContent());
+  await line.first().click(); await page.waitForSelector('#ai-st [data-act="reorganize"]', { timeout: 8000 });
+  const go = await t.text('#ai-st [data-act="reorganize"]'); ok(go === 'AI로 정리' && says(3, '**' + go + '**'), '단추 이름이 안내문과 같다', go);
+  const sid = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
+  st = await run(sid);
+  const c = t.aiCalls('organize'), b = c[0].json;
+  eq([c.length, b.model, b.stream, b.output_config.effort, b.output_config.format.type], [1, 'claude-opus-5-6', true, 'high', 'json_schema'], '수업과 똑같은 요청이 나간다(흘려받기 · 깊이 high · 답 형식)');
+  eq([ask.output_config, ask.stream], [b.output_config, b.stream], '연결 확인도 같은 답 형식·깊이·흘려받기로 물었다(받아 준다고 나오면 수업 정리의 형식도 받아 준다)');
+  ok(/AI 정리 완료.*Opus 5\.6/.test(st) && !/기존 모델|이유:/.test(st) && says(3, '"AI 정리 완료" 옆에 `Opus 5.6`'), '새 모델이 정리했으면 안내문대로 Opus 5.6 이 보인다', st);
+  await t.shot('1-new');
+
+  step('그 순간만 붐볐다면: 이유가 보이고, 다시 정리를 누르면 새 모델이 정리한다');
+  const n = c.length; t.okNet.push(['/claude', 529]); t.script.v2Fail = BUSY; st = await run(sid);
+  ok(/AI 정리 완료.*기존 모델 · Haiku 4\.5/.test(st) && says(3, '`기존 모델 · Haiku 4.5`'), '예전 모델이 정리했으면 안내문대로 보인다', st);
+  ok(/새 AI 모델이 답하지 못해 기존 모델로 정리했습니다\. “다시 정리”를 누르면 새 모델로 다시 해 봅니다\.\s*이유: AI 서버 오류 529: Overloaded/.test(st) && says(3, '`이유:`') && says(3, '**다시 정리**'), '이유와 다음에 할 일이 보인다', st);
+  eq([await again().textContent(), await again().evaluate((e) => e.classList.contains('primary'))], ['다시 정리', true], '다시 정리 단추가 앞에 나선다');
+  eq((await t.s(sid)).ai2.fell, 'AI 서버 오류 529: Overloaded', '이유가 일지에 남아 앱을 다시 열어도 보인다'); await t.shot('2-busy');
+  delete t.script.v2Fail; st = await run(sid);
+  ok(/Opus 5\.6/.test(st) && !/기존 모델|이유:/.test(st), '곧바로 다시 정리하면 새 모델이 정리하고 이유가 사라진다', st);
+  const sent = t.aiCalls('organize').slice(n).map((r) => r.json.model.replace('claude-', '') + ' ' + r.status).filter((x, i, l) => !/ 0$/.test(x) || x !== l[i - 1]);   // 끊긴 연결은 브라우저가 스스로 한 번 더 보내기도 한다
+  eq(sent, ['opus-5-6 529', 'opus-5-6 0', 'haiku-4-5 200', 'opus-5-6 200'], '보낸 요청: 붐빔 → 빈 AI 전용 서버 → 예전 모델, 다시 정리는 새 모델로 한 번에');
+
+  step('새 모델이 이 요청을 거절한다면: 다시 정리해도 같고, 연결 확인에도 드러난다');
+  t.okNet.push(['/claude', 400]); t.script.v2Fail = NO;
+  for (let i = 0; i < 2; i++) { st = await run(sid); ok(/기존 모델 · Haiku 4\.5/.test(st) && /이유: AI 서버 오류 400: 모의 서버: 답 형식을 받지 않음/.test(st), '이유가 보인다(' + (i + 1) + '번째)', st); }
+  await t.shot('3-refused');
+  st = await check(); ok(st === '새 AI 모델새 모델이 답하지 못했습니다(AI 서버 오류 400: 모의 서버: 답 형식을 받지 않음)' && says(2, '`새 모델이 답하지 못했습니다(…)`'), '연결 확인도 같은 이유를 보인다', st);
+  delete t.script.v2Fail;
+
+  step('확정한 일지에는 다시 정리하라는 말이 없다(누를 단추가 없으므로)');
+  const html = await page.evaluate((id) => { const s = Object.assign({}, window.NG.M.session(id)); const d = document.createElement('div'); const f = (x) => { d.innerHTML = window.NG.V.aiStateHtml(x); return d.textContent; }; return [f(s), f(Object.assign({}, s, { status: 'done' }))]; }, sid);
+  ok(/이유:/.test(html[0]) && /기존 모델 · Haiku 4\.5/.test(html[1]) && !/이유:|다시 정리/.test(html[1]), '어느 모델이 했는지만 남는다', html);
+
+  step('샘플 회원 지우기');
+  await t.go('#/settings'); await page.waitForSelector('[data-act="sampleRemove"]');
+  const rm = await t.text('[data-act="sampleRemove"]'); ok(rm === '샘플 회원 지우기' && says(3, '**' + rm + '**'), '단추 이름이 안내문과 같다', rm);
+  await page.locator('[data-act="sampleRemove"]').click(); await t.sheet(/샘플 회원/); await page.locator('#sheet-root .btn', { hasText: '지우기' }).last().click();
+  await t.wait(() => !window.NG.S.members.some((m) => m.sample), null, 8000, '샘플 회원이 없어짐');
+  eq([await page.evaluate(() => [window.NG.S.members.length, window.NG.S.sessions.length]), (await t.pack('m_a')).remain], [[1, 0], 40], '진짜 회원과 남은 횟수는 그대로다');
+});

@@ -769,7 +769,10 @@
     if (st === 'run') return '<div class="ai-st run"><i class="spin"></i><span>AI가 일지를 정리하는 중입니다. 보통 30초~2분 걸립니다.<small>이 화면을 켜 두세요. 끝나면 찾은 운동을 맞음·아님으로 확인합니다.</small></span></div>';
     if (st === 'ok') {
       var md = a2 ? (a2.mode === 'legacy' ? '기존 모델' + (a2.model ? ' · ' + modelName(a2.model) : '') : modelName(a2.model)) : '';
-      return '<div class="ai-st ok"><span>AI 정리 완료 ' + (s.aiAt ? U.hm(s.aiAt) : '') + (md ? '<small>' + esc(md) + '</small>' : '') + late + '</span>' + again('다시 정리', !!late) + '</div>';
+      // 새 모델을 받는 서버인데 답하지 못해 기존 모델로 정리한 때(붐빔·거절). 잠깐 붐빈 것이면 다시 정리로 새 모델이 정리한다
+      var fell = !done && a2 && a2.mode === 'legacy' ? str(a2.fell) : '';
+      if (fell) fell = '<small class="warn-t">새 AI 모델이 답하지 못해 기존 모델로 정리했습니다. “다시 정리”를 누르면 새 모델로 다시 해 봅니다.</small><small>이유: ' + esc(fell) + '</small>';
+      return '<div class="ai-st ok"><span>AI 정리 완료 ' + (s.aiAt ? U.hm(s.aiAt) : '') + (md ? '<small>' + esc(md) + '</small>' : '') + fell + late + '</span>' + again('다시 정리', !!(late || fell)) + '</div>';
     }
     if (st === 'fail') return '<div class="ai-st fail"><span>AI 정리 실패' + (s.aiErr ? ': ' + esc(s.aiErr) : '') + '<small>손으로 넣은 기록만으로 초안을 채웠습니다.</small>' + late + '</span>' + again('다시 시도', true) + '</div>';
     if (st === 'sample') return '<div class="ai-st ok"><span>샘플 일지입니다. ' + (done ? '아래 “일지 다시 고치기”를 누른 뒤 “AI로 정리”로 실제 AI 정리를 시험할 수 있습니다.' : '“AI로 정리”를 누르면 실제 AI 정리를 시험할 수 있습니다.') + '</span>' + again('AI로 정리') + '</div>';
@@ -1085,7 +1088,7 @@
     if (!use) use = { stt: 0, sttCap: '-', ai: 0, aiCap: '-' };
     return '<section class="card" id="conn-card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) + sttEngineRow() + (ui.conn.ai2 ? connRow('새 AI 모델', ui.conn.ai2) : '') + lastAiRow() +
       '<div class="legend"><span><i class="dot good"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
-      '<p class="hint">' + (newServer() ? '하루 사용 횟수는 이 기기마다 위 숫자까지입니다. 저장 서버의 하루 한도는 피티앤골프 앱과 따로 셉니다.' : '피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다.') + ' AI 확인은 짧은 호출을 1~2회 사용합니다.</p>' + aiModelFld() + '</section>';
+      '<p class="hint">' + (newServer() ? '하루 사용 횟수는 이 기기마다 위 숫자까지입니다. 저장 서버의 하루 한도는 피티앤골프 앱과 따로 셉니다.' : '피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다.') + ' AI 확인은 짧은 호출을 1~3회 사용합니다.</p>' + aiModelFld() + '</section>';
   }
   V.connCard = connCard;
   V.settings = function () {
