@@ -11,6 +11,7 @@
  *   organize    [답,…] 수업 정리, 다 쓰면 마지막 것 되풀이.   plan: 같은 방식(다음 수업 계획)
  *               답 = {json} | {status, body} | {cut:'<이 글자까지 보내고>', clean:bool} | {abort:true} | {stop:'refusal'|…}
  *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
+ *   models      저장 서버가 허용하는 새 모델(서버 변수 PT_AI_MODELS 흉내). 없으면 전부. /__ver 가 이 목록을 알리고 저장 서버의 /claude 가 그 밖의 모델을 400 으로 거절한다(AI 전용 서버는 그대로 전부 받는다)
  */
 'use strict';
 const http = require('http');
@@ -117,7 +118,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: 2026122201, stt: { v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, claude: { v: 2, stream: true, models: V2_MODELS } });
+    return send(res, r, 200, { build: 'repo', rev: 2026122201, stt: { v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
   }
 
   // ---------- POST /stt ----------
@@ -158,7 +159,7 @@ function start(opt) {
     r.kind = kindOf(b.system);
     if (!storage && aiHost === 'down') return drop(res, r, 'down');
     const v2ok = storage ? S().mode !== 'legacy' : aiHost === 'pass';
-    const isV2 = V2_MODELS.indexOf(b.model) >= 0;
+    const isV2 = V2_MODELS.indexOf(b.model) >= 0 && (!storage || !S().models || S().models.indexOf(b.model) >= 0);
     if (b.model !== LEGACY_MODEL && !(isV2 && v2ok)) return send(res, r, 400, { error: 'model not allowed', detail: '허용 모델: ' + LEGACY_MODEL });
     if (isV2 && storage && !user(req)) return send(res, r, 400, { error: 'model not allowed', detail: '로그인 토큰이 없습니다' });
     if (!Array.isArray(b.messages) || !b.messages.length) return send(res, r, 400, { error: 'unsupported content' });

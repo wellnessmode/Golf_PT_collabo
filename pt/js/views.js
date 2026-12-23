@@ -1061,14 +1061,16 @@
     if (!md) return '';
     return '<div class="conn"><span class="conn-l">마지막 AI 정리</span><span class="conn-v">' + esc(modelName(md)) + ' · ' + (mode === 'legacy' ? '기존 방식' : '새 방식') + (at ? ' · ' + U.mdw(at) + ' ' + U.hm(at) : '') + '</span></div>';
   }
-  // 설정: AI 정리 모델 고르기
+  // 설정: AI 정리 모델 고르기. 켜진 칸은 지금 실제로 보내는 모델이고, 저장 서버가 허용하지 않는 모델(서버 변수 PT_AI_MODELS)은 고를 수 없게 둔다.
   function aiModelFld() {
     var AI = NG.AI, list = AI && Array.isArray(AI.MODELS) ? AI.MODELS : [];
     if (!list.length) return '';
-    var cur = has(AI, 'modelKey') ? tryFn(function () { return AI.modelKey(); }, '') : '';
+    var cur = has(AI, 'modelUse') ? tryFn(function () { return AI.modelUse().k; }, '') : has(AI, 'modelKey') ? tryFn(function () { return AI.modelKey(); }, '') : '';
+    var ok = function (k) { return !has(AI, 'modelOk') || tryFn(function () { return AI.modelOk(k); }, true); };
+    var fixed = list.some(function (x) { return !ok(x.k); });
     return '<div class="fld model-fld"><span>AI 정리 모델</span><div class="chips">' + list.map(function (x) {
-      return '<button class="chip' + (cur === x.k ? ' on' : '') + '" data-act="aiModel" data-v="' + esc(x.k) + '" aria-pressed="' + (cur === x.k ? 'true' : 'false') + '">' + esc(x.label || x.k) + '</button>';
-    }).join('') + '</div></div><p class="hint">고른 모델을 서버에서 쓸 수 없으면 다른 모델로 넘어가 정리합니다. 어느 모델로 정리했는지는 검토 화면의 AI 정리 칸에 나옵니다.</p>';
+      return '<button class="chip' + (cur === x.k ? ' on' : '') + '" data-act="aiModel" data-v="' + esc(x.k) + '" aria-pressed="' + (cur === x.k ? 'true' : 'false') + '"' + (ok(x.k) ? '' : ' disabled') + '>' + esc(x.label || x.k) + '</button>';
+    }).join('') + '</div></div><p class="hint">' + (fixed ? '저장 서버에서 허용한 모델만 고를 수 있습니다. ' : '') + 'Opus는 정리한 글이 가장 자세하고 정확합니다. Sonnet은 정리 비용이 절반 이하이고, 글이 조금 짧으며 확인할 운동이 한두 개 더 나올 수 있습니다. 고른 모델을 서버에서 쓸 수 없으면 다른 모델로 넘어가 정리합니다. 어느 모델로 정리했는지는 검토 화면의 AI 정리 칸에 나옵니다.</p>';
   }
   // 설정: 마지막 녹음 품질 점검 결과(있을 때만). 저장 모양이 달라도 깨지지 않게 아는 값만 읽는다.
   function micCheckRow(mc) {

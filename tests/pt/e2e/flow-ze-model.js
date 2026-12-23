@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+/* ZE) AI 정리 모델 고르기: 고른 적이 없으면 Opus(생각 깊이 high) · Sonnet 을 고르면 medium 으로 보낸다(계획은 둘 다 medium) ·
+      저장 서버가 허용한 모델(PT_AI_MODELS)만 쓰고, 허용되지 않은 칸은 고를 수 없다 · 고른 값은 지우지 않아 서버가 다시 풀면 돌아온다 ·
+      서버에서 허용 모델을 바꾸면 설정 화면에 들어올 때·앱으로 돌아올 때 화면이 따라온다(10분에 한 번만 묻는다) */
+'use strict';
+const D = require('./data');
+require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생각 깊이 · 서버가 허용한 모델', { mode: 'scribe' }, async (t) => {
+  const { page, ok, eq, step } = t, now = Date.now(), H = 3600000, at = now - 40 * D.DAY; let k = 0;
+  const sess = (id) => { const tx = [{ q: 1, at: 0, t: D.words(D.SEG1).join(' ') }], s = D.session17(id, 'm_a', now - (++k) * H - 2 * H, { status: 'draft', no: null, planState: '', aiState: '', next: { focus: '', items: [], by: 'rule' }, tx, seq: 1, sttOk: 1, aiTx: 1, entries: [] }); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너', consentAt: null, sig: null }; return s; };
+  const rows = ['a', 'b', 'c', 'd', 'e'].map(sess);
+  await t.seed({ settings: D.SETTINGS17, sessions: rows, ledger: [D.added('m_a', 40, at)].concat(rows.map(D.usedBy)), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })] });
+  const SON = 'claude-sonnet-5-6', OPU = 'claude-opus-5-6';
+  const chips = () => page.$$eval('.model-fld .chip', (l) => l.map((b) => [b.getAttribute('data-v'), b.classList.contains('on'), b.getAttribute('aria-pressed'), b.disabled]));
+  const hint = () => t.text('.model-fld + .hint'), pick = () => page.evaluate(() => [localStorage.getItem('ngpt_model'), window.NG.AI.modelKey(), window.NG.AI.modelUse().id]);
+  const settings = async () => { await t.go('#/'); await t.go('#/settings'); await page.waitForSelector('.model-fld'); await t.sleep(150); };   // 다른 화면에 갔다 와서 새로 그린다
+  // 서버가 받은 AI 요청: [어느 서버, 무엇, 모델, 생각 깊이]
+  const sent = (n) => t.aiCalls().slice(n).map((r) => [r.host === t.hosts.store ? 'store' : 'pass', r.kind, String(r.json.model).replace('claude-', ''), (r.json.output_config || {}).effort, r.status]);
+  const again = async (sid) => {
+    t.script.organize = [{ json: D.organize({ exercises: [D.SQUAT] }) }]; t.script.plan = [{ json: D.PLAN }];
+    const n = t.aiCalls().length;
+    await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250);
+    await t.act('reorganize').click(); await t.until(() => t.aiCalls('organize').length && t.aiCalls().length > n, 10000, 'AI 정리 부름');
+    await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(300);
+    return { sent: sent(n), card: await t.text('#ai-card'), model: (await t.s(sid)).ai2.model };
+  };
+  // 서버가 허용하는 모델을 바꾸고 앱이 그것을 다시 읽게 한다(앱은 10분에 한 번만 묻는다)
+  const allow = async (models) => { if (models) t.script.models = models; else delete t.script.models; await page.evaluate(() => window.NG.AI.capsLoad(true)); };
+
+  step('고른 적이 없는 기기: Opus, 생각 깊이 high');
+  await settings();
+  eq(await chips(), [['opus', true, 'true', false], ['sonnet', false, 'false', false]], '설정의 모델 칸: Opus 가 켜져 있고 둘 다 고를 수 있다');
+  ok(/Opus는 정리한 글이 가장 자세하고 정확합니다\. Sonnet은 정리 비용이 절반 이하/.test(await hint()) && !/허용한 모델만/.test(await hint()), '두 모델의 차이를 알린다', await hint());
+  eq(await pick(), [null, 'opus', OPU], '저장된 고름은 없다');
+  let r = await again('a');
+  eq(r.sent, [['store', 'organize', 'opus-5-6', 'high', 200], ['store', 'plan', 'opus-5-6', 'medium', 200]], '정리는 high, 계획은 medium 으로 저장 서버에');
+  ok(/Opus 5\.6/.test(r.card) && r.model === OPU, '검토 화면이 정리한 모델을 알린다', r.card);
+
+  step('Sonnet 을 고르면 정리를 medium 으로 보낸다');
+  await settings(); await page.locator('.model-fld [data-act="aiModel"][data-v="sonnet"]').click(); await t.sleep(200);
+  eq([await chips(), await pick()], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], 'Sonnet 칸이 켜지고 이 기기에 저장된다');
+  r = await again('b');
+  eq(r.sent, [['store', 'organize', 'sonnet-5-6', 'medium', 200], ['store', 'plan', 'sonnet-5-6', 'medium', 200]], '정리도 계획도 medium');
+  ok(/Sonnet 5\.6/.test(r.card) && r.model === SON, '검토 화면이 Sonnet 으로 정리했다고 알린다', r.card);
+  await t.reload(); await settings(); eq((await chips())[1], ['sonnet', true, 'true', false], '앱을 다시 열어도 고른 모델이 남는다');
+
+  step('저장 서버가 Sonnet 만 허용: Opus 를 골라 둔 기기도 처음부터 Sonnet 으로 보낸다');
+  await page.locator('.model-fld [data-act="aiModel"][data-v="opus"]').click(); await t.sleep(200); eq((await pick())[0], 'opus', '(Opus 로 돌려 둔다)');
+  await allow([SON, 'claude-haiku-5-5']); await settings();
+  eq(await chips(), [['opus', false, 'false', true], ['sonnet', true, 'true', false]], 'Opus 칸은 고를 수 없고 Sonnet 이 켜져 있다');
+  ok(/^저장 서버에서 허용한 모델만 고를 수 있습니다\./.test(await hint()), '왜 못 고르는지 알린다', await hint());
+  eq(await pick(), ['opus', 'opus', SON], '골라 둔 값(Opus)은 지우지 않는다');
+  r = await again('c');
+  eq(r.sent, [['store', 'organize', 'sonnet-5-6', 'medium', 200], ['store', 'plan', 'sonnet-5-6', 'medium', 200]], 'Opus 요청은 어느 서버로도 나가지 않는다(먼저 부딪히고 넘어가지 않는다)');
+
+  step('화면이 옛 목록으로 그려져 있을 때 허용되지 않는 칸을 눌러도 골라지지 않고, 화면이 지금 값으로 바뀐다');
+  await allow(null); await settings(); await page.locator('.model-fld [data-act="aiModel"][data-v="sonnet"]').click(); await t.sleep(200);
+  eq([await chips(), await pick()], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '(둘 다 허용일 때 Sonnet 을 골라 둔다)');
+  await allow([SON]);   // 서버가 Sonnet 만 허용하게 바뀌었고 앱도 알았지만, 화면은 아직 다시 그려지지 않았다
+  eq((await chips())[0], ['opus', false, 'false', false], '(화면의 Opus 칸은 아직 눌리는 모양이다)');
+  await page.locator('.model-fld [data-act="aiModel"][data-v="opus"]').click(); await t.sleep(200);
+  eq([await chips(), await pick()], [[['opus', false, 'false', true], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '골라지지 않는다: 저장된 값은 Sonnet 그대로이고 Opus 칸이 고를 수 없게 바뀐다');
+
+  step('저장 서버가 Opus 만 허용: Sonnet 을 골랐어도 Opus 로, 다시 둘 다 풀리면 고른 대로');
+  await allow([OPU]); await settings();
+  eq(await chips(), [['opus', true, 'true', false], ['sonnet', false, 'false', true]], 'Sonnet 칸은 고를 수 없고 Opus 가 켜져 있다');
+  r = await again('d'); eq(r.sent, [['store', 'organize', 'opus-5-6', 'high', 200], ['store', 'plan', 'opus-5-6', 'medium', 200]], 'Opus 로 high');
+  await allow(null); await settings();
+  eq([await chips(), await pick()], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '서버가 풀면 골라 둔 Sonnet 으로 돌아온다');
+  ok(!/허용한 모델만/.test(await hint()), '못 고른다는 말이 사라진다', await hint());
+
+  step('앱을 연 채 서버에서 허용 모델을 바꾸면: 설정 화면에 들어올 때와 앱으로 돌아올 때 화면이 따라온다');
+  const vers = () => t.requests('ver').length, later = (min) => page.evaluate((ms) => { const d = Date.now; Date.now = () => d() + ms; }, min * 60000);   // 시계를 앞으로 돌린다(폰을 그만큼 두었다)
+  let n = vers();
+  t.script.models = [OPU];   // 서버만 바뀌었다. 앱은 아직 모른다
+  await settings(); eq([await chips(), vers() - n], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], 0], '10분 안에는 서버에 다시 묻지 않는다(화면은 조금 전 값)');
+  await later(11); await settings();
+  await t.until(async () => (await chips())[1][3] === true, 8000, '설정 화면에 들어오면 다시 물어 화면이 바뀐다');
+  eq([await chips(), vers() - n, await pick()], [[['opus', true, 'true', false], ['sonnet', false, 'false', true]], 1, ['sonnet', 'sonnet', OPU]], 'Opus 가 켜지고 Sonnet 은 고를 수 없다(서버에는 한 번만 물었다)');
+  ok(/^저장 서버에서 허용한 모델만 고를 수 있습니다\./.test(await hint()), '안내도 함께 바뀐다', await hint());
+  await settings(); await t.sleep(300); eq(vers() - n, 1, '곧바로 다시 들어와도 또 묻지 않는다');
+  delete t.script.models; await later(11); n = vers();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));   // 설정 화면을 둔 채 다른 앱에 갔다 돌아왔다
+  await t.until(async () => (await chips())[1][3] === false, 8000, '앱으로 돌아오면 다시 물어 화면이 바뀐다');
+  eq([await chips(), vers() - n], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], 1], '서버가 풀었으면 골라 둔 Sonnet 이 다시 켜진다');
+  await t.go('#/'); await later(11); n = vers(); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await t.sleep(400);
+  eq(vers() - n, 0, '설정 화면이 아닐 때는 돌아왔다고 묻지 않는다(정리하기 직전에 묻는다)');
+
+  step('앱이 쓰는 모델이 서버 목록에 하나도 없으면 고른 그대로 보내고 다음 길로 넘어간다');
+  await allow(['claude-opus-5-5']); await settings();
+  eq(await chips(), [['opus', false, 'false', false], ['sonnet', true, 'true', false]], '둘 다 고를 수 있다');
+  t.okNet.push(['/claude', 400]);
+  r = await again('e');
+  eq(r.sent, [['store', 'organize', 'sonnet-5-6', 'medium', 400], ['pass', 'organize', 'sonnet-5-6', 'medium', 200], ['store', 'plan', 'sonnet-5-6', 'medium', 400], ['pass', 'plan', 'sonnet-5-6', 'medium', 200]], '저장 서버가 거절하면 AI 전용 서버로(모델과 생각 깊이는 그대로)');
+});

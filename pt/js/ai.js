@@ -250,16 +250,33 @@
   }
 
   // ---------- AI 정리 모델 ----------
+  // top = 그 모델에 보내는 생각 깊이(effort)의 위 한도. 가상 수업 8개를 여러 번 정리시켜 잰 값으로 정했다(2026-12-23, README 의 “AI 정리 모델과 비용”):
+  //  · Sonnet 5.6 은 high 에서 생각이 두 배로 길어져 값이 Opus 의 8할까지 오르는데 운동을 찾는 정확도는 medium 과 같았다(그 값이면 Opus 가 낫다). low 는 옆 사람의 운동을 한 것으로 제안한 일이 있어 처음부터 쓰지는 않는다 → medium
+  //    (답이 길이 한도에 걸려 잘렸을 때만 한 번 low 로 다시 보낸다: tryOne 의 max_tokens 가지. 예전 모델로 내려가는 것보다 낫다)
+  //  · Opus 5.6 은 깊이를 낮춰도 값이 1~2할만 줄어 high 그대로 둔다
   var SONNET = 'claude-sonnet-5-6';
-  var MODELS = [{ k: 'opus', id: 'claude-opus-5-6', label: '가장 정확 (Opus 5.6)' }, { k: 'sonnet', id: SONNET, label: '빠르고 저렴 (Sonnet 5.6)' }];
+  var MODELS = [{ k: 'opus', id: 'claude-opus-5-6', label: '가장 정확 (Opus 5.6)' }, { k: 'sonnet', id: SONNET, label: '빠르고 저렴 (Sonnet 5.6)', top: 'medium' }];
+  var MODEL_DEF = 'opus';   // 고른 적이 없는 기기가 쓰는 모델
+  var EFFORT_RANK = { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
+  function effortFor(model, want) {
+    var m = MODELS.filter(function (x) { return x.id === model; })[0], top = m && m.top;
+    return top && EFFORT_RANK[want] > EFFORT_RANK[top] ? top : want;
+  }
   var modelPick = '';   // 저장소를 못 쓰는 브라우저에서도 고른 것이 이번 동안은 남게
   function modelKey() {
     var k = modelPick; try { k = g.localStorage.getItem('ngpt_model') || k; } catch (e) { }
     if (MODELS.some(function (m) { return m.k === k; })) return k;
     var pt = cfg().ptModel, hit = MODELS.filter(function (m) { return m.id === pt || m.k === pt; })[0];
-    return hit ? hit.k : 'opus';
+    return hit ? hit.k : MODEL_DEF;
   }
-  function modelId() { var k = modelKey(); return MODELS.filter(function (m) { return m.k === k; })[0].id; }
+  // 저장 서버가 허용 모델을 알려 왔으면(서버 변수 PT_AI_MODELS) 그 안에서만 쓴다: 매장 전체가 쓸 모델을 서버 한 곳에서 정할 수 있다.
+  // 아직 모르거나(빈 목록) 앱이 쓰는 모델이 하나도 없으면 고른 그대로 보낸다(안 되면 askV2 가 다음 길로 넘어간다).
+  function modelOk(m) { var list = capsNow().claude.models; return !list.length || list.indexOf(m.id) >= 0; }
+  function modelUse() {
+    var k = modelKey(), pick = MODELS.filter(function (m) { return m.k === k; })[0];
+    return modelOk(pick) ? pick : MODELS.filter(modelOk)[0] || pick;
+  }
+  function modelId() { return modelUse().id; }
   // 'claude-opus-5-6' → 'Opus 5.6'
   function modelName(id) {
     var m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(String(id || ''));
@@ -306,7 +323,7 @@
     if (up.length) tos = up;
     function bad(msg, stop, net) { fail.err = msg; fail.stop = stop || ''; fail.net = !!net; }
     async function tryOne(to, model) {
-      var effort = q.effort, again = {}, dk = 'v2|' + to.base;
+      var effort = effortFor(model, q.effort), again = {}, dk = 'v2|' + to.base;
       for (;;) {
         var body = { model: model, max_tokens: to.stream ? q.maxStream : q.max };
         if (q.system) body.system = q.system;
@@ -555,6 +572,9 @@
     lastMode: '',    // 그 길: 'v2'(새 모델) | 'legacy'(옛 모델)
     MODELS: MODELS,
     modelKey: modelKey,
+    // 지금 실제로 보내는 모델({ k, id })과, 설정 화면에서 그 모델을 고를 수 있는지(서버가 허용하는지)
+    modelUse: function () { var m = modelUse(); return { k: m.k, id: m.id }; },
+    modelOk: function (k) { var m = MODELS.filter(function (x) { return x.k === k; })[0]; return !!m && (modelOk(m) || !MODELS.some(modelOk)); },
     setModelKey: function (k) { if (MODELS.some(function (m) { return m.k === k; })) { modelPick = k; try { g.localStorage.setItem('ngpt_model', k); } catch (e) { } } },
     // 서버가 할 수 있는 일(마지막으로 안 값). capsLoad 는 10분에 한 번만 실제로 묻는다(실패했으면 2분 뒤 다시).
     caps: capsOut,

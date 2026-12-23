@@ -146,7 +146,7 @@ each(/(?<![\w$.])rc\(\s*'([\w$]+)'/, (m, f, ln) => { if (f === 'views.js') want(
 check('부르는 이름 ' + Object.keys(calls).length + '가지가 모두 만들어져 있다(V·L·AI·Rec·M 등)', undef);
 // 명세가 이름으로 약속한 것들
 const CONTRACT = {
-  AI: ['stt', 'organize', 'plan', 'caps', 'capsLoad', 'modelKey', 'setModelKey', 'checkStt', 'checkAi', 'checkAi2', 'periodSummary', 'available', 'info', 'loadBudget', 'usage', 'left', 'capMsg', 'putLog', 'delLog', 'probe', 'claude'],
+  AI: ['stt', 'organize', 'plan', 'caps', 'capsLoad', 'modelKey', 'setModelKey', 'modelUse', 'modelOk', 'checkStt', 'checkAi', 'checkAi2', 'periodSummary', 'available', 'info', 'loadBudget', 'usage', 'left', 'capMsg', 'putLog', 'delLog', 'probe', 'claude'],
   L: ['cleanStt', 'dedupeTx', 'turnsText', 'evNorm', 'evFind', 'isNameList', 'aiSchema', 'gateAi', 'composeAi', 'performed', 'entryFb', 'reportReady', 'segmentsOf', 'txQuality', 'prevSets', 'memberStats', 'planInput', 'normalizePlan', 'normalizeAi'],
   Rec: ['start', 'stop', 'isOn', 'error', 'level', 'levelInfo', 'inputInfo', 'needTap', 'heal', 'gapMs', 'log', 'test', 'testInfo', 'check', 'clipStart', 'clipStop', 'clipOn', 'setPref', 'pref', 'devices', 'onDevices', 'probeStart', 'probeStop'],
   M: ['addTx', 'sttNewOk', 'consentOld', 'reportPayload', 'livePayload'],

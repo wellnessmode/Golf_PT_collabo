@@ -58,6 +58,7 @@ require('./lib').flow('m-record', '녹음이 비는 길 막기', { mode: 'scribe
   await page.locator('#lesson-now').click(); await t.wait(() => window.NG.Rec.isOn(), null, 8000, '눌러서 이어짐');
 
   step('폰에 저장하지 못한다 → 녹음 줄이 말하고, 되살아나면 스스로 저장한다');
+  await t.until(async () => !(await t.db('audio')).length, 9000, '녹음을 껐다 켜며 끊긴 구간이 먼저 정리된다');   // 그 구간이 아직 받아쓰는 중이면 아래 “아직 저장되지 않았다”가 그 줄을 센다(WebKit 에서 가끔)
   await page.evaluate((id) => { const T = window.NG._t; T.Q.hold = Date.now() + 600000; window.__dead = true; return T.enqueue(id, new Blob([new Uint8Array(4000)], { type: 'audio/mp4' }), null); }, sid);
   await t.wait(() => /폰에 저장하지 못하고 있습니다\. 앱을 닫지 마세요\./.test(document.querySelector('#recbar').textContent), null, 5000, '저장 못 함 안내');
   await t.shot('2-store-bad');

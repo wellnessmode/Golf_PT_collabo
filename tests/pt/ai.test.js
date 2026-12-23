@@ -161,6 +161,42 @@ test('모델 고르기', async () => {
   fresh({ cfg: { PT_ANTHROPIC_MODEL: 'claude-sonnet-5-6' }, on: () => js({}) }); assert.strictEqual(AI.modelKey(), 'sonnet');
   assert.deepStrictEqual(AI.MODELS.map((m) => m.id), ['claude-opus-5-6', 'claude-sonnet-5-6']);
 });
+test('모델별 생각 깊이: Sonnet 은 medium 까지만(정리 high → medium), Opus 는 그대로', async () => {
+  const sent = () => calls.map((c) => [c.body.model.replace('claude-', ''), c.body.max_tokens, c.body.output_config.effort]);
+  fresh({ on: () => msg(RAW, { model: 'claude-sonnet-5-6' }) }); AI.setModelKey('sonnet');
+  await AI.organize(INPUT); assert.deepStrictEqual(sent(), [['sonnet-5-6', 16000, 'medium']]);
+  fresh({ on: () => msg(RAW) }); await AI.organize(INPUT); assert.deepStrictEqual(sent(), [['opus-5-6', 16000, 'high']]);
+  // 길이 한도에 걸리면 거기서 한 단계 더 낮춘다
+  fresh({ on: (c, n) => (n === 1 ? msg('{"exer', { stop_reason: 'max_tokens' }) : msg(RAW)) }); AI.setModelKey('sonnet');
+  await AI.organize(INPUT); assert.deepStrictEqual(sent().map((x) => x[2]), ['medium', 'low']);
+  // Opus 가 400 이라 Sonnet 으로 넘어갈 때도 Sonnet 의 한도를 따른다
+  fresh({ on: (c) => (/sonnet/.test(c.body.model) ? msg(RAW, { model: 'claude-sonnet-5-6' }) : js({ error: 'x' }, 400)) });
+  await AI.organize(INPUT); assert.deepStrictEqual(sent().map((x) => [x[0], x[2]]), [['opus-5-6', 'high'], ['opus-5-6', 'high'], ['sonnet-5-6', 'medium']]);
+  // 계획(medium)과 연결 확인(low)은 한도 아래라 그대로
+  fresh({ on: () => msg(PLAN, { model: 'claude-sonnet-5-6' }) }); AI.setModelKey('sonnet'); await AI.plan(PLAN_IN); assert.deepStrictEqual(sent(), [['sonnet-5-6', 8000, 'medium']]);
+  fresh({ on: () => msg('확인', { model: 'claude-sonnet-5-6' }) }); AI.setModelKey('sonnet');
+  assert.deepStrictEqual(await AI.checkAi2(), { ok: true, msg: '준비됨 · Sonnet 5.6' }); assert.deepStrictEqual(sent(), [['sonnet-5-6', 64, 'low']]);
+});
+test('서버가 허용한 모델 안에서만 쓴다(PT_AI_MODELS): 고른 모델이 없으면 있는 모델로, 목록을 모르면 고른 그대로', async () => {
+  const ver = (models) => ({ stt: { v: 2, engines: ['groq'] }, claude: { v: 2, models } }), SON = 'claude-sonnet-5-6', OPU = 'claude-opus-5-6';
+  const state = () => [AI.modelKey(), AI.modelUse().id, AI.modelOk('opus'), AI.modelOk('sonnet')];
+  // 서버가 Sonnet 만 허용: Opus 를 골라 둔 기기도 처음부터 Sonnet 으로 보낸다(Opus 로 먼저 부딪히지 않는다). 고른 값은 지우지 않는다.
+  fresh({ ver: ver([SON, 'claude-haiku-5-5']), on: () => msg(RAW, { model: SON }) }); AI.setModelKey('opus');
+  assert.deepStrictEqual(state(), ['opus', OPU, true, true]);   // 아직 서버에 묻기 전
+  const r = await AI.organize(INPUT);
+  assert.deepStrictEqual(where(), ['store:sonnet-5-6']); assert.strictEqual(calls[0].body.output_config.effort, 'medium'); assert.strictEqual(r.model, SON);
+  assert.deepStrictEqual(state(), ['opus', SON, false, true]); assert.deepStrictEqual(AI.modelUse(), { k: 'sonnet', id: SON });
+  // 서버가 Opus 만 허용: Sonnet 을 골랐어도 Opus 로
+  fresh({ ver: ver([OPU]), on: () => msg(RAW) }); AI.setModelKey('sonnet');
+  await AI.organize(INPUT); assert.deepStrictEqual(where(), ['store:opus-5-6']); assert.strictEqual(calls[0].body.output_config.effort, 'high'); assert.deepStrictEqual(state(), ['sonnet', OPU, true, false]);
+  // 둘 다 허용: 고른 대로
+  fresh({ on: () => msg(RAW, { model: SON }) }); AI.setModelKey('sonnet'); await AI.capsLoad(); assert.deepStrictEqual(state(), ['sonnet', SON, true, true]);
+  // 앱이 쓰는 모델이 목록에 하나도 없거나, 옛 서버라 목록이 없으면 고른 그대로 보내고(안 되면 다음 길로 넘어간다) 둘 다 고를 수 있다
+  fresh({ ver: ver(['claude-opus-5-5']), on: () => msg(RAW) }); await AI.capsLoad(); assert.deepStrictEqual(state(), ['opus', OPU, true, true]);
+  fresh({ ver: ver(['claude-opus-5-5']), on: () => msg(RAW, { model: SON }) }); AI.setModelKey('sonnet'); await AI.capsLoad(); assert.deepStrictEqual(state(), ['sonnet', SON, true, true]);
+  fresh({ ver: null, on: () => msg(RAW) }); AI.setModelKey('sonnet'); await AI.capsLoad(); assert.deepStrictEqual(state(), ['sonnet', SON, true, true]);
+  assert.strictEqual(AI.modelOk('없는것'), false);
+});
 
 // ================= 수업 정리 =================
 test('organize: 저장 서버 v2 — 요청 모양, 근거 관문, 모델 표시', async () => {

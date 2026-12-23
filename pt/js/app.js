@@ -164,7 +164,7 @@
         m = M.member(r.id); html = m && r.sub ? V.exDetail(m, r.sub) : V.notFound(); break;
       case 'consent': m = M.member(r.id);
         html = m ? V.consent(m) : V.notFound(); break;
-      case 'settings': html = V.settings(); break;
+      case 'settings': html = V.settings(); if (!same) capsFresh(); break;
       case 'help': html = V.help(); break;
       default: r = { name: 'home', id: '', sub: '' }; html = V.home();
     }
@@ -179,6 +179,15 @@
     fitAreas(app);
   }
   NG.render = render; NG.go = go;
+  // 설정 화면의 "AI 정리 모델" 칸과 받아쓰기 엔진 줄은 저장 서버가 알려 준 값으로 그린다. 그 화면에 들어올 때와 그 화면인 채 앱으로 돌아올 때
+  // 서버에 다시 묻고(10분 안에 물었으면 묻지 않는다), 답이 새로 왔으면 다시 그린다: 서버에서 허용 모델을 바꾼 뒤에도 켜진 칸이 실제로 보내는 모델과 같게.
+  function capsFresh() {
+    if (!has(AI, 'capsLoad') || !has(AI, 'caps')) return;
+    var was = AI.caps().at;
+    try { AI.capsLoad(false).then(function () {
+      if (cur.name === 'settings' && !sheetOpen && !typing() && AI.caps().at !== was) render(true);
+    }, function () { }); } catch (e) { }
+  }
 
   // ---------- 동의 화면: 끝까지 내려야 단추가 켜진다 ----------
   function csCheck() {
@@ -3813,9 +3822,10 @@
     ui.conn = { stt: stt, ai: ai, stt2: stt2, ai2: ai2, busy: false };
     if (cur.name === 'settings') render(true);
   };
-  // AI 정리 모델 고르기(opus 가장 정확 · sonnet 빠르고 저렴)
+  // AI 정리 모델 고르기(opus 가장 정확 · sonnet 빠르고 저렴). 저장 서버가 허용하지 않는 모델은 고르지 않는다(칸도 눌리지 않게 그려진다).
   A.aiModel = function (el) {
     var k = el.getAttribute('data-v') === 'sonnet' ? 'sonnet' : 'opus';
+    if (has(AI, 'modelOk') && !AI.modelOk(k)) { render(true); return; }   // 화면이 옛 목록으로 그려져 있었으면 지금 값으로 다시 그린다
     if (has(AI, 'setModelKey')) AI.setModelKey(k);
     if (ui.conn) ui.conn.ai2 = null;
     render(true);
@@ -3929,6 +3939,7 @@
       tick(); pump(); upTick(true); flushStale();
       var lv = M.live(); if (lv) resumeRec(lv);
       recoverAi();
+      if (cur.name === 'settings') capsFresh();
     }
     else leaveSave();
   });
