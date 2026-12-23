@@ -77,7 +77,9 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   const NEW = { focus: '', items: [{ name: '스쿼트', sets: 3, reps: 12, weight: 22, unit: 'rep', note: OLD }, { name: '플랭크', sets: 3, reps: 40, weight: null, unit: 'sec', note: '코어' }] };
   await open('fix'); eq(await notes(), [OLD, ROW], '(앞의 AI 계획)'); t.script.plan = [{ json: NEW, delay: 1500 }]; await t.act('planAi').click(); await t.sleep(300); await kg('30'); eq(await notes(), ['', ROW], '만드는 동안 보이는 앞의 계획에서도 바로 빠진다');
   await t.waitPlan('fix'); await t.sleep(300); eq([await plan(), await notes()], [['스쿼트/3/12/22', '플랭크/3/40/'], ['', '코어']], '새로 들어온 계획도 마찬가지다. 맞는 메모는 그대로 둔다');
-  await open('fixnow'); t.script.plan = [{ json: NEW, delay: 1500 }]; await t.act('planAi').click(); await t.waitPlan('fixnow'); await t.sleep(300); eq(await notes(), [OLD, '코어'], '숫자를 고치지 않았으면 메모를 건드리지 않는다');
+  // 오늘 숫자와 다음 목표를 한 문장에 적은 메모(오늘 숫자만 보면 22kg 이 맞지 않아 보인다)도, 고친 숫자가 없으면 그대로 둔다
+  const UP = '오늘 20kg 12회가 가벼웠으니 22kg으로 올립니다.', NEW2 = { focus: '', items: [Object.assign({}, NEW.items[0], { note: UP }), NEW.items[1]] };
+  await open('fixnow'); t.script.plan = [{ json: NEW2, delay: 1500 }]; await t.act('planAi').click(); await t.waitPlan('fixnow'); await t.sleep(300); eq(await notes(), [UP, '코어'], '숫자를 고치지 않았으면 메모를 건드리지 않는다');
 
   step('계획 칸은 지금 상태를 바르게 말한다');
   t.okNet.push(['/claude', 500]); await open('fail'); t.script.plan = [{ status: 500, body: { error: 'mock' } }]; await t.act('planAi').click(); await t.waitPlan('fail'); await t.sleep(300); ok(/앞서 만든 계획을 그대로 둡니다/.test(await line()) && !/규칙 초안/.test(await line()), 'AI로 다시 짜기가 실패하면 앞의 AI 계획이 남아 있다고 한다', await line());
