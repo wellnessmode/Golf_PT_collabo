@@ -1835,7 +1835,7 @@
     var fbs = [];
     list(s.entries).forEach(function (e) {
       var k = e && e.name ? U.norm(e.name) : '', fb = k && okNames[k] === 1 ? L.entryFb(e) : null;
-      if (fb) [fb.w, fb.f].concat(fb.c).forEach(function (t) { if (t) fbs.push({ k: k, t: t }); });
+      if (fb) [fb, e.fbEd && isObj(e.fb0) ? L.entryFb({ fb: e.fb0 }) : null].forEach(function (b) { if (b) [b.w, b.f].concat(b.c).forEach(function (t) { if (t) fbs.push({ k: k, t: t }); }); });
     });
     var coach = list(a.coach).filter(function (x) {
       var ks = isObj(x) ? abouts(x).map(U.norm) : [];

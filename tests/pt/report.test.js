@@ -500,6 +500,12 @@ test('9. 차감 없이 확정한 수업(no 없음)은 리포트에 회차 칸이
   const d = fullLesson(), was = RP.sessionHtml(d); d.no = null; const h = RP.sessionHtml(d);
   assert.ok(/진행 회차/.test(was) && !/진행 회차|회차<\/em>|null|NaN/.test(h) && /수업 시간/.test(h));
 });
+test('10. 줄 없이 초점만 있는 다음 수업 계획도 보이고, 둘 다 없으면 칸이 없다', () => {
+  const at = (np) => { const h = RP.sessionHtml(Object.assign(fullLesson(), { np })); assertClean(h, 'np'); assertSafe(h, 'np'); return h; };
+  const h = at({ f: ' 어깨 풀고 등 운동 ', it: [] }); assert.ok(titles(h).indexOf('다음 수업 계획') >= 0 && text(h).indexOf('초점: 어깨 풀고 등 운동') >= 0 && h.indexOf('<ol class="plan">') < 0);
+  const n = RP.sessionHtml(inLog(Object.assign(fullLesson(), { np: { f: '어깨 풀고 등 운동', it: [] } })), { noHero: true }); assert.ok(text(n).indexOf('초점: 어깨 풀고 등 운동') >= 0, '운동일지 안에서도');
+  [null, { f: '', it: [] }, { f: '   ', it: [] }, { it: [] }, {}, { f: {}, it: 3 }].forEach((np) => assert.ok(titles(at(np)).indexOf('다음 수업 계획') < 0, JSON.stringify(np)));
+});
 (async () => {
   for (const run of pending) await run();
   if (process.env.REPORT_SAMPLES) writeSamples(process.env.REPORT_SAMPLES);

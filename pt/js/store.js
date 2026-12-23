@@ -471,7 +471,7 @@
       vo: L.sessionVolume({ entries: done }), imp: s.imp ? 1 : 0,
       cp: U.lines(s.coaching), cd: s.cond || '', hw: U.lines(s.homework), sm: s.summary || '',
       hl: U.lines(s.high),
-      np: s.next && s.next.items && s.next.items.length ? { f: s.next.focus || '', it: s.next.items.map(function (it) { return [it.name, L.planItemText(it), it.note || '']; }) } : null
+      np: s.next && ((s.next.items && s.next.items.length) || String(s.next.focus || '').trim()) ? { f: s.next.focus || '', it: (s.next.items || []).map(function (it) { return [it.name, L.planItemText(it), it.note || '']; }) } : null
     };
     if (s.emptyOk) p.emp = 1;   // 내용 없이 확정한 수업
     return p;
@@ -559,7 +559,7 @@
     x.e = e2; if (cut) r.vo = r.ex.reduce(function (n, row) { return n + (Number(row[5]) || 0); }, 0);
     r.sm = stayText(r.sm, f.sm); r.cd = stayText(r.cd, f.cd);
     ['cp', 'hw', 'hl'].forEach(function (k) { if (r[k]) r[k] = stay(r[k], f[k]); });
-    if (r.np) { r.np = f.np ? { f: stayText(r.np.f, f.np.f), it: stay(r.np.it, f.np.it) } : null; if (r.np && !r.np.it.length) r.np = null; }
+    if (r.np) { r.np = f.np ? { f: stayText(r.np.f, f.np.f), it: stay(r.np.it, f.np.it) } : null; if (r.np && !r.np.it.length && !r.np.f) r.np = null; }
     r.no = r.no && f.no ? Math.min(r.no, f.no) : null;
   }
   // 지운 것을 page 에서 뺀다. 바뀌었으면(다시 올려야 하면) true

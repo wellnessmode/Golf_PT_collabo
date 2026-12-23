@@ -324,10 +324,11 @@
       (rest.length ? '<details><summary>나머지 ' + rest.length + '개 종목</summary><div class="rows">' + rest.map(function (x) { return exRow(m, x); }).join('') + '</div></details>' : '') + '</section>';
   }
   function planHtml(plan) {
-    if (!plan || !plan.items || !plan.items.length) return '<p class="empty">수업 일지를 확정하면 다음 수업 계획이 여기에 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p>';
-    return (plan.focus ? '<p class="focus">초점: ' + esc(plan.focus) + '</p>' : '') + '<ol class="plan">' + plan.items.map(function (it) {
+    var items = (plan && plan.items) || [];
+    if (!items.length && !(plan && plan.focus)) return '<p class="empty">수업 일지를 확정하면 다음 수업 계획이 여기에 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p>';
+    return (plan.focus ? '<p class="focus">초점: ' + esc(plan.focus) + '</p>' : '') + (items.length ? '<ol class="plan">' + items.map(function (it) {
       return '<li><span class="p-n">' + esc(it.name) + '</span><span class="p-v">' + esc(L.planItemText(it)) + '</span>' + (it.note ? '<span class="p-s">' + esc(it.note) + '</span>' : '') + '</li>';
-    }).join('') + '</ol>';
+    }).join('') + '</ol>' : '');
   }
   function spark(vals, cls) {
     var v = vals.filter(function (x) { return x != null; });
@@ -452,10 +453,12 @@
     var v = L.sessionVolume(s);
     return v ? '<b>총 볼륨(참고용) ' + v.toLocaleString() + 'kg</b><small>완료한 세트의 무게 × 횟수를 더한 값입니다. 맨몸·시간 운동은 빠집니다.</small>' : '';
   };
+  // 근거 문장이 없는 운동: 1.7 이 넣은 것(store.js 의 askOld 가 conf 를 비워 둔다)과 2.0 의 정리가 근거를 대지 못한 것
+  V.noQuote = function (e) { return e && e.ai && e.ai.conf ? '받아쓴 글에서 근거 문장을 찾지 못한 운동입니다.' : '근거 문장 없음 — 이전 버전에서 AI가 넣은 운동입니다.'; };
   // AI가 음성에서 찾은 운동의 근거 줄: 받아쓴 글에서 그대로 옮긴 말과 그 말이 나온 구간
   function evHtml(e, small) {
     var a = e.ai, q = a ? str(a.q).trim() : '';
-    if (!q) return small ? '' : '<p class="ev">근거 문장 없음 — 이전 버전에서 AI가 넣은 운동입니다.</p>';
+    if (!q) return small ? '' : '<p class="ev">' + V.noQuote(e) + '</p>';
     var seg = a.seg == null ? NaN : Number(a.seg);
     return '<p class="ev' + (small ? ' sm' : '') + '">' + (seg < 0 ? '받아쓴 글에 없는 문장: ' : '근거: ') + '<span class="q">“' + esc(q) + '”</span>' + (seg > 0 ? ' · ' + seg + '번째 구간' : seg === 0 ? ' · 말로 정리' : '') + (!small && a.conf === 'medium' ? ' · AI가 조금 덜 확신함' : '') + '</p>';
   }
@@ -467,7 +470,7 @@
     };
     return '<details class="fb"' + (any ? ' open' : '') + '><summary>' + (any ? '피드백' : '피드백 적기') + '</summary>' +
       box('w', '잘된 점', f.w, '예: 내려가는 깊이가 좋아졌습니다') + box('f', '다음에 신경 쓸 점', f.f, '예: 무릎이 안쪽으로 모이지 않게 합니다') +
-      (f.c.length ? '<div class="fb-c"><span>자세 포인트</span><div class="chips sm">' + f.c.map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div></div>' : '') +
+      (f.c.length ? '<div class="fb-c"><span>자세 포인트</span><div class="chips sm">' + f.c.map(function (c, i) { return '<button class="chip" data-act="cueDel" data-e="' + e.id + '" data-i="' + i + '" aria-label="' + esc(c) + ' 빼기">' + esc(c) + ' ×</button>'; }).join('') + '</div></div>' : '') +
       '<p class="hint">회원 운동일지의 이 운동 아래에 나갑니다.</p></details>';
   }
   // 확인 전 운동의 세트 요약 한 줄(카드를 펼치지 않고도 AI가 무엇을 들었는지 보이게)
@@ -490,7 +493,8 @@
   function sayHtml(s, e) { var h = sayInner(s, e); return h ? '<div id="say-' + e.id + '">' + h + '</div>' : ''; }
   function needFb(e) {
     var f = entryFb(e), li = function (k, v) { return v ? '<span><i>' + k + '</i> ' + esc(v) + '</span>' : ''; };
-    return f.w || f.f ? '<p class="need-fb">' + li('잘된 점', f.w) + li('다음에', f.f) + '</p>' : '';
+    var c = f.c.join(' · '), n = e.src === 'ai' ? str(e.note) : '';
+    return f.w || f.f || c || n ? '<p class="need-fb">' + li('잘된 점', f.w) + li('다음에', f.f) + li('자세', c) + li('메모', n) + '</p>' : '';
   }
   // 확인 전 카드에서 숫자나 피드백을 고치면 요약 줄도 바꾼다. 펼친 카드는 목록을 다시 그려도 펼친 채로 둔다.
   V.needSumTick = function (id) {

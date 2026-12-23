@@ -608,7 +608,8 @@ button.lasttx:active { background: var(--in); }
 .say .btn-row { margin-top: 10px; }
 .say .btn { min-height: 50px; }
 .need-fb { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; font-size: 13.5px; line-height: 1.45; color: var(--tx-2); }
-.need-fb i { font-style: normal; font-weight: 700; font-size: 12px; color: var(--tx-3); margin-right: 7px; }
+.need-fb span { display: flex; align-items: baseline; gap: 7px; }
+.need-fb i { flex: none; min-width: 42px; font-style: normal; font-weight: 700; font-size: 12px; color: var(--tx-3); }
 .need-act { margin-top: 10px; }
 .need-q { font-size: 14px; font-weight: 700; color: var(--tx); margin-bottom: 8px; }
 .need-ed { margin-top: 4px; }
@@ -679,6 +680,9 @@ div.tx { white-space: normal; }
 .gate .hint, .gate .sub, .gate .btn-row, .gate .btn-col { margin: 0; }
 .gate > .sub { font-size: 14.5px; color: var(--tx); }
 .gate-list { border-top: 1px solid var(--line); max-height: 38vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+/* 목록이 둘인 창: 창 전체를 한 번에 굴리고 단추는 아래에 붙여 둔다 */
+.gate.two .gate-list { max-height: none; }
+.gate.two .btn-col { position: sticky; bottom: calc(-18px - var(--safe-b)); margin: 0 -16px; padding: 10px 16px calc(18px + var(--safe-b)); background: var(--card); border-top: 1px solid var(--line); }
 .gate-list > * { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 700; }
 .recap-btn { width: 132px; height: 132px; margin: 10px auto; border-radius: 50%; border: 2px solid var(--ctl); background: var(--in); color: var(--tx); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; font-weight: 800; text-align: center; line-height: 1.3; }
 .recap-btn svg { width: 34px; height: 34px; }

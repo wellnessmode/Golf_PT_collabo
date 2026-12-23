@@ -762,6 +762,12 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     s2.pubKeep = M.reportPayload(s2); s2.status = 'draft'; s2.reopened = true;                                        // 다시 고치는 사이: 앱은 다음 회차, 회원 주소는 그대로 없음
     assert.deepStrictEqual([M.lessonNo(s2).no, M.livePayload(m2.id).ss.map((x) => x.no)], [3, [2, null, 1]]);
     reset(); ok('차감 없이 확정한 수업은 앱·리포트·회원 주소 어디에도 회차가 없고, 진행 횟수는 그대로다');
+
+    // 초점만 적은 다음 수업 계획도 회원에게 간다
+    const m3 = await M.addMember({ name: '김회원' }, 10, 0), f = oldSession('f1', m3.id, at, [entry('스쿼트', '하체', [set(20, 10)])], { next: { focus: '어깨 풀고 등 운동', by: 'rule', items: [] } }); S.sessions.push(f);
+    const np = (x) => { f.next = x; return [M.reportPayload(f).np, M.livePayload(m3.id).ss[0].np]; }, F = { f: '어깨 풀고 등 운동', it: [] };
+    assert.deepStrictEqual([np({ focus: '어깨 풀고 등 운동', by: 'rule', items: [] }), np({ focus: '어깨 풀고 등 운동' }), np({ focus: '  ', items: [] }), np(null)], [[F, F], [F, F], [null, null], [null, null]]);
+    reset(); ok('초점만 있는 다음 수업 계획도 리포트와 운동일지에 들어가고, 둘 다 비면 들어가지 않는다');
   })();
 
   // ---------- 동의만 철회하고 주소는 남긴 회원 ----------
@@ -787,6 +793,10 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       b.entries[0].media = b.entries[0].media.slice(1); NG.Live.mark(m.id); p = M.livePayload(m.id); assert.deepStrictEqual(p.ss[1].ex[0][7], [[K('b2'), 'p']]);
       await M.deleteSession('y-c'); p = M.livePayload(m.id); assert.deepStrictEqual([marks, p.ss.length, p.st.done, p.ss.map((x) => x.no)], [3, 2, 2, [2, 1]]);
       assert(!/벤치프레스|새로 쓴|새 과제|데드리프트|99kg|새 계획/.test(JSON.stringify(p)), JSON.stringify(p)); assert.strictEqual(p.up, p0.up);
+      // 계획의 줄을 모두 지우면 초점만 남고, 초점까지 지우면 계획이 없다
+      { const w0 = JSON.stringify(m.consentWas), n0 = U.clone(b.next), k0 = marks, np = () => M.livePayload(m.id).ss[0].np; assert.strictEqual(np().it.length, 1);
+        b.next.items = []; NG.Live.mark(m.id); assert.deepStrictEqual(np(), { f: '하체', it: [] }); b.next.focus = ''; NG.Live.mark(m.id); assert.deepStrictEqual([np(), marks], [null, k0 + 2]);
+        b.next = n0; m.consentWas = JSON.parse(w0); marks = k0; }
       // 다시 고치다가 새로 확정해도 늘지 않는다
       b.pubKeep = M.reportPayload(b); b.status = 'draft'; b.reopened = true; b.entries.push(entry('플랭크', '코어', [set(null, 40)])); const q = M.livePayload(m.id); assert.deepStrictEqual(q.ss, p.ss);
       delete b.pubKeep; delete b.reopened; b.status = 'done'; b.doneAt = Date.now() + 5; assert.deepStrictEqual(M.livePayload(m.id).ss, p.ss);

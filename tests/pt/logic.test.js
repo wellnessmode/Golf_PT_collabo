@@ -581,6 +581,17 @@ test('긴 수업(60구간)도 몇 초 안에 끝난다', () => {
 });
 
 // ==================== 5. 회원에게 보이는 글 조립 ====================
+test('composeAi: 지우거나 고친 피드백과 같은 말을 한 코칭 포인트는 돌아오지 않는다', () => {
+  const S = '일어날 때 무릎이 안쪽으로 모이지 않게 합니다.', KEEP = '다음에는 폼롤러로 먼저 풀고 시작합니다.', CUE = '무릎은 발끝 방향으로';
+  const mk = (o) => L.composeAi({ entries: [did('스쿼트', Object.assign({ fb: { w: '', f: S, c: [CUE] } }, o)), did('런지')], ai2: ai2({ coach: [{ t: S, about: ['스쿼트'] }, { t: CUE + ' 밀어 주세요.', about: ['스쿼트'] }, { t: KEEP, about: [] }] }) }).coaching;
+  const base = mk(); ok(base.indexOf(S) < 0 && base.indexOf(KEEP) >= 0, '피드백 칸에 있는 말은 코칭 포인트에서 되풀이하지 않는다');
+  eq(mk({ fbEd: 1, fb: { w: '', f: '', c: [] }, fb0: { w: '', f: S, c: [CUE] } }), base, '지웠다');
+  eq(mk({ fbEd: 1, fb: { w: '', f: '발끝이 바깥을 보게 서고 천천히 앉습니다.', c: [] }, fb0: { w: '', f: S, c: [CUE] } }), base, '고쳐 썼다');
+  // 고치기 전 글을 모르는 일지(이 판보다 먼저 고친 것)와 틀린 모양에서도 멈추지 않는다
+  ok(mk({ fbEd: 1, fb: { w: '', f: '', c: [] } }).indexOf(KEEP) >= 0); [null, 3, 'x', [], {}].forEach((x) => ok(mk({ fbEd: 1, fb: { w: '', f: '', c: [] }, fb0: x }).indexOf(KEEP) >= 0));
+  // 그 운동이 빠지면 그 운동 이야기도 함께 빠진다
+  const out = L.composeAi({ entries: [did('런지')], aiNo: { '스쿼트': 1 }, ai2: ai2({ coach: [{ t: S, about: ['스쿼트'] }, { t: KEEP, about: [] }] }) }); eq(out.coaching, KEEP);
+});
 test('composeAi: 지운 운동 이야기가 함께 사라진다', () => {
   const s = { entries: [did('스쿼트'), did('런지', { need: true, sets: [] })], ai2: ai2({
     sum: [{ t: '스쿼트를 했습니다.', about: ['스쿼트'] }, { t: '런지도 했습니다.', about: ['런지'] }, { t: '랫풀다운을 했습니다.', about: ['랫풀다운'] }, { t: '수고하셨습니다.', about: [] }],
