@@ -33,6 +33,19 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   ok(st === '새 AI 모델준비됨 · Opus 5.6' && says(2, '"새 AI 모델" 줄') && says(2, '`준비됨 · Opus 5.6`'), '새 모델이 받아 주면 안내문대로 보인다', st);
   const ask = t.aiCalls('other').filter((r) => r.json.model === 'claude-opus-5-6').pop().json;
 
+  step('예전 앱(1.7.2)에서 불러온 샘플 회원이 남아 있는 폰: 동의가 없어 AI로 정리할 수 없으니, 안내문대로 지우고 다시 불러온다');
+  await page.evaluate(async () => { const M = window.NG.M; await M.loadSample(); const b = M.member('sample-b'); b.consent = null; await window.NG.DB.put('members', b); });
+  await t.go('#/'); await page.locator('#app a[href*="review"]').filter({ hasText: '샘플' }).filter({ hasText: '검토 필요' }).first().click(); await page.waitForSelector('#ai-st', { timeout: 8000 });
+  st = await card(); eq([/동의/.test(st), await again().count()], [true, 0], '예전 샘플 일지에는 AI로 정리 단추가 없다');
+  const wipe = async () => {
+    await t.go('#/settings'); await page.waitForSelector('[data-act="sampleRemove"]');
+    const rm = await t.text('[data-act="sampleRemove"]'); ok(rm === '샘플 회원 지우기' && says(3, '**' + rm + '**'), '단추 이름이 안내문과 같다', rm);
+    await page.locator('[data-act="sampleRemove"]').click(); await t.sheet(/샘플 회원/); await page.locator('#sheet-root .btn', { hasText: '지우기' }).last().click();
+    await t.wait(() => !window.NG.S.members.some((m) => m.sample), null, 8000, '샘플 회원이 없어짐');
+  };
+  await t.go('#/settings'); eq(await page.locator('[data-act="sampleLoad"]').count(), 0, '설정에는 불러오기 대신 지우기 단추만 있다'); await wipe();
+  await t.go('#/'); await t.go('#/settings'); await page.waitForSelector('[data-act="sampleLoad"]');
+
   step('4번의 3: 설정에서 샘플 회원 불러오기');
   const load = await t.text('[data-act="sampleLoad"]'); ok(load === '샘플 회원 불러오기' && says(3, '**' + load + '**'), '단추 이름이 안내문과 같다', load);
   await page.locator('[data-act="sampleLoad"]').click();
@@ -75,9 +88,6 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   ok(/이유:/.test(html[0]) && /기존 모델 · Haiku 4\.5/.test(html[1]) && !/이유:|다시 정리/.test(html[1]), '어느 모델이 했는지만 남는다', html);
 
   step('샘플 회원 지우기');
-  await t.go('#/settings'); await page.waitForSelector('[data-act="sampleRemove"]');
-  const rm = await t.text('[data-act="sampleRemove"]'); ok(rm === '샘플 회원 지우기' && says(3, '**' + rm + '**'), '단추 이름이 안내문과 같다', rm);
-  await page.locator('[data-act="sampleRemove"]').click(); await t.sheet(/샘플 회원/); await page.locator('#sheet-root .btn', { hasText: '지우기' }).last().click();
-  await t.wait(() => !window.NG.S.members.some((m) => m.sample), null, 8000, '샘플 회원이 없어짐');
+  await wipe();
   eq([await page.evaluate(() => [window.NG.S.members.length, window.NG.S.sessions.length]), (await t.pack('m_a')).remain], [[1, 0], 40], '진짜 회원과 남은 횟수는 그대로다');
 });

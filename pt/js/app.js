@@ -1827,14 +1827,15 @@
   }
   // AI 계획은 아직 확인하지 않은 제안까지 보고 만든다. 그 운동을 나중에 아님으로 지우거나 빼고 확정하면 계획에서도 뺀다.
   // 트레이너가 다음에 하자고 말한 운동(ai2.said)과 직접 고친 계획은 그대로 둔다. 남는 운동이 없으면 규칙 초안으로 돌아간다.
+  // "하체 운동 (이너타이, 레그 컬)"의 괄호 안이나 "하체 운동"에 붙은 설명("레그 컬로 합니다")이 부른 운동도 다음에 하자고 말한 것이다("런지 말고", "런지 대신"은 아니다)
   // 이 수업에서 나와 회원에게 이미 저장된 계획(확정했던 일지를 고치는 중)에서도 뺀다: 다음 수업에 하지 않은 운동이 미리 들어가지 않게.
   function prunePlan(s) {
     var p = s.next, m = M.member(s.memberId), np = m && m.nextPlan;
     if (s.imp || s.status === 'live' || (s.edited && s.edited.next)) return false;
-    var ok = {}, bad = {}, own = ownFocus(s) != null;
-    ((s.ai2 && s.ai2.said) || []).forEach(function (x) { var k = U.norm(x && x.name); if (k) ok[k] = 1; });
+    var ok = {}, bad = {}, own = ownFocus(s) != null, told = '';
+    ((s.ai2 && s.ai2.said) || []).forEach(function (x) { var k = U.norm(x && x.name); if (!k) return; ok[k] = 1; told += (' ' + String(x.name).replace(/^[^(]*/, '') + '. ' + String(x.detail || '')).replace(/[^.,()]*(?:대신|말고|빼고|제외|쉬고)/g, ' '); });
     (s.entries || []).forEach(function (e) { var k = U.norm(e.name); if (k) ok[k] = 1; });
-    Object.keys(s.aiNo || {}).concat(goneOf(s), ((s.ai2 && s.ai2.seen) || []).concat(((s.ai2 && s.ai2.suspects) || []).map(function (x) { return x && x.lost ? x.name : ''; })).map(function (n) { return U.norm(n); })).forEach(function (k) { if (k && !ok[k]) bad[k] = 1; });
+    Object.keys(s.aiNo || {}).concat(goneOf(s), ((s.ai2 && s.ai2.seen) || []).concat(((s.ai2 && s.ai2.suspects) || []).map(function (x) { return x && x.lost ? x.name : ''; })).map(function (n) { return U.norm(n); })).forEach(function (k) { if (k && !ok[k] && !(told && has(L, 'callsEx') && L.callsEx(told, k))) bad[k] = 1; });
     var bl = Object.keys(bad); if (!bl.length) return false;
     var names = teller(Object.keys(ok), bl);
     function cut(q) {
@@ -2258,16 +2259,16 @@
     // 화면에 보이던 카드만 확인한다. 글을 치는 사이에 정리가 끝나면 목록은 나중에 다시 그리므로, 아직 보이지 않은 운동이나 숫자가 바뀐 운동이 있을 수 있다.
     var seen = all.filter(needShown), l = seen.filter(function (e) { return !missNum(e); }), left = seen.length - l.length, fresh = all.length - seen.length, msg = [];
     if (l.length) { l.forEach(confirmEntry); afterConfirm(s); } else if (fresh) refreshEntries(s);
-    // 받아쓴 글에 없는 숫자가 든 운동은 한꺼번에 넘기지 않는다: 하나씩 보고 맞음을 누르게 한다
+    // 받아쓴 글에서 찾지 못한 숫자가 든 운동은 한꺼번에 넘기지 않는다: 하나씩 보고 맞음을 누르게 한다
     if (l.length) msg.push('운동 ' + l.length + '개를 맞음으로 확인했습니다.');
     if (left) msg.push(missText(left));
     if (fresh) msg.push('새로 찾은 운동 ' + fresh + '개는 보고 나서 맞음을 눌러 주세요.');
     toast(msg.join(' '), '', left || fresh ? 5000 : 3000);
   };
-  // 받아쓴 글에 없는 숫자나 문장이 든 제안: 한꺼번에 넘기지 않고 하나씩 맞음을 누르게 한다
+  // 받아쓴 글에서 찾지 못한 숫자나 문장이 든 제안: 한꺼번에 넘기지 않고 하나씩 맞음을 누르게 한다
   function missNum(e) { return (has(L, 'numMiss') && L.numMiss(e).length > 0) || offQ(e); }
   function offQ(e) { return !!(e && e.need && e.ai && e.ai.q && Number(e.ai.seg) < 0); }
-  function missText(n, l) { var s = l ? null : curSession(); return '받아쓴 글에 없는 숫자' + ((l || (s ? needEntries(s) : [])).some(offQ) ? '나 문장이' : '가') + ' 있는 운동 ' + n + '개는 따로 확인해 주세요.'; }
+  function missText(n, l) { var s = l ? null : curSession(); return '받아쓴 글에서 찾지 못한 숫자' + ((l || (s ? needEntries(s) : [])).some(offQ) ? '나 문장이' : '가') + ' 있는 운동 ' + n + '개는 따로 확인해 주세요.'; }
   function needSets(e) { try { return L.filledSets(e).length ? L.setsSummary(e, false) : ''; } catch (x) { return ''; } }
   // 창에 보여 준 그대로인지 견주는 값(이름과 세트)
   function needSig(e) { return U.norm(e.name) + '|' + needSets(e); }
@@ -2309,7 +2310,7 @@
     }
     return ex;
   }
-  // 받아쓴 글에 없는 숫자나 문장이 든 항목은 확인 전 카드로만 올린다(맞음을 눌러야 회원에게 나간다)
+  // 받아쓴 글에서 찾지 못한 숫자나 문장이 든 항목은 확인 전 카드로만 올린다(맞음을 눌러야 회원에게 나간다)
   function susCard(s, i) {
     var x = s.ai2.suspects.splice(i, 1)[0], k = U.norm(x.name), mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), ex = sameEntry(s, x.name);
     if (ex && (ex.need || perf(ex))) return;
@@ -2927,7 +2928,7 @@
   function quoteRows(list) {
     return '<div class="gate-list">' + list.map(function (e) {
       var st = L.filledSets(e).length ? L.setsSummary(e, false) : '', miss = has(L, 'numMiss') ? L.numMiss(e) : [];
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? ' · ' + esc(st) : '') + '</span>' + (miss.length ? '<span class="need-miss">받아쓴 글에 없는 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="row-s">' + esc(e.why) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '받아쓴 글에 없는 문장: ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span></div>';
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? ' · ' + esc(st) : '') + '</span>' + (miss.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="row-s">' + esc(e.why) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '받아쓴 글에 없는 문장: ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span></div>';
     }).join('') + '</div>';
   }
   // 회원에게 보일 내용이 하나도 없을 때. 확정할 때와 보낼 때 같은 창을 쓴다.
@@ -2962,7 +2963,7 @@
   }
   // why = 확신하지 못한 까닭, off = AI가 적은 근거 문장이 받아쓴 글에 없음(실제로 한 말처럼 보이지 않게 한다). 근거 문장이 처음부터 없던 1.7 의 운동(old)은 그렇게 보지 않는다
   function heldRow(x) { return { why: x.why || '', off: x.seg < 0 && !x.old, name: x.name, unit: x.unit || 'rep', sets: Array.isArray(x.sets) ? x.sets : [], ai: { q: x.q, miss: x.miss } }; }
-  // 추가를 앞세우는 것은 이번 정리가 근거와 함께 찾은 운동뿐이다. 받아쓴 글에 없는 숫자·문장이 있거나 이번 정리에서 빠진 운동(lost)이 섞여 있으면 돌아가서 고르는 쪽을,
+  // 추가를 앞세우는 것은 이번 정리가 근거와 함께 찾은 운동뿐이다. 받아쓴 글에서 찾지 못한 숫자·문장이 있거나 이번 정리에서 빠진 운동(lost)이 섞여 있으면 돌아가서 고르는 쪽을,
   // 모두 지난 일지에만 있던 운동(근거 문장 없음)이면 빼는 쪽을 앞세운다: 잘못 나간 일지를 고치러 온 사람이 하지 않은 운동을 한 번에 다시 넣지 않게.
   function heldGate(s, o, held) {
     var rows = held.map(heldRow), n = rows.length, odd = rows.some(function (e) { return e.off || missNum(e); }), more = addedText(s, held);
@@ -2972,7 +2973,7 @@
     o.more = more.map(String); o.had = nameSet(s); o.held = {}; held.forEach(function (x, i) { o.held[U.norm(x.name)] = { sig: needSig(rows[i]), x: U.clone(x) }; });
     openSheet('susgate', (past ? '지난 일지에만 있는 운동 ' : 'AI가 확신하지 못한 운동 ') + n + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">' +
       (past ? '하지 않은 운동이면 빼고 확정해 주세요. 실제로 한 운동이면 추가해 주세요.' : '오늘 실제로 한 운동이면 추가해 주세요. 빼고 확정하면 회원 리포트에 나가지 않습니다.') +
-      (odd ? ' 받아쓴 글에 없는 숫자나 문장이 있는 운동은 추가해도 바로 확정하지 않고 하나씩 다시 묻습니다.' : '') + '</p>' + quoteRows(rows) +
+      (odd ? ' 받아쓴 글에서 찾지 못한 숫자나 문장이 있는 운동은 추가해도 바로 확정하지 않고 하나씩 다시 묻습니다.' : '') + '</p>' + quoteRows(rows) +
       moreHtml(more, '추가하면 아래 내용도 회원에게 나갑니다.') +
       '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
@@ -2984,7 +2985,7 @@
     for (var i = 0; i < l.length; i++) if (l[i] && l[i].name && U.norm(l[i].name) === k && (sig == null || needSig(heldRow(l[i])) === sig)) return i;
     return -1;
   }
-  // 창에서 추가하면 회원에게 새로 나가는 글과 계획: 넣지 않고 확정한 모습과 넣고 확정한 모습을 베낀 수업으로 만들어 견준다. 따로 물을 것(받아쓴 글에 없는 숫자·문장)은 넣지 않는다
+  // 창에서 추가하면 회원에게 새로 나가는 글과 계획: 넣지 않고 확정한 모습과 넣고 확정한 모습을 베낀 수업으로 만들어 견준다. 따로 물을 것(받아쓴 글에서 찾지 못한 숫자·문장)은 넣지 않는다
   function addedText(s, held) { return gateText(s, function (b) { held.forEach(function (x) { var r = heldRow(x), i = r.off || missNum(r) ? -1 : susAt(b, U.norm(x.name)); if (i >= 0) susPut(b, i); }); }); }
   // c = 그 운동들(list)을 뺀 모습의 수업. 직접 고친 글에 그 운동 이야기가 있으면 창에 적을 말(직접 고친 글은 빼고 확정해도 바뀌지 않는다)
   function leftText(c, list) {

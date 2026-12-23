@@ -481,7 +481,7 @@
   // AI가 적었지만 받아쓴 글에는 없는 숫자. 고치면 사라진다.
   function missHtml(e, tell) {
     var l = has(L, 'numMiss') ? tryFn(function () { return L.numMiss(e); }, []) : [];
-    return l.length ? '<span class="need-miss">받아쓴 글에 없는 숫자: ' + esc(l.join(', ')) + (tell ? '. ' + tell : '') + '</span>' : '';
+    return l.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(l.join(', ')) + (tell ? '. ' + tell : '') + '</span>' : '';
   }
   // 말로 정리한 숫자가 기록과 다를 때 카드에서 고르게 한다. 숫자를 손으로 고치면 사라진다(L.sayDiff 가 견준다).
   function sayInner(s, e) {

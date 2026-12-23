@@ -92,10 +92,10 @@ require('./lib').flow('l-finalize', '일지 확정 · 두 번 누름 · 늦은 �
   eq(await names('p2'), ['스쿼트', '랫풀다운?'], '검토 화면의 모두 맞음도 보이던 것만');
   ok(await page.locator('#entries .ex.need').count() === 1 && /새로 찾은 운동/.test(await toast()), '새 운동 카드가 나타나고 알려 준다', await toast());
 
-  step('받아쓴 글에 없는 숫자가 있는 운동은 따로 확인한다');
+  step('받아쓴 글에서 찾지 못한 숫자가 있는 운동은 따로 확인한다');
   await open('m1'); await t.act('finalize').click(); await tap('finOkAll'); await t.sleep(150);
   eq([(await st('m1'))[0], await names('m1')], ['draft', ['레그 프레스?', '스쿼트']], '137kg 는 한꺼번에 확인되지 않는다');
-  ok(/받아쓴 글에 없는 숫자가 있는 운동 1개는 따로 확인해 주세요\./.test(await sheetOn()) && await inSheet('finOkAll').count() === 0, '그 운동만 다시 보여 준다', await sheetOn());
+  ok(/받아쓴 글에서 찾지 못한 숫자가 있는 운동 1개는 따로 확인해 주세요\./.test(await sheetOn()) && await inSheet('finOkAll').count() === 0, '그 운동만 다시 보여 준다', await sheetOn());
   await tap('needBack'); await t.sleep(200);
   ok(await page.evaluate(() => { const r = document.querySelector('#entries .ex.need').getBoundingClientRect(); return !document.querySelector('#sheet-root .sheet') && r.top >= 0 && r.top < innerHeight / 2; }), '돌아가면 그 카드가 보인다');
   await t.answer('레그 프레스', 'aiOk'); await t.sleep(500); await t.act('finalize').click(); await t.sleep(150);

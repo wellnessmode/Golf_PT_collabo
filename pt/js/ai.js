@@ -95,6 +95,7 @@
   var down = {};
   try { down = JSON.parse(g.sessionStorage.getItem('ngpt_aidown') || '{}'); } catch (e) { down = {}; }
   if (!down || typeof down !== 'object' || Array.isArray(down)) down = {};
+  var downWhy = {};   // 새 모델 길을 건너뛰는 동안 화면에 보일 까닭(처음에 왜 안 됐는지). 화면을 새로 고치면 잊는다
   function saveDown() { try { g.sessionStorage.setItem('ngpt_aidown', JSON.stringify(down)); } catch (e) { } }
   function markDown(base, ms) { down[base] = Date.now() + ms; saveDown(); }
   function markUp(base) { if (down[base]) { delete down[base]; saveDown(); } }
@@ -294,8 +295,13 @@
     var msg = body; try { var j = JSON.parse(body); msg = (j.error && (j.error.message || j.error.type)) || j.detail || j.error || body; } catch (e) { }
     return String(typeof msg === 'string' ? msg : JSON.stringify(msg)).slice(0, 240);   // 화면에 보이는 이유다. 무엇이 거절됐는지는 문장 끝에 있을 때가 많다
   }
+  // 저장 서버가 스스로 거절한 것(하루 한도·허용 모델)과 Anthropic 이 거절한 것을 갈라 말한다: 보는 사람이 할 일이 다르다
   function httpErr(status, body) {
-    return status === 429 ? '오늘 AI 서버 한도를 넘었습니다(429)' : status === 401 ? 'AI 서버 인증 실패(401)' : 'AI 서버 오류 ' + status + ': ' + errText(body);
+    var e = ''; try { e = JSON.parse(body).error; } catch (x) { }
+    if (e === 'daily-cap') return '오늘 AI 서버 한도를 넘었습니다(429). 한국시간 자정에 풀립니다';
+    if (e === 'model not allowed') return '저장 서버가 이 모델을 받지 않습니다(' + status + '). 서버 설정 PT_AI_MODELS 에 없는 모델이거나 앱 로그인이 풀린 것입니다';
+    if (status === 429) return 'AI 서버가 지금은 요청을 더 받지 않습니다(429). 1~2분 뒤에 다시 해 보세요: ' + errText(body).split(' (')[0];   // 괄호부터는 조직 번호와 안내 주소다
+    return status === 401 ? 'AI 서버 인증 실패(401)' : 'AI 서버 오류 ' + status + ': ' + errText(body);
   }
   // 요청 하나. 저장 서버(to.store)에는 로그인 토큰을 붙이고, AI 전용 서버에는 그 서버가 허용하는 두 머리말만 붙인다.
   async function postV2(to, body, c, total) {
@@ -314,7 +320,7 @@
     if (key) h['X-API-Key'] = key;
     exchange(base + '/pt-usage', { method: 'POST', headers: h, body: JSON.stringify({ app: app, model: r.model, usage: u }) }, 15000).catch(function () { });
   }
-  // 새 모델(구조화된 답) 길: 저장 서버 v2 → AI 전용 서버. 고른 모델이 400 이면 Sonnet 으로 한 번 더.
+  // 새 모델(구조화된 답) 길: 저장 서버 v2 → AI 전용 서버. 고른 모델이 거절되면(400, 저장 서버의 404) Sonnet 으로 한 번 더.
   // q = { app(사용량을 나눠 적는 이름), system, user, max, maxStream, effort, schema, ms, msStream, read(글) → 값 또는 null(못 쓰는 답), probe(답의 내용은 보지 않고 요청을 받아 주는지만 본다) }
   // 성공하면 { val, model }, 모두 실패하면 null 이고 이유는 fail 에 남는다. 하루 한도는 부르는 쪽에서 센다.
   // fail.why = 새 모델을 받는 저장 서버가 이번에 답하지 못한 첫 이유(그런 서버가 아니면 빈 글). 뒤이어 물은 다른 길의 오류가 덮지 않게 따로 둔다: 화면에 보이는 것은 이것이다.
@@ -324,10 +330,12 @@
     if (c.stt && cp.claude.v >= 2) tos.push({ base: c.stt, store: true, stream: cp.claude.stream && !!q.msStream });
     if (c.pass) tos.push({ base: c.pass, store: false, stream: false });
     // 방금 안 된 길은 잠깐 건너뛴다. 옛 모델 길과 따로 적고, 모두 안 됐던 길이면 다시 다 해 본다(잠깐 끊겼다고 오래 옛 모델로 내려가지 않게).
-    var now = Date.now(), up = tos.filter(function (t) { return !(down['v2|' + t.base] > now); });
+    // "연결 확인"(probe)은 건너뛰지 않는다: 지금 되는지 보려고 누른 것이다.
+    var now = Date.now(), up = q.probe ? [] : tos.filter(function (t) { return !(down['v2|' + t.base] > now); });
     if (up.length) tos = up;
-    fail.why = c.stt && cp.claude.v >= 2 && !tos.some(function (t) { return t.store; }) ? '조금 전에 답하지 않아 잠시 건너뛰었습니다' : '';
+    fail.why = c.stt && cp.claude.v >= 2 && !tos.some(function (t) { return t.store; }) ? downWhy['v2|' + c.stt] || '조금 전에 답하지 않아 잠시 건너뛰었습니다' : '';
     function bad(msg, stop, net) { fail.err = msg; fail.stop = stop || ''; fail.net = !!net; }
+    function rest(dk, ms) { markDown(dk, ms); downWhy[dk] = fail.err; }
     async function tryOne(to, model) {
       var effort = effortFor(model, q.effort), again = {}, dk = 'v2|' + to.base;
       for (;;) {
@@ -344,15 +352,17 @@
         catch (e) {
           bad('AI 서버 통신 오류: ' + ((e && e.message) || e), '', true);
           if (e && e.total) fail.long = true;
-          if (!(e && e.total && to.stream)) { dead[to.base] = 1; markDown(dk, 120000); }   // 답이 계속 오던 서버는 막힌 것이 아니다
+          if (!(e && e.total && to.stream)) { dead[to.base] = 1; rest(dk, 120000); }   // 답이 계속 오던 서버는 막힌 것이 아니다
           return null;
         }
         if (!r.ok) {
           bad(httpErr(r.status, r.text), 'http' + r.status);
-          if (r.status === 400) got400 = true;
-          else if (r.status === 404) markDown(dk, 3600000);
-          else if (r.status === 401 || r.status === 403 || r.status === 429 || r.status >= 500) markDown(dk, 120000);
-          if (r.status === 401 || r.status === 403 || r.status === 404) dead[to.base] = 1;
+          // 새 AI 길이 있다고 알려 온 저장 서버의 404 는 주소가 없다는 뜻이 아니라, 이 계정이 그 모델을 쓸 수 없다는 Anthropic 의 답이다: 400 과 같이 다룬다
+          var no = r.status === 404 && !to.store;
+          if (r.status === 400 || (r.status === 404 && !no)) got400 = true;
+          else if (no) rest(dk, 3600000);
+          else if (r.status === 401 || r.status === 403 || r.status === 429 || r.status >= 500) rest(dk, 120000);
+          if (r.status === 401 || r.status === 403 || no) dead[to.base] = 1;
           return null;
         }
         if (r.sse) {
@@ -459,10 +469,7 @@
           }
           err = 'AI 응답이 비어 있습니다';
         } else {
-          var msg = body; try { var je = JSON.parse(body); msg = (je.error && (je.error.message || je.error.type)) || je.detail || je.error || body; } catch (e) { }
-          if (res.status === 429) err = '오늘 AI 서버 한도를 넘었습니다(429)';
-          else if (res.status === 401) err = 'AI 서버 인증 실패(401)';
-          else err = 'AI 서버 오류 ' + res.status + ': ' + String(msg).slice(0, 120);
+          err = httpErr(res.status, body);
           if (res.status === 404) markDown(base, 3600000); else if (res.status === 429 || res.status >= 500) markDown(base, 600000);
         }
       } catch (e) { err = 'AI 서버 통신 오류: ' + ((e && e.message) || e); net = true; markDown(base, 3600000); }
