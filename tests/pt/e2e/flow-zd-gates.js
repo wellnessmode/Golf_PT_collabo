@@ -19,7 +19,7 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
   const need = (id, name, part, sets, q, seg) => off(row(id, name, part, sets, { src: 'ai', aiNew: true, need: true, touched: false, ai: { q, seg, conf: 'high', said: name }, fb: { w: '', f: '', c: [] } }));
   const rule = () => ({ focus: '', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: '지난번 전 세트 완료 → +5kg' }] });
   const CND = '스쿼트 20kg이 무겁지 않다고 했습니다.', LC = '랫풀다운을 할 때 어깨가 뻐근하다고 했습니다.', SUM = '오늘은 스쿼트를 20kg로 12회씩 세 세트 진행했습니다.', HANDC = '랫풀다운 때 어깨가 조금 뻐근했음. 그래도 끝까지 함.', FEEL = '컨디션 보통. 오른쪽 어깨 뻐근함';
-  const body = { feel: 'ok', pain: '오른쪽 어깨 뻐근함' };
+  const body = { feel: 'ok', pain: '오른쪽 어깨 뻐근함' }, CARRY = '지난 수업에서 하지 못함 → 다시 계획', AINOTE = '오늘 20kg을 편하게 했습니다. 다음에는 조금 올립니다.';
   const rows = [
     sess('full', [D.SEG1, Q3 + '. 하나 둘 셋. 좋아요.']), sess('short', [D.SEG1, Q4 + '. 하나 둘 셋. 좋습니다.']), sess('ask', [D.SEG1, LYING + '.']),
     conf('recond', Object.assign({ status: 'done', doneAt: now - 1000, entries: [sq('recond')], next: rule(), cond: CND, ai2: ai2({ cond: CND }) }, body)),
@@ -27,7 +27,12 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
     conf('handok', Object.assign({ entries: [sq('handok'), off(row('handok', '랫풀다운', '등', [[30, 15], [30, 15]]))], cond: LC, summary: SUM, ai2: ai2({ cond: LC, sum: [{ t: SUM, about: ['스쿼트'] }] }), next: rule() }, body)),
     conf('handed', Object.assign({ entries: [sq('handed'), off(row('handed', '랫풀다운', '등', [[30, 15], [30, 15]]))], cond: HANDC, edited: { cond: true }, summary: SUM, ai2: ai2({ cond: LC, sum: [{ t: SUM, about: ['스쿼트'] }] }), next: rule() }, body)),
     conf('drop', Object.assign({ entries: [sq('drop'), need('drop', '랫풀다운', '등', [[30, 15], [30, 15]], LATQ, 3)], cond: HANDC, edited: { cond: true }, ai2: ai2({ cond: LC }), next: rule() }, body)),
-    conf('num', { entries: [sq('num')], next: rule() }), conf('num2', { entries: [sq('num2')], next: rule() }), conf('memo', { entries: [sq('memo')], next: rule() })
+    conf('num', { entries: [sq('num')], next: rule() }), conf('num2', { entries: [sq('num2')], next: rule() }), conf('memo', { entries: [sq('memo')], next: rule() }),
+    // 직접 고친 계획에 "지난 수업에서 하지 못함"이 붙어 있고, 그 운동은 오늘 아직 완료 표시가 없다
+    conf('carry', { entries: [off(sq('carry'))], edited: { next: true }, next: { focus: '', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 20, note: CARRY, carry: 1 }] } }),
+    // AI 계획의 메모가 오늘 기록(20kg)을 말하고, 말로 정리하며 말한 숫자(25kg)는 기록과 다르다
+    conf('sayplan', { entries: [row('sayplan', '스쿼트', '하체', [[20, 12], [20, 12], [20, 12]], { say: { unit: 'rep', sets: [{ w: 25, r: 12 }, { w: 25, r: 12 }, { w: 25, r: 12 }], q: '스쿼트는 25킬로였습니다', was: 'rep|20x12 20x12 20x12' } })],
+      next: { focus: '', by: 'ai', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 30, note: AINOTE }] } })
   ];
   await t.seed({ settings: D.SETTINGS17, sessions: rows, ledger: [D.added('m_a', 60, at)].concat(rows.map(D.usedBy)), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })] });
   await t.fastSegments();
@@ -100,4 +105,15 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
   // 글 칸: 칸을 떠나도 바뀌는 것이 없으면 한 번에 확정된다
   await open('memo'); await page.locator('#entries [data-inp="enote"]').first().click(); await page.keyboard.type('깊이 좋음'); await t.sleep(200); await stay('#app [data-act="finalize"]'); await through('memo');
   eq([await st('memo'), /바뀐 곳이 있습니다/.test(await toast()), (await t.s('memo')).entries[0].note], ['done', false, '깊이 좋음'], '메모 칸에 커서가 있어도 한 번에 확정된다');
+
+  step('모두 완료·말한 숫자로 바꾸기로 계획의 메모가 지워지면 계획 칸도 그 자리에서 다시 그린다');
+  const notes = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-note')].map((x) => x.textContent.trim())), pnote = async (sid) => (await t.s(sid)).next.items.map((it) => it.note || '');
+  await open('carry'); eq([await notes(), await pnote('carry')], [[CARRY], [CARRY]], '(완료 표시 전: 하지 못했다는 메모가 보인다)');
+  await page.locator('#app [data-act="allDone"]').first().click(); await t.sleep(400);
+  eq([await pnote('carry'), await notes()], [[''], []], '모두 완료를 누르면 하지 못했다는 메모가 화면에서도 사라진다');
+  await fin(); await through('carry'); eq([await st('carry'), (await t.payload('carry')).np.it], ['done', [['스쿼트', '20kg × 12회 × 3세트', '']]], '화면에 보이던 계획이 그대로 나간다');
+  await open('sayplan'); eq([await notes(), await pnote('sayplan')], [[AINOTE], [AINOTE]], '(바꾸기 전: 오늘 기록을 말하는 AI 메모)');
+  await page.locator('#entries [data-act="sayUse"]').first().click(); await t.sleep(400);
+  eq([await boxes(), await pnote('sayplan'), await notes()], [['25', '25', '25'], [''], []], '말한 숫자로 바꾸면 고치기 전 숫자를 말하던 메모가 화면에서도 사라진다');
+  await fin(); await through('sayplan'); eq([await st('sayplan'), await sent('sayplan'), (await t.payload('sayplan')).np.it], ['done', ['스쿼트 25kg × 12회 × 3세트'], [['스쿼트', '30kg × 12회 × 3세트', '']]], '화면에 보이던 계획이 그대로 나간다');
 });

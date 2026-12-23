@@ -1695,7 +1695,7 @@
     if (Date.now() - sayAt < 300) return;   // 두 번 톡톡 누르면 밑에서 올라온 다음 카드까지 바뀌지 않게
     sayAt = Date.now();
     if (!L.sayDiff(e)) { refreshEntries(s); return; }
-    saySet(s, e, use); if (use) numPlan(s, e); afterConfirm(s);
+    saySet(s, e, use); afterConfirm(s, use && numPlan(s, e));
     toast(use ? e.name + ' 기록을 말한 숫자로 바꿨습니다.' : e.name + ' 기록을 그대로 두었습니다. 같은 숫자는 다시 묻지 않습니다.', '', 3000);
     if (use) tellNum(s, e);   // 직접 쓴 글에 고치기 전 숫자가 남아 있으면 알린다
   }
@@ -2138,8 +2138,8 @@
       f.forEach(function (x) { x.done = true; delete x.off; }); touch(s, e); n++; ch.push(e);
     });
     if (!n) return;
-    if (s.status !== 'live') ch.forEach(function (e) { numPlan(s, e); });
-    if (s.status === 'live') { M.putSession(s); refreshEntries(s); } else afterConfirm(s);
+    var pc = false; if (s.status !== 'live') ch.forEach(function (e) { pc = numPlan(s, e) || pc; });
+    if (s.status === 'live') { M.putSession(s); refreshEntries(s); } else afterConfirm(s, pc);
     toast(n + '개 운동을 적힌 무게·횟수대로 완료로 바꿨습니다.', '', 3000);
     if (s.status !== 'live') ch.forEach(function (e) { tellNum(s, e); });
   };
@@ -2207,10 +2207,11 @@
     dropOldText(s, out.map(function (e) { return e.name; }));
   }
   // 확인·삭제 뒤: 회원에게 보이는 글에서 빠진 운동 이야기를 걷어 내고(composeAi), 바뀐 부분만 다시 그린다
-  function afterConfirm(s) {
+  // plan = 부르기 전에 이미 계획을 바꿨다(numPlan 이 메모를 지웠다): 그때도 계획 칸을 다시 그린다
+  function afterConfirm(s, plan) {
     if (s.imp) { M.putSession(s); refreshEntries(s); return; }   // 옮긴 기록은 적혀 있던 글을 건드리지 않는다
     composeAi(s); ruleCond(s); ruleSum(s);
-    var pl = prunePlan(s); pl = rulePlan(s) || pl;
+    var pl = prunePlan(s) || !!plan; pl = rulePlan(s) || pl;
     M.putSession(s);
     refreshEntries(s); aiCard(s); syncFields(s);
     if (pl) { if (inside('plan-edit')) blurOut(); refreshPlan(s); }   // 아이폰은 다른 단추를 눌러도 커서가 치던 칸에 남는다: 바뀐 줄이 보이게 칸을 떠난 것으로 본다
@@ -3097,7 +3098,7 @@
     if (use) seenMore();
     var s = curSession(), p = ui.finO, m = (s && p && p.sid === s.id && p.say) || {}, o = finOpt(s); if (!s || s.status !== 'draft') return;
     var l = sayList(s).filter(function (e) { return m[e.id] === L.numSig(e.say) + '|' + L.numSig(e); });   // 창에 보인 그대로인 것만
-    if (l.length) { l.forEach(function (e) { saySet(s, e, use); if (use) numPlan(s, e); }); afterConfirm(s); }
+    if (l.length) { var pc = false; l.forEach(function (e) { saySet(s, e, use); if (use) pc = numPlan(s, e) || pc; }); afterConfirm(s, pc); }
     finalizeNext(s, o);
     if (use) l.forEach(function (e) { tellNum(s, e); });
   }
@@ -3129,7 +3130,7 @@
   function finHand(drop) {
     if (!drop) seenMore();
     var s = curSession(), p = ui.finO, m = (s && p && p.sid === s.id && p.hand) || {}, o = finOpt(s); if (!s || s.status !== 'draft') return;
-    var twin = false, l = handList(s).filter(function (e) { return m[e.id] === needSig(e); });
+    var twin = false, pc = false, l = handList(s).filter(function (e) { return m[e.id] === needSig(e); });
     // 같은 이름의 운동이 이미 들어 있는 줄에 찍어 둔 사진은 그 운동으로 옮긴다
     var shots = function (e) { var t = twinOf(s, e); if (t && (e.media || []).length) { t.media = (t.media || []).concat(e.media); e.media = []; } return t; };
     if (l.length && drop) {
@@ -3140,9 +3141,9 @@
       // 같은 이름의 운동이 이미 들어 있으면 완료로 바꾸지 않는다
       if (shots(e)) { s.entries = s.entries.filter(function (x) { return x !== e; }); twin = true; return false; }
       var f = L.filledSets(e); f.forEach(function (x) { x.done = true; delete x.off; }); if (!f.length) e.did = true;
-      touch(s, e); numPlan(s, e); return true;
+      touch(s, e); pc = numPlan(s, e) || pc; return true;
     });
-    if (l.length || twin) afterConfirm(s);
+    if (l.length || twin) afterConfirm(s, pc);
     finalizeNext(s, o);
     if (!drop) l.forEach(function (e) { tellNum(s, e); });
   }
