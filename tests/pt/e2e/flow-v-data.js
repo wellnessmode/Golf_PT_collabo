@@ -69,6 +69,11 @@ require('./lib').flow('v-data', '저장소·올리기 다시 해 보기', { mode
   await t.wait(() => window.NG.DB.failing, null, 20000, '저장하지 못함'); await t.wait(() => !window.NG.DB.failing, null, 25000, '연결이 되살아남'); ok((await t.db('sessions')).some((s) => s.id === sid && s.status === 'draft'), '새 연결로 모두 저장된다');
 
   step('다른 창이 이어받으면 다시 하지 않는다');
-  down = true; await page.evaluate(() => { window.NG.Live.mark('m_q'); return window.NG.Live.flush(); }); const p2 = await t.ctx.newPage(); await p2.goto(t.app); await p2.locator('[data-act="takeOver"]').click(); await t.wait(() => /다른 창에서 이어서/.test(document.querySelector('#app').textContent), null, 15000, '이 창은 멈춤');
-  await p2.waitForFunction(() => window.NG && window.NG.S && window.NG.S.ready, null, { timeout: 15000 }); await p2.close(); clear(); down = false; await show(); await skew(30); await page.evaluate(() => window.dispatchEvent(new Event('online'))); await t.sleep(1800); eq(seen, [], '이 창은 아무것도 보내지 않는다');
+  // 이 창이 보내는 올리기·지우기는 이 창 안에서 센다. 서버 쪽에서 세면(seen) 멈추기 전에 나간 요청이나 이어받은 창의 요청이 늦게 닿아, 멈춘 뒤에 이 창이 보낸 것으로 섞인다(여러 흐름을 함께 돌릴 때 WebKit 에서 실제로 그랬다)
+  await page.evaluate((key) => { window.__sent = []; const f = window.fetch; window.fetch = function (u, o) { const m = (o && o.method) || 'GET', s = String((u && u.url) || u); if (m !== 'GET' && (s.indexOf(key) >= 0 || /\/ptm\//.test(s))) window.__sent.push(m + (/\/ptm\//.test(s) ? ' photo' : ' page')); return f.apply(this, arguments); }; }, KEY);
+  const sent = () => page.evaluate(() => window.__sent.splice(0));
+  down = true; await page.evaluate(() => { window.NG.Live.mark('m_q'); return window.NG.Live.flush(); }); eq(await sent(), ['PUT page'], '(이 창이 올려 본 것은 이 창 안에서 세어진다)');
+  const p2 = await t.ctx.newPage(); await p2.goto(t.app); await p2.locator('[data-act="takeOver"]').click(); await t.wait(() => /다른 창에서 이어서/.test(document.querySelector('#app').textContent), null, 15000, '이 창은 멈춤');
+  await p2.waitForFunction(() => window.NG && window.NG.S && window.NG.S.ready, null, { timeout: 15000 }); await p2.close(); await sent();   // 멈추기 전에 보낸 것(올려 보고 3초 뒤에 한 번 더 해 본다)은 세지 않는다
+  down = false; await show(); await skew(30); await page.evaluate(() => window.dispatchEvent(new Event('online'))); await t.sleep(1800); eq(await sent(), [], '이 창은 아무것도 보내지 않는다');
 });

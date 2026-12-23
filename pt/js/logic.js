@@ -920,48 +920,64 @@
     }
     return false;
   }
-  // "우리도 언젠가 벤치프레스 합시다"처럼 때를 정하지 않은 말인가. 다음 수업에 하기로 한 운동으로 올리지 않는다(계획에 끼어들지 않게): 확인할 것으로만 남는다.
-  // 거르는 규칙이라 좁게 본다. 근거 글을 토막으로 나누어(문장 부호·쉼표·말하는 사람이 바뀌는 곳, 그리고 때를 정한 말 앞에서 끊는다)
-  //  · 이 운동을 이름으로 부른 토막이 모두 "언젠가" 토막이고("언젠가 벤치프레스 합시다", "스쿼트도 언젠가는 백 킬로 합시다")
-  //  · 그 토막에 다른 운동 이름이 함께 나오지 않으며("언젠가는 벤치프레스도 하겠지만 런지 먼저 할게요"는 어느 운동에 건 말인지 알 수 없다)
-  //  · 운동 이름 없이 때를 정한 토막("그거 다음 주에 합시다", "언젠가 말씀드렸던 힙 쓰러스트 | 다음 주에 할게요")이 없을 때만 그렇게 본다.
-  // 그 말이 다른 운동을 부른 토막에만 있거나, 같은 운동을 그 말 없이 한 번 더 불렀으면("다음 주에는 스쿼트 이십오 킬로로") 해당 없다.
-  // 받아쓴 글에 마침표가 없어도, 한 문장으로 이어 말해도("언젠가는 데드리프트도 하겠지만 다음 주에는 레그프레스부터") 같은 답이 나와야 한다.
-  var SOMEDAY = /언젠가|언젠간/, WHEN = /다음\s*(?:주|달|시간|수업|번|피티|pt)|다음에|담주|내일|모레|이번\s*주|주말|[월화수목금토일]요일/i;
-  var CLAUSE_MARK = new RegExp(SOMEDAY.source + '|' + WHEN.source, 'gi');
-  function clausesOf(quote) {
+  // 근거 글이 "우리도 언젠가 벤치프레스 합시다. 봉부터."처럼 때를 정하지 않은 말뿐인가. 그렇다면 다음 수업에 하기로 한 운동으로 올리지 않는다(계획에 끼어들지 않게).
+  // 모델은 수업 전체를 읽고 "다음에 한다"고 적었고 이 검사는 근거 글만 본다. 그래서 근거 글이 그 말 한 문장뿐일 때만 거르고, 아래 가운데 하나라도 해당하면 모델의 판단을 그대로 따른다.
+  //  · 때를 정한 말이 근거 글 어디에든 있다("다음 주에", "내일", "목요일에", "삼 일 뒤", "이번에", "지금부터"). 어느 운동에 건 말인지는 가리지 않는다
+  //  · 다른 운동 이름이 함께 나온다 · 이 운동을 두 번 이상 불렀다 · 이 운동을 줄인 말이나 다른 표기로만 불렀다(제 이름이 낱말 첫머리에 그대로 없다)
+  //  · "언젠가"와 운동 이름 사이에 다른 말이 끼어 있다("언젠가 말씀드렸던 힙 쓰러스트": 지난 일을 가리키는 말이다)
+  //  · 그 문장이 "-요/-죠/-니다/-시다"로 끝나지 않는다 · 앞뒤에 붙은 말이 길다 · 이음말 뒤로 말이 이어진다("… 싶은데 해 봅시다")
+  //  · 다른 문장이 더 있다("그거 해 봅시다"). 맞장구("네", "좋아요")와 "봉부터" 같은 짧은 토막만 괜찮다
+  // 운동 줄(next_time)로 왔으면 "이름만 나온 운동"으로 확인 항목에 남고, next_said 로만 왔거나 이미 넣어 둔 운동이라 확인 항목이 생기지 않으면 확실하지 않은 점에 한 줄을 남긴다(L.gateAi).
+  var SOMEDAY = /언젠가|언젠간/;
+  // 때를 정한 말. 넉넉하게 본다(더 알아봐도 모델의 판단을 따르게 될 뿐이다). 한두 글자 말(낼·곧·담에·내주)은 낱말 첫머리에서만 본다: "해낼", "상담에서", "힘내주세요"는 아니다
+  var WHEN = new RegExp([
+    '다음', '이번', '요번', '담주', '(?:^|\\s)담\\s?(?:주|번|시간|에|엔)',
+    '내일', '(?:^|\\s)낼(?=\\s|은|는|도|부터|모레|$)', '모레', '글피', '조만간', '(?:^|\\s)곧(?=\\s|$)', '(?:지금|이제|오늘)부터', '당장',
+    '(?:^|\\s)(?:금주|차주|내주)(?=\\s|에|엔|부터|$)', '주말', '주중', '평일', '월말', '월초', '연말', '연초', '내년', '올해', '새해', '연휴', '휴가', '방학', '명절', '추석', '설날',
+    '[월화수목금토일](?:요일|욜)', '(?:\\d+|[일이삼사오육유칠팔구시십]{1,3})\\s?월(?!요)',
+    '(?:이틀|사흘|나흘|며칠|일주일|보름|(?:\\d+|[일이삼사오육칠팔구십한두세네]+)\\s*(?:일|주일|주|달|개월))\\s*(?:뒤|후|있다가|지나)'
+  ].join('|'), 'i');
+  // 받아쓴 글에 마침표가 없어도 문장이 끝나는 곳(말끝 뒤의 빈칸)에서 끊는다("필요·중요·주요"의 요는 말끝이 아니다)
+  var SENT_END = /([^필중주\s]요|죠|니다|시다)(\s+)(?=\S)/g;
+  function sentsOf(text) {
+    return String(text == null ? '' : text).replace(SPK_RE, '$1. ').replace(SENT_END, '$1.$2').split(/[.?!…~,;]+/);
+  }
+  // 그 글이 이 운동을 이름으로 부른 자리들(낱말 첫머리부터 제 이름, 또는 모델이 적은 이름이 그대로 나온 곳. 겹치는 자리는 하나로 센다)
+  function nameSpans(mi, nm, rawName) {
     var out = [];
-    String(quote == null ? '' : quote).replace(SPK_RE, '$1. ').split(/[.?!…~\n,;]+/).forEach(function (t) {
-      var from = 0, when = false, m;
-      CLAUSE_MARK.lastIndex = 0;
-      while ((m = CLAUSE_MARK.exec(t))) {   // 때를 정한 말 앞에서 끊는다. "언젠가" 앞에서는 그 문장에서 이미 때를 정한 말이 나온 뒤일 때만("다음 주에는 런지 하고 | 언젠가는 벤치프레스도")
-        var some = SOMEDAY.test(m[0]);
-        if (m.index > from && (!some || when)) { out.push(t.slice(from, m.index)); from = m.index; }
-        if (!some) when = true;
-      }
-      out.push(t.slice(from));
+    [nm.name, rawName].forEach(function (n) {
+      spansOf(mi, L.evNorm(n)).forEach(function (sp) {
+        for (var i = 0; i < out.length; i++) if (sp[0] < out[i][1] && out[i][0] < sp[1]) { out[i] = [Math.min(sp[0], out[i][0]), Math.max(sp[1], out[i][1])]; return; }
+        out.push(sp);
+      });
     });
-    return out.filter(function (c) { return !!c.trim(); });
+    return out;
   }
-  // 그 토막이 이 운동을 이름으로 불렀는가. 낱말 첫머리부터 제 이름이 그대로 나와야 하고, 더 긴 다른 목록 운동 이름의 일부이면 아니다
-  // ("레그 프레스"의 프레스는 벤치프레스가 아니고, "고블릿 스쿼트"는 스쿼트가 아니며, "그런지"는 런지가 아니다). listed = 그 토막에 나온 목록 운동 이름들
-  function namedIn(mi, listed, nm, rawName) {
-    var me = L.evNorm(nm.name), other = [];
-    if (listed.some(function (n) { return L.evNorm(n) === me; })) return true;
-    listed.forEach(function (n) { spansOf(mi, L.evNorm(n)).forEach(function (sp) { other.push(sp); }); });
-    return [nm.name, rawName, spokenKey(nm.name)].some(function (n) {
-      return spansOf(mi, L.evNorm(n)).some(function (sp) { return !other.some(function (o) { return sp[0] >= o[0] && sp[1] <= o[1]; }); });
-    });
-  }
+  // "언젠가"와 이름 사이에 올 수 있는 말
+  var SD_FILL = '(?:\\s|우리도|우리|저도|저희도|나도|회원님도|회원님|같이|다\\s?같이|함께|꼭|진짜|정말|한\\s?번쯤?)*';
+  var SD_THEN_NAME = new RegExp('^(?:는|은|도)?' + SD_FILL + '$'), NAME_THEN_SD = new RegExp('^(?:도|은|는|을|를|이|가|만)?' + SD_FILL + '$');
+  // 이 운동을 부르지 않은 문장 가운데 있어도 되는 것: 맞장구, 조사로 끝나는 짧은 토막("봉부터", "백 킬로까지")
+  var SD_ASIDE = /^(?:(?:네|예|넵|아|음|어|응|그쵸|그렇죠|그래요|맞아요|좋아요|좋죠|좋습니다|알겠습니다)+|.{1,6}(?:부터|까지|씩|정도|쯤))$/;
+  var SD_POLITE = /(?:[^필중주]요|죠|니다|시다)$/, SD_GOES_ON = /(?:데|지만|니까|으니|거든|면서|더니|테니)\s+\S/;
   function someday(quote, nm, rawName) {
-    var hit = false, cs = clausesOf(quote);
-    for (var i = 0; i < cs.length; i++) {
-      var mi = mentionIdx(cs[i]), listed = listMentions(mi, []), mine = namedIn(mi, listed, nm, rawName), me = L.evNorm(nm.name);
-      var alone = listed.every(function (n) { return L.evNorm(n) === me; });   // 이 토막에 다른 목록 운동이 없다
-      if (mine && alone && SOMEDAY.test(cs[i])) hit = true;
-      else if (mine || (!listed.length && WHEN.test(cs[i]))) return false;
+    var q = cut(quote, 301);                                              // 줄바꿈은 빈칸으로 바뀐다
+    if (q.length > 300 || !SOMEDAY.test(q) || WHEN.test(q)) return false; // 300자를 넘는 근거는 "그 말뿐"이 아니다
+    var ss = sentsOf(q), hit = null, said = 0;
+    for (var i = 0; i < ss.length; i++) {
+      var mi = mentionIdx(ss[i]), mine = nameSpans(mi, nm, rawName);
+      if (!mi.n) continue;                                                // 부호뿐인 토막
+      if (listMentions(mi, mine).length) return false;                    // 다른 목록 운동이 함께 나온다(이 운동의 이름을 품은 더 긴 이름 "고블릿 스쿼트"도)
+      if (!mine.length) { if (!SD_ASIDE.test(mi.n)) return false; continue; }   // 이 운동을 부르지 않은 문장이 더 있다
+      said += mine.length; hit = { mi: mi, sp: mine[0] };
     }
-    return hit;
+    if (said !== 1 || !SD_POLITE.test(hit.mi.n)) return false;            // 이 운동을 꼭 한 번 불렀고, 그 문장이 말끝으로 끝난다
+    // 이름을 부른 그 문장: "언젠가" 바로 옆에 이름이 있고(사이에는 우리도·꼭·한번 같은 말만), 앞뒤에 붙은 말이 짧고, 이음말 뒤로 이어지지 않는다
+    var s = hit.mi.s, a = hit.mi.pos[hit.sp[0]], b = hit.mi.pos[hit.sp[1] - 1] + 1, sd = SOMEDAY.exec(s);
+    if (!sd) return false;
+    var e = sd.index + sd[0].length, gap = e <= a ? s.slice(e, a) : sd.index >= b ? s.slice(b, sd.index) : null;
+    if (gap == null || !(e <= a ? SD_THEN_NAME : NAME_THEN_SD).test(gap)) return false;
+    var head = s.slice(0, Math.min(sd.index, a)), tail = s.slice(Math.max(e, b));
+    return L.evNorm(head).length <= 12 && L.evNorm(tail).length <= 12 && !SD_GOES_ON.test(tail);
   }
   // 트레이너가 새로 말한 글이 이 운동을 부르는가(벤치 = 벤치프레스). 아님·빼기로 답한 운동을 다시 찾게 할지 정할 때 쓴다.
   // 다른 운동의 이름으로 쓰인 낱말은 치지 않는다: "숄더 프레스"의 프레스는 레그 프레스가 아니고, "고블릿 스쿼트"는 스쿼트를 부른 것이 아니다.
@@ -1005,14 +1021,14 @@
   function acted(quote, after) { return ACT_RE.test(stripSpk(quote)) || COUNT_RE.test(after || ''); }
   // 글 안에서 낱말의 첫머리에 나오는 운동 이름 찾기용 색인
   function mentionIdx(text) {
-    var s = String(text == null ? '' : text), n = '', starts = {}, fresh = true;
+    var s = String(text == null ? '' : text), n = '', starts = {}, pos = [], fresh = true;
     try { s = s.normalize('NFC'); } catch (e) { }
     s = s.toLowerCase();
     for (var i = 0; i < s.length; i++) {
-      if (/[0-9a-z\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/.test(s[i])) { if (fresh) starts[n.length] = 1; n += s[i]; fresh = false; }
+      if (/[0-9a-z\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/.test(s[i])) { if (fresh) starts[n.length] = 1; n += s[i]; pos.push(i); fresh = false; }
       else fresh = true;
     }
-    return { n: n, starts: starts };
+    return { n: n, starts: starts, s: s, pos: pos };   // s = 견준 글(NFC·소문자), pos[k] = n 의 k 번째 글자가 s 에서 있던 자리
   }
   // 낱말 첫머리에서 시작하는 key 의 자리들 [[시작, 끝]…]
   function spansOf(mi, key) {
@@ -1253,6 +1269,7 @@
       res.suspects.push({ name: nm.name, part: nm.part, why: why, q: cut(q, 120), seg: seg, said: cut(e.said_as, 40), unit: unitOf(e.unit, nm.u), sets: gateSets(e.sets), fb: fb });
     }
     function saidNext(name) { return res.said.some(function (x) { return U.norm(x.name) === U.norm(name); }); }
+    function vagueNote(name) { return '다음 수업 운동으로 적힌 ‘' + name + '’' + josa(name, '은', '는') + ' 때를 정하지 않은 말이라 넣지 않았습니다.'; }
     // td = 근거 문장에 이름은 없고 오늘 한 운동이라서 받아들인 것. 그 운동이 빠지면 계획에서도 빠진다(L.composeAi)
     function sayNext(name, detail, td) {
       if (res.said.length >= 6 || saidNext(name)) return;
@@ -1267,9 +1284,10 @@
       if (rejected[U.norm(nm.name)] || rejected[nm.keys[0]] || rejected[U.norm(cut(e.name, 40))]) return;
       var mine = manualOf(nm, said, quote);
       if (e.status === 'next_time') {
-        var vague = someday(quote, nm, e.name);
+        var vague = someday(e.quote, nm, e.name);   // 모델이 옮긴 근거 전체로 본다: "앞 토막 … 뒤 토막"으로 줄여 옮긴 글의 뒤 토막에 때를 정한 말이 있을 수 있다
         if (!vague && pf.seg >= 0 && calls(quote, nm, e.name)) sayNext(nm.name, '');
         if (!mine || mine.near) suspect(nm, e, vague ? '이름만 나온 운동' : '다음에 하겠다고 말한 운동', quote, pf.seg);
+        else if (vague && pf.seg >= 0) notes.push(vagueNote(nm.name));   // 이미 넣어 둔 운동이라 확인 항목이 생기지 않는다: 흔적 없이 빠지지 않게 한 줄을 남긴다
         return;
       }
       if (mine && !mine.near) {
@@ -1500,23 +1518,29 @@
     });
     res.fbManual = res.fbManual.filter(function (x) { return hasFb(x.fb); });
     // 이름 한 칸에 운동을 여럿 적은 답("런지, 숄더프레스")은 운동마다 나눠 본다(나누지 않으면 없는 이름의 운동 하나가 되어 같은 운동이 두 번 올라간다).
-    // 조각이 모두 운동 이름일 때만 나눈다(목록에 있거나, 손으로 넣은 운동·이 답의 운동 줄에 있는 이름): 직접 넣은 이름 "런지(좌, 우)"나 설명이 붙은 칸 "스쿼트, 20kg"은 그대로 둔다.
-    // 숫자가 든 설명은 어느 운동의 것인지 알 수 없어 나눈 조각에 붙이지 않는다.
+    // 조각이 모두 운동 이름일 때만 나눈다(목록에 있거나, 손으로 넣은 운동·이 답의 운동 줄에 있는 이름): 설명이 붙은 칸 "스쿼트, 20kg"은 그대로 둔다.
+    // 손으로 넣은 운동의 이름이 통째로 쉼표가 든 이름이면("런지(좌, 우)", "버피, 점프 스쿼트") 나누지 않는다: 트레이너가 쓰는 그 이름의 한 운동이다.
+    // 숫자가 든 설명(아라비아 숫자든 "삼십 킬로"든)은 어느 운동의 것인지 알 수 없어 나눈 조각에 붙이지 않는다.
     function exName(t) {
       var e = L.evNorm(t);
       return !!exExact(t) || !!manual[U.norm(t)] || known.some(function (o) { return o.keys.indexOf(e) >= 0; });
     }
+    function ownName(t) { return list(ctx.manual).some(function (n) { return typeof n === 'string' && n.indexOf(',') >= 0 && U.norm(n) === U.norm(t); }); }
     var nexts = [];
     list(raw.next_said).forEach(function (x) {
       if (!isObj(x)) return;
       var parts = typeof x.name === 'string' ? x.name.split(',').map(function (t) { return t.trim(); }).filter(Boolean) : [];
-      if (parts.length < 2 || !parts.every(exName)) { nexts.push(x); return; }
-      var d = typeof x.detail === 'string' && !/\d/.test(x.detail) ? x.detail : '';
+      if (parts.length < 2 || ownName(x.name) || !parts.every(exName)) { nexts.push(x); return; }
+      var d = typeof x.detail === 'string' && !/\d/.test(x.detail) && !Object.keys(L.numsIn(x.detail)).length ? x.detail : '';
       parts.forEach(function (t) { nexts.push({ name: t, detail: d, quote: x.quote }); });
     });
     nexts.forEach(function (x) {
-      var nm = nameOf(x.name); if (!nm || saidNext(nm.name) || proof(x.quote).seg < 0) return;
-      if (someday(x.quote, nm, cut(x.name, 40))) return;
+      var nm = nameOf(x.name); if (!nm || !L.evNorm(nm.name) || saidNext(nm.name) || proof(x.quote).seg < 0) return;   // 글자가 없는 이름(",")은 버린다
+      if (someday(x.quote, nm, cut(x.name, 40))) {
+        // 운동 줄로도 와서 확인 항목에 이미 있으면 그것으로 충분하다. 없으면 흔적 없이 사라지지 않게 한 줄을 남긴다
+        if (!res.suspects.some(function (s) { return U.norm(s.name) === U.norm(nm.name); })) notes.push(vagueNote(nm.name));
+        return;
+      }
       // 근거 문장이 그 운동을 불러야 한다. "다음엔 여덟 개 두 번이 목표"처럼 이름이 빠진 말은 오늘 한 운동일 때만 받는다
       var td = !calls(x.quote, nm, cut(x.name, 40)), d = cut(x.detail, 200);
       if (td && !isToday(nm.name)) { notes.push('다음 수업 운동으로 적힌 ‘' + nm.name + '’' + josa(nm.name, '은', '는') + ' 받아쓴 글에서 이름을 찾지 못해 넣지 않았습니다.'); return; }

@@ -244,6 +244,8 @@
       if (j && typeof j === 'object' && (j.stt || j.claude)) setCaps(readCaps(j, Date.now()), CAPS_OK);
       else setCaps(noCaps(Date.now()), CAPS_NG);
     } catch (e) {
+      // 기다리는 사이에 다른 물음("연결 확인" 등)이 새 답을 받았으면 그 답을 그대로 둔다: 늦게 실패한 물음이 옛 값으로 덮지 않게
+      if (caps !== old) return;
       // 잠깐 끊긴 것뿐이면 조금 전에 확인한 값을 그대로 쓴다(그 사이 서버가 바뀌었어도 안 되는 길은 다음 길로 넘어간다)
       if (!force && old.at) setCaps(old, CAPS_NG); else setCaps(noCaps(0), CAPS_NG);
     }

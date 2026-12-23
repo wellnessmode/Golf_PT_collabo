@@ -155,6 +155,31 @@ test('caps: 기본값·캐시·강제·옛 서버·잠깐 끊김', async () => {
   fresh({ session: { ngpt_caps: JSON.stringify(Object.assign({}, saved, { until: 1 })) }, ver: null, on: () => js({}) });
   assert.strictEqual((await AI.capsLoad()).claude.v, 0); await AI.capsLoad(); assert.strictEqual(fresh.ver, 1);
 });
+test('caps: 물은 지 10분(답을 못 받았으면 2분)이 지나야 다시 묻고, 늦게 실패한 물음이 새 답을 덮지 않는다', async () => {
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  const min = (m) => { shift = m * 60000; };
+  try {
+    // 새 서버의 답을 받았다: 10분
+    fresh({ ver: VER_S, on: () => js({}) }); await AI.capsLoad(); assert.strictEqual(fresh.ver, 1);
+    min(9); await AI.capsLoad(); assert.strictEqual(fresh.ver, 1, '9분 뒤에는 묻지 않는다');
+    min(11); assert.strictEqual((await AI.capsLoad()).claude.v, 2); assert.strictEqual(fresh.ver, 2, '11분 뒤에는 다시 묻는다');
+    min(12); await AI.capsLoad(true); assert.strictEqual(fresh.ver, 3, '강제로 물으면("연결 확인") 언제나 바로 묻는다');
+    // 옛 서버(404)이거나 인터넷이 끊겨 답을 받지 못했다: 2분
+    for (const ver of [null, () => { throw new TypeError('x'); }]) {
+      min(0); fresh({ ver, on: () => js({}) }); await AI.capsLoad(); assert.strictEqual(fresh.ver, 1);
+      min(1); await AI.capsLoad(); assert.strictEqual(fresh.ver, 1, '1분 뒤에는 묻지 않는다');
+      min(3); await AI.capsLoad(); assert.strictEqual(fresh.ver, 2, '3분 뒤에는 다시 묻는다');
+    }
+    // 설정 화면에 들어오며 보낸 물음이 매달려 있는 사이 "연결 확인"이 새 답을 받았다 → 매달린 물음이 실패로 끝나도 새 답이 남는다
+    min(0); let n = 0, fail = null;
+    fresh({ ver: () => (++n === 1 ? new Promise((_, rej) => { fail = rej; }) : js(VER_S)), on: () => js({}) });
+    const slow = AI.capsLoad(), c = await AI.capsLoad(true);
+    assert.strictEqual(c.claude.v, 2); assert.strictEqual(typeof fail, 'function');
+    fail(new TypeError('timeout')); await slow;
+    assert.strictEqual(AI.caps().claude.v, 2, '새 답이 남는다'); assert.ok(AI.caps().at > 0);
+    min(9); await AI.capsLoad(); assert.strictEqual(fresh.ver, 2, '그 답을 10분 동안 쓴다(실패한 물음의 2분으로 줄지 않는다)');
+  } finally { Date.now = real; }
+});
 test('모델 고르기', async () => {
   fresh({ on: () => js({}) }); assert.strictEqual(AI.modelKey(), 'opus');
   AI.setModelKey('sonnet'); assert.strictEqual(AI.modelKey(), 'sonnet'); AI.setModelKey('없는것'); assert.strictEqual(AI.modelKey(), 'sonnet');

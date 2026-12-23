@@ -1070,7 +1070,7 @@
     var fixed = list.some(function (x) { return !ok(x.k); });
     return '<div class="fld model-fld"><span>AI 정리 모델</span><div class="chips">' + list.map(function (x) {
       return '<button class="chip' + (cur === x.k ? ' on' : '') + '" data-act="aiModel" data-v="' + esc(x.k) + '" aria-pressed="' + (cur === x.k ? 'true' : 'false') + '"' + (ok(x.k) ? '' : ' disabled') + '>' + esc(x.label || x.k) + '</button>';
-    }).join('') + '</div></div><p class="hint">' + (fixed ? '저장 서버에서 허용한 모델만 고를 수 있습니다. ' : '') + 'Opus는 정리한 글이 가장 자세하고 정확합니다. Sonnet은 정리 비용이 절반 이하이고, 글이 조금 짧으며 확인할 운동이 한두 개 더 나올 수 있습니다. 고른 모델을 서버에서 쓸 수 없으면 다른 모델로 넘어가 정리합니다. 어느 모델로 정리했는지는 검토 화면의 AI 정리 칸에 나옵니다.</p>';
+    }).join('') + '</div></div><p class="hint">' + (fixed ? '저장 서버에서 허용한 모델만 고를 수 있습니다. ' : '') + 'Opus는 정리한 글이 가장 자세하고 정확합니다. Sonnet은 정리 비용이 절반 이하이고, 글이 조금 짧으며 “확인이 필요한 항목”이 한두 개 더 나올 수 있습니다. 고른 모델을 서버에서 쓸 수 없으면 다른 모델로 넘어가 정리합니다. 어느 모델로 정리했는지는 검토 화면의 AI 정리 칸에 나옵니다.</p>';
   }
   // 설정: 마지막 녹음 품질 점검 결과(있을 때만). 저장 모양이 달라도 깨지지 않게 아는 값만 읽는다.
   function micCheckRow(mc) {
@@ -1079,10 +1079,18 @@
     if (!v && !at) return '';
     return '<div class="conn"><span class="conn-l">최근 품질 점검</span><span class="conn-v">' + (at ? U.mdw(at) + ' ' + U.hm(at) : '') + (v ? (at ? ' · ' : '') + esc(v) : '') + '</span></div>';
   }
+  // 설정: "연결 상태" 카드. 입력 칸이 없는 카드라, 연결 확인이 끝나거나 서버가 알려 준 값이 새로 오면 이 카드만 바꿔 그린다(app.js connDraw)
+  function connCard() {
+    var use = has(NG.AI, 'usage') ? tryFn(function () { return NG.AI.usage(); }, null) : null;
+    if (!use) use = { stt: 0, sttCap: '-', ai: 0, aiCap: '-' };
+    return '<section class="card" id="conn-card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) + sttEngineRow() + (ui.conn.ai2 ? connRow('새 AI 모델', ui.conn.ai2) : '') + lastAiRow() +
+      '<div class="legend"><span><i class="dot good"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
+      '<p class="hint">' + (newServer() ? '하루 사용 횟수는 이 기기마다 위 숫자까지입니다. 저장 서버의 하루 한도는 피티앤골프 앱과 따로 셉니다.' : '피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다.') + ' AI 확인은 짧은 호출을 1~2회 사용합니다.</p>' + aiModelFld() + '</section>';
+  }
+  V.connCard = connCard;
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
-    var seg = [180, 300], use = has(NG.AI, 'usage') ? tryFn(function () { return NG.AI.usage(); }, null) : null;
-    if (!use) use = { stt: 0, sttCap: '-', ai: 0, aiCap: '-' };
+    var seg = [180, 300];
     return topMain() + '<main class="page">' + moveCard() + acctCard() +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
       '<section class="card"><h2>수업</h2><label class="fld"><span>수업 시간(분)</span><input type="text" inputmode="numeric" data-inp="set" data-k="lessonMin" value="' + esc(st.lessonMin) + '"></label><p class="hint">자동 확인 흐름을 바로 보려면 1로 바꾸고 수업을 시작하면 1분 뒤 자동 종료됩니다. 확인 후 50으로 되돌리세요.</p>' +
@@ -1095,9 +1103,7 @@
       micCheckRow(st.micCheck) +
       '<div class="tog"><span>녹음이 끊기거나 소리가 안 들어오면 알림<small>소리와 진동으로 알립니다. 진동은 안드로이드만 됩니다.</small></span><button class="switch' + (st.beep !== false ? ' on' : '') + '" data-act="setToggle" data-k="beep" role="switch" aria-checked="' + (st.beep !== false) + '"><i></i></button></div>' +
       '<p class="hint">무선 마이크를 쓸 때: 수신기를 폰에 꽂고 “고르기·시험”에서 “녹음 품질 점검(8초)”으로 소리 크기와 받아쓴 결과를 확인하세요. “폰 소음 제거 쓰기”는 꺼 둡니다. 수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다. 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름이 나옵니다.</p></section>' +
-      '<section class="card"><div class="card-h"><h2>연결 상태</h2><button class="btn ghost sm" data-act="connCheck"' + (ui.conn.busy ? ' disabled' : '') + '>' + (ui.conn.busy ? '확인 중' : '연결 확인') + '</button></div>' + connRow('받아쓰기 서버', ui.conn.stt) + connRow('AI 정리 서버', ui.conn.ai) + sttEngineRow() + (ui.conn.ai2 ? connRow('새 AI 모델', ui.conn.ai2) : '') + lastAiRow() +
-      '<div class="legend"><span><i class="dot good"></i>준비됨</span><span><i class="dot bad"></i>문제 있음</span><span><i class="dot off"></i>확인 전</span></div><div class="conn"><span class="conn-l">오늘 이 기기 사용량</span><span class="conn-v">받아쓰기 ' + use.stt + ' / ' + use.sttCap + '회 · AI 정리 ' + use.ai + ' / ' + use.aiCap + '회</span></div>' +
-      '<p class="hint">' + (newServer() ? '하루 사용 횟수는 이 기기마다 위 숫자까지입니다. 저장 서버의 하루 한도는 피티앤골프 앱과 따로 셉니다.' : '피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다.') + ' AI 확인은 짧은 호출을 1~2회 사용합니다.</p>' + aiModelFld() + '</section>' +
+      connCard() +
       crmCard() + ibCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +

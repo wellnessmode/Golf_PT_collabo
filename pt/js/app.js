@@ -179,14 +179,20 @@
     fitAreas(app);
   }
   NG.render = render; NG.go = go;
-  // 설정 화면의 "AI 정리 모델" 칸과 받아쓰기 엔진 줄은 저장 서버가 알려 준 값으로 그린다. 그 화면에 들어올 때와 그 화면인 채 앱으로 돌아올 때
-  // 서버에 다시 묻고(10분 안에 물었으면 묻지 않는다), 답이 새로 왔으면 다시 그린다: 서버에서 허용 모델을 바꾼 뒤에도 켜진 칸이 실제로 보내는 모델과 같게.
+  // 설정 화면의 "연결 상태" 카드만 다시 그린다(연결 확인 결과, 받아쓰기 엔진, AI 정리 모델 칸). 이 카드에는 입력 칸이 없다.
+  // 화면을 통째로 다시 그리면 저장 전인 칸(CRM 주소·연결 열쇠, 인바디 코드)이 지워지고, 열어 둔 파일 고르기(백업 가져오기·합치기)의 칸이 화면에서 떨어져 나가 고른 파일이 버려진다.
+  // 카드만 바꾸므로 다른 칸을 치는 중이어도, 창이 열려 있어도 건너뛰지 않는다
+  function connDraw() {
+    var c = $('conn-card');
+    if (cur.name === 'settings' && c && has(V, 'connCard')) c.outerHTML = V.connCard();
+  }
+  // 그 카드의 "AI 정리 모델" 칸과 받아쓰기 엔진 줄은 저장 서버가 알려 준 값으로 그린다. 설정 화면에 들어올 때와 그 화면인 채 앱으로 돌아올 때
+  // 서버에 다시 묻고, 답이 새로 왔으면 카드를 다시 그린다: 서버에서 허용 모델을 바꾼 뒤에도 켜진 칸이 실제로 보내는 모델과 같게.
+  // 물은 지 10분이 안 됐으면(답을 받지 못했으면 2분) 다시 묻지 않고 조금 전 값을 쓴다. "연결 확인"은 언제나 바로 다시 묻는다
   function capsFresh() {
     if (!has(AI, 'capsLoad') || !has(AI, 'caps')) return;
     var was = AI.caps().at;
-    try { AI.capsLoad(false).then(function () {
-      if (cur.name === 'settings' && !sheetOpen && !typing() && AI.caps().at !== was) render(true);
-    }, function () { }); } catch (e) { }
+    try { AI.capsLoad(false).then(function () { if (AI.caps().at !== was) connDraw(); }, function () { }); } catch (e) { }
   }
 
   // ---------- 동의 화면: 끝까지 내려야 단추가 켜진다 ----------
@@ -3812,7 +3818,7 @@
   A.segSec = function (el) { S.set.segSec = Math.max(180, +el.getAttribute('data-v') || 180); M.saveSet(); render(true); };
   A.connCheck = async function () {
     if (ui.conn.busy) return;
-    ui.conn = { stt: null, ai: null, stt2: null, ai2: null, busy: true }; if (cur.name === 'settings') render(true);
+    ui.conn = { stt: null, ai: null, stt2: null, ai2: null, busy: true }; connDraw();
     var stt = null, ai = null, stt2 = null, ai2 = null;
     try { stt = await AI.checkStt(); } catch (e) { stt = { ok: false, msg: (e && e.message) || '확인하지 못했습니다.' }; }
     try { ai = await AI.checkAi(); } catch (e) { ai = { ok: false, msg: (e && e.message) || '확인하지 못했습니다.' }; }
@@ -3820,15 +3826,17 @@
     try { if (has(AI, 'capsLoad')) { var c = await AI.capsLoad(true); if (c && c.stt && c.at) stt2 = { v: c.stt.v || 0, engines: c.stt.engines || [] }; } } catch (e) { stt2 = null; }
     try { if (has(AI, 'checkAi2')) ai2 = await AI.checkAi2(); } catch (e) { ai2 = { ok: false, msg: (e && e.message) || '확인하지 못했습니다.' }; }
     ui.conn = { stt: stt, ai: ai, stt2: stt2, ai2: ai2, busy: false };
-    if (cur.name === 'settings') render(true);
+    connDraw();
   };
   // AI 정리 모델 고르기(opus 가장 정확 · sonnet 빠르고 저렴). 저장 서버가 허용하지 않는 모델은 고르지 않는다(칸도 눌리지 않게 그려진다).
   A.aiModel = function (el) {
     var k = el.getAttribute('data-v') === 'sonnet' ? 'sonnet' : 'opus';
-    if (has(AI, 'modelOk') && !AI.modelOk(k)) { render(true); return; }   // 화면이 옛 목록으로 그려져 있었으면 지금 값으로 다시 그린다
+    if (has(AI, 'modelOk') && !AI.modelOk(k)) { connDraw(); return; }   // 화면이 옛 목록으로 그려져 있었으면 지금 값으로 다시 그린다
+    // 서버가 정해 줘서 켜져 있던 칸(골라 둔 모델과 다르다)을 누른 것은 새로 고른 것이 아니다: 골라 둔 값을 덮지 않아야 서버가 풀었을 때 그 모델로 돌아온다
+    if (el.getAttribute('aria-pressed') === 'true' && has(AI, 'modelKey') && AI.modelKey() !== k) { connDraw(); return; }
     if (has(AI, 'setModelKey')) AI.setModelKey(k);
     if (ui.conn) ui.conn.ai2 = null;
-    render(true);
+    connDraw();
   };
   A.exportData = async function () {
     M.flush();
