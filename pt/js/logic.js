@@ -920,15 +920,23 @@
     return false;
   }
   // 트레이너가 새로 말한 글이 이 운동을 부르는가(벤치 = 벤치프레스). 아님·빼기로 답한 운동을 다시 찾게 할지 정할 때 쓴다.
-  // 다른 운동의 이름으로 쓰인 낱말은 치지 않는다: "숄더 프레스"의 프레스는 레그 프레스가 아니고, "고블릿 스쿼트"는 스쿼트를 부른 것이 아니다
+  // 다른 운동의 이름으로 쓰인 낱말은 치지 않는다: "숄더 프레스"의 프레스는 레그 프레스가 아니고, "고블릿 스쿼트"는 스쿼트를 부른 것이 아니다.
+  // 제 이름이 그대로 나오면 그 안에 다른 운동의 이름이 들어 있어도 부른 것이다("사이드 플랭크"의 플랭크, "덤벨 벤치프레스"의 벤치프레스).
+  // 줄여 부른 말에 다른 말이 붙어 있어도 알아듣는다: "벤치까지", "벤치했습니다", "벤치40킬로"
+  var SAID_TAIL = /(?:까지|부터|요|(?:했|였|이었)[\uac00-\ud7a3]*|\d[0-9A-Za-z\uac00-\ud7a3.]*)$/, SAID_JOSA = /(?:이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만)$/;
   L.callsEx = function (text, name) {
     var nm = nameOf(name); if (!nm) return false;
-    var ws = stripSpk(String(text || '')).split(/[^0-9A-Za-z\uac00-\ud7a3]+/).filter(Boolean), me = U.norm(nm.name);
-    for (var n = 3; n; n--) for (var i = 0; i + n <= ws.length; i++) {
-      var w = ws.slice(i, i + n).join(' '), x = w.indexOf('|') < 0 && (exExact(w) || exExact(w.replace(/(?:이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만)$/, '')));
-      if (x && U.norm(x.n) !== me) for (var j = 0; j < n; j++) ws[i + j] = '|';
+    var ws = stripSpk(String(text || '')).split(/[^0-9A-Za-z\uac00-\ud7a3]+/).filter(Boolean), me = U.norm(nm.name), me2 = U.norm(name);
+    var cut = function (w) { var b = w.replace(SAID_TAIL, '').trim(); return b.length >= 2 ? b : w; }, mine = function (w) { var k = U.norm(w); return !!k && (k === me || k === me2); };
+    for (var n = 5; n; n--) for (var i = 0; i + n <= ws.length; i++) {   // 다섯 낱말까지: 긴 이름(싱글 레그 힙 쓰러스트)도 통째로 한 운동으로 본다
+      var w = ws.slice(i, i + n).join(' '); if (w.indexOf('|') >= 0) continue;
+      var fs = [w, w.replace(SAID_JOSA, ''), cut(w), cut(w).replace(SAID_JOSA, '')], x = null;   // "풀다운이요" → 풀다운, "벤치도요" → 벤치
+      if (fs.some(mine)) return true;
+      fs.some(function (f) { x = exExact(f); return !!x; });
+      if (x) { if (U.norm(x.n) === me) return true; for (var j = 0; j < n; j++) ws[i + j] = '|'; }
     }
-    return ws.join(' ').split('|').some(function (t) { return !!t.trim() && calls(t, nm, name); });
+    var rest = function (l) { return l.join(' ').split('|').some(function (t) { return !!t.trim() && calls(t, nm, name); }); };
+    return rest(ws) || rest(ws.map(function (w) { return w === '|' ? w : cut(w); }));
   };
   // 모델이 "했다"고 적었지만 근거 문장 스스로가 오늘 한 일이 아니라고 말하는 경우. 사유를 돌려주고, 해당 없으면 ''
   // 하지 않는다("안 할게요", "빼고", "하려고 했는데 … 못 했네요"), 앞으로 한다("다음 시간에", "나중에"), 집에서 한다, 지난 일이다("어제 … 했어요")
@@ -1971,7 +1979,7 @@
       }).filter(function (x) { return x.entries.length; }),
       known_exercises: L.knownExercises(all, 40)
     };
-    if (tf && (ho || !hasHealth(tf))) o.trainer_focus = tf;
+    if (tf && (ho || !hasHealth(tf))) o.trainer_focus = tf;   // 목표·다음에 하겠다는 말과 같은 규칙: 건강 정보 동의가 없으면 건강 낱말이 든 초점은 보내지 않는다
     return o;
   };
   // AI 가 준 계획(raw: {focus, items:[{name,sets,reps,weight,unit,note}]})을 앱 형식으로. healthOk 가 false 이면 건강 내용이 든 초점·메모는 비운다.

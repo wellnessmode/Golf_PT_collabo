@@ -20,6 +20,7 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
     conf('wait', 'm_a', { entries: planned('wait'), next: carry(), ai2: null }),
     conf('empty', 'm_b', { entries: [], ai2: null }),
     conf('during', 'm_a', { entries: [sq('during')], next: { focus: '', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: PLUS }] } }),
+    conf('stay', 'm_a', { entries: [sq('stay')], next: { focus: '', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: PLUS }] } }),
     conf('clear', 'm_a', { entries: [sq('clear')], next: aiPlan('상체와 코어를 함께') }),
     conf('named', 'm_a', { entries: [sq('named'), off(row('named', '런지', '하체', [[null, 10], [null, 10]], { src: 'ai', need: true, touched: false, aiNew: true, ai: { q: '런지 맨몸으로 10개씩 두 세트 할게요', seg: 2, conf: 'high', said: '런지' }, fb: { w: '', f: '', c: [] } }))], next: aiPlan('상체와 코어를 함께') }),
     conf('rowed', 'm_a', { entries: planned('rowed'), next: carry(), ai2: null }),
@@ -71,6 +72,18 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   await t.act('planAi').click(); await sent('plan', n2); await page.fill(F, '하체 한 번 더'); await blur(); await t.waitPlan('during'); await t.sleep(300);
   const p2 = t.aiCalls('plan').slice(n2); eq(p2.map((r) => input(r).trainer_focus || null), [null, '하체 한 번 더'], '처음에는 없던 초점을 두 번째에 보낸다');
   eq([await plan(), await focus(), /그대로 두었습니다/.test(await toast())], [['레그 프레스/3/15/60'], '하체 한 번 더', false], '적은 초점에 맞춘 줄이 들어온다');
+
+  step('초점 칸에 커서를 둔 채 일지 확정을 눌러도 기다리기는 끝난다');
+  // 아이폰처럼 커서를 옮기지 않고 누른다
+  const press = async (sel) => { await page.evaluate((q) => document.querySelector(q).click(), sel); await t.sleep(300); }, onFocus = () => page.evaluate((q) => document.activeElement === document.querySelector(q), F);
+  await open('stay'); const n9 = t.aiCalls('plan').length;
+  t.script.plan = [{ json: D.PLAN, delay: 600 }, { json: { focus: '하체 근력을 이어 갑니다', items: [{ name: '레그 프레스', sets: 3, reps: 15, weight: 60, unit: 'rep', note: '하체' }] }, delay: 300 }];
+  await press('#app [data-act="planAi"]'); await sent('plan', n9); await page.click(F); await page.keyboard.type('상체 위주로'); await t.sleep(1400);
+  eq([(await t.s('stay')).planState, t.aiCalls('plan').length - n9, await onFocus()], ['run', 1, true], '(커서가 초점 칸에 있는 동안에는 적는 것을 기다린다)');
+  await press('#app [data-act="finalize"]'); eq(await t.sheetTitle(), '다음 수업 계획을 아직 만드는 중입니다', '확정을 누르면 계획을 기다릴지 묻는다'); await press('#sheet-root [data-act="finPlanWait"]');
+  await t.until(async () => !(await t.sheetTitle()), 8000, '기다리던 창이 닫힘'); await t.sleep(300);
+  eq([t.aiCalls('plan').slice(n9).map((r) => input(r).trainer_focus || null), await plan(), await focus(), /다음 수업 계획이 만들어졌습니다/.test(await toast())], [[null, '상체 위주로'], ['레그 프레스/3/15/60'], '상체 위주로', true], '기다리기가 끝나고, 적은 초점에 맞춘 계획이 보인다');
+  await t.sleep(700); await fin(); eq([(await t.s('stay')).status, await np('stay')], ['done', ['상체 위주로', ['레그 프레스 60kg × 15회 × 3세트']]], '본 계획이 그대로 나간다');
 
   step('지운 초점은 저절로 돌아오지 않는다. AI로 다시 짜기를 누르면 채운다');
   await open('clear'); await page.fill(F, ''); await blur(); t.script.organize = [{ json: LESSON }]; t.script.plan = [{ json: D.PLAN }]; const n3 = t.aiCalls('organize').length;
