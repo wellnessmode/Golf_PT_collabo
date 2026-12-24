@@ -438,9 +438,10 @@ async function ptSttTests() {
       ['key', await g({ error: { code: 400, message: 'API key not valid. Please pass a valid API key. ' + GEM, details: [{ reason: 'API_KEY_INVALID' }] } }, 400)],
       ['geo', await o('gpt', { error: { code: 'unsupported_country_region_territory', message: 'Country, region, or territory not supported' } }, 403)],
       ['phone', await o('gpt', { error: { code: 'verification_required', message: 'Please verify ' + OR } }, 403)],
-      ['data', await o('mai', { error: { message: 'No endpoints found matching your data policy (Paid model training)', code: 404 } }, 404)],
+      ['data', await o('gpt', { error: { message: 'No endpoints found matching your data policy (Paid model training)', code: 404 } }, 404)],
+      ['data', await o('mai', { error: { message: 'No endpoints found matching your data policy (Zero data retention)', code: 404 } }, 404), 2],
     ];
-    rows.forEach(([w, x], i) => { assert.deepEqual([x.r.status, x.r.json.tried.length, x.r.json.tried[0].w, x.calls.length], [502, 1, w, 1], w + ' ' + i); clean(x); });
+    rows.forEach(([w, x, n = 1], i) => { assert.deepEqual([x.r.status, x.r.json.tried.length, x.r.json.tried[0].w, x.calls.length], [502, n, w, n], w + ' ' + i); clean(x); });
     assert.equal(rows[0][1].r.json.at, 'HKG', '요청을 처리한 지점을 알려 앱이 까닭을 적는다'); assert.equal(rows[2][1].r.json.at, '');
   });
   await t('PT 받아쓰기 비교: 유료 셋은 OpenRouter 열쇠 하나로 부르고, 학습에 쓰지 않는 곳으로만 보낸다', async () => {
@@ -449,7 +450,7 @@ async function ptSttTests() {
       const x = await run(id, () => jsonRes({ text: ' 스쿼트  오십으로 네 세트 ', usage: { seconds: 12.34, cost: 0.0003 } })), c = x.calls[0];
       assert.deepEqual([x.r.status, x.r.json.cmp, x.r.json.engine, x.r.json.text, x.r.json.dur, x.calls.length], [200, id, model, '스쿼트 오십으로 네 세트', 12.3, 1], id);
       assert.equal(c.url, 'https://openrouter.ai/api/v1/audio/transcriptions'); assert.equal(c.headers.authorization, 'Bearer ' + OR);
-      assert.deepEqual(c.form, { model, file: { name: 'rec.m4a', type: 'audio/mp4', size: 4000 }, language: 'ko', response_format: 'json', provider: '{"data_collection":"deny"}' }, id + ' 힌트 문장 없음');
+      assert.deepEqual(c.form, { model, file: { name: 'rec.m4a', type: 'audio/mp4', size: 4000 }, language: 'ko', response_format: 'json', provider: { gpt: '{"data_collection":"deny"}', mai: '{"zdr":true,"data_collection":"deny"}', scribe: '{"zdr":true,"data_collection":"deny","options":{"elevenlabs":{"tag_audio_events":false}}}' }[id] }, id + ' 힌트 문장 없음, 소리를 남기지 않는 곳이 있으면 그곳으로만');
       assert.ok(c.signal); clean(x);
     }
     assert.equal((await run('scribe', () => jsonRes({ text: 'x' }), { ELEVENLABS_API_KEY: EL })).r.json.engine, 'scribe_v3', 'ElevenLabs 열쇠가 있으면 거치지 않고 바로');
@@ -457,7 +458,10 @@ async function ptSttTests() {
     assert.deepEqual([pay.r.status, pay.r.json.tried[0].st, pay.r.json.tried[0].q], [502, 402, 1], '잔액이 없음');
     const bad = await run('mai', () => jsonRes({ error: { code: 400, message: 'Unsupported file format: could not decode audio' } }, 400));
     assert.deepEqual([bad.r.json.tried[0].st, bad.r.json.tried[0].bad], [400, 1], '형식을 못 읽는다는 답은 앱이 다른 형식으로 다시 보낼 수 있게 표시한다');
-    assert.equal((await run('gpt', () => jsonRes({ error: { message: 'x' } }))).r.json.tried[0].err, 'parse', '200 인데 글이 없으면 실패');
+    assert.equal((await run('gpt', () => jsonRes({ ok: 1 }))).r.json.tried[0].err, 'parse', '200 인데 글이 없으면 실패');
+    { const x = await run('mai', () => jsonRes({ text: '', error: { message: 'Provider returned 524', code: 524 } })); assert.deepEqual([x.r.status, x.r.json.tried.length, x.r.json.tried[0].st, x.r.json.tried[0].d.includes('524')], [502, 1, 524, true], '업체의 실패를 200 으로 전해도 빈 글로 보지 않는다'); }
+    { let n = 0; const x = await run('scribe', () => (++n === 1 ? jsonRes({ error: { message: 'No endpoints found matching your data policy (Zero data retention). Configure: https://openrouter.ai/settings/privacy', code: 404 } }, 404) : jsonRes({ text: '스쿼트 갈게요', usage: { seconds: 3 } })));
+      assert.deepEqual([x.r.status, x.r.json.text, x.calls.map((c) => JSON.parse(c.form.provider).zdr || false), x.calls.every((c) => JSON.parse(c.form.provider).data_collection === 'deny')], [200, '스쿼트 갈게요', [true, false], true], '남기지 않는 곳이 없다는 답이면 학습에 쓰지 않는 곳까지 넓혀 한 번 더'); }
     assert.equal((await run('gpt', () => { throw new TypeError('fetch failed'); })).r.json.tried[0].err, 'network');
   });
   await t('PT 받아쓰기 비교: 답이 없는 엔진은 45초에 끊는다', async () => {

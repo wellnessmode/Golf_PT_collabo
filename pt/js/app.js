@@ -940,7 +940,7 @@
       else if (e && e.budget) { Q.items.unshift(it); sttOff(); }
       // 받아쓰기 업체가 붐빔(한도·과부하): 같은 구간을 맨 앞에 두고 서버가 알려 준 시간만큼 기다린다. 실패 횟수로 세지 않는다.
       // 그 시간이 짧아도 네 번째부터는 점점 길게(10초 → 20초 → … 5분) 기다린다: 한도가 찬 동안 서버를 계속 두드리지 않게.
-      else if (e && e.busy) { Q.full = (Q.full || 0) + 1; Q.items.unshift(it); Q.srv = true; Q.hold = t0 + Math.min(600, Math.max(5, Number(e.retry) || 120, Q.full > 3 ? Math.min(300, 5 * Math.pow(2, Math.min(Q.full, 9) - 3)) : 0)) * 1000; }
+      else if (e && e.busy) { S.sttErr += e.lim ? ' 한도가 다시 차는 대로 받아씁니다.' : ' 잠시 뒤 이어서 받아씁니다.'; Q.full = (Q.full || 0) + 1; Q.items.unshift(it); Q.srv = true; Q.hold = t0 + Math.min(600, Math.max(5, Number(e.retry) || 120, Q.full > 3 ? Math.min(300, 5 * Math.pow(2, Math.min(Q.full, 9) - 3)) : 0)) * 1000; }
       // 서버가 이 파일은 소리로 풀 수 없다고 한 구간만 버린다
       else if (e && e.bad) { unkeep(it); var bs = M.session(it.sessionId); if (bs) { bs.sttBad = (bs.sttBad || 0) + 1; M.touchSession(bs); } }
       else if (e && e.fatal) { Q.items.unshift(it); Q.srv = true; Q.hold = t0 + (e.cap ? 1800000 : 600000); }
@@ -3648,7 +3648,7 @@
       micOut('<p class="hint">받아쓰는 중입니다.</p>');
       var t = plainTx(sttRes(await AI.stt(blob, { eng: '' })).text);
       micOut(t ? '<p class="hint">받아쓴 글</p><p class="tx">' + esc(t) + '</p>' : '<p class="hint warn-t">받아쓴 글이 없습니다. 마이크를 입 가까이에 달고 다시 해 보세요.</p>');
-    } catch (e) { micOut('<p class="hint warn-t">' + esc((e && e.message) || '받아쓰기 시험을 하지 못했습니다.') + '</p>'); }
+    } catch (e) { micOut('<p class="hint warn-t">' + esc((e && e.message) || '받아쓰기 시험을 하지 못했습니다.') + (e && e.busy ? ' 잠시 뒤 다시 해 보세요.' : '') + '</p>'); }
     el.disabled = false;
   };
   // ---- 녹음 품질 점검(8초): 수업 녹음과 같은 방식으로 녹음해서 소리 크기·깨짐·파일 상태·받아쓰기 결과를 한 번에 본다
@@ -3683,7 +3683,7 @@
       var chk = null; try { chk = has(Rec, 'check') ? await Rec.check(blob, info.ms || 8000) : null; } catch (e2) { chk = null; }
       chk = chk || {};
       var stt = null, sttErr = '';
-      try { stt = sttRes(await AI.stt(blob, { eng: '' })); } catch (e3) { sttErr = (e3 && e3.message) || '받아쓰기 실패'; }
+      try { stt = sttRes(await AI.stt(blob, { eng: '' })); } catch (e3) { sttErr = ((e3 && e3.message) || '받아쓰기 실패') + (e3 && e3.busy ? ' 잠시 뒤 다시 해 보세요.' : ''); }
       var text = stt ? plainTx(stt.text) : '', match = stt ? Math.max(charMatch(CHECK_SAY, text), charMatch(CHECK_ALT, text)) : null;
       var peak = info.peakDb != null ? info.peakDb : (chk.peakDb != null ? chk.peakDb : null), clip = info.clip != null ? Number(info.clip) * 100 : null;
       var want = (info.ms || 8000) / 1000, got = chk.dur != null ? Number(chk.dur) : null;
@@ -3928,7 +3928,7 @@
     S.set[k] = k === 'lessonMin' ? Math.max(1, Math.min(180, parseInt(el.value, 10) || 50)) : el.value.trim();
     M.saveSet();
   };
-  A.newsOk = function () { S.set.news = V.NEWS; M.saveSet(); render(true); };
+  A.newsOk = function () { S.set.news = V.newsVer(); M.saveSet(); render(true); };
   A.setToggle = function (el) { var k = el.getAttribute('data-k'); S.set[k] = S.set[k] === false; M.saveSet(); render(true); };
   A.segSec = function (el) { S.set.segSec = Math.max(180, +el.getAttribute('data-v') || 180); M.saveSet(); render(true); };
   A.connCheck = async function () {

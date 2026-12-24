@@ -119,7 +119,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: 2026122401, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}), claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
+    return send(res, r, 200, { build: 'repo', rev: 2026122402, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}), claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
   }
 
   // ---------- POST /stt ----------

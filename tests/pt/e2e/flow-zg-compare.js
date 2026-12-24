@@ -14,9 +14,10 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   };
   const shut = () => page.locator('.sheet-f [data-act="sheetClose"]').click();
   t.okNet.push(['/stt', 502], ['/stt', 501]);
-  await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.0' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
 
   step('서버를 올리기 전에는 쓸 수 없다고 말한다');
+  await t.go('#/home'); eq(await page.locator('#news').count(), 0, '2.0 의 안내를 본 폰에는, 비교할 수 있는 서버가 올라오기 전까지 안내가 없다');
   await t.go('#/settings'); await t.act('cmpSheet').click();
   await t.sheet(/저장 서버에 새 파일을 올린 뒤에 쓸 수 있습니다/);
   eq([await t.act('cmpMic').count(), sent().length], [0, 0], '녹음 단추가 없고 아무것도 보내지 않는다');
@@ -72,7 +73,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   await say('free'); await done(6); l = await cards();
   eq([l.map((x) => x[2]).join('').length > 0, l.filter((x) => x[4] === FREE).length, (await runs()).length], [true, 3, 2], '받아쓴 글만 나란히 보이고 남기는 점수가 없다');
   const table = () => page.evaluate(() => Array.from(document.querySelectorAll('#cmp-sum tbody tr')).map((r) => Array.from(r.children).map((c) => c.textContent)));
-  eq(await table(), [['Microsoft MAI 2.5', '100%', '0개', '약 $44', '1번 중 0번 지어냄', '100%', '1'], ['ElevenLabs Scribe v3', '100%', '0개', '약 $88', '1번 중 0번 지어냄', '100%', '1'], ['Groq large-v3', '91%', '0개', '약 $46', '1번 중 1번 지어냄', '97%', '1'], ['Cloudflare Whisper', '91%', '1개', '약 $18', '1번 중 0번 지어냄', '99%', '1'], ['Groq turbo', '64%', '1개', '약 $17', '1번 중 0번 지어냄', '53%', '1']], '지금까지의 점수와 한 달 값을 엔진마다 모아 보인다');
+  eq(await table(), [['Microsoft MAI 2.5', '100%', '0개', '약 $44*', '1번 중 0번 지어냄', '100%', '1'], ['ElevenLabs Scribe v3', '100%', '0개', '약 $88', '1번 중 0번 지어냄', '100%', '1'], ['Groq large-v3', '91%', '0개', '약 $46', '1번 중 1번 지어냄', '97%', '1'], ['Cloudflare Whisper', '91%', '1개', '약 $18', '1번 중 0번 지어냄', '99%', '1'], ['Groq turbo', '64%', '1개', '약 $17', '1번 중 0번 지어냄', '53%', '1']], '지금까지의 점수와 한 달 값을 엔진마다 모아 보인다');
   eq(await t.text('.cmp-say2'), 'Microsoft MAI 2.5, ElevenLabs Scribe v3 점수가 비슷하게 가장 높습니다. 그중 Microsoft MAI 2.5 쪽이 가장 쌉니다. 무료로 쓸 수 있는 것 중에서는 Groq large-v3 점수가 가장 높습니다(맞힌 말 91%). 글을 바꿔 가며 세 번은 읽어야 믿을 수 있는 차이가 됩니다.', '유료와 무료에서 무엇이 나은지 한 문장으로 말한다');
   await t.shot('5-table');
 
@@ -87,6 +88,12 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   await t.act('cmpClear').click(); eq([await t.text('[data-act="cmpClear"]'), (await runs()).length], ['한 번 더 누르면 지웁니다', 3], '한 번으로는 지우지 않는다');
   await t.act('cmpClear').click(); await t.wait(() => !document.querySelector('#cmp-sum table'), null, 3000, '점수 표가 사라짐');
   eq((await t.db('kv')).filter((x) => x.key === 'settings').map((x) => x.val.sttCmp), [[]], '저장된 점수도 지워진다'); await shut();
+
+  step('안내 카드: 비교할 수 있는 서버가 올라오면 한 줄이 나오고, 확인하면 다시 나오지 않는다');
+  await t.go('#/home'); await page.waitForSelector('#news');
+  eq([await t.text('#news h2'), await page.locator('#news li').count(), /설정 → 마이크 → “받아쓰기 비교”/.test(await t.text('#news'))], ['2.1에서 달라진 점', 1, true], '2.0 의 안내를 본 폰에는 새로 더해진 것만'); await t.shot('6-news');
+  await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐');
+  await t.reload(); await t.go('#/home'); await t.sleep(700); eq([await page.locator('#news').count(), await page.evaluate(() => window.NG.S.set.news)], [0, '2.1'], '다시 열어도 나오지 않는다');
 
   step('수업 중에는 열지 않는다');
   await t.startLesson('m_a'); await page.evaluate(() => window.NG.A.cmpSheet());

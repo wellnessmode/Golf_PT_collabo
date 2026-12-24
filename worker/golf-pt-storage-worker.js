@@ -881,7 +881,7 @@ const STT_CFDAY_RE = /daily free allocation/i;
 const STT_WHY = [
   ['geo', /location is not supported|unsupported[_ ]country|country, region,? or territory|(?:not available|unavailable) in (?:your|this) (?:region|country)/i],
   ['phone', /verification_required/i],
-  ['data', /data policy|data_collection/i],
+  ['data', /data policy|data_collection|zero data retention|\bzdr\b/i],
   ['key', /api[_ ]?key[_ ](?:not[_ ]valid|invalid)|invalid[_ ]api[_ ]key/i],
 ];
 function sttNote(rec, r, env) {
@@ -1133,26 +1133,37 @@ function geminiText(o) {
 }
 // 엔진 F — OpenRouter 를 거쳐 부르는 유료 엔진(열쇠 하나로 여러 업체)
 async function sttRouterPt(env, snd, model, ms, tried) {
-  const fd = new FormData();
-  fd.append('model', model);
-  fd.append('file', snd.file);
-  fd.append('language', 'ko');
-  fd.append('response_format', 'json');
-  fd.append('provider', '{"data_collection":"deny"}');   // 받은 소리를 학습에 쓰지 않는 곳으로만
-  const t0 = Date.now();
-  const r = await fetchTimed('https://openrouter.ai/api/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: { 'Authorization': 'Bearer ' + env.OPENROUTER_API_KEY },
-    body: fd,
-  }, ms);
-  const rec = { e: model, st: r.st, ms: Date.now() - t0 };
-  tried.push(rec);
-  if (r.ok) {
-    const out = objOf(r.text);
-    if (!out || typeof out.text !== 'string') { rec.err = 'parse'; if (out && out.error) sttNote(rec, r, env); return null; }
-    return plainPtResult(model, out.text, out.usage && out.usage.seconds);
+  const until = Date.now() + ms, deny = { data_collection: 'deny' };   // 받은 소리를 학습에 쓰지 않는 곳으로만
+  // 소리를 남기지 않는 곳(zdr)이 있는 모델은 먼저 그곳으로만 보내고, 그런 곳이 없다는 답이면 '학습에 쓰지 않는 곳'까지 넓힌다
+  const rules = model.indexOf('openai/') === 0 ? [deny] : [{ zdr: true, data_collection: 'deny' }, deny];
+  for (let n = 0; n < rules.length; n++) {
+    const left = until - Date.now();
+    if (left < 300) { tried.push({ e: model, st: 0, ms: 0, err: 'timeout' }); return null; }
+    const fd = new FormData();
+    fd.append('model', model);
+    fd.append('file', snd.file);
+    fd.append('language', 'ko');
+    fd.append('response_format', 'json');
+    // "(음악)" 같은 소리 표시를 글에 섞지 않게 한다(ElevenLabs 만 따로 말해야 한다)
+    fd.append('provider', JSON.stringify(model.indexOf('elevenlabs/') === 0 ? { ...rules[n], options: { elevenlabs: { tag_audio_events: false } } } : rules[n]));
+    const t0 = Date.now();
+    const r = await fetchTimed('https://openrouter.ai/api/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + env.OPENROUTER_API_KEY },
+      body: fd,
+    }, left);
+    const rec = { e: model, st: r.st, ms: Date.now() - t0 };
+    tried.push(rec);
+    if (r.st === 0) { rec.err = r.timeout ? 'timeout' : 'network'; return null; }
+    if (r.ok) {
+      const out = objOf(r.text), no = out && out.error;
+      if (out && !no && typeof out.text === 'string') return plainPtResult(model, out.text, out.usage && out.usage.seconds);
+      if (!no) { rec.err = 'parse'; return null; }
+      rec.st = r.st = Number(no.code) >= 400 ? Number(no.code) : 502;   // 업체의 실패를 200 으로 전하는 일이 있다: 빈 글로 보지 않는다
+    }
+    sttNote(rec, r, env);
+    if (rec.w !== 'data') return null;
   }
-  if (r.st === 0) rec.err = r.timeout ? 'timeout' : 'network'; else sttNote(rec, r, env);
   return null;
 }
 function groqPtResult(model, out) {

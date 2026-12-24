@@ -734,7 +734,7 @@
       if ((st === 503 && j && j.error === 'stt-upstream-busy') || (st === 502 && /groq 429/i.test(res.text))) {
         var full = busyOf(j), lim = L.sttLim(full.lim);
         giveBack('stt');
-        er = new Error(lim ? '받아쓰기 업체의 한도(' + lim + ')를 다 썼습니다. 한도가 다시 차는 대로 받아씁니다.' : '받아쓰기 서버가 붐빕니다. 잠시 뒤 이어서 받아씁니다.');
+        er = new Error(lim ? '받아쓰기 업체의 한도(' + lim + ')를 다 썼습니다.' : '받아쓰기 서버가 붐빕니다.');   // 다음에 어떻게 되는지는 부르는 쪽이 덧붙인다(대기열은 이어서 받아쓰고, 시험 녹음은 다시 해야 한다)
         er.busy = true; er.retry = full.retry; er.lim = full.lim; throw er;
       }
       if (st === 422 && j && j.error === 'stt-bad-audio') { er = new Error('소리로 풀 수 없는 녹음 구간입니다(422)'); er.bad = true; throw er; }

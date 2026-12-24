@@ -213,19 +213,24 @@
   V.moveCard = moveCard;
   // 저장 서버가 2.0 판인지(PT 앱의 하루 횟수를 골프 앱과 따로 센다)
   function newServer() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Number(c.stt.v) >= 2); }
-  // 1.x 를 쓰던 폰이 2.0 으로 올라온 뒤 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
+  // 업데이트한 폰에 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
+  // 2.0 의 안내를 이미 본 폰에는 2.1 에서 더해진 것(받아쓰기 비교)만, 그 기능이 있는 서버가 올라온 뒤에 보인다.
+  function cmpReady() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Array.isArray(c.stt.cmp) && c.stt.cmp.length); }
+  V.newsVer = function () { return cmpReady() ? NEWS : '2.0'; };
   function newsCard() {
-    if (S.set.news === NEWS || !S.members.some(function (m) { return !m.sample; })) return '';
-    return '<section class="card news" id="news"><h2>2.0에서 달라진 점</h2><ol class="help">' +
+    var old = S.set.news !== '2.0' && S.set.news !== NEWS, cmp = cmpReady();
+    if (S.set.news === NEWS || (!old && !cmp) || !S.members.some(function (m) { return !m.sample; })) return '';
+    return '<section class="card news" id="news"><h2>' + (old ? '이번 업데이트에서 달라진 점' : '2.1에서 달라진 점') + '</h2><ol class="help">' + (!old ? '' :
       '<li>수업이 끝나면 AI가 찾은 운동이 나옵니다. 오늘 한 운동이면 “맞음”, 아니면 “아님”을 누르세요. 맞음을 누른 운동만 회원에게 보입니다.</li>' +
       '<li>받아쓴 글이 부족하면 “말로 정리하기”를 누르고 오늘 한 운동을 30초쯤 말하세요. 그 말로 일지를 채웁니다.</li>' +
       '<li>내용이 비었거나 틀리게 나간 지난 일지는 그 수업을 열고 “일지 다시 고치기”를 누르면 고칠 수 있습니다. 회원에게 보낸 주소는 그대로입니다.</li>' +
       '<li>무선 마이크는 수업 전에 설정의 “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
-      (scribeOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '') +
+      (scribeOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
+      (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '') +
       '</ol><div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
   }
   V.newsCard = newsCard;
-  var NEWS = V.NEWS = '2.0';
+  var NEWS = V.NEWS = '2.1';
   // 오늘 화면 맨 위 숫자 4개: 오늘·이번 주(월요일부터)·이번 달 확정 수업, 담당 회원
   function statStrip() {
     var now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -1099,11 +1104,13 @@
   V.cmpRuns = cmpRuns;
   // 엔진 이름 옆의 꼬리표와 값: 무료로 쓸 수 있는 만큼, 50분 수업 하나의 값, 한 달에 수업 500개일 때의 값
   function engTag(e) { return e.usd == null ? '' : '<span class="tag' + (e.day ? ' free' : '') + '">' + (e.day ? '무료 하루 ' + e.day + '수업' : e.free ? '시험은 무료' : '유료') + '</span>'; }
-  function engCost(e) { return usd50(e) ? '50분 수업 ' + usd50(e) + (e.mo ? ' · 한 달 500수업이면 약 $' + e.mo : '') : ''; }
+  function engCost(e) { return usd50(e) ? '50분 수업 ' + usd50(e) + (e.mo ? ' · 한 달 500수업이면 약 $' + e.mo : '') + (e.till ? ' (행사 값)' : '') : ''; }
+  // 값이 언제까지인지 정해져 있는 엔진이 표에 있으면 표 아래에 적는다
+  function tillNote(l) { return l.filter(function (x) { return x.e.till && x.e.mo; }).map(function (x) { return '* ' + x.e.n + '의 값은 ' + x.e.till + '.'; }).join(' '); }
   function engRows(on) {
     return '<div class="rows">' + L.STT_ENG.map(function (e) {
       var ok = on.indexOf(e.id) >= 0;
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.n) + ' ' + engTag(e) + '</span><span class="row-s">' + esc([e.d, e.free, engCost(e)].filter(Boolean).join('. ')) + (ok ? '' : '<br>켜는 데 필요한 것: ' + esc(e.on)) + '</span></span><span class="row-r' + (ok ? ' live' : '') + '">' + (ok ? '비교함' : on.length ? '꺼짐' : '') + '</span></div>';
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.n) + ' ' + engTag(e) + '</span><span class="row-s">' + esc([e.d, e.free, engCost(e), e.till].filter(Boolean).join('. ')) + (ok ? '' : '<br>켜는 데 필요한 것: ' + esc(e.on)) + '</span></span><span class="row-r' + (ok ? ' live' : '') + '">' + (ok ? '비교함' : on.length ? '꺼짐' : '') + '</span></div>';
     }).join('') + '</div><p class="hint">값은 2026년 12월에 확인한 공개 가격입니다. 무료 한도는 회사가 바꿀 수 있습니다. 켜는 방법은 저장소의 서버 올리기 안내에 있습니다.</p>';
   }
   // 서버가 알려 준 Groq 의 하루 요청 한도로 요금제를 말한다
@@ -1165,8 +1172,8 @@
   function cmpSum(c) {
     var l = cmpSumRows(), say = cmpSay(l); if (!l.length) return '';
     return '<h3 class="cmp-t">지금까지 비교한 점수</h3>' + (say ? '<p class="cmp-say2">' + esc(say) + '</p>' : '') + '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>엔진</th><th>맞힌 말</th><th>읽지 않은 말</th><th>한 달 500수업</th><th>말없이</th><th>글자</th><th>읽은 횟수</th></tr></thead><tbody>' + l.map(function (x) {
-      return '<tr><td>' + esc(x.e.n) + '</td><td>' + pct(x.hit, x.total) + '</td><td>' + (x.n ? x.extra + '개' : '-') + '</td><td>' + (x.e.mo ? '약 $' + x.e.mo : '-') + '</td><td>' + (x.q ? x.q + '번 중 ' + x.qBad + '번 지어냄' : '-') + '</td><td>' + (x.n ? x.acc + '%' : '-') + '</td><td>' + x.n + '</td></tr>';
-    }).join('') + '</tbody></table></div><p class="hint">음악이 나올 때와 옆에서 다른 사람이 말할 때도 해 보세요. 점수만 이 폰에 남고, 소리와 받아쓴 글은 창을 닫으면 사라집니다.</p>' +
+      return '<tr><td>' + esc(x.e.n) + '</td><td>' + pct(x.hit, x.total) + '</td><td>' + (x.n ? x.extra + '개' : '-') + '</td><td>' + (x.e.mo ? '약 $' + x.e.mo + (x.e.till ? '*' : '') : '-') + '</td><td>' + (x.q ? x.q + '번 중 ' + x.qBad + '번 지어냄' : '-') + '</td><td>' + (x.n ? x.acc + '%' : '-') + '</td><td>' + x.n + '</td></tr>';
+    }).join('') + '</tbody></table></div>' + (tillNote(l) ? '<p class="hint">' + esc(tillNote(l)) + '</p>' : '') + '<p class="hint">음악이 나올 때와 옆에서 다른 사람이 말할 때도 해 보세요. 점수만 이 폰에 남고, 소리와 받아쓴 글은 창을 닫으면 사라집니다.</p>' +
       '<button class="btn ghost sm" data-act="cmpClear">' + (c && c.clr ? '한 번 더 누르면 지웁니다' : '점수 지우기') + '</button>';
   }
   V.cmpParts = function (c, on) { return { ctl: cmpCtl(c, on), out: cmpOut(c), sum: cmpSum(c) }; };
@@ -1179,7 +1186,7 @@
       if (x.st === 'ok') out.push(x.t || '(받아쓴 글 없음)');
     });
     var l = cmpSumRows();
-    if (l.length) { out.push('', '지금까지' + (cmpSay(l) ? ': ' + cmpSay(l) : '')); l.forEach(function (x) { out.push(x.e.n + ': ' + x.n + '번 · 맞힌 말 ' + pct(x.hit, x.total) + ' · 읽지 않은 말 ' + x.extra + '개 · 글자 ' + x.acc + '%' + (x.q ? ' · 말없이 ' + x.q + '번 중 ' + x.qBad + '번 지어냄' : '')); }); }
+    if (l.length) { out.push('', '지금까지' + (cmpSay(l) ? ': ' + cmpSay(l) : '')); l.forEach(function (x) { out.push(x.e.n + ': ' + x.n + '번 · 맞힌 말 ' + pct(x.hit, x.total) + ' · 읽지 않은 말 ' + x.extra + '개 · 글자 ' + x.acc + '%' + (x.q ? ' · 말없이 ' + x.q + '번 중 ' + x.qBad + '번 지어냄' : '') + (x.e.mo ? ' · 한 달 500수업이면 약 $' + x.e.mo + (x.e.till ? '*' : '') : '')); }); if (tillNote(l)) out.push(tillNote(l)); }
     return out.join('\n');
   };
   V.settings = function () {

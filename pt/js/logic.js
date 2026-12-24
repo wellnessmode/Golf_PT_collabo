@@ -608,6 +608,8 @@
     return 0;
   }
   // 받아쓴 글에서 지어낸 문장·안내말 메아리·되풀이를 걷어 낸다. 뜻 있는 글자가 2자 미만이면 ''
+  // 받아쓰기가 말이 아니라 소리를 적은 표시: "(음악)", "[박수]", "(music)"
+  var SOUND_RE = /[(\[][^()\[\]\d]{0,12}(?:음악|노래|박수|웃음|기침|한숨|숨소리|소음|잡음|효과음|배경음|침묵|무음|music|singing|applause|laugh|cough|sigh|breath|noise|silence|inaudible)[^()\[\]\d]{0,12}[)\]]/gi;
   L.cleanStt = function (text) {
     var t = String(text == null ? '' : text);
     try { t = t.normalize('NFC'); } catch (e) { }
@@ -615,7 +617,7 @@
       var gap = '[\\s.,!?~…]*';
       _neutralRe = new RegExp(L.evNorm(L.STT_NEUTRAL).split('').join(gap) + gap, 'g');
     }
-    t = t.replace(_neutralRe, ' ');
+    t = t.replace(_neutralRe, ' ').replace(SOUND_RE, ' ');
     t = stripHintEcho(t);
     t = dropStock(t);
     t = t.replace(/\s+([,.])/g, '$1').replace(/([,.])(?:\s*[,.])+/g, '$1').replace(/\s{2,}/g, ' ').replace(/^[\s,.]+/, '').trim();
@@ -3146,8 +3148,8 @@
     { id: 'turbo', n: 'Groq turbo', co: 'Groq', d: '지금까지 쓰던 엔진', usd: 0.04, mo: 17, day: 2, free: '무료로 하루 2수업쯤(골프 앱과 나눠 씀)', on: 'GROQ_API_KEY' },
     { id: 'large', n: 'Groq large-v3', co: 'Groq', d: '새 서버의 기본 엔진', usd: 0.111, mo: 46, day: 2, free: '무료로 하루 2수업쯤', on: 'GROQ_API_KEY' },
     { id: 'cf', n: 'Cloudflare Whisper', co: 'Cloudflare', d: '말이 없는 구간을 잘라 내고 받아쓰는 엔진', usd: 0.031, mo: 18, day: 4, free: '무료로 하루 4수업쯤', on: 'AI 연결(가입과 열쇠 없음)' },
-    { id: 'gemini', n: 'Google Gemini', co: 'Google', d: '구글의 받아쓰기 엔진', usd: 0.19, mo: 79, day: 0, free: '시험은 무료', on: 'GEMINI_API_KEY(무료로 만듦)' },
-    { id: 'mai', n: 'Microsoft MAI 2.5', co: 'Microsoft', d: '한국어 대화 시험에서 틀린 글자가 가장 적었던 엔진', usd: 0.1, mo: 44, day: 0, free: '', on: 'OPENROUTER_API_KEY(5달러 충전)', wav: true },
+    { id: 'gemini', n: 'Google Gemini', co: 'Google', d: '구글의 받아쓰기 엔진', usd: 0.19, mo: 79, day: 0, free: '시험은 무료지만 받은 소리를 구글이 제품 개선에 쓸 수 있음', on: 'GEMINI_API_KEY(무료로 만듦)' },
+    { id: 'mai', n: 'Microsoft MAI 2.5', co: 'Microsoft', d: '한국어 대화 시험에서 틀린 글자가 가장 적었던 엔진', usd: 0.1, mo: 44, day: 0, free: '', till: '2026년 12월 31일까지의 행사 값이고, 그 뒤의 값은 아직 발표되지 않았습니다', on: 'OPENROUTER_API_KEY(5달러 충전)', wav: true },
     { id: 'scribe', n: 'ElevenLabs Scribe v3', co: 'ElevenLabs', d: '말한 사람을 나눠 주는 엔진', usd: 0.2, mo: 88, day: 0, free: '', on: 'OPENROUTER_API_KEY 또는 ELEVENLABS_API_KEY' },
     { id: 'gpt', n: 'OpenAI gpt-transcribe', co: 'OpenAI', d: 'OpenAI 의 받아쓰기 엔진', usd: 0.27, mo: 119, day: 0, free: '', on: 'OPENROUTER_API_KEY(5달러 충전)' }
   ];
