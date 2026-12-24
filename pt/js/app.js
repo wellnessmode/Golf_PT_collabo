@@ -1250,7 +1250,7 @@
     if (cp && cp.phase === 'rec') {
       var ce = $('cmp-el'), cd = Date.now() - cp.at;
       if (ce) ce.textContent = mmss(cd) + ' / ' + mmss(cmpMax(cp));
-      if (cd > 1500 && !clipOn()) cmpStop(cp);
+      if (cd > 1500 && !clipOn()) cmpStop(cp, true);
     }
     var a = $('rec-lv'), b = $('mic-lv'), d = $('recap-lv'), f = $('cmp-lv'); if (!a && !b && !d && !f) return;
     var v = Rec.level(), w = v == null ? 0 : Math.min(100, Math.round(v * 100));
@@ -2576,8 +2576,9 @@
   }
 
   // 말로 기록
+  var VOICE_MAX = 90000;   // 종이 일지의 운동 여덟 개를 읽는 데 40초쯤 걸린다
   function voiceHtml() {
-    var v = ui.voice, h = '<p class="sub">운동 이름, 무게, 횟수, 세트 순서로 말합니다. 예: “벤치프레스 60킬로 10회 3세트”</p>';
+    var v = ui.voice, h = '<p class="sub">운동 이름, 무게, 횟수, 세트 순서로 말합니다. 예: “벤치프레스 60킬로 10회 3세트”. 여러 운동을 이어서 말해도 되고, 이름만 말한 운동도 남습니다.</p>';
     if (v.phase === 'stt') h += '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중입니다.</span></div>';
     else h += '<button class="mic-btn' + (v.phase === 'rec' ? ' on' : '') + '" data-act="voiceMic">' + V.IC.mic + '<span>' + (v.phase === 'rec' ? '말하는 중 · 다 말했으면 누르세요' : '눌러서 말하기') + '</span></button>';
     if (v.err) h += '<p class="rec-err">' + esc(v.err) + '</p>';
@@ -2587,7 +2588,7 @@
       h += '<h3 class="sheet-sub">읽은 결과</h3>';
       if (!v.items.length) h += '<p class="empty">운동 기록을 찾지 못했습니다. “운동 이름 + 무게 + 횟수 + 세트” 순서로 다시 말하거나 글을 고쳐 주세요.</p>';
       else h += '<div class="rows">' + v.items.map(function (it, i) {
-        return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(it.name) + (it.known ? '' : '<span class="tag ai">목록에 없는 이름</span>') + '</span><span class="row-s">' + esc(L.setsSummary(it)) + '</span></span><button class="link danger" data-act="voiceDel" data-i="' + i + '">빼기</button></div>';
+        return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(it.name) + (it.known ? '' : '<span class="tag ai">목록에 없는 이름</span>') + '</span><span class="row-s">' + esc(L.setsSummary(it) || '무게·횟수 없음') + '</span></span><button class="link danger" data-act="voiceDel" data-i="' + i + '">빼기</button></div>';
       }).join('') + '</div><button class="btn primary big wide" data-act="voiceAdd">운동 ' + v.items.length + '개를 기록에 추가</button>';
     }
     return h;
@@ -2606,7 +2607,7 @@
     if ($('voice-text')) v.text = $('voice-text').value;
     if (v.phase === 'rec') {
       clearTimeout(ui.clipT);
-      var cut = v.cut; v.cut = false;
+      var cut = v.cut, end = v.end; v.cut = v.end = false;
       v.phase = 'stt'; voiceRefresh();
       var blob = await Rec.clipStop();
       if (ui.voice !== v) return;
@@ -2615,7 +2616,7 @@
         var vs = curSession(), t = plainTx(sttRes(await AI.stt(blob, { eng: vs && sttNewOk(M.member(vs.memberId)) ? '' : 'groq' })).text);
         if (ui.voice !== v) return;
         if (!t) { v.phase = 'idle'; v.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
-        else { v.text = t; v.items = L.parseVoice(t); v.phase = 'result'; v.err = cut ? '마이크가 바뀌면서 녹음이 끊겨 여기까지만 받아썼습니다. 빠진 운동은 추가한 뒤 다시 말해 주세요.' : ''; }
+        else { v.text = t; v.items = L.parseVoice(t); v.phase = 'result'; v.err = cut || end ? (cut ? '마이크가 바뀌면서 녹음이 끊겨' : '한 번에 말할 수 있는 ' + VOICE_MAX / 1000 + '초가 지나') + ' 여기까지만 받아썼습니다. 빠진 운동은 추가한 뒤 다시 말해 주세요.' : ''; }
       } catch (e) { if (ui.voice !== v) return; v.phase = 'idle'; v.err = '받아쓰기 실패: ' + ((e && e.message) || e) + ' 아래 칸에 글로 입력할 수 있습니다.'; }
       voiceRefresh();
       return;
@@ -2626,7 +2627,7 @@
       await Rec.clipStart();
       if (ui.voice !== v) { clipEnd(); return; }
       v.phase = 'rec';
-      clearTimeout(ui.clipT); ui.clipT = setTimeout(function () { if (ui.voice === v && v.phase === 'rec') A.voiceMic(); }, 30000);
+      clearTimeout(ui.clipT); ui.clipT = setTimeout(function () { if (ui.voice === v && v.phase === 'rec') { v.end = true; A.voiceMic(); } }, VOICE_MAX);
       // 수업 마이크를 다시 잡으면 이 녹음도 끊긴다: '말하는 중'으로 두지 않고 그때까지 말한 것을 받아쓴다
       var at = Date.now(), chk = setInterval(function () {
         if (ui.voice !== v || v.phase !== 'rec') { clearInterval(chk); return; }
@@ -2649,7 +2650,12 @@
     v.items.forEach(function (it) {
       var k = U.norm(it.name), ex = null;
       (s.entries || []).forEach(function (e) { if (!ex && U.norm(e.name) === k) ex = e; });
-      if (!ex) { s.entries.push({ id: U.uid('e'), name: it.name, part: it.part, unit: it.unit, sets: it.sets.map(function (x) { return { w: x.w, r: x.r, done: true }; }), note: '', src: 'voice', touched: true }); return; }
+      if (!ex) {
+        ex = { id: U.uid('e'), name: it.name, part: it.part, unit: it.unit, sets: it.sets.map(function (x) { return { w: x.w, r: x.r, done: true }; }), note: '', src: 'voice', touched: true };
+        if (!ex.sets.length) { ex.sets.push({ w: null, r: null, done: false }); ex.did = true; }   // 이름만 말했다: 한 운동이지만 숫자는 모른다
+        s.entries.push(ex); return;
+      }
+      if (!it.sets.length && (ex.need || !perf(ex))) { var f = L.filledSets(ex); f.forEach(function (x) { x.done = true; delete x.off; }); if (!f.length) ex.did = true; }
       it.sets.forEach(function (ns) {
         var slot = null;
         for (var i = 0; i < ex.sets.length; i++) if (!ex.sets[i].done) { slot = ex.sets[i]; break; }
@@ -3800,7 +3806,7 @@
     try { await Rec.clipStop(); } catch (e) { }
     c.opening = false; cmpDraw(['ctl']);
   };
-  async function cmpStop(c) {
+  async function cmpStop(c, cut) {   // cut = 마이크가 저절로 멎었다
     if (c.phase !== 'rec') return;
     clearTimeout(ui.clipT);
     var ms = Date.now() - c.at, blob = null, chk = null, w = cmpText(c.k), sec;
@@ -3809,6 +3815,7 @@
     if (blob) { try { chk = await Rec.check(blob, ms); } catch (e) { chk = null; } }
     if (ui.cmp !== c) return;
     if (!blob || (chk && chk.ok === false && c.k !== 'quiet')) { c.phase = 'idle'; c.err = (blob ? chk.why : '소리가 녹음되지 않았습니다') + '. 마이크를 확인하고 다시 읽어 주세요.'; cmpDraw(['ctl']); return; }
+    if (cut && w.t) { c.phase = 'idle'; c.err = '녹음이 중간에 끊겨 보내지 않았습니다. 마이크를 확인하고 처음부터 다시 읽어 주세요.'; cmpDraw(['ctl']); return; }   // 읽다 만 글을 끝까지 읽은 것처럼 채점하지 않는다
     sec = (chk && chk.dur) || ms / 1000;   // 마이크가 도중에 끊겼으면 흐른 시간보다 짧다
     if (sec * 1000 < cmpMin(w)) { c.phase = 'idle'; c.err = '녹음이 ' + Math.max(1, Math.round(sec)) + '초뿐이라 보내지 않았습니다. ' + (w.t ? '글을 끝까지 읽어 주세요.' : '조금 더 길게 녹음해 주세요.'); cmpDraw(['ctl']); return; }
     if (c.url) { try { URL.revokeObjectURL(c.url); } catch (e) { } }

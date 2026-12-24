@@ -53,6 +53,10 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   eq([await see(560), await see(800)], [[0, '1,1', true, true], [0, '1,1', true, true]], '녹음하는 동안에는 글만 남고, 시간·멈춤·버리기는 작은 폰에서 글을 끝까지 굴려도 아래에 보인다'); await page.setViewportSize({ width: 390, height: 844 }); await t.sleep(500);   // 같은 자리에 새로 나온 단추는 0.45초 동안 눌리지 않는다(두 번 톡톡)
   await t.act('cmpDrop').click(); await t.wait(() => window.NG.ui.cmp.phase === 'idle' && !window.NG.Rec.clipOn() && window.__wake === 0, null, 8000, '버리고 처음으로');
   eq([sent().length, (await runs()).length, await page.locator('.cmp-r').count(), await t.act('cmpDrop').count(), await t.act('cmpMic').count()], [0, 0, 0, 0, 1], '아무것도 보내지 않고 다시 읽을 수 있다');
+  await t.sleep(500); await t.act('cmpMic').click(); await t.wait(() => window.NG.ui.cmp.phase === 'rec' && window.NG.Rec.clipOn(), null, 8000, '다시 읽기'); await t.sleep(2000);
+  await page.evaluate(() => window.NG.Rec.clip.stream.getTracks().forEach((x) => x.stop()));
+  await t.wait(() => /녹음이 중간에 끊겨 보내지 않았습니다/.test((document.querySelector('#cmp-ctl .rec-err') || {}).textContent), null, 8000, '읽는 도중 마이크가 저절로 멎었다고 알린다');
+  eq([sent().length, (await runs()).length], [0, 0], '읽다 끊긴 녹음을 끝까지 읽은 것처럼 채점하지 않는다'); await t.sleep(500);
 
   step('같은 녹음 하나를 여섯 엔진에 보낸다');
   await quick(); await say('legs', 2500); await t.shot('3-run'); await done(6);
