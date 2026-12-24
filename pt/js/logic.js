@@ -3139,11 +3139,24 @@
     { k: 'free', n: '자유롭게 말하기', t: '', d: '수업하듯이 하고 싶은 말을 해 보세요. 2분까지 녹음합니다. 읽을 글이 없어 점수는 매기지 않고, 받아쓴 글만 나란히 보여 줍니다.' }
   ];
   // 비교할 수 있는 엔진. usd = 소리 1시간 값(달러), free = 돈을 내지 않고 쓸 수 있는 만큼
+  // 받아쓰기 엔진. id 는 서버의 STT_ENG 와 같다. 2026년 12월 24일에 확인한 공개 가격이다.
+  // co = 소리가 가는 회사, usd = 소리 1시간 값, mo = 한 달에 50분 수업 500개일 때의 값(충전 수수료와 요금제 값을 더함), day = 무료로 하루에 받아쓸 수 있는 50분 수업 수
+  // free = 무료로 쓸 수 있는 만큼, on = 켜는 방법(서버 안내 문서의 말과 같게), wav = 폰의 녹음 형식을 받지 않아 WAV 로 바꿔 보내야 하는 엔진
   L.STT_ENG = [
-    { id: 'turbo', n: 'Groq turbo', d: '예전 서버가 쓰던 엔진', usd: 0.04, free: '무료 한도 있음' },
-    { id: 'large', n: 'Groq large-v3', d: '새 서버의 기본 엔진', usd: 0.111, free: '무료 한도 있음' },
-    { id: 'scribe', n: 'ElevenLabs Scribe v3', d: '새 동의서에 서명한 회원의 수업에 쓰는 엔진', usd: 0.2, free: '' }
+    { id: 'turbo', n: 'Groq turbo', co: 'Groq', d: '지금까지 쓰던 엔진', usd: 0.04, mo: 17, day: 2, free: '무료로 하루 2수업쯤(골프 앱과 나눠 씀)', on: 'GROQ_API_KEY' },
+    { id: 'large', n: 'Groq large-v3', co: 'Groq', d: '새 서버의 기본 엔진', usd: 0.111, mo: 46, day: 2, free: '무료로 하루 2수업쯤', on: 'GROQ_API_KEY' },
+    { id: 'cf', n: 'Cloudflare Whisper', co: 'Cloudflare', d: '말이 없는 구간을 잘라 내고 받아쓰는 엔진', usd: 0.031, mo: 18, day: 4, free: '무료로 하루 4수업쯤', on: 'AI 연결(가입과 열쇠 없음)' },
+    { id: 'gemini', n: 'Google Gemini', co: 'Google', d: '구글의 받아쓰기 엔진', usd: 0.19, mo: 79, day: 0, free: '시험은 무료', on: 'GEMINI_API_KEY(무료로 만듦)' },
+    { id: 'mai', n: 'Microsoft MAI 2.5', co: 'Microsoft', d: '한국어 대화 시험에서 틀린 글자가 가장 적었던 엔진', usd: 0.1, mo: 44, day: 0, free: '', on: 'OPENROUTER_API_KEY(5달러 충전)', wav: true },
+    { id: 'scribe', n: 'ElevenLabs Scribe v3', co: 'ElevenLabs', d: '말한 사람을 나눠 주는 엔진', usd: 0.2, mo: 88, day: 0, free: '', on: 'OPENROUTER_API_KEY 또는 ELEVENLABS_API_KEY' },
+    { id: 'gpt', n: 'OpenAI gpt-transcribe', co: 'OpenAI', d: 'OpenAI 의 받아쓰기 엔진', usd: 0.27, mo: 119, day: 0, free: '', on: 'OPENROUTER_API_KEY(5달러 충전)' }
   ];
+  // 받아쓰기 업체가 밝힌 한도(서버가 'ASPH:1800' 처럼 알린다)를 화면에 쓸 말로. 모르는 것이면 빈 글
+  L.sttLim = function (v) {
+    var m = /^([A-Z]{3,5}):(\d+)$/.exec(String(v == null ? '' : v)), n = m ? Number(m[2]) : 0, k = n ? m[1] : '';
+    var len = n >= 3600 ? Math.round(n / 360) / 10 + '시간' : Math.round(n / 60) + '분';
+    return k === 'ASPH' ? '한 시간에 소리 ' + len + '까지' : k === 'ASPD' ? '하루에 소리 ' + len + '까지' : k === 'RPD' ? '하루에 ' + n + '번까지' : k === 'RPM' ? '1분에 ' + n + '번까지' : k === 'CFDAY' ? '하루 무료 몫(소리 3시간 반쯤)' : '';
+  };
   // 엔진마다 다르게 적는 것(20킬로·이십 키로·20kg, 12회·열두 개, 영어로 적은 이름)을 한 가지로 맞춘 글
   var CMP_EN = [[/squats?/g, '스쿼트'], [/leg\s?extensions?/g, '레그 익스텐션'], [/hip\s?thrusts?/g, '힙 쓰러스트'], [/lat\s?pull[\s-]?downs?/g, '랫풀다운'], [/seated\s?rows?/g, '시티드 로우'],
     [/dumb\s?bell\s?shoulder\s?press(?:es)?/g, '덤벨 숄더프레스'], [/shoulder\s?press(?:es)?/g, '숄더프레스'], [/bench\s?press(?:es)?/g, '벤치프레스'], [/dumb\s?bell\s?(?:fly|flies|flyes)/g, '덤벨 플라이'], [/dead\s?lifts?/g, '데드리프트'], [/planks?/g, '플랭크']];

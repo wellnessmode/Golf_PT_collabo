@@ -85,6 +85,8 @@
     try { if (NG.DB && budP) NG.DB.kvSet('budget', { d: bud.d, stt: bud.stt, ai: bud.ai }).catch(function () { }); } catch (e) { }
     return true;
   }
+  // 업체가 붐벼 받아쓰지 못한 요청은 오늘 횟수에서 뺀다(한도가 다시 찰 때까지 되풀이해 묻는 동안 하루 횟수가 다 닳지 않게)
+  function giveBack(kind) { if (bud[kind] > 0) bud[kind]--; try { if (NG.DB && budP) NG.DB.kvSet('budget', { d: bud.d, stt: bud.stt, ai: bud.ai }).catch(function () { }); } catch (e) { } }
   function capErr(kind) { var e = new Error(CAP_MSG[kind]); e.budget = true; return e; }
 
   // 받아쓰기 서버에 보내는 안내말은 L.STT_NEUTRAL 하나뿐이다(운동 이름 목록을 보내지 않는다 — 그 목록이 받아쓴 글에 그대로 되돌아와 하지 않은 운동이 생겼다).
@@ -555,7 +557,19 @@
     var turns = Array.isArray(j.turns) ? j.turns : [];
     return { text: turns.length ? L.turnsText(turns) : L.cleanStt(j.text), turns: turns, engine: String(j.engine || ''), dur: Number(j.dur) || 0, v: 2 };
   }
+  // 옛 서버(1.x)는 업체의 거절을 글 그대로 돌려준다: "... on seconds of audio per hour (ASPH): Limit 1800, ... Please try again in 5m40.5s"
+  function busyOf(j) {
+    var d = String((j && j.detail) || ''), m = /\(([A-Z]{3,5})\): Limit (\d+)/.exec(d), w = /try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/.exec(d);
+    var sec = w ? Math.ceil((Number(w[1]) || 0) * 3600 + (Number(w[2]) || 0) * 60 + (Number(w[3]) || 0)) : 0;
+    return { lim: String((j && j.lim) || (m ? m[1] + ':' + m[2] : '')), retry: j && Number(j.retry) > 0 ? Number(j.retry) : sec || 120 };
+  }
   // 받아쓰기 비교에서 엔진 하나가 답하지 못한 까닭(화면에 그대로 보인다)
+  var CMP_WHY = {
+    geo: '이 회사가 지금 서버가 있는 나라에서 온 요청을 받지 않습니다. 잠시 뒤 다시 보내 보세요. 계속되면 이 엔진은 지금 서버로 쓸 수 없습니다.',
+    phone: '이 회사 계정의 전화번호 확인을 먼저 마쳐야 합니다.',
+    data: '보낸 소리를 학습에 쓰지 않는 조건으로는 지금 이 엔진을 쓸 수 없습니다. OpenRouter 의 개인정보 설정을 확인해 주세요.',
+    key: '업체가 열쇠를 받지 않았습니다. 열쇠 값을 다시 넣어 주세요.'
+  };
   function cmpWhy(st, j) {
     var t = (Array.isArray(j.tried) ? j.tried : []).filter(isObj).pop();
     if (st === 501) return '서버에 이 엔진의 열쇠가 없습니다.';
@@ -563,10 +577,13 @@
     if (st === 429) return '오늘 서버의 받아쓰기 한도를 다 썼습니다.';
     if (st === 401) return '받아쓰기 서버 인증 실패(401)';
     if (!t) return '서버 오류 ' + st;
+    if (CMP_WHY[t.w]) return CMP_WHY[t.w];
+    if (t.lim && L.sttLim(t.lim)) return '무료 한도(' + L.sttLim(t.lim) + ')를 다 썼습니다. ' + (/^(?:RPD|ASPD|CFDAY)/.test(t.lim) ? '내일 다시 보내 보세요.' : '한 시간쯤 뒤에 다시 보내 보세요.');
     if (t.q) return '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.';
     if (t.st === 401 || t.st === 403) return '업체가 열쇠를 받지 않았습니다(' + t.st + '). 열쇠 값과 권한을 확인해 주세요.';
     if (t.st === 402) return '이 업체에 충전한 금액이 없습니다(402).';
     if (t.st === 429) return '업체의 사용 한도를 넘었습니다(429). 잠시 뒤 다시 해 보세요.';
+    if (t.bad) return '이 엔진이 이 폰의 녹음 형식을 받지 않았습니다.';
     if (!t.st) return t.err === 'timeout' ? '시간 안에 답하지 않았습니다.' : '업체에 연결하지 못했습니다.';
     return '업체 오류 ' + t.st + (t.d ? ': ' + String(t.d).slice(0, 80) : '');
   }
@@ -715,8 +732,10 @@
       }
       if (st === 429) { er = new Error('오늘 받아쓰기 서버 한도를 넘었습니다(429)'); er.fatal = true; er.cap = true; throw er; }
       if ((st === 503 && j && j.error === 'stt-upstream-busy') || (st === 502 && /groq 429/i.test(res.text))) {
-        er = new Error('받아쓰기 서버가 붐빕니다. 잠시 뒤 이어서 받아씁니다.');
-        er.busy = true; er.retry = j && Number(j.retry) > 0 ? Number(j.retry) : 120; throw er;
+        var full = busyOf(j), lim = L.sttLim(full.lim);
+        giveBack('stt');
+        er = new Error(lim ? '받아쓰기 업체의 한도(' + lim + ')를 다 썼습니다. 한도가 다시 차는 대로 받아씁니다.' : '받아쓰기 서버가 붐빕니다. 잠시 뒤 이어서 받아씁니다.');
+        er.busy = true; er.retry = full.retry; er.lim = full.lim; throw er;
       }
       if (st === 422 && j && j.error === 'stt-bad-audio') { er = new Error('소리로 풀 수 없는 녹음 구간입니다(422)'); er.bad = true; throw er; }
       if (!res.ok) throw new Error('받아쓰기 서버 오류 ' + st + (j && typeof j.error === 'string' && j.error ? ' · ' + j.error.slice(0, 60) : ''));
@@ -732,9 +751,9 @@
       var r = await sendSound('&cmp=' + encodeURIComponent(id), blob, {}), j = null;
       try { j = JSON.parse(r.text); } catch (e) { }
       j = isObj(j) ? j : {};
-      if (r.status !== 200 || j.cmp !== id) throw new Error(cmpWhy(r.status, j));
-      var o = heardV2(j), t = (Array.isArray(j.tried) ? j.tried : []).filter(isObj).pop();
-      o.ms = (t && Number(t.ms)) || 0;
+      var t = (Array.isArray(j.tried) ? j.tried : []).filter(isObj).pop() || {}, o, er;
+      if (r.status !== 200 || j.cmp !== id) { er = new Error(cmpWhy(r.status, j)); er.bad = !!t.bad; throw er; }   // bad = 이 엔진이 이 소리 형식을 받지 않는다(app.js 가 WAV 로 바꿔 다시 보낸다)
+      o = heardV2(j); o.ms = Number(t.ms) || 0; o.rd = Number(t.rd) || 0;   // rd = Groq 가 알려 준 하루 요청 한도(100이면 무료 요금제)
       return o;
     },
 

@@ -2129,6 +2129,17 @@ test('받아쓰기 비교: 운동 이름과 숫자를 말한 차례대로 견주
   ok(sc(legs, legs.t + ' 시청해 주셔서 감사합니다. 구독과 좋아요 부탁드립니다.')[3] < 85);
   ok(L.CMP_TEXTS.every((x) => x.k && x.n && (x.t || x.d)) && L.CMP_TEXTS.filter((x) => !x.t).map((x) => x.k).join() === 'quiet,free');
 });
+test('받아쓰기 비교: 앱의 엔진 목록이 서버의 것과 같고, 한 달 값이 시간당 값과 맞는다', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../worker/golf-pt-storage-worker.js'), 'utf8'), tbl = /const STT_ENG = \{([\s\S]*?)\n\};/.exec(src)[1];
+  eq(L.STT_ENG.map((e) => e.id), tbl.match(/^  \w+(?=:)/gm).map((x) => x.trim()));
+  L.STT_ENG.forEach((e) => {
+    ok(e.n && e.co && e.d && e.on && e.usd > 0, e.id);
+    const m = e.usd * 500 * 50 / 60, plan = e.id === 'cf' ? 5 : 0, fee = /OPENROUTER/.test(e.on) ? 1.055 : 1;   // Cloudflare 유료 요금제 한 달 5달러, OpenRouter 충전 수수료 5.5%
+    ok(Math.abs(m * fee + plan - e.mo) <= 1, e.id + ' ' + (m * fee + plan) + ' ' + e.mo);
+    ok(e.day ? new RegExp('하루 ' + e.day + '수업').test(e.free) : !/하루/.test(e.free), e.id);
+  });
+  eq(['ASPH:1800', 'ASPD:7200', 'ASPD:5400', 'RPD:100', 'RPM:10', 'CFDAY:10000', 'ASPH:0', 'TPM:5', '', null, 'ASPH'].map(L.sttLim), ['한 시간에 소리 30분까지', '하루에 소리 2시간까지', '하루에 소리 1.5시간까지', '하루에 100번까지', '1분에 10번까지', '하루 무료 몫(소리 3시간 반쯤)', '', '', '', '', '']);
+});
 test('받아쓰기 비교: 여러 번의 점수를 엔진마다 모은다. 말없이 녹음한 것은 지어낸 횟수로 따로 센다', () => {
   const m = L.cmpSum([{ k: 'legs', r: { a: [10, 11, 1, 96, 900], b: [5, 11, 3, 61, 300] } }, { k: 'back', r: { a: [11, 11, 0, 99, 800] } }, { k: 'quiet', r: { a: [0], b: [12] } }, { k: 'quiet', r: { b: [0] } }, null, { k: 'legs' }, { k: 'legs', r: { c: 3 } }]);
   eq(m, { a: { n: 2, hit: 21, total: 22, extra: 1, acc: 98, q: 1, qBad: 0 }, b: { n: 1, hit: 5, total: 11, extra: 3, acc: 61, q: 2, qBad: 1 }, c: { n: 0, hit: 0, total: 0, extra: 0, acc: 0, q: 0, qBad: 0 } });

@@ -112,8 +112,33 @@ test('sttCmp: 답하지 못한 까닭과 할 일을 우리말로 말한다. 다�
   assert.match(await why(502, tr({ st: 0, err: 'timeout' })), /시간 안에 답하지/);
   assert.match(await why(502, tr({ st: 0, err: 'network' })), /연결하지 못했습니다/);
   assert.match(await why(502, tr({ st: 400, d: 'bad model' })), /업체 오류 400: bad model/);
+  // 무료 한도와 나라·계정 문제는 할 일이 저마다 다르다
+  assert.match(await why(502, tr({ st: 429, lim: 'ASPH:1800' })), /무료 한도\(한 시간에 소리 30분까지\)를 다 썼습니다\. 한 시간쯤 뒤에/);
+  assert.match(await why(502, tr({ st: 429, lim: 'RPD:100' })), /하루에 100번까지\)를 다 썼습니다\. 내일 다시/);
+  assert.match(await why(502, tr({ st: 429, lim: 'CFDAY:10000' })), /하루 무료 몫.*내일 다시/);
+  assert.match(await why(502, tr({ st: 429, lim: 'XYZ:1' })), /업체의 사용 한도/);
+  assert.match(await why(502, tr({ st: 400, w: 'geo', d: 'User location is not supported' })), /서버가 있는 나라에서 온 요청을 받지 않습니다/);
+  assert.match(await why(502, tr({ st: 400, w: 'key' })), /열쇠를 받지 않았습니다/);
+  assert.match(await why(502, tr({ st: 403, w: 'phone' })), /전화번호 확인/);
+  assert.match(await why(502, tr({ st: 404, w: 'data' })), /학습에 쓰지 않는 조건/);
+  assert.match(await why(502, tr({ st: 400, bad: 1, d: 'x' })), /녹음 형식을 받지 않았습니다/);
   assert.match(await why(500, { error: 'x' }), /서버 오류 500/);
   assert.match(await why(401, { error: 'unauthorized' }), /인증 실패\(401\)/);
+  // 형식을 받지 않은 것만 표시한다(app.js 가 WAV 로 바꿔 다시 보낸다)
+  const bad = async (o) => { fresh({ on: () => js(tr(o), 502) }); return (await thrown(AI.sttCmp(blob(), 'scribe'))).bad; };
+  assert.deepStrictEqual([await bad({ st: 400, bad: 1 }), await bad({ st: 400 }), await bad({ st: 0, err: 'timeout' })], [true, false, false]);
+  fresh({ on: () => js({ v: 2, cmp: 'turbo', text: '가', turns: [], tried: [{ e: 'whisper-large-v3-turbo', st: 200, ms: 5, rd: 100 }] }) });
+  assert.strictEqual((await AI.sttCmp(blob(), 'turbo')).rd, 100, 'Groq 의 하루 요청 한도');
+});
+test('stt: 업체의 한도에 걸리면 어떤 한도인지 말하고 그만큼 기다린다. 받아쓰지 못한 요청은 오늘 횟수에서 뺀다', async () => {
+  const run = async (st, body) => { fresh({ on: () => js(body, st) }); const e = await thrown(AI.stt(blob(), {})); return [e.busy, e.retry, e.message, AI.usage().stt]; };
+  assert.deepStrictEqual(await run(503, { error: 'stt-upstream-busy', retry: 341, lim: 'ASPH:1800' }), [true, 341, '받아쓰기 업체의 한도(한 시간에 소리 30분까지)를 다 썼습니다. 한도가 다시 차는 대로 받아씁니다.', 0]);
+  assert.deepStrictEqual(await run(503, { error: 'stt-upstream-busy', retry: 30, lim: '' }), [true, 30, '받아쓰기 서버가 붐빕니다. 잠시 뒤 이어서 받아씁니다.', 0]);
+  // 옛 서버는 업체의 답을 글 그대로 준다
+  const old = (t) => ({ error: 'groq 429', detail: JSON.stringify({ error: { message: 'Rate limit reached for model `whisper-large-v3-turbo` in organization `org_x` service tier `on_demand` on ' + t, type: 'seconds' } }).slice(0, 300) });
+  assert.deepStrictEqual(await run(502, old('seconds of audio per day (ASPD): Limit 7200, Used 7100, Requested 180. Please try again in 16m40.5s. Need more?')), [true, 1001, '받아쓰기 업체의 한도(하루에 소리 2시간까지)를 다 썼습니다. 한도가 다시 차는 대로 받아씁니다.', 0]);
+  assert.deepStrictEqual((await run(502, old('requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 1h2m3s.'))).slice(0, 2), [true, 3723]);
+  fresh({ on: () => js({ error: 'groq 500' }, 502) }); await thrown(AI.stt(blob(), {})); assert.strictEqual(AI.usage().stt, 1, '다른 오류는 그대로 센다');
 });
 test('stt: 1.7.3 의 app.js 처럼 옵션 없이 부르면 아무것도 보내지 않고 fatal 로 멈춘다', async () => {
   fresh({ on: () => js({ v: 2, text: 'A: 가', turns: [{ s: 0, e: 1, sp: 0, t: '가' }] }) });

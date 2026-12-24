@@ -904,7 +904,7 @@
       if (lockLost || !M.session(it.sessionId)) throw new Error('보내지 않음');   // 파일을 읽는 사이에 수업을 지웠거나 동의를 철회했다
       var r = sttRes(await AI.stt(it.blob, { eng: it.eng === 'groq' ? 'groq' : '' }));
       if (lockLost) { Q.cur = null; Q.busy = false; return; }   // 다른 창이 이어받았다: 조각은 저장소에 남아 그 창이 처리한다
-      S.sttErr = ''; Q.net = 0; Q.srv = false;
+      S.sttErr = ''; Q.net = 0; Q.srv = false; Q.full = 0;
       var text = r.text, ss = M.session(it.sessionId);
       if (ss) {
         var first = !ss.sttOk, lng = text.length >= 15;
@@ -939,7 +939,8 @@
       else if (gone(it)) S.sttErr = '';   // 보내는 사이에 수업을 지웠다: 다시 줄에 세우지 않는다
       else if (e && e.budget) { Q.items.unshift(it); sttOff(); }
       // 받아쓰기 업체가 붐빔(한도·과부하): 같은 구간을 맨 앞에 두고 서버가 알려 준 시간만큼 기다린다. 실패 횟수로 세지 않는다.
-      else if (e && e.busy) { Q.items.unshift(it); Q.srv = true; Q.hold = t0 + Math.min(600, Math.max(5, Number(e.retry) || 120)) * 1000; }
+      // 그 시간이 짧아도 네 번째부터는 점점 길게(10초 → 20초 → … 5분) 기다린다: 한도가 찬 동안 서버를 계속 두드리지 않게.
+      else if (e && e.busy) { Q.full = (Q.full || 0) + 1; Q.items.unshift(it); Q.srv = true; Q.hold = t0 + Math.min(600, Math.max(5, Number(e.retry) || 120, Q.full > 3 ? Math.min(300, 5 * Math.pow(2, Math.min(Q.full, 9) - 3)) : 0)) * 1000; }
       // 서버가 이 파일은 소리로 풀 수 없다고 한 구간만 버린다
       else if (e && e.bad) { unkeep(it); var bs = M.session(it.sessionId); if (bs) { bs.sttBad = (bs.sttBad || 0) + 1; M.touchSession(bs); } }
       else if (e && e.fatal) { Q.items.unshift(it); Q.srv = true; Q.hold = t0 + (e.cap ? 1800000 : 600000); }
@@ -3776,12 +3777,17 @@
     try { $('cmp-out').scrollIntoView({ block: 'start' }); } catch (e) { }
     await Promise.all(c.ids.map(function (id) { return cmpSend(c, id); }));
   }
+  // 폰의 녹음 형식을 받지 않는 엔진에는 같은 녹음을 WAV 로 바꿔 보낸다(한 번 바꾼 것을 함께 쓴다)
+  function cmpWav(c) { if (c.wavOf !== c.blob) { c.wavOf = c.blob; c.wav = Rec.wav(c.blob); c.wav.catch(function () { }); } return c.wav; }
   async function cmpSend(c, id) {
-    var blob = c.blob, r, w = cmpText(c.ran);
+    var blob = c.blob, r, w = cmpText(c.ran), e0 = L.STT_ENG.filter(function (x) { return x.id === id; })[0], wav = !!(e0 && e0.wav), o;
     c.res[id] = { st: 'run' };
     try {
-      var o = await AI.sttCmp(blob, id), t = plainTx(o.text);
-      r = { st: 'ok', t: t, ms: o.ms, eng: o.engine, sc: w.t ? L.cmpScore(w.t, t) : null };
+      try { o = await AI.sttCmp(wav ? await cmpWav(c) : blob, id); }
+      catch (x) { if (wav || !x || !x.bad) throw x; wav = true; o = await AI.sttCmp(await cmpWav(c), id); }
+      var t = plainTx(o.text);
+      if (o.rd) c.rd = S.set.groqRd = o.rd;   // Groq 가 알려 준 하루 요청 한도: 어느 요금제인지 화면에 말한다
+      r = { st: 'ok', t: t, ms: o.ms, eng: o.engine, wav: wav, sc: w.t ? L.cmpScore(w.t, t) : null };
     } catch (e) { r = { st: 'err', msg: (e && e.message) || '받아쓰지 못했습니다.' }; }
     if (c.blob !== blob) return;
     c.res[id] = r;

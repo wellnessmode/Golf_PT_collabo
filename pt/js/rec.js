@@ -1151,9 +1151,9 @@
       try { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { rej(fr.error || new Error('read')); }; fr.readAsArrayBuffer(blob); } catch (e) { rej(e); }
     });
   }
-  // 소리를 내지 않는 풀기 전용 틀을 먼저 쓴다(녹음 중인 마이크·스피커를 건드리지 않는다)
-  function decodeCtx() {
-    var OC = g.OfflineAudioContext || g.webkitOfflineAudioContext, AC = g.AudioContext || g.webkitAudioContext, rates = [22050, 44100, 48000], i;
+  // 소리를 내지 않는 풀기 전용 틀을 먼저 쓴다(녹음 중인 마이크·스피커를 건드리지 않는다). first = 먼저 해 볼 초당 표본 수
+  function decodeCtx(first) {
+    var OC = g.OfflineAudioContext || g.webkitOfflineAudioContext, AC = g.AudioContext || g.webkitAudioContext, rates = (first ? [first] : []).concat([22050, 44100, 48000]), i;
     if (OC) { for (i = 0; i < rates.length; i++) { try { return { ctx: new OC(1, 1, rates[i]), own: false }; } catch (e) { } } }
     if (st.ac && st.ac.state !== 'closed' && st.ac.decodeAudioData) return { ctx: st.ac, own: false };
     if (AC) { try { return { ctx: new AC(), own: true }; } catch (e) { } }
@@ -1166,6 +1166,21 @@
       if (p && p.then) p.then(res, rej);
     });
   }
+  // 녹음을 WAV(16비트, 한 줄, 되면 초당 16,000)로 바꾼다. 폰의 녹음 형식(M4A·WebM)을 받지 않는 받아쓰기 엔진에 보낼 때 쓴다. 바꾸지 못하면 오류를 던진다
+  Rec.wav = async function (blob) {
+    var c = decodeCtx(16000), ab, n, k, i, x, ch = [], v, at = 44;
+    if (!c.ctx) throw new Error('이 폰에서는 소리 형식을 바꾸지 못합니다.');
+    try { ab = await decode(c.ctx, await readBuf(blob)); }
+    catch (e) { throw new Error('이 폰에서 소리 형식을 바꾸지 못했습니다.'); }
+    finally { if (c.own) { try { c.ctx.close(); } catch (e2) { } } }
+    n = ab.length; for (k = 0; k < ab.numberOfChannels; k++) ch.push(ab.getChannelData(k));
+    v = new DataView(new ArrayBuffer(44 + n * 2));
+    function tag(o, t) { for (var q = 0; q < 4; q++) v.setUint8(o + q, t.charCodeAt(q)); }
+    tag(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); tag(8, 'WAVE'); tag(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, ab.sampleRate, true); v.setUint32(28, ab.sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, 'data'); v.setUint32(40, n * 2, true);
+    for (i = 0; i < n; i++, at += 2) { x = 0; for (k = 0; k < ch.length; k++) x += ch[k][i]; x = Math.max(-1, Math.min(1, x / ch.length)); v.setInt16(at, Math.round(x < 0 ? x * 32768 : x * 32767), true); }
+    return new Blob([v.buffer], { type: 'audio/wav' });
+  };
 
   Rec._t = { db: db, lvl: lvl, pct: pct, pollOf: pollOf, segNew: segNew, segAdd: segAdd, segOut: segOut, isIOS: isIOS, isBuiltin: isBuiltin, isExtName: isExtName, extCands: extCands, errText: errText,
     backoff: backoff, gapStep: gapStep, gapOf: gapOf, cons: cons,

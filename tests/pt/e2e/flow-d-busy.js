@@ -35,7 +35,7 @@ require('./lib').flow('d-busy', '받아쓰기 503 세 번 → 녹음을 버리�
   const tx = s.tx.slice().sort((a, b) => a.q - b.q);
   ok(tx[0].t.indexOf('스쿼트 20킬로로') >= 0 && tx[1].t.indexOf('런지 맨몸으로') >= 0 && tx[0].eng === 'whisper-large-v3' && !/A: /.test(tx[0].t), '순서가 맞고 엔진은 Groq large-v3', tx.map((x) => [x.q, x.eng, x.t.slice(0, 30)]));
   eq([(await t.db('audio')).length, await page.evaluate(() => window.NG._t.Q.items.length)], [0, 0], '다 쓴 녹음은 지워지고 대기열이 비었다');
-  eq((await page.evaluate(() => window.NG.AI.usage())).stt, r.length, '기기 한도는 보낸 수만큼(' + r.length + ')');
+  eq((await page.evaluate(() => window.NG.AI.usage())).stt, r.length - 3, '기기 한도는 받아쓴 수만큼(업체가 붐벼 돌려보낸 셋은 세지 않는다)');
   ok(s.confirm && s.confirm.m === 'auto' && (await t.pack('m_d')).remain === 19, '늦게 온 글로 수업 확인과 차감이 됨', s.confirm);
   eq((await t.cards()).filter((c) => c.need).map((c) => c.name), ['스쿼트', '런지'], '정리 결과가 제안으로 들어옴');
   await t.waitPlan(sid);
