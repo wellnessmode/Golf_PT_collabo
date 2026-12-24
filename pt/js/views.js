@@ -215,9 +215,9 @@
   V.queueCard = function () {
     var w = NG.queueSum ? tryFn(NG.queueSum, null) : null; if (!w || (!w.les && !w.lost)) return '';
     return '<section class="card warn-card" id="q-card"><h2>' + (w.les ? '받아쓰기를 기다리는 수업 ' + w.les + '개' : '녹음 일부가 지워진 수업 ' + w.lost + '개') + '</h2>' +
-      (w.les ? '<p>' + (S.sttErr ? esc(S.sttErr) : '녹음을 차례대로 받아쓰고 있습니다.') + ' 남은 녹음은 ' + w.n + '구간이고, 이 폰에 3일까지 둡니다. 앱을 열어 두면 이어서 받아씁니다.</p>' : '') +
-      (w.lost ? '<p>' + (w.les ? '녹음 일부가 지워진 수업이 ' + w.lost + '개 있습니다. ' : '') + '받아쓰지 못한 채 3일이 지났거나 폰에 둘 자리가 모자라 지운 것입니다.</p>' : '') +
-      '<p>' + (w.les ? '기다리기 어려우면' : '그 수업은') + ' 아래 “검토할 일지”에서 수업을 열고, “말로 정리하기”에 글로 적거나 운동을 직접 넣어 일지를 만들 수 있습니다.</p></section>';
+      (w.les ? '<p>' + (S.sttErr ? esc(S.sttErr) : '녹음을 차례대로 받아쓰고 있습니다.') + ' 남은 녹음 ' + w.n + '구간은 이 폰에 3일까지 두고, 앱을 열어 두면 이어서 받아씁니다.</p>' : '') +
+      (w.lost ? '<p>' + (w.les ? '녹음 일부가 지워진 수업도 ' + w.lost + '개 있습니다. ' : '') + '3일이 지났거나 폰에 둘 자리가 모자랐습니다.</p>' : '') +
+      '<p>' + (w.les ? '기다리기 어려운 수업은' : '그 수업은') + ' 아래 “검토할 일지”에서 열고 “말로 정리하기”에 글로 적어 주세요.</p></section>';
   };
   // 저장 서버가 2.0 판인지(PT 앱의 하루 횟수를 골프 앱과 따로 센다)
   function newServer() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Number(c.stt.v) >= 2); }
@@ -1167,9 +1167,9 @@
             (miss.length ? '<p class="hint">놓친 말: ' + esc(miss.join(', ')) + '</p>' : '') + (s && nears(s) ? '<p class="hint">비슷하게 적은 말(앱이 알아듣습니다): ' + esc(nears(s)) + '</p>' : '') + (s && s.extra.length ? '<p class="hint warn-t">읽지 않은 말: ' + esc(s.extra.join(', ')) + '</p>' : '') +
             (x.t ? '<p class="tx">' + esc(x.t) + '</p>' : quiet ? '' : '<p class="hint warn-t">받아쓴 글이 없습니다.</p>')) +
         '<p class="cmp-c">' + esc([engCost(e), x.usd && c.sec ? '이 녹음에 실제로 든 값 $' + x.usd.toFixed(4) + '(50분이면 $' + (x.usd / c.sec * 3000).toFixed(2) + ')' : '', x.ms ? '답한 시간 ' + (x.ms / 1000).toFixed(1) + '초' : ''].filter(Boolean).join(' · ')) + '</p></section>';
-    }).join('') + (done ? groqPlan() + (errs > 1 ? '<button class="btn tonal wide" data-act="cmpAgain" data-v="">답하지 못한 엔진 ' + errs + '개 모두 다시 보내기</button>' : '') +
+    }).join('') + (done ? groqPlan() + '<div class="btn-col cmp-btns">' + (errs > 1 ? '<button class="btn tonal wide" data-act="cmpAgain" data-v="">답하지 못한 엔진 ' + errs + '개 모두 다시 보내기</button>' : '') +
       (c.saved ? '<button class="btn ghost wide" data-act="cmpSkip">글을 잘못 읽었으면 이 녹음을 점수에서 빼기</button>' : c.skip ? '<p class="hint">이 녹음은 점수에서 뺐습니다.</p>' : '') +
-      '<button class="btn tonal wide" data-act="cmpCopy">결과 복사</button><div id="cmp-copy"></div>' : '');
+      '<button class="btn tonal wide" data-act="cmpCopy">결과 복사</button></div><div id="cmp-copy"></div>' : '');
   }
   function pct(a, b) { return b ? Math.round(a / b * 100) + '%' : '-'; }
   // → { l: 점수가 높은 차례로 엔진마다 한 줄, n: 함께 들은 횟수, out: 함께 들은 것이 모자라 뺀 엔진을 말하는 글 }

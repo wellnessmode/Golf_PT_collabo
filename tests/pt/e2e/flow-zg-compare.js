@@ -48,7 +48,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   step('읽다 만 녹음과 버린 녹음은 보내지 않는다');
   await say('legs', 1500); await t.wait(() => /초뿐이라 보내지 않았습니다\. 글을 끝까지 읽어 주세요/.test((document.querySelector('#cmp-ctl .rec-err') || {}).textContent), null, 8000, '너무 짧은 녹음');
   await say('quiet', 1500); await t.wait(() => /초뿐이라 보내지 않았습니다\. 조금 더 길게 녹음해 주세요/.test((document.querySelector('#cmp-ctl .rec-err') || {}).textContent), null, 8000, '너무 짧은 말없이 녹음');
-  await t.act('cmpPick', '[data-v="legs"]').click(); await t.act('cmpMic').click(); await t.wait(() => window.NG.ui.cmp.phase === 'rec' && window.__wake === 1, null, 8000, '녹음하는 동안 화면을 켜 둔다');
+  await t.act('cmpPick', '[data-v="legs"]').click(); await t.act('cmpMic').click(); await t.wait(() => window.NG.ui.cmp.phase === 'rec' && window.__wake === 1, null, 8000, '녹음하는 동안 화면을 켜 둔다'); await t.sleep(500);   // 같은 자리에 새로 나온 단추는 0.45초 동안 눌리지 않는다(두 번 톡톡)
   await t.act('cmpDrop').click(); await t.wait(() => window.NG.ui.cmp.phase === 'idle' && !window.NG.Rec.clipOn() && window.__wake === 0, null, 8000, '버리고 처음으로');
   eq([sent().length, (await runs()).length, await page.locator('.cmp-r').count(), await t.act('cmpDrop').count(), await t.act('cmpMic').count()], [0, 0, 0, 0, 1], '아무것도 보내지 않고 다시 읽을 수 있다');
 

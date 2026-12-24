@@ -22,7 +22,7 @@ require('./lib').flow('zh-waiting', '한도가 찬 날 밀린 녹음', { mode: '
   eq(await state(), { n: 68, mb: 70, max: 240, lost: [0, 0, 0, 0] }, '예전 상한(60MB)을 넘어도 그대로 둔다');
   await t.wait(() => /기다리는 수업 4개/.test(document.querySelector('#q-wait').textContent), null, 4000, '밀린 수업 안내');
   const c1 = await card();
-  ok(/업체의 한도\(하루에 소리 2시간까지\)를 다 썼습니다\. 한도가 다시 차는 대로 받아씁니다\. 남은 녹음은 68구간이고, 이 폰에 3일까지 둡니다/.test(c1) && /“말로 정리하기”에 글로 적거나/.test(c1) && !/지워진/.test(c1), '까닭과 남은 녹음, 기다리기 어려울 때 할 일', c1);
+  ok(/업체의 한도\(하루에 소리 2시간까지\)를 다 썼습니다\. 한도가 다시 차는 대로 받아씁니다\. 남은 녹음 68구간은 이 폰에 3일까지 두고/.test(c1) && /“말로 정리하기”에 글로 적어 주세요/.test(c1) && !/지워진/.test(c1), '까닭과 남은 녹음, 기다리기 어려울 때 할 일', c1);
   await t.shot('1-card');
   await t.go('#/review/s_a'); ok(/아직 글로 바뀌지 않은 녹음 17구간이 있습니다\. 받아쓰기 업체의 한도\(하루에 소리 2시간까지\)를 다 썼습니다/.test(await t.text('#ai-card')), '검토 화면에도 까닭이 나온다', await t.text('#ai-card'));
   await t.reload(); await t.go('#/home');
@@ -34,7 +34,7 @@ require('./lib').flow('zh-waiting', '한도가 찬 날 밀린 녹음', { mode: '
   const s2 = await state(); ok(s2.mb <= 60 && s2.lost[0] === 69 - s2.n && s2.lost[0] > 5 && !s2.lost[1] && !s2.lost[2] && !s2.lost[3], '가장 오래된 수업의 구간부터 지운다', s2);
   ok(/오래된 것부터 지웠습니다: \d+\/\d+\(.\) 회원A\. 그 수업은 검토 화면에서 직접 적어 주세요/.test(await t.text('#toast-root')), '어느 수업인지 말한다', await t.text('#toast-root'));
   await page.evaluate(() => { document.querySelector('#toast-root').textContent = ''; }); await put('d', 1); eq([await t.text('#toast-root'), (await state()).lost[0]], ['', s2.lost[0] + 1], '같은 수업은 한 번만 알린다');
-  ok(/기다리는 수업 4개/.test(await card()) && /녹음 일부가 지워진 수업이 1개 있습니다/.test(await card()), '안내에도 남는다', await card());
+  ok(/기다리는 수업 4개/.test(await card()) && /녹음 일부가 지워진 수업도 1개 있습니다/.test(await card()), '안내에도 남는다', await card());
   await t.shot('2-lost');
 
   step('한도가 풀리면 이어서 받아쓰고, 밀린 수업 안내는 사라진다');
