@@ -583,7 +583,7 @@
     var or = /\//.test(String(t.e)), lim = t.lim ? L.sttLim(t.lim) : '', again = ' 다시 보내 보세요.';
     if (lim) return '무료 한도(' + lim + ')를 다 썼습니다. ' + (/^(?:RPD|ASPD|CFDAY)/.test(t.lim) ? '내일' : /^RPM/.test(t.lim) ? '1분쯤 뒤에' : '한 시간쯤 뒤에') + again;
     if (t.st === 429 && id === 'gemini') return '구글의 무료 한도(1분에 30번, 하루에 300번)를 넘었습니다. 1분쯤 뒤에 다시 보내 보고, 그래도 안 되면 내일 해 보세요.';
-    if (t.q || t.st === 402) return or ? 'OpenRouter 에 충전한 금액이 없습니다. openrouter.ai 에서 충전해 주세요.' : '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.';
+    if ((t.q && t.st !== 429) || t.st === 402) return or ? 'OpenRouter 에 충전한 금액이 없습니다. openrouter.ai 에서 충전해 주세요.' : '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.';
     if (t.w === 'key' || t.st === 401 || t.st === 403) return or ? 'OpenRouter 가 열쇠를 받지 않았습니다. 서버의 OPENROUTER_API_KEY 값을 확인해 주세요.' : '업체가 열쇠를 받지 않았습니다. 서버에 넣은 열쇠 값과 권한을 확인해 주세요.';
     if (t.st === 429) return '업체의 사용 한도를 넘었습니다. 1분쯤 뒤에' + again;
     if (t.bad) return '이 엔진이 이 폰의 녹음 형식을 받지 않았습니다.';

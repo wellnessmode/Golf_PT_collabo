@@ -120,6 +120,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   const R6 = { mai: [11, 11, 0, 99], scribe: [11, 11, 0, 98], large: [9, 11, 1, 90], turbo: [7, 11, 2, 80] };
   eq(await verdict(6, R6), 'Microsoft MAI 2.5, ElevenLabs Scribe v3 점수가 비슷하게 가장 높습니다. 그중 Microsoft MAI 2.5 쪽이 가장 쌉니다. 무료로 쓸 수 있는 것 중에서는 Groq large-v3 점수가 가장 높습니다(맞힌 말 82%).', '가장 나은 것, 그중 싼 것, 무료 중 나은 것');
   eq(await verdict(6, R6, { mai: [20], scribe: [0], large: [0] }), 'Microsoft MAI 2.5, ElevenLabs Scribe v3 점수가 비슷하게 가장 높습니다. 말이 없을 때 하지 않은 말을 적은 엔진이 있습니다: Microsoft MAI 2.5. 점수가 높으면서 지어내지 않은 엔진은 ElevenLabs Scribe v3 하나입니다. 무료로 쓸 수 있는 것 중에서는 Groq large-v3 점수가 가장 높습니다(맞힌 말 82%).', '지어낸 엔진을 권하지 않는다');
+  eq(await verdict(6, R6, { mai: [20], scribe: [9], large: [0] }), 'Microsoft MAI 2.5, ElevenLabs Scribe v3 점수가 비슷하게 가장 높습니다. 말이 없을 때 하지 않은 말을 적은 엔진이 있습니다: Microsoft MAI 2.5, ElevenLabs Scribe v3. 지어내지 않은 엔진 중에서는 Groq large-v3(무료 한도 있음) 점수가 가장 높습니다(맞힌 말 82%).', '점수가 높은 엔진이 모두 지어냈으면 그러지 않은 엔진을 말한다');
   eq(await verdict(4, { mai: [7, 11, 0, 70], turbo: [6, 11, 0, 60] }), '엔진끼리 점수 차이가 아직 뚜렷하지 않습니다. 그중 Groq turbo 쪽이 가장 쌉니다. 가장 잘 받아쓴 엔진도 열에 셋 넘게 놓쳤습니다. 엔진보다 마이크 위치와 음악 소리를 먼저 바꿔 보세요. 글을 바꿔 가며 2번쯤 더 읽으면 믿을 수 있는 결과가 됩니다.', '모두 많이 놓치면 마이크부터 보라고 한다');
 
   step('점수 지우기는 두 번 눌러야 한다');

@@ -1187,12 +1187,13 @@
     if (ok.length < 2) return '';
     var top = L.cmpTop(ok), good = top.filter(function (x) { return !x.qBad; }), lie = ok.filter(function (x) { return x.qBad; }), mix = good.length > 0 && good.length < top.length;
     var cheap = (mix ? good : top).slice().sort(function (a, b) { return (a.e.mo || 1e9) - (b.e.mo || 1e9); })[0], free = ok.filter(function (x) { return x.e.day; })[0];
+    var clean = good.length ? null : ok.filter(function (x) { return !x.qBad; })[0];   // 점수가 높은 엔진이 모두 말없이 한 녹음에서 글을 지어냈을 때, 그러지 않은 엔진 중 으뜸
     var few = ok[0].total < 30, best = ok.filter(function (x) { return x.hit - x.extra === ok[0].hit - ok[0].extra; });
     var s = [top.length === ok.length ? '엔진끼리 점수 차이가 아직 뚜렷하지 않습니다' : top.map(nm).join(', ') + ' 점수가 ' + (top.length > 1 ? '비슷하게 ' : '') + '가장 높습니다'], made = lie.length ? ['말이 없을 때 하지 않은 말을 적은 엔진이 있습니다: ' + lie.map(nm).join(', ')] : [];
-    var pick = mix && good.length < 2 ? ['점수가 높으면서 지어내지 않은 엔진은 ' + nm(good[0]) + ' 하나입니다'] : top.length > 1 && cheap.e.mo ? [(mix ? '점수가 높으면서 지어내지 않은 엔진 중에서는 ' : '그중 ') + nm(cheap) + ' 쪽이 가장 쌉니다'] : [];
-    s = few ? ['지금까지는 ' + (best.length === ok.length ? '모든 엔진의 점수가 같습니다' : best.map(nm).join(', ') + ' 점수가 가장 높습니다'), '아직 ' + r.n + '번 들은 점수라 고르기에는 이릅니다'].concat(made) : s.concat(mix ? made.concat(pick) : pick.concat(made));
+    var pick = mix && good.length < 2 ? ['점수가 높으면서 지어내지 않은 엔진은 ' + nm(good[0]) + ' 하나입니다'] : clean ? ['지어내지 않은 엔진 중에서는 ' + nm(clean) + (clean === free ? '(무료 한도 있음)' : '') + ' 점수가 가장 높습니다(맞힌 말 ' + pct(clean.hit, clean.total) + ')'] : top.length > 1 && cheap.e.mo ? [(mix ? '점수가 높으면서 지어내지 않은 엔진 중에서는 ' : '그중 ') + nm(cheap) + ' 쪽이 가장 쌉니다'] : [];
+    s = few ? ['지금까지는 ' + (best.length === ok.length ? '모든 엔진의 점수가 같습니다' : best.map(nm).join(', ') + ' 점수가 가장 높습니다'), '아직 ' + r.n + '번 들은 점수라 고르기에는 이릅니다'].concat(made) : s.concat(mix || clean ? made.concat(pick) : pick.concat(made));
     if (ok[0].hit / ok[0].total < 0.7) s.push('가장 잘 받아쓴 엔진도 열에 셋 넘게 놓쳤습니다. 엔진보다 마이크 위치와 음악 소리를 먼저 바꿔 보세요');
-    if (!few && free && top.indexOf(free) < 0) s.push('무료로 쓸 수 있는 것 중에서는 ' + nm(free) + ' 점수가 가장 높습니다(맞힌 말 ' + pct(free.hit, free.total) + ')');
+    if (!few && free && free !== clean && top.indexOf(free) < 0) s.push('무료로 쓸 수 있는 것 중에서는 ' + nm(free) + ' 점수가 가장 높습니다(맞힌 말 ' + pct(free.hit, free.total) + ')');
     if (ok[0].total < 60) s.push('글을 바꿔 가며 ' + Math.ceil((60 - ok[0].total) / 11) + '번쯤 더 읽으면 믿을 수 있는 결과가 됩니다');   // 맞힐 말 60개쯤이면 뚜렷한 차이(100개에 15개)를 열에 아홉은 가려낸다
     return s.join('. ') + '.';
   }

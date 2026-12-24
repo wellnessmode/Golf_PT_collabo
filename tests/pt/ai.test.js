@@ -120,6 +120,7 @@ test('sttCmp: 답하지 못한 까닭과 할 일을 우리말로 말한다. 다�
   // 충전과 열쇠: 어디서 고쳐야 하는지 이름을 말한다
   for (const o of [{ st: 401, q: 1 }, { st: 402 }]) await say(502, tr(o), '', '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.');
   for (const o of [{ st: 402, q: 1 }, { st: 402 }]) await say(502, or(o), '', 'OpenRouter 에 충전한 금액이 없습니다. openrouter.ai 에서 충전해 주세요.');
+  await say(502, or({ st: 429, q: 1 }), '', '업체의 사용 한도를 넘었습니다. 1분쯤 뒤에 다시 보내 보세요.');   // OpenRouter 뒤의 회사가 잠깐 붐빈 것을 충전 이야기로 바꾸지 않는다
   for (const o of [{ st: 401 }, { st: 403 }, { st: 400, w: 'key' }]) { assert.match(await why(502, tr(o)), /^업체가 열쇠를 받지 않았습니다\./); assert.match(await why(502, or(o)), /OPENROUTER_API_KEY 값을 확인/); }
   assert.match(await why(502, tr({ st: 400, w: 'geo', d: 'User location is not supported' })), /서버가 있는 나라에서 온 요청을 받지 않습니다/);
   assert.match(await why(502, tr({ st: 403, w: 'phone' })), /본인 확인/);
