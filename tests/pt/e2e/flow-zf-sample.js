@@ -63,6 +63,7 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   eq([c.length, b.model, b.stream, b.output_config.effort, b.output_config.format.type], [1, 'claude-opus-5-6', true, 'high', 'json_schema'], '수업과 똑같은 요청이 나간다(흘려받기 · 깊이 high · 답 형식)');
   eq([ask.output_config, ask.stream], [b.output_config, b.stream], '연결 확인도 같은 답 형식·깊이·흘려받기로 물었다(받아 준다고 나오면 수업 정리의 형식도 받아 준다)');
   ok(/AI 정리 완료.*Opus 5\.6/.test(st) && !/기존 모델|이유:/.test(st) && says(3, '"AI 정리 완료" 옆에 `Opus 5.6`'), '새 모델이 정리했으면 안내문대로 Opus 5.6 이 보인다', st);
+  eq([await again().textContent(), await again().evaluate((e) => e.classList.contains('primary'))], ['다시 정리', false], '잘 정리됐으면 다시 정리 단추는 앞에 나서지 않는다');
   await t.shot('1-new');
 
   step('그 순간만 붐볐다면: 이유가 보이고, 다시 정리를 누르면 새 모델이 정리한다');
@@ -97,6 +98,10 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   for (const f of ['AI 서버 인증 실패(401)', '저장 서버가 이 모델을 받지 않습니다(400). 서버 설정 PT_AI_MODELS 에 없는 모델이거나 앱 로그인이 풀린 것입니다']) { const [x, on] = await tell(f); ok(/로그아웃했다가 다시 로그인한 뒤 “다시 정리”를 눌러 주세요/.test(x) && /서버 설정을 확인/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '로그인·서버 설정: ' + f, x); }
   for (const f of ['AI 사용료의 이번 달 한도를 다 썼습니다(429). 대표가 Claude Console 에서 한도를 올리거나, 한도가 풀리는 날까지 기다려야 합니다', 'AI 사용료의 잔액이 부족하거나 결제가 되지 않았습니다(400). 대표가 Claude Console 의 Billing 화면에서 확인해야 합니다']) { const [x, on] = await tell(f); ok(/사용료 문제가 풀린 뒤에 “다시 정리”를 누르면/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '사용료: ' + f.slice(0, 24), x); }
   { const [x, on] = await tell('AI 서버 오류 529: Overloaded'); ok(/“다시 정리”를 누르면 새 모델로 다시 해 봅니다/.test(x) && !/한도|로그아웃/.test(x) && on, '잠깐 붐빈 것이면 바로 누른다', x); }
+
+  { const seen = await page.evaluate((id) => { const V = window.NG.V, f = (o, late) => { const s = JSON.parse(JSON.stringify(window.NG.M.session(id))), d = document.createElement('div'); Object.assign(s.ai2, o); s.aiLate = late; d.innerHTML = V.aiStateHtml(s); return [/이유:/.test(d.textContent), /받아쓴 글이 더 도착했습니다/.test(d.textContent), !!d.querySelector('[data-act="reorganize"].primary'), d.querySelectorAll('b, i').length, d.textContent.indexOf('<b>') >= 0]; };
+    return [f({ mode: 'v2', model: 'claude-opus-5-6', fell: '지난번 이유' }), f({ mode: 'legacy', fell: '' }, true), f({ mode: 'legacy', fell: '서버의 말 <b>굵게</b>' })]; }, sid);
+    eq(seen, [[false, false, false, 0, false], [false, true, true, 0, false], [true, false, true, 0, true]], '새 모델이 정리한 일지에는 이유가 없다 · 글이 더 오면 다시 정리가 앞에 나선다 · 서버가 보낸 글은 글자 그대로 보인다'); }
 
   step('확정한 일지에는 다시 정리하라는 말이 없다(누를 단추가 없으므로)');
   const html = await page.evaluate((id) => { const s = Object.assign({}, window.NG.M.session(id)); const d = document.createElement('div'); const f = (x) => { d.innerHTML = window.NG.V.aiStateHtml(x); return d.textContent; }; return [f(s), f(Object.assign({}, s, { status: 'done' }))]; }, sid);
