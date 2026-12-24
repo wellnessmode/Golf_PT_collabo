@@ -161,7 +161,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122403;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122404;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -767,7 +767,7 @@ async function handleSttPt(request, env, ctx, L, url) {
   const useGroq = !!env.GROQ_API_KEY;
   if (cmp === null && !want.length && !useScribe && !useGroq) return json({ error: 'stt-not-configured' }, 501);
   const ct = request.headers.get('content-type') || 'audio/mp4';
-  const buf = await readBodyLimited(request, STT_BODY_MAX);
+  const buf = await readBodyLimited(request, STT_BODY_MAX, true);
   if (buf === null) { L.e = 'too-large'; return json({ error: 'audio too large (24MB max)' }, 413); }
   if (!buf.byteLength) return json({ error: 'empty audio' }, 400);   // 준비 확인 — 횟수에 안 셈
   // 비교는 여러 엔진을 한꺼번에 부른다. 한 칸에 같이 세면 'R2 는 한 키에 1초 한 번만 쓴다'는 제한에 걸려 몇 엔진이 거절되므로 엔진마다 따로 센다
@@ -2204,10 +2204,13 @@ async function handlePtUsage(request, env, L) {
 // ────────────────────────────────────────────────────────
 
 // 본문을 최대 max 바이트까지만 읽는다 (넘으면 null). 거대한 본문으로 메모리를 채우는 공격 방지
-async function readBodyLimited(request, max) {
+// whole = 길이를 아는 본문을 한 번에 읽는다(PT 녹음만). 조각마다 도는 것보다 처리 시간이 3분의 1쯤이다: 3분 녹음에 약 10 → 3ms(로컬 workerd).
+//   무료 요금제의 한도가 요청당 10ms 라서 중요하다. 골프 앱의 길은 예전 그대로 조각마다 읽는다.
+async function readBodyLimited(request, max, whole) {
   const cl = request.headers.get('content-length');
   if (cl && Number(cl) > max) return null;
   if (!request.body) return new Uint8Array(0);
+  if (whole && Number(cl) > 0) { const all = await request.arrayBuffer(); return all.byteLength > max ? null : new Uint8Array(all); }
   const reader = request.body.getReader();
   const chunks = [];
   let total = 0;

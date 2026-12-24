@@ -180,7 +180,8 @@ test('stt: 오류 표시', async () => {
 test('stt: 통신 실패는 TypeError 그대로, 안에서 다시 보내도 하루 횟수는 1회', async () => {
   fresh({ on: () => { throw new TypeError('Failed to fetch'); } });
   const e = await thrown(AI.stt(blob(), {}));
-  assert.ok(e instanceof TypeError); assert.strictEqual(calls.length, 2); assert.strictEqual(calls[1].h['X-STT-Prompt'], undefined); assert.strictEqual(AI.usage().stt, 1);
+  assert.ok(e instanceof TypeError); assert.deepStrictEqual([e.message, e.net], ['저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.', true]);   // 수업 화면에 그대로 보인다
+  assert.strictEqual(calls.length, 2); assert.strictEqual(calls[1].h['X-STT-Prompt'], undefined); assert.strictEqual(AI.usage().stt, 1);
   // 힌트를 붙인 요청이 답을 받은 뒤에는 통신이 끊겨도 힌트 없이 다시 보내지 않는다
   let cut = false; fresh({ on: () => { if (cut) throw new TypeError('x'); return js({ text: '안녕하세요 반갑습니다' }); } });
   await AI.stt(blob(), {}); cut = true; await thrown(AI.stt(blob(), {})); assert.strictEqual(calls.length, 2);

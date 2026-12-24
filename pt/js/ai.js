@@ -549,7 +549,10 @@
   async function sendSound(query, blob, more) {
     var c = cfg(), h = Object.assign({ 'Content-Type': blob.type || 'application/octet-stream' }, more), url = c.stt + '/stt?app=pt&v=2' + query;
     if (c.sttKey) h['X-API-Key'] = c.sttKey;
-    var r = await exchange(url, { method: 'POST', headers: h, body: blob }, 75000), tok = r.status === 401 ? staffToken() : '';
+    var r, tok;
+    try { r = await exchange(url, { method: 'POST', headers: h, body: blob }, 75000); }
+    catch (e) { if (!(e instanceof TypeError)) throw e; var ne = new TypeError('저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'); ne.net = true; throw ne; }   // 브라우저의 영어 글(Failed to fetch, Load failed)을 화면에 보이지 않는다
+    tok = r.status === 401 ? staffToken() : '';
     if (tok) { try { r = await exchange(url, { method: 'POST', headers: Object.assign({}, h, { 'X-Staff-Token': tok }), body: blob }, 75000); } catch (e) { } }
     return r;
   }

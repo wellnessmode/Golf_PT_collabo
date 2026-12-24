@@ -735,6 +735,24 @@ async function ptSttTests() {
     const big = await ptStt({ headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'Content-Length': String(25 * 1024 * 1024) }, body: audio(10) });
     assert.equal(big.r.status, 413);
   });
+  await t('PT stt: 길이를 아는 녹음은 한 번에 읽는다(처리 시간). 소리는 한 글자도 달라지지 않고, 골프 앱의 길은 예전처럼 조각마다 읽는다', async () => {
+    const snd = audio(300000), was = Request.prototype.arrayBuffer; let n = 0;
+    for (let i = 12; i < snd.length; i++) snd[i] = (i * 31 + (i >> 8)) & 255;
+    Request.prototype.arrayBuffer = function () { n++; return was.call(this); };
+    try {
+      const H = (cl) => ({ 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', ...(cl ? { 'Content-Length': String(snd.length) } : {}) });
+      const sent = async (cl) => {
+        const x = await ptStt({ path: '/stt?app=pt&v=2&cmp=gemini', env: { GEMINI_API_KEY: 'AIza-FAKE' }, headers: H(cl), body: snd, handlers: [{ match: 'https://generativelanguage.googleapis.com/', reply: () => jsonRes({}, 500) }] });
+        return x.calls[0].bodyText;
+      };
+      const want = Buffer.from(snd).toString('base64'), one = await sent(true);
+      assert.equal(n, 1, '한 번에 읽음'); assert.ok(one.indexOf(want) > 0, '엔진에 간 소리가 보낸 것과 같다');
+      const many = await sent(false);
+      assert.equal(n, 1, '길이를 모르면 조각마다'); assert.ok(many.indexOf(want) > 0);
+      const golf = await ptStt({ path: '/stt', headers: H(true), body: snd, handlers: [{ match: groqUrl, reply: () => jsonRes({ text: '드라이버', segments: [] }) }] });
+      assert.equal(golf.r.status, 200); assert.equal(n, 1, '골프 앱의 길은 그대로'); assert.equal(golf.groq[0].form.file.size, snd.length);
+    } finally { Request.prototype.arrayBuffer = was; }
+  });
   await t('PT stt: 하루 횟수는 골프와 따로 센다', async () => {
     const worker = await loadNew();
     const env = { ...baseEnv(), PT_STT_DAILY_CAP: '2', STT_DAILY_CAP: '1' };
@@ -778,7 +796,7 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122403, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'] }, claude: { v: 2, models: ALL, stream: true } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026122404, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'] }, claude: { v: 2, models: ALL, stream: true } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');
