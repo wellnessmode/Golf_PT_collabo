@@ -702,6 +702,10 @@ div.tx { white-space: normal; }
 .cmp-h .tag { margin-left: 0; }
 .tag.free { border-color: var(--ac-d); color: var(--ac); }
 .cmp-say2 { margin: 0 0 8px; font-size: 14.5px; line-height: 1.6; }
+.cmp-tbl { margin-top: 8px; }
+.cmp-tbl td:first-child { white-space: normal; font-weight: 600; }
+.cmp-tbl td:first-child small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--tx-3); }
+.cmp-tbl th:not(:first-child), .cmp-tbl td:not(:first-child) { white-space: nowrap; text-align: right; padding-left: 8px; }
 .cmp-s { margin: 6px 0 0; font-size: 14px; }
 .cmp-r .hint { margin: 4px 0 0; }
 .cmp-r .tx { font-size: 14.5px; color: var(--tx); margin-top: 8px; max-height: none; }

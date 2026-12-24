@@ -2117,8 +2117,9 @@ test('옛 함수: normalizeAi 는 1.x 모양 그대로, 말로 기록·이름 �
 });
 
 test('받아쓰기 비교: 운동 이름과 숫자를 말한 차례대로 견주고, 빠진 말·읽지 않은 말·글자 정확도를 낸다', () => {
-  const [legs, back, chest] = L.CMP_TEXTS, sc = (w, g) => { const r = L.cmpScore(w.t, g); return [r.hit, r.total, r.extra, r.acc]; }, miss = (w, g) => L.cmpScore(w.t, g).items.filter((x) => !x.ok).map((x) => x.t);
-  eq([legs, back, chest].map((w) => sc(w, w.t)), [[11, 11, [], 100], [11, 11, [], 100], [12, 12, [], 100]]);
+  const [legs, back, chest, like] = L.CMP_TEXTS, sc = (w, g) => { const r = L.cmpScore(w.t, g); return [r.hit, r.total, r.extra, r.acc]; }, miss = (w, g) => L.cmpScore(w.t, g).items.filter((x) => !x.ok).map((x) => x.t);
+  eq([legs, back, chest, like].map((w) => sc(w, w.t)), [[11, 11, [], 100], [11, 11, [], 100], [12, 12, [], 100], [22, 22, [], 100]]);
+  eq(sc(like, like.t.replace('불가리안 스플릿 스쿼트', 'Bulgarian split squat').replace('런지', 'lunge').replace('플랭크', 'plank')).slice(0, 3), [22, 22, []]);
   eq(L.cmpScore(legs.t, '').items.map((x) => x.t), ['스쿼트', '20킬로', '12개', '3세트', '레그 익스텐션', '35킬로', '15개', '힙 쓰러스트', '60킬로', '10개', '2세트']);
   // 엔진마다 다르게 적는 것은 맞은 것으로 본다: 숫자, 단위, 띄어쓰기, 영어 이름
   eq(sc(legs, '오늘은 하체부터 하겠습니다. Squat 20kg로 12회씩 3 sets 할게요. 내려갈 때 무릎이 안으로 모이지 않게 해주세요. 다음은 leg extension 35 킬로로 15번 갑니다. 마지막으로 hip thrust 60kg 10회 2세트 하고 마칠게요').slice(0, 3), [11, 11, []]);
@@ -2130,7 +2131,12 @@ test('받아쓰기 비교: 운동 이름과 숫자를 말한 차례대로 견주
   eq(miss(legs, legs.t.replace('이십 킬로', '삼십오 킬로').replace('레그 익스텐션 삼십오 킬로', '레그 익스텐션 이십 킬로')).length > 0, true);
   eq(sc(legs, ''), [0, 11, [], 0]);
   ok(sc(legs, back.t)[3] < 40);
-  // 뒤에 지어낸 말이 붙으면 글자 정확도가 내려간다
+  // 지어낸 말이나 옆에서 나온 노랫말이 여덟 글자 넘게 붙으면 읽지 않은 말 하나로 친다. 이미 센 운동 이름이 든 것, 잘못 적은 낱말, 빠진 문장은 치지 않는다
+  const song = '나는 너를 사랑해 이 밤이 지나면 너를 볼 수 없어';
+  eq([legs.t + ' ' + song, song + ' ' + legs.t, legs.t.replace('다음은', song + ' 다음은')].map((x) => sc(legs, x).slice(0, 3)), [[11, 11, ['“나는 너를 사랑해 이 밤이 지나면 너를 …”']], [11, 11, ['“나는 너를 사랑해 이 밤이 지나면 너를 …”']], [11, 11, ['“나는 너를 사랑해 이 밤이 지나면 너를 …”']]]);
+  eq([legs.t + ' 네 좋습니다', legs.t.replace('무릎이 안으로 모이지', '물이 안으로 보이지'), legs.t.replace('내려갈 때 무릎이 안으로 모이지 않게 해 주세요. ', '')].map((x) => sc(legs, x).slice(0, 3)), [[11, 11, []], [11, 11, []], [11, 11, []]]);
+  eq(sc(legs, legs.t + ' 이제 벤치프레스 육십 킬로로 가 보겠습니다')[2], ['벤치프레스', '60킬로'], '운동 이름이 든 지어낸 말을 두 번 세지 않는다');
+  // 뒤에 지어낸 말이 붙으면 글자 정확도도 내려간다
   ok(sc(legs, legs.t + ' 시청해 주셔서 감사합니다. 구독과 좋아요 부탁드립니다.')[3] < 85);
   ok(L.CMP_TEXTS.every((x) => x.k && x.n && (x.t || x.d)) && L.CMP_TEXTS.filter((x) => !x.t).map((x) => x.k).join() === 'quiet,free');
 });
@@ -2155,8 +2161,19 @@ test('받아쓰기 비교: 앱의 엔진 목록이 서버의 것과 같고, 한 
   eq(['ASPH:1800', 'ASPD:7200', 'ASPD:5400', 'RPD:100', 'RPM:10', 'CFDAY:10000', 'ASPH:0', 'TPM:5', '', null, 'ASPH'].map(L.sttLim), ['한 시간에 소리 30분까지', '하루에 소리 2시간까지', '하루에 소리 1.5시간까지', '하루에 100번까지', '1분에 10번까지', '하루에 소리 3시간 반쯤까지', '', '', '', '', '']);
 });
 test('받아쓰기 비교: 여러 번의 점수를 엔진마다 모은다. 말없이 녹음한 것은 지어낸 횟수로 따로 센다', () => {
-  const m = L.cmpSum([{ k: 'legs', r: { a: [10, 11, 1, 96, 900], b: [5, 11, 3, 61, 300] } }, { k: 'back', r: { a: [11, 11, 0, 99, 800] } }, { k: 'quiet', r: { a: [0], b: [12] } }, { k: 'quiet', r: { b: [0] } }, null, { k: 'legs' }, { k: 'legs', r: { c: 3 } }]);
-  eq(m, { a: { n: 2, hit: 21, total: 22, extra: 1, acc: 98, q: 1, qBad: 0 }, b: { n: 1, hit: 5, total: 11, extra: 3, acc: 61, q: 2, qBad: 1 }, c: { n: 0, hit: 0, total: 0, extra: 0, acc: 0, q: 0, qBad: 0 } });
+  const row = (n, hit, total, extra, acc, q, qBad) => ({ n, hit, total, extra, acc, q, qBad }), run = (k, r) => ({ k, r });
+  const m = L.cmpSum([run('legs', { a: [10, 11, 1, 96, 900], b: [5, 11, 3, 61, 300] }), run('back', { a: [11, 11, 0, 99, 800], b: [9, 11, 0, 90, 1] }), run('quiet', { a: [0], b: [12] }), run('quiet', { b: [0] }), null, { k: 'legs' }, run('legs', { c: 3 })]);
+  eq(m, { rows: { a: row(2, 21, 22, 1, 98, 1, 0), b: row(2, 14, 22, 3, 76, 2, 1) }, n: 2, out: {} });
+  // 시끄러운 곳에서 두 번 읽은 뒤에 켠 엔진 c: 함께 들은 녹음으로만 견준다(실력이 같은데 조용한 것만 들은 c 가 앞서 보이지 않게)
+  const loud = [7, 11, 1, 70, 1], calm = [11, 11, 0, 100, 1];
+  eq(L.cmpSum([run('legs', { a: loud, b: loud }), run('back', { a: loud, b: loud }), run('chest', { a: calm, b: calm, c: calm }), run('legs', { a: calm, b: calm, c: calm })]), { rows: { a: row(2, 22, 22, 0, 100, 0, 0), b: row(2, 22, 22, 0, 100, 0, 0), c: row(2, 22, 22, 0, 100, 0, 0) }, n: 2, out: {} });
+  // 함께 들은 녹음이 모자란 엔진은 빼고 몇 번 들었는지만 알린다. 말없이 한 시험만 받은 엔진은 그대로 남는다
+  eq(L.cmpSum([run('legs', { a: loud, b: loud }), run('back', { a: loud, b: loud }), run('chest', { a: loud, b: loud }), run('like', { a: calm, b: calm, c: calm }), run('quiet', { d: [0] })]), { rows: { a: row(4, 32, 44, 3, 78, 0, 0), b: row(4, 32, 44, 3, 78, 0, 0), d: row(0, 0, 0, 0, 0, 1, 0) }, n: 4, out: { c: 1 } });
+  eq([L.cmpSum([]), L.cmpSum([run('quiet', { a: [3] })])], [{ rows: {}, n: 0, out: {} }, { rows: { a: row(0, 0, 0, 0, 0, 1, 1) }, n: 0, out: {} }]);
+});
+test('받아쓰기 비교: 우연으로도 벌어질 만한 차이는 차이로 치지 않는다', () => {
+  const top = (total, ...v) => L.cmpTop(v.map(([hit, extra]) => ({ hit, extra, total }))).length;
+  eq([top(11, [11, 0], [8, 0], [7, 0]), top(34, [34, 0], [31, 0], [30, 0]), top(34, [34, 0], [32, 1], [32, 2]), top(136, [130, 0], [123, 0], [122, 0]), top(11, [3, 0]), L.cmpTop([]).length], [2, 2, 2, 2, 1, 0]);
 });
 
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');

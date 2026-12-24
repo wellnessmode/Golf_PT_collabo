@@ -568,24 +568,31 @@
     geo: '이 회사가 지금 서버가 있는 나라에서 온 요청을 받지 않습니다. 잠시 뒤 다시 보내 보세요. 계속되면 이 엔진은 지금 서버로 쓸 수 없습니다.',
     phone: '이 회사 계정의 본인 확인을 먼저 마쳐야 합니다. 열쇠를 만든 곳에 로그인하면 확인하는 화면이 나옵니다.',
     data: '보낸 소리를 학습에 쓰지 않는 조건으로는 지금 이 엔진을 쓸 수 없습니다. OpenRouter 의 개인정보 설정을 확인해 주세요.',
-    key: '업체가 열쇠를 받지 않았습니다. 열쇠 값을 다시 넣어 주세요.'
+    free: '이 회사가 무료 계정에서 온 요청을 막았습니다. 열쇠는 맞습니다. 유료 요금제로 바꾸면 쓸 수 있습니다.'
   };
-  function cmpWhy(st, j) {
+  function cmpWhy(st, j, id) {
     var t = (Array.isArray(j.tried) ? j.tried : []).filter(isObj).pop();
-    if (st === 501) return '서버에 이 엔진의 열쇠가 없습니다.';
+    if (st === 501) return '이 엔진이 서버에 켜져 있지 않습니다. 창을 닫았다가 다시 열어 보세요.';
     if (st >= 200 && st < 300) return '서버가 비교 기능을 모르는 판입니다. 서버 파일을 새로 올려 주세요.';
-    if (st === 429) return '오늘 서버의 받아쓰기 한도를 다 썼습니다.';
+    if (st === 429) return '오늘 이 엔진을 비교할 수 있는 횟수를 다 썼습니다. 내일 다시 보내 보세요.';
     if (st === 401) return '받아쓰기 서버 인증 실패(401)';
-    if (!t) return '서버 오류 ' + st;
+    if (st === 503) return '저장 서버가 잠시 바쁩니다. 조금 뒤 다시 보내 보세요.';
+    if (!t) return '저장 서버 오류 ' + st;
     if (CMP_WHY[t.w]) return CMP_WHY[t.w];
-    if (t.lim && L.sttLim(t.lim)) return '무료 한도(' + L.sttLim(t.lim) + ')를 다 썼습니다. ' + (/^(?:RPD|ASPD|CFDAY)/.test(t.lim) ? '내일 다시 보내 보세요.' : '한 시간쯤 뒤에 다시 보내 보세요.');
-    if (t.q) return '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.';
-    if (t.st === 401 || t.st === 403) return '업체가 열쇠를 받지 않았습니다(' + t.st + '). 열쇠 값과 권한을 확인해 주세요.';
-    if (t.st === 402) return '이 업체에 충전한 금액이 없습니다(402).';
-    if (t.st === 429) return '업체의 사용 한도를 넘었습니다(429). 잠시 뒤 다시 해 보세요.';
+    // OpenRouter 를 거쳐 부른 엔진은 이름이 '회사/모델' 꼴이다. 충전과 열쇠는 그 회사가 아니라 OpenRouter 에서 본다
+    var or = /\//.test(String(t.e)), lim = t.lim ? L.sttLim(t.lim) : '', again = ' 다시 보내 보세요.';
+    if (lim) return '무료 한도(' + lim + ')를 다 썼습니다. ' + (/^(?:RPD|ASPD|CFDAY)/.test(t.lim) ? '내일' : /^RPM/.test(t.lim) ? '1분쯤 뒤에' : '한 시간쯤 뒤에') + again;
+    if (t.st === 429 && id === 'gemini') return '구글의 무료 한도(1분에 30번, 하루에 300번)를 넘었습니다. 1분쯤 뒤에 다시 보내 보고, 그래도 안 되면 내일 해 보세요.';
+    if (t.q || t.st === 402) return or ? 'OpenRouter 에 충전한 금액이 없습니다. openrouter.ai 에서 충전해 주세요.' : '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.';
+    if (t.w === 'key' || t.st === 401 || t.st === 403) return or ? 'OpenRouter 가 열쇠를 받지 않았습니다. 서버의 OPENROUTER_API_KEY 값을 확인해 주세요.' : '업체가 열쇠를 받지 않았습니다. 서버에 넣은 열쇠 값과 권한을 확인해 주세요.';
+    if (t.st === 429) return '업체의 사용 한도를 넘었습니다. 1분쯤 뒤에' + again;
     if (t.bad) return '이 엔진이 이 폰의 녹음 형식을 받지 않았습니다.';
-    if (!t.st) return t.err === 'timeout' ? '시간 안에 답하지 않았습니다.' : '업체에 연결하지 못했습니다.';
-    return '업체 오류 ' + t.st + (t.d ? ': ' + String(t.d).slice(0, 80) : '');
+    if (t.err === 'timeout') return '이 업체가 시간 안에 답하지 않았습니다.' + again;
+    if (!t.st) return '저장 서버가 이 업체에 연결하지 못했습니다. 조금 뒤' + again;
+    if (t.err) return '이 업체의 답을 읽지 못했습니다.' + again;
+    if (t.st >= 500 || t.st === 408) return '이 업체가 지금 답하지 못합니다(' + t.st + '). 조금 뒤' + again;
+    var d = /"message"\s*:\s*"([^"]{3,})/.exec(String(t.d || '')), say = d ? d[1] : /^[{<]/.test(String(t.d || '')) ? '' : String(t.d || '');
+    return '업체 오류 ' + t.st + (say ? ': ' + say.slice(0, 80) : '');
   }
 
   // 수업 정리 안내문. 첫 문장은 서버가 사용량을 앱별로 나누는 데 쓰므로 바꾸지 않는다.
@@ -748,12 +755,18 @@
     sttCmp: async function (blob, id) {
       if (!cfg().stt) throw new Error('받아쓰기 서버 설정이 없습니다.');
       if (!(await take('stt'))) throw capErr('stt');
-      var r = await sendSound('&cmp=' + encodeURIComponent(id), blob, {}), j = null;
+      var r = null, j = null;
+      try { r = await sendSound('&cmp=' + encodeURIComponent(id), blob, {}); }
+      catch (e) { throw new Error(e && e.total ? '저장 서버가 시간 안에 답하지 않았습니다. 다시 보내 보세요.' : '저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 보내 보세요.'); }
       try { j = JSON.parse(r.text); } catch (e) { }
       j = isObj(j) ? j : {};
       var t = (Array.isArray(j.tried) ? j.tried : []).filter(isObj).pop() || {}, o, er;
-      if (r.status !== 200 || j.cmp !== id) { er = new Error(cmpWhy(r.status, j)); er.bad = !!t.bad; throw er; }   // bad = 이 엔진이 이 소리 형식을 받지 않는다(app.js 가 WAV 로 바꿔 다시 보낸다)
-      o = heardV2(j); o.ms = Number(t.ms) || 0; o.rd = Number(t.rd) || 0;   // rd = Groq 가 알려 준 하루 요청 한도(100이면 무료 요금제)
+      if (r.status !== 200 || j.cmp !== id) {   // bad = 이 엔진이 이 소리 형식을 받지 않는다(app.js 가 WAV 로 바꿔 다시 보낸다). 까닭을 밝히지 않은 거절도 형식 때문일 수 있다
+        er = new Error(cmpWhy(r.status, j, id));
+        er.bad = !!t.bad || ((t.st === 400 || t.st === 415 || t.st === 422) && !t.w && !t.q && !t.lim);
+        throw er;
+      }
+      o = heardV2(j); o.ms = Number(t.ms) || 0; o.rd = Number(t.rd) || 0; o.usd = Number(j.usd) || 0;   // rd = Groq 가 알려 준 하루 요청 한도(100이면 무료 요금제), usd = 이 녹음에 실제로 든 값
       return o;
     },
 

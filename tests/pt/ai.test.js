@@ -102,33 +102,46 @@ test('sttCmp: 엔진 하나만 골라 보내고, 수업 녹음과 똑같이 다�
 });
 test('sttCmp: 답하지 못한 까닭과 할 일을 우리말로 말한다. 다른 엔진의 답이나 비교를 모르는 서버의 답은 쓰지 않는다', async () => {
   const why = async (st, body) => { fresh({ on: () => js(body, st) }); return (await thrown(AI.sttCmp(blob(), 'scribe'))).message; }, tr = (o) => ({ error: 'stt-cmp-failed', cmp: 'scribe', tried: [{ e: 'scribe_v3', st: 400, ms: 1 }, Object.assign({ e: 'scribe_v3', ms: 9 }, o)] });
-  assert.match(await why(501, { error: 'stt-cmp-off' }), /열쇠가 없습니다/);
+  const say = async (st, body, id, want) => { fresh({ on: () => js(body, st) }); assert.strictEqual((await thrown(AI.sttCmp(blob(), id || 'scribe'))).message, want); }, or = (o) => tr(Object.assign({ e: 'microsoft/mai-transcribe-2.5' }, o));
+  await say(501, { error: 'stt-cmp-off' }, '', '이 엔진이 서버에 켜져 있지 않습니다. 창을 닫았다가 다시 열어 보세요.');
   assert.match(await why(200, { v: 2, text: '글', engine: 'whisper-large-v3', turns: [] }), /비교 기능을 모르는/);
   assert.match(await why(200, { v: 2, cmp: 'large', text: '글', turns: [] }), /비교 기능을 모르는/);
-  assert.match(await why(429, { error: 'stt-daily-cap' }), /서버의 받아쓰기 한도/);
-  assert.match(await why(502, tr({ st: 401 })), /열쇠를 받지 않았습니다\(401\)/);
-  assert.match(await why(502, tr({ st: 401, q: 1 })), /남은 사용량이 없습니다/);
-  assert.match(await why(502, tr({ st: 429 })), /업체의 사용 한도/);
-  assert.match(await why(502, tr({ st: 0, err: 'timeout' })), /시간 안에 답하지/);
-  assert.match(await why(502, tr({ st: 0, err: 'network' })), /연결하지 못했습니다/);
-  assert.match(await why(502, tr({ st: 400, d: 'bad model' })), /업체 오류 400: bad model/);
-  // 무료 한도와 나라·계정 문제는 할 일이 저마다 다르다
+  await say(429, { error: 'daily-cap' }, '', '오늘 이 엔진을 비교할 수 있는 횟수를 다 썼습니다. 내일 다시 보내 보세요.');
+  await say(503, { error: 'cap-busy' }, '', '저장 서버가 잠시 바쁩니다. 조금 뒤 다시 보내 보세요.');
+  assert.match(await why(500, { error: 'x' }), /저장 서버 오류 500/);
+  assert.match(await why(401, { error: 'unauthorized' }), /인증 실패\(401\)/);
+  // 무료 한도: 언제 다시 보내면 되는지 한도마다 다르다
   assert.match(await why(502, tr({ st: 429, lim: 'ASPH:1800' })), /무료 한도\(한 시간에 소리 30분까지\)를 다 썼습니다\. 한 시간쯤 뒤에/);
+  assert.match(await why(502, tr({ st: 429, lim: 'RPM:10' })), /무료 한도\(1분에 10번까지\)를 다 썼습니다\. 1분쯤 뒤에/);
   assert.match(await why(502, tr({ st: 429, lim: 'RPD:100' })), /하루에 100번까지\)를 다 썼습니다\. 내일 다시/);
   assert.match(await why(502, tr({ st: 429, lim: 'CFDAY:10000' })), /무료 한도\(하루에 소리 3시간 반쯤까지\)를 다 썼습니다\. 내일 다시/);
-  assert.match(await why(502, tr({ st: 429, lim: 'XYZ:1' })), /업체의 사용 한도/);
+  for (const o of [{ st: 429 }, { st: 429, lim: 'XYZ:1' }]) assert.match(await why(502, tr(o)), /업체의 사용 한도를 넘었습니다\. 1분쯤 뒤에/);
+  await say(502, tr({ st: 429, q: 1 }), 'gemini', '구글의 무료 한도(1분에 30번, 하루에 300번)를 넘었습니다. 1분쯤 뒤에 다시 보내 보고, 그래도 안 되면 내일 해 보세요.');   // 구글은 잠깐의 한도도 “사용량이 없다”고 답한다
+  // 충전과 열쇠: 어디서 고쳐야 하는지 이름을 말한다
+  for (const o of [{ st: 401, q: 1 }, { st: 402 }]) await say(502, tr(o), '', '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.');
+  for (const o of [{ st: 402, q: 1 }, { st: 402 }]) await say(502, or(o), '', 'OpenRouter 에 충전한 금액이 없습니다. openrouter.ai 에서 충전해 주세요.');
+  for (const o of [{ st: 401 }, { st: 403 }, { st: 400, w: 'key' }]) { assert.match(await why(502, tr(o)), /^업체가 열쇠를 받지 않았습니다\./); assert.match(await why(502, or(o)), /OPENROUTER_API_KEY 값을 확인/); }
   assert.match(await why(502, tr({ st: 400, w: 'geo', d: 'User location is not supported' })), /서버가 있는 나라에서 온 요청을 받지 않습니다/);
-  assert.match(await why(502, tr({ st: 400, w: 'key' })), /열쇠를 받지 않았습니다/);
   assert.match(await why(502, tr({ st: 403, w: 'phone' })), /본인 확인/);
   assert.match(await why(502, tr({ st: 404, w: 'data' })), /학습에 쓰지 않는 조건/);
+  assert.match(await why(502, tr({ st: 401, w: 'free' })), /^이 회사가 무료 계정에서 온 요청을 막았습니다\. 열쇠는 맞습니다/);
+  // 그 밖의 실패: 영어 원문이나 JSON 을 그대로 보이지 않는다
+  assert.match(await why(502, tr({ st: 0, err: 'timeout' })), /시간 안에 답하지/);
+  assert.match(await why(502, tr({ st: 0, err: 'network' })), /이 업체에 연결하지 못했습니다/);
+  assert.match(await why(502, tr({ st: 200, err: 'parse' })), /답을 읽지 못했습니다/);
+  assert.match(await why(502, tr({ st: 503, d: '{ "error": { "code": 503, "message": "The model is overloaded.' })), /^이 업체가 지금 답하지 못합니다\(503\)\. 조금 뒤 다시 보내 보세요\.$/);
   assert.match(await why(502, tr({ st: 400, bad: 1, d: 'x' })), /녹음 형식을 받지 않았습니다/);
-  assert.match(await why(500, { error: 'x' }), /서버 오류 500/);
-  assert.match(await why(401, { error: 'unauthorized' }), /인증 실패\(401\)/);
+  assert.match(await why(502, tr({ st: 400, d: 'bad model' })), /^업체 오류 400: bad model$/);
+  assert.match(await why(502, tr({ st: 404, d: '{"error":{"message":"No such model"}}' })), /^업체 오류 404: No such model$/);
+  assert.match(await why(502, tr({ st: 404, d: '{"detail":1}' })), /^업체 오류 404$/);
+  fresh({ on: () => { throw new TypeError('Failed to fetch'); } }); assert.strictEqual((await thrown(AI.sttCmp(blob(), 'cf'))).message, '저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 보내 보세요.');
   // 형식을 받지 않은 것만 표시한다(app.js 가 WAV 로 바꿔 다시 보낸다)
+  // 까닭을 밝히지 않은 400·415·422 도 형식 때문일 수 있다
   const bad = async (o) => { fresh({ on: () => js(tr(o), 502) }); return (await thrown(AI.sttCmp(blob(), 'scribe'))).bad; };
-  assert.deepStrictEqual([await bad({ st: 400, bad: 1 }), await bad({ st: 400 }), await bad({ st: 0, err: 'timeout' })], [true, false, false]);
+  assert.deepStrictEqual([await bad({ st: 400, bad: 1 }), await bad({ st: 400 }), await bad({ st: 415 }), await bad({ st: 400, w: 'key' }), await bad({ st: 400, q: 1 }), await bad({ st: 404 }), await bad({ st: 0, err: 'timeout' })], [true, true, true, false, false, false, false]);
   fresh({ on: () => js({ v: 2, cmp: 'turbo', text: '가', turns: [], tried: [{ e: 'whisper-large-v3-turbo', st: 200, ms: 5, rd: 100 }] }) });
   assert.strictEqual((await AI.sttCmp(blob(), 'turbo')).rd, 100, 'Groq 의 하루 요청 한도');
+  fresh({ on: () => js({ v: 2, cmp: 'mai', text: '가', turns: [], usd: 0.0012, tried: [] }) }); assert.strictEqual((await AI.sttCmp(blob(), 'mai')).usd, 0.0012, '이 녹음에 실제로 든 값');
 });
 test('stt: 업체의 한도에 걸리면 어떤 한도인지 말하고 그만큼 기다린다. 받아쓰지 못한 요청은 오늘 횟수에서 뺀다', async () => {
   const run = async (st, body) => { fresh({ on: () => js(body, st) }); const e = await thrown(AI.stt(blob(), {})); return [e.busy, e.retry, e.message, AI.usage().stt]; };

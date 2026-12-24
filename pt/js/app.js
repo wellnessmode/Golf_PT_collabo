@@ -691,12 +691,13 @@
   // ---------- 녹음과 받아쓰기 대기열 ----------
   // 원칙: 서버가 받지 못했다는 이유로는 녹음을 버리지 않는다. 버리는 경우는 둘뿐이다 — 3일이 지났거나(expire), 보관 상한을 넘었거나(trimQueue).
   // txt = 받아쓴 글이 아직 저장소에 들어가지 않은 구간(글이 저장된 것을 확인한 뒤에야 녹음을 지운다)
-  var Q = { items: [], chk: [], txt: [], saveT: null, busy: false, cur: null, hold: 0, timer: null, net: 0, srv: false, last: 0, off: false };
+  var Q = { items: [], chk: [], txt: [], saveT: null, busy: false, cur: null, hold: 0, timer: null, net: 0, srv: false, last: 0, off: false, max: 0, cut: {} };
   // 받아쓰기 요청 사이의 최소 간격. 밀린 구간을 한꺼번에 쏟아 보내면 서버의 하루 횟수 세는 곳(기존 앱과 함께 씀)이 몰려서 거절될 수 있다.
   var SEND_GAP = 3000;
   // 받아쓰기를 기다리는 녹음을 이 기기에 보관하는 상한. 기기 저장 공간은 같은 사이트의 기존 앱(레슨 영상 보관)과 함께 쓰므로,
-  // 인터넷이 오래 끊겨도 이 앱의 녹음이 그 공간을 밀어내지 않게 한다. 넘으면 오래된 구간부터 버린다(수업 약 3회분).
-  var AUDIO_MAX = 60 * 1024 * 1024;
+  // 인터넷이 오래 끊기거나 업체의 하루 한도가 차 있어도 이 앱의 녹음이 그 공간을 밀어내지 않게 한다. 넘으면 오래된 구간부터 버리고 알린다.
+  // 기본은 수업 약 3회분. 브라우저가 알려 준 남은 공간이 넉넉하면 그 4분의 1, 많아야 수업 약 13회분(AUDIO_MORE)까지 둔다.
+  var AUDIO_MAX = 60 * 1024 * 1024, AUDIO_MORE = 240 * 1024 * 1024;
   var AUDIO_KEEP = 3 * 86400000;
   var OFF_MSG = '오늘 받아쓰기 횟수를 다 썼습니다. 녹음은 이 폰에 보관하고 내일 이어서 받아씁니다(3일까지).';
   function bsize(x) { return (x && x.blob && x.blob.size) || 0; }
@@ -767,6 +768,7 @@
       try { NG.Media.flush(); NG.Live.resume(); NG.Live.sweep().catch(function () { }); } catch (e) { }
     }
     if (bad) {
+      if (DB.full) trimQueue();
       saveLater();
       if (Rec.isOn() && !(ui.saveWarnAt && Date.now() - ui.saveWarnAt < 300000)) { ui.saveWarnAt = Date.now(); toast('폰에 저장하지 못하고 있습니다. 앱을 닫지 마세요.', 'warn', 9000); buzz(); }
     }
@@ -799,17 +801,38 @@
     if (row && await one(row.blob)) { it.blob = row.blob; return true; }
     return false;
   }
+  // 남은 공간을 물어 상한(Q.max)을 정한다. 알려 주지 않는 브라우저에서는 기본값 그대로
+  async function roomCheck() {
+    try {
+      var e = await Promise.race([navigator.storage.estimate(), wait(1000)]), free = e && e.quota ? e.quota - (e.usage || 0) : 0;
+      if (free > 0) Q.max = Math.max(AUDIO_MAX, Math.min(AUDIO_MORE, free / 4));
+    } catch (e2) { }
+  }
   function trimQueue() {
-    var total = bsize(Q.cur);
+    var max = DB.full ? AUDIO_MAX : Q.max || AUDIO_MAX, total = bsize(Q.cur), cut = [];   // 폰에 자리가 없으면 기본값까지 줄여 수업 기록이 들어갈 자리를 낸다
     Q.items.forEach(function (x) { total += bsize(x); });
     Q.chk.forEach(function (x) { total += bsize(x); });
-    if (total <= AUDIO_MAX) return;
+    if (total <= max) return;
     var old = Q.items.slice().sort(function (a, b) { return a.at - b.at; });
-    while (total > AUDIO_MAX && old.length > 1) {
+    while (total > max && old.length > 1) {
       var x = old.shift(); total -= bsize(x);
       Q.items.splice(Q.items.indexOf(x), 1); lose(x);
+      if (!Q.cut[x.sessionId]) { Q.cut[x.sessionId] = 1; cut.push(x.sessionId); }
     }
+    // 수업마다 한 번만 알린다. 어느 수업인지 말해 직접 적을 수 있게 한다
+    cut = cut.map(function (sid) { var s = M.session(sid), m = s && M.member(s.memberId); return m ? U.mdw(s.startAt) + ' ' + m.name : ''; }).filter(Boolean);
+    if (cut.length) toast('받아쓰기를 기다리는 녹음이 너무 많아 오래된 것부터 지웠습니다: ' + cut.join(', ') + '. 그 수업은 검토 화면에서 직접 적어 주세요.', 'warn', 12000);
+    onRecState(); autoSweep();
   }
+  // 끝난 지 10분이 지났는데 받아쓰기를 기다리는 수업 수(les)와 구간 수(n), 녹음 일부가 지워져 직접 적어야 하는 검토할 수업 수(lost). 오늘 화면이 보인다
+  NG.queueSum = function () {
+    var o = { les: 0, n: 0, lost: S.sessions.filter(function (s) { return s.status === 'draft' && s.sttLost > 0; }).length }, ids = {}, now = Date.now();
+    Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []).forEach(function (x) {
+      var s = M.session(x.sessionId); if (!s || s.status === 'live' || now - (s.endAt || x.at) < 600000) return;
+      o.n++; if (!ids[s.id]) { ids[s.id] = 1; o.les++; }
+    });
+    return o;
+  };
   // 이 기기의 오늘 받아쓰기 횟수를 다 썼을 때: 녹음은 계속하고 보관한 구간도 그대로 둔다. 날짜(한국 시간)가 바뀌어 횟수가 돌아오면 이어서 보낸다.
   function sttOff() {
     Q.off = true;
@@ -866,7 +889,7 @@
       }
     }
     Q.items.push(it);
-    trimQueue();
+    roomCheck().then(trimQueue);
     pump(); onRecState();
   }
   function later(ms) { clearTimeout(Q.timer); Q.timer = setTimeout(pump, ms); }
@@ -961,6 +984,7 @@
   }
   async function loadQueue(late) {   // late: 앱을 열 때 읽지 못해 뒤늦게 다시 읽는 것
     var rows;
+    await roomCheck();
     // 읽지 못했으면 '녹음이 없다'고 보지 않고 30초 뒤에 다시 읽는다
     try { rows = await DB.all('audio'); } catch (e) { setTimeout(function () { if (!lockLost) loadQueue(true); }, 30000); return; }
     var have = {}; Q.items.concat(Q.chk, Q.txt, Q.cur ? [Q.cur] : []).forEach(function (x) { have[x.id] = 1; });
@@ -1063,6 +1087,7 @@
     }
     if (b && cur.name === 'lesson') { s = M.session(cur.id); if (s) b.innerHTML = V.recBar(s); }
     if (cur.name === 'home' && (b = $('lesson-now'))) { s = M.live(); if (s) b.outerHTML = V.lessonCard(s); }
+    if (cur.name === 'home' && (b = $('q-wait'))) { s = V.queueCard(); if (b.innerHTML !== s) b.innerHTML = s; }
     if (cur.name === 'review') { s = M.session(cur.id); if (s && s.aiState === 'wait') aiCard(s); }
   }
   // 녹음하던 앱이 꺼졌다 다시 열렸다: 마지막으로 저장한 구간 뒤부터 at 까지는 녹음이 없다. 공백으로 남겨 검토 화면에도 보이게 한다.
@@ -1274,7 +1299,7 @@
     if (lockLost) return;
     upTick(false);
     var live = M.live();
-    if (!live) { syncWake(reviewBusy()); return; }   // 검토 화면에서 AI 정리를 기다리는 동안에도 화면을 켜 둔다
+    if (!live) { syncWake(reviewBusy() || clipOn()); return; }   // 검토 화면에서 AI 정리를 기다리거나 말로 정리하기·받아쓰기 비교를 녹음하는 동안에도 화면을 켜 둔다(꺼지면 녹음이 멈춘다)
     var le = $('live-el'); if (le) le.textContent = U.clock((Date.now() - live.startAt) / 1000);
     if (cur.name === 'lesson' && cur.id === live.id) updateTimer(live);
     syncWake(true);
@@ -3719,13 +3744,16 @@
   // ---------- 받아쓰기 비교 ----------
   // 선생님이 읽은 녹음 하나를 서버가 부를 수 있는 엔진 모두에 보내 받아쓴 글을 나란히 보인다. 글을 읽었으면 운동 이름과 숫자를 얼마나 맞혔는지도 센다.
   // 녹음은 이 창에만 있고, 남기는 것은 점수뿐이다(S.set.sttCmp, 최근 30번).
-  function cmpMax(c) { return c.k === 'free' ? 120000 : c.k === 'quiet' ? 20000 : 60000; }
+  function cmpMax(c) { return c.k === 'free' ? 120000 : c.k === 'quiet' ? 46000 : 90000; }   // 다 차기 1초 앞에 저절로 끝난다
+  // 끝까지 읽었다면 아무리 빨라도 이만큼은 걸린다(1초에 열두 글자). 이보다 짧은 녹음은 읽다 만 것으로 보고 보내지 않는다
+  function cmpMin(w) { return w.min != null ? w.min : w.t ? L.evNorm(w.t).length / 12 * 1000 : w.k === 'quiet' ? 10000 : 1000; }
   function cmpText(k) { return L.CMP_TEXTS.filter(function (x) { return x.k === k; })[0]; }
   function cmpOn() { var cs = has(AI, 'caps') ? AI.caps() : null; return (cs && cs.stt.cmp) || []; }
   function cmpDraw(part) {
     if (sheetOpen !== 'cmp') return;
     var h = V.cmpParts(ui.cmp, cmpOn()), box = $('sheet-b'), out = $('cmp-out'), y = out ? out.getBoundingClientRect().top : 0;
     ['ctl', 'out', 'sum'].forEach(function (k) { var b = $('cmp-' + k); if (b && (!part || part.indexOf(k) >= 0)) b.innerHTML = h[k]; });
+    var pl = $('cmp-play'), u = (ui.cmp && ui.cmp.url) || ''; if (pl && pl.getAttribute('data-u') !== u) { pl.setAttribute('data-u', u); pl.innerHTML = h.play; }   // 듣는 중에 다른 엔진의 답이 와도 끊기지 않게, 녹음이 바뀔 때만 다시 그린다
     if (box && out && box.scrollTop > 0) box.scrollTop += out.getBoundingClientRect().top - y;   // 위의 녹음 칸이 늘고 줄어도 보던 결과가 제자리에 있게
   }
   function cmpLeave() {
@@ -3735,10 +3763,10 @@
   }
   A.cmpSheet = async function () {
     if (M.live()) { toast('진행 중인 수업을 마친 뒤에 비교해 주세요.', 'warn', 4000); return; }
-    openSheet('cmp', '받아쓰기 비교', '<div class="gate"><div id="cmp-ctl"></div><div id="cmp-out"></div><div id="cmp-sum"></div></div>', '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
+    openSheet('cmp', '받아쓰기 비교', '<div class="gate"><div id="cmp-ctl"></div><div id="cmp-play"></div><div id="cmp-out"></div><div id="cmp-sum"></div></div>', '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
     var c = ui.cmp = { k: 'legs', phase: 'wait', err: '', at: 0, res: {}, ids: [] };
     cmpDraw();
-    if (has(AI, 'capsLoad')) { try { c.no = !(await AI.capsLoad(!cmpOn().length)).now; } catch (e) { c.no = true; } }   // 서버를 막 올렸으면 10분을 기다리지 않고 바로 알아본다
+    if (has(AI, 'capsLoad')) { try { c.no = !(await AI.capsLoad(true)).now; } catch (e) { c.no = true; } }   // 열 때마다 새로 묻는다: 서버를 막 올렸거나 열쇠를 하나 더 넣었을 때 10분을 기다리지 않게
     if (ui.cmp !== c) return;
     c.phase = 'idle'; cmpDraw();
   };
@@ -3750,7 +3778,7 @@
     var c = ui.cmp; if (!c || c.opening || (c.phase !== 'idle' && c.phase !== 'rec')) return;
     if (c.phase === 'rec') return cmpStop(c);
     var n = cmpOn().length;
-    if (AI.left('stt') < n) { toast(AI.capMsg('stt'), 'warn', 5000); return; }
+    if (AI.left('stt') < n) { toast('이 폰에서 오늘 쓸 수 있는 받아쓰기 횟수가 ' + n + '회보다 적게 남았습니다. 내일 다시 비교해 주세요.', 'warn', 5000); return; }
     c.err = ''; c.opening = true;
     try {
       await Rec.clipStart({ maxMs: cmpMax(c) });
@@ -3761,20 +3789,29 @@
     c.opening = false;
     if (ui.cmp === c) cmpDraw(['ctl']);
   };
+  // 읽다가 틀렸을 때: 보내지 않고 버린다
+  A.cmpDrop = async function () {
+    var c = ui.cmp; if (!c || c.phase !== 'rec' || c.opening) return;
+    clearTimeout(ui.clipT); c.opening = true; c.phase = 'idle';
+    try { await Rec.clipStop(); } catch (e) { }
+    c.opening = false; cmpDraw(['ctl']);
+  };
   async function cmpStop(c) {
     if (c.phase !== 'rec') return;
     clearTimeout(ui.clipT);
-    var ms = Date.now() - c.at, blob = null, chk = null;
+    var ms = Date.now() - c.at, blob = null, chk = null, w = cmpText(c.k), sec;
     c.phase = 'run'; cmpDraw(['ctl']);
     try { blob = await Rec.clipStop(); } catch (e) { blob = null; }
     if (blob) { try { chk = await Rec.check(blob, ms); } catch (e) { chk = null; } }
     if (ui.cmp !== c) return;
     if (!blob || (chk && chk.ok === false && c.k !== 'quiet')) { c.phase = 'idle'; c.err = (blob ? chk.why : '소리가 녹음되지 않았습니다') + '. 마이크를 확인하고 다시 읽어 주세요.'; cmpDraw(['ctl']); return; }
+    sec = (chk && chk.dur) || ms / 1000;   // 마이크가 도중에 끊겼으면 흐른 시간보다 짧다
+    if (sec * 1000 < cmpMin(w)) { c.phase = 'idle'; c.err = '녹음이 ' + Math.max(1, Math.round(sec)) + '초뿐이라 보내지 않았습니다. ' + (w.t ? '글을 끝까지 읽어 주세요.' : '조금 더 길게 녹음해 주세요.'); cmpDraw(['ctl']); return; }
     if (c.url) { try { URL.revokeObjectURL(c.url); } catch (e) { } }
-    c.blob = blob; c.url = URL.createObjectURL(blob); c.sec = Math.round(ms / 1000); c.ran = c.k; c.saved = null; c.res = {}; c.ids = cmpOn();
+    c.blob = blob; c.url = URL.createObjectURL(blob); c.sec = Math.round(sec); c.ran = c.k; c.saved = null; c.skip = false; c.res = {}; c.ids = cmpOn();
     c.ids.forEach(function (id) { c.res[id] = { st: 'run' }; });
     cmpDraw(['ctl', 'out']);
-    try { $('cmp-out').scrollIntoView({ block: 'start' }); } catch (e) { }
+    try { $('cmp-play').scrollIntoView({ block: 'start' }); } catch (e) { }
     await Promise.all(c.ids.map(function (id) { return cmpSend(c, id); }));
   }
   // 폰의 녹음 형식을 받지 않는 엔진에는 같은 녹음을 WAV 로 바꿔 보낸다(한 번 바꾼 것을 함께 쓴다)
@@ -3787,8 +3824,8 @@
       catch (x) { if (wav || !x || !x.bad) throw x; wav = true; o = await AI.sttCmp(await cmpWav(c), id); }
       var t = plainTx(o.text);
       if (o.rd) c.rd = S.set.groqRd = o.rd;   // Groq 가 알려 준 하루 요청 한도: 어느 요금제인지 화면에 말한다
-      r = { st: 'ok', t: t, ms: o.ms, eng: o.engine, wav: wav, sc: w.t ? L.cmpScore(w.t, t) : null };
-    } catch (e) { r = { st: 'err', msg: (e && e.message) || '받아쓰지 못했습니다.' }; }
+      r = { st: 'ok', t: t, ms: o.ms, usd: o.usd, eng: o.engine, wav: wav, sc: w.t ? L.cmpScore(w.t, t) : null };
+    } catch (e) { r = { st: 'err', msg: e && e.budget ? '이 폰에서 오늘 쓸 수 있는 받아쓰기 횟수를 다 썼습니다. 내일 다시 비교해 주세요.' : (e && e.message) || '받아쓰지 못했습니다.' }; }
     if (c.blob !== blob) return;
     c.res[id] = r;
     cmpKeep(c);
@@ -3798,16 +3835,22 @@
   function cmpKeep(c) {
     var r = {}, l;
     c.ids.forEach(function (id) { var x = c.res[id], s = x.sc; if (s) r[id] = [s.hit, s.total, s.extra.length, s.acc, x.ms]; else if (c.ran === 'quiet' && x.st === 'ok') r[id] = [x.t.length]; });
-    if (!Object.keys(r).length) return;
+    if (c.skip || !Object.keys(r).length) return;
     l = V.cmpRuns().filter(function (x) { return x.at !== c.saved; });
     if (!c.saved) c.saved = Date.now();
     S.set.sttCmp = l.concat([{ at: c.saved, k: c.ran, mic: c.mic, r: r }]).slice(-30);
     M.saveSet();
   }
   A.cmpAgain = function (el) {
-    var c = ui.cmp, id = el.getAttribute('data-v'); if (!c || c.phase !== 'idle' || !c.blob || !c.res[id]) return;
-    c.phase = 'run'; c.res[id] = { st: 'run' }; cmpDraw(['ctl', 'out']);
-    return cmpSend(c, id);
+    var c = ui.cmp, v = el.getAttribute('data-v'), ids = c && c.phase === 'idle' && c.blob ? c.ids.filter(function (id) { return c.res[id].st === 'err' && (!v || id === v); }) : [];   // v 가 비었으면 답하지 못한 엔진 모두
+    if (!ids.length) return;
+    c.phase = 'run'; ids.forEach(function (id) { c.res[id] = { st: 'run' }; }); cmpDraw(['ctl', 'out']);
+    return Promise.all(ids.map(function (id) { return cmpSend(c, id); }));
+  };
+  // 글을 잘못 읽었을 때: 방금 녹음을 모은 점수에서 뺀다
+  A.cmpSkip = function () {
+    var c = ui.cmp; if (!c || c.phase !== 'idle' || !c.saved) return;
+    S.set.sttCmp = V.cmpRuns().filter(function (x) { return x.at !== c.saved; }); c.saved = null; c.skip = true; M.saveSet(); cmpDraw(['out', 'sum']);
   };
   A.cmpCopy = async function () {
     var t = V.cmpCopy(ui.cmp);
@@ -4206,7 +4249,7 @@
     try { NG.Media.flush(); } catch (e) { }
   }
   NG.boot = boot; NG._flushStale = flushStale;
-  NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, trimQueue: trimQueue, AUDIO_MAX: AUDIO_MAX, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,
+  NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
     prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed };
   NG.F = NG.F || {}; NG.F.app = '2.1.0';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다

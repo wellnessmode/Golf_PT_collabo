@@ -3137,7 +3137,8 @@
     { k: 'legs', n: '하체', t: '오늘은 하체부터 하겠습니다. 스쿼트 이십 킬로로 열두 개씩 세 세트 할게요. 내려갈 때 무릎이 안으로 모이지 않게 해 주세요. 다음은 레그 익스텐션 삼십오 킬로로 열다섯 개 갑니다. 마지막으로 힙 쓰러스트 육십 킬로 열 개 두 세트 하고 마칠게요.' },
     { k: 'back', n: '등·어깨', t: '이번에는 랫풀다운 삼십 킬로로 열두 개 네 세트 하겠습니다. 어깨를 내리고 팔꿈치를 옆구리 쪽으로 당기세요. 다음은 시티드 로우 이십오 킬로로 열다섯 개 세 세트입니다. 덤벨 숄더프레스는 칠 킬로로 열 개만 할게요. 허리가 꺾이지 않게 배에 힘 주세요.' },
     { k: 'chest', n: '가슴·코어', t: '벤치프레스 사십 킬로로 여덟 개 네 세트 갑니다. 날개뼈를 모으고 천천히 내려오세요. 덤벨 플라이 육 킬로로 열다섯 개 세 세트 할게요. 집에서는 플랭크 삼십 초씩 세 번 해 주세요. 다음 시간에는 데드리프트를 해 보겠습니다.' },
-    { k: 'quiet', n: '말없이(음악만)', t: '', d: '아무 말도 하지 말고 15초쯤 음악과 주변 소리만 녹음하세요. 엔진이 하지 않은 말을 지어내는지 봅니다. 아무것도 적지 않아야 맞습니다.' },
+    { k: 'like', n: '수업처럼(길게)', t: '안녕하세요, 오늘 컨디션 어떠세요? 물 한 잔 드시고 천천히 시작할게요. 먼저 스쿼트 이십 킬로로 열두 개, 세 세트 갑니다. 하나, 둘, 셋, 넷, 다섯. 좋아요, 허리 펴고 시선은 앞에. 이번에는 랫풀다운 삼십오 킬로로 열다섯 개, 네 세트 할게요. 어깨 내리고, 팔꿈치는 옆구리 쪽으로. 다음은 불가리안 스플릿 스쿼트, 칠 킬로 들고 한쪽에 여덟 개씩 두 세트. 덤벨 숄더프레스는 육 킬로로 열 개, 세 세트만 할게요. 마지막으로 플랭크 사십오 초 두 번 버텨 볼게요. 숨 참지 마시고, 조금만 더. 수고하셨어요. 집에서 런지 스무 개씩 세 세트 해 오시고, 다음 시간은 금요일 저녁 일곱 시에 봬요.' },
+    { k: 'quiet', n: '말없이(음악만)', t: '', d: '아무 말도 하지 말고 음악과 주변 소리만 녹음하세요. 45초가 지나면 저절로 끝납니다. 엔진이 하지 않은 말을 지어내는지 봅니다. 아무것도 적지 않아야 맞습니다.' },
     { k: 'free', n: '자유롭게 말하기', t: '', d: '수업하듯이 하고 싶은 말을 해 보세요. 2분까지 녹음합니다. 읽을 글이 없어 점수는 매기지 않고, 받아쓴 글만 나란히 보여 줍니다.' }
   ];
   // 비교할 수 있는 엔진. usd = 소리 1시간 값(달러), free = 돈을 내지 않고 쓸 수 있는 만큼
@@ -3160,7 +3161,7 @@
     return k === 'ASPH' ? '한 시간에 소리 ' + len + '까지' : k === 'ASPD' ? '하루에 소리 ' + len + '까지' : k === 'RPD' ? '하루에 ' + n + '번까지' : k === 'RPM' ? '1분에 ' + n + '번까지' : k === 'CFDAY' ? '하루에 소리 3시간 반쯤까지' : '';
   };
   // 엔진마다 다르게 적는 것(20킬로·이십 키로·20kg, 12회·열두 개, 영어로 적은 이름)을 한 가지로 맞춘 글
-  var CMP_EN = [[/squats?/g, '스쿼트'], [/leg\s?extensions?/g, '레그 익스텐션'], [/hip\s?thrusts?/g, '힙 쓰러스트'], [/lat\s?pull[\s-]?downs?/g, '랫풀다운'], [/seated\s?rows?/g, '시티드 로우'],
+  var CMP_EN = [[/bulgarian\s?(?:split\s?)?squats?/g, '불가리안 스플릿 스쿼트'], [/squats?/g, '스쿼트'], [/lunges?/g, '런지'], [/leg\s?extensions?/g, '레그 익스텐션'], [/hip\s?thrusts?/g, '힙 쓰러스트'], [/lat\s?pull[\s-]?downs?/g, '랫풀다운'], [/seated\s?rows?/g, '시티드 로우'],
     [/dumb\s?bell\s?shoulder\s?press(?:es)?/g, '덤벨 숄더프레스'], [/shoulder\s?press(?:es)?/g, '숄더프레스'], [/bench\s?press(?:es)?/g, '벤치프레스'], [/dumb\s?bell\s?(?:fly|flies|flyes)/g, '덤벨 플라이'], [/dead\s?lifts?/g, '데드리프트'], [/planks?/g, '플랭크']];
   function cmpText(t) {
     var s = L.koNum(t).toLowerCase();
@@ -3193,8 +3194,20 @@
     for (i = 1; i <= x.length; i++) { r = [i]; for (j = 1; j <= y.length; j++) r.push(Math.min(p[j] + 1, r[j - 1] + 1, p[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1))); p = r; }
     return p[y.length];
   }
+  // 읽은 글(a)에 없는 말이 여덟 글자 넘게 더 붙은 곳(지어낸 말, 옆에서 나온 노랫말)의 글. a, b = mentionIdx 의 결과.
+  // 세 글자 넘게 이어 맞은 곳 사이마다 늘어난 글자 수를 본다: 낱말을 잘못 적은 곳은 길이가 거의 그대로라 걸리지 않는다
+  function cmpMade(a, b) {
+    var p = pairUp(a.n.length, b.n.length, function (i, j) { return a.n[i] === b.n[j]; }), out = [], i = 0, j = 0, i0 = 0, j0 = 0, run = 0;
+    function cut(ie, je) { if (je - j0 - (ie - i0) >= 8) out.push(b.s.slice(b.pos[j0], b.pos[je - 1] + 1)); }
+    while (i < a.n.length || j < b.n.length) {
+      if (p.a[i] && p.b[j]) { i++; j++; if (++run === 3) cut(i - 3, j - 3); if (run >= 3) { i0 = i; j0 = j; } }
+      else { run = 0; if (i < a.n.length && !p.a[i]) i++; else j++; }
+    }
+    cut(i, j);
+    return out;
+  }
   // 채점. want = 읽은 글, got = 받아쓴 글.
-  // items: 맞혀야 하는 말마다 {t, ok, as} · hit/total · extra: 글에 없는데 받아쓴 운동 이름과 숫자 · acc: 글자 정확도(%). 지어낸 말이 붙을수록 acc 가 내려간다
+  // items: 맞혀야 하는 말마다 {t, ok, as} · hit/total · extra: 글에 없는데 받아쓴 운동 이름과 숫자, 그런 것이 들지 않은 지어낸 말 한 토막 · acc: 글자 정확도(%)
   // as = 수업 정리가 그 운동으로 알아듣는 오타("랩풀다운", "스커트"). 맞힌 것으로 센다
   L.cmpScore = function (want, got) {
     var a = cmpToks(want), b = cmpToks(got), p = pairUp(a.toks.length, b.toks.length, function (i, j) { return a.toks[i].k === b.toks[j].k; });
@@ -3215,24 +3228,46 @@
     });
     return {
       items: items, hit: p.n + near, total: a.toks.length,
-      extra: b.toks.filter(function (x, i) { return !p.b[i]; }).map(function (x) { return x.t; }),
+      extra: b.toks.filter(function (x, i) { return !p.b[i]; }).map(function (x) { return x.t; })
+        .concat(cmpMade(mentionIdx(cmpText(want)), mentionIdx(cmpText(got))).filter(function (x) { return !cmpToks(x).toks.length; }).map(function (x) { return '“' + (x.length > 24 ? x.slice(0, 22) + '…' : x) + '”'; })),
       acc: a.n.length ? Math.max(0, Math.round((1 - editDist(a.n, b.n) / a.n.length) * 100)) : 0
     };
   };
 
   // 여러 번 비교한 점수를 엔진마다 모은다. runs = [{at, k: 읽은 글, r: {엔진: [맞힌 말, 맞혀야 하는 말, 읽지 않은 말, 글자 정확도, 걸린 시간]}}]. 말없이 녹음한 것(k: 'quiet')은 [적은 글자 수]
+  // 나중에 켠 엔진이나 그때 답하지 못한 엔진은 듣지 못한 녹음이 있다. 조용한 데서 읽은 것이 한쪽에만 더해지면 견줄 수 없으므로, 같은 녹음을 함께 들은 엔진끼리 그 녹음들로만 센다.
+  // → { rows: {엔진: {n, hit, total, extra, acc, q: 말없이 녹음한 횟수, qBad: 그때 말을 지어낸 횟수}}, n: 함께 들은 횟수, out: {함께 들은 것이 모자라 뺀 엔진: 들은 횟수} }
   L.cmpSum = function (runs) {
-    var out = {};
-    runs.forEach(function (x) {
-      Object.keys((x && x.r) || {}).forEach(function (id) {
-        var v = x.r[id], o = out[id] = out[id] || { n: 0, hit: 0, total: 0, extra: 0, acc: 0, q: 0, qBad: 0 };
-        if (!Array.isArray(v)) return;
+    var has = function (x, id) { return Array.isArray(x.r[id]); }, all = [], best = null, out = { rows: {}, n: 0, out: {} };
+    runs = runs.filter(function (x) { return x && x.r; });
+    var read = runs.filter(function (x) { return x.k !== 'quiet'; });
+    runs.forEach(function (x) { Object.keys(x.r).forEach(function (id) { if (has(x, id) && all.indexOf(id) < 0) all.push(id); }); });
+    // 엔진을 많이 견주되 함께 들은 녹음도 있어야 한다: 엔진 수 × 함께 들은 횟수(세 번까지만 침)가 가장 큰 묶음, 같으면 엔진이 많은 쪽. 새로 켠 엔진은 거의 두 번째 녹음부터 표에 들어온다
+    for (var m = 1; m < (1 << all.length); m++) {
+      var set = all.filter(function (id, i) { return m & (1 << i); }), n = read.filter(function (x) { return set.every(function (id) { return has(x, id); }); }).length, v = set.length * Math.min(n, 3);
+      if (n && (!best || v > best.v || (v === best.v && (set.length > best.set.length || (set.length === best.set.length && n > best.n))))) best = { set: set, n: n, v: v };
+    }
+    all.forEach(function (id) {
+      var o = { n: 0, hit: 0, total: 0, extra: 0, acc: 0, q: 0, qBad: 0 }, k = read.filter(function (x) { return has(x, id); }).length;
+      if (best && best.set.indexOf(id) < 0 && k) { out.out[id] = k; return; }
+      runs.forEach(function (x) {
+        if (!has(x, id)) return;
+        var v = x.r[id];
         if (x.k === 'quiet') { o.q++; if (v[0] > 0) o.qBad++; return; }
+        if (!best.set.every(function (b) { return has(x, b); })) return;
         o.n++; o.hit += v[0]; o.total += v[1]; o.extra += v[2]; o.acc += v[3];
       });
+      if (o.n) o.acc = Math.round(o.acc / o.n);
+      out.rows[id] = o;
     });
-    Object.keys(out).forEach(function (id) { var o = out[id]; if (o.n) o.acc = Math.round(o.acc / o.n); });
+    out.n = best ? best.n : 0;
     return out;
+  };
+  // l = 점수가 높은 차례로 놓은 엔진들의 {hit, total, extra}. 맨 위와 견주어 우연으로도 벌어질 만큼만 뒤진 엔진까지 돌려준다.
+  // 실력이 같은 엔진끼리도 맞힐 말 34개(세 번 읽음)에서 3개쯤, 136개에서 7개쯤은 벌어진다. 그만큼을 차이로 치지 않는다
+  L.cmpTop = function (l) {
+    var v = function (x) { return x.hit - x.extra; }, m = l.length ? Math.max(4, Math.round(0.7 * Math.sqrt(l[0].total))) : 0;
+    return l.filter(function (x) { return v(l[0]) - v(x) < m; });
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
