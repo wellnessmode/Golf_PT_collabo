@@ -48,7 +48,9 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   step('읽다 만 녹음과 버린 녹음은 보내지 않는다');
   await say('legs', 1500); await t.wait(() => /초뿐이라 보내지 않았습니다\. 글을 끝까지 읽어 주세요/.test((document.querySelector('#cmp-ctl .rec-err') || {}).textContent), null, 8000, '너무 짧은 녹음');
   await say('quiet', 1500); await t.wait(() => /초뿐이라 보내지 않았습니다\. 조금 더 길게 녹음해 주세요/.test((document.querySelector('#cmp-ctl .rec-err') || {}).textContent), null, 8000, '너무 짧은 말없이 녹음');
-  await t.act('cmpPick', '[data-v="legs"]').click(); await t.act('cmpMic').click(); await t.wait(() => window.NG.ui.cmp.phase === 'rec' && window.__wake === 1, null, 8000, '녹음하는 동안 화면을 켜 둔다'); await t.sleep(500);   // 같은 자리에 새로 나온 단추는 0.45초 동안 눌리지 않는다(두 번 톡톡)
+  await t.act('cmpPick', '[data-v="legs"]').click(); await t.act('cmpMic').click(); await t.wait(() => window.NG.ui.cmp.phase === 'rec' && window.__wake === 1, null, 8000, '녹음하는 동안 화면을 켜 둔다');
+  const see = (h) => page.setViewportSize({ width: 360, height: h }).then(() => page.evaluate(() => { const b = document.getElementById('sheet-b'); b.scrollTop = 1e6; const r = ['cmpMic', 'cmpDrop'].map((a) => document.querySelectorAll('[data-act="' + a + '"]')), ok = (e) => { const x = e.getBoundingClientRect(), y = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return x.top > 0 && x.bottom <= innerHeight && e.contains(y); }; return [document.querySelectorAll('[data-act="cmpPick"]').length, r.map((x) => x.length).join(), r.every((x) => ok(x[0])), ok(document.getElementById('cmp-el'))]; }));
+  eq([await see(560), await see(800)], [[0, '1,1', true, true], [0, '1,1', true, true]], '녹음하는 동안에는 글만 남고, 시간·멈춤·버리기는 작은 폰에서 글을 끝까지 굴려도 아래에 보인다'); await page.setViewportSize({ width: 390, height: 844 }); await t.sleep(500);   // 같은 자리에 새로 나온 단추는 0.45초 동안 눌리지 않는다(두 번 톡톡)
   await t.act('cmpDrop').click(); await t.wait(() => window.NG.ui.cmp.phase === 'idle' && !window.NG.Rec.clipOn() && window.__wake === 0, null, 8000, '버리고 처음으로');
   eq([sent().length, (await runs()).length, await page.locator('.cmp-r').count(), await t.act('cmpDrop').count(), await t.act('cmpMic').count()], [0, 0, 0, 0, 1], '아무것도 보내지 않고 다시 읽을 수 있다');
 

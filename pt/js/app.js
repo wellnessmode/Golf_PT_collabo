@@ -3754,6 +3754,8 @@
     var h = V.cmpParts(ui.cmp, cmpOn()), box = $('sheet-b'), out = $('cmp-out'), y = out ? out.getBoundingClientRect().top : 0;
     ['ctl', 'out', 'sum'].forEach(function (k) { var b = $('cmp-' + k); if (b && (!part || part.indexOf(k) >= 0)) b.innerHTML = h[k]; });
     var pl = $('cmp-play'), u = (ui.cmp && ui.cmp.url) || ''; if (pl && pl.getAttribute('data-u') !== u) { pl.setAttribute('data-u', u); pl.innerHTML = h.play; }   // 듣는 중에 다른 엔진의 답이 와도 끊기지 않게, 녹음이 바뀔 때만 다시 그린다
+    var ft = document.querySelector('#sheet-root .sheet-f'), rec = !!ui.cmp && ui.cmp.phase === 'rec';
+    if (ft && !!ft.querySelector('.cmp-rec') !== rec) ft.innerHTML = V.cmpFoot(rec);
     if (box && out && box.scrollTop > 0) box.scrollTop += out.getBoundingClientRect().top - y;   // 위의 녹음 칸이 늘고 줄어도 보던 결과가 제자리에 있게
   }
   function cmpLeave() {
@@ -3763,7 +3765,7 @@
   }
   A.cmpSheet = async function () {
     if (M.live()) { toast('진행 중인 수업을 마친 뒤에 비교해 주세요.', 'warn', 4000); return; }
-    openSheet('cmp', '받아쓰기 비교', '<div class="gate"><div id="cmp-ctl"></div><div id="cmp-play"></div><div id="cmp-out"></div><div id="cmp-sum"></div></div>', '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
+    openSheet('cmp', '받아쓰기 비교', '<div class="gate"><div id="cmp-ctl"></div><div id="cmp-play"></div><div id="cmp-out"></div><div id="cmp-sum"></div></div>', V.cmpFoot(false), { full: true });
     var c = ui.cmp = { k: 'legs', phase: 'wait', err: '', at: 0, res: {}, ids: [] };
     cmpDraw();
     if (has(AI, 'capsLoad')) { try { c.no = !(await AI.capsLoad(true)).now; } catch (e) { c.no = true; } }   // 열 때마다 새로 묻는다: 서버를 막 올렸거나 열쇠를 하나 더 넣었을 때 10분을 기다리지 않게
@@ -3787,7 +3789,9 @@
       clearTimeout(ui.clipT); ui.clipT = setTimeout(function () { if (ui.cmp === c && c.phase === 'rec') cmpStop(c); }, cmpMax(c) - 1000);
     } catch (e) { c.err = (e && e.message) || '녹음을 시작하지 못했습니다.'; }
     c.opening = false;
-    if (ui.cmp === c) cmpDraw(['ctl']);
+    if (ui.cmp !== c) return;
+    cmpDraw(['ctl']);
+    if (c.phase === 'rec' && $('sheet-b')) $('sheet-b').scrollTop = 0;   // 읽을 글이 맨 위에 보이게
   };
   // 읽다가 틀렸을 때: 보내지 않고 버린다
   A.cmpDrop = async function () {

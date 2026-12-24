@@ -1132,12 +1132,12 @@
     if (!on.length) return '<p class="verdict warn">' + (c.no ? '저장 서버의 답을 받지 못했습니다. 인터넷 연결을 확인하고 창을 닫았다가 다시 열어 주세요.' : '저장 서버에 새 파일을 올린 뒤에 쓸 수 있습니다.') + '</p>' +
       '<p class="hint">같은 녹음 하나를 아래 엔진들에 보내 받아쓴 글과 정확도를 나란히 보여 줍니다. 엔진마다 필요한 것을 서버에 넣어야 나옵니다.</p>' + engRows(on);
     var rec = c.phase === 'rec', run = c.phase === 'run', w = L.CMP_TEXTS.filter(function (x) { return x.k === c.k; })[0], off = L.STT_ENG.filter(function (e) { return on.indexOf(e.id) < 0; }).length;
-    return '<p class="sub">같은 녹음 하나를 여러 엔진에 보내 받아쓴 글을 나란히 보여 줍니다. 수업 때처럼 마이크를 차고, 음악이 나오는 곳에서 해 보세요.</p>' +
-      '<div class="chips">' + L.CMP_TEXTS.map(function (x) { return '<button class="chip' + (x.k === c.k ? ' on' : '') + '" data-act="cmpPick" data-v="' + x.k + '" aria-pressed="' + (x.k === c.k ? 'true' : 'false') + '"' + (rec || run ? ' disabled' : '') + '>' + esc(x.n) + '</button>'; }).join('') + '</div>' +
+    // 녹음하는 동안에는 읽을 글만 남긴다. 멈추는 단추는 창 아래에 붙어 있다(cmpFoot): 긴 글을 굴려 읽어도 늘 보인다
+    return (rec ? '' : '<p class="sub">같은 녹음 하나를 여러 엔진에 보내 받아쓴 글을 나란히 보여 줍니다. 수업 때처럼 마이크를 차고, 음악이 나오는 곳에서 해 보세요.</p>' +
+      '<div class="chips">' + L.CMP_TEXTS.map(function (x) { return '<button class="chip' + (x.k === c.k ? ' on' : '') + '" data-act="cmpPick" data-v="' + x.k + '" aria-pressed="' + (x.k === c.k ? 'true' : 'false') + '"' + (run ? ' disabled' : '') + '>' + esc(x.n) + '</button>'; }).join('') + '</div>') +
       (w.t ? '<p class="hint">아래 글을 수업할 때 목소리로 읽어 주세요.</p><p class="cmp-say">' + esc(w.t) + '</p>' : '<p class="cmp-say">' + esc(w.d) + '</p>') +
-      (run ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중</span></div>'
-        : '<button class="recap-btn' + (rec ? ' on' : '') + '" data-act="cmpMic" aria-pressed="' + (rec ? 'true' : 'false') + '">' + ((V.IC && V.IC.mic) || '') + '<span>' + (rec ? (w.t ? '끝까지 읽었으면 누르세요' : '다 했으면 누르세요') : '눌러서 녹음') + '</span></button>') +
-      (rec ? '<p class="rec-in"><span class="rec-in-t" id="cmp-el">00:00</span><span class="lv big" title="들어오는 소리 크기"><i id="cmp-lv"></i></span></p><button class="btn ghost wide" data-act="cmpDrop">보내지 않고 버리기</button>' : '') +
+      (rec ? '' : run ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중</span></div>'
+        : '<button class="recap-btn" data-act="cmpMic">' + ((V.IC && V.IC.mic) || '') + '<span>눌러서 녹음</span></button>') +
       (c.err ? '<p class="rec-err">' + esc(c.err) + '</p>' : '') +
       (rec || run ? '' : '<p class="hint">' + esc(cmpTo(on)) + ' 회원 목소리가 들어가지 않게 해 주세요. 한 번에 오늘 받아쓰기 횟수를 ' + on.length + '회 씁니다.</p>' +
         '<details class="cmp-eng"' + (on.length < 3 ? ' open' : '') + '><summary>엔진과 값' + (off ? ' · 아직 켜지 않은 엔진 ' + off + '개' : '') + '</summary>' + engRows(on) + '</details>');
@@ -1207,6 +1207,12 @@
       '<button class="btn ghost sm" data-act="cmpClear">' + (c && c.clr ? '한 번 더 누르면 지웁니다' : '점수 지우기') + '</button>';
   }
   V.cmpParts = function (c, on) { return { ctl: cmpCtl(c, on), play: cmpPlay(c), out: cmpOut(c), sum: cmpSum(c) }; };
+  // 창 아래에 붙은 줄: 평소에는 닫기, 녹음하는 동안에는 시간·소리 크기와 멈춤·버리기
+  V.cmpFoot = function (rec) {
+    return rec ? '<div class="cmp-rec"><p class="rec-in"><span class="rec-in-t"><i class="dot rec pulse"></i>녹음 중 <b id="cmp-el">00:00</b></span><span class="lv big" title="들어오는 소리 크기"><i id="cmp-lv"></i></span></p>' +
+      '<div class="btn-row"><button class="btn ghost" data-act="cmpDrop">버리기</button><button class="btn primary" data-act="cmpMic">멈추고 보내기</button></div></div>'
+      : '<button class="btn tonal" data-act="sheetClose">닫기</button>';
+  };
   // 대화창에 붙여 넣을 수 있는 글
   V.cmpCopy = function (c) {
     var w = c && L.CMP_TEXTS.filter(function (x) { return x.k === c.ran; })[0], out = ['받아쓰기 비교 ' + U.ymd(Date.now()) + (w ? ' · ' + w.n : '') + (c && c.sec ? ' · ' + c.sec + '초' : '') + (c && c.mic ? ' · 마이크 ' + c.mic : '')];
