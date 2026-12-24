@@ -3194,11 +3194,27 @@
     return p[y.length];
   }
   // 채점. want = 읽은 글, got = 받아쓴 글.
-  // items: 맞혀야 하는 말마다 {t, ok} · hit/total · extra: 글에 없는데 받아쓴 운동 이름과 숫자 · acc: 글자 정확도(%). 지어낸 말이 붙을수록 acc 가 내려간다
+  // items: 맞혀야 하는 말마다 {t, ok, as} · hit/total · extra: 글에 없는데 받아쓴 운동 이름과 숫자 · acc: 글자 정확도(%). 지어낸 말이 붙을수록 acc 가 내려간다
+  // as = 수업 정리가 그 운동으로 알아듣는 오타("랩풀다운", "스커트"). 맞힌 것으로 센다
   L.cmpScore = function (want, got) {
     var a = cmpToks(want), b = cmpToks(got), p = pairUp(a.toks.length, b.toks.length, function (i, j) { return a.toks[i].k === b.toks[j].k; });
+    var pair = b.toks.filter(function (x, i) { return p.b[i]; }), n = 0, near = 0;
+    // 앞뒤로 맞힌 말 사이에서, 다른 운동 이름이나 숫자에 걸치지 않은 글자만 견준다
+    function close(k, lo, hi) {
+      for (var t = 0; t < 2; t++) for (var len = k.length - 1; len <= k.length + 1; len++) for (var q = lo; len > 1 && q + len <= hi; q++) {
+        var w = b.n.substr(q, len);
+        if (similar(w, k, t ? 0.8 : 0.9) && !b.toks.some(function (x) { return q < x.at + x.k.length && x.at < q + len; })) return w;
+      }
+      return '';
+    }
+    var items = a.toks.map(function (x, i) {
+      if (p.a[i]) { n++; return { t: x.t, ok: true }; }
+      var as = x.ex ? close(x.k, n ? pair[n - 1].at + pair[n - 1].k.length : 0, n < pair.length ? pair[n].at : b.n.length) : '';
+      if (as) near++;
+      return as ? { t: x.t, ok: true, as: as } : { t: x.t, ok: false };
+    });
     return {
-      items: a.toks.map(function (x, i) { return { t: x.t, ok: p.a[i] === true }; }), hit: p.n, total: a.toks.length,
+      items: items, hit: p.n + near, total: a.toks.length,
       extra: b.toks.filter(function (x, i) { return !p.b[i]; }).map(function (x) { return x.t; }),
       acc: a.n.length ? Math.max(0, Math.round((1 - editDist(a.n, b.n) / a.n.length) * 100)) : 0
     };
