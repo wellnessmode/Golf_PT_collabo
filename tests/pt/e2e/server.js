@@ -119,7 +119,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: 2026122201, stt: { v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
+    return send(res, r, 200, { build: 'repo', rev: 2026122401, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}), claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
   }
 
   // ---------- POST /stt ----------
@@ -130,6 +130,7 @@ function start(opt) {
     r.sha = crypto.createHash('sha1').update(body).digest('hex');
     const q = new URL(req.url, 'http://x').searchParams, v2 = S().mode !== 'legacy' && q.get('app') === 'pt';
     r.eng = q.get('eng') || '';
+    if (v2 && q.has('cmp') && S().cmp) return cmp(res, r, q.get('cmp'));
     const it = S().stt.length ? S().stt.shift() : S().sttDefault;
     if (it.abort) return drop(res, r, 'abort');
     if (it.status && it.status !== 200) return send(res, r, it.status, it.body || { error: 'mock' });
@@ -140,6 +141,16 @@ function start(opt) {
     r.engine = scribe ? 'scribe_v3' : 'whisper-large-v3';
     return send(res, r, 200, { v: 2, text, engine: r.engine, dur, ev: [], kept: turns.length, dropped: 0, tried: [{ e: r.engine, st: 200, ms: 40 }],
       turns: turns.map((x, i) => { const o = { s: Math.round(dur * i / turns.length * 10) / 10, e: Math.round(dur * (i + 1) / turns.length * 10) / 10, t: x.t }; if (scribe) o.sp = x.sp || 0; return o; }) });
+  }
+
+  // 받아쓰기 비교: script.cmp = { 엔진: 답 | 답의 차례(배열) }. 답 = { text, ms, wait } 또는 { fail: tried 의 한 줄 }
+  async function cmp(res, r, id) {
+    r.cmp = id;
+    if (!Object.prototype.hasOwnProperty.call(S().cmp, id)) return send(res, r, 501, { error: 'stt-cmp-off', cmp: Object.keys(S().cmp) });
+    const a = S().cmp[id], it = Array.isArray(a) ? next(a, { text: '' }) : a, e = { scribe: 'scribe_v3', large: 'whisper-large-v3', turbo: 'whisper-large-v3-turbo' }[id] || id;
+    if (it.wait) await sleep(it.wait);
+    if (it.fail) return send(res, r, 502, { error: 'stt-cmp-failed', cmp: id, tried: [Object.assign({ e, st: 0, ms: 5 }, it.fail)] });
+    return send(res, r, 200, { v: 2, cmp: id, text: it.text, engine: e, dur: 20, ev: [], kept: 1, dropped: 0, tried: [{ e, st: 200, ms: it.ms || 900 }], turns: it.text ? [{ s: 0, e: 20, t: it.text }] : [] });
   }
 
   // ---------- POST /claude ----------

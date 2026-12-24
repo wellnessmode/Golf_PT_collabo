@@ -3,7 +3,7 @@
  *  1) pt/js/*.js 의 화면 글(HTML)에 나오는 data-act / data-inp 이름마다 NG.A.<이름> / NG.I.<이름> 처리기가 있다
  *  2) pt/js 어디서든 부르는 NG.V / NG.L / NG.AI / NG.Rec / NG.M … 의 함수가 실제로 만들어져 있다
  *  3) index.html · report.html · log.html 의 script·css 파일이 저장소에 있고 sw.js 의 CORE 목록에도 있다
- *  4) 버전 표시가 모두 같고 2.0.0 이다. 파일마다 맨 끝에 제 판을 적는다
+ *  4) 버전 표시가 모두 같고 WANT_VER 와 같다. 파일마다 맨 끝에 제 판을 적는다
  * 테스트를 일부러 고장 낸 사본으로 확인하려면 PT_DIR=/다른/pt 를 준다.
  */
 'use strict';
@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const WANT_VER = '2.0.0';
+const WANT_VER = '2.1.0';
 const PT = path.resolve(process.env.PT_DIR || path.join(__dirname, '../../pt'));
 const JS = path.join(PT, 'js');
 let failed = 0, total = 0;

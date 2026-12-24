@@ -690,6 +690,20 @@ div.tx { white-space: normal; }
 .recap-btn.on { background: var(--ac); border-color: var(--ac); color: var(--on-ac); animation: ring 1.4s ease-in-out infinite; }
 .recap-btn:disabled { opacity: .5; }
 .recap-t { display: block; width: 100%; min-height: 156px; }
+/* 받아쓰기 비교 창 */
+#cmp-ctl { display: flex; flex-direction: column; gap: 12px; }
+#cmp-ctl .sub, #cmp-ctl .hint, #cmp-ctl .verdict { margin: 0; }
+.cmp-say { margin: 0; padding: 14px; border-radius: var(--r-s); background: var(--in); font-size: 17px; line-height: 1.65; }
+.cmp-eng > summary { min-height: 44px; display: flex; align-items: center; font-size: 13.5px; color: var(--tx-2); }
+.cmp-t { margin: 18px 0 8px; font-size: 16px; }
+#cmp-out audio { width: 100%; }
+.cmp-r { padding: 14px 0; border-top: 1px solid var(--line-2); }
+.cmp-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 15.5px; }
+.cmp-h .tag { margin-left: 0; }
+.cmp-s { margin: 6px 0 0; font-size: 14px; }
+.cmp-r .hint { margin: 4px 0 0; }
+.cmp-r .tx { font-size: 14.5px; color: var(--tx); margin-top: 8px; max-height: none; }
+.cmp-c { margin: 6px 0 0; font-size: 12.5px; color: var(--tx-3); }
 .kv2 { display: grid; grid-template-columns: minmax(92px, auto) minmax(0, 1fr); gap: 7px 12px; align-items: baseline; font-size: 13.5px; margin: 0; }
 .kv2 > div { display: contents; }
 .kv2 dt, .kv2 > span:nth-child(odd), .kv2 > div > :first-child { color: var(--tx-3); font-size: 12.5px; font-weight: 500; }
@@ -713,4 +727,4 @@ div.tx { white-space: normal; }
 .store-bad body.has-sheet #toast-root { top: calc(var(--sb, 40px) + 8px); }
 
 /* 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다 */
-:root { --ngpt-ver: "2.0.0"; }
+:root { --ngpt-ver: "2.1.0"; }

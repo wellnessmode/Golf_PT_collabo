@@ -92,6 +92,29 @@ test('stt: 새 서버 — 주소·머리말·말차례', async () => {
   assert.strictEqual(calls[1].u, ST + '/stt?app=pt&v=2&eng=groq');
   assert.strictEqual(AI.usage().stt, 2);
 });
+test('sttCmp: 엔진 하나만 골라 보내고, 수업 녹음과 똑같이 다듬은 글을 돌려준다. 안내말은 보내지 않는다', async () => {
+  fresh({ on: (c) => js({ v: 2, cmp: 'scribe', text: '무시', engine: 'scribe_v3', dur: 20, turns: [{ s: 0, e: 3, sp: 0, t: '스쿼트 시작할게요' }, { s: 3, e: 5, sp: 1, t: '네 알겠습니다' }], tried: [{ e: 'scribe_v3', st: 200, ms: 2100 }] }) });
+  const r = await AI.sttCmp(blob(), 'scribe');
+  assert.deepStrictEqual([calls.length, calls[0].u, calls[0].h['Content-Type'], calls[0].h['X-API-Key'], 'X-STT-Prompt' in calls[0].h, AI.usage().stt], [1, ST + '/stt?app=pt&v=2&cmp=scribe', 'audio/mp4', 'test-key', false, 1]);
+  assert.deepStrictEqual([r.text, r.engine, r.ms, r.dur], ['A: 스쿼트 시작할게요 B: 네 알겠습니다', 'scribe_v3', 2100, 20]);
+  fresh({ on: () => js({ v: 2, cmp: 'large', text: '', turns: [], tried: [] }) });
+  assert.deepStrictEqual([(await AI.sttCmp(blob(), 'large')).text, (await AI.sttCmp(blob(), 'large')).ms], ['', 0], '빈 답은 정상');
+});
+test('sttCmp: 답하지 못한 까닭과 할 일을 우리말로 말한다. 다른 엔진의 답이나 비교를 모르는 서버의 답은 쓰지 않는다', async () => {
+  const why = async (st, body) => { fresh({ on: () => js(body, st) }); return (await thrown(AI.sttCmp(blob(), 'scribe'))).message; }, tr = (o) => ({ error: 'stt-cmp-failed', cmp: 'scribe', tried: [{ e: 'scribe_v3', st: 400, ms: 1 }, Object.assign({ e: 'scribe_v3', ms: 9 }, o)] });
+  assert.match(await why(501, { error: 'stt-cmp-off' }), /열쇠가 없습니다/);
+  assert.match(await why(200, { v: 2, text: '글', engine: 'whisper-large-v3', turns: [] }), /비교 기능을 모르는/);
+  assert.match(await why(200, { v: 2, cmp: 'large', text: '글', turns: [] }), /비교 기능을 모르는/);
+  assert.match(await why(429, { error: 'stt-daily-cap' }), /서버의 받아쓰기 한도/);
+  assert.match(await why(502, tr({ st: 401 })), /열쇠를 받지 않았습니다\(401\)/);
+  assert.match(await why(502, tr({ st: 401, q: 1 })), /남은 사용량이 없습니다/);
+  assert.match(await why(502, tr({ st: 429 })), /업체의 사용 한도/);
+  assert.match(await why(502, tr({ st: 0, err: 'timeout' })), /시간 안에 답하지/);
+  assert.match(await why(502, tr({ st: 0, err: 'network' })), /연결하지 못했습니다/);
+  assert.match(await why(502, tr({ st: 400, d: 'bad model' })), /업체 오류 400: bad model/);
+  assert.match(await why(500, { error: 'x' }), /서버 오류 500/);
+  assert.match(await why(401, { error: 'unauthorized' }), /인증 실패\(401\)/);
+});
 test('stt: 1.7.3 의 app.js 처럼 옵션 없이 부르면 아무것도 보내지 않고 fatal 로 멈춘다', async () => {
   fresh({ on: () => js({ v: 2, text: 'A: 가', turns: [{ s: 0, e: 1, sp: 0, t: '가' }] }) });
   for (const x of [undefined, null, 'scribe']) { const e = await thrown(AI.stt(blob(), x)); assert.strictEqual(e.fatal, true); }
@@ -143,7 +166,7 @@ test('이 기기 한도: 쓴 횟수를 읽지 못하면 0부터 세어 덮어쓰
 // ================= 서버 기능·모델 =================
 test('caps: 기본값·캐시·강제·옛 서버·잠깐 끊김', async () => {
   fresh({ ver: VER_S, on: () => js({}) });
-  assert.deepStrictEqual(AI.caps(), { at: 0, stt: { v: 0, engines: [] }, claude: { v: 0, models: [], stream: false } });
+  assert.deepStrictEqual(AI.caps(), { at: 0, stt: { v: 0, engines: [], cmp: [] }, claude: { v: 0, models: [], stream: false } });
   const c = await AI.capsLoad(); assert.ok(c.at > 0); assert.strictEqual(c.claude.v, 2); assert.strictEqual(c.claude.stream, true); assert.deepStrictEqual(c.stt.engines, ['groq']);
   await AI.capsLoad(); assert.strictEqual(fresh.ver, 1); await AI.capsLoad(true); assert.strictEqual(fresh.ver, 2);
   const saved = JSON.parse(G.sessionStorage.getItem('ngpt_caps')); assert.strictEqual(saved.claude.v, 2);

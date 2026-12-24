@@ -354,6 +354,37 @@ async function ptSttTests() {
     const z = await ptStt({ path: '/stt?app=pt&eng=groq', env: { ELEVENLABS_API_KEY: EL, GROQ_API_KEY: undefined } });
     assert.equal(z.r.status, 501, 'Groq 열쇠가 없고 Scribe 는 쓰면 안 되는 요청 → 501'); assert.equal(z.calls.length, 0);
   });
+  await t('PT 받아쓰기 비교(cmp): 고른 엔진 하나만 부르고, 실패해도 다른 엔진으로 넘어가지 않는다', async () => {
+    const run = (id, st, env) => ptStt({ path: '/stt?app=pt&v=2&cmp=' + id, env: { ELEVENLABS_API_KEY: EL, ...env }, handlers: [{ match: elUrl, reply: () => (st ? jsonRes({ detail: { status: 'x', message: 'bad ' + EL } }, st) : jsonRes(scribeOk())) }, { match: groqUrl, reply: () => (st ? jsonRes({ error: { message: 'bad ' + GROQ } }, st) : jsonRes(groqPtOk())) }] });
+    for (const [id, model] of [['turbo', 'whisper-large-v3-turbo'], ['large', 'whisper-large-v3'], ['scribe', 'scribe_v3']]) {
+      const x = await run(id);
+      assert.deepEqual([x.r.status, x.r.json.v, x.r.json.cmp, x.r.json.engine, x.calls.length], [200, 2, id, model, 1], id);
+      assert.equal(x.calls[0].form.model || x.calls[0].form.model_id, model);
+      assert.equal('prompt' in x.calls[0].form, false, '힌트 문장을 보내지 않음');
+      assert.ok(x.r.json.text.length > 5 && x.r.json.turns.length && x.r.json.tried.length === 1);
+      for (const st of [401, 429, 500]) {
+        const y = await run(id, st);
+        assert.deepEqual([y.r.status, y.r.json.error, y.r.json.cmp, y.calls.length, y.r.json.tried.map((a) => [a.e, a.st])], [502, 'stt-cmp-failed', id, 1, [[model, st]]], id + ' ' + st);
+        noSecrets(y.r.text);
+      }
+    }
+  });
+  await t('PT stt: 업체에 남은 사용량이 없다는 답이면 tried 에 q 를 단다(인증 실패 본문은 그대로 싣지 않는다)', async () => {
+    const x = await ptStt({ path: '/stt?app=pt&v=2&cmp=scribe', env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'quota_exceeded', message: 'This request exceeds your quota of 10000. You have 3 credits remaining' } }, 401) }] });
+    assert.deepEqual([x.r.status, x.r.json.tried[0].st, x.r.json.tried[0].q, 'd' in x.r.json.tried[0]], [502, 401, 1, false]);
+    const y = await ptStt({ path: '/stt?app=pt&v=2&cmp=large', handlers: [{ match: groqUrl, reply: () => jsonRes({ error: { message: 'Rate limit reached for model `whisper-large-v3` on seconds of audio per hour (ASPH)' } }, 429) }] });
+    assert.deepEqual([y.r.json.tried[0].st, 'q' in y.r.json.tried[0]], [429, false], '잠깐 붐비는 것은 사용량이 없는 것과 다르다');
+  });
+  await t('PT 받아쓰기 비교(cmp): 모르는 이름·열쇠 없는 엔진은 501(업체를 부르지 않고 횟수도 세지 않는다), 하루 한도는 수업 받아쓰기와 함께 센다', async () => {
+    for (const [id, env] of [['nope', {}], ['', {}], ['constructor', {}], ['__proto__', {}], ['scribe', {}], ['large', { GROQ_API_KEY: undefined }]]) {
+      const x = await ptStt({ path: '/stt?app=pt&v=2&cmp=' + encodeURIComponent(id), env });
+      assert.deepEqual([x.r.status, x.r.json.error, x.calls.length, x.env.BUCKET.keys('__meta/').length], [501, 'stt-cmp-off', 0, 0], id);
+    }
+    const env = { ...baseEnv(), PT_STT_DAILY_CAP: '2' }, worker = await loadNew(), one = (p) => ptStt({ worker, envObj: env, path: p, handlers: [{ match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
+    assert.deepEqual([(await one('/stt?app=pt&v=2&cmp=turbo')).r.status, (await one('/stt?app=pt&v=2')).r.status, (await one('/stt?app=pt&v=2&cmp=large')).r.status], [200, 200, 429]);
+    const no = await ptStt({ path: '/stt?app=pt&v=2&cmp=turbo', headers: { 'Content-Type': 'audio/mp4' } });
+    assert.deepEqual([no.r.status, no.calls.length], [401, 0], '열쇠 없는 요청은 막힌다');
+  });
   await t('PT stt: Scribe 401 → 바로 Groq', async () => {
     const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'invalid_api_key', message: 'Invalid API key ' + EL } }, 401) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
     assert.equal(x.r.status, 200); assert.equal(x.el.length, 1); assert.equal(x.groq.length, 1);
@@ -606,20 +637,20 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122201, stt: { v: 2, engines: ['scribe', 'groq'] }, claude: { v: 2, models: ALL, stream: true } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026122401, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'] }, claude: { v: 2, models: ALL, stream: true } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');
     assert.equal(a.headers['content-type'], 'application/json');
     noSecrets(a.text); noSecrets(JSON.stringify(a.headers));
     const b = await call(worker, baseEnv(), 'GET', '/__ver');
-    assert.deepEqual(b.json.stt, { v: 2, engines: ['groq'] });
+    assert.deepEqual(b.json.stt, { v: 2, engines: ['groq'], cmp: ['turbo', 'large'] });
     const env0 = { BUCKET: fakeBucket() };
     const c = await call(worker, env0, 'GET', '/__ver');
-    assert.equal(c.status, 200, '인증 없이 열림'); assert.deepEqual(c.json.stt.engines, []);
+    assert.equal(c.status, 200, '인증 없이 열림'); assert.deepEqual([c.json.stt.engines, c.json.stt.cmp], [[], []]);
     assert.equal(env0.BUCKET.keys().length, 0, 'R2 를 건드리지 않음');
     const d = await call(worker, { ...baseEnv(), GROQ_API_KEY: undefined, ELEVENLABS_API_KEY: EL }, 'GET', '/__ver');
-    assert.deepEqual(d.json.stt.engines, ['scribe']);
+    assert.deepEqual([d.json.stt.engines, d.json.stt.cmp], [['scribe'], ['scribe']]);
     const e = await call(worker, { ...baseEnv(), PT_AI_MODELS: ' claude-sonnet-5-6 , claude-haiku-4-5, nope ,claude-opus-5-6' }, 'GET', '/__ver');
     assert.deepEqual(e.json.claude.models, ['claude-sonnet-5-6', 'claude-opus-5-6'], 'PT_AI_MODELS 는 표에 있는 새 모델만');
     // 안내문의 예시 값을 따옴표째 넣으면 맞는 이름이 하나도 없어 빈 목록이 된다. 앱 화면은 바르게 적었을 때와 똑같아 보이므로, 안내문이 /__ver 의 "models" 를 보라고 알려야 한다

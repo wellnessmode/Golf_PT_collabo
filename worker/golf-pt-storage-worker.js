@@ -10,6 +10,7 @@
 //   POST   /stt      → 음성(오디오 바이너리) → 텍스트 (Groq Whisper, 한국어, 하루 상한)
 //   POST   /claude (+ X-PT-Token, 새 모델 이름) → PT 수업일지 앱 전용 새 AI 모델 길 (본문 ≤600KB·출력 ≤32000 토큰·하루 상한 따로, stream:true 면 흘려보내기)
 //   POST   /stt?app=pt → PT 수업일지 앱 전용 받아쓰기 v2 (ElevenLabs Scribe → Groq large-v3 → Groq turbo, 힌트 문장 없음)
+//   POST   /stt?app=pt&cmp=<이름> → PT 앱 설정의 "받아쓰기 비교": 고른 엔진 하나로만 받아씀(다른 엔진으로 넘어가지 않음). 이름은 STT_CMP 표
 //   GET    /__ver    → 이 워커가 무엇을 할 수 있는지(받아쓰기 엔진·PT 용 AI 모델 목록). 열쇠 값은 절대 내보내지 않음
 //   GET    /__list   → R2 객체 목록 (관리자 스토리지 진단)
 //   POST   /db       → DB 쓰기 프록시 — 기본 꺼짐(410). DB_PROXY_ENABLED=1 일 때만, 직원 토큰 필수
@@ -157,7 +158,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122201;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122401;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -200,6 +201,7 @@ const AI_V2_BETA = 'server-side-fallback-2026-07-01';
 const STT_PT_SCRIBE_MS = 30000;          // Scribe 에 쓰는 시간 합계(다시 보내기 포함)
 const STT_PT_GROQ_MS = 20000;            // Groq large-v3
 const STT_PT_GROQ_TURBO_MS = 15000;      // Groq large-v3-turbo
+const STT_CMP_MS = 45000;                // 받아쓰기 비교에서 엔진 하나에 주는 시간
 const STT_PT_RETRY_S = 120;              // '바쁨' 답에 적는 기본 재시도 간격(초). 엔진이 retry-after 를 주면 그 값
 
 const BAY_SRC = 'bay[A-Za-z0-9_-]{1,29}';
@@ -749,10 +751,12 @@ async function handleStt(request, env, ctx, L, url) {
 // ③ 모든 엔진 호출에 시간 제한. ④ 실패 이유를 나눠서 알려 줌(503 잠시 뒤 다시 · 422 소리 파일 문제 · 502 그 밖).
 // 응답: { v:2, text, engine, dur, turns:[{s,e,sp?,t}], ev:[], kept, dropped, tried:[{e,st,ms}] }
 async function handleSttPt(request, env, ctx, L, url) {
+  const cmp = url.searchParams.get('cmp');   // 수업 녹음에는 이 칸이 없다(null)
+  if (cmp !== null && !(Object.prototype.hasOwnProperty.call(STT_CMP, cmp) && STT_CMP[cmp].on(env))) { L.e = 'stt-cmp-off'; return json({ error: 'stt-cmp-off', cmp: sttCmpList(env) }, 501); }
   const engQ = String(url.searchParams.get('eng') || '').toLowerCase();
   const useScribe = !!env.ELEVENLABS_API_KEY && engQ !== 'groq';   // eng=groq = 새 동의서 전 회원 → Scribe 로 보내지 않음
   const useGroq = !!env.GROQ_API_KEY;
-  if (!useScribe && !useGroq) return json({ error: 'stt-not-configured' }, 501);
+  if (cmp === null && !useScribe && !useGroq) return json({ error: 'stt-not-configured' }, 501);
   const ct = request.headers.get('content-type') || 'audio/mp4';
   const buf = await readBodyLimited(request, STT_BODY_MAX);
   if (buf === null) { L.e = 'too-large'; return json({ error: 'audio too large (24MB max)' }, 413); }
@@ -768,6 +772,13 @@ async function handleSttPt(request, env, ctx, L, url) {
   const file = new File([buf], f.name, { type: f.type });   // 한 번만 만들어 모든 시도에 같이 씀
   const tried = [];
   let r = null;
+  if (cmp !== null) {
+    r = await STT_CMP[cmp].run(env, file, tried);
+    L.eng = 'cmp:' + cmp + (r ? '' : ':' + tried.map(function (t) { return t.st; }).join(','));
+    if (r) return json({ v: 2, cmp: cmp, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, tried: tried }, 200);
+    L.e = 'stt-cmp-failed';
+    return json({ error: 'stt-cmp-failed', cmp: cmp, tried: tried }, 502);
+  }
   if (useScribe) r = await sttScribe(env, file, tried);
   if (!r && useGroq) r = await sttGroqPt(env, file, 'whisper-large-v3', STT_PT_GROQ_MS, tried);
   // Groq 는 소리 길이 한도를 모델마다 따로 센다. large-v3 한도가 찼다고(429) turbo 로 넘기면 골프 앱이 쓰는 turbo 한도를
@@ -795,6 +806,14 @@ async function handleSttPt(request, env, ctx, L, url) {
   L.e = 'stt-upstream';
   return json({ error: 'stt-upstream', tried: tried }, 502);
 }
+// 받아쓰기 비교에서 고를 수 있는 엔진. on = 이 서버에서 쓸 수 있는가(열쇠가 있는가), run = 그 엔진 하나로만 받아쓰기(실패하면 null, 까닭은 tried)
+const STT_CMP = {
+  turbo:  { on: function (env) { return !!env.GROQ_API_KEY; }, run: function (env, file, tried) { return sttGroqPt(env, file, 'whisper-large-v3-turbo', STT_CMP_MS, tried); } },
+  large:  { on: function (env) { return !!env.GROQ_API_KEY; }, run: function (env, file, tried) { return sttGroqPt(env, file, 'whisper-large-v3', STT_CMP_MS, tried); } },
+  scribe: { on: function (env) { return !!env.ELEVENLABS_API_KEY; }, run: function (env, file, tried) { return sttScribe(env, file, tried); } },
+};
+// 이 서버에서 비교할 수 있는 엔진 이름들
+function sttCmpList(env) { return Object.keys(STT_CMP).filter(function (k) { return STT_CMP[k].on(env); }); }
 // 파일 머리글로 형식을 알아낸다 (앱이 보낸 Content-Type 은 믿지 않음 — 아이폰이 mp4 를 webm 이라 보내는 일이 있음)
 function sttSniff(buf, ct) {
   const b = buf;
@@ -832,8 +851,10 @@ async function fetchTimed(url, init, ms) {
 const STT_CFG_RE = /model|decommission|response_format|verbose|api[ _-]?key|unauthori[sz]|permission|quota|billing|credit|subscription|organi[sz]ation|account|restricted|suspended|blocked|spend|payment|rate[ _-]?limit/i;
 // 업체가 '이 소리 파일을 못 읽는다'고 분명히 말한 글. 앱은 422 를 받으면 그 구간의 녹음을 지우므로, 이 증거가 없으면 422 로 답하지 않는다
 const STT_BAD_RE = /(?:could not|couldn't|cannot|can't|unable to|failed to) (?:process|decode|read|open|parse)\b.{0,30}\b(?:file|audio|media)\b|valid (?:media|audio) file|\bcorrupt|too[ _]short|invalid[ _]?(?:audio|file|media|content(?![ _-]?type))|unsupported[ _](?:audio|file|media|format)|must be one of the following types/i;
+const STT_PAY_RE = /quota[_ ]?exceeded|exceeds your quota|insufficient[_ ](?:quota|credit|fund|balance)|(?:not enough|no|out of) credits?|payment[_ ]required/i;
 function sttNote(rec, r, env) {
   if (r.ra) rec.ra = r.ra;
+  if (STT_PAY_RE.test(r.text || '')) rec.q = 1;   // 남은 사용량·잔액이 없음 (ElevenLabs 는 이것도 401 로 답한다)
   if (r.st === 401 || r.st === 403) return;
   let d = String(r.text || '');
   [env.ELEVENLABS_API_KEY, env.GROQ_API_KEY].forEach(function (k) {
@@ -1004,7 +1025,7 @@ function handleVer(request, env) {
   return json({
     build: BUILD,
     rev: REV,
-    stt: { v: 2, engines: engines },
+    stt: { v: 2, engines: engines, cmp: sttCmpList(env) },
     claude: { v: 2, models: ptModels(env), stream: true },
   }, 200, { 'cache-control': 'no-store' });
 }

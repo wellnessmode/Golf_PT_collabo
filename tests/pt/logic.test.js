@@ -2111,5 +2111,28 @@ test('옛 함수: normalizeAi 는 1.x 모양 그대로, 말로 기록·이름 �
   eq(L.CONSENT_VER, 4); ok(L.CONSENT_LEAD);
 });
 
+test('받아쓰기 비교: 운동 이름과 숫자를 말한 차례대로 견주고, 빠진 말·읽지 않은 말·글자 정확도를 낸다', () => {
+  const [legs, back, chest] = L.CMP_TEXTS, sc = (w, g) => { const r = L.cmpScore(w.t, g); return [r.hit, r.total, r.extra, r.acc]; }, miss = (w, g) => L.cmpScore(w.t, g).items.filter((x) => !x.ok).map((x) => x.t);
+  eq([legs, back, chest].map((w) => sc(w, w.t)), [[11, 11, [], 100], [11, 11, [], 100], [12, 12, [], 100]]);
+  eq(L.cmpScore(legs.t, '').items.map((x) => x.t), ['스쿼트', '20킬로', '12개', '3세트', '레그 익스텐션', '35킬로', '15개', '힙 쓰러스트', '60킬로', '10개', '2세트']);
+  // 엔진마다 다르게 적는 것은 맞은 것으로 본다: 숫자, 단위, 띄어쓰기, 영어 이름
+  eq(sc(legs, '오늘은 하체부터 하겠습니다. Squat 20kg로 12회씩 3 sets 할게요. 내려갈 때 무릎이 안으로 모이지 않게 해주세요. 다음은 leg extension 35 킬로로 15번 갑니다. 마지막으로 hip thrust 60kg 10회 2세트 하고 마칠게요').slice(0, 3), [11, 11, []]);
+  eq(sc(back, back.t.replace('랫풀다운', '렛 풀 다운').replace('시티드 로우', '시티드로우').replace('숄더프레스', '숄더 프레스')).slice(0, 3), [11, 11, []]);
+  // 빠뜨린 것과 지어낸 것
+  const bad = legs.t.replace('레그 익스텐션', '랫풀다운').replace('열두 개씩', '열 개씩').replace(' 두 세트', '');
+  eq([miss(legs, bad), L.cmpScore(legs.t, bad).extra], [['12개', '레그 익스텐션', '2세트'], ['10개', '랫풀다운']]);
+  // 차례가 뒤바뀐 숫자는 맞은 것이 아니다
+  eq(miss(legs, legs.t.replace('이십 킬로', '삼십오 킬로').replace('레그 익스텐션 삼십오 킬로', '레그 익스텐션 이십 킬로')).length > 0, true);
+  eq(sc(legs, ''), [0, 11, [], 0]);
+  ok(sc(legs, back.t)[3] < 40);
+  // 뒤에 지어낸 말이 붙으면 글자 정확도가 내려간다
+  ok(sc(legs, legs.t + ' 시청해 주셔서 감사합니다. 구독과 좋아요 부탁드립니다.')[3] < 85);
+  ok(L.CMP_TEXTS.every((x) => x.k && x.n && (x.t || x.d)) && L.CMP_TEXTS.filter((x) => !x.t).map((x) => x.k).join() === 'quiet,free');
+});
+test('받아쓰기 비교: 여러 번의 점수를 엔진마다 모은다. 말없이 녹음한 것은 지어낸 횟수로 따로 센다', () => {
+  const m = L.cmpSum([{ k: 'legs', r: { a: [10, 11, 1, 96, 900], b: [5, 11, 3, 61, 300] } }, { k: 'back', r: { a: [11, 11, 0, 99, 800] } }, { k: 'quiet', r: { a: [0], b: [12] } }, { k: 'quiet', r: { b: [0] } }, null, { k: 'legs' }, { k: 'legs', r: { c: 3 } }]);
+  eq(m, { a: { n: 2, hit: 21, total: 22, extra: 1, acc: 98, q: 1, qBad: 0 }, b: { n: 1, hit: 5, total: 11, extra: 3, acc: 61, q: 2, qBad: 1 }, c: { n: 0, hit: 0, total: 0, extra: 0, acc: 0, q: 0, qBad: 0 } });
+});
+
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');
 process.exit(bad.length ? 1 : 0);

@@ -910,7 +910,7 @@
 
     // ---- 마이크 고르기와 상태 ----
     // 지금 소리를 받고 있는 마이크 이름(폰이 알려 주는 이름 그대로)
-    label: function () { return labelOf(st.stream || st.probe) || ''; },
+    label: function () { return labelOf(st.stream || st.probe || (Rec.clip && Rec.clip.stream)) || ''; },
     // 고른 마이크를 찾지 못해 폰 기본 마이크로 받고 있는가
     fellBack: function () { return !!st.fell && !!(st.stream || st.probe); },
     // 녹음 중인데 한동안 소리가 전혀 없는가
@@ -1170,5 +1170,5 @@
   Rec._t = { db: db, lvl: lvl, pct: pct, pollOf: pollOf, segNew: segNew, segAdd: segAdd, segOut: segOut, isIOS: isIOS, isBuiltin: isBuiltin, isExtName: isExtName, extCands: extCands, errText: errText,
     backoff: backoff, gapStep: gapStep, gapOf: gapOf, cons: cons,
     K: { GUM_MS: GUM_MS, TICK_MS: TICK_MS, POLL_MS: POLL_MS, MUTE_MS: MUTE_MS, VIS_MS: VIS_MS, STOP_WD_MS: STOP_WD_MS, STOP_LATE_MS: STOP_LATE_MS, DEAD_MS: DEAD_MS, NOSPEECH_MS: NOSPEECH_MS, FROZEN_MS: FROZEN_MS, CUT_MIN_MS: CUT_MIN_MS, SPEECH_RMS: SPEECH_RMS, CLIP_X: CLIP_X, DEAD_DB: DEAD_DB } };
-  NG.F = NG.F || {}; NG.F.rec = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.rec = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

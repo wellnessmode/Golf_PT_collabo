@@ -87,6 +87,7 @@
     if (sheetOpen === 'recap') recapKeep();   // clipEnd 보다 먼저: 말하던 녹음을 버리지 않고 받아쓰기로 넘긴다
     clipEnd();
     if (sheetOpen === 'mic' && name !== 'mic') micRelease();
+    if (sheetOpen === 'cmp' && name !== 'cmp') cmpLeave();
     if (sheetOpen === 'cam' && name !== 'cam' && NG.Media && !(ui.cam && ui.cam.busy)) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }   // 자동 종료 안내가 카메라 창을 대신하면 카메라를 끈다(찍는 중이면 다 찍은 뒤 camShoot 이 끈다)
     sheetOpen = name;
     $('sheet-root').innerHTML = '<div class="sheet-bg"' + (opt.lock ? '' : ' data-act="sheetClose"') + '></div>' +
@@ -119,6 +120,7 @@
     clipEnd();
     if (!sheetOpen) return;
     if (sheetOpen === 'mic') micRelease();
+    if (sheetOpen === 'cmp') cmpLeave();
     if (sheetOpen === 'cam' && NG.Media) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }
     sheetOpen = null; ui.voice = null; ui.onOk = null; ui.recapS = null;
     $('sheet-root').innerHTML = '';
@@ -1218,11 +1220,18 @@
       if (el) el.textContent = mmss(dt) + ' / 02:00';
       if (dt > 1500 && !clipOn()) recapStop(rp);   // 최대 길이에 닿아 녹음이 저절로 멈췄다
     }
-    var a = $('rec-lv'), b = $('mic-lv'), d = $('recap-lv'); if (!a && !b && !d) return;
+    var cp = ui.cmp;
+    if (cp && cp.phase === 'rec') {
+      var ce = $('cmp-el'), cd = Date.now() - cp.at;
+      if (ce) ce.textContent = mmss(cd) + ' / ' + mmss(cmpMax(cp));
+      if (cd > 1500 && !clipOn()) cmpStop(cp);
+    }
+    var a = $('rec-lv'), b = $('mic-lv'), d = $('recap-lv'), f = $('cmp-lv'); if (!a && !b && !d && !f) return;
     var v = Rec.level(), w = v == null ? 0 : Math.min(100, Math.round(v * 100));
     if (a) a.style.width = w + '%';
     if (b) b.style.width = w + '%';
     if (d) d.style.width = w + '%';
+    if (f) f.style.width = w + '%';
   }
   // 수업 중에 화면을 다시 열었을 때: 켜 두었던 녹음을 한 번 다시 시도
   function resumeRec(s) {
@@ -3706,6 +3715,105 @@
     ui.micBusy = false; if (el) el.disabled = false;
   };
 
+  // ---------- 받아쓰기 비교 ----------
+  // 선생님이 읽은 녹음 하나를 서버가 부를 수 있는 엔진 모두에 보내 받아쓴 글을 나란히 보인다. 글을 읽었으면 운동 이름과 숫자를 얼마나 맞혔는지도 센다.
+  // 녹음은 이 창에만 있고, 남기는 것은 점수뿐이다(S.set.sttCmp, 최근 30번).
+  function cmpMax(c) { return c.k === 'free' ? 120000 : c.k === 'quiet' ? 20000 : 60000; }
+  function cmpText(k) { return L.CMP_TEXTS.filter(function (x) { return x.k === k; })[0]; }
+  function cmpOn() { var cs = has(AI, 'caps') ? AI.caps() : null; return (cs && cs.stt.cmp) || []; }
+  function cmpDraw(part) {
+    if (sheetOpen !== 'cmp') return;
+    var h = V.cmpParts(ui.cmp, cmpOn()), box = $('sheet-b'), out = $('cmp-out'), y = out ? out.getBoundingClientRect().top : 0;
+    ['ctl', 'out', 'sum'].forEach(function (k) { var b = $('cmp-' + k); if (b && (!part || part.indexOf(k) >= 0)) b.innerHTML = h[k]; });
+    if (box && out && box.scrollTop > 0) box.scrollTop += out.getBoundingClientRect().top - y;   // 위의 녹음 칸이 늘고 줄어도 보던 결과가 제자리에 있게
+  }
+  function cmpLeave() {
+    var c = ui.cmp; ui.cmp = null; clearTimeout(ui.clipT);
+    if (c && c.url) { try { URL.revokeObjectURL(c.url); } catch (e) { } }
+    connDraw();   // 오늘 쓴 받아쓰기 횟수와, 방금 알게 된 서버의 엔진
+  }
+  A.cmpSheet = async function () {
+    if (M.live()) { toast('진행 중인 수업을 마친 뒤에 비교해 주세요.', 'warn', 4000); return; }
+    openSheet('cmp', '받아쓰기 비교', '<div class="gate"><div id="cmp-ctl"></div><div id="cmp-out"></div><div id="cmp-sum"></div></div>', '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
+    var c = ui.cmp = { k: 'legs', phase: 'wait', err: '', at: 0, res: {}, ids: [] };
+    cmpDraw();
+    if (has(AI, 'capsLoad')) { try { c.no = !(await AI.capsLoad(!cmpOn().length)).now; } catch (e) { c.no = true; } }   // 서버를 막 올렸으면 10분을 기다리지 않고 바로 알아본다
+    if (ui.cmp !== c) return;
+    c.phase = 'idle'; cmpDraw();
+  };
+  A.cmpPick = function (el) {
+    var c = ui.cmp; if (!c || c.phase !== 'idle' || c.opening) return;
+    c.k = el.getAttribute('data-v'); c.err = ''; cmpDraw(['ctl']);
+  };
+  A.cmpMic = async function () {
+    var c = ui.cmp; if (!c || c.opening || (c.phase !== 'idle' && c.phase !== 'rec')) return;
+    if (c.phase === 'rec') return cmpStop(c);
+    var n = cmpOn().length;
+    if (AI.left('stt') < n) { toast(AI.capMsg('stt'), 'warn', 5000); return; }
+    c.err = ''; c.opening = true;
+    try {
+      await Rec.clipStart({ maxMs: cmpMax(c) });
+      if (ui.cmp !== c) { clipEnd(); return; }
+      c.phase = 'rec'; c.at = Date.now(); c.mic = Rec.label() || '';
+      clearTimeout(ui.clipT); ui.clipT = setTimeout(function () { if (ui.cmp === c && c.phase === 'rec') cmpStop(c); }, cmpMax(c) - 1000);
+    } catch (e) { c.err = (e && e.message) || '녹음을 시작하지 못했습니다.'; }
+    c.opening = false;
+    if (ui.cmp === c) cmpDraw(['ctl']);
+  };
+  async function cmpStop(c) {
+    if (c.phase !== 'rec') return;
+    clearTimeout(ui.clipT);
+    var ms = Date.now() - c.at, blob = null, chk = null;
+    c.phase = 'run'; cmpDraw(['ctl']);
+    try { blob = await Rec.clipStop(); } catch (e) { blob = null; }
+    if (blob) { try { chk = await Rec.check(blob, ms); } catch (e) { chk = null; } }
+    if (ui.cmp !== c) return;
+    if (!blob || (chk && chk.ok === false && c.k !== 'quiet')) { c.phase = 'idle'; c.err = (blob ? chk.why : '소리가 녹음되지 않았습니다') + '. 마이크를 확인하고 다시 읽어 주세요.'; cmpDraw(['ctl']); return; }
+    if (c.url) { try { URL.revokeObjectURL(c.url); } catch (e) { } }
+    c.blob = blob; c.url = URL.createObjectURL(blob); c.sec = Math.round(ms / 1000); c.ran = c.k; c.saved = null; c.res = {}; c.ids = cmpOn();
+    c.ids.forEach(function (id) { c.res[id] = { st: 'run' }; });
+    cmpDraw(['ctl', 'out']);
+    try { $('cmp-out').scrollIntoView({ block: 'start' }); } catch (e) { }
+    await Promise.all(c.ids.map(function (id) { return cmpSend(c, id); }));
+  }
+  async function cmpSend(c, id) {
+    var blob = c.blob, r, w = cmpText(c.ran);
+    c.res[id] = { st: 'run' };
+    try {
+      var o = await AI.sttCmp(blob, id), t = plainTx(o.text);
+      r = { st: 'ok', t: t, ms: o.ms, eng: o.engine, sc: w.t ? L.cmpScore(w.t, t) : null };
+    } catch (e) { r = { st: 'err', msg: (e && e.message) || '받아쓰지 못했습니다.' }; }
+    if (c.blob !== blob) return;
+    c.res[id] = r;
+    cmpKeep(c);
+    if (ui.cmp === c) { if (!c.ids.some(function (x) { return c.res[x].st === 'run'; })) c.phase = 'idle'; cmpDraw(); }
+  }
+  // 점수를 남긴다(글과 소리는 남기지 않는다). 한 번 읽은 것은 한 줄이고, 다시 받아쓴 엔진은 그 줄에 더한다
+  function cmpKeep(c) {
+    var r = {}, l;
+    c.ids.forEach(function (id) { var x = c.res[id], s = x.sc; if (s) r[id] = [s.hit, s.total, s.extra.length, s.acc, x.ms]; else if (c.ran === 'quiet' && x.st === 'ok') r[id] = [x.t.length]; });
+    if (!Object.keys(r).length) return;
+    l = V.cmpRuns().filter(function (x) { return x.at !== c.saved; });
+    if (!c.saved) c.saved = Date.now();
+    S.set.sttCmp = l.concat([{ at: c.saved, k: c.ran, mic: c.mic, r: r }]).slice(-30);
+    M.saveSet();
+  }
+  A.cmpAgain = function (el) {
+    var c = ui.cmp, id = el.getAttribute('data-v'); if (!c || c.phase !== 'idle' || !c.blob || !c.res[id]) return;
+    c.phase = 'run'; c.res[id] = { st: 'run' }; cmpDraw(['ctl', 'out']);
+    return cmpSend(c, id);
+  };
+  A.cmpCopy = async function () {
+    var t = V.cmpCopy(ui.cmp);
+    try { await navigator.clipboard.writeText(t); toast('결과를 복사했습니다.'); }
+    catch (e) { var b = $('cmp-copy'); if (b) { b.innerHTML = '<textarea readonly rows="8" id="cmp-copy-t">' + esc(t) + '</textarea>'; $('cmp-copy-t').select(); } toast('저절로 복사하지 못했습니다. 아래 글을 길게 눌러 복사하세요.', 'warn', 4000); }
+  };
+  A.cmpClear = function () {
+    var c = ui.cmp; if (!c) return;
+    if (c.clr) { S.set.sttCmp = []; c.saved = null; M.saveSet(); }
+    c.clr = !c.clr; cmpDraw(['sum']);
+  };
+
   // ---------- 지난 기록 합치기 ----------
   function noLive() { if (M.live()) { toast('진행 중인 수업을 먼저 종료하세요.', 'warn'); return false; } return true; }
   function mergeLines(res, history) {
@@ -4095,6 +4203,6 @@
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, trimQueue: trimQueue, AUDIO_MAX: AUDIO_MAX, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
     prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed };
-  NG.F = NG.F || {}; NG.F.app = '2.0.0';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
+  NG.F = NG.F || {}; NG.F.app = '2.1.0';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);
