@@ -877,7 +877,7 @@ const STT_PAY_RE = /quota[_ ]?exceeded|exceeds your quota|insufficient[_ ](?:quo
 // 업체가 밝힌 한도. Groq: "... on seconds of audio per hour (ASPH): Limit 1800, Used 1790". Cloudflare: 하루 무료 몫(10,000 뉴런)을 다 씀
 const STT_LIM_RE = /\(([A-Z]{3,5})\): Limit (\d+)/;
 const STT_CFDAY_RE = /daily free allocation/i;
-// 거절한 까닭. geo = 서버가 있는 나라의 요청을 받지 않음, phone = 계정의 전화번호 확인이 필요, data = '학습에 쓰지 않음' 조건으로는 쓸 수 없음, key = 열쇠가 틀림
+// 거절한 까닭. geo = 서버가 있는 나라의 요청을 받지 않음, phone = 계정의 본인 확인이 필요, data = '학습에 쓰지 않음' 조건으로는 쓸 수 없음, key = 열쇠가 틀림
 const STT_WHY = [
   ['geo', /location is not supported|unsupported[_ ]country|country, region,? or territory|(?:not available|unavailable) in (?:your|this) (?:region|country)/i],
   ['phone', /verification_required/i],

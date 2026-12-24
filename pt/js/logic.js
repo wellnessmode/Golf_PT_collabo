@@ -3157,7 +3157,7 @@
   L.sttLim = function (v) {
     var m = /^([A-Z]{3,5}):(\d+)$/.exec(String(v == null ? '' : v)), n = m ? Number(m[2]) : 0, k = n ? m[1] : '';
     var len = n >= 3600 ? Math.round(n / 360) / 10 + '시간' : Math.round(n / 60) + '분';
-    return k === 'ASPH' ? '한 시간에 소리 ' + len + '까지' : k === 'ASPD' ? '하루에 소리 ' + len + '까지' : k === 'RPD' ? '하루에 ' + n + '번까지' : k === 'RPM' ? '1분에 ' + n + '번까지' : k === 'CFDAY' ? '하루 무료 몫(소리 3시간 반쯤)' : '';
+    return k === 'ASPH' ? '한 시간에 소리 ' + len + '까지' : k === 'ASPD' ? '하루에 소리 ' + len + '까지' : k === 'RPD' ? '하루에 ' + n + '번까지' : k === 'RPM' ? '1분에 ' + n + '번까지' : k === 'CFDAY' ? '하루에 소리 3시간 반쯤까지' : '';
   };
   // 엔진마다 다르게 적는 것(20킬로·이십 키로·20kg, 12회·열두 개, 영어로 적은 이름)을 한 가지로 맞춘 글
   var CMP_EN = [[/squats?/g, '스쿼트'], [/leg\s?extensions?/g, '레그 익스텐션'], [/hip\s?thrusts?/g, '힙 쓰러스트'], [/lat\s?pull[\s-]?downs?/g, '랫풀다운'], [/seated\s?rows?/g, '시티드 로우'],

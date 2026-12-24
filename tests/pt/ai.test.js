@@ -115,11 +115,11 @@ test('sttCmp: 답하지 못한 까닭과 할 일을 우리말로 말한다. 다�
   // 무료 한도와 나라·계정 문제는 할 일이 저마다 다르다
   assert.match(await why(502, tr({ st: 429, lim: 'ASPH:1800' })), /무료 한도\(한 시간에 소리 30분까지\)를 다 썼습니다\. 한 시간쯤 뒤에/);
   assert.match(await why(502, tr({ st: 429, lim: 'RPD:100' })), /하루에 100번까지\)를 다 썼습니다\. 내일 다시/);
-  assert.match(await why(502, tr({ st: 429, lim: 'CFDAY:10000' })), /하루 무료 몫.*내일 다시/);
+  assert.match(await why(502, tr({ st: 429, lim: 'CFDAY:10000' })), /무료 한도\(하루에 소리 3시간 반쯤까지\)를 다 썼습니다\. 내일 다시/);
   assert.match(await why(502, tr({ st: 429, lim: 'XYZ:1' })), /업체의 사용 한도/);
   assert.match(await why(502, tr({ st: 400, w: 'geo', d: 'User location is not supported' })), /서버가 있는 나라에서 온 요청을 받지 않습니다/);
   assert.match(await why(502, tr({ st: 400, w: 'key' })), /열쇠를 받지 않았습니다/);
-  assert.match(await why(502, tr({ st: 403, w: 'phone' })), /전화번호 확인/);
+  assert.match(await why(502, tr({ st: 403, w: 'phone' })), /본인 확인/);
   assert.match(await why(502, tr({ st: 404, w: 'data' })), /학습에 쓰지 않는 조건/);
   assert.match(await why(502, tr({ st: 400, bad: 1, d: 'x' })), /녹음 형식을 받지 않았습니다/);
   assert.match(await why(500, { error: 'x' }), /서버 오류 500/);

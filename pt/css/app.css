@@ -694,7 +694,7 @@ div.tx { white-space: normal; }
 #cmp-ctl { display: flex; flex-direction: column; gap: 12px; }
 #cmp-ctl .sub, #cmp-ctl .hint, #cmp-ctl .verdict { margin: 0; }
 .cmp-say { margin: 0; padding: 14px; border-radius: var(--r-s); background: var(--in); font-size: 17px; line-height: 1.65; }
-.cmp-eng > summary { min-height: 44px; display: flex; align-items: center; font-size: 13.5px; color: var(--tx-2); }
+.cmp-eng > summary { padding: 12px 0; font-size: 13.5px; color: var(--tx-2); }
 .cmp-t { margin: 18px 0 8px; font-size: 16px; }
 #cmp-out audio { width: 100%; }
 .cmp-r { padding: 14px 0; border-top: 1px solid var(--line-2); }
