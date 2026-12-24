@@ -3814,6 +3814,8 @@
     try { blob = await Rec.clipStop(); } catch (e) { blob = null; }
     if (blob) { try { chk = await Rec.check(blob, ms); } catch (e) { chk = null; } }
     if (ui.cmp !== c) return;
+    // 사파리 계열은 마이크가 멎으면 그때까지의 소리도 주지 않는다(blob 이 비어 있다)
+    if (cut && !blob) { c.phase = 'idle'; c.err = '녹음이 중간에 끊겨 보내지 않았습니다. 마이크를 확인하고 ' + (w.t ? '처음부터 다시 읽어 주세요.' : '다시 녹음해 주세요.'); cmpDraw(['ctl']); return; }
     if (!blob || (chk && chk.ok === false && c.k !== 'quiet')) { c.phase = 'idle'; c.err = (blob ? chk.why : '소리가 녹음되지 않았습니다') + '. 마이크를 확인하고 다시 읽어 주세요.'; cmpDraw(['ctl']); return; }
     if (cut && w.t) { c.phase = 'idle'; c.err = '녹음이 중간에 끊겨 보내지 않았습니다. 마이크를 확인하고 처음부터 다시 읽어 주세요.'; cmpDraw(['ctl']); return; }   // 읽다 만 글을 끝까지 읽은 것처럼 채점하지 않는다
     sec = (chk && chk.dur) || ms / 1000;   // 마이크가 도중에 끊겼으면 흐른 시간보다 짧다
