@@ -9,6 +9,7 @@
   var VIDEO_MAX_MS = 10000;          // 영상은 10초까지만 찍힌다(그 뒤 저절로 멈춤)
   var VIDEO_BPS = 1500000;           // 720p 기준 10초 약 2MB
   var PHOTO_SIDE = 1600, PHOTO_Q = 0.8;
+  var PUT_MS = 300000;               // 하나를 올리는 데 이보다 오래 걸리면 그만두고 다음에 다시 올린다
   var MAX_BYTES = 8 * 1024 * 1024;   // 이보다 크면 올리지 않는다(저장 공간 보호)
   var PER_SESSION = 30;              // 한 수업에 올릴 수 있는 사진·영상 수
   var KEY_RE = /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(jpg|mp4|webm)$/;
@@ -26,7 +27,7 @@
   function safe(x) { return String(x || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'x'; }
 
   // 카메라 ----------------------------------------------------------
-  var cam = { stream: null, facing: 'environment', rec: null, timer: null, tick: null };
+  var cam = { stream: null, facing: 'environment', rec: null, timer: null, tick: null, n: 0 };   // n = 켜고 끈 차례
   function supported() { return !!(g.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
   function videoMime() {
     if (typeof g.MediaRecorder === 'undefined') return '';
@@ -35,6 +36,7 @@
     return '';
   }
   function stopCam() {
+    cam.n++;
     clearTimeout(cam.timer); clearInterval(cam.tick); cam.timer = cam.tick = null;
     try { if (cam.rec && cam.rec.state !== 'inactive') cam.rec.stop(); } catch (e) { }
     cam.rec = null;
@@ -45,7 +47,11 @@
     stopCam();
     if (facing) cam.facing = facing;
     var c = { audio: false, video: { facingMode: { ideal: cam.facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } };
-    cam.stream = await navigator.mediaDevices.getUserMedia(c);
+    var n = cam.n, st;
+    try { st = await navigator.mediaDevices.getUserMedia(c); } catch (e) { if (n !== cam.n) return null; throw e; }
+    // 카메라 허용을 묻는 사이에 창을 닫았거나 다른 쪽 카메라로 바꿨다: 늦게 켜진 카메라를 바로 끈다
+    if (n !== cam.n) { st.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } }); return null; }
+    cam.stream = st;
     if (videoEl) { videoEl.srcObject = cam.stream; videoEl.muted = true; videoEl.setAttribute('playsinline', ''); try { await videoEl.play(); } catch (e) { } }
     return cam.stream;
   }
@@ -88,7 +94,7 @@
 
   // 올리기 ----------------------------------------------------------
   var local = {};      // 키 → 이 기기의 사진·영상(아직 못 올렸을 때 미리보기용 주소)
-  var busy = false;
+  var busy = false, more = false, left = 1;   // left: 아직 못 올린 것의 수(대기열을 읽기 전과 읽지 못했을 때는 있다고 본다)
   function extOf(type) { return /mp4/.test(type) ? 'mp4' : /webm/.test(type) ? 'webm' : 'jpg'; }
   // 회원마다 한 번 만드는 임의 글자(주소를 짐작할 수 없게)
   function scopeOf(m) {
@@ -99,17 +105,24 @@
   function url(k) { var c = cfg(); return c.base && KEY_RE.test(String(k || '')) ? c.base + '/' + k : ''; }
   async function putOne(k, blob) {
     var c = cfg(); if (!c.base) return { ok: false, why: '저장 서버 설정 없음' };
-    var h = { 'Content-Type': blob.type || 'application/octet-stream' };
+    var h = { 'Content-Type': blob.type || 'application/octet-stream' }, ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (c.key) h['X-API-Key'] = c.key;
+    var t = ac ? setTimeout(function () { ac.abort(); }, PUT_MS) : null;
     try {
-      var r = await fetch(c.base + '/' + k, { method: 'PUT', headers: h, body: blob });
+      var r = await fetch(c.base + '/' + k, Object.assign({ method: 'PUT', headers: h, body: blob }, ac ? { signal: ac.signal } : {}));
       return { ok: r.ok, status: r.status, why: r.ok ? '' : '저장 서버 오류 ' + r.status };
     } catch (e) { return { ok: false, status: 0, why: '인터넷 연결 확인' }; }
+    finally { clearTimeout(t); }
   }
+  // 저장 서버에서 하나 지우기. 다시 해 보는 일은 부르는 쪽(NG.Live 의 지울 것 목록)이 한다.
   async function delOne(k) {
-    var c = cfg(); if (!c.base || !KEY_RE.test(k)) return;
-    var h = {}; if (c.key) h['X-API-Key'] = c.key;
-    try { await fetch(c.base + '/' + k, { method: 'DELETE', headers: h }); } catch (e) { }
+    var c = cfg(); if (!KEY_RE.test(k)) return { ok: true, status: 0 };   // 우리가 올린 파일이 아니다
+    if (!c.base) return { ok: false, status: 0 };
+    var h = {}, ac = typeof AbortController !== 'undefined' ? new AbortController() : null; if (c.key) h['X-API-Key'] = c.key;
+    var t = ac ? setTimeout(function () { ac.abort(); }, 15000) : null;
+    try { var r = await fetch(c.base + '/' + k, Object.assign({ method: 'DELETE', headers: h }, ac ? { signal: ac.signal } : {})); return { ok: r.ok, status: r.status }; }
+    catch (e) { return { ok: false, status: 0 }; }
+    finally { clearTimeout(t); }
   }
   // 대기열: kv 저장소의 'mq:<키>' 로 둔다(백업 파일에는 담지 않는다)
   async function enqueue(k, blob) {
@@ -117,22 +130,31 @@
     try { await DB.kvSet('mq:' + k, { k: k, blob: blob, at: Date.now() }); } catch (e) { }
     return flush();
   }
+  async function waiting(key) { try { return !!(await DB.get('kv', key)); } catch (e) { return true; } }
   async function flush(onDone) {
-    if (busy) return; busy = true;
+    if (DB.frozen) return;   // 다른 창이 이어받았다: 그 창이 올린다
+    if (busy) { more = true; return; }   // 올리는 사이에 찍은 것은 이어서 올린다
+    busy = true;
     var done = [];
     try {
-      var rows = [];
-      try { rows = (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); } catch (e) { }
-      for (var i = 0; i < rows.length; i++) {
-        var v = rows[i].val;
-        if (g.navigator && navigator.onLine === false) break;
-        var r = await putOne(v.k, v.blob);
-        if (r.ok) { await DB.del('kv', rows[i].key).catch(function () { }); done.push(v.k); }
-        else if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
-          // 서버가 받지 않는 파일(형식·크기)은 다시 보내지 않는다
-          await DB.del('kv', rows[i].key).catch(function () { }); done.push('!' + v.k);
-        } else break;
-      }
+      do {
+        more = false;
+        var rows = [];
+        try { rows = (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); left = rows.length; } catch (e) { left = 1; }
+        for (var i = 0; i < rows.length; i++) {
+          var v = rows[i].val;
+          if (g.navigator && navigator.onLine === false) break;
+          if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) { left--; continue; }   // 차례를 기다리는 사이에 지웠다
+          var r = await putOne(v.k, v.blob);
+          // 올리는 사이에 지웠다: 서버에 남지 않게 지울 것으로 적는다
+          if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) { left--; if (NG.Live) NG.Live.trash([v.k]); continue; }
+          if (r.ok) { await DB.del('kv', rows[i].key).catch(function () { }); done.push(v.k); left--; }
+          else if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
+            // 서버가 받지 않는 파일(형식·크기)은 다시 보내지 않는다
+            await DB.del('kv', rows[i].key).catch(function () { }); done.push('!' + v.k); left--;
+          } else break;
+        }
+      } while (more);
     } finally { busy = false; }
     if (Media.onDone && done.length) { try { Media.onDone(done); } catch (e) { } }
     return done;
@@ -147,10 +169,11 @@
     supported: supported, canVideo: function () { return !!videoMime(); },
     startCam: startCam, stopCam: stopCam, flip: flip, photo: photo, record: record, stopRecord: stopRecord,
     keyFor: keyFor, url: url, local: function (k) { return local[k] || ''; },
-    enqueue: enqueue, flush: flush, del: delOne, pendingKeys: pendingKeys,
+    enqueue: enqueue, flush: flush, waiting: function () { return left; }, del: delOne, pendingKeys: pendingKeys,
     onDone: null,
     // 한 종목의 사진·영상 수 / 한 수업 전체 수
     countSession: function (s) { var n = 0; ((s && s.entries) || []).forEach(function (e) { n += (e.media || []).length; }); return n; }
   };
   try { g.addEventListener('online', function () { Media.flush(); }); } catch (e) { }
+  NG.F = NG.F || {}; NG.F.media = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

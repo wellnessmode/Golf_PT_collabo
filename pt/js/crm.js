@@ -8,18 +8,27 @@
   var NG = g.NG = g.NG || {};
   var DB = NG.DB, M = NG.M, S = NG.S;
   var ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-  var cfg = null, out = {}, loaded = null, busy = false, again = false, timer = null, pulled = {};
+  var cfg = null, out = {}, loaded = null, ready = false, outT = null, busy = false, again = false, timer = null, pulled = {};
   var PULL_GAP = 5 * 60000;
 
-  function kv(k) { try { return Promise.resolve(DB.kvGet(k)).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
+  // 읽지 못하면 '없음'으로 보지 않고 실패로 돌려준다(다음에 부르면 다시 읽는다)
   function load() {
-    if (!loaded) loaded = Promise.all([kv('crm'), kv('crmOut')]).then(function (v) {
-      if (v[0] && typeof v[0] === 'object') cfg = v[0];
-      if (v[1] && typeof v[1] === 'object') out = v[1];
-    });
+    if (!loaded) {
+      var p = loaded = Promise.all([DB.kvGet('crm'), DB.kvGet('crmOut')]).then(function (v) {
+        ready = true;
+        if (v[0] && typeof v[0] === 'object') cfg = v[0];
+        if (v[1] && typeof v[1] === 'object') out = Object.assign({}, v[1], out);   // 읽기 전에 생긴 것을 남긴다(같은 수업이면 새것이 맞다)
+      });
+      p.catch(function () { if (loaded === p) loaded = null; });
+    }
     return loaded;
   }
-  function saveOut() { try { DB.kvSet('crmOut', out).catch(function () { }); } catch (e) { } }
+  // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 남은 것을 덮어쓴다). 읽지 못했으면 적지 않고 두었다가 다시 해 본다.
+  function saveOut() {
+    return load().then(function () { return DB.kvSet('crmOut', out).catch(function () { }); }, function () {
+      if (!outT && !DB.frozen) outT = setTimeout(function () { outT = null; saveOut(); }, 10000);
+    });
+  }
   function base() { return cfg && cfg.url ? String(cfg.url).replace(/\/+$/, '') : ''; }
   function on() { return !!(base() && cfg.key); }
   function linked(m) { return !!(m && !m.sample && m.crmId && ID_RE.test(m.crmId)); }
@@ -44,15 +53,15 @@
   }
 
   async function flush() {
-    await load();
-    if (!on()) return;
+    try { await load(); } catch (e) { return; }
+    if (!on() || DB.frozen) return;
     if (busy) { again = true; return; }
     busy = true;
     try {
       do {
         again = false;
         var ids = Object.keys(out);
-        for (var i = 0; i < ids.length; i++) {
+        for (var i = 0; i < ids.length && !DB.frozen; i++) {
           var ev = out[ids[i]]; if (!ev || ev.stop) continue;
           var r = await req('POST', '/pt/lesson', ev.body);
           var cur = out[ids[i]];
@@ -97,14 +106,16 @@
         body: {
           event_id: s.id + ':' + at, session_id: s.id, used: !!used,
           member: { crm_id: m.crmId, name: m.name || '', phone_last4: last4(m.phone) },
-          lesson_no: s.no || null, started_at: iso(s.startAt), ended_at: iso(s.endAt),
+          lesson_no: M.lessonNo(s).no || s.no || null, started_at: iso(s.startAt), ended_at: iso(s.endAt),
           method: (s.confirm && s.confirm.m) || null, trainer: s.trainer || S.set.trainer || '', branch: s.branch || S.set.branch || '', at: iso(at)
         }
       };
       saveOut();
-      load().then(function () { if (on()) later(1500); });
+      load().then(function () { if (on()) later(1500); }, function () { });
     },
     pendingCount: function () { return Object.keys(out).length; },
+    // 보내려고 기다리는 것의 수(app.js 의 goOn 이 본다). CRM 이 거절한 것(stop)은 트레이너가 다시 보낸다.
+    waiting: function () { return !ready ? 1 : on() ? Object.keys(out).filter(function (k) { return out[k] && !out[k].stop; }).length : 0; },
     stuck: function () { return Object.keys(out).map(function (k) { return out[k]; }).filter(function (e) { return e && e.err; }); },
     retry: async function () { Object.keys(out).forEach(function (k) { if (out[k]) { delete out[k].stop; delete out[k].err; } }); saveOut(); await flush(); },
     flush: flush,
@@ -126,7 +137,8 @@
       M.putMember(m);
       return m.crm;
     },
-    resume: function () { return load().then(function () { if (on() && Object.keys(out).length) return flush(); }); }
+    resume: function () { return load().then(function () { if (on() && Object.keys(out).length) return flush(); }, function () { }); }
   };
   try { g.addEventListener('online', function () { CRM.resume(); }); } catch (e) { }
+  NG.F = NG.F || {}; NG.F.crm = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

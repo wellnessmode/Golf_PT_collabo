@@ -20,11 +20,12 @@
 
   // 말로 부를 때 자주 달라지는 표기 → 목록 표기
   var SPOKEN = [
-    [/푸시업/g, '푸쉬업'], [/레터럴/g, '래터럴'], [/사레레/g, '사이드래터럴레이즈'], [/스퀏|스쿼드/g, '스쿼트'],
+    [/푸시|푸싱/g, '푸쉬'], [/레터럴/g, '래터럴'], [/사[레래]{2}/g, '사이드래터럴레이즈'], [/스퀏|스쿼드/g, '스쿼트'],
+    [/밴치/g, '벤치'], [/rdl|알디엘/g, '루마니안데드리프트'], [/롱풀(?:로우)?(?!다운)/g, '시티드로우'],
     [/렛풀다운|랫플다운|렛플다운/g, '랫풀다운'], [/레그익스텐션|레그익스텐숀/g, '레그익스텐션'], [/힙스러스트|힙쓰러스트|힙트러스트/g, '힙쓰러스트'],
     [/데드리프트|데드맆트/g, '데드리프트'], [/밴치프레스|벤치프래스/g, '벤치프레스'], [/숄더프래스|쇼울더프레스/g, '숄더프레스'],
-    [/런닝머신|러닝머신|트레드밀/g, '러닝머신'], [/사이클|자전거/g, '실내사이클'], [/천국의계단|스텝밀/g, '스텝밀'],
-    [/암컬|이두컬|바이셉컬|바이셉스컬/g, '덤벨컬'], [/삼두푸쉬다운|케이블푸쉬다운|푸쉬다운/g, '트라이셉푸쉬다운'],
+    [/런닝머신|러닝머신|트레드밀/g, '러닝머신'], [/(?:실내)?(?:사이클|자전거)/g, '실내사이클'], [/천국의계단|스텝밀/g, '스텝밀'],
+    [/암컬|이두컬|바이셉컬|바이셉스컬/g, '덤벨컬'], [/(?:트라이셉스?|삼두|케이블)?푸쉬다운/g, '트라이셉푸쉬다운'],
     [/윗몸일으키기/g, '싯업'], [/턱걸이/g, '풀업'], [/팔굽혀펴기/g, '푸쉬업']
   ];
   function spokenKey(name) {
@@ -32,8 +33,15 @@
     SPOKEN.forEach(function (p) { k = k.replace(p[0], p[1]); });
     return k;
   }
-  // 이름으로 목록에서 찾기. 없으면 null
+  // 이름으로 목록에서 찾기. 없으면 null. 받아쓴 글의 낱말마다 물으므로 답을 기억해 둔다(목록은 바뀌지 않는다)
+  var exMemo = Object.create(null), exCount = 0;
   L.matchExercise = function (name) {
+    var id = String(name == null ? '' : name), o = exMemo[id];
+    if (o !== undefined) return o;
+    if (++exCount > 5000) { exMemo = Object.create(null); exCount = 1; }
+    return (exMemo[id] = findExercise(id));
+  };
+  function findExercise(name) {
     L.exList();
     var k0 = U.norm(name);
     if (!k0 || k0.length < 2) return null;
@@ -51,7 +59,14 @@
       for (i = 0; i < _ex.length; i++) { x = _ex[i]; if (x.k.length >= 3 && keys[j].indexOf(x.k) >= 0 && (!best || x.k.length > best.k.length)) best = x; }
     }
     return best;
-  };
+  }
+  // 목록에 같은 이름(띄어쓰기·말버릇 표기 차이만)으로 있는 운동. 비슷한 이름으로 넘겨짚지 않는다. 없으면 null
+  function exExact(name) {
+    L.exList();
+    var k0 = U.norm(name);
+    if (!k0 || k0.length < 2) return null;
+    return _exByKey[k0] || _exByKey[spokenKey(name)] || null;
+  }
   L.searchExercise = function (q, part, limit) {
     var list = L.exList(), out = [], k = U.norm(q), cho = U.isCho(k);
     limit = limit || 60;
@@ -179,6 +194,7 @@
   L.sessionVolume = function (session) {
     var v = 0;
     (session.entries || []).forEach(function (e) {
+      if (!e || e.need) return;   // 확인 전인 AI 제안은 세지 않는다
       if (e.unit && e.unit !== 'rep') return;
       (e.sets || []).forEach(function (s) { if (s.done && s.w && s.r) v += Number(s.w) * Number(s.r); });
     });
@@ -204,6 +220,7 @@
     var o = {};
     (sessions || []).forEach(function (s) {
       ((s && s.entries) || []).forEach(function (e) {
+        if (!e || e.need) return;
         var n = L.filledSets(e).filter(function (x) { return x.done; }).length;
         if (!n) return;
         var p = e.part || '기타'; o[p] = (o[p] || 0) + n;
@@ -218,12 +235,12 @@
       .map(function (s) { return { date: U.ymd(s.startAt), parts: L.partSetCounts([s]) }; })
       .filter(function (x) { return Object.keys(x.parts).length; });
   };
-  // 이 회원이 이 앱에서 완료한 적 있는 운동 이름(최근 것부터, 중복 없이)
+  // 이 회원이 이 앱에서 완료한 적 있는 운동 이름(최근 것부터, 중복 없이). 무게·횟수 없이 한 것으로 확인한 운동(did)도 넣는다
   L.knownExercises = function (sessions, max) {
     var seen = {}, out = [];
     (sessions || []).slice().sort(function (a, b) { return b.startAt - a.startAt; }).forEach(function (s) {
       ((s && s.entries) || []).forEach(function (e) {
-        if (!e || !e.name || !L.filledSets(e).some(function (x) { return x.done; })) return;
+        if (!e || !e.name || !L.performed(e)) return;
         var k = U.norm(e.name); if (seen[k]) return; seen[k] = 1; out.push(e.name);
       });
     });
@@ -231,26 +248,37 @@
   };
 
   // ---------- 다음 수업 계획(규칙) ----------
-  // 지난 수업 기록 기준. 전 세트 완료면 소폭 증량, 아니면 그대로.
+  // 지난 수업 기록 기준. 실제로 한 운동(L.performed)만 한 것으로 본다. 전 세트 완료면 소폭 증량, 아니면 그대로.
+  // 계획에 있었지만 하지 못한 운동은 다음 계획으로 한 번만 넘긴다(carry:1). 넘겨받고도 또 하지 못했으면 뺀다.
+  // 확인 전인 AI 제안(need)은 한 운동이 아니므로 계획에 넣지 않는다.
   L.nextPlanFromSession = function (session) {
     var items = [];
-    (session.entries || []).forEach(function (e) {
-      var sets = L.filledSets(e);
-      if (!sets.length) return;
-      var allDone = sets.every(function (s) { return s.done; });
+    ((session && session.entries) || []).forEach(function (e) {
+      if (!e || !e.name || e.need) return;
+      var sets = L.filledSets(e), did = L.performed(e);
       var ws = sets.map(function (s) { return s.w == null || s.w === '' ? null : Number(s.w); }).filter(function (x) { return x != null; });
       var rs = sets.map(function (s) { return s.r == null || s.r === '' ? null : Number(s.r); }).filter(function (x) { return x != null; });
       var w = ws.length ? Math.max.apply(null, ws) : null;
       var r = rs.length ? rs[rs.length - 1] : null;
-      var note = '지난번과 동일';
-      if (e.unit === 'rep' || !e.unit) {
-        if (allDone && w != null) { var inc = e.part === '하체' ? 5 : 2.5; if (w < 20) inc = Math.min(inc, 2); w = Math.round((w + inc) * 10) / 10; note = '지난번 전 세트 완료 → +' + inc + 'kg'; }
-        else if (allDone && w == null && r != null) { r = r + 2; note = '지난번 전 세트 완료 → +2회'; }
-        else if (!allDone) note = '지난번 일부 미완료 → 같은 무게';
-      } else if (allDone && r != null) {
-        if (e.unit === 'sec') { r = r + 5; note = '지난번 완료 → +5초'; }
+      var count = sets.length || Math.min(12, Math.max(1, (e.sets || []).length || 1));
+      if (!did) {
+        if ((Number(e.carry) || 0) >= 1) return;
+        items.push({ name: e.name, part: e.part || '기타', unit: e.unit || 'rep', sets: count, reps: r, w: w, note: '지난 수업에서 하지 못함 → 다시 계획', carry: 1 });
+        return;
       }
-      items.push({ name: e.name, part: e.part || '기타', unit: e.unit || 'rep', sets: sets.length, reps: r, w: w, note: note });
+      var note = '지난번과 동일';
+      if (!sets.length) note = '지난번 무게·횟수 기록 없음';
+      else {
+        var allDone = sets.every(function (s) { return s.done; });
+        if (e.unit === 'rep' || !e.unit) {
+          if (allDone && w != null) { var inc = e.part === '하체' ? 5 : 2.5; if (w < 20) inc = Math.min(inc, 2); w = Math.round((w + inc) * 10) / 10; note = '지난번 전 세트 완료 → +' + inc + 'kg'; }
+          else if (allDone && w == null && r != null) { r = r + 2; note = '지난번 전 세트 완료 → +2회'; }
+          else if (!allDone) note = '지난번 일부 미완료 → 같은 무게';
+        } else if (allDone && r != null) {
+          if (e.unit === 'sec') { r = r + 5; note = '지난번 완료 → +5초'; }
+        }
+      }
+      items.push({ name: e.name, part: e.part || '기타', unit: e.unit || 'rep', sets: count, reps: r, w: w, note: note });
     });
     return { focus: '', items: items, by: 'rule' };
   };
@@ -278,7 +306,9 @@
     return ((plan && plan.items) || []).filter(function (it) { return it && it.name; }).map(function (it) {
       var n = Math.min(12, Math.max(1, parseInt(it.sets, 10) || 1)), sets = [];
       for (var i = 0; i < n; i++) sets.push({ w: it.w == null || it.w === '' ? null : Number(it.w), r: it.reps == null || it.reps === '' ? null : Number(it.reps), done: false });
-      return { id: U.uid('e'), name: it.name, part: it.part || '기타', unit: it.unit || 'rep', sets: sets, note: '', src: 'plan', planNote: it.note || '' };
+      var en = { id: U.uid('e'), name: it.name, part: it.part || '기타', unit: it.unit || 'rep', sets: sets, note: '', src: 'plan', planNote: it.note || '' };
+      if ((Number(it.carry) || 0) >= 1) en.carry = Number(it.carry);   // 지난 수업에서 못 해 넘어온 운동(한 번만 넘긴다)
+      return en;
     });
   };
 
@@ -364,7 +394,18 @@
     return [];
   }
   function numOrNull(v) { var n = U.num(v); return n == null ? null : n; }
-  // AI 초안을 앱 형식으로 정돈(형식이 어긋나도 버틸 수 있게)
+  // AI 가 만든 다음 수업 계획을 앱 형식으로 정돈
+  function normPlan(np) {
+    np = np && typeof np === 'object' && !Array.isArray(np) ? np : {};
+    var items = (Array.isArray(np.items) ? np.items : []).map(function (it) {
+      if (!it || !it.name) return null;
+      var m = L.matchExercise(String(it.name));
+      var unit = /sec|초/.test(it.unit || '') ? 'sec' : /min|분/.test(it.unit || '') ? 'min' : (m ? m.u : 'rep');
+      return { name: String(it.name).trim(), part: (m && m.p) || '기타', unit: unit, sets: Math.min(12, Math.max(1, parseInt(it.sets, 10) || 3)), reps: numOrNull(it.reps), w: numOrNull(it.weight != null ? it.weight : it.w), note: String(it.note || '').trim() };
+    }).filter(Boolean);
+    return { focus: String(np.focus || '').trim(), items: items, by: 'ai' };
+  }
+  // AI 초안을 앱 형식으로 정돈(형식이 어긋나도 버틸 수 있게). 1.x 형식 — 옛 호출과 시험이 쓴다.
   L.normalizeAi = function (o) {
     o = o || {};
     var exs = (Array.isArray(o.exercises) ? o.exercises : []).map(function (e) {
@@ -376,13 +417,6 @@
       }).filter(function (s) { return s.w != null || s.r != null; });
       return { id: U.uid('e'), name: String(e.name).trim(), part: (m && m.p) || (L.PARTS.indexOf(e.part) >= 0 ? e.part : '기타'), unit: unit, sets: sets, note: String(e.note || '').trim(), src: 'ai' };
     }).filter(Boolean);
-    var np = o.next_plan || {};
-    var items = (Array.isArray(np.items) ? np.items : []).map(function (it) {
-      if (!it || !it.name) return null;
-      var m = L.matchExercise(String(it.name));
-      var unit = /sec|초/.test(it.unit || '') ? 'sec' : /min|분/.test(it.unit || '') ? 'min' : (m ? m.u : 'rep');
-      return { name: String(it.name).trim(), part: (m && m.p) || '기타', unit: unit, sets: Math.min(12, Math.max(1, parseInt(it.sets, 10) || 3)), reps: numOrNull(it.reps), w: numOrNull(it.weight != null ? it.weight : it.w), note: String(it.note || '').trim() };
-    }).filter(Boolean);
     return {
       exercises: exs,
       coaching: strList(o.coaching).join('\n'),
@@ -390,9 +424,2337 @@
       homework: strList(o.homework).join('\n'),
       summary: String(o.member_summary || '').trim(),
       tnote: String(o.trainer_note || '').trim(),
-      next: { focus: String(np.focus || '').trim(), items: items, by: 'ai' },
+      next: normPlan(o.next_plan),
       uncertain: strList(o.uncertain)
     };
+  };
+
+  // ---------- 받아쓴 글 다듬기 ----------
+  // 받아쓰기 서버에 보내는 안내말은 이것 하나뿐이다. 운동 이름을 넣지 않는다:
+  // 받아쓰기 모델은 조용하거나 시끄러운 구간에서 안내말을 그대로 되뱉는데, 예전에는 그 안내말이 운동 이름 목록이어서
+  // 하지 않은 운동(랫풀다운 등)이 받아쓴 글에 들어갔다. (옛 서버는 이 머리말이 비면 다른 앱의 용어 사전을 대신 쓰므로 비우지 않는다.)
+  L.STT_NEUTRAL = '안녕하세요. 오늘 수업 시작하겠습니다.';
+  // 1.x 가 보내던 안내말의 낱말들. 받아쓴 글에 이 낱말들만 줄줄이 나오면 사람이 한 말이 아니라 안내말이 되돌아온 것이다.
+  var OLD_HINT = ['퍼스널 트레이닝 수업', '스쿼트', '데드리프트', '벤치프레스', '랫풀다운', '레그프레스', '런지', '숄더프레스', '시티드 로우', '힙 쓰러스트', '플랭크',
+    '킬로', '세트', '회', '반복', '호흡', '복압', '견갑', '고관절', '햄스트링', '대퇴사두', '둔근', '광배근', '코어', '가동범위', '인바디'];
+  var _hint = null, _hintRun = null, _neutralRe = null;
+  function hintSet() {
+    if (!_hint) { _hint = {}; OLD_HINT.forEach(function (t) { _hint[L.evNorm(t)] = 1; }); }
+    return _hint;
+  }
+  // 근거 대조용 정규화: 한글·영문·숫자만 남긴다(띄어쓰기·문장부호·대소문자 차이를 없앤다)
+  var evMemo = Object.create(null), evCount = 0;   // 짧은 글의 답은 적어 둔다: 운동 목록의 이름 천여 개를 낱말마다 다시 묻는다
+  L.evNorm = function (s) {
+    var t = String(s == null ? '' : s), o = t.length < 25 ? evMemo[t] : undefined;
+    if (o !== undefined) return o;
+    o = t; try { o = o.normalize('NFC'); } catch (e) { }
+    o = o.toLowerCase().replace(/[^0-9a-z\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/g, '');
+    if (t.length < 25) { if (++evCount > 20000) { evMemo = Object.create(null); evCount = 1; } evMemo[t] = o; }
+    return o;
+  };
+  // 무음·음악 구간에서 받아쓰기 모델이 지어내는 문장(영상 자막·방송 끝인사 따위).
+  // 규칙: 문장 하나 전체가 이 말일 때만 그 문장을 지운다. 다른 말이 섞인 문장은 건드리지 않는다
+  // (1.x 는 "다음 시간에 만나서 상체 위주로 …", "알림 설정 해두시고 … 레그프레스 40킬로 12개"까지 지웠다).
+  // 비교는 모두 L.evNorm 을 거친 글(띄어쓰기·문장부호 없음)로 한다.
+  var STOCK_THANKS = '감사합니다|고맙습니다|감사드립니다';
+  var STOCK = [
+    '(?:여러분|오늘도|지금까지|끝까지|영상을?|항상|늘)*(?:시청해?(?:주셔서|주신여러분|주신분들)?|끝까지봐주셔서|영상봐주셔서|봐주셔서)(?:정말|대단히|너무|진심으로)*(?:감사합니다|감사드립니다|고맙습니다|감사해요|고마워요|감사)',
+    '(?:그럼|그러면|우리|저희는?)*다음영상(?:에서|에|으로)?(?:또|다시)?(?:만나요|만나겠습니다|만납시다|만나도록하겠습니다|만나뵙겠습니다|뵙겠습니다|뵙도록하겠습니다|뵐게요|봬요|봐요|찾아뵙겠습니다|찾아뵐게요|돌아오겠습니다)',
+    '(?:이영상은)?유료광고(?:를|가)?(?:포함하고있습니다|포함되어있습니다|포함한영상입니다|포함)',
+    '한글자막[0-9a-z가-힣]{0,24}', '자막(?:제공|제작|정보|협찬)[0-9a-z가-힣]{0,20}', '(?:번역|자막)(?:by)[0-9a-z가-힣]{0,20}',
+    '(?:mbc|kbs|sbs|jtbc|ytn|mbn|tv조선|채널a|연합)뉴스(?:tv)?[0-9a-z가-힣]{0,14}', '[0-9a-z가-힣]{0,14}뉴스[0-9a-z가-힣]{0,8}(?:기자|앵커)?(?:입니다|이었습니다|였습니다)',
+    '이시각세계(?:였습니다|입니다)', '날씨였습니다', '기상캐스터[가-힣]{2,4}(?:입니다|이었습니다|였습니다)?',
+    '[0-9a-z가-힣]{0,20}(?:기자|앵커|특파원)(?:입니다|이었습니다|였습니다)',
+    'thank(?:s|you)(?:somuch|verymuch)?forwatching', 'subtitlesby[0-9a-z가-힣]{0,30}', '광고문의[0-9a-z가-힣]{0,20}'
+  ];
+  // 실제 수업에서도 할 수 있는 짧은 말. 말차례 하나가 통째로 이 말뿐일 때만 지운다(무음을 "감사합니다."로 받아쓰는 일이 가장 잦다).
+  var STOCK_SOFT = ['다음시간에(?:또)?(?:만나요|만나겠습니다|만납시다|뵙겠습니다|뵐게요|봬요|봐요)', '안녕하세요', '오늘수업시작하겠습니다', '끝', '네', '예', 'thankyou', '자막'];
+  var _stockSent = null, _stockTurn = null;
+  // "구독과 좋아요, 알림 설정 부탁드립니다" — 이 낱말들로만 된 문장이고 구독이 들어 있거나, 좋아요·알림 설정이 함께 나올 때만
+  var SUBS = /^(?:구독|좋아요|알림설정|알림|버튼|채널|댓글|영상|공유|한번|한번씩|꼭|꾹|꾹꾹|많이|많은|까지|모두|도|과|와|을|를|은|는|부탁|부탁드립니다|부탁드려요|부탁드릴게요|부탁합니다|눌러|눌러주세요|눌러주시고|눌러주시면|해주세요|해주시면|해주시고|잊지|마시고|마세요|말아주세요|감사합니다|감사하겠습니다|큰|힘이|됩니다|여러분|의)+$/;
+  // 수업 내용이 든 문장인가(숫자+단위 또는 목록의 운동 이름). 이런 문장은 어떤 경우에도 지우지 않는다
+  function gymish(t) { return /\d\s*(?:킬로|키로|kg|개|회|세트|셋트|초|분)/i.test(t) || listMentions(mentionIdx(t)).length > 0; }
+  function isStockSent(t) {
+    var k = L.evNorm(t);
+    if (!k || k.length > 90) return false;
+    if (!_stockSent) _stockSent = new RegExp('^(?:(?:' + STOCK_THANKS + ')*(?:' + STOCK.join('|') + ')(?:' + STOCK_THANKS + ')*){1,4}$');
+    if (_stockSent.test(k) || (/^(?:번역|자막)\s*[:：]/.test(String(t).trim()) && k.length <= 24)) return !gymish(t);
+    if (/구독|좋아요.*알림설정|알림설정.*좋아요/.test(k) && k.length <= 50 && SUBS.test(k)) return true;
+    return false;
+  }
+  // 말차례 하나가 통째로 상투어(또는 안내말 L.STT_NEUTRAL 의 토막)뿐인가
+  function isStockTurn(t) {
+    var k = L.evNorm(t);
+    if (!k) return true;
+    if (k.length >= 5 && L.evNorm(L.STT_NEUTRAL).indexOf(k) >= 0) return true;
+    if (!_stockTurn) _stockTurn = new RegExp('^(?:' + STOCK_THANKS + '|' + STOCK_SOFT.join('|') + ')+$');
+    return k.length <= 400 && _stockTurn.test(k) && !/^(?:네|예)+$/.test(k);
+  }
+  // 문장(. ? ! 줄바꿈)으로 나눠 지어낸 문장만 뺀다
+  function dropStock(t) {
+    return t.replace(/https?:\/\/\S+/gi, ' ').replace(/(^|\s)www\.[a-z0-9.\-\/]+/gi, '$1').replace(/(^|\s)[a-z0-9\-]*[a-z][a-z0-9\-]*(?:\.[a-z0-9\-]+)*\.(?:com|net|org|co\.kr|kr|tv|io)(?:\/\S*)?(?=[\s.,]|$)/gi, '$1')
+      .replace(/[^.?!。\n]+[.?!。\n]*/g, function (x) { return isStockSent(x) ? ' ' : x; });
+  }
+  // 숫자나 수를 세는 말이 든 토막인가: "10개", "하나 둘", "열두 개", "세트"
+  var NUMW = /\d|하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|스물|스무|서른|마흔|킬로|키로|세트|셋트/;
+  var NUMT = /^(?:[일이삼사오육칠팔구십백]+|열|한|두|세|개|회|번|(?:[가-힣]*(?:개|회)))$/;
+  // 받아쓰기 모델의 되풀이(같은 토막을 끝없이 되뇜)만 줄인다. 같은 낱말 묶음(12개까지)이 4번 이상 이어질 때만이고,
+  // 숫자·세는 말이 든 묶음은 6번 이상일 때만이다("10개 10개 10개"는 세트 수다). 그보다 적으면 말한 그대로 둔다.
+  // 한 번만 남기되, 운동 이름만 되뇐 것("힙 쓰러스트, 랩, 힙 쓰러스트, 랩, …")은 남기지 않는다. 서로 다른 낱말이 이어지는 것은 건드리지 않는다.
+  L.dedupeTx = function (t) { return squash(String(t == null ? '' : t)).t; };
+  function squash(t) {
+    var toks = [], re = /[^\s,，、.。!?~…·]+/g, m;
+    while ((m = re.exec(t))) { var k = L.evNorm(m[0]); if (k) toks.push({ at: m.index, end: m.index + m[0].length, k: k }); }
+    var cuts = [], i = 0, big = 0, n = toks.length;
+    while (i < n) {
+      var hit = null;
+      for (var u = 1; u <= 12 && i + u * 4 <= n && !hit; u++) {
+        var r = 1;
+        while (i + (r + 1) * u <= n) {
+          var same = true;
+          for (var j = 0; j < u && same; j++) same = toks[i + r * u + j].k === toks[i + j].k;
+          if (!same) break;
+          r++;
+        }
+        if (r < 4) continue;
+        var num = false;
+        for (j = 0; j < u; j++) if (NUMW.test(toks[i + j].k) || NUMT.test(toks[i + j].k)) num = true;
+        if (r >= (num ? 6 : 4)) hit = { u: u, r: r };
+      }
+      if (!hit) { i++; continue; }
+      var end = i + hit.u * hit.r, unit = t.slice(toks[i].at, toks[i + hit.u - 1].end), from, to;
+      if (nameUnit(unit)) {
+        // 끝에 잘린 채 남은 토막("…, 힙 쓰러스")까지 함께 뺀다
+        for (j = 0; j < hit.u && end < n && toks[i + j].k.indexOf(toks[end].k) === 0; j++) end++;
+        from = toks[i].at; to = end < n ? toks[end].at : t.length;
+        big += L.evNorm(t.slice(from, to)).length;
+      } else {
+        from = toks[i + hit.u - 1].end; to = toks[end - 1].end;
+        if (hit.r >= 8) big += L.evNorm(t.slice(from, to)).length;
+      }
+      cuts.push([from, to]);
+      i = end;
+    }
+    var out = t;
+    for (var c = cuts.length - 1; c >= 0; c--) out = out.slice(0, cuts[c][0]) + out.slice(cuts[c][1]);
+    return { t: out, big: big };
+  }
+  // 되풀이된 묶음에 운동 이름(또는 옛 안내말 낱말)이 항목으로 들어 있고, 말끝(요·다·고 …)이나 숫자가 없는가
+  function nameUnit(unit) {
+    if (/\d/.test(unit)) return false;
+    var its = unit.split(/[,，、.。!?~…·]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (its.some(function (x) { return /(요|다|죠|고|게|까)$/.test(x); })) return false;
+    return its.some(function (x) { return hintSet()[L.evNorm(x)] === 1 || !!exExact(x); });
+  }
+  // 옛 안내말이 되돌아온 부분을 지운다.
+  // (가) 쉼표·마침표로 나뉜 항목이 5개 이상 이어지고 그 80% 이상이 옛 안내말 낱말일 때 그 줄 전체
+  // (나) 쉼표 없이 옛 안내말 낱말만 6개 이상 이어질 때
+  function stripHintEcho(t) {
+    var H = hintSet(), parts = [], re = /[^,，、.。!?\n]+|[,，、.。!?\n]+/g, m;
+    while ((m = re.exec(t))) {
+      var sep = /^[,，、.。!?\n]/.test(m[0]), k = sep ? '' : L.evNorm(m[0]);
+      if (sep) { if (parts.length) parts[parts.length - 1].end = m.index + m[0].length; continue; }
+      if (!k) continue;
+      parts.push({ at: m.index, end: m.index + m[0].length, s: m[0], k: k, hit: H[k] === 1 });
+    }
+    var cuts = [], i = 0;
+    while (i < parts.length) {
+      if (!parts[i].hit) { i++; continue; }
+      var best = -1, hit = 0, tot = 0, j;
+      for (j = i; j < parts.length; j++) {
+        var p = parts[j];
+        if (!p.hit) {
+          // 낱말 사이에 낀 것은 잘못 받아쓴 낱말 하나쯤만 봐준다(긴 말·숫자가 든 말은 사람이 한 말이다)
+          if (p.k.length > 8 || /\d/.test(p.k) || (j > i && !parts[j - 1].hit)) break;
+        } else hit++;
+        tot++;
+        if (p.hit && tot >= 5 && hit / tot >= 0.8) best = j;
+      }
+      if (best < 0) { i++; continue; }
+      if (spokenList(parts, i, best)) { i = best + 2; continue; }
+      var from = parts[i].at, to = parts[best].end;
+      // 줄의 앞뒤 항목에 붙어 있는 안내말 낱말도 함께 지운다: “네 좋아요 스쿼트, 데드리프트, …, 인바디 자 시작할게요”
+      if (i > 0) { var a = edgeTerm(parts[i - 1].s, true); if (a) from = parts[i - 1].at + parts[i - 1].s.length - a; }
+      if (best + 1 < parts.length) { var b = edgeTerm(parts[best + 1].s, false); if (b) to = parts[best + 1].at + b; }
+      // 글이 끝에서 잘려 토막만 남은 이름("…, 힙 쓰러스트, 힙 쓰러")도 함께 지운다
+      if (best + 2 === parts.length && OLD_HINT.some(function (h) { return L.evNorm(h).indexOf(parts[best + 1].k) === 0; })) to = parts[best + 1].end;
+      cuts.push([from, to]);
+      i = best + 1;
+    }
+    for (var c = cuts.length - 1; c >= 0; c--) t = t.slice(0, cuts[c][0]) + ' ' + t.slice(cuts[c][1]);
+    if (!_hintRun) {
+      var alt = OLD_HINT.slice().sort(function (x, y) { return y.length - x.length; }).map(function (x) { return x.replace(/\s+/g, '\\s*'); }).join('|');
+      _hintRun = new RegExp('(^|[\\s,.!?])(?:' + alt + ')(?:\\s+(?:' + alt + ')){5,}(?=$|[\\s,.!?])', 'g');
+    }
+    return t.replace(_hintRun, '$1 ');
+  }
+  // 사람이 말한 운동 나열인가: "스쿼트, 레그프레스, 런지, … 플랭크 했습니다". 운동 이름뿐이고 끝 항목이 "이름 + 했다/하자"로 끝날 때.
+  // 안내말 메아리에는 운동 이름이 아닌 낱말(코어, 가동범위, 인바디 …)이 섞이고 말끝이 없다.
+  function spokenList(parts, from, to) {
+    for (var i = from; i <= to; i++) if (!exExact(parts[i].s)) return false;
+    var nx = parts[to + 1]; if (!nx) return false;
+    var a = edgeTerm(nx.s, false); if (!a) return false;
+    return exExact(nx.s.slice(0, a)) ? /^\s*(?:까지|이렇게|순서로|정도|다|모두|를|을)?\s*(?:했|진행|마무리|끝냈|하고|하겠|할게|할\s*거|해\s*볼|해봤)/.test(nx.s.slice(a)) : false;
+  }
+  // 항목의 끝(tail=true) 또는 처음에 낱말로 떨어져 붙은 옛 안내말 낱말의 길이(글자 수). 없으면 0
+  function edgeTerm(s, tail) {
+    var H = hintSet(), toks = [], re = /\S+/g, m;
+    while ((m = re.exec(s))) toks.push({ at: m.index, end: m.index + m[0].length });
+    if (toks.length < 2) return 0;
+    for (var n = Math.min(3, toks.length - 1); n >= 1; n--) {
+      var seg = tail ? s.slice(toks[toks.length - n].at) : s.slice(0, toks[n - 1].end);
+      if (H[L.evNorm(seg)] === 1) return tail ? s.length - toks[toks.length - n].at : toks[n - 1].end;
+    }
+    return 0;
+  }
+  // 받아쓴 글에서 지어낸 문장·안내말 메아리·되풀이를 걷어 낸다. 뜻 있는 글자가 2자 미만이면 ''
+  L.cleanStt = function (text) {
+    var t = String(text == null ? '' : text);
+    try { t = t.normalize('NFC'); } catch (e) { }
+    if (!_neutralRe) {
+      var gap = '[\\s.,!?~…]*';
+      _neutralRe = new RegExp(L.evNorm(L.STT_NEUTRAL).split('').join(gap) + gap, 'g');
+    }
+    t = t.replace(_neutralRe, ' ');
+    t = stripHintEcho(t);
+    t = dropStock(t);
+    t = t.replace(/\s+([,.])/g, '$1').replace(/([,.])(?:\s*[,.])+/g, '$1').replace(/\s{2,}/g, ' ').replace(/^[\s,.]+/, '').trim();
+    var before = L.evNorm(t).length, sq = squash(t);
+    t = sq.t.replace(/\s{2,}/g, ' ').replace(/^[\s,.]+/, '').trim();
+    // 거의 전부가 되풀이였고 남은 것이 말끝도 무게·횟수도 없는 토막이면("제 2라운드 3라운드 4라운드") 통째로 지어낸 글이다
+    if (sq.big >= before * 0.6 && L.evNorm(t).length <= 24 && !/(요|다|죠|고|게|까)[\s.,!?~]*$/.test(t) && !/\d\s*(?:킬로|키로|kg|개|회|세트|초|분)|하나\s*둘/i.test(t)) return '';
+    if (isStockTurn(t)) return '';
+    return L.evNorm(t).length < 2 ? '' : t;
+  };
+  // 새 받아쓰기 서버가 준 말차례(turns: [{s,e,sp,t}]) → 글. 말한 사람이 둘 이상이면 차례마다 "A: ", "B: " 를 붙인다.
+  L.turnsText = function (turns) {
+    var list = [];
+    (Array.isArray(turns) ? turns : []).forEach(function (x) {
+      if (!x || typeof x !== 'object') return;
+      var t = L.cleanStt(x.t); if (!t) return;
+      var sp = typeof x.sp === 'number' && isFinite(x.sp) && x.sp >= 0 ? Math.floor(x.sp) : null;
+      var last = list[list.length - 1];
+      if (last && last.sp === sp) last.t += ' ' + t; else list.push({ sp: sp, t: t });
+    });
+    // 이어 붙인 뒤에 보이는 되풀이(차례마다 같은 말)도 한 번 더 걷어 낸다
+    list = list.map(function (x) { return { sp: x.sp, t: L.cleanStt(x.t) }; }).filter(function (x) { return x.t; });
+    var seen = {}, n = 0;
+    list.forEach(function (x) { if (x.sp != null && !seen[x.sp]) { seen[x.sp] = 1; n++; } });
+    return list.map(function (x) { return n >= 2 && x.sp != null ? String.fromCharCode(65 + (x.sp % 26)) + ': ' + x.t : x.t; }).join(' ');
+  };
+
+  // ---------- 근거 대조 ----------
+  // AI 가 "이 운동을 했다"며 붙인 원문 한 토막(quote)이 정말 받아쓴 글에 있는지 코드로 확인한다.
+  // 말한 사람 표시("A: ")는 글이 아니다. 모델이 "해주세요.B:네"처럼 붙여 옮겨도 떼어 낸다.
+  var SPK_RE = /(^|[\s.,!?~…"'“”‘’(])[A-Z]\s?[:：]\s*/g;
+  function stripSpk(t) { return String(t == null ? '' : t).replace(SPK_RE, '$1 '); }
+  function evIndex(src) {
+    src = src && typeof src === 'object' ? src : {};
+    var segs = (Array.isArray(src.segs) ? src.segs : []).map(function (x, n) {
+      if (!x || typeof x !== 'object') return null;
+      var i = Number(x.i); if (!(i >= 1)) i = n + 1;
+      return { seg: Math.floor(i), n: L.evNorm(stripSpk(x.t)) };
+    }).filter(function (x) { return x && x.n; }).sort(function (a, b) { return a.seg - b.seg; });
+    var rest = [];
+    if (typeof src.recap === 'string' && L.evNorm(src.recap)) rest.push({ seg: 0, n: L.evNorm(src.recap) });
+    (Array.isArray(src.memos) ? src.memos : []).forEach(function (m) { if (typeof m === 'string' && L.evNorm(m)) rest.push({ seg: 0, n: L.evNorm(m) }); });
+    return { segs: segs, rest: rest };
+  }
+  // 두 글에 똑같이 이어지는 가장 긴 토막
+  function lcsStr(a, b) {
+    var best = 0, at = 0, prev = new Uint16Array(b.length + 1), cur = new Uint16Array(b.length + 1), i, j, t;
+    for (i = 1; i <= a.length; i++) {
+      for (j = 1; j <= b.length; j++) {
+        if (a.charCodeAt(i - 1) === b.charCodeAt(j - 1)) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) { best = cur[j]; at = i - best; } }
+        else cur[j] = 0;
+      }
+      t = prev; prev = cur; cur = t;
+    }
+    return a.substr(at, best);
+  }
+  function findIn(q, idx) {
+    var miss = { seg: -1, exact: false }, i, x, p;
+    if (!q || q.length < 4) return miss;
+    // after = 찾은 자리 바로 뒤에 이어지는 글(그 운동을 정말 했는지 볼 때 쓴다)
+    function next(i, end) { var a = idx.segs[i], b = idx.segs[i + 1]; return (a.n + (b && b.seg === a.seg + 1 ? b.n : '')).substr(end, 60); }
+    for (i = 0; i < idx.segs.length; i++) { p = idx.segs[i].n.indexOf(q); if (p >= 0) return { seg: idx.segs[i].seg, exact: true, after: next(i, p + q.length) }; }
+    // 구간 경계에 걸친 말: 바로 이어지는 두 구간을 붙여서 본다
+    for (i = 0; i + 1 < idx.segs.length; i++) {
+      if (idx.segs[i + 1].seg !== idx.segs[i].seg + 1) continue;
+      p = (idx.segs[i].n + idx.segs[i + 1].n).indexOf(q);
+      if (p >= 0) return { seg: idx.segs[i].seg, exact: true, after: next(i, p + q.length) };
+    }
+    for (i = 0; i < idx.rest.length; i++) if (idx.rest[i].n.indexOf(q) >= 0) return { seg: 0, exact: true, after: '' };
+    if (q.length < 10) return miss;
+    // 글자가 조금 다른 경우
+    //  (가) 한 곳과 이어서 겹치는 토막이 quote 의 70% 이상이거나(그 자리에 없는 숫자가 들어 있으면 받지 않는다)
+    //  (나) 원문의 한 자리와 글자 차이(빠짐·바뀜·끼어듦)가 15% 이하일 때 — 모델이 오타 한두 글자를 고쳐 옮긴 경우. 숫자가 바뀐 것은 받지 않는다.
+    // win = 원문에서 quote 가 놓이는 자리의 글. 운동을 부른 말은 이 안에 "원문 글자 그대로" 있어야 한다(L.gateAi).
+    var all = idx.segs.concat(idx.rest), need = Math.ceil(q.length * 0.7), best = null;
+    for (i = 0; i < all.length; i++) {
+      x = all[i];
+      var seed = false;
+      for (p = 0; p + 4 <= q.length && !seed; p++) seed = x.n.indexOf(q.substr(p, 4)) >= 0;
+      if (!seed) continue;
+      var c = lcsStr(q, x.n);
+      if (c.length >= need) {
+        if (!best || c.length > best.lcs.length) {
+          var room = q.length - c.length + 2; p = x.n.indexOf(c);
+          var win = x.n.slice(Math.max(0, p - room), p + c.length + room), wd = digits(win).split(' ');
+          // quote 에만 있는 숫자가 있으면 무게·횟수를 바꿔 적은 것이다
+          if (digits(q).split(' ').every(function (d) { return !d || wd.indexOf(d) >= 0; })) best = { seg: x.seg, exact: false, lcs: c, win: win, after: i < idx.segs.length ? next(i, p + c.length) : '' };
+        }
+        continue;
+      }
+      // 글자 차이가 lim 이하이면 똑같이 이어지는 토막이 적어도 (길이-lim)/(lim+1) 은 있다 → 그보다 짧으면 볼 것도 없다
+      var lim = Math.floor(q.length * 0.15);
+      if (best || c.length * (lim + 1) < q.length - lim) continue;
+      var a = align(q, x.n);
+      if (a && a.d <= lim && digits(a.win) === digits(q)) best = { seg: x.seg, exact: false, lcs: c, win: a.win, after: i < idx.segs.length ? next(i, a.end) : '' };
+    }
+    return best || miss;
+  }
+  function digits(t) { return t.replace(/[^0-9]+/g, ' ').trim(); }
+  // q 를 b 의 어느 한 자리에 맞출 때 가장 적은 글자 차이 d 와 그 자리의 글 win
+  function align(q, b) {
+    var n = b.length, prev = new Uint16Array(n + 1), cur = new Uint16Array(n + 1), ps = new Uint32Array(n + 1), cs = new Uint32Array(n + 1), i, j, t;
+    for (j = 0; j <= n; j++) ps[j] = j;
+    for (i = 1; i <= q.length; i++) {
+      cur[0] = i; cs[0] = 0;
+      for (j = 1; j <= n; j++) {
+        var sub = prev[j - 1] + (q.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1), del = prev[j] + 1, ins = cur[j - 1] + 1;
+        if (sub <= del && sub <= ins) { cur[j] = sub; cs[j] = ps[j - 1]; }
+        else if (del <= ins) { cur[j] = del; cs[j] = ps[j]; }
+        else { cur[j] = ins; cs[j] = cs[j - 1]; }
+      }
+      t = prev; prev = cur; cur = t; t = ps; ps = cs; cs = t;
+    }
+    var at = 0;
+    for (j = 1; j <= n; j++) if (prev[j] < prev[at]) at = j;
+    return n ? { d: prev[at], win: b.slice(ps[at], at), end: at } : null;
+  }
+  // src = { segs:[{i,t}], recap:'', memos:[''] } → { seg, exact }. seg: 찾은 구간 번호, 말로 정리·메모면 0, 못 찾으면 -1.
+  // 정확히 같지 않고 비슷해서 찾은 경우 exact=false.
+  L.evFind = function (quote, src) { var r = findIn(L.evNorm(stripSpk(quote)), evIndex(src)); return { seg: r.seg, exact: r.exact }; };
+  // 운동 이름(또는 옛 안내말 낱말)만 늘어놓은 글인지. 이런 글은 받아쓰기 오류라서 근거로 쓰지 않는다.
+  // names = 이름(또는 옛 안내말 낱말) 수, units = 전체 낱말 묶음 수. 숫자나 말끝(요·다·고 …)이 있으면 null
+  function nameUnits(quote) {
+    var raw = stripSpk(quote), H = hintSet();
+    if (/\d/.test(raw)) return null;
+    var toks = raw.split(/[\s,，、.。·\/!?]+/).filter(function (x) { return L.evNorm(x); });
+    var units = 0, hit = 0, i = 0, n;
+    for (i = 0; i < toks.length; i++) if (/(요|다|죠|고|게|세요|니다|까)$/.test(toks[i])) return null;
+    i = 0;
+    while (i < toks.length) {
+      // 띄어 쓴 이름(시티드 로우, 힙 쓰러스트, 퍼스널 트레이닝 수업)은 한 낱말로 센다
+      var took = 0;
+      for (n = Math.min(3, toks.length - i); n >= 2 && !took; n--) {
+        var joined = toks.slice(i, i + n).join(' ');
+        if (H[L.evNorm(joined)] === 1 || exExact(joined)) took = n;
+      }
+      if (took) { units++; hit++; i += took; continue; }
+      units++;
+      if (H[L.evNorm(toks[i])] === 1 || (!NOT_NAME.test(L.evNorm(toks[i])) && L.matchExercise(toks[i]))) hit++;
+      i++;
+    }
+    return { toks: toks.length, units: units, names: hit };
+  }
+  // 목록 이름의 일부로 나오지만 그 말만으로는 운동 이름이 아닌 말(몸 부위·기구·꾸밈말). 자세 지시에 흔하다: "벤치 가슴 어깨 팔꿈치 내려"
+  var NOT_NAME = /^(?:무릎|어깨|가슴|팔꿈치|허리|골반|엉덩이|발목|손목|발|손|목|등|배|다리|하체|상체|팔|햄스트링|종아리|덤벨|바벨|케이블|머신|기구|밴드|케틀벨|스미스|스미스머신|원판|바|벤치대|짐볼|매트|맨몸|체중|싱글|원암|한발|한팔|사이드|프론트|백|오버헤드|와이드|인클라인|시티드|스탠딩|라잉|레그|다운|업|스텝|운동|동작|자세|종목|세트|셋트|무게|중량|이거|그거|저거|요거|이걸|그걸|이것|그것|이번|다음|하나|워밍업|웜업|본운동|마무리)(?:은|는|이|가|을|를|도|로|으로)?$/;
+  L.isNameList = function (quote) {
+    var c = nameUnits(quote);
+    return !!c && c.toks >= 3 && c.names / c.units >= 0.8;
+  };
+  // 이름만 한두 개 있고 다른 말이 하나도 없는 글인지("랫풀다운, 레그프레스"). 했다는 근거가 되지 못한다.
+  function onlyNames(quote) { var c = nameUnits(quote); return !!c && c.units > 0 && c.names === c.units; }
+
+  // ---------- AI 정리 형식 ----------
+  function sObj(props) { return { type: 'object', properties: props, required: Object.keys(props), additionalProperties: false }; }
+  function sArr(items) { return { type: 'array', items: items }; }
+  function sStr() { return { type: 'string' }; }
+  function sEnum(list) { return { type: 'string', enum: list }; }
+  function sNum() { return { type: ['number', 'null'] }; }
+  // 수업 정리 응답 형식(JSON schema). 모델이 이 형식으로만 답하게 서버에 함께 보낸다.
+  L.aiSchema = function () {
+    return sObj({
+      transcript_quality: sEnum(['good', 'partial', 'unusable']),
+      quality_note: sStr(),
+      exercises: sArr(sObj({
+        name: sStr(), said_as: sStr(), status: sEnum(['done', 'next_time', 'mentioned']), quote: sStr(), seg: { type: 'integer' },
+        confidence: sEnum(['high', 'medium', 'low']), unit: sEnum(['rep', 'sec', 'min']),
+        sets: sArr(sObj({ w: sNum(), r: sNum() })), well: sStr(), fix: sStr(), cues: sArr(sStr())
+      })),
+      feedback_manual: sArr(sObj({ name: sStr(), well: sStr(), fix: sStr(), cues: sArr(sStr()), quote: sStr() })),
+      coaching: sArr(sObj({ text: sStr(), about: sStr(), quote: sStr() })),
+      homework: sArr(sObj({ text: sStr(), quote: sStr() })),
+      condition: sObj({ text: sStr(), quote: sStr() }),
+      highlights: sArr(sObj({ text: sStr(), about: sStr(), quote: sStr() })),
+      summary: sArr(sObj({ text: sStr(), about: sArr(sStr()) })),
+      next_said: sArr(sObj({ name: sStr(), detail: sStr(), quote: sStr() })),
+      trainer_note: sStr(),
+      uncertain: sArr(sStr())
+    });
+  };
+  // 다음 수업 계획 응답 형식
+  L.planSchema = function () {
+    return sObj({
+      focus: sStr(),
+      items: sArr(sObj({ name: sStr(), sets: { type: 'integer' }, reps: { type: 'number' }, weight: sNum(), unit: sEnum(['rep', 'sec', 'min']), note: sStr() }))
+    });
+  };
+  // 형식을 빈 값으로 채운 뼈대(형식 강제가 없는 옛 서버로 보낼 때 프롬프트에 붙인다). 예시 이름·숫자는 넣지 않는다.
+  L.schemaSkeleton = function (sc) {
+    if (!sc || typeof sc !== 'object') return null;
+    if (sc.type === 'object') { var o = {}; Object.keys(sc.properties || {}).forEach(function (k) { o[k] = L.schemaSkeleton(sc.properties[k]); }); return o; }
+    if (sc.type === 'array') return [L.schemaSkeleton(sc.items)];
+    if (sc.type === 'string') return '';
+    return null;
+  };
+
+  // ---------- 근거 관문 ----------
+  // 자세 지시에 흔한 말("허리가 꺾이지 않게", "다치지 않게")은 넣지 않는다.
+  // 건강 관련 표현. 건강정보 동의가 없는 회원의 글(회원에게 보이는 칸)에서는 이 표현이 든 줄을 뺀다.
+  L.HEALTH_RE = /통증|아프|아파|아픔|아픈|아팠|아플|부상|다쳤|다친|다치(?!지|게)|다쳐|삐끗|골절|파열|염좌|디스크|수술|시술|임신|임산|출산|(?:^|[^가-힣])약을|복용|진통제|질환|질병|병원|진단|염증|저림|저리|마비|관절염|혈압|당뇨|두통|어지러|어지럼|현기증|재활|치료|근육통|접질|삐었|몸살|독감|(?:^|[^을를가-힣\s]|[^을를]\s)감기(?!\s?전|게|지)|(?:^|[^연])결[리린]|시큰(?!둥)|쑤시|쑤신|쑤셔|(?:^|[^가-힣])생리(?!학|적)|(?:^|[^가-힣]|십자|무릎|발목|측부|어깨)인대|연골|회전근개|천식|심장(?!\s?박동)|빈혈|깁스|붓기|입원|퇴원|(?:^|[^가-힣])담(?:이|에)?\s?(?:걸렸|걸려|들었|왔)/;
+  function hasHealth(t) { return L.HEALTH_RE.test(String(t == null ? '' : t)); }
+  function cut(v, n) {
+    if (typeof v === 'number' && isFinite(v)) v = String(v);
+    if (typeof v !== 'string') return '';
+    try { v = v.normalize('NFC'); } catch (e) { }
+    return v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n || 200);
+  }
+  function list(v) { return Array.isArray(v) ? v : []; }
+  function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function unitOf(u, dflt) { return u === 'sec' || u === 'min' ? u : (dflt || 'rep'); }
+  function gateSets(v) {
+    return list(v).slice(0, 10).map(function (s) {
+      var w = isObj(s) ? U.num(s.w != null ? s.w : s.weight) : null, r = isObj(s) ? U.num(s.r != null ? s.r : s.reps) : null;
+      return { w: w != null && w > 0 && w <= 600 ? w : null, r: r != null && r > 0 && r <= 3000 ? r : null, done: false };
+    });
+  }
+  // 모델이 준 운동 이름 → 앱에서 쓸 이름·부위·기본 단위.
+  // 목록에 같은 이름이 있으면 목록 표기를 쓴다. 목록 이름을 품은 더 긴 이름(예: 바벨 스쿼트)은 이름은 그대로 두고 부위·단위만 가져온다.
+  // 줄임말(프레스, 다운)을 목록의 어느 한 운동으로 넘겨짚지 않는다.
+  function nameOf(raw) {
+    var name = cut(raw, 40); if (!name) return null;
+    var kn = U.norm(name), x = exExact(name);
+    if (x) return { name: x.n, part: x.p, u: x.u, x: x, keys: [x.k, kn] };
+    var m = L.matchExercise(name);
+    if (m && m.k.length >= 3 && (kn.indexOf(m.k) >= 0 || spokenKey(name).indexOf(m.k) >= 0)) return { name: name, part: m.p, u: m.u, x: null, keys: [kn, m.k], base: m.n };
+    return { name: name, part: '기타', u: 'rep', x: null, keys: [kn] };
+  }
+  function jamo(s) {
+    var o = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i) - 0xAC00;
+      if (c < 0 || c > 11171) { o += s[i]; continue; }
+      o += String.fromCharCode(0x1100 + Math.floor(c / 588), 0x1161 + Math.floor((c % 588) / 28));
+      if (c % 28) o += String.fromCharCode(0x11A7 + (c % 28));
+    }
+    return o;
+  }
+  // 두 글자열이 min(0~1) 이상 비슷한가. 한글은 자모로 풀어 글자 차이를 센다. 소리가 없는 첫소리 ㅇ 은 빼고 ㅐ·ㅔ 는 같은 소리로 본다(받아쓰기 오타는 소리가 비슷하게 난다).
+  // 길이만으로 이미 min 에 못 미치면 글자를 견주지 않는다
+  function similar(a, b, min) {
+    var snd = function (x) { return jamo(x).replace(/\u110b/g, '').replace(/\u1162/g, '\u1166').replace(/\u1164/g, '\u1168'); };
+    a = snd(a); b = snd(b);
+    if (!a || !b || Math.min(a.length, b.length) / Math.max(a.length, b.length) < min) return false;
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev.push(j);
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+      prev = cur;
+    }
+    return 1 - prev[b.length] / Math.max(a.length, b.length) >= min;
+  }
+  // 두 문장이 같은 말인가. 회원 리포트에서 같은 말이 두 번 나오지 않게 쓴다. "○○를 할 때"와 "주세요·안내했습니다" 같은 끝말을 걷고 이어진 두 글자씩 견준다.
+  // 거의 같거나(72% 이상), a 가 말한 것이 b 에 거의 다 들어 있을 때(85% 이상)만 같은 말로 본다
+  function sayGrams(t) {
+    var x = L.evNorm(t).replace(/^.{2,14}?[을를]할때(?:에는|는)?/, '').replace(/(?:라고|다고|고)?(?:안내|말씀)(?:했|드렸|하셨)습니다$/, '')
+      .replace(/(?:하는것을|해)?(?:주세요|주시면됩니다|보세요|하세요|하시면됩니다)$/, ''), o = {}, n = 0;
+    for (var i = 0; i + 1 < x.length; i++) if (!o[x.substr(i, 2)]) { o[x.substr(i, 2)] = 1; n++; }
+    return { o: o, n: n };
+  }
+  function sameSay(a, b) {
+    var A = sayGrams(a), B = sayGrams(b), hit = 0;
+    if (A.n < 3 || B.n < 3) return false;
+    Object.keys(A.o).forEach(function (k) { if (B.o[k]) hit++; });
+    return 2 * hit / (A.n + B.n) >= 0.72 || (A.n >= 5 && hit / A.n >= 0.85);
+  }
+  // 원문에서 부른 말(said)이 모델이 붙인 이름(nm)과 같은 운동을 가리키는가.
+  // 2 = 같은 이름, 1 = 줄임말·받아쓰기 오타 수준, 0 = 이름이 직접 나오지 않음("이거"), -1 = 다른 운동 이름
+  // 현장에서 운동 이름 대신 쓰는 짧은 말. 그 부위·그 동작의 운동일 때만 같은 말로 본다(결과는 늘 1 = 확신 낮춤).
+  // part = 몸 부위를 부르는 말: "이두 할게요", "종아리 스무 개"처럼 운동으로 부른 말일 때만이다("이두에 힘 들어가죠"는 운동 이름이 아니다)
+  var SAID_SHORT = [
+    { re: /^이두(?:근|운동)?$/, to: /이두|바이셉|^(?!.*(?:레그|리스트|햄스트링|슬라이더|제퍼슨|노르딕|티컬|스컬)).*컬/, part: 1 },
+    { re: /^삼두(?:근|운동)?$/, to: /삼두|트라이셉|푸[쉬시]다운|프레스다운|^킥백|^딥스|스컬크러셔|클로즈그립(?:벤치|푸[쉬시]업)|오버헤드(?:덤벨|케이블|ez바)?익스텐션/, part: 1 },
+    { re: /^종아리(?:운동)?$/, to: /카프|종아리|발뒤꿈치/, part: 1 },
+    { re: /^(?:오버헤드프레스|오헤프|ohp|오에이치피|밀프)$/, to: /숄더프레스|오버헤드프레스|밀리터리프레스/ },
+    { re: /^런닝$/, to: /러닝머신|런닝머신|트레드밀/ },
+    // 줄임말과 기구의 별명. 받아쓴 글에 이 말이 있으면 그 운동을 부른 것이다(정식 이름이 글에 나오지 않는다고 "추정한 운동"으로 밀지 않는다)
+    { re: /^사이드레이즈$/, to: /^(?!.*(?:벤트오버|프론트|리어)).*(?:[래레]터럴레이즈|사이드레이즈|사이드[래레]터럴$)/ },
+    { re: /^[벤밴][레래]{2}$/, to: /벤트오버.*(?:레이즈|플라이)|리어델트/ },
+    { re: /^프[레래]{2}$/, to: /프론트.*레이즈/ },
+    { re: /^불(?:스스|쓰쓰|스플)$/, to: /불가리안|스플릿스쿼트/ },
+    { re: /^[레래]익$/, to: /레그익스텐션/ },
+    { re: /^레프$/, to: /레그프레스/ },
+    { re: /^루[데대]$/, to: /루마니안/ },
+    { re: /^컨(?:[데대]|벤)$/, to: /컨벤셔널|^(?:바벨)?데드리프트$/ },
+    { re: /^브이스쿼트$/, to: /[v브]이?스쿼트/ },
+    { re: /^(?:덤숄|숄프)$/, to: /숄더프레스|오버헤드프레스/ },
+    { re: /^인클(?:벤치|벤프)$/, to: /인클라인.*(?:벤치|프레스)/ },
+    { re: /^인클(?:덤벨|덤프)$/, to: /인클라인.*덤벨/ },
+    { re: /^덤프$/, to: /덤벨(?:벤치)?프레스/ },
+    { re: /^체프$/, to: /체스트프레스/ },
+    { re: /^케크$/, to: /크로스오버|케이블.*플라이/ },
+    { re: /^리펙$/, to: /리버스펙|리어델트/ },
+    { re: /^(?:원암|한팔)로우$/, to: /(?:원암|한팔|싱글암).*로우/ },
+    { re: /^(?:이너|인어)(?:타이|싸이|사이)$/, to: /어덕[션터]|이너[타싸]이/ },
+    { re: /^(?:아웃|아우터|아웃터)(?:타이|싸이|사이)$/, to: /어브덕[션터]|아(?:웃|우터|웃터)[타싸]이/ },
+    { re: /^(?:[렛랫]|[렛래]트)[풀플]$/, to: /[렛랫]풀/ },
+    { re: /^행레$/, to: /행잉.*레이즈/ },
+    { re: /^(?:ab|에이비|앱|복근)(?:슬라이드|휠|롤러|롤아웃)$/, to: /(?:ab|에이비|앱|복근)(?:슬라이드|휠|롤)|롤아웃/ },
+    { re: /^고블[릿렛랫]$/, to: /고블[릿렛랫]/ },
+    { re: /^프리[처쳐](?:컬)?$/, to: /프리[처쳐]/ },
+    { re: /^(?:힙|골반|엉덩이)브[릿리]지$/, to: /브[릿리]지/ },
+    { re: /^그[라래]비톤$/, to: /어시스트|풀업|친업/ },
+    { re: /^팔벌려뛰기$/, to: /점핑잭|팔벌려/ },
+    { re: /^(?:이두|암|바이셉스?)컬$/, to: /이두|바이셉|^(?!.*(?:레그|리스트|햄스트링|슬라이더|제퍼슨|노르딕|티컬|스컬)).*컬/ }
+  ].concat(['인클라인', '시티드', '라잉', '원암', '스미스', '와이드', '사이드', '프론트'].map(function (w) { return { re: new RegExp('^' + w + '$'), to: new RegExp('^(?!.*사이드라잉).*' + w), part: 2 }; }));   // 꾸밈말만 부른 것: "인클라인 할게요"
+  var PART_DO = /^\s*(?:운동|도|은|는|을|부터|한\s?번|먼저|마지막|\s)*(?:할게|할\s?거|하겠|하고|하자|합시|합니다|해\s?볼|해\s?봅|갈게|가겠|가자|갑시|갑니다|들어가|들어갈|시작|\d|(?:[일이삼사오육칠팔구십백]+)\s?(?:킬로|키로|회|세트|초)|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무|스물|서른)[가-힣\s]{0,3}\s?(?:개|번|세트|셋트))/;
+  var PART_END = /^(?:이?요)?\s*(?:[.,?!]|$)|^(?:이?랑|하고)\s/;   // "벤치프레스하고 인클라인이요."
+  function isShort(t) { var k = L.evNorm(t); return SAID_SHORT.some(function (x) { return !x.part && x.re.test(k); }); }
+  // 그 말 하나로 운동을 부르는 말(말끝을 뗀 꼴). 목록에는 "앉아 흉추 회전", "템포 런", "계단"처럼 보통 말이 든 이름도 많아서, 목록에 있는 낱말이라고 다 운동을 부른 것은 아니다
+  // (목록에 있는 이름을 그대로 부른 것은 namesOf 가 찾는다. 여기에는 줄이거나 붙여 부른 말만 둔다)
+  var CALL_WORD = /^(?:[랫렛]|데드|데드행|벤프|힙쓰|(?:[레래]그|렉|백|하이퍼)익스|백익|힙어브|밀리터리|러시안|팔로프|우드찹|파머스(?:캐리)?|겟업|롤아웃|볼슬램|슬램볼|코펜하겐|플러터킥|홀로우바디|밴드워크|노르딕|어썰트|루마니안|불가리안|스플릿|컨벤셔널|해머|티바|러닝|로잉|스내치|스커트|펙덱|[레래]그[프익]|점핑잭|배틀로프|[돈덩]키킥|카프|리어델트|스티프|슈퍼맨|바이크|스쿼|인버티드|업라이트|아놀드|벤트오버|행잉[레래]그|암풀|마운틴)$|(?:벤치|프레스|데드리프트|스쿼트|(?:^|[^그이저])런지|레이즈|익스텐션|[쓰스]러스트|브[릿리]지|풀다운|푸[쉬시](?:업|다운)|플라이|어브?덕[션터]|풀오버|크로스오버|(?:^|[^슬쓰스플홀내])로우|(?:^|[^티로지디])컬)$/;
+  var OTHER = /^(?:인터벌|달리기|뛰기|조깅|타바타|매달리기|폼롤러|[서써]킷|슬레드|줄넘기|복싱|수영|요가|필라테스|등산|스피닝|크로스핏|체력\s?측정|인바디|측정|마사지)$/, BY_WAY = /^(?:벤치에|(?:인터벌|타바타|폼롤러)로|[서써]킷으로)$/, BY_NEXT = /^(?:위|위에서?|전에|후에|뒤에|매트|깔고|풀고|밴드)$/;   // 운동 목록에 없지만 다음에 할 일을 부르는 말
+  function saidFits(said, nm, rawName, quote) {
+    var a0 = L.evNorm(said), a = L.evNorm(spokenKey(said)), b = L.evNorm(nm.name), b1 = L.evNorm(rawName), b2 = L.evNorm(spokenKey(rawName));
+    if (a0.length < 2) return 0;
+    var same = a === b || a === b2 || a0 === b || a0 === b1;
+    for (var i = 0; i < SAID_SHORT.length; i++) {
+      var sh = SAID_SHORT[i]; if (!sh.re.test(a0) || (!sh.part && same)) continue;
+      if (sh.part) {
+        var q = stripSpk(quote).replace(/\s+/g, ' '), p = q.indexOf(said), z = q.slice(p + said.length);
+        if (p < 0 || !(PART_DO.test(z) || (sh.part > 1 && PART_END.test(z)))) return 0;
+      }
+      return [b, b1, b2].some(function (x) { return sh.to.test(x); }) ? 1 : 0;
+    }
+    if (same) return NOT_NAME.test(a0) ? 0 : a0 !== b && /rdl|알디엘|^밴치$|롱풀|사[레래]{2}/.test(a0) ? 1 : 2;
+    if (NOT_NAME.test(a0)) return 0;
+    var B = [b, b1, b2];
+    // 꾸밈말이 붙은 이름(라잉 레그 컬·바벨 스쿼트)은 목록에 있는 본래 이름과도 견준다: 원문에는 "렉 컬", "스커트"만 있을 수 있다
+    if (nm.base) B.push(L.evNorm(nm.base), L.evNorm(spokenKey(nm.base)));
+    if (B.some(function (x) { return x.length >= 2 && (x.indexOf(a) >= 0 || x.indexOf(a0) >= 0 || (!NOT_NAME.test(x) && (a.indexOf(x) >= 0 || a0.indexOf(x) >= 0))); })) return 1;
+    // 둘 다 목록에 있는 이름인데 서로 다르면 다른 운동이다(글자가 비슷해도: 풀업·푸쉬업)
+    var xs = exExact(said);
+    if (xs && nm.x) return xs.i === nm.x.i ? 2 : -1;
+    var ms = a0.length >= 3 ? L.matchExercise(said) : null, mn = ms && L.matchExercise(rawName);
+    if (ms && mn && ms.i === mn.i) return 1;
+    if (B.some(function (x) { return similar(a, x, 0.7) || similar(a0, x, 0.7); })) return 1;
+    // 가운데 말을 줄여 부른 것: "원암 로우"(원 암 덤벨 로우). 부른 낱말이 모두 그 이름 안에 있고, 꾸밈말이 아닌 낱말이 하나는 있어야 한다
+    var ws = String(said).replace(/(^|\s)(\S)\s+(?=\S)/g, '$1$2').split(/\s+/).map(L.evNorm).filter(Boolean);
+    if (!xs && ws.length >= 2 && ws.some(function (w) { return !NOT_NAME.test(w); }) && B.some(function (x) { return ws.every(function (w) { return w.length >= 2 && (x.indexOf(w) >= 0 || x.indexOf(L.evNorm(spokenKey(w))) >= 0); }); })) return 1;
+    return xs ? -1 : 0;
+  }
+  // 이 운동을 부르는 말이 그 글에 있는가(정식 이름·줄임말·받아쓰기 오타). 세 낱말까지 붙여 견준다
+  var CALL_JOSA = /(?:부터|까지|이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만|요|에요|예요|입니다|죠|고요|이고|이?라고|이라서?|니까|인데|네요|쪽)$/, CALL_DO = /^(?:하|할|합|해|했)[가-힣]{0,5}$/;
+  // 낱말과, 뒤에 붙은 말을 떼어 본 꼴들: "벤치부터는" → 벤치부터, 벤치 · "해머해 (볼게요)" → 해머 · "해머했어요" → 해머했어, 해머(이름 안의 "해"부터 떼어 버리지 않게 모든 자리를 본다)
+  function bares(w) {
+    for (var o = [w], i = 0; i < o.length; i++) {
+      var x = o[i], t = [x.replace(CALL_JOSA, '')];
+      for (var j = Math.max(1, x.length - 6); j < x.length; j++) if (CALL_DO.test(x.slice(j))) t.push(x.slice(0, j));
+      t.forEach(function (y) { if (y && o.indexOf(y) < 0) o.push(y); });
+    }
+    return o;
+  }
+  function calls(text, nm, rawName) {
+    var t = L.evNorm(stripSpk(text)), ts = L.evNorm(spokenKey(stripSpk(text)));
+    if ([nm.name, rawName, spokenKey(nm.name)].some(function (n) { var k = L.evNorm(n); return k.length >= 2 && (t.indexOf(k) >= 0 || ts.indexOf(k) >= 0); })) return true;
+    var ws = stripSpk(text).split(/[^0-9A-Za-z\uac00-\ud7a3]+/).filter(Boolean);
+    for (var i = 0; i < ws.length; i++) for (var n = 1; n <= 3 && i + n <= ws.length; n++) {
+      if (bares(ws.slice(i, i + n).join(' ')).some(function (w) { return saidFits(w, nm, rawName, text) > 0; })) return true;
+    }
+    return false;
+  }
+  // 근거 글이 "우리도 언젠가 벤치프레스 합시다. 봉부터."처럼 때를 정하지 않은 말뿐인가. 그렇다면 다음 수업에 하기로 한 운동으로 올리지 않는다(계획에 끼어들지 않게).
+  // 모델은 수업 전체를 읽고 "다음에 한다"고 적었고 이 검사는 근거 글만 본다. 그래서 근거 글이 처음부터 끝까지 아래 적어 둔 말로만 되어 있을 때만 거른다.
+  // 적어 두지 않은 말이 하나라도 섞이면("담달에", "25일부터", "… 하자던 거", "언젠가가 아니라 바로", 뒤에 이어진 "넣을게요", 다른 운동 이름, 줄여 옮긴 자리 "…") 모델의 판단을 그대로 따른다.
+  // (때를 정한 말을 적어 두고 그 말이 없으면 거르는 쪽은 쓰지 않는다: 빠뜨린 말마다 하기로 한 운동이 계획에서 사라진다.)
+  // 견주는 글에서 N = 이 운동의 이름(목록 이름이나 모델이 적은 이름 그대로), 마침표 = 문장이 끝난 곳, | = 말하는 사람이 바뀐 곳. 띄어쓰기·쉼표·따옴표·괄호는 지운다.
+  // 운동 줄(next_time)로 왔으면 "이름만 나온 운동"으로 확인 항목에 남고, 그렇지 않으면 확실하지 않은 점에 한 줄을 남긴다(L.gateAi 의 left).
+  var SOMEDAY = (function () {
+    var sd = '언젠[가간](?:는|은|도)?', j = '(?:도|은|는|을|를|이|가|만)?',
+      w = '(?:우리|저희|저|나|회원님)(?:도|는|은)?|다?같이|함께|꼭|진짜|정말|한번쯤?|나중에|(?:꾸준히|열심히|이렇게|계속)하(?:시면|면|다보면)',   // 이름과 "언젠가" 둘레에 붙는 말
+      kg = '(?:\\d+|[일이삼사오육칠팔구십백]+)(?:킬로|키로|kg)(?:로|도|까지|를|을)?',
+      yes = '네|예|넵|응|아|음|어|그래요?|그럼요|그렇죠|그쵸|맞아요|좋아요|좋죠|좋습니다|알겠습니다',                                 // 맞장구
+      how = '빈?봉부터|맨몸부터|가볍게|천천히|' + kg,                                                                          // 같은 사람이 곧바로 덧붙인 토막. 남의 바람에 답한 "네 봉부터"는 하기로 한 말일 수 있어 치지 않는다
+      may = '[거꺼](?:예요|에요|야|죠)|[겁껍]니다', be = '(?:하|하시|해보|해보시|들|드시)',
+      end = [
+        '(?:합|해봅|하십|해보십)시다', '(?:하|해보)시?(?:죠|지요)', '(?:하|해보)자', '(?:해|해봐|하세|해보세)요?', '(?:하|해보)고싶(?:어요?|습니다|네요|은데요)',
+        '(?:해|해봐|하셔|해보셔)야(?:죠|지요?|[돼되]요|해요|합니다|겠죠)',
+        '(?:할|하실|해볼|해보실|들|드실)(?:까요?|게요?|께요?|' + may + '|수있(?:어요|습니다|겠죠|을(?:까요|' + may + ')))',
+        be + '게(?:될|되실)(?:' + may + ')', be + '겠(?:죠|습니다|네요)', '(?:하|드)는날이(?:올(?:' + may + ')|오겠죠)'
+      ].join('|'),
+      m = '(?:' + w + ')*';
+    return new RegExp('^\\|?(?:(?:' + yes + '|그럼|그러면)[.|]*)*' + m + '(?:' + sd + m + 'N' + j + '|N' + j + m + sd + ')(?:' + w + '|' + kg + ')*(?:' + end + ')\\.*(?:(?:' + how + ')\\.*)*\\|?(?:(?:' + yes + ')[.|]*)*$');
+  })();
+  function someday(quote, nm, rawName) {
+    var q = cut(quote, 301); if (q.length > 300) return false;   // 300자를 넘는 근거는 "그 말뿐"이 아니다
+    var mi = mentionIdx(q.replace(SPK_RE, '$1|'));               // mi.s 는 소문자라 N 은 이름 자리에만 있다
+    return [nm.name, rawName].some(function (n) {
+      return spansOf(mi, L.evNorm(n)).some(function (sp) {
+        var t = mi.s.slice(0, mi.pos[sp[0]]) + 'N' + mi.s.slice(mi.pos[sp[1] - 1] + 1);
+        return SOMEDAY.test(t.replace(/\.{2,}/g, '…').replace(/[?!;]/g, '.').replace(/[\s,~'"“”‘’()]/g, ''));
+      });
+    });
+  }
+  // 트레이너가 새로 말한 글이 이 운동을 부르는가(벤치 = 벤치프레스). 아님·빼기로 답한 운동을 다시 찾게 할지 정할 때 쓴다.
+  // 다른 운동의 이름으로 쓰인 낱말은 치지 않는다: "숄더 프레스"의 프레스는 레그 프레스가 아니고, "고블릿 스쿼트"는 스쿼트를 부른 것이 아니다.
+  // 제 이름이 그대로 나오면 그 안에 다른 운동의 이름이 들어 있어도 부른 것이다("사이드 플랭크"의 플랭크, "덤벨 벤치프레스"의 벤치프레스).
+  // 줄여 부른 말에 다른 말이 붙어 있어도 알아듣는다: "벤치까지", "벤치했습니다", "벤치40킬로"
+  var SAID_TAIL = /(?:까지|부터|요|(?:했|였|이었)[\uac00-\ud7a3]*|\d[0-9A-Za-z\uac00-\ud7a3.]*)$/, SAID_JOSA = /(?:이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만)$/;
+  L.callsEx = function (text, name) {
+    var nm = nameOf(name); if (!nm) return false;
+    var ws = stripSpk(String(text || '')).split(/[^0-9A-Za-z\uac00-\ud7a3]+/).filter(Boolean), me = U.norm(nm.name), me2 = U.norm(name);
+    var cut = function (w) { var b = w.replace(SAID_TAIL, '').trim(); return b.length >= 2 ? b : w; }, mine = function (w) { var k = U.norm(w); return !!k && (k === me || k === me2); };
+    for (var n = 5; n; n--) for (var i = 0; i + n <= ws.length; i++) {   // 다섯 낱말까지: 긴 이름(싱글 레그 힙 쓰러스트)도 통째로 한 운동으로 본다
+      var w = ws.slice(i, i + n).join(' '); if (w.indexOf('|') >= 0) continue;
+      var fs = [w, w.replace(SAID_JOSA, ''), cut(w), cut(w).replace(SAID_JOSA, '')], x = null;   // "풀다운이요" → 풀다운, "벤치도요" → 벤치
+      if (fs.some(mine)) return true;
+      fs.some(function (f) { x = exExact(f); return !!x; });
+      if (x) { if (U.norm(x.n) === me) return true; for (var j = 0; j < n; j++) ws[i + j] = '|'; }
+    }
+    var rest = function (l) { return l.join(' ').split('|').some(function (t) { return !!t.trim() && calls(t, nm, name); }); };
+    return rest(ws) || rest(ws.map(function (w) { return w === '|' ? w : cut(w); }));
+  };
+  // 다음 수업 설명에서 하기로 한 말만 남긴다: "런지 말고 스쿼트", "스쿼트보다 가볍게", "데드리프트는 당분간 안 합니다"의 앞 이름은 하기로 한 운동이 아니다
+  // (마디마다 본다. "무게 빼고", "무리하지 말고"는 그 말만 뺀다: 앞의 "스쿼트는"은 남는다)
+  var NOT_DO = /(?:(?:^|\s)(?:안\s?(?:하(?!고\s?다음)|합|할|해|한)|못\s?(?:하(?!고\s?다음)|합|할|해(?!도|서?\s?다음)|한)|하지\s?(?:않(?!고\s?다음)|마|말|못(?!\s?(?:해서?|했으니|했으므로|했기에)\s?다음))|뺍니다|뺄|빼기로|쉽니다|쉴|쉬겠|쉬기로|제외(?!하고(?:\s|$)|$)|생략(?!하고\s?다음)|건너(?:뜁|뛸|뛰(?!고\s?다음)))|[은는]\s패스[하합할])[가-힣]*/;
+  var HOW = /(?:(?:무게|중량|원판|힘|반동)[을를은는도만]?(?:\s?(?:\d+(?:\.\d+)?\s?(?:kg|킬로)(?:씩|만|\s?정도)?|하나|한 장|조금|살짝|좀|더))*|\d+(?:\.\d+)?\s?(?:kg|킬로|초|분)(?:씩|만|\s?정도)?(?:\s?더)?)\s?(?:뺍|뺄|빼|쉽|쉴|쉬)[가-힣]*|(?:웜업|워밍업|준비\s?운동|스트레칭|휴식|쉬는\s?시간|세트|동작)[을를은는도]?\s?(?:생략|건너[뛰뜁뛸])[가-힣]*/g;   // 하는 방법이다: 그 말만 지운다
+  // "런지는 무릎이 아파서 당분간 쉬고": 이름과 "쉬고" 사이의 까닭과 기간은 건너뛴다. "잠깐 쉬고 이어서", "세트 사이에 쉬고", "벨트 빼고"는 하는 방법이라 그대로 둔다
+  var REST_WHY = /([은는을를도만])\s(?!(?:잠깐|잠시|좀|조금|한\s?번)만?\s쉬고\s(?:이어|다시|계속|마저|\S+\s?세트))(?:(?:(?!하고\s|\S*[은는]\s)\S+\s){0,4}\S*(?:때문에|[^에]서|니까|때까지|라)\s)?(?:(?:당분간|한동안|잠시|잠깐|좀|조금|일단|우선|아예|그냥|이제|앞으로|다음|이번|(?:이번|다음|한|두|몇|일|\d+)\s?(?:주일?|달|번|수업|시간))(?:\s?(?:은|는|만|간|동안|정도|까지만?|에는?|에도|엔|부터))?\s)*(?=(?:빼고|쉬고|제외하고)요?(?:\s|$))/g;
+  L.agreed = function (text) {
+    return String(text == null ? '' : text).replace(HOW, ' ').replace(REST_WHY, '$1 ').split(/[.,()]/).map(function (c) {
+      for (var m = NOT_DO.exec(c); m; m = NOT_DO.exec(c)) { var h = c.slice(0, m.index), k = h.lastIndexOf('하고 '); c = (k < 0 ? '' : h.slice(0, k + 3)) + ' | ' + c.slice(m.index + m[0].length); }
+      var o = [];
+      c.split(/\s+/).forEach(function (w, i, l) {
+        var one = /^(?:대신에?|말고요?|빼고요?|쉬고요?|제외|제외하고)$/.test(w);
+        if (!one && (!/[가-힣](?:보다|만큼|말고|대신에?)$/.test(w) || (/보다$/.test(w) && /^(?:먼저|나중)/.test(l[i + 1] || '')))) { o.push(w); return; }   // "런지보다 먼저"는 둘 다 한다
+        if (one) o.pop();
+        if (!/^(?:지난|저번|오늘|이번|평소|처음|전|예전|어제|지금)/.test(w)) while (o.length && !/(?:[은는을를로고게서에며면|]|[^라]이|까지|부터|만)$/.test(o[o.length - 1])) o.pop();   // "사이드 래터럴 레이즈 빼고"는 세 낱말이 한 이름이다
+        o.push('|');
+      });
+      return o.join(' ');
+    }).join(' . ').replace(/\|/g, ' . ');
+  };
+  // 모델이 "했다"고 적었지만 근거 문장 스스로가 오늘 한 일이 아니라고 말하는 경우. 사유를 돌려주고, 해당 없으면 ''
+  // 하지 않는다("안 할게요", "빼고", "하려고 했는데 … 못 했네요"), 앞으로 한다("다음 시간에", "나중에"), 집에서 한다, 지난 일이다("어제 … 했어요")
+  function notToday(quote, said) {
+    var q = stripSpk(quote).replace(/\s+/g, ' '), p = said ? q.indexOf(said) : -1;
+    if (p < 0) return '';
+    var pre = q.slice(0, p), post = q.slice(p + said.length), sent = post.split(/[.?!]/)[0];
+    var go = /할게|갈게|하겠습|가겠|갑니다|시작|해\s*볼|하나\s*둘|\d\s*(?:개|회)/;
+    if (/^\s*(?:은|는|을|를|이|가|도)?\s*(?:오늘은?\s*)?(?:하지\s*(?:않|말|마)|빼고|빼겠|뺄게|말고|생략|건너)/.test(post)) return '확실하지 않음';
+    if (/(?:^|\s)(?:안|못)\s*(?:할게|할\s*거|하겠네|하겠습|하고\s*(?:갈|넘)|했네)|빼는\s*걸로|있다가\s*(?:할|하)|그때\s.*할\s*(?:거|게)|빼고\s*(?:갈게|하겠|할게)|당분간/.test(sent)) return '확실하지 않음';
+    if (/하려고\s*했|하려다/.test(sent) && !go.test(sent)) return '확실하지 않음';
+    if (/오늘|지금|이제/.test(q)) return '';
+    if (/다음\s*(?:시간|수업|(?:주|달)(?=부터|에|엔|는|쯤|[^가-힣]|$)|번에는|번\s*수업|피티|pt)|나중에/i.test(pre) || /나중에/.test(sent)) return '다음에 하겠다고 말한 운동';
+    if (/집에서(?!도)|숙제/.test(pre)) return '확실하지 않음';
+    if (/어제|그저께|엊그제|주말에|지난\s*(?:주|번|시간|수업)|저번/.test(pre) && /^[^.?!]{0,12}(?:했|하셨|했었|하고\s*왔|뛰셨)/.test(post) && !go.test(post)) return '확실하지 않음';
+    return '';
+  }
+  // 그 운동을 하고 있었다는 말이 근거 문장에 있는가(시작을 알림·횟수·무게·자세 지시·칭찬), 또는 바로 뒤에 숫자를 세는 말이 이어지는가.
+  // 운동 이름이 든 질문·설명·남 이야기("스쿼트는 언제부터 해요?", "티바 로우는 허리 힘이 먼저예요")를 제안에서 뺀다.
+  var ACT_RE = /\d|하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|열 ?(?:개|번|걸음|두|세|네)|스무|스물|킬로|키로|세트|셋트|[두세네섯곱덟홉열무러] ?개|[일이삼사오육칠팔구십] ?초|게요|께요|하겠|가겠|갑니다|갑시다|합니다|합시다|하자|가자|봅시다|볼게|볼까|시작|세요|세여|십시오|버티|버텨|마지막|마무리|이번|이제|다음은|했습니다|하셨|했어|해냈|잘하|잘했|좋아요|좋습니다|좋았|그렇죠|천천히|않게|말고|내려|올려|올리|당기|당겨|밀어|펴고|잡고|들고/;
+  var COUNT_RE = /하나둘|둘셋|셋넷|넷다섯|다섯여섯|여섯일곱|일곱여덟|여덟아홉|아홉열|오사삼/;
+  function acted(quote, after) { return ACT_RE.test(stripSpk(quote)) || COUNT_RE.test(after || ''); }
+  // 글 안에서 낱말의 첫머리에 나오는 운동 이름 찾기용 색인
+  function mentionIdx(text) {
+    var s = String(text == null ? '' : text), n = '', starts = {}, pos = [], fresh = true;
+    try { s = s.normalize('NFC'); } catch (e) { }
+    s = s.toLowerCase();
+    for (var i = 0; i < s.length; i++) {
+      if (/[0-9a-z\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/.test(s[i])) { if (fresh) starts[n.length] = 1; n += s[i]; pos.push(i); fresh = false; }
+      else fresh = true;
+    }
+    return { n: n, starts: starts, s: s, pos: pos };   // s = 견준 글(NFC·소문자), pos[k] = n 의 k 번째 글자가 s 에서 있던 자리
+  }
+  // 낱말 첫머리에서 시작하는 key 의 자리들 [[시작, 끝]…]
+  function spansOf(mi, key) {
+    var out = [];
+    if (!key || key.length < 2) return out;
+    var p = mi.n.indexOf(key);
+    while (p >= 0) { if (mi.starts[p]) out.push([p, p + key.length]); p = mi.n.indexOf(key, p + 1); }
+    return out;
+  }
+  function mentions(mi, key) { return spansOf(mi, key).length > 0; }
+  var _exHead = null;
+  // 글에 나오는 목록 운동 이름들(낱말 첫머리에서 시작하는 가장 긴 이름만). covered = 이미 다른 이름으로 읽은 자리
+  function listMentions(mi, covered) {
+    if (!_exHead) {
+      _exHead = {};
+      L.exList().forEach(function (x) { var k = L.evNorm(x.n); if (k.length < 2) return; (_exHead[k.slice(0, 2)] = _exHead[k.slice(0, 2)] || []).push({ k: k, n: x.n }); });
+      Object.keys(_exHead).forEach(function (h) { _exHead[h].sort(function (a, b) { return b.k.length - a.k.length; }); });
+    }
+    var out = [], until = 0;
+    Object.keys(mi.starts).map(Number).sort(function (a, b) { return a - b; }).forEach(function (p) {
+      if (p < until || (covered || []).some(function (sp) { return p >= sp[0] && p < sp[1]; })) return;
+      var c = _exHead[mi.n.substr(p, 2)] || [];
+      for (var i = 0; i < c.length; i++) if (mi.n.substr(p, c[i].k.length) === c[i].k) { if (out.indexOf(c[i].n) < 0) out.push(c[i].n); until = p + c[i].k.length; break; }
+    });
+    return out;
+  }
+  // 아직 이름으로 읽지 않은 자리만 남기고, 말버릇 표기(렛풀다운·RDL)를 목록 표기로 바꾼 색인
+  function spokenIdx(mi, covered) {
+    var a = mi.n.split(''), st = Object.keys(mi.starts).map(Number), n, starts = {};
+    covered.forEach(function (sp) { for (var i = sp[0]; i < sp[1]; i++) a[i] = ' '; });
+    n = a.join('');
+    SPOKEN.forEach(function (p) {
+      var hits = [];
+      n = n.replace(p[0], function (m) { hits.push([arguments[arguments.length - 2], m.length]); return p[1]; });
+      if (hits.length) st = st.map(function (s) {
+        var d = 0;
+        for (var i = 0; i < hits.length; i++) { if (s >= hits[i][0] + hits[i][1]) d += p[1].length - hits[i][1]; else if (s > hits[i][0]) return -1; }
+        return s + d;
+      }).filter(function (s) { return s >= 0; });
+    });
+    st.forEach(function (s) { starts[s] = 1; });
+    return { n: n, starts: starts };
+  }
+  // 한 글자만 다르게 적힌 목록 이름(랩풀다운·스콰트)과, 앞말을 뗀 이름(풀다운·레이즈). 이름 뒤에는 조사나 낱말 끝이 와야 한다
+  var NAME_TAIL = /^(?:$|은|는|이|가|을|를|도|와|과|로|으로|에|의|만|까지|부터|랑|처럼|보다|하|할|했|때)/;
+  function looseMentions(mi, covered) {
+    var out = [], st = Object.keys(mi.starts).map(Number).sort(function (a, b) { return a - b; });
+    st.forEach(function (p) {
+      if (covered.some(function (sp) { return p >= sp[0] && p < sp[1]; })) return;
+      function tail(e) { for (var i = 0; i < st.length; i++) if (st[i] >= e) return mi.n.slice(e, st[i]); return mi.n.slice(e); }
+      var h = /^(?:풀다운|푸[쉬시]다운|로우|프레스|레이즈|익스텐션|플라이|쓰러스트|[래레]터럴)/.exec(mi.n.slice(p)), t = h ? tail(p + h[0].length) : '';
+      if (h && (t || !/^(?:로우|플라이)$/.test(h[0])) && NAME_TAIL.test(t)) { out.push(h[0]); return; }
+      var hit = L.exList().filter(function (x) {
+        var k = L.evNorm(x.n), n = k.length, w = mi.n.substr(p, n), d = 0, at = -1;
+        if (n < 3 || w.length !== n) return false;
+        for (var i = 0; i < n; i++) if (w[i] !== k[i]) { at = i; if (++d > 1) return false; }
+        if (d !== 1 || (at === n - 1 && /[은는이가을를도로에의만]/.test(w[at]))) return false;
+        return NAME_TAIL.test(tail(p + n)) && similar(w, k, 0.8);
+      }).sort(function (a, b) { return b.k.length - a.k.length; })[0];
+      if (hit && out.indexOf(hit.n) < 0) out.push(hit.n);
+    });
+    return out;
+  }
+  // 이름 뒤에 붙는 조사: 받침이 있으면 a, 없으면 b. 끝의 괄호는 건너뛰고("돈키 킥 (머신)"), 숫자와 영문 약자는 읽는 소리로 본다(8 팔 · RDL 엘)
+  function josa(t, a, b) {
+    var c = String(t).replace(/[^0-9a-z가-힣]+$/i, '').slice(-1), k = c.charCodeAt(0) - 0xAC00, f = k >= 0 && k <= 11171 ? k % 28 : /[178lr]/i.test(c) ? 8 : /[036mn]/i.test(c) ? 1 : 0;
+    return f && !(a === '으로' && f === 8) ? a : b;
+  }
+  // about 에 적혔지만 운동 이름이 아닌 말(자세·호흡·하체 운동·생활 습관 …)
+  var TOPIC = /^(?:오늘|전체|전반|공통|기타|일반|수업|생활|습관|식단|식사|수면|수분|컨디션|체력|유연성|가동성|균형|밸런스|근력|근육|자극|통증|자세|호흡|복압|동작|운동|스트레칭|마무리|준비|워밍업|웜업|정리|휴식|회복|마사지|유산소|전신|상체|하체|코어|복근|뱃살|가슴|등|어깨|팔꿈치|팔|손목|허리|골반|고관절|엉덩이|둔근|다리|무릎|발목|발|목|햄스트링|종아리|이두|삼두|걷기|산책|계단|자전거|집|숙제|목표|무게|중량|횟수|세트|시간|강도|속도|집중|출석|꾸준함|적인|부위|방향|관리|및|와|과|의)+$/;
+  // 다음 수업에 하겠다고 말한 것이 운동 이름이 아니라 부위일 때("다음 주에는 등 할게요" → "등 운동"). 그대로 올려 계획을 짜는 AI 가 그 부위의 운동을 고르게 한다(ai.js 의 SYS_PLAN 1번)
+  var PARTS = ['전신|온몸', '상체|상하체', '하체|상하체|다리|허벅지|벅지|대퇴|내전근|햄스트링|종아리', '엉덩이|대둔근|중둔근|둔근|힙업|힙', '코어|복근|뱃살|상복부|하복부|복부|복사근|옆구리|배', '가슴|대흉근|흉근', '등|광배|활배|승모', '어깨|삼각근', '팔뚝|팔|이두|삼두|전완', '허리|기립근', '유산소'],
+    PART_SIDE = '(?:앞|뒤|뒷|옆|윗|위|아랫|아래|안쪽|바깥쪽|전면|측면|후면|상부|중부|하부)?',   // 뒷어깨, 윗배, 앞허벅지, 후면 어깨
+    PART = '(?:' + PART_SIDE + '(?:' + PARTS.join('|') + '))';
+  var PART_ONLY = new RegExp('^(?:다음(?:주|시간|수업)?|근력)?(?:' + PART + '(?:근육|근)?(?:운동)?(?:이랑|랑|하고|와|과|및)?)+(?:안쪽|바깥쪽|앞쪽|뒤쪽|옆쪽|위쪽|아래쪽|부위|파트|쪽|위주|보강|중심|근력|근육|집중|강화|웨이트)*(?:운동|수업|트레이닝|루틴|데이|날)?$');
+  function partOnly(name) { return PART_ONLY.test(L.evNorm(name)); }
+  // PARTS 의 차례대로, 그 부위를 맡는다고 볼 운동 목록의 부위(null = 견주지 않는다)
+  var PART_OF = [null, /가슴|등|어깨|팔|상체/, /하체/, /하체/, /코어/, /가슴/, /등/, /어깨/, /팔/, /코어|백익스텐션|하이퍼|굿모닝|데드리프트/, /유산소/];
+  // 그 글이 그 부위들을 모두 부르는가(하체를 "다리"라고 한 것, "등이두"처럼 붙여 부른 것도). 두 글자부터는 낱말의 앞에 있으면 된다("하체예요").
+  // 한 글자(등·팔·힙·배)는 다른 부위나 "운동", 조사, "할게요"가 붙은 말이어야 한다: "등록", "등등", "등하교", "팔할은", "힙합"은 부위가 아니고, "등에 땀이"는 부위를 하겠다는 말이 아니다("등에 집중할게요"는 맞다)
+  var PART_TAIL = '(?:' + PART + '|근육|운동|쪽|위주|데이|부위|중심|집중|날|수업|루틴|보강|좀\\s|한\\s?번|할\\s?[게께거건까]|하겠|하자|하시|하죠|하는|합시|합니|해요|해야|해\\s|에\\s(?:(?:좀|더|조금|많이)\\s)*(?:집중|신경)|일\\s?[거것겁]|' +
+    '(?:부터|까지|이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|만|요|에요|예요|입니다|죠|이고|이라고|이라서?|이니까|이야|이지|거든|인데|네요)*\\s)';
+  // "대퇴이두"의 이두는 팔이 아니고, "두 배로"의 배는 복부가 아니다
+  var LEG2 = /대퇴\s?[이사]두/g;
+  function saysPart(text, name) {
+    var t = ' ' + stripSpk(text).replace(/[^0-9A-Za-z가-힣]+/g, ' ').replace(LEG2, '대퇴').replace(/(^|\s)(?:한|두|세|네|몇|\d+)\s?배/g, ' ') + ' ', ps = [];
+    L.evNorm(name).replace(LEG2, '대퇴').replace(new RegExp(PART_SIDE + '(' + PARTS.join('|') + ')', 'g'), function (w, p) { ps.push(p); });
+    return ps.every(function (p) {
+      var like = PARTS.filter(function (g) { return g.split('|').indexOf(p) >= 0; })[0].split('|');
+      return new RegExp('\\s(?!등등)' + PART + '*?' + PART_SIDE + '(?:' + like.map(function (w) {
+        return w.length > 1 ? w : w + PART_TAIL;
+      }).join('|') + ')').test(t);
+    });
+  }
+  // 건강정보 동의가 없으면 이름에 든 건강 이야기도 뺀다("허리 통증 완화 운동" → "허리 운동", "재활 스쿼트" → "스쿼트"). 운동도 부위도 남지 않으면 ''. 운동 목록에 있는 이름("프리오셉션 디스크")은 그대로다
+  function plainName(name, healthOk) {
+    if (healthOk !== false || !hasHealth(name) || exExact(name)) return name;
+    var t = String(name).replace(new RegExp('(?:' + L.HEALTH_RE.source + ')[가-힣]*(?:\\s?(?:완화|관리|예방|개선|감소|회복|방지|줄이는|낮추는|부위))?', 'g'), ' ').replace(/\(\s*[,\s]*\)|,\s*(?=,|\)|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    return !hasHealth(t) && (new RegExp(PART).test(L.evNorm(t)) || !!exExact(t)) ? t : '';
+  }
+  function partCell(name) { var m = /^([^()]+)\(([^()]+)\)\s*$/.exec(name); return m && partOnly(m[1]) ? m : null; }   // "하체 운동 (스쿼트, 레그 컬)"
+  function manner(t) { return /[게히]$/.test(L.evNorm(t)); }   // 가볍게, 천천히: 운동의 이름이 아니라 하는 모양이다
+  // 다음 수업 이야기의 근거 글이 그 운동(또는 부위)을 부르는가. "하체 운동 (스쿼트·런지)"는 괄호 안의 운동을 불러도 되지만, "하체 운동 (가볍게)"는 하체를 불러야 한다
+  // 꾸밈말만 부르기도 한다: "다음 시간엔 인클라인으로 할게요", "원암은 다음 주에 해요", "스미스로 바꿔 볼게요". 앞에서 다른 운동을 불렀으면("런지를 스미스로 할게요") 그 운동의 이야기다
+  var HOW_ONLY = /(?:^|\s)(인클라인|시티드|라잉|원\s?암|스미스|와이드|사이드|프론트)(?:으?로|은|는|도|을|를|부터)?\s(?:(?:다음\s?(?:주|시간|번|수업)?(?:에는?|엔|부터는?)?|이제|좀|한\s?번|비면|자리\s?(?:나면|비면))\s)*(?:위주|진행|시작|할|하|해|갈|갑|가\s|가겠|가\s?볼|넣|들어가|들어갈|바꿔|바꾸|바꿀)/;
+  function howOnly(text, nm) {
+    var t = stripSpk(text), m = HOW_ONLY.exec(t), k = L.evNorm(nm.name); if (!m || k.indexOf(L.evNorm(m[1])) < 0) return false;
+    return !t.slice(0, m.index).split(/[^0-9A-Za-z가-힣]+/).some(function (w) { return bares(w).some(function (b) { return CALL_WORD.test(L.evNorm(b)) && k.indexOf(L.evNorm(b)) < 0; }); });
+  }
+  function named(text, nm, rawName) {
+    var m = partCell(nm.name); if (!m) return calls(text, nm, rawName) || (partOnly(nm.name) ? saysPart(text, nm.name) : howOnly(text, nm));
+    return saysPart(text, m[1]) || m[2].split(/[,/·]/).some(function (t) { return !manner(t) && !!L.evNorm(t) && calls(text, nameOf(t), t); });
+  }
+  // 근거 글이 빼겠다고 말한 운동인가: "런지 말고 스쿼트로", "하체 대신 상체", "데드는 안 하고 랫풀다운". 이름이 빼는 말 바로 앞에 있을 때만 그렇게 본다("무게 빼고", "세 세트 말고", "스쿼트 말고도"는 아니다).
+  // "오늘은 스쿼트 빼고 다음 주에"는 미룬 것이고, 같은 글의 다른 곳에서 그 운동을 하자고 부르면 빼는 것이 아니다
+  var LEAVE = /(^|\s)((?:(?:이제|당분간|그냥|다음\s?(?:주|시간|번|수업)?(?:에는?|엔|부터는?)?)\s)*)(말고(?!도)|빼고(?!\s?싶)|대신|제외하고|그만하고|쉬고|쉴게|쉬겠|쉬죠|쉽시다|건너뛰고|생략하고|안\s(?:하고|할게|할\s?거예|할\s?겁|하겠|합니다|해도|하는\s?걸로)|하지\s(?:말|마시)고|하지\s?않고)/g;
+  var AGAIN = /^,?\s*(?:(?:그\s?)?다음|담)\s?(?:주|시간|번|수업|날)?(?:에는?|엔|부터는?)?\s(?:(?:다시|또|꼭|그때|이어서)\s)*(?:하|할|해|갈|가|합|갑|봐|봅|시작|들어)/;   // "쉬고 다음 주에 다시 갈게요": 빼는 것이 아니라 미룬 것이다
+  function leftOut(text, nm, rawName) {
+    var t = stripSpk(text).replace(/\s+/g, ' '), rest = t, cutAny = false, b = L.evNorm(nm.name) + '|' + L.evNorm(rawName), m;
+    LEAVE.lastIndex = 0;
+    while ((m = LEAVE.exec(t))) {
+      var ws = t.slice(0, m.index).split(' '), last = ws[ws.length - 1];
+      if (/[.?!]$/.test(last) || !(named(last, nm, rawName) || bares(last.replace(/,$/, '')).some(function (w) { return w.length > 1 && b.indexOf(L.evNorm(w)) >= 0; }))) continue;
+      for (var n = 1; n <= 5 && n <= ws.length; n++) if (named(ws.slice(-n).join(' '), nm, rawName)) {
+        var h = ws.slice(0, -n).join(' ').split(/[.?!]|[가-힣](?:하고|는데|니까|지만)\s/);
+        if (!/오늘|이번|지금|아까|방금/.test(h[h.length - 1]) && !AGAIN.test(t.slice(LEAVE.lastIndex))) { cutAny = true; rest = rest.replace(ws.slice(-n).join(' ') + m[0], ' | '); }
+        break;
+      }
+    }
+    return cutAny && !rest.split(/[.?!|]|(?:하고|는데|니까|지만)\s/).some(function (c) { return !/오늘|이번|지금|아까|방금|지난|저번|(?:할까|하려고?)\s?했|하려다/.test(c) && named(c, nm, rawName); });
+  }
+  // 근거 글이 다음 수업보다 뒤에 하겠다고 말한 운동인가: "런지는 다음 다음에 하고", "데드리프트는 다음 달부터". 그 운동을 부른 마디로 가린다(이름 없이 "그건 다음 달부터"라고 했으면 글 전체로)
+  // 달이 끝나 갈 때(at = 수업 시각, 남은 날이 이레 이하)의 "다음 달"은 다음 수업일 수 있어 모델의 판단을 따른다
+  var FAR = /다음\s?다음|다다음|내년|(?:반년|(?:몇|한|두|세|석|넉|서너|[일이삼사육]|\d+)\s?(?:달|개월))\s?(?:쯤|정도)?\s?(?:뒤|후|있다|지나)/, NEXT_MONTH = /(?:다음|담)\s?달(?!\s?첫)|내달/;
+  function farOff(text, nm, rawName, at) {
+    var d = new Date(at), end = at > 0 && new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() <= 7;
+    var cs = stripSpk(text).split(/[.,?!]\s*|[가-힣](?:고|는데|지만|니까)\s+/), mine = cs.filter(function (c) { return named(c, nm, rawName); });
+    return (mine.length ? mine : [cs.join(' ')]).every(function (c) { return (FAR.test(c) || (!end && NEXT_MONTH.test(c))) && !/다음\s?(?:주|시간|번|수업)|담\s?주/.test(c.replace(FAR, ' ')); });
+  }
+  // 그 글에 이 이름이 통째로 있는가(받아쓰기 오타까지: "고블렛 스쿼트" = 고블릿 스쿼트). q, f 는 L.evNorm 한 글
+  function hasWhole(q, f) {
+    if (q.indexOf(f) >= 0) return true;
+    for (var n = f.length - 1; n <= f.length + 1; n++) for (var i = 0; n > 1 && i + n <= q.length; i++) if (similar(q.substr(i, n), f, 0.8)) return true;
+    return false;
+  }
+  // 이름 칸에 운동 대신 수업을 적은 것("다음 주 수업", "다음 시간", "화요일 수업", "다음 수업 일정"). 하겠다고 말한 것은 설명에 있으므로 이름이 아니라 설명으로 가린다
+  var LESSON = /^(?=.*(?:다음|이번|수업|레슨|피티|pt|회차|요일|시간|일정|예약|약속|날짜))(?:다다음|다음|이번|주|달|번|때|수업|레슨|피티|pt|\d+회차?|운동|일정|예약|약속|시간|날짜|방문|변경|이동|조정|계획|내용|방향|목표|[월화수목금토일]요일|오전|오후|저녁|아침|\d+(?:시|분|월|일)(?:반)?|및|과|와|의)+$/, APPOINT = /일정|예약|약속|날짜|방문|변경|이동|조정/;
+  // 그 설명이 운동 이야기가 아니다: 상담·결제·약속을 말했거나, 때와 만남을 말하는 낱말을 지우면 남는 것이 없다("수요일 7시에 합니다").
+  // 낱말을 되풀이하는 정규식("^(?:…)*$")으로 보면 숫자가 길게 이어진 글에서 멈추므로 지워서 본다. 긴 낱말부터 지운다
+  var WHEN_WORDS = new RegExp('[일이삼사오유육칠팔구시십]+(?:월|일)|\\d+|[월화수목금토일]요일|' + ('다음|이번|주|달|번|수업|레슨|피티|pt|시간|일정|예약|약속|날짜|오전|오후|저녁|아침|점심|밤|낮|새벽|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|시|분|월|일|반|회차|회|에는|에|엔|으로|로|은|는|이|가|을|를|도|와|과|및|까지|부터|그대로|같은|똑같이|동일하게|평소|처럼|대로|일찍|늦게|' +
+    '합니다|하기로|했습니다|하겠습니다|진행합니다|시작합니다|있습니다|없습니다|봅니다|뵙겠습니다|만납니다|예정입니다|예정|입니다|잡습니다|잡았습니다|정합니다|정했습니다|확정|변경|취소|옮깁니다|옮겼습니다|미룹니다|당깁니다|쉽니다|쉬고|그다음|휴무|휴강|방문|오십니다|옵니다|오시기로|늦지않게|맞춰서|맞춰').split('|').sort(function (a, b) { return b.length - a.length; }).join('|'), 'g'),
+    APPT_TALK = /상담|결제|재?등록|회원권|계약|환불|출장|휴가|연락|예약|(?:요일|\d시|오전|오후|저녁|아침|다음주|시간)(?:대|시간)?(?:으?로|을|를)?(?:옮[기긴겨겼깁길]|바[꾸꿉꿔꿨뀌뀝]|변경|미[루룹뤄뤘]|당[기겨겼깁길])/;
+  function notWorkout(text) { var t = L.evNorm(text); return APPT_TALK.test(t) || !t.replace(WHEN_WORDS, ''); }
+  // ---- 말한 숫자 ----
+  // 글에 나온 수(아라비아 숫자·한글 수 낱말)를 모두 모은다 → { '12': 1, '7.5': 1, … }. "이제"의 이, "팔"(신체) 같은 한 글자는 단위가 붙을 때만 센다.
+  var SINO = { '영': 0, '공': 0, '일': 1, '이': 2, '삼': 3, '사': 4, '오': 5, '육': 6, '륙': 6, '칠': 7, '팔': 8, '구': 9 };
+  var TENS = { '열': 10, '스물': 20, '스무': 20, '서른': 30, '마흔': 40, '쉰': 50, '예순': 60, '일흔': 70, '여든': 80, '아흔': 90 };
+  var ONES = { '하나': 1, '한': 1, '둘': 2, '두': 2, '셋': 3, '세': 3, '넷': 4, '네': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '여덜': 8, '아홉': 9 };
+  var ABOUT = { '한두': 1, '두세': 2, '서너': 3, '너댓': 4, '네댓': 4, '네다섯': 4, '대여섯': 5, '예닐곱': 6, '일고여덟': 7 };
+  // 십·백이 든 한자어 수 → 숫자. 읽을 수 없으면 -1
+  function sinoNum(w) {
+    var t = 0, c = 0, prev = false;
+    for (var i = 0; i < w.length; i++) {
+      var ch = w[i];
+      if (ch === '십' || ch === '백') { t += (c || 1) * (ch === '십' ? 10 : 100); c = 0; prev = false; }
+      else if (ch in SINO) { if (prev) return -1; c = SINO[ch]; prev = true; }
+    }
+    return t + c;
+  }
+  // 수 낱말의 글자가 든 다른 말: "단백질"은 100이 아니고, "가슴 열고"는 10이 아니며, "네 배에 힘"은 네 배가 아니다
+  var NOT_NUM = /단백질?|담백|[고공여자]백|백(?=화점|신|업|반)|피드백|컴백|여러분|십자(?=인대|가)|사회(?=생활|적|인|복지)|구분(?=해|하|되|\s?동작|없)|이분(?=은|이(?![가-힣])|이랑|도|들|께|한테)|백(?=\s?(?:스쿼트|스커트|런지|익스텐션|킥|로우))|쉰(?=\s?(?:다음|뒤|후|적|거|건|게))|열(?=심|고|어|려|린|리|정|받|이\s?(?:나|났|오르|올|많))|네\s배(?!로)|둘레|셋(?=업|팅)|넷플/g;
+  L.numsIn = function (text) {
+    var s = String(text == null ? '' : text), o = {}, D = '[일이삼사오육륙칠팔구]', U1 = '\\s?(?:킬로|키로|킬러|kg|초|분|회|세트|셋트|개|번|점)',
+      END = '$|[^가-힣]|에|으?로|까지|부터|정도|쯤|씩|도(?![가-힣])|만(?![가-힣])|이?요|예요|짜리|입니다|인데|이고',   // 수가 여기서 끝났다: "십 이제", "이십 이렇게"의 이는 수가 아니다
+      CNT = '\\s?(?:킬로|키로|킬러|kg|초|분|회|세트|셋트|개|번|장|칸|단계|라운드|바퀴|시간)';
+    try { s = s.normalize('NFC'); } catch (e) { }
+    s = s.toLowerCase().replace(/경사/g, '강도').replace(NOT_NUM, ' ');   // "경사 십오"의 사는 수가 아니다
+    function add(n) { if (n > 0) o[Math.round(n * 100) / 100] = 1; }
+    function each(re, fn) { var m, r = new RegExp(re, 'g'); while ((m = r.exec(s))) { if (!m[0]) { r.lastIndex++; continue; } fn(m); } }
+    // 소수: "7.5", "1.25", "7,5", "7 점 5". 띄어 쓴 쉼표·마침표 뒤와 두 자리 수는 이어서 말한 다른 수다("20, 25, 30", "20,25", "20. 5개")
+    each('(\\d+)(?:\\.(\\d\\d?)|(?:,|\\s?점\\s?)(\\d)(?!\\d))?', function (m) { add(+m[1]); if (m[2] || m[3]) add(+(m[1] + '.' + (m[2] || m[3]))); if (m[3]) add(+m[3]); });   // "8점 5개"의 5
+    each('(\\d+(?:\\.\\d+)?)\\s?(?:킬로|키로|kg)\\s?반', function (m) { add(+m[1] + 0.5); });
+    each('(열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)\\s?(하나|한|둘|두|셋|세(?!트)|넷|네|다섯|여섯|일곱|여덟|여덜|아홉)?', function (m) { add(TENS[m[1]]); if (m[2]) add(TENS[m[1]] + ONES[m[2]]); });
+    each('하나|둘|셋(?!트)|넷|다섯|여섯|일곱|여덟|여덜|아홉', function (m) { add(ONES[m[0]]); });
+    each('(한|두|세|네)' + U1, function (m) { add(ONES[m[1]]); });
+    // 원판 두 장, 한 칸 올려서, 세 라운드, 한 시간, 두 시에, 두 배로, 한 달 뒤. 한자어 수는 단계·라운드·주(이 주 뒤)에만 붙는다("사장님", "이 장비", "이 주에"는 수가 아니다)
+    each('(한|두|세|네)\\s?(?:장|칸|단계|바퀴|라운드|시간|가지|종목|셋|(?:시|배|달)(?=' + END + '))|(' + D + ')\\s?(?:단계|라운드|주(?=\\s?(?:뒤|후|동안|간|정도|차)))', function (m) { add(m[1] ? ONES[m[1]] : SINO[m[2]]); });
+    each('(?:강도|속도|레벨|난이도|알피이|rpe)[은는을를도]?\\s?(?!이\\s|이정도)(' + D + ')(?=' + END + ')', function (m) { add(SINO[m[1]]); });
+    each('열댓|삼대', function (m) { add(m[0] === '삼대' ? 3 : 15); });   // 열댓 개, 삼대 운동
+    each(D + '\\s?분의\\s?(' + D + ')', function (m) { add(SINO[m[1]]); });   // "삼분의 이 깊이로"의 이(삼은 "삼 분"으로 이미 읽는다)
+    each('템포[는를도]?\\s?(' + D + '(?:\\s?' + D + '){1,3})(?=' + END + ')', function (m) { m[1].replace(/\s/g, '').split('').forEach(function (c) { add(SINO[c]); }); });   // 템포 삼 일 일로
+    each('(원|' + D + ')\\s?알\\s?엠', function (m) { add(m[1] === '원' ? 1 : SINO[m[1]]); });
+    // 다른 수와 나란히 부른 한 글자 수: "팔에서 십이 회", "십이, 십, 팔로", "오 바이 오"
+    each('(?:^|[^가-힣])(' + D + ')(?:에서|부터|이나|나|,|\\s바이)\\s?(?=' + D + '?십|' + D + '(?:' + U1 + '|,|으?로)|열|\\d)', function (m) { add(SINO[m[1]]); });
+    each('(?:[십\\d]|십' + D + '|회|,\\s?' + D + '|\\s바이)(?:,\\s?|\\s|에서\\s?)(' + D + ')(?=,|$|으?로|까지|\\s?드롭)', function (m) { add(SINO[m[1]]); });
+    each('십((?:(?:,\\s?|\\s|에서\\s?)' + D + '){2,3})(?!,?\\s?' + D + ')(?=' + U1 + '|' + END + ')', function (m) { m[1].split('').forEach(function (c) { add(SINO[c]); }); });   // "십 팔 육으로"(10·8·6). "십 구 팔 칠 육 …"은 거꾸로 센 것이다
+    each('첫\\s?(?:세트|셋트|번째)', function () { add(1); });
+    // 덤벨을 부르는 한 글자 수: "육짜리", "칠로 갈게요". "일로 오세요", "이로", "팔로 당기세요"는 수가 아니다
+    each('(?:^|[^가-힣])(?:(' + D + ')\\s?짜리|([삼육])으로(?![가-힣])|([사오칠구])로(?![가-힣]))', function (m) { add(SINO[m[1] || m[2] || m[3]]); });
+    // 이어 부른 수: 붙여 쓴 뒤 글자는 앞 수의 것이고("십오 십이 십"), 띄어 쓴 뒤 글자는 다음 수의 앞 글자면(이+십) 떼어 둔다("이십 이십오 삼십")
+    var JOSA = '을|를|은|는|가|이?랑|하고|과|와|보다|밖에|프로|퍼센트|이?나(?![가-힣])|고(?![가-힣])|고요|이(?![가-힣])|이?(?:면|니까|죠|거든|네요|에요|라고|었)|였', LAST = '(?:' + D + '(?!' + D + '?[십백])|\\s' + D + '(?!\\s?[십백])(?=' + U1 + '|' + END + ')|\\s(?!팔)' + D + '(?=' + JOSA + '))?';
+    each('(?:' + D + '?\\s?백\\s?)?' + D + '?\\s?십' + LAST + '|' + D + '?\\s?백' + LAST, function (m) {
+      if (m.index && /^[일이삼사오육륙칠팔구]\s/.test(m[0]) && /[가-힣]/.test(s[m.index - 1])) m[0] = m[0].slice(2);   // "회원님이 십오 킬로"의 이는 조사다
+      var w = m[0].replace(/\s/g, ''), two = /^(.*백)\s(.*십.*)$/.exec(m[0]), far = /^[^십백]\s(십.*)$/.exec(m[0]);
+      add(sinoNum(w)); add(sinoNum(w.replace(/[일이삼사오육륙칠팔구]$/, '')));   // "십 이제"처럼 뒤 글자가 다른 말일 수 있다
+      if (two) { add(sinoNum(two[1])); add(sinoNum(two[2])); }   // "백 십오 회" = 115 또는 100 과 15
+      if (far) add(sinoNum(far[1].replace(/\s/g, '')));   // "팔 십 회"의 팔은 몸일 수 있다
+    });
+    each('(?!이번)(' + D + ')' + U1, function (m) { add(SINO[m[1]]); });   // "이번에는"의 이는 수가 아니다
+    each('((?:' + D + '?\\s?백\\s?)?' + D + '?\\s?십\\s' + D + '|[일이삼사오육륙칠팔구십백]+|영)\\s?[점쩜]\\s?(' + D + ')(?:(' + D + ')|\\s(' + D + ')(?=\\s?(?:킬로|키로|킬러|kg)))?', function (m) {
+      var v = sinoNum(m[1].replace(/\s/g, '')) + SINO[m[2]] / 10, c = m[3] || m[4]; if (!(v >= 0)) return; add(v); if (c) add(v + SINO[c] / 100);   // "이십 이 점 오"는 22.5, "일 점 이 오 킬로"는 1.25
+    });
+    each('([일이삼사오육륙칠팔구십백]+)\\s?(?:킬로|키로)\\s?반', function (m) { var v = sinoNum(m[1]); if (v >= 0) add(v + 0.5); });
+    // 어림수는 두 수를 다 말한 것이다: "두세 세트", "열두세 개", "삼사 세트", "십오륙 개", "사오십 킬로"("두세트"는 두 세트)
+    each('(?:(' + Object.keys(TENS).join('|') + ')\\s?)?(' + Object.keys(ABOUT).join('|') + ')(?!트|요)', function (m) { var n = (TENS[m[1]] || 0) + ABOUT[m[2]]; add(n); add(n + 1); });
+    // 받아쓰기가 띄어 적은 어림수("두 세 세트", "삼 사 세트", "사 오십 킬로")와 다른 말일 수 있는 것("두어 개", "세네 번", "너덧 개")은 세는 말이 붙은 것만. "이 삼십 초"의 이는 가리키는 말일 수 있다
+    each('(?:(' + Object.keys(TENS).join('|') + ')\\s?)?(한\\s두|두\\s세|세\\s네|네\\s다섯|두어|세네|너덧)(?=' + CNT + ')', function (m) { var n = (TENS[m[1]] || 0) + (ONES[m[2][0]] || 4); add(n); add(n + 1); });
+    each('(?:^|[^가-힣])(' + D + ')\\s(' + D + ')(십)?(?=' + CNT + ')', function (m) { var a = SINO[m[1]], k = m[3] ? 10 : 1; if (SINO[m[2]] !== a + 1 || (m[3] && a === 2)) return; add(a * k); add(a * k + k); });
+    each('(' + D + '?백)?(' + D + '?십)?(' + D + ')(' + D + ')(?:(십)|' + U1 + ')', function (m) {
+      var a = SINO[m[3]], h = m[1] ? sinoNum(m[1]) : 0, ten = m[2] ? sinoNum(m[2]) : 0; if (SINO[m[4]] !== a + 1) return;
+      add(h + (m[5] ? a * 10 : ten + a)); add(h + (m[5] ? a * 10 + 10 : ten + a + 1));
+    });
+    return o;
+  };
+  // 설명글에 든 무게·횟수. 아라비아 숫자와, 누가 읽어도 수인 우리말만 본다: 세는 말이 붙은 것("다섯 개씩", "세 세트", "이십 킬로")과 그 자체로 수인 것("삼십으로", "열다섯까지", "스물").
+  // 다른 말의 글자는 수로 읽지 않는다: "자세 점검", "열심히", "구분 동작", "백 스쿼트", "둘 다", "두 번째", "팔 회전", "오십견". "한 번 더", "한두 번"도 횟수가 아니다
+  var NUM_WORD = (function () {
+    var one = '(?:하나|한|둘|두|셋|세(?!트)|넷|네|다섯|여섯|일곱|여덟|아홉)', ten = '(?:열|스무|스물|서른|마흔|쉰|예순|일흔|여든|아흔)', d = '[일이삼사오육칠팔구]', kg = '(?:킬로|키로|kg|세트|셋트)',
+      cnt = '(?:초|분|회|개|번)(?=$|[^가-힣]|씩|로|으로|을|를|은|는|이|가|도|만|까지|부터|에|정도|쯤|이상|이하|동안|간)';
+    return new RegExp('\\d+(?:\\.\\d+|,\\d(?=\\s?(?:kg|킬로|키로)))?|(?:^|[^가-힣])(?:' + [
+      ten + '\\s?' + one, '(?:스물|서른|마흔|예순|일흔|여든|아흔|다섯|여섯|일곱|여덟|아홉)(?!\\s?번째)',
+      '(?!한\\s?번|한두)' + one + '+\\s?(?:' + kg + '|' + cnt + ')', ten + '\\s?(?:' + kg + '|' + cnt + ')',
+      '(?!이\\s?(?:세트|셋트))[일이삼사오육칠팔구십백]+\\s?(?:' + kg + '|초)', '(?!이\\s[번분])(?:[일이삼사오육칠팔구십백]\\s|[일이삼사오육칠팔구십백]{2,}\\s?)' + cnt,
+      '(?:' + d + '?백\\s?)?' + d + '십' + d + '?(?!견)', d + '백'].join('|') + ')', 'gi');
+  })();
+  function numsOf(t) { return (String(t).match(NUM_WORD) || []).map(function (w) { return Math.max.apply(null, Object.keys(L.numsIn(w)).map(Number)); }).filter(function (n) { return isFinite(n); }); }
+  // 설명글에 초로 적은 수: "90초", "육십 초"
+  function secsOf(t) { var o = {}; String(t).replace(/(\d+|[일이삼사오육칠팔구십백]+)\s?초/g, function (x, w) { o[/\d/.test(w) ? +w : sinoNum(w)] = 1; }); return o; }
+  // 분으로 말한 수: "일 분 반" → 1, 1.5 · "한 시간" → 60. 횟수나 무게와 섞지 않는다: "하나 둘 셋"은 3분이 아니고, "한 시간 수업"은 60킬로가 아니며, "일 분 반대쪽"의 반은 30초가 아니다
+  var HALF = '\\s?반(?=$|[^가-힣]|에|으?로|까지|정도|쯤|씩|만(?![가-힣])|이|예요|입니다|을|은|동안)';
+  function minsIn(text) {
+    var o = {}, t = String(text == null ? '' : text);
+    t.replace(new RegExp('(\\d+(?:\\.\\d+)?|(?:[일이삼사오육칠팔구십]\\s?)+)분(?!위기|배|홍|할|의|량|리|명|노|야|류|석)(' + HALF + ')?', 'g'), function (w, n, h) { Object.keys(L.numsIn(n + '분')).forEach(function (v) { o[v] = 1; if (h) o[+v + 0.5] = 1; }); });
+    t.replace(new RegExp('(한|두|세|네|\\d+)\\s?시간(' + HALF + ')?', 'g'), function (w, n, h) { n = (ONES[n] || +n) * 60; o[h ? n + 30 : n] = 1; });
+    if (/반\s?시간/.test(t)) o[30] = 1;
+    return o;
+  }
+  // 분으로 말한 시간인가: "일 분" = 60초, "일 분 반"·"일 분 삼십 초" = 90초. said·mins: 그 수를 말했는가, 그 분을 말했는가
+  function inMin(v, unit, said, mins) { return unit === 'min' ? !!mins(v) : unit === 'sec' && (!!mins(v / 60) || (!!mins(Math.floor(v / 60)) && !!said(v % 60))); }
+  // 이 운동의 무게·횟수 가운데 받아쓴 글에서 찾지 못한 것(e.ai.miss, 관문이 적어 둔다)을 "20kg", "15회"처럼 돌려준다. 고쳐 쓴 숫자는 빠진다.
+  L.numMiss = function (e) {
+    var a = e && isObj(e.ai) ? list(e.ai.miss) : [], sets = list(e && e.sets), out = [];
+    a.forEach(function (m) {
+      if (!isObj(m) || !sets.some(function (st) { return st && st[m.k] != null && st[m.k] !== '' && Number(st[m.k]) === m.v; })) return;
+      out.push(U.fnum(m.v) + (m.k === 'w' ? 'kg' : L.unitLabel(e.unit)));
+    });
+    return out;
+  };
+  // ---- 말로 정리한 숫자와 기록 ----
+  // 이미 확인한(또는 손으로 적은) 운동의 숫자를 트레이너가 말로 고쳐 말했을 때 쓴다. 앱이 기록을 스스로 바꾸지 않고 카드에서 묻는다(e.say).
+  // 적힌 세트를 견주는 값: 단위와 무게·횟수. 완료 표시는 보지 않는다.
+  L.numSig = function (e) {
+    var f = function (v) { v = U.num(v); return v == null ? '' : String(Math.round(v * 100) / 100); };
+    return ((e && e.unit) || 'rep') + '|' + L.filledSets(e || {}).map(function (x) { return f(x.w) + 'x' + f(x.r); }).join(' ');
+  };
+  // 카드에 물어볼 것: { rec: 기록한 숫자, said: 말한 숫자, q: 말로 정리한 글의 그 문장 } 또는 null. 물어본 뒤에 숫자를 손으로 고쳤으면 묻지 않는다.
+  L.sayDiff = function (e) {
+    var a = e && isObj(e.say) ? e.say : null;
+    if (!a || !list(a.sets).length || a.was !== L.numSig(e)) return null;
+    return { rec: L.setsSummary(e, !e.need), said: L.setsSummary({ unit: a.unit, sets: a.sets }, false) + (a.bare ? ' (맨몸)' : ''), q: String(a.q || '') };
+  };
+  // 말로 정리한 글이 몇 번째 세트의 숫자를 말하는가 → 세트마다 sp(말한 세트들)의 하나, 말하지 않은 세트는 null(기록대로). 어느 세트인지 알 수 없으면 null
+  //  "한 세트 더"는 뒤에 붙이고, "마지막 두 세트는"·"첫 세트는"·"두 번째 세트부터"는 그 세트만 바꾼다. "한 세트 줄였습니다", "오십까지 올렸습니다", "한 세트는 오십으로"는 어느 세트인지 모른다
+  //  N = 기록의 세트 수, one = 말한 것이 한 벌(세트마다 같다), told(글) = 말한 숫자(무게나 횟수)가 하나라도 그 글에 있는가
+  var SET_NO = '(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|[삼사오육칠팔구십]|\\d{1,2})\\s?', SETS = '(?:세트|셋트)', SET_NTH = '((?:첫|처음)(?:\\s?번째)?|마지막|' + SET_NO + '번째)\\s?';
+  // "한 세트 더 하자고 하셔서 했습니다"는 한 것이고, "한 세트 더 하자고 하니까 싫다고 하셨어요"는 하지 않은 것이다
+  var SET_DID = '\\s?(?:\\S+\\s)?\\S*(?:고\\s(?:하셔서|해서|하시길래|하길래|하시더니|하니까)|(?:원|요청|부탁|제안)하(?:셔서|시길래|시니까))\\s(?:(?!세트|셋트|못|안\\s|싫|거절|거부|말[렸리려]|[다라자냐]고\\s(?:했|하셨|하시))[^.,?!])*?(?:했|하셨|진행|하고\\s?(?:끝|마)|끝[냈내]|마[쳤쳐무]|채[웠우]|갔)';
+  var SET_MORE = new RegExp('추가로\\s?' + SET_NO + SETS + '|' + SET_NO + SETS + '(?:를|만|\\s?정도)?\\s?(?:더|추가)'),
+    // 하지 않은 세트: "한 세트 더 하려다", "한 세트 더 하셔도 될 것 같아요", "한 세트 정도는 더 할 수 있었을"
+    SET_UNDONE = new RegExp(SET_NO + SETS + '(?:를|만|는|\\s?정도는?)?\\s?(?:더는?|추가로?)(?!' + SET_DID + ')\\s?(?:못|안\\s|힘들|어려|무리[였일이라]|권[했하유]|필요|원하|욕심|가능(?!했|하셨)|\\S{0,4}려[고다했는던]|\\S{0,4}겠[다는지습]|\\S{0,4}고[는도]?\\s?싶|하기(?!도)|남[았는]|하는\\s?[거건게것]|(?:할|하실|해\\s?볼|해\\s?보실)래|(?:하|가|하시|가시|시키|늘리|추가하|진행하|채우|해\\s?보)(?:기로|자[고는\\s]|라고|시라고|시?죠)|(?:해|가|하셔|가셔|시켜|늘려|해\\s?[봐보])도\\s?[될되괜좋]|(?:하|했으|하시|하셨으|가|시키)면(?!서)|\\S{0,3}[할갈볼킬릴실을]\\s?(?:까|수|힘|여유|만|게|거|것|걸))', 'g'),
+    // "한 세트 더" 바로 뒤에 온, 했다는 말
+    SET_SURE = /^(?:[을를만]|로)?\s?(?:더\s?|추가로?\s?)?(?:\S*(?:로|게|히|개|씩|번|회|초)\s)*(?:(?:했|하셨)(?!으면|어야)|하시?고(?![는도]?\s?싶)|하시?니|해서|하셔서|하신|(?:진행|소화|수행|실시)\s?(?:했|하셨|하고|하니|해서)|추가|넣(?:었|으셨|고|어서)|끝[냈내]|마[쳤치]|갔|가셨|채[웠우]|버[텼티]|성공|완료|있습|있어요|도와|집중|이?요(?![가-힣])|입니다|[.,?!]|$)/,
+    SET_AIM = new RegExp(SET_NO + SETS + '(?:를|만|까지|\\s?정도)?\\s?(?:\\S{0,4}려[고다했는던]|할\\s?(?:예정|계획|생각)|(?:목표|계획|예정)(?!대로))', 'g'),   // "네 세트 하려고 했는데 마지막 세트는 못 했습니다"의 네 세트는 한 것이 아니다
+    // 하지 않은 차례: "마지막 세트는 못 했습니다", "네 번째 세트는 건너뛰었습니다". "못 하셨을 거예요", "못 하겠다고 하셨는데"는 아니다
+    SET_SKIP = new RegExp(SET_NTH + '(?:' + SET_NO + ')?' + SETS + '(?:를|는|은|도|만)?\\s?(?:(?:[^\\s.,?!]+\\s)?[^\\s.,?!]*(?:서|로|상|때문에)\\s)?(?:(?:하지\\s?)?(?:못|안)\\s?(?:했|하셨|하고|하신|채[웠우])(?!을)|하지\\s?(?:않(?:았|으셨|고)|못(?:했|하))|뺐|뺍니다|빼고\\s(?:했|하셨|진행|끝|마쳤)|건너|생략|포기|스킵|패스)'),
+    SET_PAST = new RegExp('((?:지난\\s?(?:주|번|시간|수업|달)|저번|예전(?!\\s?같)|처음\\s?[오왔])(?:(?!고\\s|는데|텐데|지만|다가|보다|던\\s|대로|[가-힣](?:[은린]|한)\\s\\S+로\\s)[^.,?!])*?)' + SET_NO + SETS, 'g'),   // 지난 수업의 세트 수: "저번에 네 세트 하고 힘들어하셔서"
+    SET_TIMES = new RegExp('((?:개|회|분|초)(?:\\s?씩)?|씩)\\s?(?!한)' + SET_NO + '번(?!\\s?(?:째|쉬|끊|나눠))|((?:개|회|분|초)\\s?씩)\\s?(한)\\s?번(?!\\s?(?:째|쉬|끊|나눠))', 'g'),   // "열 개씩 네 번", "일 분 세 번"도 세트 수다. 쉬거나 끊은 횟수는 아니다
+    SET_ROUND = new RegExp('((?:트랙|운동장|동네|공원|한강)\\S*\\s?)?' + SET_NO + '(?:바퀴|라운드|사이클)(?!\\s?(?:째|쉬|끊|걷|걸|뛰|달))', 'g'),   // "서킷으로 네 바퀴 돌았습니다"
+    // 세트 수 뒤에 와서 때를 말하는 말
+    SET_WHILE = /^\s?(?:쯤|정도)?\s?(?:부터(?![가-힣])|까지는?\s(?!못|안\s|무리|힘들|어려|어렵|(?:다\s)?(?:(?:했|하셨)(?!을)|하시?고\s|진행|소화|완료|성공|채[웠우]|끝[냈내]|마[쳤치무]|갔|가셨))|되(?:니|면|었|자|고)|됐|지나|넘|하(?:시)?니까?\s|하고부터|(?:하|끝내|마치)(?:시)?고\s?(?:나[서니면]|좀|잠깐|잠시|오래|한참|(?:\S+\s){0,2}쉬)|(?:할|하실|끝날|끝낼|마칠|(?:했|하셨|끝났|끝냈|마쳤)을)\s?때)/,
+    SET_ODD = new RegExp(SET_NO + SETS + '(?:를|는|은|만|이|가|도)?\\s?(?:덜|빼|뺐|빠[졌져진]|못|안\\s?[했하]|적게|줄[였여었어]|늘[렸려었어]|건너|생략|패스|쉬[었셨])'),
+    SET_TOP = /[\d일이삼사오육칠팔구십백개번회초로]\s?까지\s?(?:올|늘|갔|했|해|버[텼티틴]|채[웠우]|들었|성공)/,
+    SET_ODD1 = /(?:개|번|회|초|킬로)\s?밖에|(?:에서|부터)\s\S*(?:\s\S+)?로\s?(?:올|내|늘|줄)/,
+    SET_WHEN = /(?:처음|나중|마지막|막판|막바지|초반|중반|후반)에|(?:^|\s)끝에(?=\s)|마지막\s?(?:엔|은|만|거|건)|중간\s?(?:세트|셋트)|번째(?!\s?(?:운동|종목|동작|로))/g,
+    SET_MOVE = /올[렸리려]|내[렸리려]|늘|줄[이였여]|바[꾸꿨꾼]|추가|무겁게|가볍게/,
+    SENT = /[.?!](?=\s|$)|\n/, LATER = /(그\s?)?(?:다음|(?:^|[^가-힣])담)\s?(?:에|엔|으로\s?(?=[미넘])|(주|시간|번|수업|달|세션|레슨|피티|pt|회차|목표|부터))|나중에|(내일|모레|[월화수목금토일]요일)|(앞으로|이제부터)(?=[는도]?\s)/i;
+  // 끝소리: ㄹ = 8, ㅂ = 17, ㅆ = 20
+  function jong(c) { var n = c.charCodeAt(0) - 44032; return n >= 0 && n < 11172 ? n % 28 : -1; }
+  // 지나간 말이 있는가: 했·하셨·갔·올렸(ㅆ 받침. "겠"과 "있"은 아니다)
+  function past(t) { return t.split('').some(function (c) { return jong(c) === 20 && c !== '겠' && c !== '있'; }); }
+  // 하려던 것, 하고 싶어한 것, 해 보고 안 된 것, 하지 못한 것은 오늘 한 것이 아니다("오십 도전하려다가 못 했고 다음에"). "여덟 개밖에 못 했고"는 한 것이다
+  // 들은 말("힘들다고 하셨고")과 지난 일을 꾸미는 말("지난번에 했던")은 했다는 말이 아니다
+  var NOT_YET = new RegExp('(?:[하가들보]고[는도]?\\s?)?싶[가-힣]*(?:\\s?(?:했|하[셨셔])[가-힣]*)?|[할갈볼들올릴]\\s?(?:거|건|것|계획|예정|생각|작정|참)(?:이)?[였었]\\S*|(?:기로|려[고구]?|[할갈볼들올릴]까|자[고구]|달라고|(?:겠|[한간린운든])다[고구])\\s?(?:말씀\\s?)?(?:했|하[셨셔]|드렸)[가-힣]*|려다가?(?:\\s?(?:못|안)\\s?\\S*)?' +
+      '|(?:(?:도전|시도)[가-힣]*(?:\\s?봤[가-힣]*)?|봤는데|봤지만)\\s(?:(?:잘|아직|결국)\\s)?(?:안\\s?[되돼됐]|못|실패)\\s?\\S*|욕심[가-힣]*|말렸[가-힣]*|(?:상태|컨디션|경과)\\S*\\s?[보봐]\\S*|(^|[^에]\\s)(?:못|안)\\s?(?:했|하셨|갔)[가-힣]*', 'g'),
+    HEARD = /[다라]고\s?(?:말씀\s?)?(?:했|하셨|드렸)[가-힣]*|[가-힣]*[했셨였었갔]던/g,
+    DID = /성공|완료|마무리\s?하시?고|밖에|[더보]니|[해려]\s?보시?고|(?:세트|셋트|[개번회초분로씩다잘만게히])\s?(?:하셔서|해서|하시?고(?!\s?싶))/;
+  // 하려는 말("갈게요", "올릴 거예요", "가겠습니다", "가기로 했어요", "해 보자고 했습니다", "미뤘습니다")이 끝나는 자리. 없으면 -1
+  function wants(t) {
+    var m, i = -1, re = /([가-힣])\s?(?:[게께](?=요|\s*$)|거[예에고구니라야죠]|겁니|건데|걸요|것\s?같|까(?=요|\s*$|\s?[합해하싶봐])|생각|수\s?있)/g;
+    while (i < 0 && (m = re.exec(t))) if (jong(m[1]) === 8) i = re.lastIndex;
+    if (i < 0 && (m = /(?:[자다라]고|[걸거]로|려[고구]|기로)(?:요|\s*$|\s?(?:정|결정|말씀|얘기|약속)?\s?(?:했|하셨|드렸|하였))|겠|기로|(?:예정|계획|목표)(?!한|했던|하신|하셨던|로\s?한)|도전(?!\s?(?:했|하셨|하셔|해서|하고|성공))|려\s?보(?!셨|았|였|니)|해\s?(?:보(?!셨|았|였|니)|봅|봐)|미(?:루|뤘|뤄|룰|룹)|넘[겼기길깁]/.exec(t))) i = m.index + m[0].length;
+    return i < 0 ? i : i + /^[가-힣]*/.exec(t.slice(i))[0].length;
+  }
+  // 했다는 말이 있는가. 하려던 것과 들은 말은 빼고 본다
+  function did(t) { t = t.replace(NOT_YET, '$1|').replace(HEARD, ' '); return past(t) || DID.test(t); }
+  // 한 문장을 [오늘 이야기, 다음 이야기]로 나눈다: "다음에는 한 세트 더 하겠습니다"는 오늘 이야기가 아니고, "오십으로 했고 다음에는 육십으로 갈 거예요"는 앞 마디만, "다음 주에 대회 나갈 거라서 오십으로 했어요"는 뒷마디만 오늘 이야기다.
+  // "다음에 오십으로 했고요", "그다음에 육십이요"는 차례를 말한 것이고, "다음 주에는 육십이요", "다음에는 육십으로 갑니다"는 다음 이야기다. 어느 쪽인지 모르면 오늘 이야기로 둔다: 말한 숫자가 말없이 사라지지 않게
+  function later(t) {
+    var m = LATER.exec(t); if (!m) return [t, ''];
+    var h = t.slice(0, m.index), z = t.slice(m.index), e = wants(z), w = wants(h), rest = '', day = (m[2] || m[3]) && /^(?:에|엔|은|는|부터)/.test(z.slice(m[0].length));
+    if (m[4] && e < 0 && !/(?:면\s?[되돼됩될]\S*|세요|시다)[\s,~.]*$/.test(z)) return [t, ''];   // "무릎이 앞으로 나갑니다"
+    if (e >= 0) { if (past(z.slice(e))) { rest = z.slice(e); z = z.slice(0, e); } }
+    else if (past(z) || !(day || /목표|계획|예정/.test(h) || (!m[1] && /^다음\s?에요?[\s,~]*$|(?:[^입\s]니다|시다|세요|[^이\s](?:죠|지요)|까요|[가해와봐려여워돼줘내]요|[하가보리]자)[\s,~]*$/.test(z)))) return [t, ''];
+    // "오십으로 했고 육십은 다음으로 미뤘습니다": 한 일을 말하고 맺은 마디까지는 오늘 이야기이고, 그 뒤에 이어진 말만 어느 쪽인지 본다
+    var p = /^(.*[^\s](?:고|는데|지만|며|[요다죠])[,.]?\s)\S/.exec(h.replace(NOT_YET, function (x, a) { a = a || ''; return a + x.slice(a.length).replace(/[^|]/g, '|'); })), b = '';
+    if (p && did(h.slice(0, p[1].length))) { b = h.slice(0, p[1].length); h = h.slice(b.length); w = wants(h); }
+    var q = h.replace(NOT_YET, '$1|'), heard = q.replace(HEARD, ' '), done = did(h), own = Object.keys(L.numsIn(z)).length > 0;
+    var cut = done || /(?:[고며요다죠]|[^에]서|는데|지만|니까|(?:킬로|키로|kg|개|회|번|초|분|세트|셋트)씩?\s?,),?\s*$/i.test(h);
+    if (!done && !own && (heard !== q || /(?:서|니|니까|때문에|라),?\s*$/.test(h))) cut = false;   // "오십은 힘드셔서 다음에 하기로 했습니다"는 다음 이야기이고, "오십이 가벼우셔서 다음에는 오십오로"의 앞은 오늘 이야기다
+    if (!cut && !/(?:로|을|를|에|은|는|이|가|도|만|랑|까지|부터)\s*$/.test(h)) cut = own && Object.keys(L.numsIn(h)).length > 0;   // "오십 킬로 열두 개 다음에는 육십으로 갈게요"는 두 이야기이고, "육십 킬로 다음에 할게요"는 다음 이야기다
+    return cut && (done || (q === h && w < 0)) ? [b + h + ' ' + rest, z] : [b + rest, h + z];
+  }
+  function setAt(text, sp, N, one, told, news) {
+    var t = text.replace(/(^|[^지])막(?=(?:세트|셋트))/g, '$1마지막 ').replace(/(^|\s)끝\s(?=(?:세트|셋트))/g, '$1마지막 ').replace(/[^\s.,]+\s?(?:세트|셋트)(?:가|는)?\s?(?:아니(?:라|고)|말고)/g, function (w) { return /^(?:첫|처음|마지막|\S*번째)/.test(w) ? w : ' '; }).replace(SET_UNDONE, ' ').replace(SET_AIM, ' ').replace(SET_PAST, '$1 ').replace(SET_TIMES, function (w, a, b, c, d) { return (a || c) + ' ' + (b || d) + ' 세트'; }).replace(SET_ROUND, function (w, a, b) { return a ? w : b + ' 세트'; }).replace(/([한두])\s?세트\s\1\s?세트/g, '세트마다'), all = [], l = [], out = [], m, k, n, i, re, a, lost, vague = false, doubt = -1, mute = sp.every(function (x) { return x.w == null && x.r == null; });
+    t = t.replace(/(첫|둘|셋|넷|다섯|여섯)째/g, function (w, k) { return ({ '둘': '두', '셋': '세', '넷': '네' }[k] || k) + ' 번째'; });   // "둘째 세트"
+    t = t.replace(new RegExp(SET_NO + SETS + '째', 'g'), '$1 번째 세트');   // "세 세트째부터 자세가 무너졌습니다"
+    t = t.replace(mute ? /(\d)\s?(?:세트|셋트)(?=\s?부터)/g : /(\d)\s?(?:세트|셋트)(?=\s?(?:부터|까지))/g, '$1번째 세트');   // "2세트부터"는 두 번째 세트부터다
+    function no(w) { return Number(w) || ONES[w] || TENS[w] || sinoNum(w); }
+    function fill(n, f) { for (i = 0; i < n; i++) out.push(f(i) || null); return n > 0 && n <= 20 ? out : null; }
+    function every() { return sp[0]; }
+    function tell(x) { return one && news.length ? news.some(function (q) { return told(x, q); }) : told(x); }   // 기록과 다른 숫자를 말했는가
+    function same(o) { return o.every(function (x) { return x.n === o[0].n; }) ? o[0].n : NaN; }
+    // i~z 의 "세 세트"가 오늘 한 세트 수를 말한 것인가: 1 = 그렇다, 0 = 소감이다("두 세트쯤 되니까 땀이", "두 세트는 혼자 하셨습니다"), NaN = 모른다("두 세트 하고 물을 드셨습니다").
+    // 세트 수로 맺은 말("세 세트 했습니다", "세 세트요", "세 세트 모두")이거나, 같은 마디에서 무게·횟수를 말했거나("오십으로 세 세트"), 처음 꺼낸 말이어야 한다
+    function counted(i, z) {
+      var h = t.slice(0, i), a = t.slice(z), c = h.split(/[.,?!]\s|(?:고|[는인]데|지만|다가|서|[요다죠])\s/), own = !mute && (told(c[c.length - 1]) || told(/^(?:\s?\S+){0,3}/.exec(a.split(/[.,?!]\s/)[0])[0]));
+      if (SET_WHILE.test(a)) return 2;
+      if (/^\s?(?:쯤|정도)?(?:\s?만에|\s?남[^\s]*|\s?정도는\s|\s?이상은\s)/.test(a) || /(?:나머지|다른|개인|남은)\s?(?:운동|종목)|집에서|숙제|혼자(?!서도)|스트레칭|목표|계획|예정|원래/.test(c[c.length - 1])) return 0;
+      if (own || /^(?:를|은|는|만|로|으로|씩|이나|까지[는만]?)?\s?(?:(?:오늘|이번)\S*\s)?(?:(?:다|모두|전부|내내|중)(?![가-힣])|중에|에서\s?(?:멈|끝|끊|그만|마)|하(?:고|시고)\s*(?:$|\.|끝|마[쳤치무]|그만|멈|나왔|넘어)|(?:정도|쯤)?\s?(?:(?:잘|[가-힣]+[게히])\s?)?(?:$|[.,?!]|했|하셨|하였|합니다|해서|해\s?(?:봤|보셨)|진행|실시|수행|소화|완료|끝[냈냅]|마[쳤쳐무]|채[웠우]|성공|이?요|이?고요|입니다|이었|였|이고|이에요|예요|돌[았고]|갔|더|추가|덜|빼|뺐|빠|못|안|적게|줄|늘|건너|생략|패스|쉬[었셨]))/.test(a)) return 1;
+      return /^\s?(?:하(?:고|시고|며)|한\s?(?:뒤|다음|후)|끝[내나])/.test(a) ? (mute && c.length < 2 ? 1 : NaN) : c.length < 2 ? 1 : 0;
+    }
+    // "한 세트 더"는 뒤이어 했다고 말했을 때 더한다. 했는지 모르는 말이면 답의 줄 수를 따르고, 한 줄짜리 답이면 알 수 없다(뒤에서 모두 몇 세트인지 말했으면 그것을 따른다)
+    t = t.replace(new RegExp(SET_MORE.source, 'g'), function (w, x, y) {
+      var i = arguments[arguments.length - 2], a = t.slice(i + w.length), p = t.slice(0, i).match(new RegExp(SET_NO + SETS, 'g'));
+      if (SET_SURE.test(a) || new RegExp('^' + SET_DID).test(a) || (sp.length > 1 && !(!one && p && p.length === sp.length) && sp.length === (p ? no(new RegExp(SET_NO).exec(p.pop())[1]) : N) + no(x || y))) return w;
+      if (sp.length < 2 && doubt < 0) doubt = i;
+      return ' ';
+    });
+    // 모두 몇 세트인가: a~z 자리 밖에서 말한 세트 수. 말하지 않았으면 기록대로
+    function total(a, z) { var o = all.filter(function (x) { return x.i < a || x.i >= z; }); return o.length ? same(o) : N; }
+    // "한 세트에 열두 개", "한 세트씩 번갈아", "한 세트 끝날 때마다"는 세트 수가 아니다
+    re = new RegExp(SET_NO + SETS + '(?!\\s?(?:에|당|씩(?!만)|마다|끝나면|\\S{1,3}\\s때))|(두|세|네|다섯|여섯|\\d{1,2})\\s?' + SETS, 'g');
+    while ((m = re.exec(t))) {
+      n = no(m[1] || m[2]); a = /(한|두|세|네|다섯|대|[이삼사오])\s?$/.exec(t.slice(0, m.index));
+      // "세네 세트", "두 세 세트", "삼사 세트"는 어림수다: 기록이 그 안이면 묻지 않고, 아니면 어느 쪽인지 모른다
+      if (a && (a[1] === '대' ? 5 : no(a[1])) === n - 1 && /[이삼사오]/.test(a[1]) === /[일이삼사오육]/.test(m[1] || m[2])) { if (N && N !== n && N !== n - 1) return null; continue; }
+      if (n >= 1 && n <= 12) all.push({ n: n, i: m.index, z: re.lastIndex, k: counted(m.index, re.lastIndex), rest: /(?:나머지|남은)\s?$/.test(t.slice(0, m.index)) });
+    }
+    // 때를 말한 것("세 세트쯤 되니까", "네 세트 할 때까지")은 기록보다 많을 때만 세트 수다: 적어도 그만큼은 했다
+    n = all.some(function (x) { return x.k === 1; }) ? 0 : all.reduce(function (o, x) { return x.k === 2 && x.n > Math.max(o, N) ? x.n : o; }, 0);
+    if (N && (one || sp.length < N) && all.some(function (x) { return x.k === 2 && x.n < N && x.n !== sp.length && !mute && tell(t.slice(x.z).split(SENT)[0]); })) return null;   // "두 세트 하고 나서 오십으로 올렸습니다"
+    all.forEach(function (x) { if (x.k === 2) x.k = x.n === n ? 1 : 0; });
+    // 모델이 그 수만큼 줄을 적었으면 소감이 아니라 세트 수다("두 세트 남기고 그만했습니다"를 두 줄로 적은 답)
+    if (sp.length > 1 && all.every(function (x) { return x.k !== 1; })) all.forEach(function (x) { if (x.n === sp.length) x.k = 1; });
+    all = all.filter(function (x) { return x.k !== 0; });
+    if (N && doubt >= 0 && !all.some(function (x) { return x.k === 1 && x.i >= doubt; })) return null;
+    re = new RegExp(SET_NTH + '(?:(?:' + SET_NO + ')?' + SETS + '(?:째)?(\\s?부터|\\s?까지)?|(부터))', 'g');
+    if (N) while ((m = re.exec(t))) l.push({ i: m.index, end: re.lastIndex, k: m[3] ? no(m[3]) : 1, nth: /^[첫처]/.test(m[1]) ? 0 : m[1] === '마지막' ? -1 : no(m[2]) - 1, from: /부터/.test(m[4] || m[5] || ''), to: /까지/.test(m[4] || '') });
+    // 차례는 말했지만 그 문장에 숫자가 없으면 소감이다: "오십으로 했습니다. 마지막 세트에서 힘들어하셨습니다"의 오십은 모든 세트의 것이다.
+    // "오십으로 마지막 세트 했습니다"는 그 세트의 것이고, "오십으로 했고 마지막 세트는 내렸습니다"는 얼마로 내렸는지 모른다
+    for (i = l.length - 1; i >= 0; i--) {
+      a = l[i]; re = t.slice(a.end, l[i + 1] ? l[i + 1].i : t.length); m = re.split(SENT)[0];
+      if (((/^만/.test(re) && a.to && mute) || /^에서\s?(?:멈|끝|그만|마[쳤무])/.test(re)) && a.nth >= 0) { all.push({ n: a.nth + a.k, i: a.end, z: a.end, k: 1 }); continue; }   // "세 번째 세트까지만 했습니다"
+      // 기록과 다른 숫자를 말한 자리여야 한다: "사십오로 했고 마지막 세트는 열 개 겨우 채우셨습니다"의 열 개가 기록과 같으면 사십오는 모든 세트의 것이다
+      a.join = !!l[i + 1] && /^\s?(?:이?랑|하고|과|와|및|,)\s?$/.test(re);
+      a.has = a.join ? l[i + 1].has : !mute && tell(m);
+      // "첫 세트는 웜업이었고 나머지 두 세트는 오십으로": 뒤 마디의 숫자는 그 세트가 아니라 나머지 세트의 것이다
+      n = /^(.*?(?:고|며|는데|지만|서|,))\s(.*)$/.exec(m);
+      if (a.has && !mute && !a.from && n && !told(n[1])) {
+        a.warm = /웜\s?업|워밍업|몸\s?풀|가볍게|연습/.test(n[1]); k = /나머지|남은\s?(?:세트|셋트|[두세네])|그\s?(?:다음|뒤|후|이후)|이후/.test(n[2]); a.out = a.warm || k;
+        if (a.warm && !k && all.some(function (x) { return x.i > a.end && x.n === N; })) { a.out = a.has = false; continue; }   // "첫 세트는 웜업이었고 오십으로 세 세트": 몸 푼 세트는 기록에 없다
+      }
+      if (a.has || mute) continue;
+      if (/^(?:은|는|를|을|만|도)?\s?(?:했|하셨|진행|올[렸리]|갔|끝)/.test(re) && told(t.slice(0, a.i).split(/[.,?!]\s|[다요죠음임고데며만서]\s/).pop())) a.has = true;
+      else if (SET_MOVE.test(m) && !told(m)) vague = true;
+    }
+    lost = l.filter(function (x) { return !x.has; }); l = l.filter(function (x) { return x.has; });
+    // 기록보다 뒤의 차례를 말했으면 적어도 그만큼은 했다: "네 세트째는 힘들어하셨어요". 하지 않은 차례는 아니다
+    n = SET_SKIP.test(t) ? 0 : lost.reduce(function (o, x) { return Math.max(o, x.nth + x.k); }, 0); if (n > N && !all.some(function (x) { return x.k === 1; })) all.push({ n: n, i: t.length, z: t.length, k: 1 });
+    function inNth(o) { return function (x) { return o.some(function (y) { return x.i >= y.i && x.i < y.end; }); }; }
+    // "세 세트 했는데 두 세트는 열 개, 한 세트는 여덟 개"의 세 세트: 나머지(와 차례로 말한 k 세트)를 더한 것과 같으면 모두 몇 세트인지를 말한 것이다
+    function whole(o, k) { var s = o.reduce(function (p, x) { return p + x.n; }, k), q = o.filter(function (x) { return x.n * 2 === s && !/^[은는]\s/.test(t.slice(x.z)); }); return o.length + (k ? 1 : 0) > 2 && q.length === 1 ? q[0] : null; }
+    all = all.filter(function (x) { return !inNth(lost)(x); });
+    m = null;
+    if (N && (m = SET_MORE.exec(t))) {
+      // "세 세트 하고 한 세트 더 해서 총 네 세트"의 네 세트는 모두 더한 것이다
+      k = no(m[1] || m[2]); n = total(m.index, m.index + m[0].length); a = whole(all.filter(function (x) { return x.i < m.index || x.i >= m.index + m[0].length; }), k); n = a ? a.n : n === N || n === N + k ? N + k : n + k === N ? N : 0;
+      if (n && sp.length === n && n !== k) return sp;
+      re = all.filter(function (x) { return x.i < m.index; }).pop();
+      if (all.length < 2 && /(?:지난\s?(?:주|번|시간|수업|달)|저번|예전)\S*보다\s[^.,?!]*$/.test(t.slice(0, m.index))) return null;   // "지난주보다 한 세트 더 했습니다": 기록에 이미 넣었는지 모른다
+      if (n && one) {
+        // "오십으로 (세 세트) 하고 한 세트 더"의 오십은 모든 세트의 것이고, "오십으로 한 세트 더"의 오십은 더한 세트의 것이다. 새로 말한 무게와 횟수가 앞뒤로 갈리면 알 수 없다
+        a = news.map(function (q) { return told(t.slice(re ? re.z : 0, m.index).split(/[.?!]\s|(?:하|했|하시|하셨)고\s|하다가\s|(?:[요다죠]|개|회|번|씩),\s/).pop() + t.slice(m.index), q); });
+        return a.indexOf(true) < 0 ? fill(n, every) : a.indexOf(false) < 0 ? fill(n, function (i) { return i < n - k ? null : sp[0]; }) : null;
+      }
+      if (n && sp.length === k && !(!one && all.length === k && all.reduce(function (o, x) { return o + x.n; }, 0) === n && told(t.slice(0, all[0].i)))) return fill(n, function (i) { return i < n - k ? null : sp[i - n + k]; });
+      if (one) return null;
+    }
+    if (!m && (one || sp.length < N) && (vague || (N > 1 && /(?:세트|셋트)\s?마다\s[^.,?!]*(?:올|내|늘|줄)/.test(t)))) return null;   // "세트마다 오 킬로씩 올렸습니다"
+    // "마지막 세트는 시간 때문에 못 했습니다": 답의 줄 수가 말한 세트 수(없으면 기록)와 같거나 그만큼 적으면 그 줄들이 한 세트이고, 아니면 몇 세트를 했는지 모른다
+    if (N > 1 && !m && !l.length && (a = SET_SKIP.exec(t)) && !(sp.length < 2 && a[2] && no(a[2]) > N)) { n = all.length ? same(all) : N; k = a[3] ? no(a[3]) : 1; return sp.length > 1 && (sp.length === n || sp.length === n - k) ? sp : null; }
+    if (N && !m && (a = SET_ODD.exec(t))) {
+      // "한 세트 빼고 두 세트만", "한 세트 늘려서 네 세트", "두 세트만 하고 한 세트는 못 했습니다"는 모두 몇 세트인지 말한 것이다. "세 세트 중에 한 세트는 못 했습니다"는 아니다
+      all = all.filter(function (x) { return x.i >= a.index + a[0].length || (x.i < a.index && /^(?:만|로)/.test(t.slice(x.z))); });
+      if (!all.length) return null;
+    }
+    if (m) l = [];
+    if (l.length) {
+      a = all.filter(function (x) { return !inNth(l)(x); }); k = l.reduce(function (o, x) { return o + x.k; }, 0); re = a.filter(function (x) { return x.rest; });
+      // 모두 몇 세트인가: "첫 세트 열두 개, 나머지 두 세트는 여덟 개"는 세 세트, "두 세트 하고 마지막 세트는"은 그 세트까지 더해 기록과 같으면 기록대로
+      i = re.length ? null : whole(a, k); n = i ? i.n : re.length ? k + same(re) : a.length ? same(a) : N;
+      if (!i && !re.length && a.length && n < N) n = n + k === N ? N : NaN;
+      l.forEach(function (x) {
+        var p = x.nth < 0 ? n - x.k : x.nth; x.ok = p >= 0 && p + x.k <= n; x.p = p; x.z = x.from ? n : p + x.k; if (x.to) x.p = 0;
+        if (/^(?:를|은|는)?\s?(?:하고|끝나고|끝내고|마치고|지나고|이?후|뒤|다음)(?!\s?(?:첫|처음|마지막|[한두세네다여일아열]\S*\s?번째))/.test(t.slice(x.end))) { x.p = x.z; x.z = n; }   // "첫 세트 하고 오십으로 올렸습니다"
+        else if (/^\s?전까지/.test(t.slice(x.end))) { x.z = x.p; x.p = 0; }   // "마지막 세트 전까지는 열두 개씩"
+        else if (/^(?:만|를)?\s?(?:빼고|제외|외에|말고)/.test(t.slice(x.end))) x.out = true;   // "첫 세트 빼고 다 삼십오로"
+      });
+      for (i = l.length - 2; i >= 0; i--) if (l[i].join && l[i + 1].out) l[i].out = true;   // "첫 세트랑 마지막 세트 빼고"
+      if (n > N && l.some(function (x) { return x.warm; })) return null;   // 기록보다 많으면 몸 푼 세트의 무게를 모른다
+      if (!l.every(function (x) { return x.ok; })) return !one && sp.length > N && l.every(function (x) { return x.nth < sp.length; }) ? sp : null;
+      if (sp.length === n && n > 1) return sp;
+      l.sort(function (a, b) { return a.p - b.p; });
+      var at = function (i) { var o = -1, j, q; for (j = 0; j < l.length; j++) { q = i >= l[j].p && i < l[j].z; if (l[j].out ? q : false) return -1; if (o < 0 && (l[j].out || q)) o = j; } return o; };
+      if (one) return fill(n, function (i) { return at(i) >= 0 ? sp[0] : null; });
+      if (sp.length === l.length) return fill(n, function (i) { return at(i) >= 0 ? sp[at(i)] : null; });
+      re = at(0) >= 0;
+      if (l.length === 1 && sp.length === 2 && (!l[0].p || l[0].z === n)) return fill(n, function (i) { return sp[(at(i) >= 0) === re ? 0 : 1]; });   // "첫 세트는 사십, 나머지는 오십"
+      return sp.length > n ? sp : null;
+    }
+    // 세트 수를 말한 것인지 모르는 말은 다른 말이 세트 수를 알려 주면 버리고, 그것뿐인데 기록과 다르면 묻지 않고 알리기만 한다
+    a = all.filter(function (x) { return x.k === 1; });
+    if (one && !a.length && all.some(function (x) { return x.n !== N; })) return null;
+    all = a;
+    if (!one) {
+      // "사십으로 두 세트, 오십으로 한 세트"를 두 줄로 적은 답은 그 수만큼 늘린다. "1세트 사십, 2세트 오십"은 세트의 차례이고, 같은 줄이 이어진 답은 이미 세트마다 한 줄이다
+      m = whole(all, 0); if (m && sp.length === m.n && !told(t.slice(0, m.i))) return sp;
+      if (m && sp.length === all.length - 1) all = all.filter(function (x) { return x !== m; });
+      if (all.length === sp.length && !sp.some(function (x, p) { return p && x.w === sp[p - 1].w && x.r === sp[p - 1].r; }) && (/[한두세네]\s?(?:세트|셋트)/.test(t) || !all.every(function (x, p) { return x.n === p + 1; }))) { all.forEach(function (x, p) { for (i = 0; i < x.n; i++) out.push(sp[p]); }); return out; }
+      n = all.reduce(function (o, x) { return o + x.n; }, 0);
+      return sp.length >= N || ((n === sp.length || all.some(function (x) { return x.n === sp.length; })) && !/마지막(?:에|엔|은)/.test(t)) ? sp : null;   // "오십으로 두 세트 하고 마지막은 사십으로"를 두 줄로 적은 답은 몇 세트인지 모른다
+    }
+    // 한 세트에만 붙는 말인가: "마지막에 여덟 개", "두 번째는 오십으로", "사십에서 오십으로 올렸습니다". 모두 몇 세트인지를 그 숫자에 붙여 말했으면("마지막에 스쿼트 오십으로 세 세트", "오십으로 올려서 세 세트") 모든 세트의 것이다
+    function oneOf() {
+      var q = t.replace(/(?:지난\s?(?:주|번|시간|수업|달)|저번|원래|기존|평소)[^.,?!]{0,14}?에서\s/g, ' '), c, m = SET_ODD1.exec(q);
+      if (m && (/밖에/.test(m[0]) || !((c = new RegExp('^\\S*\\s(?:다\\s)?' + SET_NO + SETS).exec(q.slice(m.index + m[0].length))) && no(c[1]) >= N))) return true;
+      SET_WHEN.lastIndex = 0;
+      while ((m = SET_WHEN.exec(t))) {
+        c = t.slice(m.index).split(SENT)[0].split(/,\s|(?:고|는데|지만|다가|서|[요죠])\s/).filter(tell)[0];
+        if (c && !(c.match(new RegExp(SET_NO + SETS, 'g')) || []).some(function (w) { return no(new RegExp(SET_NO).exec(w)[1]) >= N; })) return true;
+      }
+      m = /그\s?다음에?\s/.exec(t);   // "사십으로 하고 그다음에 오십으로"를 오십으로만 적은 답
+      return !!m && Object.keys(L.numsIn(t.slice(0, m.index))).length > 0 && told(t.slice(m.index).split(SENT)[0]);
+    }
+    var part = all.some(function (x) { return x.n < N && !(sp.length > 1 && sp.length === x.n) && /^(?:(?:는|은|만)(?!\s?(?:했|하고|하셨|진행|끝))|\s?(?:하고\s나|끝나|끝내))/.test(t.slice(x.z)); });   // "두 세트 하고 나서 많이 힘들어하셨습니다"
+    // "네 번 했습니다", "네 바퀴 돌았습니다": 그 수만큼 줄을 적은 답이면 세트 수를 말한 것이다
+    // 답의 줄 수가 기록과 다른데 세트 수를 말하지 않았으면 몇 세트인지 모른다
+    a = N && !all.length && (sp.length !== N || !mute) && (t.match(new RegExp(SET_NO + '번(?!\\s?(?:째|쉬|끊|나눠|더|정도))', 'g')) || []).map(function (w) { return no(new RegExp(SET_NO).exec(w)[1]); });
+    if (a && sp.length > 1 && sp.length !== N) return a.indexOf(sp.length) >= 0 ? sp : mute ? fill(N, every) : null;
+    if (a && sp.length < 2 && sp[0].r != null && a.length && a.every(function (x) { return x !== N && x !== sp[0].r; }) && /번\s?(?:했|하셨|진행|반복|이?요|입니다)/.test(t)) return null;   // "네 번 했습니다, 열 개씩이요"
+    if (sp[0].w == null && sp[0].r == null) { if (part || !all.length) return fill(N || 1, every); }   // 무게도 횟수도 세트 수도 말하지 않았다
+    else if (N > 1 && (part || SET_TOP.test(t) || oneOf())) return null;
+    m = whole(all, 0); n = m ? m.n : N || all.length ? total(0, 0) : new RegExp(SET_NTH + '(?:' + SET_NO + ')?' + SETS).test(t) ? 0 : sp.length;   // 숫자 없이 완료만 눌러 둔 줄: 말한 대로
+    return fill(n || (sp.length > 1 && all.some(function (x) { return x.n === sp.length; }) ? sp.length : 0), every);
+  }
+  // 말한 숫자(모델이 옮긴 raw.sets)를 기록(rec = 완료한 세트들)과 합친다. 말하지 않은 무게·횟수·세트 수는 기록에서 가져온다.
+  // text = 그 운동을 말한 부분. 거기에 없는 숫자가 있거나 어느 세트인지 알 수 없으면 { bad: true }, 기록과 같으면 null, 다르면 { unit, sets, bare }
+  L.saidSets = function (rec, unit, raw, text) {
+    rec = list(rec); raw = isObj(raw) ? raw : {}; unit = unit || 'rep'; text = String(text || '').split(SENT).map(function (x) { return later(x)[0]; }).join('. ');   // 다음 수업의 숫자를 오늘 것으로 적은 답은 말하지 않은 숫자를 적은 것과 같다
+    var has = L.numsIn(text), mins = minsIn(text), noW = /맨몸|무게\s?없이|빈\s?손/, u = unitOf(raw.unit, unit), bad = false, rSaid = false;
+    function mine(k, v) { return rec.some(function (x) { return U.num(x[k]) === v; }); }
+    function saidR(v) { return !!has[v] || inMin(v, u, function (n) { return has[n]; }, function (n) { return mins[n]; }); }
+    var sp = list(raw.sets).slice(0, 10).map(function (s) {
+      var w = isObj(s) ? U.num(s.w) : null, r = isObj(s) ? U.num(s.r) : null;
+      if (w === 0 && !noW.test(text)) w = null;
+      if (w && !has[w]) { if (!mine('w', w)) bad = true; w = null; }   // 기록을 그대로 옮겨 적은 숫자는 말한 것으로 치지 않는다
+      if (r != null && !(r > 0)) r = null;
+      if (r && !saidR(r)) { if (!mine('r', r)) bad = true; r = null; }
+      if (r) rSaid = true;
+      return { w: w, r: r };
+    });
+    if (bad) return { bad: true };
+    if (!sp.length) sp.push({ w: null, r: null });
+    if (!rSaid) u = unit;
+    function conv(v) { v = U.num(v); return v == null || u === unit ? v : unit === 'min' && u === 'sec' ? v * 60 : unit === 'sec' && u === 'min' ? v / 60 : null; }
+    var one = sp.every(function (x) { return x.w === sp[0].w && x.r === sp[0].r; }), news = ['w', 'r'].filter(function (q) { return sp[0][q] != null && !(rec.length && rec.every(function (x) { return U.num(x[q]) === sp[0][q]; })); }), at = setAt(text, sp, rec.length, one, told, news), f = function (x) { return (x.w == null ? '' : x.w) + 'x' + (x.r == null ? '' : x.r); };
+    function told(t, q) {   // q: 무게('w')나 횟수('r')만
+      var h = L.numsIn(t), m = minsIn(t);
+      return sp.some(function (x) { return (q !== 'r' && ((x.w === 0 && noW.test(t)) || (!!x.w && !!h[x.w]))) || (q !== 'w' && !!x.r && (!!h[x.r] || inMin(x.r, u, function (n) { return h[n]; }, function (n) { return m[n]; }))); });
+    }
+    // "오십 개 채웠습니다"가 기록(열 개씩)의 세 배가 넘으면 한 세트의 횟수가 아니라 모두 더한 수이기 쉽다
+    var sumR = unit === 'rep' && u === unit && sp[0].r >= 3 * Math.max.apply(null, rec.map(function (x) { return U.num(x.r) || Infinity; })) && !/씩|(?:세트|셋트)/.test(text);
+    if (!at || (rec.length > 1 && one && rSaid && at.length > 1 && (sumR || /(?:총합?|합쳐서?|합해서?|합계|토탈|통틀어|(?:다|전부|모두)\s해서)\s(?:[^\s.,]+\s)?[^\s.,]*\s?(?:개|회)(?!\s?씩)/.test(text)))) return { bad: true };   // "총 오십 개"는 한 세트의 횟수가 아니다
+    var out = at.map(function (s, i) {
+      var b = rec[i] || rec[rec.length - 1] || {}; s = s || {};
+      return { w: s.w === 0 ? null : s.w != null ? s.w : U.num(b.w), r: s.r != null ? s.r : conv(b.r) };
+    });
+    // 빈 봉은 무게를 말하지 않은 것이 아니다: 기록의 무게를 채워 넣은 숫자로 묻지 않고 알리기만 한다("빈 봉으로 웜업하고 세 세트 했습니다"는 그대로 둔다)
+    if (/빈\s?(?:봉|바|바벨)(?:으로|로|만|을|에|은|는|\s|,|$)|(?:^|\s)봉만\s?(?:들|잡|으로)/.test(text) && !(one && /웜업|워밍업|몸\s?풀|준비|연습|자세\S*\s(?:확인|점검)/.test(text)) && at.some(function (x, i) { return x && x.w == null && out[i].w && out[i].w !== 20 && out[i].w !== 15; })) return { bad: true };
+    out = L.filledSets({ sets: out });
+    if (!out.length || out.map(f).sort().join(' ') === rec.map(function (x) { return f({ w: U.num(x.w), r: conv(x.r) }); }).sort().join(' ')) return null;
+    return { unit: u, sets: out, bare: sp.some(function (x) { return x.w === 0; }) };
+  };
+
+  var COND_PLAIN = /^(오늘\s*)?(컨디션\s*(은|이)?\s*)?(매우\s*|아주\s*|조금\s*|약간\s*|다소\s*)?(좋음|좋다|좋습니다|좋아요|좋은\s*편|보통|보통입니다|보통이에요|양호|양호합니다|괜찮음|괜찮습니다|괜찮아요|피곤|피곤함|피곤합니다|피곤해요|피곤한\s*편)(\s*(입니다|이에요|임))?[.\s]*$/;
+
+  var ONLY = '이름만 나온 운동', VAGUE = '때를 정하지 않은 말이라', LEFT = '빼겠다고 말한 운동이라', FAR_OFF = '다음 수업보다 뒤에 하겠다고 말해';
+  // AI 응답(raw)을 받아쓴 글과 대조해, 근거가 확인된 것만 남긴다. 운동은 "제안"(need:true)으로 돌려주고 트레이너가 맞음/아님으로 확인한다.
+  // ctx = { segs:[{i,t}], recap:'', memos:[], manual:[이름], record:[{name,unit,sets}](손 입력 기록의 숫자, 없어도 된다), rejected:[이름], healthOk:bool, at:수업 시각("다음 달"을 가리는 데만 쓴다. 없어도 된다) }. 어떤 raw 가 와도 예외를 던지지 않는다.
+  L.gateAi = function (raw, ctx) {
+    raw = isObj(raw) ? raw : {};
+    ctx = isObj(ctx) ? ctx : {};
+    var idx = evIndex(ctx), healthOk = ctx.healthOk === true;
+    var res = { v: 2, quality: 'partial', why: '', exercises: [], suspects: [], fbManual: [], diff: [], coach: [], hw: [], hl: [], cond: '', sum: [], said: [], tnote: '', uncertain: [] };
+    var manual = {}, rejected = {};
+    list(ctx.manual).forEach(function (n) { if (typeof n === 'string' && U.norm(n)) manual[U.norm(n)] = n; });
+    list(ctx.manual).forEach(function (n) { var x = typeof n === 'string' ? exExact(n) : null; if (x && !manual[x.k]) manual[x.k] = n; });   // "렛풀다운"이라고 적어 넣은 것도 랫풀다운
+    list(ctx.rejected).forEach(function (n) { if (typeof n === 'string' && U.norm(n)) rejected[U.norm(n)] = 1; });
+    list(ctx.rejected).forEach(function (n) { var x = typeof n === 'string' ? exExact(n) : null; if (x) rejected[x.k] = 1; });
+    function inSet(set, nm, said) {
+      for (var i = 0; i < nm.keys.length; i++) if (set[nm.keys[i]]) return true;
+      var xs = said ? exExact(said) : null;
+      return !!(xs && set[xs.k]);
+    }
+    // 이미 있는(손으로 넣었거나 확인한) 운동과 같은 운동인가. 없으면 null
+    //  이름이 같음 → { name }, 부른 말은 그 운동인데 모델이 말하지 않은 꾸밈말을 붙임 → { name, added:1 }(같은 운동으로 본다)
+    //  부른 말에 그 운동에 없는 낱말이 있음("맨몸 스쿼트"와 스쿼트) → { name, near:1 }(다른 운동일 수 있어 트레이너가 고른다)
+    function manualOf(nm, said, quote) {
+      var i, xs, m = '', full = nm.x ? nm.keys : nm.keys.slice(0, 1);
+      for (i = 0; i < full.length; i++) if (manual[full[i]]) return { name: manual[full[i]] };
+      if (!nm.x && nm.keys[1]) m = manual[nm.keys[1]] || '';
+      if (!m && said) { xs = exExact(said); m = manual[U.norm(said)] || (xs && manual[xs.k]) || ''; }
+      var mk = L.evNorm(m), nk = L.evNorm(nm.name), ms = L.evNorm(spokenKey(m)), sk = L.evNorm(spokenKey(nm.name));
+      if (!m || (nk.indexOf(mk) < 0 && sk.indexOf(ms) < 0)) return null;
+      var heard = L.evNorm(stripSpk(said + ' ' + quote)), more = nm.name.split(/\s+/).map(L.evNorm).filter(function (w) { return w && mk.indexOf(w) < 0 && ms.indexOf(w) < 0; });
+      if (more.length === 1 && more[0] === nk) more = [nk.indexOf(mk) >= 0 ? nk.split(mk).join('') : sk.split(ms).join('')];
+      return more.some(function (w) { return w && heard.indexOf(w) >= 0; }) ? { name: m, near: 1 } : { name: m, added: 1 };
+    }
+    // 근거 문장 확인. 운동 이름만 늘어놓은 글은 받아쓰기 오류일 수 있어 근거가 아니다.
+    // 다만 트레이너가 직접 정리한 글(recap)과 메모에 적힌 이름 나열은 사람이 쓴 것이므로 그 두 곳에서는 찾는다.
+    function proof(q) {
+      var quote = cut(q, 300);
+      if (!quote) return { seg: -1, exact: false, list: false };
+      var k = L.evNorm(stripSpk(quote)), isList = L.isNameList(quote);
+      if (isList || onlyNames(quote)) {
+        var own = findIn(k, { segs: [], rest: idx.rest });
+        if (own.seg === 0 && own.exact) return own;
+        if (isList) return { seg: -1, exact: false, list: true };
+        own = findIn(k, idx); own.bare = own.seg >= 0;
+        return own;
+      }
+      return findIn(k, idx);
+    }
+    // 근거 글에 바로 이어진 말(back 이면 바로 앞말까지, 2 면 바로 앞말만) 60자. 모델이 "다음 주에는 하체 할게요."까지만 옮기고 운동 이름은 이어진 문장("스쿼트랑 런지로 갈게요")에 있을 때가 있다.
+    // 이름을 찾는 데만 쓴다. 숫자는 근거 글에서만 읽는다: 곁에는 오늘 센 수가 많다
+    var whole = null, wk = '', at = [];   // at[견주는 글에서의 자리] = 원문에서의 자리
+    function near(q, back) {
+      var k = L.evNorm(stripSpk(q));
+      if (whole == null) whole = stripSpk(cut(list(ctx.segs).map(function (x) { return isObj(x) ? x.t : ''; }).concat(ctx.recap, ctx.memos).filter(function (t) { return typeof t === 'string'; }).join(' '), 1e6));
+      if (!wk) { wk = L.evNorm(whole); for (var i = 0; i < whole.length; i++) for (var n = L.evNorm(whole[i]).length; n > 0; n--) at.push(i); }
+      // 같은 말을 두 번 했으면("다음 시간에 할게요") 두 자리를 다 본다. 짧은 말은 어디에나 있어 첫 자리만 본다
+      for (var o = [], p = k ? wk.indexOf(k) : -1, m = k.length < 6 ? 1 : 4; p >= 0 && o.length < m; p = wk.indexOf(k, p + k.length)) o.push(whole.slice(back ? Math.max(0, at[p] - 60) : at[p], back > 1 ? at[p] : at[p + k.length - 1] + 61));
+      return o.join(' , ');
+    }
+    // 다음 수업을 말한 근거인가 → 1 받는다 · 0 글에 있는 말이지만 그것만으로는 확인하기 어렵다(이름뿐인 짧은 말, 멀리 떨어진 말을 이은 글) · -1 글에 없는 말
+    //  · 모델이 회원의 대답을 건너뛰고 앞뒤 말을 이어 옮긴 글("다음 주에는 하체 할게요. 레그프레스 사십부터 갈게요.")은 토막이 모두 원문에 그대로, 그 차례로 가까이(사이 80자 안) 있으면 받는다
+    //  · 회원이 "다음엔 뭐 해요?"라고 물은 데 답한 말("하체요.", "스쿼트, 런지, 레그프레스.")은 이름뿐이어도 받는다
+    function proofNext(q) {
+      if (proof(q).seg >= 0) return 1;
+      var ps = cut(q, 300).split(/\s*(?:…|\.{2,}|[.?!])\s*/).map(function (t) { return L.evNorm(stripSpk(t)); }).filter(Boolean), k = ps.join(''), p, n, i, e, a;
+      if (k.length < 2) return -1;
+      near(q);
+      for (p = wk.indexOf(k), n = 0; p >= 0 && n < 8; p = wk.indexOf(k, p + 1), n++) if (/(?:다음|담).{0,14}(?:뭐|뭘|무슨|무엇|어디|어느|어떤)[가-힣]{0,8}$/.test(wk.slice(Math.max(0, p - 30), p))) return 1;
+      if (ps.length > 1 && ps.every(function (t) { return t.length >= 4; })) for (p = wk.indexOf(ps[0]), n = 0; p >= 0 && n < 8; p = wk.indexOf(ps[0], p + 1), n++) {
+        for (i = 1, e = p + ps[0].length; i < ps.length; i++) { a = wk.indexOf(ps[i], e); if (a < 0 || a - e > 80) break; e = a + ps[i].length; }
+        if (i === ps.length) return 1;
+      }
+      return ps.every(function (t) { return wk.indexOf(t) >= 0; }) ? 0 : -1;
+    }
+    // 모델이 "앞 토막 … 뒤 토막"으로 줄여 옮긴 근거: 토막이 모두 원문에 그대로 있을 때, 운동을 부른 말이 든 토막만 근거로 쓴다
+    function proofEx(quote, said) {
+      var pf = proof(quote); pf.q = quote;
+      if (pf.seg >= 0 || pf.list || !/…|\.{2,}/.test(quote)) return pf;
+      var ps = quote.split(/\s*(?:…|\.{2,})\s*/).filter(Boolean), sn = L.evNorm(said), hit = null;
+      if (ps.length < 2 || !sn) return pf;
+      for (var i = 0; i < ps.length; i++) {
+        var one = proof(ps[i]); if (one.seg < 0 || !one.exact) return pf;
+        if (!hit && L.evNorm(ps[i]).indexOf(sn) >= 0) { hit = one; hit.q = ps[i]; }
+      }
+      return hit || pf;
+    }
+    function ok(t) { return !!t && (healthOk || !hasHealth(t)); }
+    function fbOf(e) {
+      var w = cut(e.well, 200), f = cut(e.fix, 200);
+      var c = list(e.cues).map(function (x) { return cut(x, 200); }).filter(ok).slice(0, 4);
+      return { w: ok(w) ? w : '', f: ok(f) ? f : '', c: c };
+    }
+    function hasFb(fb) { return !!(fb.w || fb.f || fb.c.length); }
+
+    // ---- 운동 ----
+    var byName = {}, spans = {}, alias = {}, notes = [], known = [], fixes = [], left = [];   // left: 다음 수업 운동으로 적혔지만 넣지 않은 것 { name, why } · fixes: 이미 넣은 운동인데 말로 정리한 글에서 숫자를 다르게 말했다고 모델이 적은 것 · known: 모델이 exercises 에 적은 모든 운동(상태와 관계없이) — 글에서 운동 이름을 찾을 때 쓴다
+    function suspect(nm, e, why, q, seg) {
+      if (res.suspects.length >= 12) return;
+      if (res.suspects.some(function (x) { return U.norm(x.name) === U.norm(nm.name); })) return;
+      var fb = fbOf(e);
+      res.suspects.push({ name: nm.name, part: nm.part, why: why, q: cut(q, 120), seg: seg, said: cut(e.said_as, 40), unit: unitOf(e.unit, nm.u), sets: gateSets(e.sets), fb: fb });
+    }
+    // 다음 수업에 하겠다고 말한 것을 올린다. 같은 운동이 운동 줄과 next_said 두 곳으로 오면(안내문이 두 곳에 적게 한다) 설명은 어느 쪽에 있든 남긴다.
+    // via[이름] = 그 운동을 올린 { 모델이 적은 이름, 근거 글 } 들(아래 left 를 정리할 때 본다) · td = 근거 문장에 이름은 없고 오늘 한 운동이라서 받아들인 것. 그 운동이 빠지면 계획에서도 빠진다(L.composeAi)
+    var via = {};
+    // 근거 글이 다음 수업에 하겠다는 말이 아닌 까닭. 운동 줄로 오든 next_said 로 오든 같은 규칙으로 가린다(한쪽만 막으면 "다음 달에는 풀업도"가 다른 쪽으로 들어온다)
+    function offNext(q, nm, raw) { return someday(q, nm, raw) ? VAGUE : leftOut(q, nm, raw) ? LEFT : farOff(q, nm, raw, ctx.at) ? FAR_OFF : ''; }
+    function saidNext(name) { return res.said.filter(function (x) { return U.norm(x.name) === U.norm(name); })[0]; }
+    function sayNext(name, detail, quote, raw, td) {
+      var o = saidNext(name), k = U.norm(name), pt = partOnly(name);
+      if (!o) {
+        if (!pt && res.said.filter(function (x) { return !partOnly(x.name); }).length >= 6) { left.push({ name: raw, why: '이미 여섯 개가 있어' }); return; }   // 계획은 운동 6개까지다
+        if (pt && res.said.length >= 9) return;
+        o = { name: name, detail: '' }; if (td) o.td = 1;
+        res.said.push(o); via[k] = [];
+      }
+      if (!td) delete o.td;
+      // 같은 운동의 설명이 두 군데로 나뉘어 왔으면 이어 붙인다("가볍게 합니다." + "20kg으로 합니다."). 한쪽이 다른 쪽을 품고 있으면 긴 것만 남긴다
+      var a = L.evNorm(o.detail), b = L.evNorm(detail);
+      if (b && b.indexOf(a) >= 0) o.detail = detail; else if (b && a.indexOf(b) < 0 && (o.detail + detail).length < 200) o.detail += ' ' + detail;
+      via[k].push({ n: U.norm(raw), q: L.evNorm(stripSpk(quote)) });
+    }
+    // 이름 한 칸에 운동을 여럿 적은 답("런지, 숄더프레스")은 운동마다 나눠 본다(나누지 않으면 없는 이름의 운동 하나가 되어 같은 운동이 두 번 올라간다).
+    // 조각이 모두 운동 이름일 때만 나눈다(목록에 있거나, 손으로 넣은 운동·이 답의 운동 줄에 있는 이름, 근거 글이 그대로 부른 "인클라인 덤벨 프레스" 같은 이름): 설명이 붙은 칸 "스쿼트, 20kg"은 그대로 둔다.
+    // 손으로 넣은 운동의 이름이 통째로 쉼표가 든 이름이면("런지(좌, 우)", "버피, 점프 스쿼트") 나누지 않는다: 트레이너가 쓰는 그 이름의 한 운동이다.
+    function bits(l, n) { return l.map(function (t) { return cut(t, n || 40); }).filter(function (t) { return !!L.evNorm(t); }); }   // 글자가 없는 조각(쉼표 사이 빈 칸, "…")은 이름이 아니다
+    function exName(t) {
+      return !!exExact(t) || isShort(t) || !!manual[U.norm(t)] || known.some(function (o) { return o.keys.indexOf(L.evNorm(t)) >= 0; });
+    }
+    // 부위를 적은 조각("등, 이두 운동", "등 운동, 스쿼트")도 나눈다. 괄호 안의 쉼표에서는 나누지 않는다.
+    // 근거 글이 부르지 않아 뺀 괄호 안의 이름은 gone 에 담는다(넣지 않았다고 알린다).
+    function pieces(name, quote, gone) {
+      if (typeof name !== 'string') return [name];
+      var ps = bits(name.split(/,(?![^(]*\))/), 160), one = list(ctx.manual).some(function (n) { return typeof n === 'string' && n.indexOf(',') >= 0 && U.norm(n) === U.norm(name); }), pc = partCell(name);
+      if (one || (pc && bits(pc[2].split(',')).some(exName)) || !ps.every(function (t) { return exName(t) || partOnly(t) || partCell(t) || (CALL_WORD.test(L.evNorm(t)) && L.evNorm(stripSpk(quote)).indexOf(L.evNorm(t)) >= 0); })) ps = [name];
+      return ps.reduce(function (o, t) { return o.concat(inPart(t, quote, gone)); }, []).filter(function (t, i, o) { return o.indexOf(t) === i; });
+    }
+    // 부위 뒤 괄호에 운동을 적은 이름("하체 운동 (스쿼트)")은 근거 글이 부른 쪽으로 읽는다: 부른 운동들(근거 글에 이어진 말까지 본다), 운동을 부르지 않았으면 부위. 괄호 안에 운동 이름이 없으면("하체 (둔근 위주)") 그대로 둔다.
+    // 부른 것 가운데 목록에 없는 이름("덩키 머신")이 섞여 있으면 운동인지 설명인지("가볍게") 알 수 없으므로 한 칸 그대로 올린다.
+    // 바깥 부위를 부르지 않았으면 부른 것끼리 나눈다("가슴이랑 등 할게요" → "상체 운동 (가슴, 등)"). "가볍게" 같은 말이 섞였으면 그 말이 떨어져 나가지 않게 한 칸 그대로 둔다
+    function inPart(name, quote, gone) {
+      var m = partCell(name); if (!m) return [name];
+      var all = bits(m[2].split(',')), q = quote + ' ' + near(quote), said = all.filter(function (t) { return named(q, nameOf(t), t); });
+      // 운동 하나를 적은 칸인데 근거 글이 부위도 운동도 부르지 않았으면("하체 운동 (스쿼트)" + "그건 다음에 하고요") 그 운동 이름만 적은 것과 같이 가린다
+      if (all.length === 1 && exName(all[0]) && !said.length && !manual[U.norm(name)] && !saysPart(quote, m[1]) && (named(near(quote, 1), nameOf(all[0]), all[0]) || !saysPart(near(quote, 1), m[1]))) return all.concat(restParts(m[1], quote, all, gone));
+      if (saysPart(quote, m[1]) ? !all.some(exName) || !said.every(exName) : said.some(manner) || !said.some(function (t) { return exName(t) || partOnly(t); })) return [name];
+      if (gone) all.forEach(function (t) { if (said.indexOf(t) < 0) gone.push(t); });
+      return said.length ? said.concat(restParts(m[1], quote, said, gone)) : bits(m[1].split(','), 160);
+    }
+    // 바깥에 부위를 여럿 적은 칸("등, 이두 운동 (랫풀다운)")에서, 근거 글이 부른 부위인데 부른 운동 가운데 그 부위의 것이 없는 부위(이두). 말한 부위가 흔적 없이 사라지지 않게 따로 올린다
+    function restParts(outer, quote, said, gone) {
+      var ps = [];
+      L.evNorm(outer).replace(LEG2, '대퇴').replace(new RegExp(PART_SIDE + '(' + PARTS.join('|') + ')', 'g'), function (w, p) { ps.push({ w: w, g: PARTS.map(function (x) { return x.split('|').indexOf(p) >= 0; }).indexOf(true) }); });
+      return ps.length < 2 ? [] : ps.filter(function (x) {
+        var k = L.evNorm(x.w), sh = SAID_SHORT.filter(function (y) { return y.part === 1 && y.re.test(k); })[0];
+        return !said.some(function (t) {
+          var nm = nameOf(t), n = nm && L.evNorm(nm.name), ex = nm && L.matchExercise(nm.name);
+          return !ex || partOnly(t) || (sh ? sh.to.test(n) : !PART_OF[x.g] || PART_OF[x.g].test(x.g === 9 ? ex.p + n : ex.p));   // 어느 부위인지 모르는 운동이 있으면 더하지 않는다
+        });
+      }).map(function (x) { return x.w + ' 운동'; }).filter(function (t) { var y = saysPart(quote, t); if (!y && gone) gone.push(t); return y; });
+    }
+    // 설명이 부른 운동. 이름을 글자 그대로 적었으면 긴 이름부터 본다: "플랭크는 1분"은 플랭크의 설명이지 사이드 플랭크의 설명이 아니다
+    function toWhom(d, ps) {
+      var k = L.evNorm(d), hit = ps.slice().sort(function (a, b) { return L.evNorm(b).length - L.evNorm(a).length; }).filter(function (t) { var n = L.evNorm(t), h = n.length > 1 && k.indexOf(n) >= 0; if (h) k = k.split(n).join('|'); return h; });
+      // 그 이름들을 지우고 남은 말이 줄여 부른 운동도 함께 부른 것이다("벤치 40kg, 숄더프레스 10kg"). "벤치에 앉아서", "스쿼트 자세로", "스쿼트보다"는 부른 것이 아니다
+      hit.forEach(function (t) { d = d.replace(new RegExp(L.evNorm(t).split('').join('[^0-9A-Za-z가-힣]*'), 'gi'), ' | '); });
+      if (hit.length) d = d.replace(/[^\s.,|]+(?:에|에서|보다|\s*(?:위(?!주)|자세|각도)[^\s.,|]*)(?=[\s.,|]|$)/g, ' ');
+      return ps.filter(function (t) { return hit.indexOf(t) >= 0 || (hit.length ? calls : named)(d, nameOf(t), t); });
+    }
+    // 설명의 숫자를 근거 글에서 찾아 그 바로 앞에서 부른 조각을 돌려준다: "벤치 하고 어깨는 오 킬로로 가볍게" + "5kg으로" → 어깨 운동. 네 낱말 안에서, 말이 끝난 자리를 넘지 않고 찾는다
+    function whose(d, q, ps) {
+      var ns = numsOf(d), ws = stripSpk(q).split(/\s+/).filter(Boolean), out = [];
+      ws.forEach(function (w, i) {
+        var h = L.numsIn(ws.slice(i, i + 2).join(' ')), one = L.numsIn(ws[i + 1] || ''); if (!ns.some(function (n) { return h[n] && !one[n]; })) return;
+        for (var j = i; j >= 0 && j >= i - 4; j--) {
+          if (j < i && /[.?!,]$|(?:[요다죠]|하고|할게|갈게)$/.test(ws[j]) && !ps.some(function (t) { return named(ws[j], nameOf(t), t); })) break;
+          var hit = ps.filter(function (t) { return named(ws.slice(j, i + 1).join(' '), nameOf(t), t); }), pre = ws[j - 1] || '';
+          // "스쿼트랑 런지 삼십 킬로로"는 둘 다의 것일 수 있다. "런지는 삼십 킬로로"는 런지의 것이다
+          if (hit.length && pre !== '하고' && /(?:이?랑|와|과|하고|,)$/.test(pre) && !ws.slice(j, i).some(function (x) { return /[은는]$/.test(x); })) hit = hit.concat(ps.filter(function (t) { return hit.indexOf(t) < 0 && named(pre, nameOf(t), t); }));
+          if (hit.length) { hit.forEach(function (t) { if (out.indexOf(t) < 0) out.push(t); }); break; }
+        }
+      });
+      return out;
+    }
+    list(raw.exercises).forEach(function (e) {
+      var nm = isObj(e) && nameOf(e.name), said = nm ? cut(e.said_as, 40) : '';
+      if (nm) known.push({ nm: nm, keys: [L.evNorm(nm.name), L.evNorm(cut(e.name, 40))].concat(L.evNorm(said).length >= 3 ? [L.evNorm(said)] : []) });
+    });
+    list(raw.exercises).forEach(function (e) {
+      if (!isObj(e)) return;
+      var nm = nameOf(e.name); if (!nm) return;
+      var said = cut(e.said_as, 40), pf = proofEx(cut(e.quote, 300), said), quote = pf.q;
+      if (rejected[U.norm(nm.name)] || rejected[nm.keys[0]] || rejected[U.norm(cut(e.name, 40))]) return;
+      var mine = manualOf(nm, said, quote);
+      if (e.status === 'next_time') {
+        var vague = someday(e.quote, nm, e.name);   // 모델이 옮긴 근거 전체로 본다: "앞 토막 … 뒤 토막"으로 줄여 옮긴 글의 뒤 토막에 다른 말이 있을 수 있다
+        if (pf.seg >= 0) pieces(e.name, quote).forEach(function (t) { var one = nameOf(t), off = vague ? VAGUE : offNext(e.quote, one, t); if (off) left.push({ name: one.name, why: off }); else if (named(quote, one, t)) sayNext(one.name, '', quote, one.name); });
+        if (!mine || mine.near) suspect(nm, e, vague ? ONLY : '다음에 하겠다고 말한 운동', quote, pf.seg);
+        return;
+      }
+      if (mine && !mine.near) {
+        // 이미 넣은 운동: 다시 넣지 않고, 근거가 확인된 피드백만 그 운동에 붙인다
+        var mfb = fbOf(e);
+        alias[U.norm(nm.name)] = mine.name;
+        if (e.status === 'done' && L.evNorm(ctx.recap)) fixes.push({ e: e, nm: nm, name: mine.name, quote: quote, own: pf.seg === 0 || Number(e.seg) === 0 });
+        if (e.status !== 'done' || pf.seg < 0) return;
+        if (hasFb(mfb)) addFbManual(mine.name, mfb);
+        if (mine.added) notes.push('‘' + nm.name + '’' + josa(nm.name, '으로', '로') + ' 정리된 부분은 이미 있는 ' + mine.name + josa(mine.name, '과', '와') + ' 같은 운동으로 보았습니다. 다른 운동이면 직접 추가해 주세요.');
+        return;
+      }
+      if (e.status === 'mentioned') return suspect(nm, e, ONLY, quote, pf.seg);
+      if (e.status !== 'done') return suspect(nm, e, '확실하지 않음', quote, pf.seg);
+      if (pf.list) return suspect(nm, e, '운동 이름만 나열된 부분(받아쓰기 오류 가능)', quote, -1);
+      var qn = L.evNorm(stripSpk(quote)), sn = L.evNorm(said), kn = L.evNorm(spokenKey(said));
+      // 근거 문장이 원문에 있고, 그 문장 안에 이 운동을 부른 말이 들어 있어야 한다(표기 차이 "렛풀다운/랫풀다운"은 같은 말로 본다).
+      // 글자가 조금 달라 비슷한 자리로 찾은 경우에는 운동을 부른 말이 "원문의 그 자리"에 글자 그대로 있어야 한다(이름만 끼워 넣은 문장을 막는다).
+      function has(t) { return t.indexOf(sn) >= 0 || (kn.length >= 3 && L.evNorm(spokenKey(t)).indexOf(kn) >= 0); }
+      var win = String(pf.win || ''), fk = L.evNorm(cut(e.name, 40));
+      // 모델이 옮긴 문장에는 정식 이름이 있는데 원문의 그 자리에는 없으면("시리드 로우 30킬로" → "바벨 로우 30킬로") 이름을 바꿔 끼운 것이다
+      var swapped = !pf.exact && fk.length >= 2 && qn.indexOf(fk) >= 0 && win.indexOf(fk) < 0 && fk !== sn;
+      if (pf.seg < 0 || sn.length < 2 || !has(qn) || swapped || (!pf.exact && !has(win))) return suspect(nm, e, '원문에서 근거를 찾지 못함', quote, -1);
+      if (pf.bare) return suspect(nm, e, ONLY, quote, pf.seg);
+      var fit = saidFits(said, nm, e.name, quote);
+      if (fit < 0) return suspect(nm, e, '원문 표현과 운동 이름이 다름', quote, pf.seg);
+      if (!fit) return suspect(nm, e, 'AI가 추정한 운동(원문에 이름이 직접 나오지 않음)', quote, pf.seg);
+      var nt = notToday(quote, said);
+      if (nt) { if (/^다음/.test(nt)) { var off = offNext(e.quote, nm, e.name); if (off) left.push({ name: nm.name, why: off }); else sayNext(nm.name, '', quote, nm.name); } return suspect(nm, e, nt, quote, pf.seg); }
+      if (mine) return suspect(nm, e, '이미 있는 ' + mine.name + josa(mine.name, '과', '와') + ' 같은 운동일 수 있음', quote, pf.seg);
+      if (e.confidence === 'low' || (pf.seg > 0 && !acted(quote, pf.after))) return suspect(nm, e, '확실하지 않음', quote, pf.seg);
+      // 트레이너가 아님이라고 한 운동의 다른 이름(스쿼트 → 바벨 스쿼트)일 수 있다: 제안으로 올리지 않고 확인할 것으로만 둔다
+      if (inSet(rejected, nm, said)) return suspect(nm, e, '확실하지 않음', quote, pf.seg);
+      var sets = gateSets(e.sets), fb = fbOf(e), k = U.norm(nm.name), first = byName[k];
+      if (first) {
+        // 같은 운동이 두 번 나오면 세트를 앞의 것에 잇는다(같은 근거로 두 번 적은 것은 세트를 더하지 않는다)
+        if (L.evNorm(first.ai.q) !== L.evNorm(cut(quote, 120))) first.sets = first.sets.concat(sets).slice(0, 10);
+        if (!first.fb.w) first.fb.w = fb.w;
+        if (!first.fb.f) first.fb.f = fb.f;
+        fb.c.forEach(function (c) { if (first.fb.c.length < 4 && first.fb.c.indexOf(c) < 0) first.fb.c.push(c); });
+        spans[k].push(pf.seg);
+        return;
+      }
+      if (res.exercises.length >= 20) return;
+      var en = {
+        id: U.uid('e'), name: nm.name, part: nm.part, unit: unitOf(e.unit, nm.u), sets: sets, note: '', src: 'ai', aiNew: true, need: true,
+        ai: { q: cut(quote, 120), seg: pf.seg, conf: e.confidence === 'high' && fit === 2 && pf.exact ? 'high' : 'medium', said: said }, fb: fb
+      };
+      byName[k] = en; spans[k] = [pf.seg]; res.exercises.push(en);
+    });
+    // 제안으로 올라간 운동은 "확인이 필요한 항목"에 또 두지 않는다
+    res.suspects = res.suspects.filter(function (x) { return !byName[U.norm(x.name)]; });
+
+    // ---- 숫자 대조 ----
+    // 모델이 적은 무게·횟수가 그 운동을 하던 동안의 글(앞 운동의 근거 구간부터 다음 운동의 근거 구간까지)에 한 번도 나오지 않으면 표시해 둔다.
+    // 지우지는 않는다: 받아쓰기가 숫자만 틀렸을 수 있어, 트레이너가 카드에서 보고 고르게 한다.
+    // 레벨·속도·경사로 말한 숫자("경사 삼", "칠 단계")는 무게(kg)가 아니다. 스물이 넘으면 무게다("다음 단계 삼십오로", "강도를 삼십오까지")
+    var DIAL = /(?:[일이삼사오육칠팔구]|십[일이삼사오육칠팔구]?|\d{1,2})\s?(?:단계|레벨)(?!별)|(?:강도|속도|경사|레벨|난이도|단계|저항|알피이|rpe)[은는을를도]?\s?(?:\d+(?:\.\d+)?|[일이삼사오육륙칠팔구십백]+)(?![\d.일이삼사오육륙칠팔구십백]|\s?(?:킬로|키로|킬러|kg|k(?![a-z])))/gi;
+    // 세는 말("하나 둘 셋", "여덟 개", "세 세트", "십 분")에만 나온 수도 무게로 말한 것이 아니다
+    var COUNTED = /(?:열\s?|스물\s?|서른\s?)?(?:하나|둘|셋|넷|다섯|여섯|일곱|여덟|여덜|아홉)(?!\s?(?:킬로|키로|킬러|kg))(?:\s?(?:개|회|번|분|초|세트|셋트))?|(?:열|스무|스물|서른|마흔|쉰)(?!\s?(?:킬로|키로|킬러|kg))\s?(?:(?:한|두|세|네)\s?)?(?:개|회|번|분|초|세트|셋트)|열(?![가-힣])(?!\s?(?:킬로|키로|킬러|kg))|(?:한|두|세|네)\s?(?:개|회|번|분|초|세트|셋트)|(?:\d+|[일이삼사오육륙칠팔구십백]+)\s?(?:개|회|번|분|초|세트|셋트)(?![가-힣]*\s?(?:킬로|키로|kg))/gi;
+    // 한 글자로 부른 무게("오 열두 개", "양손 육씩 열 개", "육 들고", "무게는 팔이고요")는 L.numsIn 이 읽지 않는다: 팔(신체)이나 감탄하는 "오"일 때가 많아서다. 여기서는 맞는 무게에 표시가 붙지 않게 하는 데만 쓰므로 무게를 부르는 꼴이면 받는다
+    var BARE = /(?:^|[\s,.])([삼사오육칠팔구])(?=(?:에|씩|으로|로)?,?\s(?:(?:열|스물|서른)\s?(?:한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|여덜|아홉)|다섯|여섯|일곱|여덟|여덜|아홉|열|스무|서른)\s?(?:개|회|번))|(?:^|[\s,.])([삼사오육칠구])(?=\s(?:들고|들게요))|(?:^|[\s,.])([삼사육칠구])(?=\s(?:그대로|할게요|갈게요))|무게[는은가를도]?\s?([삼사오육칠팔구])(?=이|으?로|예|입|요|[\s.,?!]|$)/g;
+    function kgNums(t) {
+      var gone = [], x = t.replace(DIAL, function (m) { return Object.keys(L.numsIn(m)).some(function (v) { return v > 20; }) ? m : ' '; }), rest = L.numsIn(x.replace(COUNTED, function (m) { gone.push(m); return ' , '; })), all = L.numsIn(x), cnt = L.numsIn(gone.join(' . '));
+      Object.keys(all).forEach(function (v) { if (cnt[v] && !rest[v]) delete all[v]; });
+      x.replace(BARE, function (m, c, d, e, f) { all['일이삼사오육칠팔구'.indexOf(c || d || e || f) + 1] = 1; });
+      return all;
+    }
+    var marks = [], own = [ctx.recap].concat(list(ctx.memos)).filter(function (x) { return typeof x === 'string'; }).join(' '), ownNum = L.numsIn(own), ownMin = minsIn(own), ownKg = kgNums(own), segNum = {}, segKg = {}, segMin = {}, segText = {};
+    list(ctx.segs).forEach(function (x, n) { if (isObj(x)) { var i = Math.floor(Number(x.i)) >= 1 ? Math.floor(Number(x.i)) : n + 1; segText[i] = (segText[i] ? segText[i] + ' , ' : '') + stripSpk(x.t); } });
+    Object.keys(segText).forEach(function (i) { segNum[i] = L.numsIn(segText[i]); segKg[i] = kgNums(segText[i]); segMin[i] = minsIn(segText[i]); });
+    // 그 운동을 부르는 구간들. 이름이나 부른 말의 첫 두 글자가 든 구간만 자세히 본다(구간마다 다 견주면 폰에서 몇 초가 걸린다)
+    // 다른 날 이야기("다음 주에는 스쿼트 오십으로", "지난주에 삼십오로 했었죠")가 든 문장은 빼고 본다. 할 것을 미리 알리거나 묻는 말("이거 끝나면 런지 갈게요", "런지도 할 거니까", "오늘 런지도 해요?")과 운동을 셋 넘게 늘어놓은 말("스쿼트, 레그프레스, 런지 순서로")은 그 운동을 하는 자리가 아니다
+    var OTHER_DAY = /다음\s?(?:에|엔|주|시간|번|수업|달)|나중에|언젠가|지난\s?(?:주|번|시간|수업|달)|저번|어제|그저께|엊그제|예전/, AHEAD = /끝나(?:면|고)|끝내고|[가-힣]도\s(?:할|하실)\s?(?:거니까|거라서?\s|건데)|이따|있다가|순서|차례|오늘[은도]?\s(?:[^\s]+\s){0,4}(?:해요|하나요|합니까|하는 거|할 거|해야)/, segKey = null, dayText = {}, dayNum = {}, dayKg = {}, dayMin = {};
+    function callsAt(name, saidAs) {
+      if (!segKey) {
+        segKey = {};
+        Object.keys(segText).forEach(function (i) {
+          var t = segText[i].split(SENT).filter(function (x) { return !OTHER_DAY.test(x); }).join('. ');
+          dayText[i] = t; dayNum[i] = L.numsIn(t); dayKg[i] = kgNums(t); dayMin[i] = minsIn(t); segKey[i] = L.evNorm(t) + ' ' + spokenKey(t);
+        });
+      }
+      var w = (name + ' ' + (saidAs || '')).split(/\s+/).concat(spokenKey(name)).map(function (t) { return L.evNorm(t).slice(0, 2); }).filter(function (t) { return t.length > 1; });
+      return Object.keys(segText).filter(function (i) { return w.some(function (t) { return segKey[i].indexOf(t) >= 0; }) && L.callsEx(dayText[i], name) && dayText[i].split(SENT).some(function (q) {
+        var k = !AHEAD.test(q) && L.callsEx(q, name) ? res.exercises.concat(res.suspects).filter(function (x) { return L.callsEx(q, x.name); }).length : 0;
+        return k > 0 && (k < 3 || Object.keys(L.numsIn(q)).length >= k);   // "두 바퀴째는 스쿼트 오십, 런지 팔 킬로, 레그프레스 백이십으로 갈게요"는 저마다 숫자를 말했다
+      }); }).map(Number);
+    }
+    function numMiss(sets, unit, at, name, saidAs) {
+      var lo = Math.min.apply(null, at), hi = Math.max.apply(null, at), at2 = [wide(lo, hi)], out;
+      function wide(a, b) { var f = 0, t = Infinity; if (a > 0) marks.forEach(function (m) { if (m < a && m > f) f = m; if (m > b && m < t) t = m; }); return [f, t]; }
+      function has(own1, seg, day) { return function (v) { return !!own1[v] || at2.some(function (w, n) { var m = n ? day : seg; return Object.keys(m).some(function (i) { return +i >= w[0] && +i <= w[1] && m[i][v]; }); }); }; }
+      var said = has(ownNum, segNum, dayNum), mins = has(ownMin, segMin, dayMin);
+      function miss() {
+        var o = [];
+        sets.forEach(function (st) {
+          [['w', has(ownKg, segKg, dayKg)], ['r', function (v) { return said(v) || inMin(v, unit, said, mins); }]].forEach(function (f) {
+            var v = st[f[0]]; if (v == null || f[1](v) || o.some(function (m) { return m.k === f[0] && m.v === v; })) return;
+            o.push({ k: f[0], v: v });
+          });
+        });
+        return o;
+      }
+      out = miss();
+      // 번갈아 한 운동은 두 번째 세트가 다음 운동의 뒤에 있다. 못 찾은 숫자가 있을 때만, 이 운동을 다시 부른 구간의 곁(앞 구간부터 두 구간 뒤까지)도 본다
+      if (out.length && lo > 0) {
+        callsAt(name, saidAs).forEach(function (i) { if (i >= at2[0][0] && i <= at2[0][1]) return; var w = wide(i, i); at2.push([Math.max(w[0], i - 1), Math.min(w[1], i + 2)]); });
+        if (at2.length > 1) out = miss();
+      }
+      return out;
+    }
+    Object.keys(spans).forEach(function (k) { marks = marks.concat(spans[k]); });
+    res.suspects.forEach(function (x) { if (x.sets.length) marks.push(x.seg); });
+    marks = marks.filter(function (x) { return x > 0; });
+    res.exercises.forEach(function (en) { var m = numMiss(en.sets, en.unit, spans[U.norm(en.name)] || [en.ai.seg], en.name, en.ai.said); if (m.length) en.ai.miss = m; });
+    res.suspects.forEach(function (x) { var m = x.sets.length ? numMiss(x.sets, x.unit, [x.seg], x.name, x.said) : []; if (m.length) x.miss = m; });
+
+    function addFbManual(name, fb) {
+      if (!hasFb(fb) || res.fbManual.some(function (x) { return U.norm(x.name) === U.norm(name); })) return;
+      res.fbManual.push({ name: name, fb: fb });
+    }
+    list(raw.feedback_manual).forEach(function (e) {
+      if (!isObj(e)) return;
+      var nm = nameOf(e.name), mine = nm && manualOf(nm, '', cut(e.quote, 300)); if (!mine || mine.near) return;
+      if (proof(e.quote).seg < 0) return;
+      addFbManual(mine.name, fbOf(e));
+    });
+
+    // ---- 말로 고쳐 말한 숫자 ----
+    // 이미 넣은 운동의 숫자를 말로 정리한 글(recap)에서 다르게 말했으면 diff 에 적는다. 기록은 바꾸지 않는다(카드에서 트레이너가 고른다).
+    // 근거 문장이 recap 에 그대로 있고, 그 운동을 말하는 자리(다음 운동 이름이 나오기 전까지)에 숫자가 모두 있을 때만 받는다.
+    function recapSpan(quote) {
+      var t = String(ctx.recap), q = L.evNorm(stripSpk(quote)), n = '', at = [], i, j, c;
+      try { t = t.normalize('NFC'); } catch (e) { }
+      for (i = 0; i < t.length; i++) { c = L.evNorm(t[i]); n += c; for (j = 0; j < c.length; j++) at.push(i); }
+      // 같은 말이 두 번 나오면 마디의 첫머리인 자리를 고른다: "인클라인 벤치는 한 세트 더 했습니다. 벤치는 한 세트 더 했습니다"의 "벤치는 한 세트 더 했습니다"
+      var ps = [], p = q.length >= 4 ? n.indexOf(q) : -1;
+      for (; p >= 0; p = n.indexOf(q, p + 1)) ps.push(p);
+      p = ps.filter(function (a) { return !a || /(?:[.,?!\n]|[고며]|는데|지만)\s*$/.test(t.slice(0, at[a])); }).concat(ps)[0];
+      return p == null ? null : { pre: t.slice(0, at[p]), mid: t.slice(at[p], at[p + q.length - 1] + 1), post: t.slice(at[p + q.length - 1] + 1) };
+    }
+    var EACH = new RegExp('(?:전부|모두|다|각각)\\s(?:[^\\s.,]+\\s)?' + SET_NO + SETS + '씩|^\\s*(?:세트|셋트)(?:\\s?수)?는\\s(?:전부|모두|다)\\s'),   // "스쿼트는 오십, 벤치는 삼십오로 했어요. 다 네 세트씩이요"
+      // "이두는 (마지막에) 두 세트만 했습니다", "어깨 운동은 전부 네 세트 했습니다". 사이에 꾸미는 말만 있어야 한다: "어깨는 내리고 네 세트", "하체는 힘이 좋으셔서 네 세트", "팔은 앞으로 뻗은 채로"는 이 운동 이야기다
+      TOPIC = new RegExp('(?:^|\\s)(복근|코어|유산소|상체|하체|다리|엉덩이|종아리|가슴|등|어깨|팔|이두|삼두|인클라인|숄더|체스트|사이드|시티드|원암|덤벨|머신|케이블)(?:(?:\\s?운동)?[은는도]\\s(?:(?!\\S*(?:고|서|며|니|니까|데|지만|채|채로|은|른|게\\s[펴세])\\s|[앞뒤위옆안밖]\\S*로\\s|아래로\\s)\\S+\\s){0,3}?|(?:\\s?운동)?[을를]?\\s)(?:(?:전부|모두|다|각각)\\s)?(?:' + SET_NO + '(?:세트|셋트|개|회|번|초|분)|[일이삼사오육칠팔구십백\\d]+\\s?(?:킬로|키로|kg|으?로\\s))'),
+      // 지난 수업 이야기. "지난주에 배운 대로 네 세트", "지난번에는 못 하셨던 네 세트를 오늘은", "예전보다 편하게 네 세트"는 오늘 이야기다
+      PAST = /(?:지난\s?(?:주|번|시간|수업|달)|저번|예전(?!\s?같)|처음\s?(?:\S+\s)?때)(?!\S*보다)(?!.*(?:던\s|대로|처럼|만큼|[가-힣](?:[은린]|한)\s\S+로\s))/,
+      // 집에서 할 것과 숙제. "집에서 연습해 오셔서 네 세트를", "숙제를 잘 해 오셔서", "혼자서도 네 세트 다 하셨어요"는 오늘 이야기다
+      HOME = /(?:집에서|숙제|개인\s?운동)(?!(?:(?!세트|셋트)[^.,?!])*(?:오셔서|오셨|와서|왔|덕분|효과|연습하(?:셔서|신|셨)))|혼자.*(?:(?:세트|셋트)씩|하시?[라래]|하세|기로|하시면|(?:말씀|내)\s?드[렸릴리]|할게|하겠|해\s?오(?:세|시[라기]|기로|라))|(?:나머지|다른|개인|남은)\s?(?:운동|종목)|나머지[는도]\s/;
+    function fixWin(x) {
+      var sp = recapSpan(x.quote); if (!sp) return '';
+      var win = sp.mid, me = nameOf(x.name), i, l, ns;
+      function mine(n) { var k = U.norm(n); return k === U.norm(x.name) || k === U.norm(x.nm.name) || alias[k] === x.name; }
+      function hits(t) { return calls(t, x.nm, x.e.name) || (!!me && (me.name !== x.nm.name || x.e.name !== x.name) && calls(t, me, x.name)); }
+      // 이름이 겹치는 다른 운동을 부른 말은 이 운동을 부른 것이 아니다: 벤치프레스를 볼 때의 "인클라인 벤치", 고블릿 스쿼트를 볼 때 함께 기록한 "스쿼트".
+      // who: 그 낱말들이 이 운동이면 1, 다른 운동이면 -1, 모르면 0. 모델이 이 운동을 그렇게 불렀다고 적은 말(said_as)은 이 운동이다
+      var said = L.evNorm(stripSpk(x.e.said_as)), my = exExact(x.name) || L.matchExercise(x.name), also = Object.keys(manual).map(function (k) { return manual[k]; }).filter(function (n) { return !mine(n); });
+      function who(w, n) {
+        var fs = bares(w), xs = fs.map(exExact).filter(Boolean), m, o;
+        if (fs.some(function (f) { return L.evNorm(f) === said || mine(f); }) || xs.some(function (r) { return my && r.n === my.n; })) return 1;
+        if (also.some(function (o) { var k = L.evNorm(o); return fs.some(function (f) { return L.evNorm(f) === k || (n < 2 && L.evNorm(x.name).indexOf(k) >= 0 && saidFits(f, nameOf(o), o, w) > 0); }); })) return -1;
+        // 목록의 다른 이름이거나 "인클라인 벤치"처럼 그것을 줄인 이름. 낱말이 모두 그 이름 안에 이어져 있어야 한다("했고 덤벨 벤치프레스", "스쿼트, 고블릿 스쿼트"는 한 이름이 아니다)
+        m = n > 1 && fs[fs.length - 1]; o = m && L.matchExercise(m);
+        return o && (!my || o.n !== my.n) && (o.k.indexOf(U.norm(m)) >= 0 || o.k.indexOf(spokenKey(m)) >= 0) ? -1 : 0;
+      }
+      var seen = Object.create(null);   // 같은 마디를 여러 번 묻는다
+      function called(t) { return t in seen ? seen[t] : (seen[t] = callsMe(t)); }
+      function callsMe(t) {
+        if (!hits(t)) return false;
+        var ws = [], re = /[0-9A-Za-z가-힣]+/g, o = '', at = 0, m, i, n, v;
+        t = stripSpk(t);
+        while ((m = re.exec(t))) ws.push(m);
+        for (i = 0; i < ws.length; i++) for (n = Math.min(3, ws.length - i); n > 0; n--) {
+          m = ws.slice(i, i + n).map(function (w) { return w[0]; });
+          v = m.slice(0, -1).some(function (w) { return CALL_JOSA.test(w); }) ? 0 : who(m.join(' '), n);
+          if (v > 0) return true;
+          if (v < 0) { o += t.slice(at, ws[i].index) + ' '; i += n - 1; at = ws[i].index + ws[i][0].length; break; }
+        }
+        return !o || hits(o + t.slice(at));
+      }
+      function cuts(t) { var o = [], re = /[?!\n]+|[.,](?!\d)/g, at = 0; while (re.exec(t)) { o.push(t.slice(at, re.lastIndex)); at = re.lastIndex; } return o.concat(t.slice(at)); }
+      // 다른 운동만 부른 마디는 뺀다: "스쿼트는 네 세트 했고 벤치는 삼십오로 했습니다"의 네 세트는 벤치의 것이 아니다
+      function other(c) {
+        var m = TOPIC.exec(c), g = m ? PARTS.map(function (y) { return y.split('|').indexOf(m[1]) >= 0; }).indexOf(true) : -1;
+        return !called(c) && (!namesOf(c).every(mine) || speaks(c) || (!!m && L.evNorm(x.name).indexOf(m[1]) < 0 && !(g > 0 && !/종아리|엉덩이/.test(m[1]) && my && PART_OF[g].test(my.p))));   // 스쿼트를 하고 "하체는 네 세트"는 이 운동이고 "종아리도 두 세트"는 아니다
+      }
+      // 이름만 부르고 쉼표나 "그리고"로 이은 마디는 뒤와 한 마디다: "스쿼트, 벤치프레스 네 세트씩 했습니다"
+      function lone(c) { return bares(c.trim().replace(/^오늘은?\s/, '')).some(exName); }
+      function bitsOf(t) {
+        var b = t.replace(/(\S+)하고(?=\s)/g, function (w, k) { return speaks(k) ? k + '랑' : w; }).replace(/([^\s.,?!])\s그리고(?=\s)/g, '$1,').split(/((?:[.,?!]|(?:[고며]|[했셨었았였갔]구|는데|지만)요?,?)\s+)/), i;
+        for (i = b.length - 3; i >= 0; i -= 2) if (/^,/.test(b[i + 1]) && lone(b[i])) b.splice(i, 3, b[i] + b[i + 1] + b[i + 2]);
+        return b;
+      }
+      // 오늘 한 운동을 모두 이르는 말인가. "레그컬이랑 런지는 다 네 세트씩", "벤치랑 레그컬은 각각 네 세트씩", "나머지는 다 네 세트씩"은 이 운동 이야기가 아니다
+      function each(c) { return EACH.test(c) && !HOME.test(c) && (called(c) || (namesOf(c).filter(function (n) { return !mine(n); }).length < 2 && !(/각각/.test(c) && speaks(c)))); }
+      function mineOnly(t) { var on = true; return bitsOf(t).filter(function (c) { if (called(c) || each(c)) on = true; else if (other(c)) on = false; return on; }).join(''); }
+      var ok = called(sp.mid);
+      // 앞쪽: 같은 문장에서 이 운동을 부른 말까지. 다른 운동 이름이 먼저 나오면 이 운동 이야기로 보지 않는다
+      // (여럿을 잇달아 부른 뒤의 "네 세트씩이요"는 그 가운데 하나면 된다)
+      l = cuts(sp.pre);
+      for (i = l.length - 2; i >= 0; i--) if (/,$/.test(l[i]) && lone(l[i].slice(0, -1))) l.splice(i, 2, l[i] + l[i + 1]);
+      for (i = l.length - 1; i >= 0 && !ok; i--) {
+        ns = namesOf(l[i]);
+        if (ns.length ? !(/씩|각각|[둘셋넷]\s?다\s/.test(sp.mid) ? ns.some(mine) : mine(ns[ns.length - 1])) : !called(l[i])) { if (ns.length) return ''; win = l[i] + win; continue; }
+        win = l[i] + win; ok = true;
+      }
+      if (!ok) return '';
+      win = mineOnly(win); ok = true;
+      // 근거 뒤의 말 가운데 다른 날이나 다른 운동 이야기("나머지 운동들은 세 세트씩 했습니다", "복근은 두 세트만 했어요")는 이 운동의 세트 수가 아니다. 다른 운동을 부른 뒤에는 "다 네 세트씩이요"만 본다
+      cuts(sp.post).forEach(function (c) {
+        var no = HOME.test(c), old = false;
+        bitsOf(c).forEach(function (b) {
+          if (/오늘|이번/.test(b)) { old = false; if (!HOME.test(b)) no = false; } else if (PAST.test(b)) old = true;
+          if (ok && other(b)) ok = false;
+          if (ok ? !no && !old : each(b)) win += b;
+          if (/(?:[는은던텐인]데|지만)/.test(b)) old = false;   // "지난번엔 세 세트였는데 네 세트 했어요"
+        });
+      });
+      return win;
+    }
+    fixes.forEach(function (x) {
+      var recs = list(ctx.record).filter(function (r) { return isObj(r) && U.norm(r.name) === U.norm(x.name); }), r = recs[0], win, d;
+      if (!r || res.diff.some(function (y) { return y.name === x.name; })) return;
+      win = fixWin(x);
+      d = win ? L.saidSets(L.filledSets(r), r.unit, x.e, win) : L.saidSets(L.filledSets(r), r.unit, x.e, '');
+      if (!d) return;
+      if (win && !d.bad && recs.length === 1) { res.diff.push({ name: x.name, unit: d.unit, sets: d.sets, bare: d.bare, q: cut(x.quote, 120), seg: 0 }); return; }
+      if (win || x.own) notes.push('말로 정리한 글의 ' + x.name + ' 숫자가 기록과 다를 수 있습니다. 카드의 무게·횟수를 확인해 주세요.');
+    });
+
+    // ---- 글 칸 ----
+    var today = {};
+    res.exercises.forEach(function (e) { today[U.norm(e.name)] = e.name; });
+    Object.keys(manual).forEach(function (k) { today[k] = manual[k]; });
+    // 글에 나온 이름이 오늘 운동의 다른 표기(더 긴 이름·줄인 이름)이면 그 운동으로 본다.
+    // 더 긴 이름이 목록에 따로 있는 운동이면 다른 운동이다(불가리안 스플릿 스쿼트는 스쿼트가 아니다). 확인이 필요한 항목에 따로 올라간 이름도 그대로 둔다
+    function todayFor(n) {
+      var k = U.norm(n), ks = Object.keys(today), x = exExact(n), i;
+      if (today[k] || alias[k]) return today[k] || alias[k];
+      if (x && (today[x.k] || alias[x.k])) return today[x.k] || alias[x.k];
+      if (res.suspects.some(function (s) { return U.norm(s.name) === k; })) return n;
+      for (i = 0; i < ks.length; i++) if (k.length >= 2 && (ks[i].indexOf(k) >= 0 || (!x && k.indexOf(ks[i]) >= 0))) return today[ks[i]];
+      return n;
+    }
+    // 오늘 한 운동의 이름에 든 더 짧은 이름이지만 다른 운동인가: "고블릿 스쿼트"를 한 날 "이제 그냥 스쿼트 하셔도 되겠어요. 다음 주에 해 볼게요"의 "스쿼트".
+    // 오늘 한 것도 흔히 줄여 부르므로("런지 잘하셨어요. 다음 주에 할게요") 오늘 것은 꾸밈말까지 붙여 불렀고, 짧은 이름이 새로 하자는 앞말이나 다음 것을 이어 말하는 뒷말("스쿼트랑 런지로 갈게요")에 있을 때만 그렇게 본다
+    var NEW_ASK = /[하가]셔도\s?[되될돼됩]|[해가]도\s?[되될돼됩]|수 있을|도전|이르|이른 것|안 해|해 본 적|[보하]고 싶(?!은 만큼)|배워 볼|가르쳐|도 해야|시작해야|들어가 볼|으?로 바[꿔꾸]|차례|다음 단계|준비 [되됐]|때가 [되됐]|(?:시간|자리)[이가] [없안부모애]|려고 했/, NEXT_ASK = /[할갈볼을]게|[할갈] 거|[할갈볼]까|[하가]겠|[하가]죠|가시죠|[봅합갑]시다|위주|메인|넘어가|배워|려고요/;
+    // 다음에 할 것을 이제 말하겠다고 여는 말: "새로운 거 해 볼게요", "할 거 말씀드릴게요", "뭐 할 거냐면요". 그 뒤에 나온 이름은 다음 것이다
+    var NEXT_OPEN = /새로|새\s?(?:운동|거|걸)|다른\s?(?:운동|거|걸)|뭐\s?(?:할|하)|이렇게|(?:할|하실)\s?(?:거|것|운동)(?:는|은|를|을)?(?:요|\s?(?:말씀|말해|얘기|이야기|알려|정해|미리|적어|보내))|계획/;
+    function apart(nm, q) {
+      var t0 = todayFor(nm.name), c = byName[U.norm(t0)], as = c ? (c.ai || {}).said || '' : t0, k = L.evNorm(nm.name), t = L.evNorm(t0), more = t.indexOf(k) >= 0 ? t.replace(k, '') : '';
+      if (!more || more === '바벨' || L.evNorm(as).indexOf(more.slice(0, 2)) < 0) return false;
+      function pick(x, re) { return x.split(as).join(' | ').split(/[.?!|]/).filter(function (y) { return re.test(y) && !numsOf(y).length && !/혼자|집에|다시|마무리|스트레칭|마지막|남았|세트|셋트|바퀴|[개번]\s?(?:만|더)|이 정도|이만큼|여기까지|더 하|계속/.test(y); }).join(' | '); }
+      return L.callsEx(pick(near(q, 2), NEW_ASK) + ' | ' + (PARTS.some(function (g) { return saysPart(q, g.split('|')[0]); }) || NEXT_OPEN.test(q) ? pick(near(q), NEXT_ASK) : ''), nm.name);
+    }
+    function isToday(n) { var k = U.norm(todayFor(n)); return Object.keys(today).some(function (t) { return U.norm(today[t]) === k; }); }
+    // about(어느 운동 이야기인지) 정리: 모델이 적은 운동·손 입력 운동·목록에 같은 이름이 있는 운동.
+    // 그 밖의 이름은 글(t)이 그 이름을 그대로 말할 때만 남긴다 → 어느 카드에도 없는 운동이므로 그 줄은 회원에게 가지 않는다
+    function aboutName(v, t) {
+      var nm = nameOf(v); if (!nm) return '';
+      var k = L.evNorm(nm.name), i;
+      for (i = 0; i < known.length; i++) if (known[i].keys.indexOf(k) >= 0 || known[i].keys.indexOf(L.evNorm(cut(v, 40))) >= 0) return known[i].nm.name;
+      for (i = 0; i < nm.keys.length; i++) if (manual[nm.keys[i]]) return manual[nm.keys[i]];
+      return nm.x || (k.length >= 3 && !TOPIC.test(k) && !NOT_NAME.test(k) && L.evNorm(t).indexOf(k) >= 0) ? nm.name : '';
+    }
+    // 색인에서 찾은 이름들: 모델이 적은 운동·손 입력 운동·목록에 있는 운동. 겹치는 자리는 더 긴 이름 하나로만 읽는다
+    // (불가리안 스플릿 스쿼트 안의 "스쿼트"는 스쿼트가 아니다). 길이가 같으면 이름이 부른 말(keys[2])보다 먼저다. cov 에는 읽은 자리를 더한다
+    function spot(mi, cov) {
+      var c = [], out = [];
+      function put(k, n, rank) { spansOf(mi, k).forEach(function (x) { c.push({ s: x[0], e: x[1], n: n, r: rank }); }); }
+      known.forEach(function (kn) { kn.keys.forEach(function (k, i) { put(k, kn.nm.name, i < 2 ? 0 : 2); }); });
+      Object.keys(manual).forEach(function (k) { put(L.evNorm(manual[k]), manual[k], 0); });
+      listMentions(mi, []).forEach(function (n) { put(L.evNorm(n), n, 1); });
+      c.sort(function (x, y) { return (y.e - y.s) - (x.e - x.s) || x.r - y.r; });
+      c = c.filter(function (x, i) {
+        return !c.slice(0, i).some(function (y) { return y.on && x.s < y.e && y.s < x.e && !(x.s === y.s && x.e === y.e && x.r === y.r); }) && (x.on = true);
+      }).sort(function (x, y) { return x.s - y.s; });
+      c.forEach(function (x) { cov.push([x.s, x.e]); if (out.indexOf(x.n) < 0) out.push(x.n); });
+      return out;
+    }
+    // 글에 나오는 운동 이름 모두: 위의 이름, 말버릇 표기(렛풀다운), 한 글자 틀린 이름. 같은 글을 운동마다 다시 물으므로 답을 기억해 둔다(운동이 늘면 버린다)
+    var nmMemo, nmFor;
+    function namesOf(t) {
+      if (nmFor !== known.length) { nmMemo = Object.create(null); nmFor = known.length; }
+      if (nmMemo[t]) return nmMemo[t].slice();
+      var mi = mentionIdx(t), cov = [], out = spot(mi, cov), si = spokenIdx(mi, cov), sc = [];
+      spot(si, sc).concat(looseMentions(si, sc)).forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
+      nmMemo[t] = out;
+      return out.slice();
+    }
+    // 그 글이 스스로 부르는 운동이 있는가(줄여 부른 "벤치", "랫풀"도. 앉을 자리인 "벤치에"와 몸 푸는 스트레칭은 아니다).
+    // 있으면 바로 앞말의 운동은 그 글이 말하는 운동이 아니다("플랭크 끝. 다음 주에는 벤치 할게요")
+    function speaks(q) {
+      return namesOf(q).some(function (n) { return n !== '스트레칭'; }) || stripSpk(q).split(/[^0-9A-Za-z가-힣]+/).some(function (w, i, ws) {
+        return !/^벤치에/.test(w) && !BY_WAY.test(w) && !(OTHER.test(L.evNorm(w)) && BY_NEXT.test(ws[i + 1] || '')) && bares(w).concat(i ? bares(ws[i - 1] + w).filter(function (b) { return b.length > w.length; }) : []).some(function (b) { var k = L.evNorm(b); return isShort(k) || CALL_WORD.test(k) || OTHER.test(k); });
+      });
+    }
+    // 모델이 운동 목록에 적은(또는 손으로 넣은) 운동, 또는 그 이름의 일부인가
+    function isKnown(n) {
+      var k = L.evNorm(n), s = L.evNorm(spokenKey(n));
+      return isToday(n) || known.some(function (kn) { return kn.keys.concat(kn.nm.base ? [L.evNorm(kn.nm.base)] : []).some(function (x) { return x.length >= 2 && (x.indexOf(k) >= 0 || x.indexOf(s) >= 0 || k.indexOf(x) >= 0); }); });
+    }
+    // 모델이 운동으로 적지도 않았고 수업 글 어디에도 없는 운동 이름이 들어 있는가(지어낸 이야기)
+    var allText = null;
+    function foreign(t) {
+      return namesOf(t).some(function (n) {
+        if (isKnown(n)) return false;
+        if (allText == null) allText = idx.segs.concat(idx.rest).map(function (x) { return x.n; }).join(' ');
+        var k = L.evNorm(n), s = L.evNorm(spokenKey(n));
+        return allText.indexOf(k) < 0 && allText.indexOf(s) < 0 && L.evNorm(spokenKey(allText)).indexOf(s) < 0;
+      });
+    }
+    // 집에서·평소에 하라는 조언은 오늘 한 운동 이야기가 아니다. 근거 문장에 그 이름이 그대로 있으면 묶지 않는다("집에서 스쿼트는 하셔도 돼요")
+    var LATER = /집에서|집에|평소|매일|하루|일주일|다음|나중|앞으로|혼자/;
+    // "스쿼트를 20kg으로 12회씩 3세트 했습니다"처럼 운동 이름과 숫자뿐인 문장은 한 일이지 잘한 점이 아니다(운동 카드와 요약에 이미 있다). 다른 말이 하나라도 있으면 그대로 둔다
+    var BARE_REC = /^(?:오늘은?|총|맨몸|무게|\d+|kg|킬로(?:그램)?|회|개|번|세트|셋트|초|분|한쪽|양쪽|각|한|두|세|네|다섯|여섯|열|씩|동안|으로|로|을|를|은|는|도|과|와)*(?:했습니다|하였습니다|하셨습니다|진행했습니다|수행했습니다|실시했습니다)$/;
+    function bareRec(t, about) {
+      var k = L.evNorm(t);
+      namesOf(t).concat(typeof about === 'string' ? [about] : []).map(L.evNorm).filter(Boolean).sort(function (a, b) { return b.length - a.length; }).forEach(function (n) { k = k.split(n).join(''); });
+      return BARE_REC.test(k);
+    }
+    function lines(v, max, kind) {
+      var out = [];
+      list(v).forEach(function (x) {
+        if (out.length >= max || !isObj(x)) return;
+        var t = cut(x.text, 200);
+        if (!ok(t) || proof(x.quote).seg < 0) return;
+        if (out.some(function (y) { return y.t === t; })) return;
+        if (kind === 'hl' && bareRec(t, x.about)) return;
+        if (kind === 'hw') {
+          // 숙제는 오늘 하지 않은 운동일 수 있다. "오늘 한 ○○"인데 모델이 그 운동을 적지 않았으면 뺀다. nq = 운동 이름이 근거 문장에는 없음 → 그 운동을 아님으로 지우면 함께 뺀다
+          var hn = namesOf(t);
+          if (DONE_TODAY.test(t) && hn.some(function (n) { return !isKnown(n); })) return;
+          out.push(hn.some(function (n) { return !calls(x.quote, nameOf(n), n); }) ? { t: t, nq: 1 } : { t: t });
+          return;
+        }
+        // 글이 말하는 운동을 모두 묶는다(모델이 about 을 비워 두었거나 하나만 적었어도). 그 가운데 하나라도 확인되지 않으면 이 줄은 회원에게 가지 않는다
+        var about = [], add = function (n) { if (n && !about.some(function (a) { return U.norm(a) === U.norm(n); })) about.push(n); };
+        if (typeof x.about === 'string') { var ab = aboutName(x.about, t); if (ab) add(todayFor(ab)); }
+        namesOf(t).forEach(function (n) {
+          if (!isKnown(n) && (n === '스트레칭' || (n === '실내 사이클' && !/실내|사이클/.test(t)) || (kind === 'coach' && LATER.test(t) && calls(x.quote, nameOf(n), n)))) return;
+          add(todayFor(n));
+        });
+        out.push({ t: t, about: about.length > 1 ? about.slice(0, 8) : about[0] || '' });
+      });
+      return out;
+    }
+    res.coach = lines(raw.coaching, 8, 'coach');
+    res.hw = lines(raw.homework, 6, 'hw');
+    res.hl = lines(raw.highlights, 6, 'hl');
+    // 운동 칸의 피드백이 이 수업에 나오지 않은 운동을 말하면 그 줄을 뺀다
+    [res.exercises, res.suspects, res.fbManual].forEach(function (l) {
+      l.forEach(function (x) { var f = x.fb; if (f.w && foreign(f.w)) f.w = ''; if (f.f && foreign(f.f)) f.f = ''; f.c = f.c.filter(function (c) { return !foreign(c); }); });
+    });
+    res.fbManual = res.fbManual.filter(function (x) { return hasFb(x.fb); });
+    // 다음에 하겠다고 말한 운동. 한 칸에 여럿 적은 답은 나누고, 설명은 그 설명이 이름을 부른 운동에만 붙인다(부른 이름이 없으면 모두에게).
+    // 무게·횟수가 든 설명은 이름을 부른 운동이 하나일 때만 붙인다: 어느 운동의 것인지 알 수 없다
+    var first = [], nexts = [], NONAME = '다음 수업을 말한 부분에 이름이 없어', HEALTHY = '건강정보 동의가 없어, 건강 이야기가 든 다음 수업 이야기는 넣지 않았습니다.', NO_NUM = '말한 부분에서 찾지 못한 숫자가 있어', NO_QUOTE = '말한 부분만으로는 확인하기 어려워', bare = [];   // bare: 넣지 않은 설명 { names, d, why }
+    list(raw.next_said).forEach(function (x) {
+      if (!isObj(x)) return;
+      var pn = plainName(cut(x.name, 160), healthOk);
+      if (!pn && hasHealth(cut(x.name, 160))) { first.push(HEALTHY); return; }
+      var real = proofNext(x.quote);
+      if (real < 1) { if (!real) bits(pn.split(/,(?![^(]*\))/), 160).forEach(function (t) { if (!LESSON.test(L.evNorm(t))) left.push({ name: nameOf(t).name, why: NO_QUOTE }); }); return; }
+      var d = cut(x.detail, 200), part = partOnly(pn) && !saysPart(x.quote + ' ' + near(x.quote), pn);
+      // 부위로 적었는데 근거 글은 그 부위가 아니라 설명에 적힌 운동이나 부위를 불렀다("하체 운동 | 런지와 레그 프레스로 진행합니다" ← "다음 주에는 런지랑 레그프레스로 갈게요"): 부른 것들로 읽는다
+      if (part) {
+        var called = namesOf(d).filter(function (n) { return n !== '스트레칭' && named(x.quote, nameOf(n), n); }).concat(PARTS.map(function (g) { return g.split('|').filter(function (w) { return saysPart(d, w + ' 운동') && L.evNorm(d).indexOf(w) >= 0; })[0]; }).filter(Boolean).map(function (w) { return w + ' 운동'; }).filter(function (n) { return saysPart(x.quote, n); }));
+        if (called.length) pn = called.join(', ');
+      }
+      var gone = [], ps = pieces(pn, x.quote, gone), to = ps.length > 1 ? toWhom(d, ps) : ps;
+      gone.forEach(function (t) { left.push({ name: nameOf(t).name, why: NONAME }); });
+      var num = /\d/.test(d) || numsOf(d).length > 0, exs = ps.filter(function (t) { return exName(t) && !partOnly(t); });
+      var own = num && ps.length > 1 && !to.length ? whose(d, x.quote, ps) : [];
+      // 근거 글로 가릴 수 없는 무게·횟수는 부위의 것이 아니다: 칸에 운동이 하나면 그 운동의 것이다("가슴·삼두 운동 (벤치프레스)" + "40kg부터"). 다만 근거 글이 그 부위도 나란히 불렀으면 알 수 없다("벤치랑 어깨 할게요. 오 킬로로 가볍게요")
+      if (own.length === 1) to = own; else if (num && !to.length && !own.length && exs.length === 1 && (partCell(pn) || !ps.some(function (t) { return partOnly(t) && saysPart(x.quote, t); }))) to = exs;
+      if (to.length !== 1 && num) { to = []; bare.push({ names: ps, d: d, why: '어느 운동의 숫자인지 알 수 없어' }); } else if (!to.length) to = ps;
+      // heard: 근거 글이 부위를 부르고("다음 주에는 하체 할게요") 괄호 안의 운동은 이어진 말이 불렀다. 다음에 하겠다고 말한 것이므로 오늘 카드가 아님이 되어도 남긴다(td 를 붙이지 않는다)
+      var pc = partCell(pn), heard = !!pc && saysPart(x.quote, pc[1]);
+      ps.forEach(function (t) { nexts.push({ name: t, detail: to.indexOf(t) >= 0 ? d : '', quote: x.quote, heard: heard }); });
+    });
+    nexts.forEach(function (x) {
+      var nm = nameOf(x.name); if (!nm) return;
+      // "다음 수업 | 인터벌로 땀을 냅니다", "화요일 수업 | 하체 위주로 합니다": 설명을 그대로 올려 계획을 짜는 AI 가 수업의 방향으로 쓰게 한다(ai.js 의 SYS_PLAN 1번). 약속 시간이나 상담 이야기는 말없이 뺀다
+      var les = LESSON.test(L.evNorm(nm.name)), off = '';
+      if (les && (notWorkout(x.detail) || (APPOINT.test(nm.name) && !speaks(x.detail) && !PARTS.some(function (g) { return saysPart(x.detail, g.split('|')[0]); })))) return;
+      if (partCell(cut(x.name, 160)) || String(x.name).indexOf(',') > 0) nm.name = cut(x.name, 160);   // 한 칸 그대로 올리는 "하체 운동 (운동, 운동, …)"과 "운동, 운동, …"은 가운데서 자르지 않는다
+      if (!les) off = offNext(x.quote, nm, cut(x.name, 40));
+      if (off) { left.push({ name: nm.name, why: off }); return; }
+      // 근거 문장이 그 운동을(부위로 적었으면 그 부위를) 불러야 한다. "다음엔 여덟 개 두 번이 목표"처럼 이름이 빠진 말은 오늘 한 운동이거나 다른 근거로 이미 올라간 운동일 때만 받는다
+      var td = !les && !named(x.quote, nm, cut(x.name, 40)), had = saidNext(nm.name), d = x.detail;
+      if (les && namesOf(d).some(function (n) { return n !== '스트레칭' && !named(x.quote + ' ' + near(x.quote), nameOf(n), n); })) off = NONAME;   // 설명이 부른 운동을 근거 글이 부르지 않았다
+      if (td && !had && (partCell(nm.name) || !isToday(nm.name) || apart(nm, x.quote))) {
+        if (!named(near(x.quote, 1), nm, cut(x.name, 40)) || (speaks(x.quote) && !named(near(x.quote), nm, cut(x.name, 40)))) { left.push({ name: nm.name, why: NONAME }); return; }
+        td = false;
+      }
+      // 말하지 않은 무게·횟수가 든 설명은 버린다(그 운동의 오늘 세트에 있는 숫자는 받는다: 확인할 제안이든 손으로 적은 기록이든)
+      var q0 = stripSpk(x.quote), has = L.numsIn(q0), mins = minsIn(q0), tn = U.norm(todayFor(nm.name));
+      if (new RegExp('시간?' + HALF).test(q0)) mins[30] = 1;   // "한 시간 반", "일곱 시 반"의 30분
+      res.exercises.concat(list(ctx.record)).forEach(function (e) { if (isObj(e) && U.norm(e.name) === tn) list(e.sets).forEach(function (s, i, o) { has[o.length] = 1; }), list(e.sets).forEach(function (s) { ['w', 'r'].forEach(function (k) { var v = isObj(s) ? U.num(s[k]) : null; if (v) has[v] = 1; }); }); });
+      // "육십 초"를 "1분"으로, "구십 초"를 "1분 30초"로, "한 시간"을 "60분"으로 적은 것은 말한 숫자다
+      function time(v) { return has[v] || inMin(v, 'sec', function (n) { return has[n]; }, function (n) { return mins[n]; }); }
+      if (numsOf(d.replace(/(\d+)\s?분(?:\s?(\d+)\s?초)?/g, function (w, m, c) { return time(m * 60 + (+c || 0)) ? '' : w; })).some(function (n) { return !has[n] && !(secsOf(d)[n] && time(n)); })) { bare.push({ names: [td && !had ? todayFor(nm.name) : nm.name], d: d, why: NO_NUM }); if (les) off = NO_NUM; d = ''; }
+      if (les && !ok(x.detail)) { first.push(HEALTHY); return; }
+      if (les && off) { first.push('다음 수업 이야기 “' + cut(x.detail, 60) + '”' + josa(cut(x.detail, 60), '은', '는') + ' ' + off + ' 넣지 않았습니다.'); return; }
+      sayNext(td && !had ? todayFor(nm.name) : nm.name, ok(d) ? d : '', x.quote, nm.name, td && !x.heard);
+    });
+    // 운동은 올렸지만 넣지 않은 설명은 알린다(다른 근거로 온 설명에 그 숫자가 들어 있으면 알리지 않는다). 알림은 네 줄까지라 이것을 먼저 적는다: 조건이 빠진 것은 계획 칸을 봐서는 알 수 없다
+    bare.forEach(function (x) {
+      var up = x.names.map(function (t) { return saidNext(t) || saidNext(nameOf(t).name); }).filter(Boolean);
+      if (up.length && ok(x.d) && up.some(function (y) { var h = L.numsIn(y.detail); return !y.detail || numsOf(x.d).some(function (n) { return !h[n]; }); })) first.push(up.map(function (y) { return y.name; }).join(', ') + '의 다음 수업 설명 “' + cut(x.d, 60) + '”' + josa(cut(x.d, 60), '은', '는') + ' ' + x.why + ' 넣지 않았습니다.');
+    });
+    // 넣지 않은 것은 흔적 없이 사라지지 않게 까닭마다 한 줄로 알린다. 다른 근거로 들어간 운동과 확인 항목에 "이름만 나온 운동"으로 보이는 것은 알리지 않는다.
+    // 더 긴 이름으로 들어간 것도 같은 운동이면 알리지 않는다: 근거 글은 짧은 이름만 부르는데("런지") 모델이 길게 적은 것이다("덤벨 런지"). "스쿼트"와 "고블릿 스쿼트"를 따로 말했으면 다른 운동이라 알린다
+    var out = {};
+    left.forEach(function (x) {
+      var k = U.norm(x.name), n = L.evNorm(x.name), l = out[x.why] = out[x.why] || [];
+      function same(y) { var u = U.norm(y.name); return u === k || via[u].some(function (v) { return v.n === k || (u.indexOf(k) >= 0 && v.q.indexOf(n) >= 0 && !hasWhole(v.q, L.evNorm(y.name))); }); }
+      function shown(y) { return y.why === ONLY && [y.name].concat(y.name.split(',')).some(function (t) { var o = nameOf(t); return !!o && U.norm(o.name) === k; }); }   // 확인 항목은 한 칸에 적은 이름("레그 컬, 힙 쓰러스트") 그대로 보인다
+      if (x.name.indexOf(',') > 0 && !partCell(x.name) && x.name.split(',').every(function (t) { var o = nameOf(t); return !o || !!saidNext(o.name); })) return;   // 한 칸에 적은 이름이 저마다 다른 근거로 들어갔다
+      if (res.said.some(same) || (x.why === VAGUE && res.suspects.some(shown))) return;
+      if (l.every(function (y) { return U.norm(y) !== k; })) l.push(cut(x.name, 40));
+    });
+    Object.keys(out).forEach(function (w) { var l = out[w], t = cut(l.slice(0, 4).join(', '), 120) + (l.length > 4 ? ' 외 ' + (l.length - 4) + '개' : ''); if (l.length) notes.push('다음 수업 운동으로 적힌 ‘' + t + '’' + josa(t, '은', '는') + ' ' + w + ' 넣지 않았습니다.'); });
+
+    var cd = isObj(raw.condition) ? raw.condition : { text: raw.condition, quote: '' };
+    var ct = cut(cd.text, 200), cq = cut(cd.quote, 300);
+    if (ct && ok(ct) && (cq ? proof(cq).seg >= 0 : COND_PLAIN.test(ct)) && !foreign(ct)) res.cond = ct;
+
+    // 요약: 모델이 쓴 글이라 문장마다 근거 문장이 없다. 그래서 문장에 나오는 운동 이름을 코드로 찾아 about 에 묶어 두고,
+    // 그 운동이 오늘 확인된 운동일 때만 회원에게 보이게 한다(L.composeAi). 모델이 about 을 비워 두어도, 운동 목록에 적지 않은 운동이어도 묶는다.
+    // (다음에 할 운동·숙제는 요약이 아니라 다음 수업 계획·숙제 칸으로 회원에게 간다.)
+    var sumIn = typeof raw.summary === 'string' ? [{ text: raw.summary, about: [] }] : list(raw.summary);
+    sumIn.forEach(function (x) {
+      if (res.sum.length >= 10) return;
+      if (typeof x === 'string') x = { text: x, about: [] };
+      if (!isObj(x)) return;
+      var t = cut(x.text, 200); if (!ok(t)) return;
+      var about = [], add = function (n) { if (n && !about.some(function (a) { return U.norm(a) === U.norm(n); })) about.push(n); };
+      list(x.about).forEach(function (a) { var n = typeof a === 'string' ? aboutName(a, t) : ''; if (n) add(todayFor(n)); });
+      namesOf(t).forEach(function (n) { add(todayFor(n)); });
+      res.sum.push({ t: t, about: about.slice(0, 8) });
+    });
+
+    res.tnote = cut(raw.trainer_note, 400);
+    res.uncertain = first.concat(notes).filter(function (x, i, o) { return o.indexOf(x) === i; }).slice(0, 4).concat(list(raw.uncertain)).map(function (x) { return cut(x, 200); }).filter(Boolean).slice(0, 8);
+    // 건강정보 동의가 없으면 확인이 필요한 항목의 피드백에서도 건강 내용은 이미 빠져 있다(fbOf). 근거 문장(q)은 트레이너만 본다.
+
+    // ---- 받아쓴 글 상태 ----
+    var q = raw.transcript_quality;
+    res.quality = q === 'good' || q === 'partial' || q === 'unusable' ? q : 'partial';
+    res.why = cut(raw.quality_note, 200);
+    var rich = idx.segs.filter(function (x) { return x.n.length >= 20; }).length;
+    var hasRecap = typeof ctx.recap === 'string' && L.evNorm(ctx.recap).length >= 2;
+    if (!rich && !hasRecap) { res.quality = 'unusable'; if (!res.why) res.why = '받아쓴 글이 거의 없습니다.'; }
+    return res;
+  };
+
+  // "오늘 한 랫풀다운을 집에서도"처럼 숙제가 오늘 한 운동이라고 말하는 표현
+  var DONE_TODAY = /오늘(?:은|도)?\s*(?:수업(?:에서|때)?\s*)?(?:한|하신|했던|하셨던|배운|배우신)(?![가-힣])/;
+
+  // ---------- 글이 말하는 숫자 ↔ 운동 카드 ----------
+  // 회원이 읽는 글이 운동 칸과 다른 무게·횟수·시간·세트 수를 말하지 않게, 문장마다 어느 운동의 어떤 숫자인지 읽어 카드와 견준다. 숫자는 25kg 도 이십오 킬로도, 12회도 열두 번씩도 읽는다.
+  // 오늘 세트의 숫자가 아닌 것은 견주지 않는다: 늘거나 준 양(5kg 올렸습니다), 세트의 일부(마지막 3회·첫 두 세트·한 세트 더·세트 사이), 지난 기록, 앞으로의 계획.
+  var NUM_ALIAS = [['트라이셉푸쉬다운', '트라이셉스푸쉬다운', '삼두푸쉬다운', '케이블푸쉬다운', '푸쉬다운'], ['랫풀다운', '렛풀다운', '랫플다운', '렛플다운'], ['사이드래터럴레이즈', '사레레', '사래래'], ['루마니안데드리프트', 'rdl', '알디엘'],
+    ['시티드로우', '롱풀로우', '롱풀'], ['실내사이클', '사이클', '자전거'], ['러닝머신', '런닝머신', '트레드밀'], ['덤벨컬', '암컬', '이두컬', '바이셉컬'], ['싯업', '윗몸일으키기'], ['풀업', '턱걸이'], ['푸쉬업', '팔굽혀펴기'],
+    ['푸쉬', '푸시', '푸싱'], ['래터럴', '레터럴'], ['벤치', '밴치'], ['쓰러스트', '스러스트', '트러스트'], ['스쿼트', '스쿼드', '스퀏'], ['익스텐션', '익스텐숀']];
+  function nameKeys(n) {
+    var l = [L.evNorm(n), L.evNorm(spokenKey(n))].filter(function (k, i, a) { return k.length >= 2 && a.indexOf(k) === i; });
+    NUM_ALIAS.forEach(function (g) {
+      l.slice().forEach(function (k) {
+        for (var i = 0; i < g.length; i++) if (k.indexOf(g[i]) >= 0) { g.forEach(function (x) { var y = k.split(g[i]).join(x); if (l.indexOf(y) < 0 && l.length < 60) l.push(y); }); break; }
+      });
+    });
+    return l.filter(function (k) { return k.length >= 2 && !NOT_NAME.test(k); });
+  }
+  var _numList = null, _numListOf = null, _numKeys = {};
+  function keysOf(n) { return _numKeys[n] || (_numKeys[n] = nameKeys(n)); }
+  function listKeys() {
+    var x = L.exList();
+    if (_numListOf !== x) { _numListOf = x; _numList = {}; x.forEach(function (o) { nameKeys(o.n).forEach(function (k) { (_numList[k[0]] = _numList[k[0]] || []).push({ k: k, c: [] }); }); }); }
+    return _numList;
+  }
+  var N_NAT = '(?:열|스물|스무|서른|마흔|쉰|예순)(?:\\s?(?:하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|여덜|아홉))?|한|두|세|석|네|넉|다섯|여섯|일곱|여덟|여덜|아홉', N_SINO = '[일이삼사오육륙칠팔구십백]+(?:\\s?점\\s?[일이삼사오육칠팔구])?', N_DIG = '\\d+(?:\\.\\d+)?(?:\\s*[~∼〜–-]\\s*\\d+(?:\\.\\d+)?)?';
+  var N_UNIT = '(kg|㎏|킬로그램|킬로(?!칼로리|미터)|키로(?!미터)|세트|셋트|회(?!차|원|전|복|의)|개(?!월|인|선)|번(?!째|갈|호|거)|분(?!들|위|께)|초(?!반|기|보))';
+  function numOf(w) {
+    var m;
+    if (/^\d/.test(w)) { m = w.split(/\s*[~∼〜–-]\s*/).map(Number); return { lo: Math.min(m[0], m.length > 1 ? m[1] : m[0]), hi: Math.max(m[0], m.length > 1 ? m[1] : m[0]) }; }
+    var v = -1; w = w.replace(/\s/g, '').replace('석', '세').replace('넉', '네');
+    if ((m = /^(열|스물|스무|서른|마흔|쉰|예순)(.*)$/.exec(w))) v = TENS[m[1]] + (m[2] ? ONES[m[2]] || 0 : 0);
+    else if (ONES[w]) v = ONES[w];
+    else { m = w.split('점'); v = sinoNum(m[0]); if (v >= 0 && m[1]) v += SINO[m[1]] / 10; }
+    return { lo: v, hi: v };
+  }
+  // s 의 운동 카드로 견주는 함수를 만든다. off(글, 어느 운동 이야기인지 아는 이름들, {prev: 앞 문장이 말한 운동(이어지는 글일 때), today: 오늘 것이라고 밝힌 숫자만}) → 카드와 다른 숫자를 말하면 true
+  function numChecker(s) {
+    var cards = [], by = {};
+    list(s && s.entries).forEach(function (e) {
+      var k = e && e.name ? U.norm(e.name) : ''; if (!k || !(e.need || L.performed(e))) return;
+      var c = by[k]; if (!c) { c = by[k] = { n: e.name, unit: e.unit || 'rep', sets: [], none: {}, all: 0 }; cards.push(c); }
+      var f = L.filledSets(e), d = e.need ? f : f.filter(function (x) { return x.done; }), mul = c.unit === 'min' ? 60 : 1;
+      c.all += f.length;
+      d.forEach(function (x) { var w = U.num(x.w), r = U.num(x.r); c.sets.push({ w: w, r: r == null ? null : r * mul }); });
+      if (isObj(e.cut)) { if (e.cut.w) c.none.w = 1; if (e.cut.r) c.none.r = 1; }   // 트레이너가 지운 숫자(app.js 의 setVal)
+    });
+    cards.forEach(function (c) { c.hw = c.sets.some(function (x) { return x.w != null; }) || !!(c.none.w && c.sets.length); c.hr = c.sets.some(function (x) { return x.r != null; }) || !!(c.none.r && c.sets.length); });
+    var keys = [];
+    function addKey(k, c) { var o = null; keys.forEach(function (x) { if (x.k === k) o = x; }); if (!o) keys.push(o = { k: k, c: [] }); if (o.c.indexOf(c) < 0) o.c.push(c); }
+    cards.forEach(function (c) { keysOf(c.n).forEach(function (k) { addKey(k, c); }); });
+    var own = keys.map(function (x) { return x.k; });
+    cards.forEach(function (c) {   // 바벨 스쿼트 카드를 글은 "스쿼트"라고, 스쿼트 카드를 글은 "바벨 스쿼트"라고 부를 수 있다. 그 이름의 카드가 따로 있으면 그 카드 이야기다
+      var x = nameOf(c.n), l = x && x.base ? keysOf(x.base) : [];
+      keysOf(c.n).forEach(function (k) { ['바벨', '덤벨', '스미스', '스미스머신', '머신', '케이블', '맨몸', '케틀벨'].forEach(function (p) { l = l.concat(p + k); }); });
+      l.forEach(function (k) { if (own.indexOf(k) < 0) addKey(k, c); });
+    });
+    // 글에서 운동 이름을 찾아 한 글자 표시로 바꾼다. 가장 긴 이름으로 읽는다. 카드에 없는 운동도 찾아야 그 숫자를 다른 운동의 것으로 읽지 않는다
+    function mark(t) {
+      var P = '', at = [], i, all = listKeys(), out = '', names = [], end = 0;
+      for (i = 0; i < t.length; i++) if (/[0-9a-z\uac00-\ud7a3]/.test(t[i])) { P += t[i]; at.push(i); }
+      for (i = 0; i < P.length;) {
+        var b = null, ks = keys.concat(all[P[i]] || []);
+        for (var j = 0; j < ks.length; j++) if ((!b || ks[j].k.length > b.k.length) && P.substr(i, ks[j].k.length) === ks[j].k) b = ks[j];
+        if (!b) { i++; continue; }
+        out += t.slice(end, at[i]) + '\u0001'; end = at[i + b.k.length - 1] + 1; names.push({ i: out.length - 1, c: b.c }); i += b.k.length;
+      }
+      return { t: out + t.slice(end), names: names };
+    }
+    function tokens(t, today) {
+      var re = new RegExp('(?:(^|[^0-9.])(' + N_DIG + ')|(^|[^가-힣0-9])(' + N_NAT + '|' + N_SINO + '))\\s?' + N_UNIT + '(\\s?반(?=으로|을|씩|[^가-힣]|$))?', 'g'), m, out = [];
+      while ((m = re.exec(t))) {
+        re.lastIndex = Math.max(m.index + 1, re.lastIndex - 1);
+        var w = m[2] || m[4], u = m[5], v = numOf(w), x = { i: m.index + (m[2] ? m[1] : m[3]).length, end: m.index + m[0].length, lo: v.lo, hi: v.hi, dig: !!m[2] }, pre = t.slice(0, x.i), post = t.slice(x.end), nat = new RegExp('^(?:' + N_NAT + ')$').test(w), one = !x.dig && !nat && w.length === 1;
+        if (!(v.lo > 0)) continue;
+        x.each = /^\s?씩/.test(post);
+        if (/^(kg|㎏|킬로|키로)/.test(u)) { x.k = 'w'; if (m[6]) { x.lo += 0.5; x.hi += 0.5; } if (nat) continue; }
+        else if (/^[세셋]트/.test(u)) { x.k = 'c'; if (one && /[일이]/.test(w)) continue; }
+        else if (u === '분' || u === '초') {
+          x.k = 't'; if (nat) continue; if (u === '분') { x.lo *= 60; x.hi *= 60; }
+          var s2 = out[out.length - 1]; if (u === '초' && s2 && s2.min && /^\s*$/.test(t.slice(s2.end, x.i))) { s2.lo += x.lo; s2.hi += x.hi; s2.end = x.end; s2.min = 0; continue; }
+          x.min = u === '분';
+        } else {
+          x.k = 'r'; if (u !== '회' && one) continue;
+          if (u !== '회' && x.hi < 5 && !x.each) { if (u === '번' && x.hi > 1 && /^\s?(?:하|했|진행|버티|버텼|반복|수행)/.test(post)) x.k = 'c'; else continue; }   // "플랭크를 세 번 하셨습니다"는 세트 수, "두 번 쉬었습니다"·"밴드 두 개"는 아니다
+          if (x.hi === 1 && u !== '회') continue;
+        }
+        if (skip(x, pre, post, today)) continue;
+        out.push(x);
+      }
+      // "1세트 20kg, 2세트 25kg"의 1·2 는 몇 번째 세트인지다
+      var cs = out.filter(function (x) { return x.k === 'c'; });
+      if (cs.length > 1 && cs.every(function (x, n) { return x.dig && x.lo === n + 1; })) cs.forEach(function (x) { x.part = 1; });
+      return out;
+    }
+    function since(pre, re, end) { var m, at = -1, r = new RegExp(re.source, 'g'); while ((m = r.exec(pre))) at = m.index + m[0].length; return at >= 0 && !end.test(pre.slice(at)); }
+    function skip(x, pre, post, today) {
+      if (today && !/오늘|이번\s?수업/.test(pre)) return true;
+      if (/^\s*(?:을|를|이|가|만|정도|씩)?\s*(?:보다|더|올|늘|높|증|추가|줄|낮|내려|내렸|많|적게|차이|감량|이상|이하|미만|넘|남기|남겨|남았)/.test(post) || /^\s*(?:정도|만|씩)?\s*(?:가벼|무거)/.test(post)) return true;
+      if (/^\s*(?:으로|로|을|를|씩)?\s*(?:이었던|였던|이던|하던|하시던|했던|하셨던)/.test(post)) return true;
+      if (/(?:^|[^가-힣])(?:매일|매주|주|하루(?:에)?|일주일(?:에)?|한\s?달(?:에)?)\s*$/.test(pre) || since(pre, /매일|하루에|일주일에|집에서(?:도|는)?|숙제/, /오늘|이번/)) return true;
+      if (since(pre, /지난\s?(?:번|주|달|수업|시간|회)|저번|이전|예전|작년|어제|처음(?!\s?(?:한|두|세|네|\d|으로))(?!\s?세트)/, /오늘|이번|지금|현재|에서|보다|같|처럼|만큼|대비|지만|는데|다가|으나/)) return true;
+      var near = post.split(/\u0001|다음\s?(?:번|시간|수업|에|엔|주)|앞으로/)[0], past = near.search(/했|셨|었|았|였|졌|됐|냈|봤/), fut = near.search(/겠|예정|계획|목표|도전|기로|시다(?!가)|려고|(?:올|늘|높|줄|낮)[가-힣]*\s?(?:[가-힣]+\s?)?(?:세요|십시오|면)/);
+      if (fut >= 0 && (past < 0 || fut <= past)) return true;
+      if (past < 0 && since(pre, /다음\s?(?:번|시간|수업|주|달|부터|에는|엔|에)|앞으로|목표|나중에|언젠가/, /오늘|이번/)) return true;
+      if (/(?:쉬는\s?시간|휴식|세트\s?사이|세트\s?간)\S*\s*$/.test(pre)) return true;
+      if (x.k !== 'w' && x.k !== 'c' && /^\s?(?:째|부터|까지[는만]|쯤|중|에서|이후|만에|지점|[이가]\s?(?:지나|넘|되))/.test(post)) return true;   // "8회부터 무릎이 모였습니다": 한 세트 안의 어느 때
+      if (x.k === 't') return /^\s?(?:간|동안|만|씩)?\s?(?:멈|정지|쉬|휴식)/.test(post) || /(?:마지막|첫|처음|남은|초반|후반)\s*$/.test(pre);
+      if (x.k === 'w') {
+        if (/(?:체중|몸무게|체지방|근육량|골격근)[^\u0001]{0,14}$/.test(pre)) return true;
+        if (/(?:총|합계|누적|전체|볼륨)\S*\s*$/.test(pre)) { x.sum = 1; return false; }
+        if (/^\s?에서/.test(post) && /\d\s?(?:kg|킬로|키로)|킬로|키로|시작|출발|올|늘|높|바꿔|바꾸|줄|낮/.test(post.slice(2))) return true;
+        if (/^\s?(?:에서|부터|까지|으로\s?시작|로\s?시작)/.test(post)) x.soft = 1;
+        if (/(?:한쪽|양쪽|한\s?손|양손|한\s?팔|한\s?다리)(?:에|은|으로)?\s?(?:각각)?\s*$/.test(pre)) x.side = 1;
+        return false;
+      }
+      if (x.k === 'r') {
+        if (/(?:마지막|남은|처음|첫|초반|후반|앞|뒤)\s*$/.test(pre)) return true;
+        if (/(?:총|합계|누적|모두|전체|합쳐|합해)\s*$/.test(pre)) { x.sum = 1; return false; }
+        return false;
+      }
+      // 세트 수
+      if (/^\s?(?:째|사이|간|마다|당|만에|후|뒤|전(?!부)|부터|이상|이하|쉬|연속)/.test(post) || /^\s?(?:를|을|만|는|은)?\s?(?:더|추가)/.test(post) || /^에(?!서)/.test(post)) return true;
+      if (x.dig && /^\s?(?:에서|중|때)/.test(post)) return true;   // "3세트에서"는 세 번째 세트일 수 있다
+      if (/(?:^|[^가-힣])(?:첫|처음|마지막|앞|뒤|앞쪽|뒤쪽|나머지|남은|이후|그중|중간|초반|후반|매|각|또|다시)\s*$/.test(pre)) x.part = 1;
+      else if (/(?:총|합계|모두|전체|전부|합쳐|합해)\s*$/.test(pre)) x.sum = 1;
+      else if (/^\s?(?:중|내내|모두)/.test(post)) x.sum = x.all = 1;
+      if (/^\s?(?:는|은)(?![가-힣])/.test(post)) x.next = 1;
+      return false;
+    }
+    function hit(v, x) { return v != null && v >= x.lo - 0.001 && v <= x.hi + 0.001; }
+    function wHit(st, x) { return hit(st.w, x) || (x.side && st.w != null && (hit(st.w / 2, x) || hit(st.w * 2, x))); }
+    function fits(c, st, ld) { return (!ld.w.length || st.w == null || ld.w.some(function (x) { return wHit(st, x); })) && (!ld.r.length || st.r == null || ld.r.some(function (x) { return hit(st.r, x); })); }
+    function count(c, lds) { return c.sets.filter(function (st) { return lds.some(function (l) { return fits(c, st, l); }); }).length; }
+    // 한 운동에 대해 말한 숫자들(글의 차례대로)이 그 카드와 다른가
+    function wrong(c, tk, solo) {
+      if (!c.all) return false;   // 숫자가 하나도 없는 카드: 견줄 것이 없다
+      if (!c.sets.length) return tk.some(function (x) { return !x.part; });
+      var timed = c.unit !== 'rep', lds = [{ w: [], r: [] }], seq = [], part = tk.some(function (x) { return x.part; });
+      for (var i = 0; i < tk.length; i++) {
+        var x = tk[i], cur = lds[lds.length - 1];
+        if (x.k === 'c') { seq.push({ c: x, at: lds.length - 1 }); lds.push({ w: [], r: [] }); continue; }
+        if ((x.k === 'w' && !c.hw) || (x.k !== 'w' && (!c.hr || (x.k === 't') !== timed))) continue;
+        if (x.sum && solo) {
+          var tot = 0; c.sets.forEach(function (st) { tot += x.k === 'w' ? (st.w || 0) * (st.r || 0) : st.r || 0; });
+          if (hit(tot, x)) continue;
+          if (x.k === 'r' && !x.each) return true;
+        } else if (x.sum) continue;
+        if (!c.sets.some(function (st) { return x.k === 'w' ? wHit(st, x) : hit(st.r, x); })) return true;
+        if (x.soft) continue;
+        if (x.k === 'w' && cur.r.length) lds.push(cur = { w: [], r: [] });
+        (x.k === 'w' ? cur.w : cur.r).push(x); if (x.each) cur.each = 1;
+      }
+      var full = function (l) { return l.w.length || l.r.length; };
+      // 무게와 횟수를 함께 말했으면 그런 세트가 있어야 한다. "12회씩"이라고만 하면 (그 무게의) 모든 세트가 그래야 한다
+      for (var n = 0; n < lds.length; n++) {
+        var l = lds[n]; if (!full(l)) continue;
+        if (l.w.length && l.r.length && !l.r.every(function (r) { return count(c, [{ w: l.w, r: [r] }]); })) return true;
+        if (l.each && !part && !seq.length && !c.sets.every(function (st) { return !fits(c, st, { w: l.w, r: [] }) || fits(c, st, l); })) return true;
+      }
+      return seq.some(function (q, m) {
+        var a = q.c, from = m ? seq[m - 1].at + 1 : 0, prev = lds.slice(from, q.at + 1).filter(full), nx = lds.slice(q.at + 1, m + 1 < seq.length ? seq[m + 1].at + 1 : lds.length).filter(full);
+        if (a.part) return a.lo > c.sets.length || !!(a.next && nx.length && count(c, [nx[0]]) < a.lo);
+        var ok = function (v) { return v >= a.lo && v <= a.hi; };
+        if (a.sum || !(prev.length || nx.length)) return !ok(c.sets.length) || !!(a.all && nx.length && !ok(count(c, [nx[0]])));
+        if (a.next || !prev.length) return !(nx.length ? ok(count(c, [nx[0]])) || ok(count(c, nx)) : ok(c.sets.length)) && !(a.next && a.dig && a.lo <= c.sets.length && !nx.length);
+        return !(ok(count(c, [prev[prev.length - 1]])) || ok(count(c, prev)));
+      });
+    }
+    function off(text, about, o) {
+      o = o || {};
+      var t = String(text || ''); try { t = t.normalize('NFC'); } catch (e) { }
+      t = t.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+      var ab = list(about).map(function (n) { return by[U.norm(n)]; }).filter(Boolean), m = mark(t), was;
+      t = m.t;
+      do { was = t; t = t.replace(/(\d+(?:\.\d+)?)(\s*(?:,|·|\/)\s*)(?=\d+(?:\.\d+)?\s*(회|개|번|kg|킬로|키로|초))/g, '$1$3$2'); } while (t !== was);   // "12, 10, 8회" → 12회, 10회, 8회
+      if (t !== m.t) { var z = 0; m.names.forEach(function (x) { x.i = z = t.indexOf('\u0001', z); z++; }); }
+      var names = m.names.filter(function (x) { return !/^\s?(?:보다|처럼|만큼|대신|(?:하기\s?)?(?:전|후|뒤)(?:에|에는|로)?\s)/.test(t.slice(x.i + 1)); });
+      // 어느 운동 이야기인지: 앞서 나온 가장 가까운 이름. 이어 적은 이름들("스쿼트와 런지를 12회씩")은 함께
+      if (ab.length === 1 && !names.some(function (x) { return x.c.length && x.c.indexOf(ab[0]) < 0; })) names.forEach(function (x) { x.c = ab; });
+      else if (ab.length) { var left = ab.filter(function (c) { return !names.some(function (x) { return x.c.indexOf(c) >= 0; }); }); if (left.length) names.forEach(function (x) { if (!x.c.length) x.c = left; }); }
+      var said = names.filter(function (x) { return x.c.length === 1; }).map(function (x) { return x.c[0]; });
+      if (o.out) o.out.prev = names.length ? (said.length ? said[said.length - 1] : null) : ab.length === 1 ? ab[0] : o.prev || null;
+      if (!cards.length) return false;
+      var tk = tokens(t, o.today), segs = [];
+      if (!tk.length && !/맨몸|무게\s?없이/.test(t)) return false;
+      if (!names.length) {
+        var one = ab.length ? ab : o.prev ? [o.prev] : cards.length === 1 && tk.some(function (x) { return x.k === 'w' || x.k === 'c'; }) ? cards : [];
+        if (!one.length) return false;
+        segs.push({ g: [{ c: one }], tk: tk, a: 0, b: t.length });
+      } else {
+        names.forEach(function (x, n) {
+          var p = segs[segs.length - 1], gap = p ? t.slice(p.last + 1, x.i) : '';
+          if (p && /^(?:\s|,|·|\/|와|과|랑|이랑|하고|및|그리고)*$/.test(gap)) { p.g.push(x); p.last = x.i; } else segs.push({ g: [x], last: x.i, a: x.i, tk: [] });
+        });
+        segs.forEach(function (g, n) { g.b = n + 1 < segs.length ? segs[n + 1].a : t.length; });
+        var early = tk.some(function (x) { return x.i < segs[0].a; });
+        if (early && segs.length > 1) segs = [{ g: [{ c: [].concat.apply([], names.map(function (x) { return x.c; })), any: 1 }], tk: tk, a: 0, b: t.length }];   // "20kg로 스쿼트를, 10kg로 런지를": 숫자가 이름보다 앞서면 어느 것인지 알 수 없다
+        else tk.forEach(function (x) { var g = segs[0]; segs.forEach(function (y) { if (y.a < x.i) g = y; }); g.tk.push(x); });
+        if (segs.length === 1) segs[0].a = 0;
+      }
+      return segs.some(function (g) {
+        var body = t.slice(g.a, g.b), bare = /(?:맨몸|무게\s?없이)(?!\s?(?:으로\s?(?:시작|자세|연습|먼저)|\u0001))/.test(body) && !g.tk.some(function (x) { return x.k === 'w'; }) && !(o.today && !/오늘/.test(body)) && !since(body.slice(0, body.search(/맨몸|무게\s?없이/)), /지난|저번|이전|처음|다음\s?(?:번|시간|수업|에는)|집에서|매일/, /오늘|이번|보다/);
+        function bad(c, solo) { return (g.tk.length && wrong(c, g.tk, solo)) || (bare && c.sets.length > 0 && c.sets.every(function (st) { return st.w > 0; })); }
+        var kinds = {}; g.tk.forEach(function (x) { kinds[x.k + ':' + x.lo] = 1; });
+        var ks = Object.keys(kinds), multi = ks.filter(function (k) { return k[0] === 'w'; }).length > 1 || ks.filter(function (k) { return k[0] === 'c'; }).length > 1 || ks.filter(function (k) { return k[0] === 'r'; }).length > 1;
+        var l = g.g.filter(function (x) { return x.c.length; }); if (!l.length) return false;
+        if (l.length === 1 || !multi) return l.some(function (x) { return x.c.every(function (c) { return x.any ? loose(c, x.c, g.tk) : bad(c, l.length === 1 && x.c.length === 1); }); });
+        var all = [].concat.apply([], l.map(function (x) { return x.c; })); return all.every(function (c) { return loose(c, all, g.tk); });
+      });
+    }
+    // 어느 운동의 숫자인지 알 수 없을 때: 그 운동들 가운데 어디에도 없는 숫자만 다르다고 본다
+    function loose(c, all, tk) {
+      return tk.some(function (x) {
+        if (x.part || x.sum || all.some(function (y) { return !y.sets.length || (x.k === 'w' ? !y.hw : x.k !== 'c' && !y.hr); })) return false;
+        return !all.some(function (y) { return x.k === 'c' ? x.lo <= y.sets.length : y.sets.some(function (st) { return x.k === 'w' ? wHit(st, x) : hit(st.r, x); }); });
+      });
+    }
+    return off;
+  }
+  // 글(여러 문장·여러 줄)에서 카드와 다른 숫자를 말하는 문장만 뺀다. 뺄 것이 없으면 받은 글 그대로
+  // box.prev = 앞 문장이 말한 운동(요약처럼 이어지는 글). 줄이 바뀌면 이어지지 않는다
+  function siftNums(off, text, about, o) {
+    o = o || {}; var cut = false, box = o.box || { prev: null };
+    var out = String(text).split('\n').map(function (line, n) {
+      if (n) box.prev = null;
+      var l = line.replace(/([.!?。])\s+/g, '$1\n').split('\n'), keep = l.filter(function (x) { return !off(x, about, { prev: box.prev, today: o.today, out: box }); });
+      if (keep.length === l.length) return line;
+      cut = true; return keep.length ? keep.join(' ') : null;
+    });
+    return cut ? out.filter(function (x) { return x != null; }).join('\n').trim() : text;
+  }
+  // t 가 원래 글들(l) 가운데 하나에서 문장을 빼고 남은 것인가
+  function partOf(t, l) { return l.some(function (o) { return String(t).replace(/([.!?。])\s+/g, '$1\n').split('\n').every(function (x) { return o.indexOf(x) >= 0; }); }); }
+  // 글이 카드와 다른 숫자를 말하는가(트레이너가 직접 쓴 글을 알려 줄 때 쓴다). name = 그 글이 어느 운동 칸에 있는지
+  L.numOff = function (s, text, name, today) { var t = String(text || ''); return !!t && siftNums(numChecker(s), t, name ? [name] : [], { today: today }) !== t; };
+  // 1.7 이 정리한 일지(ai2 없음): 글에서 카드와 다른 숫자를 말하는 문장을 뺀다. 직접 고친 칸은 둔다.
+  // 숫자를 되돌리면 문장도 돌아오도록 빼기 전 글을 s.old17 에 둔다. 그 사이에 글이 달라졌으면(직접 고침·운동 삭제·이름 바꿈) 지금 글을 원래 글로 본다.
+  function oldNums(s) {
+    if (s.imp || s.status === 'live' || !list(s.entries).length) return s;
+    var off = numChecker(s), ed = isObj(s.edited) ? s.edited : {}, was = isObj(s.old17) ? s.old17 : {}, now = {}, here = [], gone = [];
+    list(s.entries).forEach(function (e) { if (e && e.name) here = here.concat(keysOf(e.name)); });
+    Object.keys(isObj(s.gone) ? s.gone : {}).concat(isObj(s.aiNo) ? Object.keys(s.aiNo) : []).forEach(function (n) { gone = gone.concat(keysOf(n)); });
+    gone = gone.filter(function (k) { return here.indexOf(k) < 0; }); here.sort(function (a, b) { return b.length - a.length; });
+    // 그 사이에 뺀 운동의 문장이 되살아나지 않게
+    function live(t) { var k = L.evNorm(t); here.forEach(function (n) { k = k.split(n).join(' '); }); return !gone.some(function (n) { return k.indexOf(n) >= 0; }); }
+    function sift(key, cur, about, today, rule) {
+      var w = was[key], from = isObj(w) && typeof w.from === 'string' && (w.out === cur || rule) ? w.from : cur;
+      if (from !== cur) from = from.split('\n').map(function (l) { return l.replace(/([.!?])\s+/g, '$1\n').split('\n').filter(live).join(' '); }).filter(Boolean).join('\n');
+      var out = siftNums(off, from, about, { today: today });
+      if (out !== from) now[key] = { from: from, out: out };
+      return out;
+    }
+    ['summary', 'coaching', 'high', 'cond', 'homework'].forEach(function (f) {
+      if (ed[f] || !(s[f] || was[f])) return;
+      s[f] = sift(f, String(s[f] || ''), [], f === 'homework', f === 'summary' && !!s.sumRule && s.summary === s.sumRule);
+    });
+    // 1.7 의 AI가 쓴 운동 메모(직접 쓴 메모와 구분할 수 있는 것만)
+    list(s.entries).forEach(function (e) {
+      if (!e || !e.id || e.src !== 'ai') return;
+      var key = 'n:' + e.id, n = String(e.note || ''), w = was[key]; if (!n && !w) return;
+      if (e.touched && !(isObj(e.ai) && e.ai.note === n) && e.aiNote !== n && !(isObj(w) && w.out === n)) return;
+      e.note = sift(key, n, [e.name], false, false);
+    });
+    if (Object.keys(now).length) s.old17 = now; else delete s.old17;
+    return s;
+  }
+
+  // ---------- 회원에게 보이는 글 조립 ----------
+  // s.ai2(관문을 통과한 AI 결과)에서, 트레이너가 손대지 않은 칸만 다시 만든다.
+  // 어떤 운동을 말하는 줄은 그 운동이 "한 운동"이거나 아직 확인 대기 중일 때만 넣는다 → 아님으로 지운 운동 이야기는 함께 사라진다.
+  // 운동 카드의 숫자·완료 표시·세트 수를 고칠 때마다, 그리고 확정할 때 다시 부른다.
+  L.composeAi = function (s) {
+    if (!s) return s;
+    if (!isObj(s.ai2)) return oldNums(s);
+    var a = s.ai2, ed = isObj(s.edited) ? s.edited : {}, okNames = {}, done = 0;
+    list(s.entries).forEach(function (e) {
+      if (!e || !e.name) return;
+      var p = L.performed(e);
+      if (p) done++;
+      if (p || e.need) okNames[U.norm(e.name)] = 1;
+    });
+    // 지금까지 일지에 올랐던 운동 이름을 적어 둔다 → 나중에 빠진 운동(지움·확정할 때까지 확인하지 않음)도 "빠진 이름"으로 알 수 있다
+    var seen = list(a.seen).filter(function (n) { return typeof n === 'string' && n; });
+    list(s.entries).forEach(function (e) { if (e && typeof e.name === 'string' && U.norm(e.name) && (L.performed(e) || e.need) && seen.indexOf(e.name) < 0) seen.push(e.name); });
+    a.seen = seen.slice(-60);
+    // 아님으로 지웠거나 아직 확인이 필요한 항목에만 있는 운동의 이름. about 이 비어 있어도 이 이름이 글에 나오면 그 줄을 뺀다
+    // hard = 아님으로 지웠거나 일지에서 빠진 운동. 확인이 필요한 항목에만 있는 것은 정말 했을 수도 있어 회원 상태·피드백·숙제에서는 빼지 않는다
+    var names = [], put = function (n, bad, hard) {
+      [L.evNorm(n), L.evNorm(spokenKey(n))].forEach(function (k, v) { if (k.length >= 2) names.push({ k: k, bad: bad, v: v, hard: hard }); });
+    };
+    list(s.entries).forEach(function (e) { if (e && e.name && okNames[U.norm(e.name)]) put(e.name, false); });
+    function putBad(hard) { return function (n) { if (typeof n === 'string' && !okNames[U.norm(n)] && !NOT_NAME.test(L.evNorm(n))) put(n, true, hard); }; }
+    (isObj(s.aiNo) ? Object.keys(s.aiNo).filter(function (k) { return s.aiNo[k]; }) : list(s.aiNo)).concat(a.seen).forEach(putBad(1));
+    list(a.suspects).map(function (x) { return x && x.name; }).forEach(putBad(0));
+    names.sort(function (x, y) { return y.k.length - x.k.length || (x.bad ? 1 : 0) - (y.bad ? 1 : 0) || (y.hard ? 1 : 0) - (x.hard ? 1 : 0); });
+    // 긴 이름부터 지워 가며 본다: "바벨 스쿼트"가 한 운동이면 그 안의 "스쿼트"(지운 운동)로 읽지 않는다
+    function names0(t, v, hard) {
+      var k = v ? L.evNorm(spokenKey(t)) : L.evNorm(t);
+      for (var i = 0; i < names.length; i++) {
+        if (names[i].v !== v || k.indexOf(names[i].k) < 0) continue;
+        if (names[i].bad && (!hard || names[i].hard)) return true;
+        k = k.split(names[i].k).join(' ');
+      }
+      return false;
+    }
+    function dropped(t, hard) { return names0(t, 0, hard) || names0(t, 1, hard); }
+    // 운동 카드와 다른 무게·횟수·시간·세트 수를 말하는 문장은 어느 칸에서든 뺀다(트레이너가 고쳤거나 모델이 다르게 적었으면). 원래 줄은 s.ai2 에 그대로 있어 숫자를 되돌리면 돌아온다
+    var off = numChecker(s);
+    // AI 가 쓴 운동 칸 피드백: 트레이너가 고치지 않은 동안(fbEd 없음)에는 지운 운동을 말하는 줄과 카드와 다른 숫자를 말하는 문장을 뺀다. 원래 글은 box.fb 에 두었다가 그 운동이 돌아오면 되살린다.
+    // box = e.ai, 근거가 없는 AI 운동·손 입력 운동에 붙은 AI 피드백은 e.fbAi
+    list(s.entries).forEach(function (e) {
+      if (!isObj(e) || e.fbEd || !isObj(e.fb) || !(isObj(e.ai) || e.src === 'ai' || e.fbAi)) return;
+      var box = isObj(e.ai) ? e.ai : isObj(e.fbAi) ? e.fbAi : null, now = L.entryFb(e), old = box && isObj(box.fb) ? L.entryFb(box) : null;
+      function all(f) { return [f.w, f.f].concat(f.c).filter(Boolean); }
+      if (old && all(now).some(function (t) { return !partOf(t, all(old)); })) old = null;   // 그 사이에 새 피드백이 들어왔다
+      var from = old || now, keep = function (t) { return t && !dropped(t, 1) ? siftNums(off, t, [e.name]) : ''; };
+      if (all(from).every(function (t) { return keep(t) === t; })) { if (old) e.fb = old; if (box) delete box.fb; return; }
+      if (!box) box = e.fbAi = {};
+      box.fb = from;
+      e.fb = { w: keep(from.w), f: keep(from.f), c: from.c.map(keep).filter(Boolean) };
+    });
+    // 이름은 말하지 않았지만 오늘 한 운동이라서 받아들인 "다음에 할 운동"(td)은 그 운동이 빠지면 함께 뺀다. 돌아오면 되살린다
+    var td = list(a.said).concat(list(a.saidOff)).filter(function (x) { return isObj(x) && x.td; }), tdOff = td.filter(function (x) { return okNames[U.norm(x.name)] !== 1; });
+    if (td.length) {
+      a.said = list(a.said).filter(function (x) { return !isObj(x) || !x.td; }).concat(td.filter(function (x) { return tdOff.indexOf(x) < 0; }));
+      if (tdOff.length) a.saidOff = tdOff; else delete a.saidOff;
+    }
+    // about 은 글자 하나(예전 결과)이거나 이름 여러 개다
+    function abouts(x) { return (Array.isArray(x.about) ? x.about : [x.about]).filter(function (n) { return typeof n === 'string' && n; }); }
+    function one(x) { return abouts(x).every(function (n) { return okNames[U.norm(n)] === 1; }); }
+    function txt(x) { return isObj(x) && typeof x.t === 'string' ? x.t.trim() : ''; }
+    function said(x, o) { return siftNums(off, txt(x), abouts(x), o); }
+    var box = { prev: null }, sums = list(a.sum).filter(function (x) { return txt(x) && one(x) && !dropped(txt(x)); }).map(function (x) { return said(x, { box: box }); }).filter(Boolean);
+    // 요약 바로 밑에 "오늘 잘한 점"이 나온다. 거기 있는 칭찬을 요약에서 똑같이 되풀이하지 않는다(그러면 빈 요약이 될 때는 그대로 둔다)
+    var praise = list(a.hl).filter(function (x) { return txt(x) && one(x) && !dropped(txt(x)); }).map(function (x) { return said(x); }).filter(Boolean);
+    var sum1 = sums.filter(function (t) { return !praise.some(function (h) { return sameSay(t, h); }); });
+    var sum = (sum1.length ? sum1 : sums).join(' ');
+    if (!ed.summary) {
+      if (sum) s.summary = sum;
+      else if (!done) s.summary = '';
+      else {
+        // 지금 적힌 요약이 지난번에 AI 문장으로만 만든 것이면(그 운동들이 지워졌으면) 비운다. 그 밖의 글(규칙 요약 등)은 둔다.
+        var left = String(s.summary || '');
+        var raw = list(a.sum).map(txt).filter(Boolean); raw.slice().forEach(function (t) { raw = raw.concat(t.replace(/([.!?。])\s+/g, '$1\n').split('\n')); });   // 문장 하나만 빠진 채 남아 있었을 수 있다
+        raw.sort(function (x, y) { return y.length - x.length; }).forEach(function (t) { left = left.split(t).join(' '); });
+        if (!left.trim()) s.summary = '';
+      }
+    }
+    function join(v, about) { return list(v).filter(function (x) { return txt(x) && (!about || (one(x) && !dropped(txt(x)))); }).map(function (x) { return said(x, { today: !about }); }).filter(Boolean).join('\n'); }
+    // 운동 칸의 피드백이 이미 한 말은 코칭 포인트에서 되풀이하지 않는다. 그 운동이 빠지면 다시 견주므로 잃는 말은 없다
+    var fbs = [];
+    list(s.entries).forEach(function (e) {
+      var k = e && e.name ? U.norm(e.name) : '', fb = k && okNames[k] === 1 ? L.entryFb(e) : null;
+      if (fb) [fb, e.fbEd && isObj(e.fb0) ? L.entryFb({ fb: e.fb0 }) : null].forEach(function (b) { if (b) [b.w, b.f].concat(b.c).forEach(function (t) { if (t) fbs.push({ k: k, t: t }); }); });
+    });
+    var coach = list(a.coach).filter(function (x) {
+      var ks = isObj(x) ? abouts(x).map(U.norm) : [];
+      return !fbs.some(function (f) { return (!ks.length || ks.indexOf(f.k) >= 0) && sameSay(txt(x), f.t); });
+    });
+    if (!ed.coaching) s.coaching = join(coach, true);
+    // 숙제: 하지 않은 운동도 숙제가 될 수 있으므로 이름만으로 빼지 않는다. "오늘 한 ○○"이라고 하거나(nq) 근거 문장에 이름이 없던 줄만, 그 운동이 빠졌을 때 뺀다
+    if (!ed.homework) s.homework = join(list(a.hw).filter(function (x) { var t = txt(x); return !(t && ((DONE_TODAY.test(t) && dropped(t)) || (x.nq && dropped(t, 1)))); }), false);
+    if (!ed.high) s.high = join(a.hl, true);
+    // 지운 운동을 말하는 회원 상태는 비운다. AI가 쓴 글이 아니면(컨디션 버튼 등) 그대로 둔다
+    var cond = typeof a.cond === 'string' ? a.cond.trim() : '';
+    if (!ed.cond && cond) {
+      var cond1 = dropped(cond, 1) ? '' : siftNums(off, cond, []);
+      if (cond1) s.cond = cond1;
+      else if (s.cond && partOf(s.cond, [cond])) s.cond = '';
+    }
+    if (!ed.tnote && typeof a.tnote === 'string' && a.tnote.trim()) s.tnote = a.tnote.trim();
+    s.uncertain = list(a.uncertain).filter(function (x) { return typeof x === 'string' && x.trim(); });
+    return s;
+  };
+
+  // ---------- 수업 기록 보조 ----------
+  // 실제로 한 운동인가. 확인 전인 AI 제안(need)은 아니다. 세트를 완료 표시했거나, 숫자 없이 "했다"고만 확인한(did) 운동이다.
+  L.performed = function (e) {
+    if (!e || e.need) return false;
+    return e.did === true || L.filledSets(e).some(function (x) { return x && x.done === true; });
+  };
+  L.entryFb = function (e) {
+    var fb = e && isObj(e.fb) ? e.fb : {};
+    return { w: typeof fb.w === 'string' ? fb.w.trim() : '', f: typeof fb.f === 'string' ? fb.f.trim() : '', c: list(fb.c).filter(function (x) { return typeof x === 'string' && x.trim(); }).map(function (x) { return x.trim(); }) };
+  };
+  // 회원에게 보일 내용이 있는가. ex = 한 운동 수, sum = 요약 있음, coach = 코칭 포인트 있음. 옮긴 기록(imp)은 늘 ok
+  L.reportReady = function (s) {
+    s = s || {};
+    var ex = list(s.entries).filter(function (e) { return e && String(e.name || '').trim() && L.performed(e); }).length;
+    var sum = !!String(s.summary || '').trim(), coach = !!String(s.coaching || '').trim();
+    return { ok: !!s.imp || ex > 0 || sum || coach, ex: ex, sum: sum, coach: coach };
+  };
+  // 받아쓴 구간 목록 [{i,min,t}]. i = 구간 번호(1부터), min = 수업 시작 뒤 몇 분, t = 글(말한 사람 표시 포함).
+  // 예전에 받아쓴 글(말차례 정보 없음)은 여기서 한 번 더 다듬는다 → 1.x 때 섞여 들어간 안내말 메아리도 AI 에 가지 않는다.
+  L.segmentsOf = function (s) {
+    return list(s && s.tx).map(function (x, n) { return { x: x, n: n }; }).filter(function (o) { return isObj(o.x); })
+      .sort(function (a, b) { return (Number(a.x.q) || 0) - (Number(b.x.q) || 0) || a.n - b.n; })
+      .map(function (o, n) {
+        var x = o.x, q = Number(x.q);
+        var t = Array.isArray(x.turns) && x.turns.length ? L.turnsText(x.turns) : L.cleanStt(x.t);
+        return { i: q >= 1 ? Math.floor(q) : n + 1, min: x.at != null && isFinite(Number(x.at)) ? Math.round(Number(x.at) / 60000) : null, t: t };
+      }).filter(function (x) { return x.t; });
+  };
+  // 받아쓴 글의 양. segs = 글이 있는 구간 수, chars = 뜻 있는 글자 수, cpm = 녹음 1분당 글자 수, empty = 빈 구간, lost = 받아쓰지 못한 구간
+  L.txQuality = function (s) {
+    s = s || {};
+    var segs = L.segmentsOf(s), chars = 0;
+    segs.forEach(function (x) { chars += L.evNorm(stripSpk(x.t)).length; });
+    var end = Number(s.endAt) || Date.now(), min = Math.max(1, (end - (Number(s.startAt) || end)) / 60000);
+    return { segs: segs.length, chars: chars, cpm: Math.round(chars / min), empty: Number(s.sttEmpty) || 0, lost: Number(s.sttLost) || 0 };
+  };
+  // 같은 운동을 이 회원이 바로 앞서 한 확정 수업의 기록. { text:'20kg × 12회 × 3세트', at:<그 수업 시각> } 또는 null
+  L.prevSets = function (sessions, s, e) {
+    if (!s || !e || !e.name) return null;
+    var k = U.norm(e.name), past = list(sessions).filter(function (x) {
+      return x && x.id !== s.id && x.status === 'done' && (!s.memberId || !x.memberId || x.memberId === s.memberId) && x.startAt < s.startAt;
+    }).sort(function (a, b) { return b.startAt - a.startAt; });
+    for (var i = 0; i < past.length; i++) {
+      var texts = [];
+      list(past[i].entries).forEach(function (en) {
+        if (!en || U.norm(en.name) !== k || !L.performed(en)) return;
+        var t = L.setsSummary(en, true); if (t) texts.push(t);
+      });
+      if (texts.length) return { text: texts.join(', '), at: past[i].startAt };
+    }
+    return null;
+  };
+  // 회원 운동일지의 "누적 기록". sessions = 그 회원의 확정 수업들. 없으면 null
+  // pack = 횟수 내역(L.packInfo). 주면 진행 회차와 등록 횟수는 여기서만 읽는다(앱의 회원 화면과 같은 수). 없으면 수업에 적힌 회차로 어림한다.
+  // { done: 진행 회차, tot: 등록 횟수, m4: 최근 4주 수업 수, since: 첫 수업 시각,
+  //   parts: [[부위, 세트 수]…](최근 4주, 6개까지), lifts: [[이름, 단위, 처음 기록, 최근 기록, 기록 횟수, [값…]]…](5개까지, 값은 오래된 것부터 8개까지) }
+  L.memberStats = function (sessions, now, pack) {
+    var ss = list(sessions).filter(function (x) { return x && x.status === 'done' && x.startAt; }).sort(function (a, b) { return a.startAt - b.startAt; });
+    if (!ss.length) return null;
+    now = now || Date.now();
+    var real = ss.filter(function (x) { return !x.imp; }), last = null;
+    for (var i = real.length - 1; i >= 0 && !last; i--) if (Number(real[i].no) > 0) last = real[i];
+    var from = now - 28 * 86400000, recent = ss.filter(function (x) { return x.startAt >= from && x.startAt <= now + 86400000; });
+    var pc = L.partSetCounts(recent);
+    var parts = Object.keys(pc).map(function (k) { return [k, pc[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 6);
+    var lifts = [];
+    L.memberExercises(ss).forEach(function (m) {
+      var rows = L.exHistory(ss, m.name), kind = rows.some(function (r) { return r.kind === 'w'; }) ? 'w' : (rows.length ? rows[rows.length - 1].kind : '');
+      rows = rows.filter(function (r) { return r.kind === kind; });
+      if (rows.length < 2) return;
+      lifts.push({ row: [m.name, L.kindUnit(kind), rows[0].label, rows[rows.length - 1].label, rows.length, rows.slice(-8).map(function (r) { return r.v; })], w: kind === 'w' ? 1 : 0, n: rows.length, at: rows[rows.length - 1].at });
+    });
+    lifts.sort(function (a, b) { return b.w - a.w || b.n - a.n || b.at - a.at; });
+    return {
+      done: pack ? pack.used : last ? Number(last.no) : real.length, tot: pack ? (pack.total > 0 ? pack.total : null) : last && Number(last.tot) > 0 ? Number(last.tot) : null,
+      m4: recent.filter(function (x) { return !x.imp; }).length, since: ss[0].startAt,
+      parts: parts, lifts: lifts.slice(0, 5).map(function (x) { return x.row; })
+    };
+  };
+
+  // ---------- 다음 수업 계획(AI) ----------
+  // 다음 수업 계획을 따로 묻는 호출의 입력. 수업 정리 호출과 달리 회원 목표·지난 기록을 담는다(오늘 한 것은 확인된 사실만).
+  // focus = 트레이너가 직접 적은 다음 수업 초점(적지 않았으면 비움)
+  L.planInput = function (member, sessions, s, healthOk, focus) {
+    member = member || {}; s = s || {};
+    var ho = healthOk === true, all = list(sessions);
+    var goal = cut(member.goal, 300);
+    var mine = list(s.entries).filter(function (e) { return e && e.name && (L.performed(e) || e.need); });
+    var prev = all.filter(function (x) { return x && x.id !== s.id && x.status === 'done' && (!s.startAt || x.startAt < s.startAt); })
+      .sort(function (a, b) { return b.startAt - a.startAt; }).slice(0, 3);
+    var tf = cut(focus, 200), o = {
+      member: { goal: ho || !hasHealth(goal) ? goal : '', caution: ho ? cut(member.caution, 300) : '' },
+      health_consent: ho,
+      today: mine.map(function (e) { var o = { name: e.name, sets: L.setsSummary(e, !e.need) }; if (e.need) o.pending = true; return o; }),
+      next_said: list(s.ai2 && s.ai2.said).filter(function (x) { return isObj(x) && typeof x.name === 'string' && x.name.trim(); })
+        .map(function (x) { var d = cut(x.detail, 200); return { name: plainName(cut(x.name, 160), ho), detail: ho || !hasHealth(d) ? d : '' }; }).filter(function (x) { return x.name; }),
+      recent_parts: L.recentParts(all, s.id, 4),
+      today_parts: L.partSetCounts([s]),
+      previous_lessons: prev.map(function (x) {
+        return { date: U.ymd(x.startAt), entries: list(x.entries).filter(function (e) { return e && e.name && L.performed(e); }).map(function (e) { return (e.name + ' ' + L.setsSummary(e, true)).trim(); }) };
+      }).filter(function (x) { return x.entries.length; }),
+      known_exercises: L.knownExercises(all, 40)
+    };
+    if (tf && (ho || !hasHealth(tf))) o.trainer_focus = tf;   // 목표·다음에 하겠다는 말과 같은 규칙: 건강 정보 동의가 없으면 건강 낱말이 든 초점은 보내지 않는다
+    return o;
+  };
+  // AI 가 준 계획(raw: {focus, items:[{name,sets,reps,weight,unit,note}]})을 앱 형식으로. healthOk 가 false 이면 건강 내용이 든 초점·메모는 비운다.
+  // "등 운동"처럼 부위만 적힌 줄은 운동이 아니라서 뺀다(input 의 known_exercises·today 에 있으면 이 회원이 해 온 운동의 이름이라 둔다). "유산소 운동"은 그대로 할 수 있는 계획이라 둔다.
+  L.normalizePlan = function (raw, healthOk, input) {
+    var p = normPlan(isObj(raw) && isObj(raw.next_plan) ? raw.next_plan : raw), own = {};
+    list(input && input.known_exercises).concat(list(input && input.today).map(function (x) { return x && x.name; })).forEach(function (n) { own[U.norm(n)] = 1; });
+    p.items.forEach(function (it) { it.name = plainName(it.name, healthOk); });
+    p.items = p.items.filter(function (it) { return own[U.norm(it.name)] || /^유산소(?:운동)?$/.test(L.evNorm(it.name)) || (!partOnly(it.name) && !LESSON.test(L.evNorm(it.name))); });
+    p.focus = cut(p.focus, 200);
+    p.items = p.items.slice(0, 8).map(function (it) { it.name = cut(it.name, 40); it.note = cut(it.note, 200); return it; }).filter(function (it) { return it.name; });
+    if (healthOk === false) {
+      if (hasHealth(p.focus)) p.focus = '';
+      p.items.forEach(function (it) { if (hasHealth(it.note)) it.note = ''; });
+    }
+    return p;
   };
 
   // ---------- 기간 통계 ----------
@@ -404,6 +2766,7 @@
       if (s.endAt) minutes += Math.max(0, Math.round((s.endAt - s.startAt) / 60000));
       volume += L.sessionVolume(s);
       (s.entries || []).forEach(function (e) {
+        if (!e || e.need) return;
         var sets = L.filledSets(e).filter(function (x) { return x.done; });
         if (!sets.length) return;
         partSets[e.part || '기타'] = (partSets[e.part || '기타'] || 0) + sets.length;
@@ -436,7 +2799,7 @@
     return (d > 0 ? '+' : '') + d;
   };
 
-  L.CONSENT_VER = 3;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인), 3 = 회원 전용 운동일지 주소(서버 보관) 추가·한 번에 동의
+  L.CONSENT_VER = 4;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인), 3 = 회원 전용 운동일지 주소(서버 보관) 추가·한 번에 동의, 4 = 받아쓰기 업체(ElevenLabs) 추가
   L.CONSENT_LEAD = '수업 녹음은 회원님의 정확한 운동 빈도와 강도 설정, 운동 목적에 맞춘 프로그램 구성, 부상 방지, 체력과 신체 능력 향상을 위해서만 사용됩니다. 녹음 파일은 글로 변환되어 내셔널짐의 업무용 기기와 저장 서버에 안전하게 보관되며, 정리된 수업 기록을 제외한 원본 녹음은 변환 즉시 파기됩니다.';
   // ---------- 회원 전용 운동일지 주소 ----------
   // 내셔널짐 주소(대표님이 도메인을 연결하면 열림). 열리기 전에는 지금 주소의 log.html 로 보낸다.
@@ -466,6 +2829,7 @@
   // 한 종목의 그날 대표 기록. 무게가 있으면 가장 무거운 무게, 없으면 가장 많이 한 횟수·시간. 완료 표시한 세트만 센다.
   L.entryBest = function (e) {
     var unit = (e && e.unit) || 'rep', w = null, wr = null, r = null;
+    if (e && e.need) return null;   // 확인 전인 AI 제안은 기록으로 치지 않는다
     ((e && e.sets) || []).forEach(function (s) {
       if (!s || !s.done) return;
       var sw = Number(s.w) || 0, sr = Number(s.r) || 0;
@@ -482,7 +2846,7 @@
   L.kindUnit = function (kind) { return kind === 'w' ? 'kg' : L.unitLabel(kind === 'r' ? 'rep' : kind); };
   // 종목 하나의 볼륨(무게 × 횟수 합). 맨몸·시간 운동은 0. 참고용 값이다.
   L.entryVolume = function (e) {
-    if (!e || (e.unit && e.unit !== 'rep')) return 0;
+    if (!e || e.need || (e.unit && e.unit !== 'rep')) return 0;
     var v = 0;
     (e.sets || []).forEach(function (s) { if (s && s.done && s.w && s.r) v += Number(s.w) * Number(s.r); });
     return Math.round(v * 10) / 10;
@@ -724,4 +3088,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
+  NG.F = NG.F || {}; NG.F.logic = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,844 @@
+/* PT 수업일지 — store.js 검사(node tests/pt/store.test.js). 실패하면 종료 코드 1.
+   이름은 모두 지어낸 것이다(김회원, 박트레이너). */
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path');
+const PT = path.join(__dirname, '../../pt/'), P = PT + 'js/';
+['exdata', 'util', 'logic', 'icons', 'db', 'sample', 'store'].forEach((f) => require(P + f + '.js'));   // 저마다 globalThis.NG 에 붙는다
+const NG = globalThis.NG, U = NG.U, L = NG.L, M = NG.M, S = NG.S, DB = NG.DB;
+
+let n = 0;
+function ok(name) { n++; console.log('ok ' + n + ' ' + name); }
+
+// logic.js 의 새 도우미(30-ai-logic.md C6)가 아직 없을 때만, 이 파일 안에서 계약대로 채운다.
+const stubbed = [];
+function ensure(name, fn) { if (typeof L[name] !== 'function') { L[name] = fn; stubbed.push('L.' + name); } }
+ensure('performed', (e) => !!e && !e.need && (e.did === true || L.filledSets(e).some((x) => x.done === true)));
+ensure('entryFb', (e) => {
+  const fb = (e && e.fb) || {};
+  return { w: typeof fb.w === 'string' ? fb.w : '', f: typeof fb.f === 'string' ? fb.f : '', c: Array.isArray(fb.c) ? fb.c.filter((x) => typeof x === 'string' && x) : [] };
+});
+ensure('prevSets', (sessions, s, e) => {
+  const k = U.norm(e.name);
+  const list = (sessions || []).filter((x) => x && x.id !== s.id && x.status === 'done' && x.startAt < s.startAt).sort((a, b) => b.startAt - a.startAt);
+  for (const x of list) {
+    for (const en of x.entries || []) {
+      if (U.norm(en.name) === k && L.performed(en)) { const t = L.setsSummary(en, true); if (t) return { text: t, at: x.startAt }; }
+    }
+  }
+  return null;
+});
+
+// ---- 1.7.3 의 리포트 내용 만들기(pt/js/store.js)와 리포트 그리기(pt/js/report.js)를 그대로 옮겨 둔 것. 예전 것과 견주는 기준이다. ----
+const g = globalThis;
+  function oldReportPayload(s) {
+    var m = M.member(s.memberId) || { name: '' }, all = M.sessionsOf(s.memberId);
+    return {
+      t: 's', v: 1, br: s.branch || S.set.branch || '', tr: s.trainer || S.set.trainer || '', n: m.name,
+      d: s.startAt, e: s.endAt, no: s.no || null, tot: s.tot || null,
+      // 종목 한 줄 = [이름, 부위, 세트 요약, 메모, 최고 기록이면 이전 최고(아니면 ''), 볼륨, 무게를 썼는지 1·0, 사진·영상]
+      ex: (s.entries || []).map(function (en) {
+        var pr = L.prOf(all, s, en), wt = NG.XI ? NG.XI.weightedOf(en) : null;
+        // 8번째 칸: 올린 사진·영상 [키, 'p'|'v'] (올리기 끝난 것만, 종목당 6개)
+        var md = (en.media || []).filter(function (x) { return x && x.k && x.up && !x.bad; }).slice(0, 6).map(function (x) { return [x.k, x.t === 'v' ? 'v' : 'p']; });
+        var row = [en.name, en.part || '', L.setsSummary(en, true), en.note || '', pr ? pr.prevLabel : '', L.entryVolume(en), wt === true ? 1 : wt === false ? 0 : null];
+        if (md.length) row.push(md);
+        return row;
+      }).filter(function (r) { return r[2]; }),
+      vo: L.sessionVolume(s), imp: s.imp ? 1 : 0,
+      cp: U.lines(s.coaching), cd: s.cond || '', hw: U.lines(s.homework), sm: s.summary || '',
+      np: s.next && s.next.items && s.next.items.length ? { f: s.next.focus || '', it: s.next.items.map(function (it) { return [it.name, L.planItemText(it), it.note || '']; }) } : null
+    };
+  };
+  // 회원 운동일지 주소에 올리는 내용: 확정한 수업 최근 L.LOG_MAX 개(새것부터)
+  function oldLivePayload(mid) {
+    var m = M.member(mid) || { name: '' };
+    var done = M.sessionsOf(mid).filter(function (s) { return s.status === 'done'; }).slice(0, L.LOG_MAX), last = done[0];
+    var ss = done.map(function (s) { var p = oldReportPayload(s); delete p.t; delete p.v; delete p.br; delete p.tr; delete p.n; return p; });
+    return { t: 'm', v: 1, n: m.name, br: (last && last.branch) || S.set.branch || '', tr: (last && last.trainer) || S.set.trainer || '', up: Date.now(), ss: ss };
+  };
+const oldRender = (function () {
+  var esc = U.esc;
+  function str(v, n) { return (typeof v === 'string' || typeof v === 'number') ? String(v).slice(0, n || 600) : ''; }
+  function arr(v, n) { return Array.isArray(v) ? v.slice(0, n || 40) : []; }
+  function num(v) { if (v == null || v === '') return null; v = Number(v); return isFinite(v) ? v : null; }
+  function ts(v) { v = num(v); return v && v > 946684800000 && v < 4102444800000 ? v : null; }
+  function card(title, inner) { return inner ? '<section class="card"><h2>' + title + '</h2>' + inner + '</section>' : ''; }
+  function list(items) { items = arr(items, 20).map(function (x) { return str(x, 300); }).filter(Boolean); return items.length ? '<ul class="list">' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : ''; }
+  var XI = g.NG.XI || null;
+  function kg(v) { v = num(v); return v && v > 0 ? Math.round(v).toLocaleString('ko-KR') + 'kg' : ''; }
+  function delta(cur, prev, unit) {
+    cur = num(cur); prev = num(prev); if (cur == null || prev == null) return '-';
+    var d = Math.round((cur - prev) * 10) / 10;
+    return d === 0 ? '변화 없음' : (d > 0 ? '+' : '') + d + (unit || '');
+  }
+  function notice(t, b) { return '<section class="hero"><p class="kind">내셔널짐 리포트</p><h1>' + esc(t) + '</h1><p class="meta">' + esc(b) + '</p></section>'; }
+
+  // 사진·영상: 키 모양이 맞는 것만, 저장 서버 주소(설정 파일)에 붙여 보여 준다
+  var MKEY = /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(jpg|mp4|webm)$/;
+  function mediaBase() { var b = String(((g.APP_CONFIG || {}).R2_WORKER_URL) || '').replace(/\/+$/, ''); return /^https:\/\/[A-Za-z0-9.-]+$/.test(b) ? b : ''; }
+  function mediaHtml(list) {
+    var b = mediaBase(); if (!b) return '';
+    var out = arr(list, 6).filter(function (x) { return Array.isArray(x) && MKEY.test(String(x[0])); }).map(function (x) {
+      var u = esc(b + '/' + x[0]);
+      return x[1] === 'v' ? '<video class="mm" src="' + u + '#t=0.1" controls playsinline preload="metadata"></video>' : '<a class="mm" href="' + u + '" target="_blank" rel="noopener"><img src="' + u + '" alt="운동 사진" loading="lazy"></a>';
+    });
+    return out.length ? '<span class="ex-mm">' + out.join('') + '</span>' : '';
+  }
+  function sessionHtml(d, opt) {
+    opt = opt || {};
+    var st = ts(d.d), en = ts(d.e), no = num(d.no), tot = num(d.tot);
+    var mins = st && en && en > st ? Math.round((en - st) / 60000) : 0;
+    var meta = st ? U.ymdw(st) + ' ' + U.hm(st) + (en ? '–' + U.hm(en) : '') : '';
+    var ex = arr(d.ex, 30).filter(function (r) { return Array.isArray(r) && str(r[0]); });
+    var imp = num(d.imp) === 1;
+    var h = opt.noHero ? '' : '<section class="hero"><p class="kind">' + (imp ? '지난 수업 기록' : 'PT 수업 리포트') + '</p><h1>' + esc(str(d.n, 30)) + ' 회원님</h1><p class="meta">' + esc(meta) + '</p></section>';
+    var tiles = [];
+    if (no) tiles.push('<div class="stat"><b>' + no + (tot ? '<small>/ ' + tot + '</small>' : '') + '</b><span>회차</span></div>');
+    if (mins) tiles.push('<div class="stat"><b>' + mins + '<small>분</small></b><span>수업 시간</span></div>');
+    if (ex.length) tiles.push('<div class="stat"><b>' + ex.length + '<small>개</small></b><span>오늘 한 운동</span></div>');
+    if (tiles.length) h += '<section class="tiles n' + tiles.length + '">' + tiles.join('') + '</section>';
+    if (str(d.sm)) h += card('오늘 수업 요약', '<p class="sum">' + esc(str(d.sm, 1200)) + '</p>');
+    var vo = kg(d.vo);
+    if (ex.length) h += card(imp ? '그날 한 운동' : '오늘 한 운동', '<ul class="ex">' + ex.map(function (r) {
+      var part = str(r[1], 12), wt = r[6] === 1 ? true : r[6] === 0 ? false : null, pr = str(r[4], 40), v = kg(r[5]);
+      return '<li><span class="ex-h">' + (XI ? XI.badge(part || '기타', 24) : '') + '<span class="ex-n">' + esc(str(r[0], 60)) + '</span>' + (part ? '<span class="tag">' + esc(part) + '</span>' : '') + (XI ? XI.eqTag(str(r[0], 60), part, wt) : '') +
+        (pr ? '<span class="tag pr">최고 기록 · 이전 ' + esc(pr) + '</span>' : '') + '</span>' +
+        '<span class="ex-s">' + esc(str(r[2], 200)) + (v ? '<span class="ex-v">볼륨 ' + esc(v) + '</span>' : '') + '</span>' + (str(r[3]) ? '<span class="ex-m">' + esc(str(r[3], 200)) + '</span>' : '') + mediaHtml(r[7]) + '</li>';
+    }).join('') + '</ul>' + (vo ? '<p class="vol"><b>총 볼륨(참고용) ' + esc(vo) + '</b><span>완료한 세트의 무게 × 횟수를 더한 값입니다. 맨몸·시간 운동은 빠집니다.</span></p>' : '') +
+      '<p class="hint">종목 앞 그림은 주로 쓰는 부위, 회색 꼬리표는 쓰는 기구입니다. “최고 기록”은 이 앱에 남은 지난 기록보다 무게나 횟수가 늘었다는 뜻입니다.</p>');
+    h += card('코칭 포인트', list(d.cp));
+    if (str(d.cd)) h += card('회원 상태', '<p class="sum">' + esc(str(d.cd, 600)) + '</p>');
+    h += card('숙제', list(d.hw));
+    if (d.np && typeof d.np === 'object') {
+      var it = arr(d.np.it, 20).filter(function (r) { return Array.isArray(r) && str(r[0]); });
+      if (it.length) h += card('다음 수업 계획', (str(d.np.f) ? '<p class="focus">초점: ' + esc(str(d.np.f, 120)) + '</p>' : '') + '<ol class="plan">' + it.map(function (r) { return '<li><b>' + esc(str(r[0], 60)) + '</b><span>' + esc(str(r[1], 80)) + '</span>' + (str(r[2]) ? '<em class="why">' + esc(str(r[2], 120)) + '</em>' : '') + '</li>'; }).join('') + '</ol>');
+    }
+    return h;
+  }
+  return sessionHtml;
+})();
+
+const DAY = 86400000, T0 = Date.UTC(2026, 11, 1, 1, 0, 0);   // 2026-12-01 10:00 KST
+function set(w, r, done) { return { w: w, r: r, done: done !== false }; }
+function entry(name, part, sets, extra) { return Object.assign({ id: U.uid('e'), name: name, part: part, unit: 'rep', sets: sets, note: '', src: 'manual' }, extra || {}); }
+// 1.7 이 저장하던 모양 그대로의 수업(새 칸 없음)
+function oldSession(id, mid, at, entries, more) {
+  return Object.assign({
+    id: id, memberId: mid, status: 'done', startAt: at, endAt: at + 50 * 60000, planMin: 50, extraMin: 0, no: 1, tot: 20,
+    trainer: '박트레이너', branch: '시험점', tx: [], memos: [], feel: '', pain: '', rec: false, entries: entries,
+    coaching: '무릎과 발끝 방향 맞추기\n- 호흡은 내려갈 때 들이마시기', cond: '컨디션 보통.', homework: '하루 20분 걷기', summary: '하체 위주로 진행했습니다.',
+    tnote: '', next: { focus: '하체', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: '지난번 전 세트 완료 → +5kg' }] },
+    uncertain: [], edited: {}, aiState: 'ok', confirm: { m: 'trainer', at: at + 50 * 60000, by: '박트레이너', consentAt: null, sig: null }, createdAt: at, updatedAt: at
+  }, more || {});
+}
+function reset() { S.members = []; S.sessions = []; S.ledger = []; S.inbody = []; }
+function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '그린 글에 undefined/NaN/[object Object] 가 있다'); }
+
+(async function () {
+  await M.load();
+  assert.strictEqual(DB.memOnly, true);
+
+  // ---------- 버전·서비스 워커 목록 ----------
+  (function () {
+    const ver = NG.VER;
+    assert.strictEqual(ver, '2.0.0');
+    const sw = fs.readFileSync(PT + 'sw.js', 'utf8');
+    assert(sw.indexOf("var VER = '" + ver + "';") >= 0, 'sw.js VER');
+    const core = eval('(function(){ var VER = ' + JSON.stringify(ver) + '; return ' + /var CORE = (\[[\s\S]*?\]);/.exec(sw)[1] + '; })()');
+    ['index.html', 'report.html', 'log.html'].forEach((f) => {
+      const html = fs.readFileSync(PT + f, 'utf8');
+      const refs = []; html.replace(/(?:src|href)="((?:js|css)\/[^"]+)"/g, (m, u) => { refs.push(u); return m; });
+      assert(refs.length >= 3, f + ' 에서 파일을 찾지 못했다');
+      refs.forEach((u) => {
+        assert.strictEqual(u.split('?v=')[1], ver, f + ' ' + u + ' 의 버전');
+        assert(core.indexOf(u) >= 0, 'sw.js CORE 에 ' + u + ' 가 없다');
+      });
+      assert(!/\?v=(?!2\.0\.0)/.test(html), f + ' 에 다른 버전이 남아 있다');
+    });
+    core.filter((u) => /^(js|css)\//.test(u)).forEach((u) => assert(fs.existsSync(PT + u.split('?')[0]), 'CORE 의 ' + u + ' 파일이 없다'));
+    ok('버전 2.0.0 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
+  })();
+
+  // ---------- 설정 기본값 ----------
+  assert.strictEqual(S.set.micProc, false);
+  assert(!('micRaw' in S.set));
+  ok('설정 기본값 micProc=false, micRaw 는 기본값에 없다');
+
+  // ---------- sttNewOk ----------
+  assert.strictEqual(M.sttNewOk(null), false);
+  assert.strictEqual(M.sttNewOk({ consent: null }), false);
+  assert.strictEqual(M.sttNewOk({ consent: { rec: true, at: 1 } }), false);          // 판 표시가 없으면 1판
+  assert.strictEqual(M.sttNewOk({ consent: { v: 3, rec: true } }), false);
+  assert.strictEqual(M.sttNewOk({ consent: { v: 4, rec: true } }), true);
+  assert.strictEqual(M.sttNewOk({ consent: { v: 5, rec: true } }), true);
+  assert.strictEqual(M.consentVer({ consent: { v: 4 } }), 4);
+  assert.strictEqual(M.liveLogOk({ consent: { v: 3, rec: true } }), true);           // 운동일지 주소 기준(3판)은 그대로
+  assert.strictEqual(M.consentTimeRule({ consent: { v: 1 } }), true);
+  ok('sttNewOk: 4판 이상 동의만 새 받아쓰기 업체로 보낸다');
+
+  // ---------- addTx ----------
+  reset();
+  await M.putMember({ id: 'm1', name: '김회원', consent: { v: 4, rec: true, auto: true, at: T0 }, nextPlan: null });
+  (function () {
+    const s = M.startLesson('m1');
+    assert.strictEqual(s.high, '');
+    assert.strictEqual(M.addTx(s.id, 1, ''), undefined);
+    assert.strictEqual(M.addTx('없는수업', 1, '글'), undefined);
+    assert.deepStrictEqual(s.tx, []);
+    M.addTx(s.id, 1, '스쿼트 스무 킬로 열두 개 갑니다');
+    assert.deepStrictEqual(s.tx[0], { q: 1, t: '스쿼트 스무 킬로 열두 개 갑니다' });            // meta 없이 부르면 1.7 과 같은 모양
+    const turns = [{ s: 0, e: 3.2, sp: 0, t: '하나 둘 셋' }, { s: 3.4, e: 4, sp: 1, t: '네' }];
+    const row = M.addTx(s.id, 2, 'A: 하나 둘 셋 B: 네', { at: 181000, dur: 179.6, eng: 'scribe_v3', turns: turns });
+    assert.deepStrictEqual(s.tx[1], { q: 2, t: 'A: 하나 둘 셋 B: 네', at: 181000, dur: 179.6, eng: 'scribe_v3', turns: turns });
+    assert.strictEqual(row, s.tx[1]);
+    M.addTx(s.id, 3, '글', { at: 'x', dur: NaN, eng: '', turns: [] });
+    assert.deepStrictEqual(s.tx[2], { q: 3, t: '글' });                                          // 쓸 수 없는 값은 붙이지 않는다
+    M.addTx(s.id, 4, '글 둘', { at: 0, eng: 'whisper-large-v3', turns: undefined });
+    assert.deepStrictEqual(s.tx[3], { q: 4, t: '글 둘', at: 0, eng: 'whisper-large-v3' });
+    assert.strictEqual(M.transcript(s), '스쿼트 스무 킬로 열두 개 갑니다 A: 하나 둘 셋 B: 네 글 글 둘');
+    ok('addTx: meta 없이 예전 모양, meta 가 있으면 at·dur·eng·turns 를 붙인다');
+
+    // 자동 확인의 근거(구간 수·글자 수): 말한 사람 표시는 글자로 세지 않는다
+    const a = { tx: [{ q: 1, t: 'A: 네 B: 네 A: 좋아요 B: 네 A: 하나 B: 둘' }] };
+    assert.deepStrictEqual(M.textRecord(a), { n: 1, ch: 9 });
+    assert.deepStrictEqual(M.textRecord({ tx: [{ q: 1, t: '스쿼트 20 킬로' }, { q: 2, t: '   ' }, { q: 3, t: 'B: ' }] }), { n: 1, ch: 7 });
+    const d = { memberId: 'm1', tx: [{ q: 1, t: 'A: 네 B: 네 A: 좋아요 B: 네 A: 하나 B: 둘 A: 셋 B: 넷 A: 다섯' }] };   // 표시까지 세면 30자가 넘는다
+    assert(d.tx[0].t.replace(/\s+/g, '').length >= M.TEXT_MIN);
+    assert.strictEqual(M.autoState(d), 'notext');
+    assert.strictEqual(M.autoState({ memberId: 'm1', tx: [{ q: 1, t: 'A: 스쿼트 이십 킬로 열두 개 세 세트 갑니다 B: 네 알겠습니다 A: 무릎이 안으로 모이지 않게 하세요' }] }), 'ok');
+    assert.strictEqual(M.autoState({ memberId: 'm1', imp: 1, tx: d.tx }), 'off');
+    ok('textRecord/autoState: 받아쓴 글자만 세고, 30자 기준은 그대로다');
+    M.deleteSession(s.id);
+  })();
+
+  // ---------- reportPayload: 1.7 수업 ----------
+  reset();
+  await M.putMember({ id: 'm1', name: '김회원', consent: null, nextPlan: null });
+  (function () {
+    const s1 = oldSession('s1', 'm1', T0, [
+      entry('스쿼트', '하체', [set(20, 12), set(20, 12), set(20, 12)], { note: '깊이 좋음' }),
+      entry('플랭크', '코어', [set(null, 40), set(null, 40)], { unit: 'sec' }),
+      entry('런지', '하체', [set(null, 10, false), set(null, 10, false)], { src: 'plan' }),          // 하지 않은 계획
+      entry('레그 컬', '하체', [{ w: null, r: null, done: false }])                                    // 숫자 없는 빈 줄
+    ]);
+    S.sessions.push(s1);
+    const now = M.reportPayload(s1), was = oldReportPayload(s1);
+    assert.strictEqual(now.v, 2);
+    assert.deepStrictEqual(now.hl, []);
+    assert(!('emp' in now));
+    const strip = (p) => { const o = Object.assign({}, p); delete o.v; delete o.hl; return o; };
+    assert.deepStrictEqual(strip(now), strip(was));                                                 // 나머지 칸은 1.7.3 과 글자 하나 다르지 않다
+    assert.deepStrictEqual(Object.keys(now).filter((k) => !(k in was)), ['hl']);
+    assert.deepStrictEqual(now.ex.map((r) => r.length), [7, 7]);
+    assert.deepStrictEqual(now.ex[0], ['스쿼트', '하체', '20kg × 12회 × 3세트', '깊이 좋음', '', 720, 1]);
+    ok('1.7 수업(새 칸 없음): v 만 2 로 바뀌고 hl 빈 배열이 붙을 뿐 나머지는 1.7.3 과 같다');
+
+    // 두 번째 1.7 수업: 앞선 수업이 있으면 지난번 칸이 붙지만 앞의 칸은 1.7.3 과 같은 자리·같은 값
+    const s2 = oldSession('s2', 'm1', T0 + 3 * DAY, [
+      entry('스쿼트', '하체', [set(25, 12), set(25, 12), set(25, 10)], { media: [{ k: 'ptm/abcdefgh12345678/s2/e1.jpg', t: 'p', up: 1 }, { k: 'x', t: 'v' }] }),
+      entry('랫풀다운', '등', [set(30, 12), set(30, 12)])
+    ], { no: 2 });
+    S.sessions.push(s2);
+    const now2 = M.reportPayload(s2), was2 = oldReportPayload(s2);
+    assert.strictEqual(was2.ex[0].length, 8);
+    now2.ex.forEach((r, i) => { assert.deepStrictEqual(r.slice(0, was2.ex[i].length), was2.ex[i]); });
+    assert.deepStrictEqual(now2.ex[0][7], [['ptm/abcdefgh12345678/s2/e1.jpg', 'p']]);
+    assert.strictEqual(now2.ex[0][4], '20kg');                                                      // 최고 기록 표시는 그대로
+    assert.strictEqual(now2.ex[0][8], 0);
+    assert.deepStrictEqual(now2.ex[0][9], ['20kg × 12회 × 3세트', T0]);
+    assert.strictEqual(now2.ex[1].length, 7);                                                       // 처음 한 운동: 붙는 칸 없음
+    ['d', 'e', 'no', 'tot', 'vo', 'imp', 'cp', 'cd', 'hw', 'sm', 'np', 'br', 'tr', 'n', 't'].forEach((k) => assert.deepStrictEqual(now2[k], was2[k], k));
+    ok('1.7 수업 두 개: 앞의 7·8칸은 1.7.3 과 같고, 지난번 기록은 10번째 칸에만 붙는다');
+
+    // 예전(캐시에 남은 1.7.3) 화면이 새 내용을 그대로 그린다
+    const h = oldRender(now2), hWas = oldRender(was2);
+    noJunk(h);
+    assert.strictEqual(h, hWas);                                                                    // 새 칸은 예전 화면에 보이지 않을 뿐, 나머지는 같다
+    ok('1.7.3 리포트 화면이 새 내용(v2)을 예전과 똑같이 그린다');
+
+    // 1.7 수업의 운동일지 내용도 st 가 없으면 예전과 같다
+    const keepStats = L.memberStats; L.memberStats = function () { return null; };
+    const lv = M.livePayload('m1'), lvWas = oldLivePayload('m1');
+    L.memberStats = keepStats; if (!keepStats) delete L.memberStats;
+    assert.deepStrictEqual(Object.keys(lv), Object.keys(lvWas));
+    assert.strictEqual(lv.v, 1);
+    assert.deepStrictEqual(lv.ss.map((x) => x.d), [s2.startAt, s1.startAt]);
+    lv.ss.forEach((x) => ['t', 'v', 'br', 'tr', 'n'].forEach((k) => assert(!(k in x), k)));
+    assert.deepStrictEqual(Object.assign({}, lv.ss[1], { hl: undefined }), Object.assign({}, lvWas.ss[1], { hl: undefined }));
+    ok('livePayload: 1.7 수업만 있을 때 예전 모양 그대로(수업 줄에 hl 만 늘어난다)');
+  })();
+
+  // ---------- reportPayload: 2.0 수업 ----------
+  (function () {
+    const s3 = oldSession('s3', 'm1', T0 + 7 * DAY, [
+      entry('스쿼트', '하체', [set(30, 10), set(30, 10)], { fb: { w: '깊이가 좋아졌습니다.', f: '무릎이 안으로 모이지 않게 봅니다.', c: ['발끝과 무릎 같은 방향', '', '시선은 정면'] }, src: 'ai', ai: { q: '스쿼트 삼십 킬로 열 개', seg: 2, conf: 'high', said: '스쿼트' } }),
+      entry('런지', '하체', [], { did: true }),                                                      // 숫자 없이 "했다"만 확인한 운동
+      entry('데드리프트', '하체', [{ w: null, r: null, done: false }], { did: true, fb: { w: '', f: '허리를 편 채로 내려갑니다.', c: [] } }),
+      entry('랫풀다운', '등', [set(35, 12), set(35, 12)], { need: true, src: 'ai', ai: { q: '랫풀다운', seg: 1, conf: 'medium', said: '랫풀다운' } }),   // 확인 전 제안(세트에 완료 표시가 있어도 뺀다)
+      entry('레그 프레스', '하체', [set(80, 12, false), set(80, 12, false)], { src: 'plan' }),         // 하지 않은 계획
+      entry('  ', '기타', [set(10, 10)]),                                                           // 이름 없는 줄
+      entry('시티드 로우', '등', [set(25, 12)], { did: true, need: true }),                           // need 가 남아 있으면 did 여도 뺀다
+      entry('사이드 플랭크', '코어', [set(null, 45)], { unit: 'sec', media: [{ k: 'ptm/abcdefgh12345678/s3/e9.mp4', t: 'v', up: 1 }] })
+    ], { no: 3, high: '스쿼트 무게를 올렸습니다\n\n- 런지 균형이 좋아졌습니다', emptyOk: false, recap: { t: '스쿼트 삼십 킬로 열 개 두 세트', at: T0 } });
+    S.sessions.push(s3);
+    const p = M.reportPayload(s3);
+    assert.strictEqual(p.v, 2);
+    assert.deepStrictEqual(p.ex.map((r) => r[0]), ['스쿼트', '런지', '데드리프트', '사이드 플랭크']);
+    // 스쿼트: 사진 없음(0) + 피드백 + 지난번
+    assert.deepStrictEqual(p.ex[0], ['스쿼트', '하체', '30kg × 10회 × 2세트', '', '25kg', 600, 1, 0,
+      ['깊이가 좋아졌습니다.', '무릎이 안으로 모이지 않게 봅니다.', ['발끝과 무릎 같은 방향', '시선은 정면']], ['25kg × 12회, 25kg × 12회, 25kg × 10회', T0 + 3 * DAY]]);
+    // 런지: 이름만 있는 줄(세트 요약 '') — 7칸, 끝의 0 은 잘린다
+    assert.strictEqual(p.ex[1].length, 7);
+    assert.deepStrictEqual(p.ex[1].slice(0, 6), ['런지', '하체', '', '', '', 0]);
+    // 데드리프트: 피드백만 → 9칸(8번째는 0)
+    assert.strictEqual(p.ex[2].length, 9);
+    assert.strictEqual(p.ex[2][2], '');
+    assert.strictEqual(p.ex[2][7], 0);
+    assert.deepStrictEqual(p.ex[2][8], ['', '허리를 편 채로 내려갑니다.', []]);
+    // 사이드 플랭크: 사진·영상만 → 8칸
+    assert.deepStrictEqual(p.ex[3], ['사이드 플랭크', '코어', '45초 × 1세트', '', '', 0, 0, [['ptm/abcdefgh12345678/s3/e9.mp4', 'v']]]);
+    p.ex.forEach((r) => { assert(r.length >= 7 && r.length <= 10); if (r.length > 7) assert.notStrictEqual(r[r.length - 1], 0); });
+    assert.strictEqual(p.vo, 600);                                                                  // 확인 전 제안(랫풀다운 840)·이름 없는 줄은 볼륨에도 들지 않는다
+    assert.deepStrictEqual(p.hl, ['스쿼트 무게를 올렸습니다', '런지 균형이 좋아졌습니다']);
+    assert(!('emp' in p));
+    const json = JSON.stringify(p);
+    ['랫풀다운', '레그 프레스', '시티드 로우', '삼십 킬로'].forEach((w) => assert(json.indexOf(w) < 0, w + ' 가 회원 리포트에 들어갔다'));   // 확인 전 제안·근거 원문·말로 정리한 글은 나가지 않는다
+    ok('v2: 한 운동만(이름만 확인한 운동 포함), 확인 전 제안·안 한 계획 제외, 피드백·지난번 칸, 끝의 0 자르기');
+
+    // 예전 화면도 새 줄(세트 요약 '', 8번째 칸 0)을 탈 없이 그린다
+    const h = oldRender(p);
+    noJunk(h);
+    ['스쿼트', '런지', '데드리프트', '사이드 플랭크'].forEach((w) => assert(h.indexOf(w) >= 0, w));
+    assert(h.indexOf('랫풀다운') < 0);
+    ok('1.7.3 리포트 화면이 v2 의 새 줄 모양을 탈 없이 그린다');
+
+    // 내용 없이 확정한 수업
+    const s4 = oldSession('s4', 'm1', T0 + 8 * DAY, [entry('스쿼트', '하체', [set(30, 10, false)], { need: true })], { no: 4, emptyOk: true, coaching: '', cond: '', homework: '', summary: '', next: null });
+    S.sessions.push(s4);
+    const e = M.reportPayload(s4);
+    assert.strictEqual(e.emp, 1);
+    assert.deepStrictEqual([e.ex, e.cp, e.hw, e.hl, e.sm, e.cd, e.np, e.vo], [[], [], [], [], '', '', null, 0]);
+    noJunk(oldRender(e));
+    ok('emp: 내용 없이 확정한 수업은 emp=1, 나머지는 빈 값');
+
+    // 이상한 값이 들어 있어도 던지지 않는다
+    const s5 = oldSession('s5', 'm1', T0 + 9 * DAY, [
+      entry('스쿼트', '하체', [set(30, 10)], { fb: 'x' }), entry('런지', '하체', [set(null, 10)], { fb: { w: 5, f: null, c: 'no' } }),
+      entry('플랭크', '코어', [set(null, 30)], { unit: 'sec', fb: { w: '  ', f: '', c: [' ', 7, null, { a: 1 }] } }), null
+    ], { no: 5, high: null, entries2: 1 });
+    S.sessions.push(s5);
+    const w = M.reportPayload(s5);
+    assert.deepStrictEqual(w.ex.map((r) => r[0]), ['스쿼트', '런지', '플랭크']);
+    w.ex.forEach((r) => { if (r[8]) { assert(Array.isArray(r[8]) && r[8].length === 3 && typeof r[8][0] === 'string' && typeof r[8][1] === 'string' && Array.isArray(r[8][2])); r[8][2].forEach((c) => assert.strictEqual(typeof c, 'string')); } });
+    assert.deepStrictEqual(w.hl, []);
+    noJunk(oldRender(w));
+    S.sessions = S.sessions.filter((x) => x.id !== 's5');
+    ok('피드백 칸에 이상한 값이 있어도 [글, 글, [글…]] 또는 0 으로만 나간다');
+  })();
+
+  // ---------- livePayload: 다시 고치는 수업 · 누적 기록 ----------
+  (function () {
+    // 지금 자료: s1, s2, s3, s4(모두 확정). s3 을 다시 고치는 중으로 바꾼다.
+    const s3 = M.session('s3');
+    const keep = M.reportPayload(s3);                       // 앱은 t·v·br·tr·n 을 빼고 넣지만, 그대로 넣어도 된다
+    s3.pubKeep = keep; s3.status = 'draft'; s3.reopened = true;
+    s3.summary = '고치는 중인 글'; s3.entries.push(entry('벤치프레스', '가슴', [set(40, 10)]));
+    S.sessions.push(oldSession('s6', 'm1', T0 + 10 * DAY, [entry('풀업', '등', [set(null, 5)])], { status: 'draft', no: 5, confirm: null }));     // 아직 확정한 적 없는 검토 중 수업
+    S.sessions.push(oldSession('s7', 'm1', T0 + 11 * DAY, [entry('풀업', '등', [set(null, 5)])], { status: 'live', endAt: null, no: 6, confirm: null }));
+    S.sessions.push(oldSession('sx', 'm2', T0 + 5 * DAY, [entry('풀업', '등', [set(null, 5)])]));     // 다른 회원
+
+    const seen = [];
+    const real = L.memberStats;
+    const fake = { done: 4, tot: 20, m4: 3, since: T0, parts: [['하체', 9]], lifts: [['스쿼트', 'kg', '20kg', '25kg', 2, [20, 25]]] };
+    L.memberStats = function (list) { seen.push(list.map((x) => x.id)); return fake; };
+    const before = JSON.stringify(s3.pubKeep), t = Date.now();
+    const lv = M.livePayload('m1');
+    assert.strictEqual(lv.t, 'm'); assert.strictEqual(lv.n, '김회원');
+    assert.strictEqual(lv.br, '시험점'); assert.strictEqual(lv.tr, '박트레이너');
+    assert(lv.up >= t && lv.up <= Date.now());
+    assert.deepStrictEqual(lv.ss.map((x) => x.d), [T0 + 8 * DAY, T0 + 7 * DAY, T0 + 3 * DAY, T0]);    // s4, s3(고치기 전 내용), s2, s1 — 검토 중·진행 중·다른 회원은 없다
+    const row = lv.ss[1];
+    assert.strictEqual(row.sm, '하체 위주로 진행했습니다.');                                          // 고치는 중인 글이 아니라 확정했던 글
+    assert.deepStrictEqual(row.ex.map((r) => r[0]), ['스쿼트', '런지', '데드리프트', '사이드 플랭크']);        // 새로 넣은 벤치프레스는 아직 나가지 않는다
+    lv.ss.forEach((x) => ['t', 'v', 'br', 'tr', 'n'].forEach((k) => assert(!(k in x), k)));
+    assert.strictEqual(JSON.stringify(s3.pubKeep), before);                                           // 보관해 둔 내용은 건드리지 않는다
+    assert.strictEqual(s3.pubKeep.t, 's');
+    row.sm = '바꿈'; assert.strictEqual(s3.pubKeep.sm, '하체 위주로 진행했습니다.');                   // 사본을 내보낸다
+    assert.deepStrictEqual(seen, [['s4', 's3', 's2', 's1']]);                                         // 누적 기록은 확정한 수업으로. 다시 고치는 s3 은 고치기 전 내용으로 센다
+    assert.strictEqual(lv.st, fake);
+    ok('livePayload: 다시 고치는 수업은 pubKeep 을 그대로, 검토 중·진행 중 수업은 빼고, st 를 붙인다');
+
+    L.memberStats = function () { return null; };
+    assert(!('st' in M.livePayload('m1')));
+    L.memberStats = undefined;
+    assert(!('st' in M.livePayload('m1')));
+    if (real) L.memberStats = real; else delete L.memberStats;
+    ok('livePayload: 누적 기록이 없으면(null) st 칸을 넣지 않는다');
+
+    if (real) {
+      const st = M.livePayload('m1').st;
+      if (st) {
+        assert.strictEqual(typeof st, 'object');
+        ['done', 'm4'].forEach((k) => assert(st[k] == null || typeof st[k] === 'number', 'st.' + k));
+        assert(st.parts == null || Array.isArray(st.parts)); assert(st.lifts == null || Array.isArray(st.lifts));
+        assert(JSON.stringify(st).indexOf('벤치프레스') < 0);                                         // 고치는 중인 수업의 새 운동은 누적 기록에도 없다
+      }
+      ok('livePayload: logic.js 의 L.memberStats 결과가 그대로 실린다' + (st ? '' : '(이 자료에서는 null)'));
+    }
+
+    // pubKeep 이 없는(또는 깨진) 다시 고치는 수업 → 지금 내용에서 한 운동만 계산해 싣는다(수업이 운동일지에서 사라지지 않게)
+    delete s3.pubKeep;
+    let lv2 = M.livePayload('m1');
+    assert.strictEqual(lv2.ss.length, 4);
+    assert.strictEqual(lv2.ss[1].sm, '고치는 중인 글');
+    assert(lv2.ss[1].ex.map((r) => r[0]).indexOf('랫풀다운') < 0);
+    s3.pubKeep = 'x'; assert.strictEqual(M.livePayload('m1').ss[1].sm, '고치는 중인 글');
+    s3.pubKeep = [1]; assert.strictEqual(M.livePayload('m1').ss[1].sm, '고치는 중인 글');
+    ok('livePayload: pubKeep 이 없으면 지금 내용에서 한 운동만 계산해 싣는다');
+
+    // 다시 확정하면 지금 내용이 나간다
+    s3.pubKeep = keep; s3.status = 'done'; delete s3.reopened;
+    lv2 = M.livePayload('m1');
+    assert.strictEqual(lv2.ss[1].sm, '고치는 중인 글');
+    assert(lv2.ss[1].ex.map((r) => r[0]).indexOf('벤치프레스') >= 0);
+    delete s3.pubKeep;
+    ok('livePayload: 다시 확정한 수업은 pubKeep 이 남아 있어도 지금 내용이 나간다');
+
+    // 최근 L.LOG_MAX 개만
+    for (let i = 0; i < L.LOG_MAX + 5; i++) S.sessions.push(oldSession('b' + i, 'm3', T0 + i * DAY, [entry('스쿼트', '하체', [set(20 + i, 10)])], { no: i + 1 }));
+    const many = M.livePayload('m3');
+    assert.strictEqual(many.ss.length, L.LOG_MAX);
+    assert.strictEqual(many.ss[0].d, T0 + (L.LOG_MAX + 4) * DAY);
+    assert.strictEqual(many.n, '');
+    ok('livePayload: 새것부터 L.LOG_MAX(' + L.LOG_MAX + ')개');
+  })();
+
+  // ---------- 운동일지 다시 올리기 표시 ----------
+  (function () {
+    const marks = [];
+    NG.Live = { mark: function (mid) { marks.push(mid); } };
+    const s = oldSession('r1', 'm1', T0 + 12 * DAY, [entry('스쿼트', '하체', [set(20, 10)])], { no: 7 });
+    M.putSession(s); assert.deepStrictEqual(marks, ['m1']);                 // 확정한 수업을 저장하면 올린다
+    s.status = 'draft'; s.reopened = true; s.pubKeep = M.reportPayload(s);
+    M.putSession(s); assert.deepStrictEqual(marks, ['m1']);                 // 다시 고치는 동안에는 올리지 않는다(회원 화면에 '새 기록' 표시가 잘못 뜨지 않게)
+    M.deleteSession('r1'); assert.deepStrictEqual(marks, ['m1', 'm1']);     // 그 수업을 지우면 운동일지에서도 빠져야 하므로 올린다
+    const d = oldSession('r2', 'm1', T0 + 13 * DAY, [], { status: 'draft', confirm: null });
+    M.putSession(d); M.deleteSession('r2'); assert.deepStrictEqual(marks, ['m1', 'm1']);   // 확정한 적 없는 수업은 상관없다
+    delete NG.Live;
+    ok('다시 고치는 수업: 저장할 때는 올리지 않고, 지울 때는 운동일지를 새로 올린다');
+  })();
+
+  // ---------- startLesson: 계획 → 종목, prevRecord ----------
+  (function () {
+    reset();
+    const plan = { focus: '하체', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: '지난번과 동일', carry: 1 }, { name: '플랭크', part: '코어', unit: 'sec', sets: 2, reps: 40, w: null, note: '' }] };
+    S.members.push({ id: 'm1', name: '김회원', consent: null, nextPlan: plan });
+    S.sessions.push(oldSession('p1', 'm1', T0, [entry('스쿼트', '하체', [set(20, 12)]), entry('런지', '하체', [set(null, 10)], { need: true })]));
+    const s = M.startLesson('m1');
+    assert.deepStrictEqual(s.entries.map((e) => [e.name, e.src, e.sets.length, e.sets[0].done]), [['스쿼트', 'plan', 3, false], ['플랭크', 'plan', 2, false]]);
+    assert.strictEqual(s.planFocus, '하체');
+    assert.strictEqual(s.entries[0].carry, L.planToEntries(plan)[0].carry);
+    assert.deepStrictEqual(M.reportPayload(s).ex, []);                                               // 계획만 있는 수업은 회원에게 보일 운동이 없다
+    assert.deepStrictEqual(M.prevRecord('m1', '스쿼트', s.id), { text: '20kg × 12회 × 1세트', at: T0 });
+    assert.strictEqual(M.prevRecord('m1', '런지', s.id), null);                                       // 확인 전 제안은 지난 기록이 아니다
+    ok('startLesson: 계획이 종목으로 들어오고(완료 표시 없음), 회원 리포트에는 한 운동만 나간다');
+  })();
+
+  // ---------- 1.7 이 만든 검토 중 일지: 확인 안 한 AI 운동이 회원에게 나가지 않는다 ----------
+  await (async function () {
+    reset();
+    const ids = ['o-draft', 'o-done', 'o-live', 'o-re', 'o-imp', 'o-v2'];
+    const ai = (id, name, more) => entry(name, '등', [set(30, 10), set(30, 10)], Object.assign({ id: id, src: 'ai', aiNew: true }, more || {}));
+    const two = (k) => [ai(k + '-a', '랫풀다운'), entry('플랭크', '코어', [set(null, 40)], { id: k + '-m', unit: 'sec' })];
+    await DB.put('members', { id: 'm17', name: '김회원', regs: [], createdAt: T0, updatedAt: T0 });
+    await DB.put('sessions', oldSession('o-draft', 'm17', T0, [
+      ai('e-ai', '랫풀다운'),
+      ai('e-plan', '레그 프레스', { aiNew: undefined, planNote: '지난번 전 세트 완료' }),            // 계획 줄을 1.7 이 AI 세트로 완료 처리한 것
+      ai('e-touch', '시티드 로우', { touched: true }),                                               // 트레이너가 손댄 것
+      entry('스쿼트', '하체', [set(40, 10)], { id: 'e-man' }),
+      entry('런지', '하체', [set(null, 12)], { id: 'e-voice', src: 'voice' }),
+      entry('플랭크', '코어', [set(null, 40, false)], { id: 'e-left', src: 'plan', unit: 'sec' })
+    ], { status: 'draft' }));
+    await DB.put('sessions', oldSession('o-done', 'm17', T0 - DAY, two('d')));
+    await DB.put('sessions', oldSession('o-live', 'm17', T0 + DAY, two('l'), { status: 'live', endAt: null }));
+    await DB.put('sessions', oldSession('o-re', 'm17', T0 - 2 * DAY, two('r'), { status: 'draft', reopened: true }));
+    await DB.put('sessions', oldSession('o-imp', 'm17', T0 - 3 * DAY, two('i'), { status: 'draft', imp: true }));
+    await DB.put('sessions', oldSession('o-v2', 'm17', T0 - 4 * DAY, two('v'), { status: 'draft', ai2: { at: T0 } }));
+    await M.load();
+    const s = M.session('o-draft'), e = (id) => s.entries.filter((x) => x.id === id)[0];
+    ['e-ai', 'e-plan'].forEach((id) => {
+      assert.strictEqual(e(id).need, true, id);
+      assert.deepStrictEqual(e(id).sets.map((x) => [x.w, x.r, x.done]), [[30, 10, false], [30, 10, false]], id);   // 적힌 숫자는 그대로, 완료만 지운다
+      assert.deepStrictEqual(e(id).ai, { q: '', seg: -1, conf: '', said: '' });
+    });
+    ['e-touch', 'e-man', 'e-voice', 'e-left'].forEach((id) => { assert(!e(id).need && !e(id).ai, id); });
+    assert.strictEqual(e('e-touch').sets[0].done, true);
+    ids.slice(1).forEach((id) => { M.session(id).entries.forEach((x) => { assert(!x.need && x.sets[0].done === true, id + ' ' + x.name); }); });
+    const once = JSON.stringify(s);
+    await DB.put('sessions', JSON.parse(once));                                                      // 저장한 뒤 다시 읽어도 같다
+    await M.load();
+    assert.strictEqual(JSON.stringify(M.session('o-draft')), once);
+    const names = () => M.reportPayload(M.session('o-draft')).ex.map((r) => r[0]);
+    assert.deepStrictEqual(names(), ['시티드 로우', '스쿼트', '런지']);
+    const c = M.session('o-draft').entries[0];                                                       // 맞음을 누른 뒤의 모양
+    delete c.need; c.did = true; c.touched = true; c.sets.forEach((x) => { x.done = true; });
+    await DB.put('sessions', JSON.parse(JSON.stringify(M.session('o-draft'))));
+    await M.load();
+    assert.deepStrictEqual(names(), ['랫풀다운', '시티드 로우', '스쿼트', '런지']);
+    for (const id of ids) await DB.del('sessions', id);
+    await DB.del('members', 'm17'); reset();
+    ok('1.7 검토 중 일지: 손대지 않은 AI 운동은 확인 전으로 돌아가고, 확정·진행 중·다시 고치는 일지는 그대로다');
+  })();
+
+  // ---------- 차감은 한 수업에 한 번 ----------
+  await (async function () {
+    reset();
+    const m = await M.addMember({ name: '김회원' }, 10, 0), s = { id: 's-one', memberId: m.id, status: 'draft', startAt: Date.now() - 3600000, endAt: Date.now(), entries: [], tx: [], photos: [] };
+    S.sessions.push(s);
+    const uses = () => S.ledger.filter((l) => l.sessionId === 's-one' && l.type === 'use').length;
+    assert.strictEqual(M.confirm(s, 'trainer'), true); assert.deepStrictEqual([uses(), M.pack(m.id).remain, s.no], [1, 9, 1]);
+    assert.strictEqual(M.confirm(s, 'auto'), false); assert.deepStrictEqual([uses(), s.confirm.m], [1, 'trainer']);      // 이미 확인한 수업
+    s.confirm = null; M.confirm(s, 'sign', 'x'); assert.deepStrictEqual([uses(), M.pack(m.id).remain], [1, 9]);          // 차감 줄만 남은 수업(저장이 어긋난 뒤)
+    M.unconfirm(s); assert.deepStrictEqual([uses(), M.pack(m.id).remain], [0, 10]);
+    M.confirm(s, 'paper'); assert.strictEqual(uses(), 1);
+    reset();
+    ok('수업 확인을 몇 번 해도 차감은 한 번이고, 취소하면 돌아온다');
+  })();
+
+  // ---------- 샘플 ----------
+  await (async function () {
+    reset();
+    await M.loadSample();
+    const done = M.session('sample-as3'), p = M.reportPayload(done);
+    assert(p.hl.length >= 1);
+    assert(p.ex.some((r) => Array.isArray(r[8])), '샘플 수업에 피드백이 있는 종목이 없다');
+    assert(p.ex.some((r) => Array.isArray(r[9])), '샘플 수업에 지난번 기록이 붙지 않았다');
+    assert.strictEqual(p.ex.length, 5);
+    const lv = M.livePayload('sample-a');
+    assert.strictEqual(lv.ss.length, 4);
+    if (stubbed.indexOf('L.memberStats') < 0 && typeof L.memberStats === 'function') {                // logic.js 의 누적 기록: 4회차 / 20회
+      assert(lv.st && lv.st.done === 4 && lv.st.tot === 20 && lv.st.m4 === 4, 'st ' + JSON.stringify(lv.st));
+      assert(Array.isArray(lv.st.lifts) && lv.st.lifts.length >= 1 && Array.isArray(lv.st.parts) && lv.st.parts.length >= 1);
+    }
+    assert.strictEqual(M.livePayload('sample-b').ss.length, 0);                                      // 검토 중 수업은 올리지 않는다
+    noJunk(oldRender(p));
+    const names = JSON.stringify(NG.sample(Date.now(), '', '').members.map((m) => m.name));
+    assert.strictEqual(names, JSON.stringify(['김하늘', '박도윤']));                                    // 지어낸 이름 그대로
+    await M.removeSample();
+    assert.strictEqual(S.members.length, 0);
+    ok('샘플: 잘한 점·종목 피드백·지난번 기록이 리포트 내용에 실린다');
+  })();
+
+  // ---------- 회차: 앱과 회원 주소가 같은 수를 쓴다(횟수 내역이 유일한 근거) ----------
+  await (async function () {
+    const D = (k) => T0 + k * DAY;
+    // 앱의 회원 화면(M.pack) = 회원 주소의 큰 숫자, 마지막으로 차감된 수업의 회차 = 그 수
+    const same = (mid, used, tot, why) => {
+      const p = M.pack(mid), st = M.livePayload(mid).st;
+      assert.deepStrictEqual([p.used, p.total, st.done, st.tot], [used, tot, used, tot], why);
+    };
+    const nos = (mid) => M.livePayload(mid).ss.map((x) => x.no).reverse();                            // 오래된 수업부터
+    const lesson = (id, mid, day, more) => { const s = oldSession(id, mid, D(day), [entry('스쿼트', '하체', [set(20 + day, 10)])], Object.assign({ confirm: null, no: null, tot: null }, more || {})); S.sessions.push(s); return s; };
+    reset(); S.members.push({ id: 'n1', name: '김회원' });
+    M.addLedger('n1', 'add', 20, '');
+    const a = lesson('na', 'n1', 0), b = lesson('nb', 'n1', 3);
+    M.confirm(b, 'trainer'); same('n1', 1, 20, '둘째만 확인'); assert.deepStrictEqual(nos('n1'), [null, 1]);  // 차감 없이 확정한 수업은 회차가 없다
+    M.confirm(a, 'sign', 'x'); same('n1', 2, 20, '첫째를 나중에 서명'); assert.deepStrictEqual(nos('n1'), [1, 2]);
+    M.unconfirm(a); same('n1', 1, 20, '취소'); M.confirm(a, 'sign', 'x'); same('n1', 2, 20, '취소하고 다시'); assert.deepStrictEqual(nos('n1'), [1, 2]);
+    M.addLedger('n1', 'prior', -12, ''); same('n1', 14, 20, '이전 진행 12'); assert.deepStrictEqual(nos('n1'), [13, 14]);
+    M.addLedger('n1', 'add', 10, ''); same('n1', 14, 30, '재등록 10'); assert.deepStrictEqual(M.livePayload('n1').ss.map((x) => x.tot), [30, 30]);
+    const c = lesson('nc', 'n1', 5, { status: 'draft' }); assert.deepStrictEqual(M.lessonNo(c), { no: 15, tot: 30 });
+    M.confirm(c, 'trainer'); c.status = 'done'; same('n1', 15, 30, '셋째'); assert.deepStrictEqual(nos('n1'), [13, 14, 15]);
+    await M.deleteSession('na'); same('n1', 14, 30, '첫째 삭제'); assert.deepStrictEqual(nos('n1'), [13, 14]);
+    assert.strictEqual(M.reportPayload(b).no, 13);                                                    // 수업 리포트도 같은 수
+    // 다시 고치는 수업에 나가 있는 내용도 지금 회차로
+    const keep = M.reportPayload(b); b.pubKeep = Object.assign({}, keep, { no: 99, tot: 1 }); b.status = 'draft'; b.reopened = true;
+    assert.deepStrictEqual(nos('n1'), [13, 14]);
+    // 옮긴 기록은 적혀 있던 회차, 횟수를 등록하지 않은 회원은 등록 횟수 없이
+    lesson('ni', 'n1', -9, { imp: 1, no: 7, tot: 10 }); assert.deepStrictEqual(M.lessonNo(M.session('ni')), { no: 7, tot: 10 });
+    S.members.push({ id: 'n2', name: '김회원' }); const z = lesson('nz', 'n2', 0); M.confirm(z, 'trainer');
+    assert.deepStrictEqual([M.lessonNo(z), M.livePayload('n2').st.done, M.livePayload('n2').st.tot], [{ no: 1, tot: null }, 1, null]);
+    reset();
+    ok('회차: 늦은 서명·취소·이전 진행·재등록·삭제 뒤에도 앱과 회원 주소와 수업의 수가 같다');
+  })();
+
+  // ---------- 다시 고치는 수업도 누적 기록에 고치기 전 내용으로 센다 ----------
+  (function () {
+    reset(); S.members.push({ id: 'k1', name: '김회원' }); M.addLedger('k1', 'add', 20, '');
+    const now = Date.now(), mk = (id, ago, es) => { const s = oldSession(id, 'k1', now - ago * DAY, es, { confirm: null }); S.sessions.push(s); M.confirm(s, 'trainer'); return s; };
+    mk('k-a', 6, [entry('스쿼트', '하체', [set(20, 12), set(20, 12)])]);
+    const s = mk('k-b', 2, [entry('스쿼트', '하체', [set(22.5, 12), set(25, 10), set(25, null)]), entry('플랭크', '코어', [set(null, 40), set(null, 40)], { unit: 'sec' }), entry('사이클', '유산소', [set(null, 15)], { unit: 'min' }),
+      entry('푸시업', '가슴', [set(null, 12), set(null, 12), set(null, 12)]), entry('런지', '하체', [], { did: true }), entry('랫풀다운', '등', [set(30, 10, false)])]);
+    const strip = (x) => { const c = U.clone(x.st); return c; }, was = strip(M.livePayload('k1'));
+    assert.deepStrictEqual([was.done, was.m4, was.parts], [2, 2, [['하체', 5], ['가슴', 3], ['코어', 2], ['유산소', 1]]]); assert.strictEqual(was.lifts.length, 1);
+    s.pubKeep = M.reportPayload(s); s.status = 'draft'; s.reopened = true; s.entries = [entry('벤치프레스', '가슴', [set(90, 10)])];
+    assert.deepStrictEqual(strip(M.livePayload('k1')), was);
+    reset();
+    ok('다시 고치는 수업: 누적 기록이 고치기 전과 똑같다');
+  })();
+
+  // ---------- live.js · media.js: 올리기와 지우기 ----------
+  await (async function () {
+    reset();
+    const keepLive = NG.Live, keepAi = NG.AI, keepMedia = NG.Media, keepFetch = g.fetch, keepSt = g.setTimeout, keepCfg = g.APP_CONFIG;
+    const MTOK = 'ptm/abcdefgh12345678/', RID = 'testRid0123456789abcdefg', wait = (f) => new Promise((r, no) => { const t = Date.now(); (function go() { if (f()) return r(); if (Date.now() - t > 3000) return no(new Error('기다려도 오지 않음: ' + f)); setImmediate(go); })(); });
+    let puts = [], dels = [], gate = null, net = true, code = 200;
+    NG.AI = {
+      putLog: async (rid, o) => { const x = { rid, sm: o.ss.map((y) => y.sm), n: o.ss.length }; puts.push(x); if (gate) await gate; x.end = true; return net ? { ok: true, status: 200 } : { ok: false, status: 0, why: '인터넷 연결 확인' }; },
+      delLog: async (rid) => { dels.push('ptr/' + rid + (puts.some((x) => !x.end) ? ' (올리는 중)' : '')); return net ? { ok: code < 300 || code === 404, status: code } : { ok: false, status: 0 }; },
+      probe: async () => false
+    };
+    g.APP_CONFIG = { R2_WORKER_URL: 'https://storage.example.test', R2_API_KEY: 'test-key' };
+    let onPut = null;
+    g.fetch = async (u, init) => { const k = String(u).replace('https://storage.example.test/', ''); if (init.method === 'PUT') { if (onPut) await onPut(k); return { ok: true, status: 200 }; } dels.push(k); if (!net) throw new TypeError('x'); return { ok: code < 300, status: code }; };
+    g.setTimeout = (f, ms) => keepSt(f, ms === 3000 ? 5 : ms);                                         // 3초 모으기를 짧게
+    // 앱을 껐다 켠 것처럼 새로 부른다(메모리의 목록은 사라지고 저장해 둔 것만 남는다)
+    const boot = () => { ['live', 'media'].forEach((f) => { delete require.cache[require.resolve(P + f + '.js')]; require(P + f + '.js'); }); return NG.Live; };
+    const shot = (sid, n) => ({ k: MTOK + sid + '/' + n + '.jpg', t: 'p', up: 1 }), key = (sid, n) => MTOK + sid + '/' + n + '.jpg';
+    const seed = () => {
+      reset(); puts = []; dels = [];
+      S.members.push({ id: 'v1', name: '김회원', rid: RID, consent: { v: 3, rec: true, media: true } }, { id: 'v2', name: '이회원', consent: { v: 3, rec: true } });
+      S.sessions.push(oldSession('v-a', 'v1', T0, [entry('스쿼트', '하체', [set(20, 10)], { media: [shot('v-a', 'e1'), shot('v-a', 'e2')] })], { summary: '하나' }), oldSession('v-b', 'v1', T0 + DAY, [entry('런지', '하체', [set(null, 10)], { media: [shot('v-b', 'e1')] })]), oldSession('v-c', 'v2', T0, [entry('런지', '하체', [set(null, 10)], { media: [shot('v-c', 'e1')] })]));
+    };
+    try {
+      let Live = boot(); seed();
+      // ledger-1: 올리는 사이에 바뀐 것은 다시 올린다
+      let open; gate = new Promise((r) => { open = r; });
+      Live.mark('v1'); await wait(() => puts.length === 1);
+      M.session('v-a').summary = '둘'; Live.mark('v1');                                                // 첫 올리기가 아직 끝나지 않았다
+      open(); gate = null;
+      await wait(() => puts.length === 2 && !Live.isPending('v1'));
+      assert.deepStrictEqual(puts.map((x) => x.sm[1]), ['하나', '둘']);
+      // 처음 보내기(publish)와 자동 올리기(flush)도 한 줄로: 앞의 것이 끝나야 뒤의 것이 나간다
+      puts = []; gate = new Promise((r) => { open = r; });
+      Live.mark('v1'); await wait(() => puts.length === 1); M.session('v-a').summary = '셋';
+      const pb = Live.publish(M.member('v1')); await new Promise((r) => keepSt(r, 20)); assert.strictEqual(puts.length, 1);
+      open(); gate = null; assert.strictEqual((await pb).ok, true); assert.strictEqual(puts[1].sm[1], '셋'); assert.strictEqual(puts.length, 2);
+      // 못 올린 것은 남고, 앱을 다시 켜면 이어서 올린다
+      net = false; Live.mark('v1'); await wait(() => M.member('v1').ridErr); assert.strictEqual(Live.isPending('v1'), true);
+      net = true; puts = []; Live = boot(); await Live.resume(); assert.strictEqual(puts.length, 1); assert.strictEqual(Live.isPending('v1'), false); assert(!M.member('v1').ridErr);
+      ok('운동일지 올리기: 올리는 사이에 바뀐 것을 빠뜨리지 않고, 늘 만든 차례대로 보낸다');
+
+      // member-3: 주소 끄기 — 인터넷이 없으면 적어 두었다가, 앱을 다시 켜면 지운다
+      seed(); net = false;
+      const ob = M.session('v-b'); ob.pubKeep = M.reportPayload(ob); ob.status = 'draft'; ob.reopened = true;
+      const r0 = await Live.off(M.member('v1'));
+      assert.strictEqual(r0.ok, false); assert(!M.member('v1').rid);
+      assert.deepStrictEqual(await DB.kvGet('delQ'), ['ptr/' + RID, key('v-a', 'e1'), key('v-a', 'e2'), key('v-b', 'e1')]);
+      assert.deepStrictEqual([M.session('v-a').entries[0].media, ob.entries[0].media, ob.pubKeep.ex[0][7]], [[], [], undefined]);
+      assert.strictEqual(M.session('v-c').entries[0].media.length, 1);                                // 다른 회원의 사진은 그대로
+      Live = boot(); dels = []; code = 503; net = true; await Live.sweep(); assert.strictEqual((await DB.kvGet('delQ')).length, 4);           // 서버 오류면 남는다
+      Live = boot(); dels = []; code = 404; await Live.sweep(); await wait(() => !Live.trashLeft()); await new Promise((r) => keepSt(r, 5));
+      assert.deepStrictEqual(dels, ['ptr/' + RID, key('v-a', 'e1'), key('v-a', 'e2'), key('v-b', 'e1')]); assert.deepStrictEqual(await DB.kvGet('delQ'), []);
+      code = 200;
+      // 주소를 끄는 순간 올리던 것이 있으면, 다 올라간 뒤에 지운다(지운 주소가 되살아나지 않게)
+      seed(); gate = new Promise((r) => { open = r; }); Live.mark('v1'); await wait(() => puts.length === 1);
+      const po = Live.off(M.member('v1')); await new Promise((r) => keepSt(r, 20)); assert.deepStrictEqual(dels, []); open(); gate = null;
+      assert.strictEqual((await po).ok, true); assert.strictEqual(dels[0], 'ptr/' + RID); assert(!M.member('v1').rid && !M.member('v1').ridUp); await wait(() => !Live.trashLeft());
+      ok('주소 끄기: 운동일지와 이 회원의 사진·영상을 지우고, 못 지운 것은 다시 켰을 때 지운다');
+
+      // 회원 삭제·수업 삭제
+      seed(); await M.deleteMember('v1'); await wait(() => !Live.trashLeft());
+      assert.deepStrictEqual(dels, ['ptr/' + RID, key('v-a', 'e1'), key('v-a', 'e2'), key('v-b', 'e1')]);
+      seed(); M.session('v-b').entries[0].media.push(shot('v-a', 'e1'));                               // 다른 수업에도 있는 사진
+      await M.deleteSession('v-a'); await wait(() => dels.length); await new Promise((r) => keepSt(r, 20));
+      assert.deepStrictEqual(dels, [key('v-a', 'e2')]); assert.strictEqual(Live.trashLeft(), 1);
+      Live.cutMedia(M.session('v-b'), key('v-a', 'e1')); await Live.sweep(); assert.deepStrictEqual(dels, [key('v-a', 'e2'), key('v-a', 'e1')]);
+      // 백업에서 되살린 회원의 주소는 지우지 않는다
+      seed(); Live.drop(RID); await new Promise((r) => keepSt(r, 20)); assert.deepStrictEqual(dels, []); M.member('v1').rid = ''; await Live.sweep(); assert.deepStrictEqual(dels, ['ptr/' + RID]);
+      ok('회원·수업 삭제: 올려 둔 것을 함께 지우고, 다른 수업이 쓰는 사진은 남긴다');
+
+      // 올리는 사이에 지운 사진은 서버에 남지 않는다. 올리는 사이에 찍은 사진은 이어서 올린다.
+      seed(); const k1 = key('v-a', 'x1'), k2 = key('v-a', 'x2'), up = []; let hold; onPut = async (k) => { up.push(k); if (k === k1) await new Promise((r) => { hold = r; }); };
+      const f1 = NG.Media.enqueue(k1, new Blob(['abc'], { type: 'image/jpeg' })); await wait(() => hold); NG.Media.enqueue(k2, new Blob(['abc'], { type: 'image/jpeg' }));
+      await Live.trash([k1]); hold(); const got = await f1; await wait(() => !Live.trashLeft());
+      assert.deepStrictEqual(up, [k1, k2]); assert.deepStrictEqual(got, [k2]); assert(dels.indexOf(k1) >= 0 && dels.indexOf(k2) < 0); assert.deepStrictEqual(await NG.Media.pendingKeys(), []);
+      onPut = null;
+      ok('사진 올리기와 지우기가 겹쳐도 지운 사진은 서버에 남지 않고, 나중에 찍은 사진은 올라간다');
+
+      // ledger-8: 다시 고치는 수업에서 지운 사진은 회원에게 보이는 내용에서도 빠진다
+      seed(); const sa = M.session('v-a'); sa.pubKeep = M.reportPayload(sa); sa.status = 'draft'; sa.reopened = true;
+      Live.cutMedia(sa, key('v-a', 'e1')); assert.deepStrictEqual(M.livePayload('v1').ss[1].ex[0][7], [[key('v-a', 'e2'), 'p']]);
+      Live.cutMedia(sa, key('v-a', 'e2')); assert(!M.livePayload('v1').ss[1].ex[0][7]); assert.strictEqual(sa.pubKeep.ex[0].length, 7);
+      ok('다시 고치는 수업에서 지운 사진은 회원 주소에서도 빠진다');
+    } finally { g.setTimeout = keepSt; g.fetch = keepFetch; g.APP_CONFIG = keepCfg; NG.AI = keepAi; NG.Live = keepLive; NG.Media = keepMedia; }
+    reset();
+  })();
+
+  // ---------- 자동 확인을 서명·종이·트레이너 확인으로 바꾸기 ----------
+  await (async function () {
+    reset();
+    const m = await M.addMember({ name: '김회원' }, 10, 0), mk = (id) => { const s = { id, memberId: m.id, status: 'draft', startAt: Date.now() - 3600000, endAt: Date.now(), entries: [], tx: [], autoWait: true }; S.sessions.push(s); return s; };
+    for (const how of ['sign', 'paper', 'trainer']) {
+      const s = mk('s-up-' + how), row = () => S.ledger.filter((l) => l.sessionId === s.id && l.type === 'use');
+      assert.strictEqual(M.confirm(s, 'auto'), true);
+      const r0 = row(), no = s.no, used = M.pack(m.id).used;
+      assert.strictEqual(M.confirm(s, 'auto'), false);                                               // 자동을 자동으로 다시 바꾸지 않는다
+      assert.strictEqual(M.confirm(s, how, how === 'sign' ? 'data:image/png;base64,AA==' : ''), true);
+      assert.deepStrictEqual([s.confirm.m, s.confirm.sig, s.no, M.pack(m.id).used], [how, how === 'sign' ? 'data:image/png;base64,AA==' : null, no, used]);
+      assert(row().length === 1 && row()[0] === r0[0], '차감 줄이 바뀌었다');
+      assert(!s.confirm.ev && s.confirm.consentAt === null && !s.autoWait);
+      ['auto', 'sign', 'paper', 'trainer'].forEach((x) => assert.strictEqual(M.confirm(s, x, 'y'), false, how + ' 뒤의 ' + x));   // 사람이 남긴 확인은 덮지 않는다
+      assert.strictEqual(s.confirm.m, how);
+    }
+    assert.strictEqual(M.pack(m.id).remain, 7);
+    reset();
+    ok('자동 확인은 서명·종이·트레이너 확인으로 바꿀 수 있고, 차감 줄과 회차는 그대로다');
+  })();
+
+  // ---------- 일지 고치기: 운동 이름 수정 · 1.7 확정본의 AI 운동 · 지난번 기록 ----------
+  await (async function () {
+    reset();
+    const LAT = '랫풀다운', D1 = 86400000, T1 = 1766000000000;
+    const text = () => ({ summary: '랫풀다운은 30kg으로 했습니다. 스쿼트도 했습니다.', coaching: '랫 풀다운은 팔꿈치를 내립니다.\n리어 랫풀다운은 다음에 합니다.', high: '랫풀다운이 좋아졌습니다.', cond: '랫풀다운 뒤 피로', homework: '랫풀다운 뒤로 스트레칭', tnote: '랫풀다운으로 시작', next: { focus: '랫풀다운 무게', by: 'ai', items: [{ name: LAT, part: '등', unit: 'rep', sets: 3, reps: 12, w: 35, note: '랫풀다운과 같은 무게' }, { name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: '' }] } });
+    const mk = (id, at, o) => { const s = Object.assign({ id, memberId: 'mr', status: 'done', startAt: at, endAt: at + 3000000, tx: [{ q: 1, t: '랫풀다운 할게요' }], entries: [entry('스쿼트', '하체', [set(20, 12)]), entry(LAT, '등', [set(30, 12)], { src: 'ai', fb: { w: '랫풀다운에서 잘 당기셨습니다.', f: '', c: ['랫풀다운 팔꿈치'] }, ai: { q: '랫풀다운 할게요', seg: 1, conf: 'high', said: LAT } })] }, text(), o || {}); S.sessions.push(s); return s; };
+    S.members.push({ id: 'mr', name: '김회원', nextPlan: null });
+    const m = M.member('mr'), ren = (s, scope, to, o) => M.renameExercise('mr', Object.assign({ from: LAT, name: to, part: '등', scope, sid: s.id, eid: s.entries[1].id }, o));
+    const seen = (s) => JSON.stringify([M.reportPayload(s), s.tnote]);
+    // 이 수업만
+    const ai2 = () => ({ sum: [{ t: '랫풀다운은 했습니다.', about: [LAT] }], coach: [{ t: '랫풀다운은 팔꿈치', about: LAT }], hl: [], hw: [{ t: '랫풀다운을 연습' }], seen: ['스쿼트', LAT], said: [], uncertain: [] });
+    let a = mk('ra', T1, { ai2: ai2() }), b = mk('rb', T1 - D1); m.nextPlan = Object.assign({ from: 'ra' }, text().next);
+    const b0 = JSON.stringify(b);
+    a.edited = { summary: true };
+    assert.strictEqual(ren(a, 'one', '시티드 로우'), 1);
+    assert.strictEqual(a.summary, '시티드 로우는 30kg으로 했습니다. 스쿼트도 했습니다.');                    // 직접 고친 글이어도 이름은 바뀐다
+    assert.strictEqual(a.coaching, '시티드 로우는 팔꿈치를 내립니다.\n리어 랫풀다운은 다음에 합니다.');          // 더 긴 다른 운동 이름은 그대로
+    assert.deepStrictEqual([a.high, a.cond, a.homework, a.tnote], ['시티드 로우가 좋아졌습니다.', '시티드 로우 뒤 피로', '시티드 로우 뒤로 스트레칭', '시티드 로우로 시작']);
+    assert.deepStrictEqual([a.next.focus, a.next.items.map((i) => i.name), a.next.items[0].note], ['시티드 로우 무게', ['시티드 로우', '스쿼트'], '시티드 로우와 같은 무게']);
+    assert.deepStrictEqual([a.entries[1].fb.w, a.entries[1].fb.c, a.entries[1].ai.q, a.tx[0].t], ['시티드 로우에서 잘 당기셨습니다.', ['시티드 로우 팔꿈치'], '랫풀다운 할게요', '랫풀다운 할게요']);   // 실제로 한 말은 그대로
+    assert.deepStrictEqual([a.ai2.sum[0].about, a.ai2.coach[0], a.ai2.hw[0].t, a.ai2.seen, a.aiNo], [['시티드 로우'], { t: '시티드 로우는 팔꿈치', about: '시티드 로우' }, '시티드 로우를 연습', ['스쿼트', '시티드 로우'], { [LAT]: 1 }]);
+    assert.deepStrictEqual(m.nextPlan.items.map((i) => i.name), ['시티드 로우', '스쿼트']);
+    assert.strictEqual(JSON.stringify(b), b0, '다른 수업은 그대로');
+    // 지난 기록까지: 모든 수업과 다음 계획. 옮긴 기록은 운동 이름만
+    reset(); S.members.push(m); a = mk('ra', T1); b = mk('rb', T1 - D1); const c = mk('rc', T1 - 2 * D1, { imp: true }), d = mk('rd', T1 - 3 * D1, { status: 'live', entries: [entry('스쿼트', '하체', [set(20, 12)]), entry(LAT, '등', [set(30, 12)], { src: 'plan' })] });
+    m.nextPlan = Object.assign({ from: 'ra' }, text().next);
+    assert.strictEqual(ren(a, 'all', '숄더 프레스'), 4);
+    [a, b].forEach((s) => { s.coaching = s.coaching.split('\n')[0]; assert(!/랫\s*풀/.test(seen(s)), seen(s)); assert(/숄더 프레스는/.test(s.summary)); });
+    assert(!/랫\s*풀/.test(JSON.stringify(m.nextPlan)));
+    assert.deepStrictEqual([c.entries[1].name, c.cond, c.aiNo, d.aiNo], ['숄더 프레스', '랫풀다운 뒤 피로', undefined, undefined]);   // 진행 중 수업의 계획 줄은 AI가 잘못 알아들은 이름이 아니다
+    // 다음에 하자고 말한 운동은 '이 수업만'에서 계획에 남는다. 계획에 이미 있는 이름으로 바꾸면 한 줄로 합친다
+    reset(); S.members.push(m); a = mk('ra', T1, { ai2: Object.assign(ai2(), { said: [{ name: LAT, detail: '' }] }) }); ren(a, 'one', '시티드 로우');
+    assert.deepStrictEqual(a.next.items.map((i) => i.name), [LAT, '스쿼트']);
+    a = mk('rx', T1 + 1); ren(a, 'one', '스쿼트'); assert.deepStrictEqual(a.next.items.map((i) => i.name), ['스쿼트']);
+    // 이름을 고친 제안은 손댄 것이 된다(다시 정리해도 남는다)
+    a = mk('ry', T1 + 2); a.entries[1].need = true; ren(a, 'one', '로우 [T바]'); assert.deepStrictEqual([a.entries[1].touched, a.high], [true, '로우 [T바]이 좋아졌습니다.']);
+    // 같은 이름의 다른 줄이 남으면 글은 그대로
+    a = mk('rz', T1 + 3); a.entries.push(Object.assign(entry(LAT, '등', [set(35, 10)]), { id: 'twin' })); ren(a, 'one', '시티드 로우'); assert(/^랫풀다운은/.test(a.summary) && !a.aiNo);
+    reset();
+    ok('운동 이름을 고치면 글·피드백·계획의 이름도 조사까지 바뀌고, 실제로 한 말과 더 긴 다른 이름은 그대로다');
+
+    // 1.7 확정본을 다시 고칠 때: 손대지 않은 AI 운동만 확인 전으로
+    const o = { id: 'q', status: 'done', entries: [entry(LAT, '등', [set(30, 12)], { id: '1', src: 'ai', aiNew: true, note: 'AI 메모' }), entry('스쿼트', '하체', [set(20, 12)], { id: '2', src: 'ai', touched: true }), entry('런지', '하체', [set(null, 10)], { id: '3' }), entry('플랭크', '코어', [set(null, 40)], { id: '4', src: 'ai', media: [{ k: 'x', t: 'p' }] })] };
+    M.askOld(o);
+    assert.deepStrictEqual(o.entries.map((e) => !!e.need), [true, false, false, false]);
+    assert.deepStrictEqual([o.entries[0].sets[0].done, o.entries[0].ai.note], [false, 'AI 메모']);
+    const o2 = { ai2: {}, entries: [entry(LAT, '등', [set(30, 12)], { src: 'ai' })] }; M.askOld(o2); assert(!o2.entries[0].need); M.askOld(null);
+    ok('1.7 확정본 다시 고치기: 트레이너가 손대지 않은 AI 운동만 맞음/아님을 다시 묻는다');
+
+    // 지난번 기록: 지난 수업을 나중에 채울 때 그 뒤의 수업을 지난번으로 보이지 않는다
+    [['p1', 1, 20], ['p2', 5, 25], ['p3', 9, 30]].forEach((x) => S.sessions.push({ id: x[0], memberId: 'mr', status: 'done', startAt: T1 + x[1] * D1, entries: [entry('스쿼트', '하체', [set(x[2], 12)])] }));
+    assert.deepStrictEqual(['p1', 'p2', 'p3', undefined].map((id) => (M.prevRecord('mr', '스쿼트', id) || {}).at), [undefined, T1 + D1, T1 + 5 * D1, T1 + 9 * D1]);
+    reset();
+    ok('지난번 기록은 그 수업보다 먼저 한 수업에서만 찾는다');
+  })();
+
+  // ---------- 차감 줄 되살리기 · 회차 ----------
+  await (async function () {
+    reset(); const m = await M.addMember({ name: '김회원' }, 10, 0), mk = (id, more) => { const s = Object.assign({ id, memberId: m.id, status: 'done', startAt: T0, endAt: T0 + 3600000, entries: [], tx: [] }, more); S.sessions.push(s); return s; };
+    const a = mk('w-a'), b = mk('w-b', { confirm: { m: 'sign', at: T0, by: '박트레이너', sig: null } }), c = mk('w-c', { imp: true, confirm: { m: 'paper', at: T0, led: 1 } }); M.confirm(a, 'paper');
+    assert.strictEqual(a.confirm.led, 1); const row = U.clone(S.ledger.find((l) => l.id === 'use_w-a'));
+    await Promise.all([a, b, c].map((s) => DB.put('sessions', s))); await DB.del('ledger', 'use_w-a');                 // 수업은 저장됐는데 차감 줄을 쓰지 못한 채 꺼졌다
+    await M.load(); const use = () => S.ledger.filter((l) => l.type === 'use' && /^use_w-/.test(l.id));
+    assert.deepStrictEqual(use().map((l) => [l.id, l.sessionId, l.qty, l.memberId, l.at]), [[row.id, 'w-a', -1, m.id, row.at]]);        // 표시가 없는 예전 수업(w-b)과 옮긴 기록은 그대로
+    assert.ok((await DB.all('ledger')).some((l) => l.id === 'use_w-a')); await M.load(); assert.strictEqual(use().length, 1);
+    M.unconfirm(M.session('w-a')); await M.load(); assert.deepStrictEqual([use().length, M.session('w-a').confirm], [0, null]);           // 취소한 것은 되살리지 않는다
+    for (const id of ['w-a', 'w-b', 'w-c']) await DB.del('sessions', id); await DB.del('members', m.id); for (const l of await DB.all('ledger')) await DB.del('ledger', l.id);
+    reset(); ok('차감했다는 표시가 있는데 차감 줄이 없으면 앱을 열 때 그 줄을 되살리고, 예전 수업은 건드리지 않는다');
+
+    const m2 = await M.addMember({ name: '김회원' }, 10, 0), at = Date.now() - 5 * DAY, one = (id, i, more) => { const s = oldSession(id, m2.id, at + i * DAY, [entry('스쿼트', '하체', [set(20, 10)])], Object.assign({ confirm: null, no: null, tot: null }, more)); S.sessions.push(s); return s; };
+    const s1 = one('x1', 0), s2 = one('x2', 1), s3 = one('x3', 2), s4 = one('x4', 3, { status: 'draft' }), s5 = one('x5', 4, { status: 'live' }); M.confirm(s1, 'trainer'); M.confirm(s3, 'trainer');
+    assert.deepStrictEqual([s1, s2, s3, s4, s5].map((s) => M.lessonNo(s).no), [1, null, 2, 3, 3]);
+    assert.deepStrictEqual([M.reportPayload(s2).no, M.livePayload(m2.id).ss.map((x) => x.no), M.livePayload(m2.id).st.done], [null, [2, null, 1], 2]);
+    s2.pubKeep = M.reportPayload(s2); s2.status = 'draft'; s2.reopened = true;                                        // 다시 고치는 사이: 앱은 다음 회차, 회원 주소는 그대로 없음
+    assert.deepStrictEqual([M.lessonNo(s2).no, M.livePayload(m2.id).ss.map((x) => x.no)], [3, [2, null, 1]]);
+    reset(); ok('차감 없이 확정한 수업은 앱·리포트·회원 주소 어디에도 회차가 없고, 진행 횟수는 그대로다');
+
+    // 초점만 적은 다음 수업 계획도 회원에게 간다
+    const m3 = await M.addMember({ name: '김회원' }, 10, 0), f = oldSession('f1', m3.id, at, [entry('스쿼트', '하체', [set(20, 10)])], { next: { focus: '어깨 풀고 등 운동', by: 'rule', items: [] } }); S.sessions.push(f);
+    const np = (x) => { f.next = x; return [M.reportPayload(f).np, M.livePayload(m3.id).ss[0].np]; }, F = { f: '어깨 풀고 등 운동', it: [] };
+    assert.deepStrictEqual([np({ focus: '어깨 풀고 등 운동', by: 'rule', items: [] }), np({ focus: '어깨 풀고 등 운동' }), np({ focus: '  ', items: [] }), np(null)], [[F, F], [F, F], [null, null], [null, null]]);
+    reset(); ok('초점만 있는 다음 수업 계획도 리포트와 운동일지에 들어가고, 둘 다 비면 들어가지 않는다');
+  })();
+
+  // ---------- 동의만 철회하고 주소는 남긴 회원 ----------
+  await (async function () {
+    const keep = NG.Live; let marks = 0, cut = 0;
+    NG.Live = { mark: (id) => { const m = M.member(id); if (m && (M.liveLogOk(m) || (M.logShut(m) && M.logTrim(m)))) marks++; }, mediaKeys: () => [], trash: () => Promise.resolve(), drop: () => 0, cutUnsent: () => { cut++; } };
+    try {
+      reset(); const now = Date.now(), K = (n) => 'ptm/abcdefgh12345678/' + n + '.jpg';
+      const m = await M.addMember({ name: '김회원' }, 20, 0); m.rid = 'testRid0123456789abcdefg'; m.consent = { v: 3, rec: true, media: true, at: now - 30 * DAY };
+      const mk = (id, ago, es, more) => { const s = oldSession(id, m.id, now - ago * DAY, es, Object.assign({ confirm: null, no: null, tot: null }, more)); S.sessions.push(s); M.confirm(s, 'trainer'); return s; };
+      const a = mk('y-a', 9, [entry('스쿼트', '하체', [set(20, 10)]), entry('런지', '하체', [set(10, 10)])], { summary: '첫 문장입니다. 둘째 문장입니다.' });
+      const b = mk('y-b', 6, [entry('스쿼트', '하체', [set(30, 10)], { media: [{ k: K('b1'), t: 'p', up: 1 }, { k: K('b2'), t: 'p', up: 1 }] })]), c = mk('y-c', 3, [entry('벤치프레스', '가슴', [set(40, 10)])]);
+      const was = M.livePayload(m.id); M.withdraw(m); assert.strictEqual(cut, 1); const p0 = M.livePayload(m.id);
+      assert.deepStrictEqual([p0.ss, p0.st, p0.n], [was.ss, was.st, was.n]); assert.strictEqual(M.liveLogOk(m), false);
+      // 철회 뒤의 수업·글·세트·재등록·계획은 올라가지 않는다
+      mk('y-d', 0, [entry('스쿼트', '하체', [set(99, 10)])], { startAt: now + 1000, endAt: now + 2000, doneAt: now + 3000 }); M.addLedger(m.id, 'add', 10, '');
+      a.summary = '첫 문장입니다. 둘째 문장입니다. 새로 쓴 문장입니다.'; a.entries[0].sets.push(set(20, 9)); a.next.items.push({ name: '데드리프트', part: '등', unit: 'rep', sets: 3, reps: 5, w: 60, note: '' }); a.homework += '\n새 과제';
+      M.setNextPlan && (m.nextPlan = { focus: '새 계획', items: [] }); marks = 0; NG.Live.mark(m.id);
+      assert.strictEqual(marks, 0, '빠질 것이 없으면 올리지 않는다'); assert.deepStrictEqual(M.livePayload(m.id), p0);
+      // 지운 운동·글·사진·수업은 빠진다
+      a.entries.splice(1, 1); a.summary = '첫 문장입니다.'; NG.Live.mark(m.id); let p = M.livePayload(m.id);
+      assert.deepStrictEqual([marks, p.ss.length, p.ss[2].ex.map((x) => x[0]), p.ss[2].sm, p.ss[2].ex[0][2]], [1, 3, ['스쿼트'], '첫 문장입니다.', p0.ss[2].ex[0][2]]);
+      b.entries[0].media = b.entries[0].media.slice(1); NG.Live.mark(m.id); p = M.livePayload(m.id); assert.deepStrictEqual(p.ss[1].ex[0][7], [[K('b2'), 'p']]);
+      await M.deleteSession('y-c'); p = M.livePayload(m.id); assert.deepStrictEqual([marks, p.ss.length, p.st.done, p.ss.map((x) => x.no)], [3, 2, 2, [2, 1]]);
+      assert(!/벤치프레스|새로 쓴|새 과제|데드리프트|99kg|새 계획/.test(JSON.stringify(p)), JSON.stringify(p)); assert.strictEqual(p.up, p0.up);
+      // 계획의 줄을 모두 지우면 초점만 남고, 초점까지 지우면 계획이 없다
+      { const w0 = JSON.stringify(m.consentWas), n0 = U.clone(b.next), k0 = marks, np = () => M.livePayload(m.id).ss[0].np; assert.strictEqual(np().it.length, 1);
+        b.next.items = []; NG.Live.mark(m.id); assert.deepStrictEqual(np(), { f: '하체', it: [] }); b.next.focus = ''; NG.Live.mark(m.id); assert.deepStrictEqual([np(), marks], [null, k0 + 2]);
+        b.next = n0; m.consentWas = JSON.parse(w0); marks = k0; }
+      // 다시 고치다가 새로 확정해도 늘지 않는다
+      b.pubKeep = M.reportPayload(b); b.status = 'draft'; b.reopened = true; b.entries.push(entry('플랭크', '코어', [set(null, 40)])); const q = M.livePayload(m.id); assert.deepStrictEqual(q.ss, p.ss);
+      delete b.pubKeep; delete b.reopened; b.status = 'done'; b.doneAt = Date.now() + 5; assert.deepStrictEqual(M.livePayload(m.id).ss, p.ss);
+      // 이 판보다 먼저 철회해 남긴 내용이 없는 회원: 철회 전에 끝난 수업만
+      delete m.consentWas.page; b.doneAt = 0; b.entries.pop(); marks = 0; NG.Live.mark(m.id); assert.strictEqual(marks, 1); assert.deepStrictEqual(M.livePayload(m.id).ss.map((x) => x.ex.map((e) => e[0])), [['스쿼트'], ['스쿼트']]);
+      // 다시 동의하면 예전처럼 모두
+      m.consent = { v: 3, rec: true, media: true, at: now }; assert.strictEqual(M.logShut(m), false); assert.strictEqual(M.livePayload(m.id).ss.length, 3);
+      reset(); ok('동의만 철회한 회원의 주소: 지운 수업·운동·사진·글만 빠지고, 철회 뒤의 것은 아무것도 더해지지 않는다');
+    } finally { NG.Live = keep; }
+
+    // CRM 목록과 인바디 목록: 저장해 둔 것을 읽기 전에 생긴 것도 함께 남는다
+    const kAll = DB.kvGet; let go; const gate = new Promise((r) => { go = r; });
+    await DB.kvSet('crmOut', { s_old: { body: { event_id: 's_old:1', session_id: 's_old', used: true } } }); await DB.kvSet('crm', { url: '', key: '' });
+    DB.kvGet = async (k) => { const v = await kAll.call(DB, k); await gate; return v; };
+    try {
+      delete require.cache[require.resolve(P + 'crm.js')]; require(P + 'crm.js'); const CRM = NG.CRM; reset();
+      S.members.push({ id: 'c1', name: '김회원', crmId: 'C-1' }); const s = { id: 's_new', memberId: 'c1', status: 'done', startAt: T0, endAt: T0 + 1, no: 4, entries: [] }; S.sessions.push(s);
+      CRM.lesson(s, true); go(); await CRM.load(); await new Promise((r) => setTimeout(r, 30));
+      const o = await kAll.call(DB, 'crmOut'); assert.deepStrictEqual([Object.keys(o).sort(), o.s_new.body.used, o.s_new.body.lesson_no, CRM.pendingCount()], [['s_new', 's_old'], true, 4, 2]);
+    } finally { DB.kvGet = kAll; delete NG.CRM; reset(); }
+    ok('CRM: 저장해 둔 목록을 읽기 전에 생긴 차감도 함께 남는다');
+
+    // 저장소 하나를 읽지 못하면 던지고, 들고 있던 자료는 하나도 바꾸지 않는다(빈 목록으로 보거나 새것과 옛것을 섞지 않는다)
+    reset(); const all0 = DB.all; S.members.push({ id: 'keep', name: '김회원' }); S.ready = true;
+    for (const bad of ['settings', 'members', 'sessions', 'inbody', 'ledger']) {
+      const set0 = S.set; DB.all = async (s) => { if (s === bad) throw new Error('저장소가 답하지 않습니다'); return all0.call(DB, s); }; DB.kvGet = async (k) => { if (k === bad) throw new Error('저장소가 답하지 않습니다'); return kAll.call(DB, k); };
+      try { await assert.rejects(M.load()); } finally { DB.all = all0; DB.kvGet = kAll; }
+      assert.deepStrictEqual([S.members.map((m) => m.id), S.set === set0], [['keep'], true], bad);
+    }
+    reset(); ok('자료를 읽다가 하나라도 실패하면 아무것도 바꾸지 않는다');
+
+    // 합치기는 저장됐는데 다시 읽지 못하면, 이 창의 옛 자료로 덮어쓰지 않게 앱을 다시 연다
+    { const mg = DB.merge, ld = M.load, had = 'location' in globalThis, loc = globalThis.location; let n = 0;
+      Object.defineProperty(globalThis, 'location', { configurable: true, writable: true, value: { reload: () => { n++; } } });
+      const res = { put: { members: [], sessions: [], inbody: [], ledger: [] }, del: { ledger: [] } };
+      try {
+        DB.merge = async () => true; M.load = async () => { throw new Error('저장소가 답하지 않습니다'); }; assert.deepStrictEqual([await M.applyMerge(res), n], [true, 1]);
+        M.load = async () => { }; assert.deepStrictEqual([await M.applyMerge(res), n], [true, 1]);
+        DB.merge = async () => { throw new Error('저장이 끝나지 않습니다'); }; assert.deepStrictEqual([await M.applyMerge(res), n], [false, 1]);
+      } finally { DB.merge = mg; M.load = ld; if (had) globalThis.location = loc; else delete globalThis.location; } }
+    ok('백업 합치기: 저장한 뒤 다시 읽지 못하면 앱을 다시 연다');
+  })();
+
+  console.log('\n' + n + '개 통과' + (stubbed.length ? ' (logic.js 에 아직 없어 이 파일 안에서 계약대로 채운 것: ' + stubbed.join(', ') + ')' : ''));
+})().catch(function (e) { console.error('실패', e); process.exit(1); });

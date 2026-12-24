@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+/* D) 받아쓰기 업체가 붐벼 /stt 가 503 을 세 번 주고 그다음 받는다. 녹음은 하나도 버리지 않는다. (새 워커, Groq 키만) */
+'use strict';
+const D = require('./data');
+require('./lib').flow('d-busy', '받아쓰기 503 세 번 → 녹음을 버리지 않고 이어서 보냄', { mode: 'groq' }, async (t) => {
+  const { page, ok, eq, step } = t;
+  const busy = { status: 503, body: { error: 'stt-upstream-busy', retry: 5, tried: [{ e: 'whisper-large-v3', st: 429, ms: 90 }] } };
+  t.script.stt = [busy, busy, busy, D.SEG1, D.SEG2]; t.script.sttDefault = D.SEG3;
+  t.script.organize = [{ json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }];
+  t.secrets.texts = D.words(D.SEG1).concat(D.words(D.SEG2), D.words(D.SEG3));
+  t.okNet.push(['/stt', 503]);
+  const at = Date.now() - 3 * D.DAY;
+  await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_d', '김회원', { consent: D.consent(4, at) })], ledger: [D.added('m_d', 20, at)] });
+  await t.fastSegments();
+  step('수업 시작 → 첫 구간이 503');
+  const sid = await t.startLesson('m_d');
+  const sent = () => t.requests('stt').filter((r) => r.size);
+  await t.until(() => sent().length >= 1 && sent()[0].status === 503, 20000, '첫 503');
+  await t.sleep(300);
+  let q = await page.evaluate(() => ({ n: window.NG._t.Q.items.length, hold: window.NG._t.Q.hold - Date.now() })), au = await t.db('audio');
+  ok(q.n === 1 && q.hold > 3000 && q.hold <= 5000, '구간을 맨 앞에 두고 서버가 알려 준 5초를 기다림', q);
+  ok(au.length === 1 && au[0].blob > 2000 && au[0].seq === 1 && au[0].eng === '', '녹음이 이 폰의 저장소에 남아 있음', au);
+  await t.shot('1-busy');
+  await t.until(() => sent().length >= 2, 12000, '두 번째 시도');
+  await t.segAge(4000);
+  step('두 번째 503 뒤에 수업 종료 → 끝까지 이어서 받아씀');
+  await t.endLesson();
+  await t.waitAi(sid, 'ok', 60000);
+  const r = sent(), s = await t.s(sid);
+  eq(r.map((x) => x.status).slice(0, 4), [503, 503, 503, 200], '503 셋 뒤에 받음');
+  ok(new Set(r.slice(0, 4).map((x) => x.sha)).size === 1, '네 번 모두 같은 녹음을 보냄');
+  ok(r[1].t - r[0].t >= 4900 && r[2].t - r[1].t >= 4900, '시도 사이를 5초씩 띄움', r.map((x) => x.t));
+  eq([s.tx.length, s.sttOk, s.sttLost || 0, s.sttBad || 0, s.sttEmpty || 0], [s.seq, s.seq, 0, 0, 0], '녹음 구간 ' + s.seq + '개가 모두 글이 됨(잃음 0 · 못 읽음 0 · 빈 구간 0)');
+  eq(new Set(r.map((x) => x.sha)).size, s.seq, '서버가 받은 서로 다른 녹음 수 = 구간 수');
+  const tx = s.tx.slice().sort((a, b) => a.q - b.q);
+  ok(tx[0].t.indexOf('스쿼트 20킬로로') >= 0 && tx[1].t.indexOf('런지 맨몸으로') >= 0 && tx[0].eng === 'whisper-large-v3' && !/A: /.test(tx[0].t), '순서가 맞고 엔진은 Groq large-v3', tx.map((x) => [x.q, x.eng, x.t.slice(0, 30)]));
+  eq([(await t.db('audio')).length, await page.evaluate(() => window.NG._t.Q.items.length)], [0, 0], '다 쓴 녹음은 지워지고 대기열이 비었다');
+  eq((await page.evaluate(() => window.NG.AI.usage())).stt, r.length, '기기 한도는 보낸 수만큼(' + r.length + ')');
+  ok(s.confirm && s.confirm.m === 'auto' && (await t.pack('m_d')).remain === 19, '늦게 온 글로 수업 확인과 차감이 됨', s.confirm);
+  eq((await t.cards()).filter((c) => c.need).map((c) => c.name), ['스쿼트', '런지'], '정리 결과가 제안으로 들어옴');
+  await t.waitPlan(sid);
+});

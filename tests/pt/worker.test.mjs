@@ -1,0 +1,1043 @@
+// 저장 워커 테스트 — node tests/pt/worker.test.mjs   (실패가 하나라도 있으면 종료 코드 1)
+//   1) 골프 앱이 지금 보내는 요청: 예전 워커와 새 워커가 '밖으로 내보내는 요청'과 '돌려주는 응답'이 똑같은지 맞대어 본다
+//   2) PT 받아쓰기 새 길 (/stt?app=pt)   3) /__ver   4) PT 새 AI 모델 길 (/claude + X-PT-Token)
+// 외부 서버(ElevenLabs·Groq·Anthropic)는 모두 가짜다. 열쇠도 전부 지어낸 값.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {
+  loadNew, loadBase, baseSource, newSource, fakeBucket, mockFetch, hang, jsonRes, call, openCall, firstPtUser, mintPtToken, fakeTimers,
+} from './_worker_harness.mjs';
+
+const KEY = 'test-app-key';
+const GROQ = 'test-groq-key';
+const EL = 'test-el-key';
+const ANT = 'test-anthropic-key';
+const ADMIN = 'test-admin-key';
+const baseEnv = () => ({ APP_API_KEY: KEY, GROQ_API_KEY: GROQ, ANTHROPIC_API_KEY: ANT, BUCKET: fakeBucket() });
+const GUIDE = fs.readFileSync(new URL('../../worker/PT-2.0-서버-올리기.md', import.meta.url), 'utf8');   // 서버 안내문: 적힌 확인 방법과 계산이 서버의 실제 동작과 맞는지 본다
+
+let fails = 0, count = 0;
+const say = console.log;   // 시험 도중 가로챈 console.log 를 되돌리지 못한 채 실패해도 결과가 보이게
+async function t(name, fn) {
+  count++;
+  try { await fn(); console.log = say; console.log('ok ' + name); }
+  catch (e) { console.log = say; fails++; console.log('NOT OK ' + name + '\n   ' + String((e && e.stack) || e).split('\n').join('\n   ')); }
+}
+
+const seg = (text, ns, lp, cr, s, e) => ({ text, no_speech_prob: ns, avg_logprob: lp, compression_ratio: cr, start: s || 0, end: e || 1 });
+const audio = (n) => new Uint8Array(n || 5000).fill(7);
+const withMagic = (bytes, n) => { const b = new Uint8Array(n || 4000).fill(9); b.set(bytes, 0); return b; };
+const M4A = () => withMagic([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x41, 0x20]);
+const WEBM = () => withMagic([0x1A, 0x45, 0xDF, 0xA3]);
+const antOk = (model, content, extra) => ({
+  id: 'msg_test', type: 'message', role: 'assistant', model, content: content || [{ type: 'text', text: '## 요약' }],
+  stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 200 }, ...(extra || {}),
+});
+
+// ───────────────────────── 1. 골프 요청 맞대어 보기 ─────────────────────────
+const stripLog = (logs) => logs.map((l) => { if (!l || typeof l !== 'object') return l; const c = { ...l }; delete c.t; delete c.ms; return c; });
+const upstreamView = (calls) => calls.map((c) => ({ url: c.url, method: c.method, headers: c.headers, form: c.form || null, body: c.bodyText == null ? null : c.bodyText }));
+function bucketView(b) {
+  const out = {};
+  for (const k of b.keys()) {
+    if (k === '__meta/ptkey.json' || k.startsWith('__meta/ptacct/')) continue;   // 무작위 열쇠·소금
+    let j = b.json(k);
+    if (j && typeof j === 'object') {
+      j = JSON.parse(JSON.stringify(j));
+      delete j.at;
+      if (k.startsWith('__meta/aiuse/')) {   // 새 워커가 덧붙이는 칸(usd·models)만 빼고 비교
+        delete j.models;
+        for (const grp of ['apps', 'users']) for (const s of Object.values(j[grp] || {})) delete s.usd;
+      }
+    }
+    out[k] = j === null ? '(binary ' + b._store.get(k).buf.length + ')' : j;
+  }
+  return out;
+}
+async function runOne(load, c) {
+  const worker = await load();
+  const env = { ...baseEnv(), ...(c.env || {}) };
+  const extra = c.prep ? (await c.prep(worker, env)) || {} : {};
+  const m = mockFetch(c.upstream ? c.upstream() : []);
+  let r;
+  try { r = await call(worker, env, c.method, c.path, { headers: { ...(c.headers || {}), ...extra }, body: typeof c.body === 'function' ? c.body() : c.body }); }
+  finally { m.restore(); }
+  return { r, calls: m.calls, env };
+}
+async function sameAsBefore(name, c) {
+  await t('골프 동일: ' + name, async () => {
+    const a = await runOne(loadBase, c), b = await runOne(loadNew, c);
+    assert.deepEqual(upstreamView(b.calls), upstreamView(a.calls), '밖으로 나가는 요청이 달라졌음');
+    assert.equal(b.r.status, a.r.status, '응답 상태 코드');
+    assert.equal(b.r.text, a.r.text, '응답 본문');
+    const ha = { ...a.r.headers }, hb = { ...b.r.headers };
+    if (ha['retry-after'] && hb['retry-after'] && Math.abs(Number(ha['retry-after']) - Number(hb['retry-after'])) <= 2) { delete ha['retry-after']; delete hb['retry-after']; }
+    assert.deepEqual(hb, ha, '응답 헤더');
+    assert.deepEqual(stripLog(b.r.logs), stripLog(a.r.logs), '로그 줄');
+    assert.deepEqual(bucketView(b.env.BUCKET), bucketView(a.env.BUCKET), '저장소(횟수 기록)');
+    if (c.expect) c.expect(b, a);
+  });
+}
+
+const sttReq = (over) => ({ method: 'POST', path: '/stt', headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4' }, body: () => audio(), ...over });
+const groq = (body, status) => () => [{ match: 'api.groq.com', reply: () => jsonRes(body, status) }];
+const goodGroq = { text: '자 어드레스 다시 잡고 백스윙 천천히', duration: 9.5, segments: [seg(' 자 어드레스 다시 잡고', 0.01, -0.2, 1.2, 0, 4), seg(' 백스윙 천천히', 0.02, -0.3, 1.0, 4, 9)] };
+const GOLF_SYS = '당신은 골프 프로의 레슨 녹음(음성인식 원문)을 신뢰도 높은 한국어 세션 일지로 정리하는 전문 AI다.';
+const golfBody = (over) => ({ model: 'claude-haiku-4-5', max_tokens: 2600, system: GOLF_SYS, messages: [{ role: 'user', content: '다음은 레슨 녹음 원문이다.\n"""\n원문\n"""' }], ...(over || {}) });
+const claudeReq = (b, over) => ({ method: 'POST', path: '/claude', headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json' }, body: typeof b === 'string' ? b : JSON.stringify(b), upstream: () => [{ match: 'api.anthropic.com', reply: (rec) => jsonRes(antOk((rec.json && rec.json.model) || 'x')) }], ...(over || {}) });
+
+async function golfDifferential() {
+  console.log('# 비교 기준(예전 워커): ' + baseSource().from);
+  await t('예전 워커와 새 워커 소스가 실제로 다름(비교가 의미 있음)', async () => { assert.notEqual(baseSource().src, newSource()); });
+
+  // /stt
+  await sameAsBefore('/stt 보통 요청', sttReq({
+    upstream: groq(goodGroq),
+    expect: (b) => {
+      const f = b.calls[0].form;
+      assert.equal(b.calls.length, 1);
+      assert.equal(f.model, 'whisper-large-v3-turbo');
+      assert.equal(f.language, 'ko');
+      assert.ok(f.prompt.indexOf('골프 레슨입니다.') === 0, '골프 기본 힌트가 그대로 나감');
+      assert.deepEqual(b.r.json, { text: '자 어드레스 다시 잡고 백스윙 천천히' });
+      assert.equal(b.env.BUCKET.first('__meta/stt/').n, 1);
+    },
+  }));
+  await sameAsBefore('/stt X-STT-Prompt 힌트', sttReq({
+    headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'X-STT-Prompt': encodeURIComponent('아이언 7번, 드로우 구질 연습') },
+    upstream: groq(goodGroq),
+    expect: (b) => { assert.equal(b.calls[0].form.prompt, '아이언 7번, 드로우 구질 연습'); },
+  }));
+  await sameAsBefore('/stt 깨진 힌트 헤더', sttReq({ headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'X-STT-Prompt': '%E0%A4%A' }, upstream: groq(goodGroq) }));
+  await sameAsBefore('/stt 빈 본문 → 400 (준비 확인)', sttReq({
+    body: () => new Uint8Array(0),
+    expect: (b) => { assert.equal(b.r.status, 400); assert.deepEqual(b.r.json, { error: 'empty audio' }); assert.equal(b.env.BUCKET.keys('__meta/').length, 0); },
+  }));
+  await sameAsBefore('/stt 조각 전부 걸러짐 → 원문 되돌리기 유지', sttReq({
+    upstream: groq({ text: '시청해 주셔서 감사합니다', segments: [seg(' 감사합니다 감사합니다 감사합니다', 0.2, -0.4, 3.1), seg(' 시청해 주셔서 감사합니다', 0.9, -0.9, 1.1)] }),
+    expect: (b) => { assert.deepEqual(b.r.json, { text: '시청해 주셔서 감사합니다' }); },
+  }));
+  await sameAsBefore('/stt 일부 조각만 걸러짐', sttReq({ upstream: groq({ text: 'a b', segments: [seg(' 그립 다시', 0.01, -0.2, 1.1), seg(' 잡음', 0.3, -1.3, 1.2)] }) }));
+  await sameAsBefore('/stt segments 없는 응답', sttReq({ upstream: groq({ text: ' 원문 그대로 ' }) }));
+  await sameAsBefore('/stt Groq 429 → 502', sttReq({
+    upstream: groq({ error: { message: 'Rate limit reached' } }, 429),
+    expect: (b) => { assert.equal(b.r.status, 502); assert.equal(b.r.json.error, 'groq 429'); assert.equal(b.calls.length, 1); },
+  }));
+  await sameAsBefore('/stt Groq 429 + retry-after 도 골프는 예전 그대로 502', sttReq({
+    upstream: () => [{ match: 'api.groq.com', reply: () => new Response('{"error":{"message":"Rate limit reached"}}', { status: 429, headers: { 'retry-after': '37' } }) }],
+    expect: (b) => { assert.equal(b.r.status, 502); assert.equal(b.r.headers['retry-after'], undefined); },
+  }));
+  await sameAsBefore('/stt Groq 500', sttReq({ upstream: groq('upstream exploded', 500) }));
+  await sameAsBefore('/stt Groq 연결 실패 → 502', sttReq({ upstream: () => [{ match: 'api.groq.com', reply: () => { throw new TypeError('fetch failed'); } }] }));
+  await sameAsBefore('/stt Groq 200 인데 JSON 아님', sttReq({ upstream: groq('not json at all') }));
+  await sameAsBefore('/stt verbose_json 거부(400) → json 재시도', sttReq({
+    upstream: () => [{ match: 'api.groq.com', reply: (rec, i) => (i === 0 ? jsonRes({ error: { message: 'response_format verbose_json is not supported' } }, 400) : jsonRes({ text: '재시도 결과' })) }],
+    expect: (b) => { assert.equal(b.calls.length, 2); assert.equal(b.calls[1].form.response_format, 'json'); },
+  }));
+  await sameAsBefore('/stt 인증 없음 → 401', sttReq({ headers: { 'Content-Type': 'audio/mp4' } }));
+  await sameAsBefore('/stt 틀린 열쇠 → 401', sttReq({ headers: { 'X-API-Key': 'wrong-key', 'Content-Type': 'audio/mp4' } }));
+  await sameAsBefore('/stt GET → 405', { method: 'GET', path: '/stt' });
+  await sameAsBefore('/stt Groq 열쇠 없음 → 501', sttReq({ env: { GROQ_API_KEY: undefined } }));
+  await sameAsBefore('/stt Groq 열쇠 없음 + ElevenLabs 열쇠만 있어도 골프는 501', sttReq({ env: { GROQ_API_KEY: undefined, ELEVENLABS_API_KEY: EL } }));
+  await sameAsBefore('/stt ElevenLabs 열쇠가 있어도 골프는 Groq turbo 로만', sttReq({
+    env: { ELEVENLABS_API_KEY: EL }, upstream: groq(goodGroq),
+    expect: (b) => { assert.equal(b.calls.length, 1); assert.ok(b.calls[0].url.indexOf('api.groq.com') !== -1); },
+  }));
+  await sameAsBefore('/stt 하루 상한 0 → 429', sttReq({ env: { STT_DAILY_CAP: '0' }, expect: (b) => { assert.equal(b.r.status, 429); assert.ok(b.r.headers['retry-after']); } }));
+  await sameAsBefore('/stt Content-Type webm', sttReq({ headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/webm;codecs=opus' }, upstream: groq(goodGroq) }));
+  await sameAsBefore('/stt Content-Type octet-stream', sttReq({ headers: { 'X-API-Key': KEY, 'Content-Type': 'application/octet-stream' }, upstream: groq(goodGroq) }));
+  await sameAsBefore('/stt mp4 내용 + webm 이라고 보냄(골프는 머리글을 보지 않음)', sttReq({
+    headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/webm' }, body: M4A, upstream: groq(goodGroq),
+    expect: (b) => { assert.equal(b.calls[0].form.file.name, 'rec.webm'); assert.equal(b.calls[0].form.file.type, 'audio/webm'); },
+  }));
+  await sameAsBefore('/stt 다른 쿼리(?app=golf&v=2&eng=groq)는 기존 길', sttReq({
+    path: '/stt?app=golf&v=2&eng=groq', upstream: groq(goodGroq),
+    expect: (b) => { assert.equal(b.calls[0].form.model, 'whisper-large-v3-turbo'); assert.deepEqual(Object.keys(b.r.json), ['text']); },
+  }));
+
+  // /claude
+  await sameAsBefore('/claude 골프 기본 모양', claudeReq(golfBody(), {
+    expect: (b) => {
+      const c = b.calls[0];
+      assert.deepEqual(Object.keys(c.headers).sort(), ['anthropic-version', 'content-type', 'x-api-key']);
+      assert.deepEqual(c.json, { model: 'claude-haiku-4-5', max_tokens: 2600, messages: golfBody().messages, system: GOLF_SYS });
+      assert.equal(b.r.json.content[0].text, '## 요약');
+      assert.equal(b.env.BUCKET.first('__meta/ai/').n, 1);
+      assert.equal(b.env.BUCKET.keys('__meta/ai-pt/').length, 0);
+    },
+  }));
+  await sameAsBefore('/claude haiku-4-5 + temperature + 미리 채운 답 + 그 밖의 필드', claudeReq({
+    model: 'claude-haiku-4-5', max_tokens: 4096, temperature: 0.2, stop_sequences: ['\n\n끝'],
+    system: '당신은 퍼스널 트레이닝 수업 기록을 정리하는 보조자입니다.',
+    messages: [{ role: 'user', content: '{}' }, { role: 'assistant', content: '{' }],
+    output_config: { effort: 'high', format: { type: 'json_schema', schema: { type: 'object' } } },
+    thinking: { type: 'adaptive' }, fallbacks: 'default', metadata: { a: 1 }, app: 'pt', stream: true, tools: [],
+  }, {
+    expect: (b) => {
+      const j = b.calls[0].json;
+      assert.deepEqual(Object.keys(j).sort(), ['max_tokens', 'messages', 'model', 'stop_sequences', 'system', 'temperature']);
+      assert.equal(j.temperature, 0.2);
+      assert.equal(j.messages[1].role, 'assistant');
+      assert.equal(b.calls[0].headers['anthropic-beta'], undefined);
+    },
+  }));
+  // stream:true 를 넣어 보내도 기존 길은 무시한다: 나가는 본문·돌아오는 응답이 예전과 같음 (골프 요청 / 지금 PT 앱 요청)
+  await sameAsBefore('/claude 골프 요청 + stream:true (기존 길은 무시)', claudeReq(golfBody({ stream: true, temperature: 0.3 }), {
+    expect: (b) => {
+      assert.equal('stream' in b.calls[0].json, false);
+      assert.deepEqual(b.calls[0].json, { model: 'claude-haiku-4-5', max_tokens: 2600, messages: golfBody().messages, system: GOLF_SYS, temperature: 0.3 });
+      assert.equal(b.r.headers['content-type'], 'application/json');
+    },
+  }));
+  await sameAsBefore('/claude 맞는 PT 토큰 + haiku-4-5 + stream:true (기존 길은 무시)', claudeReq({
+    model: 'claude-haiku-4-5', max_tokens: 4096, temperature: 0.2, stream: true, system: '당신은 퍼스널 트레이닝 수업 기록을 정리하는 보조자입니다.',
+    messages: [{ role: 'user', content: '{}' }, { role: 'assistant', content: '{' }],
+  }, {
+    prep: async (worker, env) => ({ 'X-PT-Token': await mintPtToken(worker, env, firstPtUser(newSource())) }),
+    expect: (b) => {
+      assert.deepEqual(Object.keys(b.calls[0].json).sort(), ['max_tokens', 'messages', 'model', 'system', 'temperature']);
+      assert.equal(b.calls[0].json.messages.length, 2);
+      assert.equal(b.env.BUCKET.first('__meta/ai/').n, 1); assert.equal(b.env.BUCKET.keys('__meta/ai-pt/').length, 0);
+    },
+  }));
+  await sameAsBefore('/claude 모르는 모델 → 400', claudeReq(golfBody({ model: 'claude-sonnet-5-5' }), { expect: (b) => { assert.equal(b.r.status, 400); assert.equal(b.r.json.error, 'model not allowed'); assert.equal(b.calls.length, 0); } }));
+  await sameAsBefore('/claude 새 모델 이름인데 PT 토큰 없음 → 예전과 같은 400', claudeReq(golfBody({ model: 'claude-opus-5-6' }), { expect: (b) => { assert.equal(b.r.status, 400); assert.equal(b.r.json.detail, '허용 모델: claude-haiku-4-5'); assert.equal(b.calls.length, 0); } }));
+  await sameAsBefore('/claude max_tokens 9000 → 4096', claudeReq(golfBody({ max_tokens: 9000 }), { expect: (b) => { assert.equal(b.calls[0].json.max_tokens, 4096); } }));
+  await sameAsBefore('/claude max_tokens 없음', claudeReq(golfBody({ max_tokens: undefined }), { expect: (b) => { assert.equal(b.calls[0].json.max_tokens, 4096); } }));
+  await sameAsBefore('/claude max_tokens 0', claudeReq(golfBody({ max_tokens: 0 })));
+  await sameAsBefore('/claude system 블록 + cache_control', claudeReq(golfBody({ system: [{ type: 'text', text: GOLF_SYS, cache_control: { type: 'ephemeral' } }] })));
+  await sameAsBefore('/claude 글이 아닌 내용 → 400', claudeReq(golfBody({ messages: [{ role: 'user', content: [{ type: 'image', source: {} }] }] })));
+  await sameAsBefore('/claude 깨진 JSON → 400', claudeReq('{not json'));
+  await sameAsBefore('/claude 본문 300KB → 413', claudeReq(golfBody({ messages: [{ role: 'user', content: 'ㄱ'.repeat(110000) }] }), { expect: (b) => { assert.equal(b.r.status, 413); assert.equal(b.r.json.error, 'body too large (256KB max)'); assert.equal(b.calls.length, 0); } }));
+  await sameAsBefore('/claude 본문 250KB 는 통과', claudeReq(golfBody({ messages: [{ role: 'user', content: 'a'.repeat(250 * 1024) }] }), { expect: (b) => { assert.equal(b.r.status, 200); } }));
+  await sameAsBefore('/claude AI_MODELS 로 다른 모델 허용', claudeReq(golfBody({ model: 'claude-sonnet-5-5', temperature: 0.5 }), { env: { AI_MODELS: ' claude-sonnet-5-5 , claude-haiku-4-5 ' }, expect: (b) => { assert.equal(b.calls[0].json.temperature, 0.5); } }));
+  await sameAsBefore('/claude AI_MODELS 에 새 모델 이름을 넣어도 토큰 없는 요청은 기존 길', claudeReq(golfBody({ model: 'claude-sonnet-5-6', temperature: 0.3 }), {
+    env: { AI_MODELS: 'claude-haiku-4-5,claude-sonnet-5-6' },
+    expect: (b) => { assert.equal(b.calls[0].json.temperature, 0.3); assert.equal(b.calls[0].json.fallbacks, undefined); assert.equal(b.env.BUCKET.first('__meta/ai/').n, 1); },
+  }));
+  await sameAsBefore('/claude Anthropic 429 그대로 전달', claudeReq(golfBody(), { upstream: () => [{ match: 'api.anthropic.com', reply: () => jsonRes({ type: 'error', error: { type: 'rate_limit_error', message: 'rate limited' } }, 429) }], expect: (b) => { assert.equal(b.r.status, 429); } }));
+  await sameAsBefore('/claude Anthropic 400 그대로 전달(다시 보내지 않음)', claudeReq(golfBody(), { upstream: () => [{ match: 'api.anthropic.com', reply: () => jsonRes({ type: 'error', error: { type: 'invalid_request_error', message: 'bad' } }, 400) }], expect: (b) => { assert.equal(b.calls.length, 1); } }));
+  await sameAsBefore('/claude Anthropic 연결 실패 → 502', claudeReq(golfBody(), { upstream: () => [{ match: 'api.anthropic.com', reply: () => { throw new TypeError('fetch failed'); } }] }));
+  await sameAsBefore('/claude 생각 블록이 섞인 응답도 손대지 않고 그대로', claudeReq(golfBody(), { upstream: () => [{ match: 'api.anthropic.com', reply: () => jsonRes(antOk('claude-haiku-4-5-20251001', [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: '본문' }])) }], expect: (b) => { assert.equal(b.r.json.content.length, 2); assert.equal(b.r.json.stop_sequence, null); } }));
+  await sameAsBefore('/claude 하루 상한 0 → 429', claudeReq(golfBody(), { env: { AI_DAILY_CAP: '0' } }));
+  await sameAsBefore('/claude Anthropic 열쇠 없음 → 500', claudeReq(golfBody(), { env: { ANTHROPIC_API_KEY: undefined } }));
+  await sameAsBefore('/claude 인증 없음 → 401', claudeReq(golfBody(), { headers: { 'Content-Type': 'application/json' } }));
+  await sameAsBefore('/claude 엉터리 X-PT-Token + 기존 모델', claudeReq(golfBody(), { headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': 'ptk1.bogus.bogus' } }));
+  await sameAsBefore('/claude 엉터리 X-PT-Token + 새 모델 → 예전과 같은 400', claudeReq(golfBody({ model: 'claude-opus-5-6' }), { headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': 'ptk1.bogus.bogus' }, expect: (b) => { assert.equal(b.r.status, 400); assert.equal(b.calls.length, 0); } }));
+  const user = firstPtUser(newSource());
+  await sameAsBefore('/claude 지금 PT 앱(1.7.3) 모양: 맞는 PT 토큰 + haiku-4-5 + 미리 채운 답', claudeReq({
+    model: 'claude-haiku-4-5', max_tokens: 4096, temperature: 0.2, system: '당신은 퍼스널 트레이닝 수업 기록을 정리하는 보조자입니다.',
+    messages: [{ role: 'user', content: '{}' }, { role: 'assistant', content: '{' }],
+  }, {
+    prep: async (worker, env) => ({ 'X-PT-Token': await mintPtToken(worker, env, user) }),
+    expect: (b, a) => {
+      assert.equal(b.calls[0].json.messages.length, 2);
+      assert.equal(a.env.BUCKET.first('__meta/aiuse/').apps.pt.n, 1);
+      const u = b.env.BUCKET.first('__meta/aiuse/');
+      assert.equal(u.users[user].n, 1);
+      assert.equal(u.apps.pt.usd, 0.002);   // 덧붙은 칸: 1000×$1 + 200×$5 (100만 토큰당)
+    },
+  }));
+
+  // 그 밖의 길
+  for (const p of ['/stt', '/claude', '/__ver', '/rec/x.m4a']) {
+    await sameAsBefore('OPTIONS ' + p, { method: 'OPTIONS', path: p, headers: { Origin: 'https://app.example.test', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,x-api-key,x-stt-prompt' }, expect: (b) => {
+      assert.equal(b.r.headers['access-control-allow-origin'], '*');
+      assert.equal(b.r.headers['access-control-allow-headers'], 'Content-Type, X-API-Key, X-STT-Prompt, X-Staff-Token, X-Admin-Key, X-PT-Token, Range');
+      assert.equal(b.r.headers['access-control-allow-methods'], 'GET, PUT, POST, DELETE, OPTIONS');
+    } });
+  }
+  await sameAsBefore('PUT 녹음 조각 → 200', { method: 'PUT', path: '/rec/bay1_1766400000000_3.m4a', headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4' }, body: () => audio(64) });
+  await sameAsBefore('PUT 허용되지 않은 경로', { method: 'PUT', path: '/pta/abc/def.m4a', headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4' }, body: () => audio(64) });
+  await sameAsBefore('GET 없는 파일', { method: 'GET', path: '/bay1/tm_bay1_1766400000_scene.mp4' });
+  await sameAsBefore('GET __meta 는 막힘', { method: 'GET', path: '/__meta/stt/2026-12-22' });
+  await sameAsBefore('POST /db 꺼짐 → 410', { method: 'POST', path: '/db', headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'upsert', table: 'members', rows: [] }) });
+  await sameAsBefore('GET /__list', { method: 'GET', path: '/__list', headers: { 'X-API-Key': KEY } });
+  await sameAsBefore('POST /pt-auth ping', { method: 'POST', path: '/pt-auth', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ping' }) });
+  await sameAsBefore('GET /pt-usage 인증 없음', { method: 'GET', path: '/pt-usage' });
+  await sameAsBefore('GET /pt-ib 인증 없음', { method: 'GET', path: '/pt-ib' });
+}
+
+// ───────────────────────── 2. PT 받아쓰기 새 길 ─────────────────────────
+const W = (text, start, end, speaker) => ({ text, start, end, type: 'word', speaker_id: speaker, logprob: -0.1 });
+const SP = (start, speaker) => ({ text: ' ', start, end: start, type: 'spacing', speaker_id: speaker });
+const scribeOk = () => ({
+  language_code: 'kor', language_probability: 0.99, audio_duration_secs: 12.34,
+  text: '자 스쿼트 15개 갑니다 (음악) 네 알겠습니다 좋아요',
+  words: [
+    W('자', 0.12, 0.3, 'speaker_0'), SP(0.3, 'speaker_0'), W('스쿼트', 0.35, 0.9, 'speaker_0'), SP(0.9, 'speaker_0'),
+    W('15개', 1.0, 1.4, 'speaker_0'), SP(1.4, 'speaker_0'), W('갑니다', 1.5, 2.04, 'speaker_0'), SP(2.04, 'speaker_0'),
+    { text: '(음악)', start: 2.5, end: 4.0, type: 'audio_event', speaker_id: 'speaker_0' }, SP(4.0, 'speaker_0'),
+    W('네', 5.0, 5.2, 'speaker_1'), SP(5.2, 'speaker_1'), W('알겠습니다', 5.3, 6.16, 'speaker_1'), SP(6.16, 'speaker_1'),
+    { text: '(음악)', start: 6.5, end: 7.0, type: 'audio_event', speaker_id: 'speaker_1' },
+    W('좋아요', 8.0, 8.55, 'speaker_0'),
+  ],
+});
+const groqPtOk = () => ({ text: '런지 열두 개 하겠습니다 천천히 내려가세요', duration: 30.04, segments: [seg(' 런지 열두 개 하겠습니다', 0.01, -0.2, 1.2, 0.0, 3.26), seg(' 천천히 내려가세요', 0.02, -0.3, 1.0, 3.3, 6.0)] });
+const elUrl = 'api.elevenlabs.io', groqUrl = 'api.groq.com';
+async function ptStt(o) {
+  const worker = o.worker || await loadNew();
+  const env = o.envObj || { ...baseEnv(), ...(o.env || {}) };
+  const m = mockFetch(o.handlers || []);
+  let r;
+  try {
+    r = await call(worker, env, o.method || 'POST', o.path || '/stt?app=pt&v=2', {
+      headers: o.headers || { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'X-STT-Prompt': encodeURIComponent('퍼스널 트레이닝 수업입니다. 랫풀다운, 스쿼트') },
+      body: o.body === undefined ? M4A() : o.body,
+    });
+  } finally { m.restore(); }
+  return { r, calls: m.calls, env, el: m.calls.filter((c) => c.url.indexOf(elUrl) !== -1), groq: m.calls.filter((c) => c.url.indexOf(groqUrl) !== -1) };
+}
+const noSecrets = (text) => { for (const s of [KEY, GROQ, EL, ANT, ADMIN]) assert.equal(text.indexOf(s), -1, '응답에 열쇠 값이 들어 있음'); };
+
+async function ptSttTests() {
+  await t('PT stt: Scribe 정상 — 말한 사람별 turns, 소리 표시는 글에서 빠짐', async () => {
+    const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes(scribeOk()) }] });
+    assert.equal(x.r.status, 200);
+    assert.equal(x.calls.length, 1, 'Scribe 한 번만, Groq 는 부르지 않음');
+    const c = x.el[0];
+    assert.equal(c.url, 'https://api.elevenlabs.io/v1/speech-to-text');
+    assert.equal(c.method, 'POST');
+    assert.equal(c.headers['xi-api-key'], EL);
+    assert.deepEqual(c.form, { model_id: 'scribe_v3', file: { name: 'rec.m4a', type: 'audio/mp4', size: 4000 }, language_code: 'ko', diarize: 'true', timestamps_granularity: 'word', tag_audio_events: 'true', numbers_format: 'digits' });
+    assert.ok(c.signal, '시간 제한(AbortController)이 걸려 있음');
+    const j = x.r.json;
+    assert.equal(j.v, 2);
+    assert.equal(j.engine, 'scribe_v3');
+    assert.equal(j.dur, 12.3);
+    assert.deepEqual(j.turns, [
+      { s: 0.1, e: 2, sp: 0, t: '자 스쿼트 15개 갑니다' },
+      { s: 5, e: 6.2, sp: 1, t: '네 알겠습니다' },
+      { s: 8, e: 8.6, sp: 0, t: '좋아요' },
+    ]);
+    assert.equal(j.text, '자 스쿼트 15개 갑니다 네 알겠습니다 좋아요');
+    assert.deepEqual(j.ev, ['음악']);
+    assert.equal(j.kept, 3); assert.equal(j.dropped, 0);
+    assert.equal(j.tried.length, 1); assert.equal(j.tried[0].e, 'scribe_v3'); assert.equal(j.tried[0].st, 200); assert.equal(typeof j.tried[0].ms, 'number');
+    assert.equal(x.r.logs[0].eng, 'scribe_v3');
+    assert.equal(x.r.headers['access-control-allow-origin'], '*');
+    noSecrets(x.r.text);
+  });
+  await t('PT stt: Scribe words 없음 → text 한 덩어리(sp 없음), 빈 소리는 200 빈 글', async () => {
+    const a = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ text: ' 데드리프트  40kg 5회 ', audio_duration_secs: 4 }) }] });
+    assert.deepEqual(a.r.json.turns, [{ s: 0, e: 4, t: '데드리프트 40kg 5회' }]);
+    assert.equal(a.r.json.text, '데드리프트 40kg 5회');
+    const b = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ text: '', words: [], audio_duration_secs: 20 }) }] });
+    assert.equal(b.r.status, 200); assert.equal(b.r.json.text, ''); assert.deepEqual(b.r.json.turns, []); assert.equal(b.r.json.engine, 'scribe_v3');
+    assert.equal(b.calls.length, 1, '빈 글도 정상 결과 — 다음 엔진으로 넘어가지 않음');
+    const c = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ text: '(음악)', words: [{ text: '(음악)', start: 0, end: 9, type: 'audio_event' }] }) }] });
+    assert.equal(c.r.json.text, ''); assert.deepEqual(c.r.json.ev, ['음악']); assert.equal(c.r.json.dur, 9);
+    const d = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ words: [W('플랭크', 1, 2, null), SP(2, null), W('30초', 2.1, 3, null)] }) }] });
+    assert.deepEqual(d.r.json.turns, [{ s: 1, e: 3, t: '플랭크 30초' }], '말한 사람 정보가 없으면 sp 를 넣지 않음');
+  });
+  await t('PT stt: ElevenLabs 열쇠 없음 → Groq large-v3, prompt 칸 없음', async () => {
+    const x = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
+    assert.equal(x.r.status, 200);
+    assert.equal(x.calls.length, 1);
+    const c = x.groq[0];
+    assert.equal(c.url, 'https://api.groq.com/openai/v1/audio/transcriptions');
+    assert.equal(c.headers.authorization, 'Bearer ' + GROQ);
+    assert.deepEqual(c.form, { file: { name: 'rec.m4a', type: 'audio/mp4', size: 4000 }, model: 'whisper-large-v3', language: 'ko', response_format: 'verbose_json', temperature: '0' });
+    assert.equal('prompt' in c.form, false, '힌트 문장을 보내지 않음');
+    assert.ok(c.signal);
+    const j = x.r.json;
+    assert.equal(j.engine, 'whisper-large-v3'); assert.equal(j.v, 2); assert.equal(j.dur, 30);
+    assert.deepEqual(j.turns, [{ s: 0, e: 3.3, t: '런지 열두 개 하겠습니다' }, { s: 3.3, e: 6, t: '천천히 내려가세요' }]);
+    assert.equal(j.text, '런지 열두 개 하겠습니다 천천히 내려가세요');
+    assert.equal(j.kept, 2); assert.equal(j.dropped, 0); assert.deepEqual(j.ev, []);
+  });
+  await t('PT stt: eng=groq 이면 열쇠가 있어도 Scribe 로 보내지 않음', async () => {
+    const x = await ptStt({ path: '/stt?app=pt&v=2&eng=groq', env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
+    assert.equal(x.r.status, 200); assert.equal(x.el.length, 0); assert.equal(x.groq.length, 1); assert.equal(x.r.json.engine, 'whisper-large-v3');
+    const y = await ptStt({ path: '/stt?app=pt&eng=auto', env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes(scribeOk()) }] });
+    assert.equal(y.r.json.engine, 'scribe_v3');
+    const z = await ptStt({ path: '/stt?app=pt&eng=groq', env: { ELEVENLABS_API_KEY: EL, GROQ_API_KEY: undefined } });
+    assert.equal(z.r.status, 501, 'Groq 열쇠가 없고 Scribe 는 쓰면 안 되는 요청 → 501'); assert.equal(z.calls.length, 0);
+  });
+  await t('PT stt: Scribe 401 → 바로 Groq', async () => {
+    const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'invalid_api_key', message: 'Invalid API key ' + EL } }, 401) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
+    assert.equal(x.r.status, 200); assert.equal(x.el.length, 1); assert.equal(x.groq.length, 1);
+    assert.equal(x.r.json.engine, 'whisper-large-v3');
+    assert.deepEqual(x.r.json.tried.map((a) => [a.e, a.st]), [['scribe_v3', 401], ['whisper-large-v3', 200]]);
+    noSecrets(x.r.text);
+  });
+  await t('PT stt: Scribe 422 → 최소 요청으로 다시 → 성공', async () => {
+    const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec, i) => (i === 0 ? jsonRes({ detail: [{ loc: ['body', 'numbers_format'], msg: 'extra fields not permitted' }] }, 422) : jsonRes(scribeOk())) }] });
+    assert.equal(x.r.status, 200); assert.equal(x.el.length, 2); assert.equal(x.groq.length, 0);
+    assert.deepEqual(x.el[1].form, { model_id: 'scribe_v3', file: { name: 'rec.m4a', type: 'audio/mp4', size: 4000 }, language_code: 'ko' });
+    assert.equal(x.r.json.engine, 'scribe_v3');
+    assert.deepEqual(x.r.json.tried.map((a) => [a.e, a.st, a.min || 0]), [['scribe_v3', 422, 0], ['scribe_v3', 200, 1]]);
+  });
+  await t('PT stt: Scribe v3 가 없으면(404) v2 로', async () => {
+    const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec) => (rec.form.model_id === 'scribe_v2' ? jsonRes(scribeOk()) : jsonRes({ detail: { status: 'model_not_found' } }, 404)) }] });
+    assert.equal(x.r.json.engine, 'scribe_v2');
+    assert.deepEqual(x.el.map((c) => c.form.model_id), ['scribe_v3', 'scribe_v3', 'scribe_v2']);
+    assert.deepEqual(Object.keys(x.el[2].form), ['model_id', 'file', 'language_code']);
+    const y = await ptStt({ env: { ELEVENLABS_API_KEY: EL, PT_SCRIBE_MODEL: 'scribe_v9' }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: 'no' }, 404) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
+    assert.deepEqual(y.el.map((c) => c.form.model_id), ['scribe_v9', 'scribe_v9'], '모델을 직접 정했으면 v2·v1 로 내려가지 않음');
+    assert.equal('numbers_format' in y.el[0].form, false);
+    assert.equal(y.r.json.engine, 'whisper-large-v3');
+  });
+  // 가짜 시계로 시간 제한을 본다. spin = 밀린 일을 몇 바퀴 돌려 줌, until = 조건이 될 때까지 돌림
+  const spin = async (n) => { for (let i = 0; i < (n || 30); i++) await new Promise((r) => setImmediate(r)); };
+  const until = async (cond, what) => { for (let i = 0; i < 2000; i++) { if (cond()) return; await new Promise((r) => setImmediate(r)); } throw new Error('기다리다 끝남: ' + what); };
+  await t('PT stt: Scribe 시간 초과(30초) → Groq', async () => {
+    const clock = fakeTimers();
+    try {
+      let done = null, elN = 0;
+      const p = ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec) => { elN++; return hang(rec); } }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] }).then((x) => { done = x; });
+      await until(() => elN === 1, 'Scribe 호출');
+      clock.tick(29000); await spin();
+      assert.equal(done, null, '29초에는 아직 기다림');
+      clock.tick(1001);
+      await p;
+      assert.equal(done.r.status, 200);
+      assert.equal(done.r.json.engine, 'whisper-large-v3');
+      assert.equal(done.el.length, 1, '시간 초과 뒤 Scribe 를 다시 부르지 않음');
+      assert.deepEqual(done.r.json.tried.map((a) => [a.e, a.st, a.err || '']), [['scribe_v3', 0, 'timeout'], ['whisper-large-v3', 200, '']]);
+    } finally { clock.restore(); }
+  });
+  await t('PT stt: 모든 엔진이 답하지 않음 → 30초·20초·15초 뒤 차례로 포기 → 503', async () => {
+    const clock = fakeTimers();
+    try {
+      let done = null, elN = 0, gN = 0;
+      const p = ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec) => { elN++; return hang(rec); } }, { match: groqUrl, reply: (rec) => { gN++; return hang(rec); } }] }).then((x) => { done = x; });
+      await until(() => elN === 1, 'Scribe 호출');
+      clock.tick(30001);
+      await until(() => gN === 1, 'Groq large-v3 호출');
+      clock.tick(19000); await spin();
+      assert.equal(gN, 1, '19초에는 large-v3 를 아직 기다림');
+      clock.tick(1001);
+      await until(() => gN === 2, 'Groq turbo 호출');
+      clock.tick(14000); await spin();
+      assert.equal(done, null, '14초에는 turbo 를 아직 기다림');
+      clock.tick(1001);
+      await p;
+      assert.equal(done.r.status, 503);
+      assert.equal(done.r.json.error, 'stt-upstream-busy');
+      assert.deepEqual(done.r.json.tried.map((a) => [a.e, a.st, a.err]), [['scribe_v3', 0, 'timeout'], ['whisper-large-v3', 0, 'timeout'], ['whisper-large-v3-turbo', 0, 'timeout']]);
+    } finally { clock.restore(); }
+  });
+  await t('PT stt: 조각 전부 걸러짐 → 200 빈 글 (원문으로 되돌리지 않음)', async () => {
+    const x = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes({ text: '랫풀다운 랫풀다운 랫풀다운 시청해 주셔서 감사합니다', duration: 300, segments: [seg(' 랫풀다운 랫풀다운 랫풀다운', 0.2, -0.4, 3.1), seg(' 시청해 주셔서 감사합니다', 0.9, -0.9, 1.1), seg(' 잡음', 0.3, -1.3, 1.2)] }) }] });
+    assert.equal(x.r.status, 200);
+    assert.equal(x.r.json.text, ''); assert.deepEqual(x.r.json.turns, []); assert.equal(x.r.json.kept, 0); assert.equal(x.r.json.dropped, 3);
+    assert.equal(x.r.json.engine, 'whisper-large-v3'); assert.equal(x.calls.length, 1);
+    const y = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes({ text: '헛소리', segments: [] }) }] });
+    assert.equal(y.r.json.text, '', 'segments 가 빈 배열이어도 원문을 쓰지 않음');
+    const z = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes({ text: 'a b', segments: [seg(' 레그프레스 80kg', 0.01, -0.2, 1.1, 2, 5), seg(' 잡음', 0.3, -1.3, 1.2, 5, 6)] }) }] });
+    assert.equal(z.r.json.text, '레그프레스 80kg'); assert.equal(z.r.json.kept, 1); assert.equal(z.r.json.dropped, 1);
+  });
+  await t('PT stt: Groq verbose_json 거부(400) → json 재시도 → 글 한 덩어리', async () => {
+    const x = await ptStt({ handlers: [{ match: groqUrl, reply: (rec, i) => (i === 0 ? jsonRes({ error: { message: 'response_format verbose_json is not supported' } }, 400) : jsonRes({ text: ' 힙쓰러스트 20회 ' })) }] });
+    assert.equal(x.r.status, 200); assert.equal(x.groq.length, 2);
+    assert.equal(x.groq[1].form.response_format, 'json'); assert.equal(x.groq[1].form.model, 'whisper-large-v3'); assert.equal('prompt' in x.groq[1].form, false);
+    assert.equal(x.r.json.text, '힙쓰러스트 20회'); assert.deepEqual(x.r.json.turns, [{ s: 0, e: 0, t: '힙쓰러스트 20회' }]); assert.equal(x.r.json.dur, null);
+  });
+  await t('PT stt: large-v3 실패(500·JSON 아님) → turbo', async () => {
+    const x = await ptStt({ handlers: [{ match: groqUrl, reply: (rec) => (rec.form.model === 'whisper-large-v3' ? jsonRes('boom', 500) : jsonRes(groqPtOk())) }] });
+    assert.equal(x.r.status, 200); assert.equal(x.r.json.engine, 'whisper-large-v3-turbo');
+    assert.deepEqual(x.groq.map((c) => c.form.model), ['whisper-large-v3', 'whisper-large-v3-turbo']);
+    assert.equal('prompt' in x.groq[1].form, false);
+    const y = await ptStt({ handlers: [{ match: groqUrl, reply: (rec) => (rec.form.model === 'whisper-large-v3' ? jsonRes('<html>not json</html>') : jsonRes(groqPtOk())) }] });
+    assert.equal(y.r.json.engine, 'whisper-large-v3-turbo'); assert.equal(y.r.json.tried[0].err, 'parse');
+  });
+  await t('PT stt: large-v3 가 429 면 골프 몫인 turbo 로 넘기지 않고 503 + retry-after 전달', async () => {
+    const full = (ra) => new Response(JSON.stringify({ error: { message: 'Rate limit reached for model `whisper-large-v3` on seconds of audio per hour (ASPH)' } }), { status: 429, headers: ra == null ? {} : { 'retry-after': ra } });
+    const run = (ra, o) => ptStt({ handlers: [{ match: groqUrl, reply: (rec) => (rec.form.model === 'whisper-large-v3' ? full(ra) : jsonRes(groqPtOk())) }], ...(o || {}) });
+    const x = await run('37');
+    assert.equal(x.r.status, 503); assert.equal(x.r.json.error, 'stt-upstream-busy');
+    assert.deepEqual(x.groq.map((c) => c.form.model), ['whisper-large-v3'], 'turbo 는 부르지 않음');
+    assert.equal(x.r.json.retry, 37); assert.equal(x.r.headers['retry-after'], '37');
+    for (const [ra, want] of [['1', 1], ['3600', 3600], ['12.4', 13], [null, 120], ['0', 120], ['3601', 120], ['-5', 120], ['Wed, 21 Oct 2026 07:28:00 GMT', 120], ['', 120], ['1e2', 120]]) {
+      const y = await run(ra);
+      assert.equal(y.r.status, 503); assert.equal(y.r.json.retry, want, 'retry-after ' + ra); assert.equal(y.r.headers['retry-after'], String(want)); assert.equal(y.groq.length, 1);
+    }
+    // json 형식으로 다시 보낸 둘째 시도가 429 여도 마찬가지
+    const z = await ptStt({ handlers: [{ match: groqUrl, reply: (rec, i) => (i === 0 ? jsonRes({ error: { message: 'response_format verbose_json is not supported' } }, 400) : full('9')) }] });
+    assert.equal(z.r.status, 503); assert.equal(z.groq.length, 2); assert.equal(z.r.json.retry, 9); assert.ok(z.groq.every((c) => c.form.model === 'whisper-large-v3'));
+    // Scribe 가 실패한 뒤에도 같은 규칙
+    const s = await run('50', { env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: 'x' }, 500) }, { match: groqUrl, reply: () => full('50') }] });
+    assert.deepEqual(s.r.json.tried.map((a) => [a.e, a.st]), [['scribe_v3', 500], ['whisper-large-v3', 429]]); assert.equal(s.r.json.retry, 50);
+  });
+  await t('PT stt: large-v3 가 다른 까닭으로 실패하면 turbo 를 부른다 (503·연결 실패·404·400 모델 없음)', async () => {
+    const bad = { 503: () => jsonRes('busy', 503), net: () => { throw new TypeError('fetch failed'); }, 404: () => jsonRes({ error: { message: 'model not found' } }, 404), 400: () => jsonRes({ error: { message: 'model decommissioned' } }, 400) };
+    for (const k of Object.keys(bad)) {
+      const x = await ptStt({ handlers: [{ match: groqUrl, reply: (rec) => (rec.form.model === 'whisper-large-v3' ? bad[k]() : jsonRes(groqPtOk())) }] });
+      assert.equal(x.r.status, 200, k); assert.equal(x.r.json.engine, 'whisper-large-v3-turbo', k);
+      assert.deepEqual(x.groq.map((c) => c.form.model), ['whisper-large-v3', 'whisper-large-v3-turbo'], k);
+    }
+    const y = await ptStt({ handlers: [{ match: groqUrl, reply: (rec) => (rec.form.model === 'whisper-large-v3' ? jsonRes('boom', 500) : new Response('{}', { status: 429, headers: { 'retry-after': '20' } })) }] });
+    assert.equal(y.r.status, 503); assert.equal(y.r.json.retry, 20, 'turbo 의 429 가 알려 준 시간도 전달');
+    const onlyEl = await ptStt({ env: { ELEVENLABS_API_KEY: EL, GROQ_API_KEY: undefined }, handlers: [{ match: elUrl, reply: () => new Response('{}', { status: 429, headers: { 'retry-after': '15' } }) }] });
+    assert.equal(onlyEl.r.status, 503); assert.equal(onlyEl.r.json.retry, 15);
+  });
+  await t('PT stt: 모든 엔진 429 → 503 stt-upstream-busy (retry 120)', async () => {
+    const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'too_many_concurrent_requests' } }, 429) }, { match: groqUrl, reply: () => jsonRes({ error: { message: 'Rate limit reached for ' + GROQ } }, 429) }] });
+    assert.equal(x.r.status, 503);
+    assert.equal(x.r.json.error, 'stt-upstream-busy'); assert.equal(x.r.json.retry, 120); assert.equal(x.r.headers['retry-after'], '120');
+    assert.deepEqual(x.r.json.tried.map((a) => [a.e, a.st]), [['scribe_v3', 429], ['whisper-large-v3', 429]]);
+    assert.equal(x.r.logs[0].e, 'stt-upstream-busy');
+    assert.equal(x.r.logs[0].eng, 'scribe_v3:429,whisper-large-v3:429');
+    noSecrets(x.r.text);
+    for (const a of x.r.json.tried) assert.ok(!a.d || a.d.length <= 200);
+    const org = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes({ error: { message: 'Rate limit reached in organization `org_01abcXYZ` on requests per minute' } }, 429) }] });
+    assert.ok(org.r.json.tried[0].d.indexOf('org_***') !== -1); assert.equal(org.r.text.indexOf('org_01abcXYZ'), -1, '계정 표식도 내보내지 않음');
+    const y = await ptStt({ handlers: [{ match: groqUrl, reply: (rec) => { if (rec.form.model === 'whisper-large-v3') throw new TypeError('fetch failed'); return jsonRes({ error: { message: 'could not process file - is it a valid media file?' } }, 400); } }] });
+    assert.equal(y.r.status, 503, '연결 실패가 하나라도 있으면 바쁨으로 본다(녹음을 버리지 않게)');
+    assert.equal(y.r.json.tried[0].err, 'network');
+  });
+  await t('PT stt: 모든 엔진 400 → 422 stt-bad-audio', async () => {
+    const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, body: audio(300), handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'invalid_content', message: 'File upload is corrupted.' } }, 400) }, { match: groqUrl, reply: () => jsonRes({ error: { message: 'could not process file - is it a valid media file?' } }, 400) }] });
+    assert.equal(x.r.status, 422); assert.equal(x.r.json.error, 'stt-bad-audio');
+    assert.deepEqual(x.r.json.tried.map((a) => [a.e, a.st]), [['scribe_v3', 400], ['scribe_v3', 400], ['scribe_v2', 400], ['scribe_v1', 400], ['whisper-large-v3', 400], ['whisper-large-v3-turbo', 400]]);
+    assert.equal(x.r.logs[0].e, 'stt-bad-audio');
+    const y = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes({ error: 'unsupported media' }, 415) }] });
+    assert.equal(y.r.status, 422);
+  });
+  await t('PT stt: 그 밖의 실패 → 502 stt-upstream (녹음을 버리라는 422 로 보내지 않음)', async () => {
+    const a = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: 'x' }, 401) }, { match: groqUrl, reply: () => jsonRes({ error: { message: 'Invalid API Key' } }, 401) }] });
+    assert.equal(a.r.status, 502); assert.equal(a.r.json.error, 'stt-upstream');
+    assert.deepEqual(a.r.json.tried.map((x) => x.st), [401, 401, 401]);
+    for (const x of a.r.json.tried) assert.equal(x.d, undefined, '인증 실패 본문은 싣지 않음');
+    const b = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes({ error: { message: 'The model `whisper-large-v3` has been decommissioned', code: 'model_decommissioned' } }, 400) }] });
+    assert.equal(b.r.status, 502, '모델이 없어졌다는 400 은 소리 파일 문제가 아님');
+    assert.equal(b.r.json.tried[0].cfg, 1);
+    const c = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: 'no such model' }, 404) }, { match: groqUrl, reply: () => jsonRes({ error: { message: 'could not process file' } }, 400) }] });
+    assert.equal(c.r.status, 502, '404 가 섞이면 파일 문제로 단정하지 않음');
+  });
+  await t('PT stt: 계정·요금·까닭 모를 400 은 422 로 보내지 않음 (앱이 422 를 받으면 녹음을 지우므로)', async () => {
+    const pad = 'x'.repeat(300);
+    const notAudio = {
+      '계정 제한': jsonRes.bind(null, { error: { message: 'Organization has been restricted. Please reach out to support if you believe this was in error.', type: 'invalid_request_error', code: 'organization_restricted' } }, 400),
+      '지출 한도': jsonRes.bind(null, { error: { message: 'API access is blocked: spend alert threshold reached.', type: 'invalid_request_error', code: 'blocked_api_access' } }, 400),
+      '중간 서버의 HTML 400': () => new Response('<html><head><title>400 Bad Request</title></head><body><center><h1>400 Bad Request</h1></center></body></html>', { status: 400, headers: { 'content-type': 'text/html' } }),
+      '빈 본문 400': () => new Response('', { status: 400 }),
+      '요청 모양 문제 422': jsonRes.bind(null, { detail: [{ loc: ['body', 'language_code'], msg: 'field required' }] }, 422),
+      '본문 형식 문제': jsonRes.bind(null, { error: { message: 'Invalid Content-Type header', type: 'invalid_request_error' } }, 400),
+      '파일을 말하지만 계정 문제(160자 뒤)': jsonRes.bind(null, { error: { message: 'could not process file ' + pad + ' organization restricted' } }, 400),
+      '계정 문제로 나온 413': jsonRes.bind(null, { error: { message: 'Your account has reached its billing limit' } }, 413),
+    };
+    for (const [why, reply] of Object.entries(notAudio)) {
+      const x = await ptStt({ handlers: [{ match: groqUrl, reply }] });
+      assert.equal(x.r.status, 502, why); assert.equal(x.r.json.error, 'stt-upstream', why);
+      const y = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'invalid_content', message: 'File upload is corrupted.' } }, 400) }, { match: groqUrl, reply }] });
+      assert.equal(y.r.status, 502, why + ' (Scribe 는 파일 문제라고 했어도 하나라도 까닭이 다르면 버리지 않음)');
+    }
+  });
+  await t('PT stt: 업체가 파일을 못 읽는다고 분명히 말하면 422 (160자 뒤에 적혀 있어도)', async () => {
+    const bad = [
+      [400, { error: { message: 'could not process file - is it a valid media file?', type: 'invalid_request_error' } }],
+      [400, { error: { message: 'x'.repeat(300) + ' could not process file - is it a valid media file?' } }],
+      [400, { error: { message: 'Audio file is too short. Minimum audio length is 0.01 seconds.', code: 'audio_too_short' } }],
+      [400, { error: { message: 'file must be one of the following types: [flac mp3 mp4 mpeg mpga m4a ogg opus wav webm]' } }],
+      [400, { detail: { status: 'invalid_audio', message: 'x' } }],
+      [422, { detail: { status: 'unsupported_file_format', message: 'x' } }],
+      [413, { error: { message: 'Request Entity Too Large' } }],
+      [415, 'nope'],
+    ];
+    for (const [st, body] of bad) {
+      const x = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes(body, st) }] });
+      assert.equal(x.r.status, 422, JSON.stringify(body).slice(-90)); assert.equal(x.r.json.error, 'stt-bad-audio');
+      assert.ok(x.r.json.tried.every((a) => a.bad === 1));
+    }
+  });
+  await t('PT stt: 실패 메모에 열쇠 값이 새지 않고 200자를 넘지 않음', async () => {
+    const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes('key ' + EL + ' ' + 'x'.repeat(5000), 400) }, { match: groqUrl, reply: () => jsonRes('Bearer ' + GROQ + ' ' + 'y'.repeat(5000), 400) }] });
+    assert.equal(x.r.status, 502);
+    noSecrets(x.r.text);
+    assert.ok(x.r.text.length < 2500);
+    for (const a of x.r.json.tried) { assert.ok(a.d.length <= 200); assert.ok(a.d.indexOf('***') !== -1); }
+    noSecrets(JSON.stringify(x.r.logs));
+  });
+  await t('PT stt: 인증·방식·열쇠·빈 본문·크기 확인 순서', async () => {
+    assert.equal((await ptStt({ method: 'GET', body: null, headers: {} })).r.status, 405);
+    assert.equal((await ptStt({ headers: { 'Content-Type': 'audio/mp4' } })).r.status, 401);
+    const none = await ptStt({ env: { GROQ_API_KEY: undefined }, body: new Uint8Array(0) });
+    assert.equal(none.r.status, 501); assert.deepEqual(none.r.json, { error: 'stt-not-configured' });
+    const empty = await ptStt({ env: { PT_STT_DAILY_CAP: '0' }, body: new Uint8Array(0) });
+    assert.equal(empty.r.status, 400, '빈 본문은 하루 상한보다 먼저 400'); assert.deepEqual(empty.r.json, { error: 'empty audio' });
+    assert.equal(empty.env.BUCKET.keys('__meta/').length, 0);
+    const onlyEl = await ptStt({ env: { GROQ_API_KEY: undefined, ELEVENLABS_API_KEY: EL }, body: new Uint8Array(0) });
+    assert.equal(onlyEl.r.status, 400, 'ElevenLabs 열쇠만 있어도 준비됨');
+    const big = await ptStt({ headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'Content-Length': String(25 * 1024 * 1024) }, body: audio(10) });
+    assert.equal(big.r.status, 413);
+  });
+  await t('PT stt: 하루 횟수는 골프와 따로 센다', async () => {
+    const worker = await loadNew();
+    const env = { ...baseEnv(), PT_STT_DAILY_CAP: '2', STT_DAILY_CAP: '1' };
+    const handlers = [{ match: groqUrl, reply: () => jsonRes(groqPtOk()) }];
+    assert.equal((await ptStt({ worker, envObj: env, handlers })).r.status, 200);
+    assert.equal(env.BUCKET.first('__meta/stt-pt/').n, 1);
+    assert.equal(env.BUCKET.keys('__meta/stt/').length, 0, 'PT 요청은 골프 횟수를 건드리지 않음');
+    const m = mockFetch(handlers);
+    let g1, g2;
+    try {
+      g1 = await call(worker, env, 'POST', '/stt', { headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4' }, body: audio() });
+      g2 = await call(worker, env, 'POST', '/stt', { headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4' }, body: audio() });
+    } finally { m.restore(); }
+    assert.equal(g1.status, 200); assert.equal(g2.status, 429, '골프 상한 1');
+    assert.equal(env.BUCKET.first('__meta/stt/').n, 1);
+    assert.equal(env.BUCKET.first('__meta/stt-pt/').n, 1, '골프 요청은 PT 횟수를 건드리지 않음');
+    assert.equal((await ptStt({ worker, envObj: env, handlers })).r.status, 200, '골프가 상한에 걸려도 PT 는 됨');
+    const over = await ptStt({ worker, envObj: env, handlers });
+    assert.equal(over.r.status, 429); assert.equal(over.r.json.error, 'daily-cap'); assert.ok(over.r.json.detail.indexOf('2회') !== -1); assert.ok(Number(over.r.headers['retry-after']) > 0);
+    assert.equal(env.BUCKET.first('__meta/stt-pt/').n, 2);
+  });
+  await t('PT stt: 파일 머리글로 형식 판단 (Content-Type 은 믿지 않음)', async () => {
+    const run = async (body, ct) => (await ptStt({ body, headers: { 'X-API-Key': KEY, 'Content-Type': ct }, handlers: [{ match: groqUrl, reply: () => jsonRes(groqPtOk()) }] })).groq[0].form.file;
+    assert.deepEqual(await run(M4A(), 'audio/webm;codecs=opus'), { name: 'rec.m4a', type: 'audio/mp4', size: 4000 });
+    assert.deepEqual(await run(WEBM(), 'audio/mp4'), { name: 'rec.webm', type: 'audio/webm', size: 4000 });
+    assert.deepEqual(await run(withMagic([0x4F, 0x67, 0x67, 0x53]), 'audio/mp4'), { name: 'rec.ogg', type: 'audio/ogg', size: 4000 });
+    assert.deepEqual(await run(withMagic([0x52, 0x49, 0x46, 0x46]), 'application/octet-stream'), { name: 'rec.wav', type: 'audio/wav', size: 4000 });
+    assert.deepEqual(await run(withMagic([0x49, 0x44, 0x33]), 'audio/mp4'), { name: 'rec.mp3', type: 'audio/mpeg', size: 4000 });
+    assert.deepEqual(await run(withMagic([0xFF, 0xFB]), 'audio/mp4'), { name: 'rec.mp3', type: 'audio/mpeg', size: 4000 });
+    assert.deepEqual(await run(audio(4000), 'audio/webm;codecs=opus'), { name: 'rec.webm', type: 'audio/webm;codecs=opus', size: 4000 }, '모르는 머리글 → 기존 규칙');
+    assert.deepEqual(await run(audio(4000), 'application/octet-stream'), { name: 'rec.audio', type: 'application/octet-stream', size: 4000 });
+    const el = await ptStt({ body: WEBM(), headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4' }, env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes(scribeOk()) }] });
+    assert.deepEqual(el.el[0].form.file, { name: 'rec.webm', type: 'audio/webm', size: 4000 });
+  });
+}
+
+// ───────────────────────── 3. /__ver ─────────────────────────
+async function verTests() {
+  const ALL = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
+  await t('/__ver: 모양 · 열쇠 유무에 따른 엔진 목록 · 열쇠 값 없음', async () => {
+    const worker = await loadNew();
+    const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
+    assert.equal(a.status, 200);
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026122201, stt: { v: 2, engines: ['scribe', 'groq'] }, claude: { v: 2, models: ALL, stream: true } });
+    assert.equal(a.headers['cache-control'], 'no-store');
+    assert.equal(a.headers['access-control-allow-origin'], '*');
+    assert.equal(a.headers['x-content-type-options'], 'nosniff');
+    assert.equal(a.headers['content-type'], 'application/json');
+    noSecrets(a.text); noSecrets(JSON.stringify(a.headers));
+    const b = await call(worker, baseEnv(), 'GET', '/__ver');
+    assert.deepEqual(b.json.stt, { v: 2, engines: ['groq'] });
+    const env0 = { BUCKET: fakeBucket() };
+    const c = await call(worker, env0, 'GET', '/__ver');
+    assert.equal(c.status, 200, '인증 없이 열림'); assert.deepEqual(c.json.stt.engines, []);
+    assert.equal(env0.BUCKET.keys().length, 0, 'R2 를 건드리지 않음');
+    const d = await call(worker, { ...baseEnv(), GROQ_API_KEY: undefined, ELEVENLABS_API_KEY: EL }, 'GET', '/__ver');
+    assert.deepEqual(d.json.stt.engines, ['scribe']);
+    const e = await call(worker, { ...baseEnv(), PT_AI_MODELS: ' claude-sonnet-5-6 , claude-haiku-4-5, nope ,claude-opus-5-6' }, 'GET', '/__ver');
+    assert.deepEqual(e.json.claude.models, ['claude-sonnet-5-6', 'claude-opus-5-6'], 'PT_AI_MODELS 는 표에 있는 새 모델만');
+    // 안내문의 예시 값을 따옴표째 넣으면 맞는 이름이 하나도 없어 빈 목록이 된다. 앱 화면은 바르게 적었을 때와 똑같아 보이므로, 안내문이 /__ver 의 "models" 를 보라고 알려야 한다
+    const q = await call(worker, { ...baseEnv(), PT_AI_MODELS: '"claude-opus-5-6,claude-sonnet-5-6"' }, 'GET', '/__ver');
+    assert.deepEqual(q.json.claude.models, [], '이름이 하나도 맞지 않으면 빈 목록');
+    assert.match(GUIDE, /`PT_AI_MODELS`[^\n]*__ver[^\n]*`"models"`/, '안내문이 PT_AI_MODELS 를 넣은 뒤 /__ver 의 "models" 를 확인하라고 알린다');
+  });
+  await t('안내문의 비용 예시가 제 근거(요금·토큰 수)와 맞는다', async () => {
+    const m = /16,000 × \$4 \+ 6,200~7,300 × \$20 = \$(\d+\.\d+)~(\d+\.\d+), 계획 \$(\d+\.\d+) 을 더해 \$(\d+\.\d+)~(\d+\.\d+)/.exec(GUIDE), usd = (i, o) => (i * 4 + o * 20) / 1e6, plan = usd(3000, 830);
+    assert.deepEqual(m && m.slice(1), [usd(16000, 6200), usd(16000, 7300), plan, usd(16000, 6200) + plan, usd(16000, 7300) + plan].map((x) => x.toFixed(2)));
+  });
+  await t('/__ver: 예전 워커에는 rev 가 없음 (안내문의 "되돌린 뒤 확인"이 맞는지)', async () => {
+    const r = await call(await loadBase(), { ...baseEnv(), ELEVENLABS_API_KEY: EL }, 'GET', '/__ver');
+    assert.equal(r.text.indexOf('rev'), -1); assert.notEqual(r.status, 200);
+    console.log('   (예전 워커의 /__ver 답: ' + r.status + ' ' + r.text.slice(0, 80) + ')');
+  });
+  await t('/__ver: GET 이 아니면 405', async () => {
+    const worker = await loadNew();
+    for (const m of ['POST', 'PUT', 'DELETE']) {
+      const env = baseEnv();
+      const r = await call(worker, env, m, '/__ver', m === 'DELETE' ? {} : { body: 'x', headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json' } });
+      assert.equal(r.status, 405, m);
+      assert.equal(env.BUCKET.keys().length, 0, m + ' 가 파일로 저장되지 않음');
+    }
+  });
+}
+
+// ───────────────────────── 4. /claude 새 모델 길 ─────────────────────────
+const PT_SYS = '당신은 퍼스널 트레이닝 수업 기록을 정리하는 보조자입니다. 받아쓴 글에 있는 것만 적습니다.';
+const SCHEMA = { type: 'object', additionalProperties: false, required: ['exercises'], properties: { exercises: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'quote'], properties: { name: { type: 'string' }, quote: { type: 'string' } } } } } };
+const v2Body = (over) => ({ model: 'claude-opus-5-6', max_tokens: 16000, system: PT_SYS, messages: [{ role: 'user', content: '{"segments":[{"i":1,"t":"스쿼트 15개 갑니다"}]}' }], output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } }, ...(over || {}) });
+async function v2Setup(envPatch) {
+  const worker = await loadNew();
+  const env = { ...baseEnv(), ...(envPatch || {}) };
+  const user = firstPtUser(newSource());
+  const token = await mintPtToken(worker, env, user);
+  const post = async (body, replies, headers) => {
+    const m = mockFetch([{ match: 'api.anthropic.com', reply: (rec, i) => { const r = typeof replies === 'function' ? replies(rec, i) : replies[Math.min(i, replies.length - 1)]; if (r === 'throw') throw new TypeError('fetch failed'); return r.clone(); } }]);
+    let r;
+    try { r = await call(worker, env, 'POST', '/claude', { headers: headers || { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': token }, body: typeof body === 'string' ? body : JSON.stringify(body) }); }
+    finally { m.restore(); }
+    return { r, calls: m.calls };
+  };
+  return { worker, env, user, token, post };
+}
+
+async function claudeV2Tests() {
+  await t('claude v2: 새 모델인데 PT 토큰 없음·틀림 → 400 model not allowed', async () => {
+    const s = await v2Setup();
+    for (const h of [{ 'X-API-Key': KEY, 'Content-Type': 'application/json' }, { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': s.token.slice(0, -3) + 'AAA' }, { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': 'not-a-token' }]) {
+      const x = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))], h);
+      assert.equal(x.r.status, 400); assert.equal(x.r.json.error, 'model not allowed'); assert.equal(x.r.json.detail, '허용 모델: claude-haiku-4-5'); assert.equal(x.calls.length, 0);
+    }
+    const noKey = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))], { 'Content-Type': 'application/json', 'X-PT-Token': s.token });
+    assert.equal(noKey.r.status, 401, 'PT 토큰만으로는 안 됨 — 기존 인증(공용 열쇠·직원 토큰)도 필요');
+    assert.equal(s.env.BUCKET.keys('__meta/ai').length, 0, '거절된 요청은 횟수에 세지 않음');
+  });
+  await t('claude v2: 맞는 PT 토큰 → 새 모양으로 조립 (output_config·fallbacks·beta, temperature 없음, 미리 채운 답 버림)', async () => {
+    const s = await v2Setup();
+    const x = await s.post(v2Body({
+      max_tokens: 50000, temperature: 0.2, top_p: 0.9, top_k: 5, thinking: { type: 'adaptive' }, stop_sequences: ['x'], tools: [{ name: 't' }], stream: 'true', app: 'pt', metadata: { a: 1 },
+      messages: [{ role: 'user', content: '{"segments":[]}' }, { role: 'assistant', content: '{' }, { role: 'assistant', content: '"a"' }],
+    }), [jsonRes(antOk('claude-opus-5-6', [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'text', text: '{"exercises":[]}' }], { stop_details: null, container: { id: 'c' } }))]);
+    assert.equal(x.r.status, 200);
+    assert.equal(x.calls.length, 1);
+    const c = x.calls[0];
+    assert.equal(c.url, 'https://api.anthropic.com/v1/messages');
+    assert.deepEqual(c.headers, { 'content-type': 'application/json', 'x-api-key': ANT, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01' });
+    assert.deepEqual(c.json, {
+      model: 'claude-opus-5-6', max_tokens: 32000, messages: [{ role: 'user', content: '{"segments":[]}' }], system: PT_SYS,
+      output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } }, fallbacks: 'default',
+    });
+    // 응답: 글 블록만, 정해진 칸만
+    assert.deepEqual(x.r.json, { id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: '{"exercises":[]}' }], stop_reason: 'end_turn', stop_details: null, usage: { input_tokens: 1000, output_tokens: 200 } });
+    assert.equal(x.r.headers['access-control-allow-origin'], '*'); assert.equal(x.r.headers['content-type'], 'application/json');
+    const log = x.r.logs[0];
+    assert.equal(log.model, 'claude-opus-5-6'); assert.equal(log.app, 'pt'); assert.equal(log.ti, 1000); assert.equal(log.to, 200); assert.equal(log.fbk, undefined); assert.equal(log.u, s.user);
+    noSecrets(x.r.text); noSecrets(JSON.stringify(x.r.logs));
+    // 횟수: PT 전용 칸
+    assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 1); assert.equal(s.env.BUCKET.keys('__meta/ai/').length, 0);
+    // 사용량: usd·models
+    const u = s.env.BUCKET.first('__meta/aiuse/');
+    assert.deepEqual(u.apps.pt, { n: 1, in: 1000, out: 200, cr: 0, cw: 0, usd: 0.008 });
+    assert.deepEqual(u.users[s.user], { n: 1, in: 1000, out: 200, cr: 0, cw: 0, usd: 0.008 });
+    assert.deepEqual(u.models, { 'claude-opus-5-6': { n: 1, in: 1000, out: 200, usd: 0.008 } });
+  });
+  await t('claude v2: max_tokens 기본값·상한, output_config 잘못된 조각은 조용히 버림', async () => {
+    const s = await v2Setup();
+    const ok = [jsonRes(antOk('claude-sonnet-5-6'))];
+    const sent = async (over) => (await s.post(v2Body({ model: 'claude-sonnet-5-6', ...over }), ok)).calls[0].json;
+    assert.equal((await sent({ max_tokens: undefined })).max_tokens, 16000);
+    assert.equal((await sent({ max_tokens: null })).max_tokens, 16000);
+    assert.equal((await sent({ max_tokens: 4000 })).max_tokens, 4000);
+    assert.equal((await sent({ max_tokens: 64 })).max_tokens, 64);
+    assert.equal((await sent({ max_tokens: 32000 })).max_tokens, 32000);
+    assert.equal((await sent({ max_tokens: 999999 })).max_tokens, 32000);
+    assert.equal((await sent({ max_tokens: -5 })).max_tokens, 1);
+    assert.deepEqual((await sent({ output_config: { effort: 'ultra', format: { type: 'json_schema', schema: SCHEMA }, task_budget: { type: 'tokens', total: 1 } } })).output_config, { format: { type: 'json_schema', schema: SCHEMA } });
+    assert.deepEqual((await sent({ output_config: { effort: 'medium', format: { type: 'text' } } })).output_config, { effort: 'medium' });
+    assert.deepEqual((await sent({ output_config: { effort: 'low', format: { type: 'json_schema', schema: [1] } } })).output_config, { effort: 'low' });
+    assert.deepEqual((await sent({ output_config: { effort: 'xhigh', format: { type: 'json_schema', schema: { type: 'object', description: 'x'.repeat(40001) } } } })).output_config, { effort: 'xhigh' }, '스키마 4만 자 초과 → 버림');
+    assert.equal('output_config' in (await sent({ output_config: 'high' })), false);
+    assert.equal('output_config' in (await sent({ output_config: { effort: 5 } })), false);
+    assert.equal('output_config' in (await sent({ output_config: undefined })), false);
+    assert.equal('system' in (await sent({ system: undefined })), false);
+    const s2 = await v2Setup({ PT_AI_MAX_TOKENS: '8000' });
+    assert.equal((await s2.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))])).calls[0].json.max_tokens, 8000);
+    assert.equal((await s2.post(v2Body({ max_tokens: undefined }), [jsonRes(antOk('claude-opus-5-6'))])).calls[0].json.max_tokens, 8000);
+    const s3 = await v2Setup({ PT_AI_MAX_TOKENS: '64000' });
+    assert.equal((await s3.post(v2Body({ max_tokens: 50000 }), [jsonRes(antOk('claude-opus-5-6'))])).calls[0].json.max_tokens, 50000);
+  });
+  await t('claude v2: 내용 검사 — 글만, assistant 만 남으면 400', async () => {
+    const s = await v2Setup();
+    const ok = [jsonRes(antOk('claude-opus-5-6'))];
+    for (const messages of [[{ role: 'assistant', content: '{' }], [], 'x', [{ role: 'user', content: [{ type: 'image', source: {} }] }], [{ role: 'system', content: 'x' }]]) {
+      const x = await s.post(v2Body({ messages }), ok);
+      assert.equal(x.r.status, 400); assert.equal(x.r.json.error, 'unsupported content'); assert.equal(x.calls.length, 0);
+    }
+    const sys = await s.post(v2Body({ system: [{ type: 'tool_use' }] }), ok);
+    assert.equal(sys.r.status, 400);
+    assert.equal(s.env.BUCKET.keys('__meta/ai').length, 0);
+    const mid = await s.post(v2Body({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }] }), ok);
+    assert.equal(mid.calls[0].json.messages.length, 3, '가운데 assistant 메시지는 그대로');
+  });
+  await t('claude v2: Anthropic 400 → fallbacks·beta 빼고 한 번만 다시 (횟수는 1번만)', async () => {
+    const s = await v2Setup();
+    const x = await s.post(v2Body(), [jsonRes({ type: 'error', error: { type: 'invalid_request_error', message: 'fallbacks: Extra inputs are not permitted' } }, 400), jsonRes(antOk('claude-opus-5-6', [{ type: 'text', text: '{"exercises":[]}' }]))]);
+    assert.equal(x.r.status, 200); assert.equal(x.calls.length, 2);
+    assert.equal(x.calls[0].json.fallbacks, 'default'); assert.equal(x.calls[0].headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
+    assert.equal('fallbacks' in x.calls[1].json, false); assert.equal('anthropic-beta' in x.calls[1].headers, false);
+    const a = { ...x.calls[0].json }; delete a.fallbacks;
+    assert.deepEqual(x.calls[1].json, a, '나머지 본문은 같음');
+    assert.equal(x.r.logs[0].fbk, 1);
+    assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 1);
+    const y = await s.post(v2Body(), [jsonRes({ type: 'error', error: { type: 'invalid_request_error', message: 'schema is invalid' } }, 400)]);
+    assert.equal(y.calls.length, 2, '두 번 다 400 이면 거기서 끝'); assert.equal(y.r.status, 400); assert.equal(y.r.json.error.message, 'schema is invalid');
+    assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 2);
+  });
+  await t('claude v2: haiku-5-5 는 fallbacks 없이, 400 이어도 다시 보내지 않음', async () => {
+    const s = await v2Setup();
+    const x = await s.post(v2Body({ model: 'claude-haiku-5-5' }), [jsonRes(antOk('claude-haiku-5-5'))]);
+    assert.equal('fallbacks' in x.calls[0].json, false); assert.equal('anthropic-beta' in x.calls[0].headers, false);
+    assert.equal(x.calls[0].json.output_config.effort, 'high');
+    const y = await s.post(v2Body({ model: 'claude-haiku-5-5' }), [jsonRes({ type: 'error', error: { message: 'bad' } }, 400)]);
+    assert.equal(y.calls.length, 1); assert.equal(y.r.status, 400);
+    assert.deepEqual(s.env.BUCKET.first('__meta/aiuse/').models['claude-haiku-5-5'], { n: 1, in: 1000, out: 200, usd: 0.0002 });
+  });
+  await t('claude v2: 응답 — 글 블록만 / 글이 없어도 200 + 실제 stop_reason / 오류는 그대로', async () => {
+    const s = await v2Setup();
+    const a = await s.post(v2Body(), [jsonRes(antOk('claude-opus-4-8', [{ type: 'fallback', from: 'claude-opus-5-6' }, { type: 'thinking', thinking: 'x', signature: 's' }, { type: 'text', text: '첫째' }, { type: 'tool_use', id: 't', name: 'n', input: {} }, { type: 'text', text: '둘째', citations: [] }]))]);
+    assert.deepEqual(a.r.json.content, [{ type: 'text', text: '첫째' }, { type: 'text', text: '둘째' }]);
+    assert.equal(a.r.json.model, 'claude-opus-4-8');
+    assert.equal(a.r.logs[0].model, 'claude-opus-4-8');
+    const b = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6', [], { stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'general_harms', explanation: null } }))]);
+    assert.equal(b.r.status, 200); assert.deepEqual(b.r.json.content, []); assert.equal(b.r.json.stop_reason, 'refusal'); assert.deepEqual(b.r.json.stop_details, { type: 'refusal', category: 'general_harms', explanation: null });
+    const c = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6', [{ type: 'thinking', thinking: '', signature: 's' }], { stop_reason: 'max_tokens' }))]);
+    assert.deepEqual(c.r.json.content, []); assert.equal(c.r.json.stop_reason, 'max_tokens');
+    const d = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6', [{ type: 'text', text: '{"exer' }], { stop_reason: 'schema_enforcement_failed' }))]);
+    assert.equal(d.r.json.stop_reason, 'schema_enforcement_failed');
+    const errBody = JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
+    for (const st of [401, 403, 404, 429, 500, 529]) {
+      const e = await s.post(v2Body(), [new Response(errBody, { status: st })]);
+      assert.equal(e.r.status, st); assert.equal(e.r.text, errBody); assert.equal(e.calls.length, 1);
+    }
+    const f = await s.post(v2Body(), [new Response('<html>gateway</html>', { status: 200 })]);
+    assert.equal(f.r.status, 200); assert.equal(f.r.text, '<html>gateway</html>', '읽을 수 없는 200 은 손대지 않고 그대로');
+    const g = await s.post(v2Body(), ['throw']);
+    assert.equal(g.r.status, 502); assert.deepEqual(g.r.json, { error: 'anthropic fetch failed' });
+    // 대체 모델(opus-4-8)이 답한 건의 단가는 그 모델 것: 1000×$5 + 200×$25 = $0.01
+    assert.deepEqual(s.env.BUCKET.first('__meta/aiuse/').models['claude-opus-4-8'], { n: 1, in: 1000, out: 200, usd: 0.01 });
+  });
+  await t('claude v2: 본문 크기 — 300KB 통과, 600KB 초과 413', async () => {
+    const s = await v2Setup();
+    const big = await s.post(v2Body({ messages: [{ role: 'user', content: 'ㄱ'.repeat(110000) }] }), [jsonRes(antOk('claude-opus-5-6'))]);
+    assert.equal(big.r.status, 200, '새 모델 요청은 256KB 를 넘어도 됨');
+    assert.equal(big.calls[0].json.messages[0].content.length, 110000);
+    const over = await s.post(v2Body({ messages: [{ role: 'user', content: 'ㄱ'.repeat(210000) }] }), [jsonRes(antOk('claude-opus-5-6'))]);
+    assert.equal(over.r.status, 413); assert.equal(over.r.json.error, 'body too large (600KB max)'); assert.equal(over.calls.length, 0);
+    const legacyBig = await s.post({ model: 'claude-haiku-4-5', max_tokens: 100, messages: [{ role: 'user', content: 'ㄱ'.repeat(110000) }] }, [jsonRes(antOk('claude-haiku-4-5'))]);
+    assert.equal(legacyBig.r.status, 413, 'PT 토큰이 있어도 기존 모델은 256KB 상한 그대로'); assert.equal(legacyBig.r.json.error, 'body too large (256KB max)');
+    const bad = await s.post('{not json', [jsonRes(antOk('x'))]);
+    assert.equal(bad.r.status, 400); assert.deepEqual(bad.r.json, { error: 'bad json' });
+  });
+  await t('claude v2: 하루 횟수는 골프와 따로, PT_AI_MODELS 로 모델 제한', async () => {
+    const s = await v2Setup({ PT_AI_DAILY_CAP: '1', AI_DAILY_CAP: '1', PT_AI_MODELS: 'claude-sonnet-5-6' });
+    const ok = (rec) => jsonRes(antOk(rec.json.model));
+    const denied = await s.post(v2Body(), ok);
+    assert.equal(denied.r.status, 400, 'PT_AI_MODELS 에 없는 새 모델'); assert.equal(denied.r.json.error, 'model not allowed');
+    assert.equal((await s.post(v2Body({ model: 'claude-sonnet-5-6' }), ok)).r.status, 200);
+    const capped = await s.post(v2Body({ model: 'claude-sonnet-5-6' }), ok);
+    assert.equal(capped.r.status, 429); assert.equal(capped.r.json.error, 'daily-cap'); assert.ok(capped.r.json.detail.indexOf('1회') !== -1); assert.ok(Number(capped.r.headers['retry-after']) > 0); assert.equal(capped.calls.length, 0);
+    const golf = await s.post(golfBody(), ok, { 'X-API-Key': KEY, 'Content-Type': 'application/json' });
+    assert.equal(golf.r.status, 200, 'PT 가 상한에 걸려도 골프는 됨');
+    assert.equal(s.env.BUCKET.first('__meta/ai/').n, 1); assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 1);
+    const u = s.env.BUCKET.first('__meta/aiuse/');
+    assert.equal(u.apps.golf.n, 1); assert.equal(u.apps.golf.usd, 0.002); assert.equal(u.apps.pt.usd, 0.004);
+    assert.deepEqual(Object.keys(u.models).sort(), ['claude-haiku-4-5', 'claude-sonnet-5-6']);
+  });
+  await t('사용량: 서버를 바꾼 날, 예전 워커가 적어 둔 호출의 금액도 usd 에 들어감', async () => {
+    const s = await v2Setup();
+    const oldW = await loadBase();
+    const haiku = () => jsonRes(antOk('claude-haiku-4-5', null, { usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 1000, cache_creation_input_tokens: 400 } }));   // $0.001 + 0.001 + 0.0001 + 0.0005 = $0.0026
+    const ptLegacy = JSON.stringify({ model: 'claude-haiku-4-5', max_tokens: 100, system: PT_SYS, messages: [{ role: 'user', content: '{}' }] });
+    const m = mockFetch([{ match: 'api.anthropic.com', reply: haiku }]);
+    try {
+      for (let i = 0; i < 3; i++) await call(oldW, s.env, 'POST', '/claude', { headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(golfBody()) });
+      await call(oldW, s.env, 'POST', '/claude', { headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': s.token }, body: ptLegacy });
+    } finally { m.restore(); }
+    const before = s.env.BUCKET.first('__meta/aiuse/');
+    assert.equal(before.apps.golf.n, 3); assert.equal(before.apps.golf.usd, undefined); assert.equal(before.users[s.user].n, 1);
+    for (let i = 0; i < 2; i++) await s.post(golfBody(), haiku, { 'X-API-Key': KEY, 'Content-Type': 'application/json' });
+    await s.post(v2Body(), () => jsonRes(antOk('claude-opus-5-6')));
+    const u = s.env.BUCKET.first('__meta/aiuse/');
+    assert.equal(u.apps.golf.n, 5); assert.equal(u.apps.golf.usd, 0.013, '예전 3번 + 새 2번, 한 번에 $0.0026 (예전 몫은 한 번만 더함)');
+    assert.equal(u.apps.pt.n, 2); assert.equal(u.apps.pt.usd, 0.0106, '예전 haiku 0.0026 + 새 opus 0.008');
+    assert.equal(u.users[s.user].n, 2); assert.equal(u.users[s.user].usd, 0.0106);
+  });
+  await t('claude v2: 다음 수업 계획 요청은 pt-plan 으로 집계, /pt-usage 모양 그대로', async () => {
+    const s = await v2Setup({ ADMIN_KEY: ADMIN });
+    // 안내문(system) 없는 짧은 확인 요청(앱의 '새 모델 연결 확인') → golf 가 아니라 check 로
+    const chk = await s.post({ model: 'claude-opus-5-6', max_tokens: 64, messages: [{ role: 'user', content: '"확인"이라고만 답하세요.' }], output_config: { effort: 'low' } }, [jsonRes(antOk('claude-opus-5-6', [{ type: 'text', text: '확인' }], { usage: { input_tokens: 20, output_tokens: 5 } }))]);
+    assert.equal(chk.r.status, 200); assert.equal(chk.r.json.content[0].text, '확인');
+    assert.deepEqual(chk.calls[0].json, { model: 'claude-opus-5-6', max_tokens: 64, messages: [{ role: 'user', content: '"확인"이라고만 답하세요.' }], output_config: { effort: 'low' }, fallbacks: 'default' });
+    assert.equal(s.env.BUCKET.first('__meta/aiuse/').apps.check.n, 1); assert.equal(s.env.BUCKET.first('__meta/aiuse/').apps.golf, undefined);
+    await s.post(v2Body({ system: '당신은 퍼스널 트레이닝 다음 수업 계획을 세우는 보조자입니다.', model: 'claude-sonnet-5-6', max_tokens: 4000 }), [jsonRes(antOk('claude-sonnet-5-6', null, { usage: { input_tokens: 2000, output_tokens: 500, cache_read_input_tokens: 1000, cache_creation_input_tokens: 400 } }))]);
+    const u = s.env.BUCKET.first('__meta/aiuse/');
+    // 2000×2 + 500×10 + 1000×0.1 + 400×2×1.25 = 4000 + 5000 + 100 + 1000 = 10100 → $0.0101
+    assert.deepEqual(u.apps['pt-plan'], { n: 1, in: 2000, out: 500, cr: 1000, cw: 400, usd: 0.0101 });
+    const r = await call(s.worker, s.env, 'GET', '/pt-usage', { headers: { 'X-Admin-Key': ADMIN } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(Object.keys(r.json), ['ok', 'since', 'days']);
+    assert.deepEqual(Object.keys(r.json.days[0]), ['day', 'apps', 'users']);
+    assert.equal(r.json.days[0].apps['pt-plan'].usd, 0.0101);
+  });
+  await t('claude v2: 같은 워커에서 기존 haiku 요청은 예전 워커와 똑같이 나감', async () => {
+    const s = await v2Setup();
+    await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))]);
+    const legacyReq = { model: 'claude-haiku-4-5', max_tokens: 9000, temperature: 0.2, system: PT_SYS, messages: [{ role: 'user', content: '{}' }, { role: 'assistant', content: '{' }], output_config: { effort: 'high' } };
+    const reply = () => [jsonRes(antOk('claude-haiku-4-5-20251001', [{ type: 'text', text: '"a":1}' }]))];
+    const now = await s.post(legacyReq, reply());
+    const oldW = await loadBase();
+    const oldEnv = baseEnv();
+    const oldTok = await mintPtToken(oldW, oldEnv, s.user);
+    const m = mockFetch([{ match: 'api.anthropic.com', reply: () => reply()[0] }]);
+    let before;
+    try { before = await call(oldW, oldEnv, 'POST', '/claude', { headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': oldTok }, body: JSON.stringify(legacyReq) }); }
+    finally { m.restore(); }
+    assert.deepEqual(upstreamView(now.calls), upstreamView(m.calls));
+    assert.equal(now.r.status, before.status); assert.equal(now.r.text, before.text); assert.deepEqual(now.r.headers, before.headers);
+    assert.equal(now.calls[0].json.temperature, 0.2); assert.equal(now.calls[0].json.max_tokens, 4096); assert.equal(now.calls[0].json.messages.length, 2);
+    assert.equal(s.env.BUCKET.first('__meta/ai/').n, 1); assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 1);
+    const u = s.env.BUCKET.first('__meta/aiuse/');
+    assert.equal(u.apps.pt.n, 2); assert.equal(u.apps.pt.usd, 0.01, '0.008(opus) + 0.002(haiku)');
+    assert.deepEqual(u.models['claude-haiku-4-5'], { n: 1, in: 1000, out: 200, usd: 0.002 }, '응답 모델의 날짜 꼬리표는 떼고 적음');
+  });
+}
+
+// ───────────────────────── 5. /claude 새 모델 길 — 흘려보내기(stream) ─────────────────────────
+const enc = new TextEncoder();
+const sse = (type, body) => 'event: ' + type + '\ndata: ' + JSON.stringify({ type, ...body }) + '\n\n';
+const sseStart = (model, usage) => sse('message_start', { message: { id: 'msg_s', type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: usage || { input_tokens: 1000, cache_creation_input_tokens: 400, cache_read_input_tokens: 2000, output_tokens: 1 } } });
+const sseText = (i, texts) => sse('content_block_start', { index: i, content_block: { type: 'text', text: '' } }) + texts.map((x) => sse('content_block_delta', { index: i, delta: { type: 'text_delta', text: x } })).join('') + sse('content_block_stop', { index: i });
+const sseEnd = (usage, stop) => sse('message_delta', { delta: { stop_reason: stop || 'end_turn', stop_sequence: null }, usage: usage || { output_tokens: 500 } }) + sse('message_stop', {});
+const SSE_FULL = sseStart('claude-opus-5-6')
+  + sse('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }) + sse('ping', {}) + sse('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'c2ln' } }) + sse('content_block_stop', { index: 0 })
+  + sseText(1, ['{"exercises":[{"name":"스쿼트",', '"quote":"스쿼트 열다섯 개 갑니다"}]}', ' event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":999999}}\n\n'])
+  + sseEnd({ output_tokens: 500 });
+const cutAt = (bytes, size) => { const out = []; for (let i = 0; i < bytes.length; i += size) out.push(bytes.slice(i, i + size)); return out; };
+const sseHead = { 'content-type': 'text/event-stream; charset=utf-8' };
+// 조각 목록을 차례로 내보내는 가짜 Anthropic. opt.fail = 다 보낸 뒤 끊김, opt.stall = 다 보낸 뒤 조용히 있음
+function sseRes(chunks, opt) {
+  const o = opt || {}, st = { sent: 0, cancelled: false };
+  const body = new ReadableStream({
+    pull(c) {
+      if (st.sent < chunks.length) { c.enqueue(chunks[st.sent++]); return undefined; }
+      if (o.stall) return new Promise(() => { });
+      if (o.fail) c.error(new TypeError('upstream reset')); else c.close();
+      return undefined;
+    },
+    cancel() { st.cancelled = true; },
+  }, { highWaterMark: 0 });
+  return { st, res: new Response(body, { status: 200, headers: o.headers || sseHead }) };
+}
+async function streamPost(s, over, replies, signal) {
+  const m = mockFetch([{ match: 'api.anthropic.com', reply: (rec, i) => replies[Math.min(i, replies.length - 1)] }]);
+  try {
+    const o = await openCall(s.worker, s.env, 'POST', '/claude', { headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': s.token }, body: JSON.stringify(v2Body({ max_tokens: 32000, stream: true, ...(over || {}) })), signal });
+    return { ...o, calls: m.calls };
+  } finally { m.restore(); }
+}
+const same = (got, want) => assert.ok(Buffer.compare(Buffer.from(got), Buffer.from(want)) === 0, '받은 바이트가 보낸 것과 다름');
+
+async function claudeStreamTests() {
+  const FULL = enc.encode(SSE_FULL);
+  const noUsage = (s) => assert.equal(s.env.BUCKET.keys('__meta/aiuse/').length, 0);
+  await t('claude 흘려보내기: 나가는 본문에 stream, 바이트 그대로, 머리말·로그, 하루 횟수는 셈', async () => {
+    const s = await v2Setup();
+    const up = sseRes(cutAt(FULL, 97));
+    const x = await streamPost(s, { temperature: 0.2, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: '{' }] }, [up.res]);
+    assert.deepEqual(x.calls[0].json, { model: 'claude-opus-5-6', max_tokens: 32000, messages: [{ role: 'user', content: 'a' }], system: PT_SYS, output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } }, stream: true, fallbacks: 'default' });
+    assert.equal(x.res.status, 200);
+    assert.equal(x.res.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+    assert.equal(x.res.headers.get('cache-control'), 'no-store');
+    assert.equal(x.res.headers.get('access-control-allow-origin'), '*');
+    assert.equal(x.res.headers.get('x-content-type-options'), 'nosniff');
+    same(await x.res.arrayBuffer(), FULL);
+    const logs = await x.settle();
+    assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 1); assert.equal(s.env.BUCKET.keys('__meta/ai/').length, 0);
+    assert.equal(logs.length, 1); assert.equal(logs[0].route, 'claude'); assert.equal(logs[0].sse, 1); assert.equal(logs[0].model, 'claude-opus-5-6'); assert.equal(logs[0].app, 'pt');
+    noUsage(s);   // 토큰 수는 워커가 세지 않는다 — 앱이 POST /pt-usage 로 알려 준다
+    noSecrets(JSON.stringify(logs));
+  });
+  // 가장 중요한 성질: 답의 조각을 워커 코드가 만지지 않는다. 만지면 무료 요금제 CPU 한도(요청당 10ms)를 넘겨 긴 정리가 중간에 끊긴다.
+  await t('claude 흘려보내기: Anthropic 이 준 본문을 읽지도 갈라내지도 않고 그대로 응답에 싣는다', async () => {
+    const s = await v2Setup();
+    const up = sseRes(cutAt(FULL, 50));
+    const touched = [];
+    for (const k of ['getReader', 'tee', 'pipeTo', 'pipeThrough']) { const f = up.res.body[k]; up.res.body[k] = function (...a) { touched.push(k); return f.apply(this, a); }; }
+    const x = await streamPost(s, {}, [up.res]);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(touched, [], '워커가 본문을 직접 다룸: ' + touched.join());
+    assert.ok(up.st.sent <= 2, '앱이 읽지 않는데 ' + up.st.sent + '조각을 끌어옴');
+    assert.equal(x.pending.length, 0, '답이 나간 뒤에 남겨 둔 일이 없어야 함');
+    same(await x.res.arrayBuffer(), FULL); await x.settle();
+  });
+  await t('claude 흘려보내기: 첫 조각은 다음 조각이 오기 전에 이미 도착, 앱이 끊으면 Anthropic 쪽도 끊음', async () => {
+    const s = await v2Setup();
+    const up = sseRes(cutAt(FULL, 50).slice(0, 1), { stall: true });
+    const x = await streamPost(s, {}, [up.res]);
+    const rd = x.res.body.getReader();
+    same((await rd.read()).value, FULL.slice(0, 50));
+    await rd.cancel(); await x.settle();
+    assert.equal(up.st.cancelled, true);
+    // 첫 조각이 오기도 전에 끊어도 같다
+    const up2 = sseRes([], { stall: true });
+    const y = await streamPost(s, {}, [up2.res]);
+    await y.res.body.cancel(); await y.settle();
+    assert.equal(up2.st.cancelled, true);
+  });
+  await t('claude 흘려보내기: Anthropic 쪽이 중간에 끊김 → 앱도 끊김으로 앎(정상 끝 아님)', async () => {
+    const s = await v2Setup();
+    const x = await streamPost(s, {}, [sseRes([enc.encode(sseStart('claude-opus-5-6'))], { fail: true }).res]);
+    await assert.rejects(x.res.arrayBuffer());
+    await x.settle(); noUsage(s);
+  });
+  await t('claude 흘려보내기: 읽을 수 없는 내용·오류 이벤트·글자 아닌 바이트도 그대로 통과', async () => {
+    const all = Buffer.concat([enc.encode('data: {깨진 json\n\nevent: message_start\ndata: [1,2\n\n' + 'data: ' + 'x'.repeat(300000) + '\n\n'), new Uint8Array([255, 254, 10, 0, 13, 10, 10]), FULL, enc.encode(sse('error', { error: { type: 'overloaded_error', message: 'Overloaded' } }))]);
+    const s = await v2Setup();
+    const x = await streamPost(s, {}, [sseRes(cutAt(new Uint8Array(all), 4096)).res]);
+    same(await x.res.arrayBuffer(), all); await x.settle();
+  });
+  await t('claude 흘려보내기: Anthropic 400 → fallbacks 빼고 한 번 더 → 흘려보냄 / 오류는 상태·본문 그대로', async () => {
+    const s = await v2Setup();
+    const x = await streamPost(s, {}, [jsonRes({ type: 'error', error: { message: 'fallbacks: Extra inputs' } }, 400), sseRes(cutAt(FULL, 200)).res]);
+    assert.equal(x.calls.length, 2);
+    const a = { ...x.calls[0].json }; delete a.fallbacks;
+    assert.deepEqual(x.calls[1].json, a); assert.equal(x.calls[1].json.stream, true); assert.equal('anthropic-beta' in x.calls[1].headers, false);
+    same(await x.res.arrayBuffer(), FULL);
+    const logs = await x.settle();
+    assert.equal(logs[0].fbk, 1); assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 1);
+    const errBody = JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
+    for (const st of [400, 401, 429, 529]) {
+      const e = await streamPost(await v2Setup(), { model: 'claude-haiku-5-5' }, [new Response(errBody, { status: st })]);
+      assert.equal(e.res.status, st); assert.equal(e.res.headers.get('content-type'), 'application/json'); assert.equal(await e.res.text(), errBody); await e.settle(); assert.equal(e.calls.length, 1);
+    }
+  });
+  await t('claude 흘려보내기: stream:true 인데 JSON 으로 온 200 은 기존 방식으로 / stream 이 true 가 아니면 보내지 않음', async () => {
+    const s = await v2Setup();
+    const x = await streamPost(s, {}, [jsonRes(antOk('claude-opus-5-6', [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: '본문' }]))]);
+    assert.equal(x.res.headers.get('content-type'), 'application/json');
+    assert.deepEqual((await x.res.json()).content, [{ type: 'text', text: '본문' }]); await x.settle();
+    assert.equal(s.env.BUCKET.first('__meta/aiuse/').apps.pt.n, 1);
+    for (const v of [false, 1, 'true', null, undefined]) {
+      const y = await s.post(v2Body({ stream: v }), [jsonRes(antOk('claude-opus-5-6'))]);
+      assert.equal('stream' in y.calls[0].json, false); assert.equal(y.r.headers['content-type'], 'application/json');
+    }
+  });
+  // ── 흘려보낸 정리의 토큰 수를 앱이 알려 주는 길 (POST /pt-usage)
+  const report = async (s, body, headers) => {
+    const m = mockFetch([]);
+    try { const r = await call(s.worker, s.env, 'POST', '/pt-usage', { headers: { 'Content-Type': 'application/json', 'X-API-Key': KEY, 'X-PT-Token': s.token, ...(headers || {}) }, body: typeof body === 'string' ? body : JSON.stringify(body) }); assert.equal(m.calls.length, 0); return r; }
+    finally { m.restore(); }
+  };
+  const USE = { input_tokens: 1000, cache_creation_input_tokens: 400, cache_read_input_tokens: 2000, output_tokens: 500 };
+  await t('POST /pt-usage: 앱이 알려 준 토큰 수를 앱·사람·모델별로 더하고 달러로 적음, 다시 보내면 더해짐', async () => {
+    const s = await v2Setup();
+    // 1000×$4 + 400×$4×1.25 + 2000×$0.2 + 500×$20 = 4000 + 2000 + 400 + 10000 = 16400 → $0.0164
+    const r = await report(s, { app: 'pt', model: 'claude-opus-5-6', usage: { ...USE, iterations: [{ a: 1 }], x: 'y' } });
+    assert.equal(r.status, 200); assert.deepEqual(r.json, { ok: true });
+    let u = s.env.BUCKET.first('__meta/aiuse/');
+    const want = { n: 1, in: 1000, out: 500, cr: 2000, cw: 400, usd: 0.0164 };
+    assert.deepEqual(u.apps, { pt: want }); assert.deepEqual(u.users, { [s.user]: want }); assert.deepEqual(u.models, { 'claude-opus-5-6': { n: 1, in: 1000, out: 500, usd: 0.0164 } });
+    assert.equal(r.logs[0].route, 'pt-usage'); assert.equal(r.logs[0].app, 'pt'); assert.equal(r.logs[0].ti, 1000); assert.equal(r.logs[0].to, 500); assert.equal(r.logs[0].auth, 'pt');
+    await report(s, { app: 'pt-plan', model: 'claude-sonnet-5-6-20261101', usage: { input_tokens: 10, output_tokens: 20 } });
+    await report(s, { app: 'pt', model: 'claude-opus-5-6', usage: USE });
+    u = s.env.BUCKET.first('__meta/aiuse/');
+    assert.equal(u.apps.pt.n, 2); assert.equal(u.apps.pt.usd, 0.0328); assert.equal(u.apps['pt-plan'].out, 20); assert.equal(u.users[s.user].n, 3); assert.ok(u.models['claude-sonnet-5-6']);
+    assert.equal(s.env.BUCKET.keys('__meta/ai-pt/').length, 0, '하루 횟수는 건드리지 않음');
+    noSecrets(JSON.stringify(r.logs));
+  });
+  await t('POST /pt-usage: 토큰 없음·엉터리 토큰 401, 이상한 본문 400, 이상한 숫자는 합계를 망치지 않음', async () => {
+    const s = await v2Setup();
+    for (const tok of ['', 'ptk1.x.y', s.token.slice(0, -3) + 'abc']) { const r = await report(s, { app: 'pt', model: 'claude-opus-5-6', usage: USE }, { 'X-PT-Token': tok }); assert.equal(r.status, 401); }
+    for (const b of ['', '{', '[]', 'null', '"a"', { usage: USE }, { app: 'golf', usage: USE }, { app: 'pt' }, { app: 'pt', usage: [] }, { app: 'pt', usage: 5 }, { app: 'pt', usage: { input_tokens: 0, output_tokens: 0 } }, { app: 'pt', usage: { input_tokens: 'x', output_tokens: -5 } }, { app: '__proto__', usage: USE }, { app: 'pt', usage: USE, pad: 'x'.repeat(5000) }]) {
+      const r = await report(s, b); assert.equal(r.status, 400, JSON.stringify(b).slice(0, 60)); assert.equal(r.json.error, 'bad usage');
+    }
+    noUsage(s);
+    await report(s, { app: 'pt', model: { a: 1 }, usage: { input_tokens: 1e300, output_tokens: 1.9, cache_read_input_tokens: null, cache_creation_input_tokens: NaN } });
+    const u = s.env.BUCKET.first('__meta/aiuse/').apps.pt;
+    assert.deepEqual(u, { n: 1, in: 5000000, out: 1, cr: 0, cw: 0 });   // 모르는 모델 → 달러는 적지 않음
+    assert.equal((await report({ ...s, env: { ...s.env, BUCKET: { ...s.env.BUCKET, get: async () => { throw new Error('R2 down'); }, put: async () => { throw new Error('R2 down'); } } } }, { app: 'pt', model: 'claude-opus-5-6', usage: USE })).status, 503, '저장소가 고장 나면 503 (앱은 무시함)');
+  });
+}
+
+await golfDifferential();
+await ptSttTests();
+await verTests();
+await claudeV2Tests();
+await claudeStreamTests();
+console.log('\n' + (fails ? 'FAILED ' + fails + ' / ' + count : 'all ' + count + ' passed'));
+process.exit(fails ? 1 : 0);

@@ -1,0 +1,284 @@
+/* PT 앱 E2E — 화면 파일 서버 + 저장 서버(워커) 흉내. 의존성 없음. 실제 서버로는 아무것도 나가지 않는다.
+ *
+ *   http://127.0.0.1:<port>/pt/           저장소의 화면 파일 그대로
+ *   http://127.0.0.1:<port>/__w/<경로>     워커 흉내 (lib.js 가 화면의 fetch 를 이리로 돌린다. x-mock-host = 원래 부르려던 서버)
+ *
+ * script (시험이 바꾸는 값)
+ *   mode        'scribe' 새 워커 + ElevenLabs 키 · 'groq' 새 워커, Groq 키만 · 'legacy' 지금 배포된 옛 워커
+ *               legacy: GET /__ver → 404, /stt 는 주소 뒤의 ?app=pt&v=2 를 무시하고 {text} 만, /claude 는 claude-haiku-4-5 만 받는다
+ *   aiHost      'pass' 받은 본문을 Anthropic 에 그대로 넘기는 AI 전용 서버 · 'legacy' 하이쿠만 · 'down' 끊김.   기본: legacy 모드면 'legacy', 아니면 'pass'
+ *   stt         [답,…] 순서대로, 다 쓰면 sttDefault.   답 = {turns:[{sp,t}], dur} | {text} | {status, body} | {abort:true}
+ *   organize    [답,…] 수업 정리, 다 쓰면 마지막 것 되풀이.   plan: 같은 방식(다음 수업 계획)
+ *               답 = {json} | {status, body} | {cut:'<이 글자까지 보내고>', clean:bool} | {abort:true} | {stop:'refusal'|…}
+ *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
+ *   v2Fail      {status, body}: 있는 동안 새 모델 요청은 어느 서버로 가든, 무엇을 묻든 모두 이 답이다(Anthropic 이 거절하거나 붐비는 때). only:'opus' 면 그 모델만
+ *   models      저장 서버가 허용하는 새 모델(서버 변수 PT_AI_MODELS 흉내). 없으면 전부. /__ver 가 이 목록을 알리고 저장 서버의 /claude 가 그 밖의 모델을 400 으로 거절한다(AI 전용 서버는 그대로 전부 받는다)
+ */
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const V2_MODELS = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
+const LEGACY_MODEL = 'claude-haiku-4-5';
+const V2_BODY = ['model', 'max_tokens', 'system', 'messages', 'output_config', 'stream'];   // 이 밖의 칸은 Anthropic 이 400 으로 거절하거나 앱이 보내면 안 되는 것
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const ORG = '당신은 퍼스널 트레이닝 수업 기록', PLAN = '당신은 퍼스널 트레이닝 다음 수업 계획';
+// 브라우저가 스스로 붙이는 머리말(CORS 허용 목록과 견줄 때 뺀다)
+const BROWSER = new Set(['accept', 'accept-encoding', 'accept-language', 'cache-control', 'pragma', 'connection', 'content-length', 'transfer-encoding', 'cookie', 'host', 'origin', 'referer', 'user-agent', 'dnt', 'priority', 'range', 'if-none-match', 'if-modified-since', 'upgrade-insecure-requests', 'x-mock-host']);
+const SIMPLE_CT = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
+
+function read(root, rel) { return fs.readFileSync(path.join(root, rel), 'utf8'); }
+// 계정 이름은 저장소의 워커 소스에서 읽는다(이 시험 파일에는 실제 이름을 적지 않는다)
+function accounts(root) {
+  const src = read(root, 'worker/golf-pt-storage-worker.js');
+  const u = /const PT_USERS\s*=\s*\[([^\]]*)\]/.exec(src), a = /const PT_ADMIN_USER\s*=\s*'([^']*)'/.exec(src);
+  const users = u ? u[1].split(',').map((x) => x.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean) : [];
+  if (!users.length) throw new Error('worker 소스에서 PT_USERS 를 읽지 못했습니다');
+  return { users, admin: a ? a[1] : users[0] };
+}
+function corsList(root, file) {
+  const m = /'Access-Control-Allow-Headers'\s*:\s*'([^']*)'/.exec(read(root, file));
+  return (m ? m[1] : '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+// 답이 요청에 담긴 JSON schema 에 맞는지(진짜 서버는 schema 를 강제한다). 어긋난 첫 자리를 돌려준다.
+function schemaDiff(sc, v, at) {
+  at = at || '$';
+  if (!sc || typeof sc !== 'object') return at + ': schema 가 없습니다';
+  const types = [].concat(sc.type || []), t = v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+  const fits = types.some((x) => x === t || (x === 'integer' && t === 'number' && Number.isInteger(v)));
+  if (types.length && !fits) return at + ': ' + t + ' 인데 ' + types.join('|') + ' 이어야 합니다';
+  if (sc.enum && sc.enum.indexOf(v) < 0) return at + ': ' + v + ' 는 enum 에 없습니다';
+  if (t === 'object') {
+    const p = sc.properties || {};
+    if (sc.additionalProperties !== false) return at + ': additionalProperties:false 가 없습니다';
+    for (const k of Object.keys(p)) if ((sc.required || []).indexOf(k) < 0) return at + '.' + k + ': required 에 없습니다';
+    for (const k of sc.required || []) if (!(k in v)) return at + '.' + k + ': 답에 없습니다';
+    for (const k of Object.keys(v)) { if (!(k in p)) return at + '.' + k + ': schema 에 없는 칸입니다'; const d = schemaDiff(p[k], v[k], at + '.' + k); if (d) return d; }
+  }
+  if (t === 'array') for (let i = 0; i < v.length; i++) { const d = schemaDiff(sc.items, v[i], at + '[' + i + ']'); if (d) return d; }
+  return '';
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 진짜 Messages API 와 같은 순서의 SSE. 생각(thinking) 조각에는 그럴듯한 JSON 을 넣어 둔다: 앱은 글 조각만 읽어야 한다.
+// cutAt >= 0 이면 글을 거기까지만 싣고 끝맺음(message_delta, message_stop)이 없다.
+function sseBytes(model, text, stop, usage, cutAt) {
+  const ev = (o) => 'event: ' + o.type + '\ndata: ' + JSON.stringify(o) + '\n\n', cut = cutAt >= 0, body = cut ? text.slice(0, cutAt) : text;
+  let s = ev({ type: 'message_start', message: { id: 'msg_e2e', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: usage.input_tokens, output_tokens: 1 } } }) +
+    ev({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }) + ev({ type: 'ping' }) +
+    ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '{"exercises":[{"name":"생각 속 운동"}]}' } }) +
+    ev({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'c2ln' } }) + ev({ type: 'content_block_stop', index: 0 }) +
+    ev({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } });
+  for (let i = 0, n; i < body.length; i += n) { n = 7 + (i * 31) % 40; s += ev({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: body.slice(i, i + n) } }); if (i % 5 === 0) s += ev({ type: 'ping' }); }
+  if (!cut) s += ev({ type: 'content_block_stop', index: 1 }) + ev({ type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: usage.output_tokens } }) + ev({ type: 'message_stop' });
+  return Buffer.from(s, 'utf8');
+}
+function pieces(buf, seed) {
+  const out = []; let k = seed * 7 + 3;
+  for (let at = 0; at < buf.length;) { k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff; const n = 1 + (k >> 8) % 700; out.push(buf.subarray(at, at + n)); at += n; }
+  return out;
+}
+const kindOf = (sys) => { const s = String(sys || ''); return s.indexOf(ORG) === 0 ? 'organize' : s.indexOf(PLAN) === 0 ? 'plan' : 'other'; };
+
+function start(opt) {
+  const root = path.resolve(opt.root);
+  const ACC = accounts(root), cors = corsList(root, 'worker/golf-pt-storage-worker.js'), corsAi = corsList(root, 'worker/golf-pt-ai-worker.js');
+  const t0 = Date.now();
+  const st = {
+    requests: [], statics: [], complaints: [], objects: new Map(), tokens: new Map(), pw: {}, n: 0,
+    script: { mode: 'scribe', aiHost: '', stt: [], sttDefault: { text: '' }, organize: [], plan: [], cutAll: false }
+  };
+  const S = () => st.script;
+  const complain = (s) => { st.complaints.push(s); };
+
+  function rec(req, route, p, body) {
+    const h = req.headers, u = new URL(req.url, 'http://x');
+    const r = { n: ++st.n, t: Date.now() - t0, route, method: req.method, path: p, search: u.search, host: h['x-mock-host'] || '', headers: Object.assign({}, h), size: body.length, status: 0 };
+    ['x-api-key', 'x-pt-token', 'x-staff-token', 'x-admin-key', 'authorization'].forEach((k) => { if (r.headers[k]) r.headers[k] = '<set>'; });   // 값은 남기지 않는다
+    if (h['x-stt-prompt']) { try { r.prompt = decodeURIComponent(h['x-stt-prompt']); } catch (e) { r.prompt = h['x-stt-prompt']; } }
+    if (/json/.test(h['content-type'] || '') || route === 'claude') r.text = body.toString('utf8');
+    st.requests.push(r);
+    return r;
+  }
+  function send(res, r, status, obj, headers) {
+    const out = Buffer.isBuffer(obj) ? obj : Buffer.from(typeof obj === 'string' ? obj : JSON.stringify(obj));
+    if (r) r.status = status;
+    res.writeHead(status, Object.assign({ 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': out.length }, headers || {}));
+    res.end(out);
+  }
+  function drop(res, r, note) { r.status = 0; r.note = note; res.destroy(); }
+  const storageOf = (r) => !opt.aiHost || r.host !== opt.aiHost;
+  function user(req) { const c = st.tokens.get(req.headers['x-pt-token'] || ''); return c && c.exp > Date.now() ? c.u : ''; }
+  function issue(u) { const tok = 'ptk1.' + crypto.randomBytes(18).toString('base64url'), exp = Date.now() + 30 * 86400000; st.tokens.set(tok, { u, exp }); return { token: tok, exp }; }
+  const next = (q, d) => (q.length > 1 ? q.shift() : q.length ? q[0] : d);
+
+  // ---------- GET /__ver ----------
+  function ver(req, res, r) {
+    if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
+    if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
+    return send(res, r, 200, { build: 'repo', rev: 2026122201, stt: { v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
+  }
+
+  // ---------- POST /stt ----------
+  function stt(req, res, r, body) {
+    if (req.method !== 'POST') return send(res, r, 405, { error: 'use POST' });
+    if (!req.headers['x-api-key']) return send(res, r, 401, { error: 'unauthorized' });
+    if (!body.length) return send(res, r, 400, { error: 'empty audio' });
+    r.sha = crypto.createHash('sha1').update(body).digest('hex');
+    const q = new URL(req.url, 'http://x').searchParams, v2 = S().mode !== 'legacy' && q.get('app') === 'pt';
+    r.eng = q.get('eng') || '';
+    const it = S().stt.length ? S().stt.shift() : S().sttDefault;
+    if (it.abort) return drop(res, r, 'abort');
+    if (it.status && it.status !== 200) return send(res, r, it.status, it.body || { error: 'mock' });
+    const turns = (it.turns || (it.text ? [{ t: it.text }] : [])), text = turns.map((x) => x.t).join(' ');
+    r.reply = text;
+    if (!v2) return send(res, r, 200, { text });
+    const scribe = S().mode === 'scribe' && r.eng !== 'groq', dur = it.dur || 10;
+    r.engine = scribe ? 'scribe_v3' : 'whisper-large-v3';
+    return send(res, r, 200, { v: 2, text, engine: r.engine, dur, ev: [], kept: turns.length, dropped: 0, tried: [{ e: r.engine, st: 200, ms: 40 }],
+      turns: turns.map((x, i) => { const o = { s: Math.round(dur * i / turns.length * 10) / 10, e: Math.round(dur * (i + 1) / turns.length * 10) / 10, t: x.t }; if (scribe) o.sp = x.sp || 0; return o; }) });
+  }
+
+  // ---------- POST /claude ----------
+  function checkV2(b, r) {
+    Object.keys(b).forEach((k) => { if (V2_BODY.indexOf(k) < 0) complain('/claude v2 본문에 보내면 안 되는 칸: ' + k); });
+    const last = b.messages[b.messages.length - 1];
+    if (!last || last.role !== 'user') complain('/claude v2 요청이 assistant 첫머리(prefill)로 끝납니다');
+    const oc = b.output_config;
+    if (!oc || ['low', 'medium', 'high', 'xhigh', 'max'].indexOf(oc.effort) < 0) complain('/claude v2 요청의 output_config.effort 가 올바르지 않습니다');
+    r.v2 = true;
+  }
+  async function claude(req, res, r, body) {
+    if (req.method !== 'POST') return send(res, r, 405, { error: 'use POST' });
+    if (!req.headers['x-api-key']) return send(res, r, 401, { error: 'unauthorized' });
+    let b; try { b = JSON.parse(body.toString('utf8')); } catch (e) { return send(res, r, 400, { error: 'bad json' }); }
+    r.json = b;
+    const storage = storageOf(r), aiHost = S().aiHost || (S().mode === 'legacy' ? 'legacy' : 'pass');
+    r.kind = kindOf(b.system);
+    if (!storage && aiHost === 'down') return drop(res, r, 'down');
+    const v2ok = storage ? S().mode !== 'legacy' : aiHost === 'pass';
+    const isV2 = V2_MODELS.indexOf(b.model) >= 0 && (!storage || !S().models || S().models.indexOf(b.model) >= 0);
+    if (b.model !== LEGACY_MODEL && !(isV2 && v2ok)) return send(res, r, 400, { error: 'model not allowed', detail: '허용 모델: ' + LEGACY_MODEL });
+    if (isV2 && storage && !user(req)) return send(res, r, 400, { error: 'model not allowed', detail: '로그인 토큰이 없습니다' });
+    if (!Array.isArray(b.messages) || !b.messages.length) return send(res, r, 400, { error: 'unsupported content' });
+    if (isV2) checkV2(b, r);
+    else if (b.output_config) complain('claude-haiku-4-5 요청에 output_config 가 있습니다');
+    if (isV2 && S().v2Fail && (!S().v2Fail.only || String(b.model).indexOf(S().v2Fail.only) >= 0)) return send(res, r, S().v2Fail.status, S().v2Fail.body);
+    // 이 서버까지 온 요청만 답 순서를 쓴다(거절된 것은 쓰지 않는다)
+    const src = r.kind === 'organize' ? S().organize : r.kind === 'plan' ? S().plan : [{ text: '확인' }];
+    let it = S().cutAll ? { abort: true } : next(src, { status: 500, body: { error: 'mock: ' + r.kind + ' 답을 정하지 않았습니다' } });
+    if (S().cutAll && b.stream === true && storage && isV2) it = Object.assign({}, src[0], { cut: S().cutAll === true ? 0.5 : S().cutAll });
+    if (it.abort) return drop(res, r, 'abort');
+    if (it.status && it.status !== 200) return send(res, r, it.status, it.body || { error: 'mock' });
+    if (it.delay) await sleep(it.delay);
+    if (isV2 && it.json) {
+      const f = b.output_config && b.output_config.format, d = f && f.type === 'json_schema' ? schemaDiff(f.schema, it.json) : 'output_config.format 이 없습니다';
+      if (d) complain('/claude ' + r.kind + ' 답과 schema 가 다릅니다 — ' + d);
+    }
+    let text = it.json !== undefined ? JSON.stringify(it.json) : String(it.text || '');
+    const stop = it.stop || 'end_turn', usage = { input_tokens: Math.ceil(body.length / 3), output_tokens: Math.ceil(text.length / 2) + 900 };
+    if (!isV2) {   // 하이쿠: 앱이 정한 첫머리("{") 뒤부터 이어서 쓴다
+      const l = b.messages[b.messages.length - 1], pre = l.role === 'assistant' ? String(l.content) : '';
+      r.prefill = pre;
+      if (pre && text.indexOf(pre) === 0) text = text.slice(pre.length);
+      return send(res, r, 200, { id: 'msg_' + r.n, type: 'message', role: 'assistant', model: b.model, content: [{ type: 'text', text }], stop_reason: stop, usage });
+    }
+    if (b.stream === true && storage) return stream(res, r, b.model, text, stop, usage, it);
+    // 흘려보내지 않는 답. AI 전용 서버는 Anthropic 의 답을 그대로 넘기므로 생각(thinking) 조각이 앞에 있고, 저장 서버는 글 조각만 남긴다.
+    if (b.stream === true) complain('AI 전용 서버로 stream:true 를 보냈습니다(그 서버는 끝까지 모아서 JSON 이라고 돌려줍니다)');
+    const content = (storage ? [] : [{ type: 'thinking', thinking: '', signature: 'c2ln' }]).concat([{ type: 'text', text }]);
+    return send(res, r, 200, { id: 'msg_' + r.n, type: 'message', role: 'assistant', model: b.model, content, stop_reason: stop, usage });
+  }
+  // SSE 를 아무 데서나(한글 한 글자 가운데, data: 줄 가운데) 끊어 여러 조각으로 보낸다.
+  async function stream(res, r, model, text, stop, usage, it) {
+    const cutAt = !it.cut ? -1 : typeof it.cut === 'number' ? Math.floor(text.length * it.cut) : text.indexOf(it.cut) + String(it.cut).length;
+    const parts = pieces(sseBytes(model, text, stop, usage, cutAt), r.n);
+    r.status = 200; r.streamed = true; r.cut = cutAt >= 0; r.chunks = parts.length;
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
+    if (res.socket) res.socket.setNoDelay(true);
+    for (const p of parts) { if (res.destroyed) return; res.write(p); await sleep(1); }
+    if (cutAt >= 0 && !it.clean) { await sleep(30); r.note = 'cut'; res.destroy(); return; }
+    if (cutAt >= 0) r.note = 'cut-clean';
+    res.end();
+  }
+
+  // ---------- POST /pt-auth · 그 밖 ----------
+  function auth(req, res, r, body) {
+    r.text = '';   // 비밀번호가 들어 있다
+    if (req.method !== 'POST') return send(res, r, 405, { error: 'use POST' });
+    let b; try { b = JSON.parse(body.toString('utf8')); } catch (e) { return send(res, r, 400, { error: 'bad json' }); }
+    const u = ACC.users.indexOf(b.u) >= 0 ? b.u : '', own = st.pw[u];
+    r.op = b.op;
+    if (b.op === 'ping') return send(res, r, 200, { ok: true, ready: true });
+    if (b.op === 'refresh') { const c = user(req); return c ? send(res, r, 200, Object.assign({ ok: true, u: c }, issue(c))) : send(res, r, 401, { error: 'unauthorized' }); }
+    if (!u) return send(res, r, 400, { error: 'bad request' });
+    if (b.op === 'state') return send(res, r, 200, { ok: true, u, first: !own });
+    if (b.op === 'login') { if (!own) return send(res, r, 200, { ok: true, u, must: true, first: true }); return b.p === own ? send(res, r, 200, Object.assign({ ok: true, u, must: false }, issue(u))) : send(res, r, 401, { error: 'bad-password' }); }
+    if (b.op === 'change' && !own && String(b.n || '').length >= 6) { st.pw[u] = b.n; return send(res, r, 200, Object.assign({ ok: true, u, must: false }, issue(u))); }
+    return send(res, r, 400, { error: 'bad op' });
+  }
+  function object(req, res, r, body) {
+    const key = decodeURIComponent(r.path.slice(1)); r.key = key;
+    if (req.method === 'GET') { const o = st.objects.get(key); return o ? send(res, r, 200, o.body, { 'content-type': o.ct }) : send(res, r, 404, { error: 'not found' }); }
+    if (!req.headers['x-api-key']) return send(res, r, 401, { error: 'unauthorized' });
+    if (!/^(ptr|pti)\/[A-Za-z0-9_-]{22,64}\.json$/.test(key)) { complain('허용되지 않은 저장 경로: ' + key); return send(res, r, 400, { error: 'key not allowed' }); }
+    if (req.method === 'PUT') { st.objects.set(key, { ct: req.headers['content-type'], body }); try { r.json = JSON.parse(body.toString('utf8')); } catch (e) { complain('저장한 JSON 을 읽을 수 없습니다'); } return send(res, r, 200, { ok: true, key }); }
+    if (req.method === 'DELETE') { st.objects.delete(key); return send(res, r, 200, { ok: true }); }
+    return send(res, r, 405, { error: 'method not allowed' });
+  }
+
+  async function mock(req, res, u, body) {
+    const p = u.pathname.slice(4) || '/', name = p.split('/')[1];
+    const route = { __ver: 'ver', stt: 'stt', claude: 'claude', 'pt-auth': 'pt-auth', 'pt-ib': 'pt-ib', 'pt-usage': 'pt-usage', __ok: 'ok' }[name] || 'object';
+    const r = rec(req, route, p, body);
+    // 브라우저는 여기서 같은 주소로 부르므로 CORS 검사를 하지 않는다 → 서버의 허용 목록과 직접 견준다(어기면 진짜처럼 연결이 끊긴다)
+    const allow = storageOf(r) ? cors : corsAi;
+    const badH = Object.keys(req.headers).filter((k) => !BROWSER.has(k) && k.indexOf('sec-') !== 0 && !(k === 'content-type' && SIMPLE_CT.indexOf(String(req.headers[k]).split(';')[0]) >= 0) && allow.indexOf(k) < 0);
+    if (badH.length) { complain('CORS 허용 목록에 없는 머리말: ' + badH.join(', ') + ' → ' + r.host + p); return drop(res, r, 'cors'); }
+    if (opt.real) {   // flow-h: 흉내 대신 저장소의 진짜 워커 코드가 답한다
+      if (route === 'claude') { try { r.json = JSON.parse(r.text); r.kind = kindOf(r.json.system); } catch (e) { } }
+      if (route === 'pt-auth') r.text = '';
+      return opt.real(req, res, u, body, r, storageOf(r));
+    }
+    if (route === 'ver') return ver(req, res, r);
+    if (route === 'stt') return stt(req, res, r, body);
+    if (route === 'claude') return claude(req, res, r, body);
+    if (route === 'pt-auth') return auth(req, res, r, body);
+    if (route === 'pt-ib') return user(req) ? send(res, r, 200, { ok: true, codes: [] }) : send(res, r, 401, { error: 'unauthorized' });
+    if (route === 'pt-usage') return send(res, r, 200, { ok: true, since: '2026-12-01', days: [] });
+    if (route === 'ok') return send(res, r, 404, { error: 'not found' });   // pt.nationalgym.kr 은 아직 연결 전
+    return object(req, res, r, body);
+  }
+  function file(req, res, u) {
+    if (u.pathname === '/__blank') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><title>.</title>'); }
+    st.statics.push(req.url);
+    let f = path.join(root, decodeURIComponent(u.pathname));
+    if (f !== root && f.indexOf(root + path.sep) !== 0) { res.writeHead(403); return res.end(); }
+    if (/\/$/.test(u.pathname)) f = path.join(f, 'index.html');
+    fs.readFile(f, (e, buf) => {
+      if (e) { complain('화면 파일이 없습니다: ' + u.pathname); res.writeHead(404); return res.end('404'); }
+      res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': buf.length }); res.end(buf);
+    });
+  }
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1'), parts = [];
+    req.on('data', (c) => parts.push(c)); req.on('error', () => { }); res.on('error', () => { });
+    req.on('end', () => {
+      const body = Buffer.concat(parts);
+      Promise.resolve().then(() => (u.pathname.indexOf('/__w/') === 0 ? mock(req, res, u, body) : file(req, res, u)))
+        .catch((e) => { complain('mock 오류: ' + (e && e.stack || e)); try { res.writeHead(500); res.end(); } catch (x) { } });
+    });
+  });
+  return new Promise((ok, no) => {
+    server.on('error', no);
+    server.listen(opt.port || 0, '127.0.0.1', () => {
+      const base = 'http://127.0.0.1:' + server.address().port;
+      ok({ base, state: st, users: ACC.users, admin: ACC.admin, issue, requests: (k) => st.requests.filter((r) => !k || r.route === k),
+        close: () => new Promise((d) => { server.close(() => d()); if (server.closeAllConnections) server.closeAllConnections(); }) });
+    });
+  });
+}
+module.exports = { start, sseBytes, pieces, kindOf, V2_MODELS, LEGACY_MODEL };
