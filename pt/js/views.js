@@ -769,9 +769,9 @@
     if (st === 'run') return '<div class="ai-st run"><i class="spin"></i><span>AI가 일지를 정리하는 중입니다. 보통 30초~2분 걸립니다.<small>이 화면을 켜 두세요. 끝나면 찾은 운동을 맞음·아님으로 확인합니다.</small></span></div>';
     if (st === 'ok') {
       var md = a2 ? (a2.mode === 'legacy' ? '기존 모델' + (a2.model ? ' · ' + modelName(a2.model) : '') : modelName(a2.model)) : '';
-      // 새 모델을 받는 서버인데 답하지 못해 기존 모델로 정리한 때(붐빔·거절). 잠깐 붐빈 것이면 다시 정리로 새 모델이 정리한다. 한도나 로그인·서버 설정 때문이면 지금 눌러도 같으므로 그렇게 적는다
-      var fell = !done && a2 && a2.mode === 'legacy' ? str(a2.fell) : '', wait = /에 풀립니다$/.test(fell), shut = /PT_AI_MODELS|인증 실패/.test(fell), press = !!fell && !wait && !shut;
-      if (fell) fell = '<small class="warn-t">새 AI 모델이 답하지 못해 기존 모델로 정리했습니다. ' + (wait ? '한도가 풀린 뒤에 “다시 정리”를 누르면 새 모델로 다시 해 봅니다.' : shut ? '앱에서 로그아웃했다가 다시 로그인한 뒤 “다시 정리”를 눌러 주세요. 그래도 같으면 서버 설정을 확인해야 합니다.' : '“다시 정리”를 누르면 새 모델로 다시 해 봅니다.') + '</small><small>이유: ' + esc(fell) + '</small>';
+      // 새 모델을 받는 서버인데 답하지 못해 기존 모델로 정리한 때(붐빔·거절). 잠깐 붐빈 것이면 다시 정리로 새 모델이 정리한다. 한도나 사용료, 로그인·서버 설정 때문이면 지금 눌러도 같으므로 그렇게 적는다
+      var fell = !done && a2 && a2.mode === 'legacy' ? str(a2.fell) : '', wait = /에 풀립니다$/.test(fell), shut = /PT_AI_MODELS|인증 실패/.test(fell), pay = /^AI 사용료의/.test(fell), press = !!fell && !wait && !shut && !pay;
+      if (fell) fell = '<small class="warn-t">새 AI 모델이 답하지 못해 기존 모델로 정리했습니다. ' + (wait ? '한도가 풀린 뒤에 “다시 정리”를 누르면 새 모델로 다시 해 봅니다.' : pay ? '사용료 문제가 풀린 뒤에 “다시 정리”를 누르면 새 모델로 다시 해 봅니다.' : shut ? '앱에서 로그아웃했다가 다시 로그인한 뒤 “다시 정리”를 눌러 주세요. 그래도 같으면 서버 설정을 확인해야 합니다.' : '“다시 정리”를 누르면 새 모델로 다시 해 봅니다.') + '</small><small>이유: ' + esc(fell) + '</small>';
       return '<div class="ai-st ok"><span>AI 정리 완료 ' + (s.aiAt ? U.hm(s.aiAt) : '') + (md ? '<small>' + esc(md) + '</small>' : '') + fell + late + '</span>' + again('다시 정리', !!late || press) + '</div>';
     }
     if (st === 'fail') return '<div class="ai-st fail"><span>AI 정리 실패' + (s.aiErr ? ': ' + esc(s.aiErr) : '') + '<small>손으로 넣은 기록만으로 초안을 채웠습니다.</small>' + late + '</span>' + again('다시 시도', true) + '</div>';

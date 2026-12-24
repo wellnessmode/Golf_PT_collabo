@@ -1773,7 +1773,7 @@
       s.aiState = 'run'; s.aiErr = ''; M.putSession(s); refreshReview(s);
       try { if (has(AI, 'capsLoad')) await AI.capsLoad(); } catch (e0) { }
       if (noAi(s)) return;
-      var r = await AI.organize(input);
+      var r = await AI.organize(input, s.startAt);
       s = M.session(sid); if (!s || s.status !== 'draft' || ui.orgBusy[sid] !== tk) return;   // 기다리는 사이에 확정했으면 확정한 내용을 바꾸지 않는다
       if (noAi(s)) return;
       applyAi(s, realQuotes(s, r));

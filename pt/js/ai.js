@@ -149,11 +149,11 @@
   function drain(rd) { rd.read().then(function (c) { if (!c.done) drain(rd); }, function () { }); }
 
   // 흘려 보내는 AI 응답(SSE) 읽기. 글자 토막이 어디서 잘려 와도 된다.
-  // 결과 r: { stop_reason, stop_details, model, usage, text, all, error, done }. text = 마지막 글(text) 칸, all = 글 칸을 모두 이은 것.
+  // 결과 r: { stop_reason, stop_details, model, usage, text, all, error, busy(붐벼서 난 오류), done }. text = 마지막 글(text) 칸, all = 글 칸을 모두 이은 것.
   // 앞 모델이 답을 거절해 다른 모델로 넘어가면 글 칸이 둘이 된다. 새로 쓴 답이면 text 가, 앞의 글에 이어 쓴 답이면 all 이 온전하다 — 읽는 쪽이 차례로 본다.
   // 생각(thinking) 등 다른 칸은 쓰지 않는다. usage = 서버가 알려 준 토큰 수(누적값).
   function sseReader() {
-    var r = { stop_reason: '', stop_details: null, model: '', usage: null, text: '', all: '', error: '', done: false }, buf = '', data = [], blocks = {}, order = [], first = true;
+    var r = { stop_reason: '', stop_details: null, model: '', usage: null, text: '', all: '', error: '', busy: false, done: false }, buf = '', data = [], blocks = {}, order = [], first = true;
     function use(u) {
       ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].forEach(function (k) {
         if (u && typeof u[k] === 'number') { r.usage = r.usage || {}; r.usage[k] = u[k]; }
@@ -179,7 +179,7 @@
         if (j.delta && j.delta.stop_details) r.stop_details = j.delta.stop_details;
         use(j.usage);
       } else if (j.type === 'message_stop') r.done = true;
-      else if (j.type === 'error') r.error = String((j.error && (j.error.message || j.error.type)) || 'error');
+      else if (j.type === 'error') { r.error = String((j.error && (j.error.message || j.error.type)) || 'error'); r.busy = !!(j.error && /^(?:overloaded|rate_limit)_error$/.test(j.error.type)); }
     }
     function line(s) {
       if (s.charAt(s.length - 1) === '\r') s = s.slice(0, -1);
@@ -297,11 +297,16 @@
   }
   function errTail(body) { var t = errText(body).trim(); return t && t.charAt(0) !== '<' ? ': ' + t : ''; }   // 빈 답과 안내 화면(HTML)은 화면에 옮기지 않는다
   // 저장 서버가 스스로 거절한 것(하루 한도·허용 모델)과 Anthropic 이 거절한 것을 갈라 말한다: 보는 사람이 할 일이 다르다
+  // 계정의 달 한도를 다 썼거나(429, 직접 걸어 둔 한도는 400) 잔액·결제에 문제가 있는 것(400·402): 잠깐 뒤에 다시 해도, 모델을 바꿔도 같다
+  var SPENT = /enforced_spend_limit_reached|specified API usage limits/i, UNPAID = /credit balance is too low|"billing_error"/i;
+  function account(body) { return SPENT.test(body || '') || UNPAID.test(body || ''); }
   function httpErr(status, body) {
     var e = ''; try { e = JSON.parse(body).error; } catch (x) { }
     if (e === 'daily-cap') return '오늘 AI 서버 한도를 넘었습니다(429). 한국시간 자정에 풀립니다';
     if (e === 'model not allowed') return '저장 서버가 이 모델을 받지 않습니다(' + status + '). 서버 설정 PT_AI_MODELS 에 없는 모델이거나 앱 로그인이 풀린 것입니다';
     if (status === 429 && /error code: 1027/i.test(body)) return '서버의 하루 요청 한도를 넘었습니다(429). 한국시간 아침 9시에 풀립니다';   // Cloudflare 의 안내 화면
+    if (SPENT.test(body)) return 'AI 사용료의 이번 달 한도를 다 썼습니다(' + status + '). 대표가 Claude Console 에서 한도를 올리거나, 한도가 풀리는 날까지 기다려야 합니다';
+    if (UNPAID.test(body)) return 'AI 사용료의 잔액이 부족하거나 결제가 되지 않았습니다(' + status + '). 대표가 Claude Console 의 Billing 화면에서 확인해야 합니다';
     if (status === 429) return 'AI 서버가 지금은 요청을 더 받지 않습니다(429). 1~2분 뒤에 다시 해 보세요' + (e ? ': ' + errText(body).split(' (')[0] : '');   // 괄호부터는 조직 번호와 안내 주소다
     return status === 401 ? 'AI 서버 인증 실패(401)' : 'AI 서버 오류 ' + status + errTail(body);
   }
@@ -361,7 +366,8 @@
           bad(httpErr(r.status, r.text), 'http' + r.status);
           // 새 AI 길이 있다고 알려 온 저장 서버의 404 는 주소가 없다는 뜻이 아니라, 이 계정이 그 모델을 쓸 수 없다는 Anthropic 의 답이다: 400 과 같이 다룬다
           var no = r.status === 404 && !to.store;
-          if (r.status === 400 || (r.status === 404 && !no)) got400 = true;
+          if (account(r.text)) dead[to.base] = 1;
+          else if (r.status === 400 || (r.status === 404 && !no)) got400 = true;
           else if ((r.status === 429 || r.status === 529) && !/"error"\s*:\s*"/.test(r.text || '')) busy = true;   // 고른 모델만 붐빈 것일 수 있다(한도는 모델마다 따로 센다). 저장 서버가 스스로 거절한 것(하루 한도)은 모델을 바꿔도 같다
           if (no) rest(dk, 3600000);
           else if (r.status === 401 || r.status === 403 || r.status === 429 || r.status >= 500) rest(dk, 120000);
@@ -370,6 +376,7 @@
         }
         if (r.sse) {
           tellUsage(to.base, c, q.app, r.sse);
+          if (r.sse.busy) busy = true;   // 답이 시작된 뒤에 붐빈다고 알려 오기도 한다(200 뒤의 overloaded_error)
           if (r.sse.error) { bad('AI 서버 오류: ' + r.sse.error.slice(0, 120), 'error'); return null; }
           if (!r.sse.stop_reason) { bad('AI 서버 통신 오류: 응답이 중간에 끊겼습니다', 'cut', true); dead[to.base] = 1; return null; }
           m = { stop: r.sse.stop_reason, model: r.sse.model, text: r.sse.text, all: r.sse.all };
@@ -405,7 +412,7 @@
     }
     var model = modelId(), i, a;
     for (i = 0; i < tos.length; i++) { a = await ask(tos[i], model); if (a) return a; if (fail.long) return null; }
-    if ((got400 || busy) && model !== SONNET) {
+    if ((got400 || busy) && model !== SONNET && modelOk({ id: SONNET })) {   // 저장 서버가 받지 않는다고 알려 온 모델(PT_AI_MODELS)에는 묻지 않는다
       // 연결이 안 되거나 인증이 막힌 서버는 모델을 바꿔도 같으므로 다시 치지 않는다
       for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await ask(tos[i], SONNET); if (a) return a; if (fail.long) return null; }
     }
@@ -424,6 +431,13 @@
     return JSON.stringify(Object.assign({}, input, { segments: segs, truncated: true }));
   }
 
+  // 답의 본문. 오다가 끊기거나(지하철·와이파이가 바뀔 때) ms 안에 다 오지 않으면 빈 글로 읽지 않고 통신 오류로 던진다: 다시 하면 되는 일이다. 오류 답(4xx·5xx)의 본문은 못 읽어도 된다
+  function bodyOf(res, ms) {
+    var tm = null;
+    function mid(m) { var e = new Error(m); e.mid = true; return e; }
+    return Promise.race([res.text(), new Promise(function (_, rej) { tm = setTimeout(function () { rej(mid('응답 시간 초과')); }, ms); })])
+      .then(function (t) { clearTimeout(tm); return t; }, function (e) { clearTimeout(tm); if (!res.ok) return ''; throw e && e.mid ? e : mid('응답이 중간에 끊겼습니다'); });
+  }
   // 옛 모델 길. AI.claude 와 새 길이 모두 막혔을 때의 정리가 쓴다. opt = { prefill, ms(시간 한도), until(이 시각을 넘겨 기다리지 않는다), free(하루 한도를 부르는 쪽에서 이미 셈) }
   var legacyModel = '';
   async function legacy(system, user, maxTokens, opt) {
@@ -449,12 +463,12 @@
       net = false;
       try {
         var res = await authed(base + '/claude', { method: 'POST', headers: aiHeaders(base, c), body: JSON.stringify(payload) }, c.key, ms, kind);
-        var body = ''; try { body = await res.text(); } catch (e) { }
+        var body = await bodyOf(res, ms);
         // 첫머리 지정을 서버가 받지 않으면(400) 지정 없이 같은 서버로 한 번 더
         if (res.status === 400 && pre && /assistant|prefill|final/i.test(body) && (!kind || await take(kind))) {
           pre = ''; payload = mk('');
           res = await authed(base + '/claude', { method: 'POST', headers: aiHeaders(base, c), body: JSON.stringify(payload) }, c.key, ms, kind);
-          body = ''; try { body = await res.text(); } catch (e) { }
+          body = await bodyOf(res, ms);
         }
         if (res.ok) {
           var j = null; try { j = JSON.parse(body); } catch (e) { }
@@ -476,7 +490,7 @@
           err = httpErr(res.status, body);
           if (res.status === 404) markDown(base, 3600000); else if (res.status === 429 || res.status >= 500) markDown(base, 600000);
         }
-      } catch (e) { err = 'AI 서버 통신 오류: ' + ((e && e.message) || e); net = true; markDown(base, 3600000); }
+      } catch (e) { err = 'AI 서버 통신 오류: ' + ((e && e.message) || e); net = true; if (!(e && e.mid)) markDown(base, 3600000); }   // 답을 보내오던 서버는 막힌 것이 아니다
     }
     AI.lastError = err;
     var ex = new Error(err || 'AI 호출 실패'); if (net) ex.net = true;
@@ -570,7 +584,7 @@
     '입력은 오늘 한 운동(today), 트레이너가 다음에 하겠다고 말한 운동(next_said), 트레이너가 직접 적은 다음 수업 초점(trainer_focus, 적었을 때만 있음), 회원 목표와 주의사항(member), 최근 수업 기록(previous_lessons), 부위별 세트 수(recent_parts, today_parts), 이 회원이 해 본 운동(known_exercises)입니다. 이것만 근거로 트레이너가 고쳐 쓸 다음 수업 계획 초안을 만듭니다.',
     '',
     '[정하는 순서]',
-    '1. next_said 에 있는 운동을 가장 먼저 넣습니다. detail 은 트레이너가 그 운동에 붙인 말이므로 그대로 따릅니다. 무게, 횟수, 움직이는 범위, 도구(빈 봉, 밴드 등)는 weight, sets, reps, note 에 맞춰 적고, "컨디션이 좋으면" 같은 조건은 note 에 적습니다. "다음 달에"처럼 다음 수업보다 뒤의 때를 말한 운동은 이번 계획에 넣지 않습니다. 이름이 "등 운동"처럼 부위이면 그 이름을 종목으로 적지 않고 그 부위의 운동을 골라 넣습니다. trainer_focus 가 있으면 나머지 운동은 그 초점에 맞춰 고르고, focus 에는 trainer_focus 를 그대로 적습니다.',
+    '1. next_said 에 있는 운동을 가장 먼저 넣습니다. detail 은 트레이너가 그 운동에 붙인 말이므로 그대로 따릅니다. 무게, 횟수, 움직이는 범위, 도구(빈 봉, 밴드 등)는 weight, sets, reps, note 에 맞춰 적고, "컨디션이 좋으면" 같은 조건은 note 에 적습니다. "다음 달에"처럼 다음 수업보다 뒤의 때를 말한 운동은 이번 계획에 넣지 않습니다. 이름이 "등 운동"처럼 부위이면 그 이름을 종목으로 적지 않고 그 부위의 운동을 골라 넣습니다. 이름이 "다음 수업"처럼 수업을 부르는 말이면 detail 을 수업 전체의 방향으로 보고 그에 맞는 운동을 골라 넣습니다. trainer_focus 가 있으면 나머지 운동은 그 초점에 맞춰 고르고, focus 에는 trainer_focus 를 그대로 적습니다.',
     '2. 회원의 목표와 주의사항에 맞춥니다. 주의사항에 걸리는 동작은 넣지 않습니다.',
     '3. recent_parts(최근 수업에서 부위별로 한 세트 수)와 today_parts(오늘 한 부위)를 보고 덜 한 부위를 우선합니다. 오늘 주로 한 부위(예: 하체)를 다음 수업 초점으로 다시 잡지 않습니다. 목표나 next_said, trainer_focus 가 그 부위를 원할 때만 예외로 하고, 그 이유를 focus 에 적습니다.',
     '',
@@ -732,13 +746,14 @@
 
     // 수업 기록 → 일지 초안. 모델이 준 답은 어느 길로 왔든 L.gateAi 로 받아쓴 글과 대조한 뒤에만 돌려준다.
     // 돌려주는 값: L.gateAi 결과 + { model, mode, fell(새 모델을 받는 서버인데 기존 모델로 내려왔으면 그 이유) }. 실패하면 던진다(err.net = 통신 문제라 다시 해 볼 만함, err.budget = 이 기기 한도).
-    organize: async function (input) {
+    // at = 수업 시각. AI 에는 보내지 않고 "다음 달"이 다음 수업일 수 있는지 볼 때만 쓴다
+    organize: async function (input, at) {
       input = isObj(input) ? input : {};
       var a = await ladder({ app: 'pt', system: SYS_ORG, input: input, schema: L.aiSchema(), main: 'exercises', effort: 'high', max: 16000, maxStream: 32000, ms: 240000, msStream: 420000, all: 600000 });
       var r = L.gateAi(a.raw, {
         segs: input.segments, recap: input.recap, memos: input.memos,
         manual: (Array.isArray(input.manual_entries) ? input.manual_entries : []).map(function (e) { return e && e.name; }).filter(Boolean),
-        record: input.manual_entries, rejected: input.rejected, healthOk: input.health_consent === true
+        record: input.manual_entries, rejected: input.rejected, healthOk: input.health_consent === true, at: Number(at) || 0
       });
       r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode; r.fell = a.fell || '';
       return r;

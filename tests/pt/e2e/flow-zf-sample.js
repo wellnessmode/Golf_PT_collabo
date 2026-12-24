@@ -92,6 +92,7 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   const tell = (fell) => page.evaluate(([id, f]) => { const s = JSON.parse(JSON.stringify(window.NG.M.session(id))); s.ai2.fell = f; const d = document.createElement('div'); d.innerHTML = window.NG.V.aiStateHtml(s); return [d.textContent.replace(/\s+/g, ' '), !!d.querySelector('[data-act="reorganize"].primary')]; }, [sid, fell]);
   for (const f of ['오늘 AI 서버 한도를 넘었습니다(429). 한국시간 자정에 풀립니다', '서버의 하루 요청 한도를 넘었습니다(429). 한국시간 아침 9시에 풀립니다']) { const [x, on] = await tell(f); ok(/한도가 풀린 뒤에 “다시 정리”를 누르면/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '한도: ' + f, x); }
   for (const f of ['AI 서버 인증 실패(401)', '저장 서버가 이 모델을 받지 않습니다(400). 서버 설정 PT_AI_MODELS 에 없는 모델이거나 앱 로그인이 풀린 것입니다']) { const [x, on] = await tell(f); ok(/로그아웃했다가 다시 로그인한 뒤 “다시 정리”를 눌러 주세요/.test(x) && /서버 설정을 확인/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '로그인·서버 설정: ' + f, x); }
+  for (const f of ['AI 사용료의 이번 달 한도를 다 썼습니다(429). 대표가 Claude Console 에서 한도를 올리거나, 한도가 풀리는 날까지 기다려야 합니다', 'AI 사용료의 잔액이 부족하거나 결제가 되지 않았습니다(400). 대표가 Claude Console 의 Billing 화면에서 확인해야 합니다']) { const [x, on] = await tell(f); ok(/사용료 문제가 풀린 뒤에 “다시 정리”를 누르면/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '사용료: ' + f.slice(0, 24), x); }
   { const [x, on] = await tell('AI 서버 오류 529: Overloaded'); ok(/“다시 정리”를 누르면 새 모델로 다시 해 봅니다/.test(x) && !/한도|로그아웃/.test(x) && on, '잠깐 붐빈 것이면 바로 누른다', x); }
 
   step('확정한 일지에는 다시 정리하라는 말이 없다(누를 단추가 없으므로)');
