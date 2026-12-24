@@ -79,7 +79,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
 
   step('답을 기다리다 창을 닫아도 점수는 남고, 새로 열면 처음부터다');
   t.script.cmp.large = t.script.cmp.turbo = { text: LEG };
-  await say('legs'); await t.wait(() => document.querySelectorAll('.cmp-r').length === 6, null, 8000, '보내는 중'); await shut();
+  await say('legs'); await t.wait(() => { const c = window.NG.ui.cmp; return c && c.ran === 'legs' && c.ids.length === 6 && c.ids.some((id) => c.res[id].st === 'run'); }, null, 8000, '보내는 중'); await shut();   // 앞의 결과 여섯 칸이 남아 있으므로 칸 수로는 알 수 없다
   await t.wait(() => (window.NG.S.set.sttCmp || []).length === 3 && Object.keys(window.NG.S.set.sttCmp[2].r).length === 5, null, 8000, '닫은 뒤에 온 답의 점수');
   await t.reload(); await t.go('#/settings'); await t.act('cmpSheet').click(); await t.wait(() => document.querySelector('[data-act="cmpMic"]'), null, 8000, '다시 연 창');
   eq([await page.locator('.cmp-r').count(), (await table()).map((r) => r[6])], [0, ['2', '2', '2', '2', '2']], '앞의 결과는 없고 점수만 있다');
