@@ -918,8 +918,8 @@
   function isShort(t) { var k = L.evNorm(t); return SAID_SHORT.some(function (x) { return !x.part && x.re.test(k); }); }
   // 그 말 하나로 운동을 부르는 말(말끝을 뗀 꼴). 목록에는 "앉아 흉추 회전", "템포 런", "계단"처럼 보통 말이 든 이름도 많아서, 목록에 있는 낱말이라고 다 운동을 부른 것은 아니다
   // (목록에 있는 이름을 그대로 부른 것은 namesOf 가 찾는다. 여기에는 줄이거나 붙여 부른 말만 둔다)
-  var CALL_WORD = /^(?:[랫렛]|데드|힙쓰|[레래]그익스|루마니안|불가리안|스플릿|컨벤셔널|해머|티바|러닝|로잉|스내치|스커트|펙덱|[레래]그[프익]|점핑잭|배틀로프|[돈덩]키킥|카프|리어델트|스티프|슈퍼맨|바이크|스쿼|인버티드|업라이트|아놀드|벤트오버|행잉[레래]그|암풀|마운틴)$|(?:벤치|프레스|데드리프트|스쿼트|(?:^|[^그이저])런지|레이즈|익스텐션|[쓰스]러스트|브[릿리]지|풀다운|푸[쉬시](?:업|다운)|플라이|어브?덕[션터]|풀오버|크로스오버|(?:^|[^슬쓰스플홀내])로우|(?:^|[^티로지디])컬)$/;
-  var OTHER = /^(?:인터벌|달리기|뛰기|타바타|매달리기|폼롤러|서킷|줄넘기|복싱|수영|요가|필라테스|등산|스피닝|크로스핏|체력\s?측정|인바디|측정|마사지)$/;   // 운동 목록에 없지만 다음에 할 일을 부르는 말
+  var CALL_WORD = /^(?:[랫렛]|데드|데드행|벤프|힙쓰|(?:[레래]그|렉|백|하이퍼)익스|백익|힙어브|밀리터리|러시안|팔로프|우드찹|파머스(?:캐리)?|겟업|롤아웃|볼슬램|슬램볼|코펜하겐|플러터킥|홀로우바디|밴드워크|노르딕|어썰트|루마니안|불가리안|스플릿|컨벤셔널|해머|티바|러닝|로잉|스내치|스커트|펙덱|[레래]그[프익]|점핑잭|배틀로프|[돈덩]키킥|카프|리어델트|스티프|슈퍼맨|바이크|스쿼|인버티드|업라이트|아놀드|벤트오버|행잉[레래]그|암풀|마운틴)$|(?:벤치|프레스|데드리프트|스쿼트|(?:^|[^그이저])런지|레이즈|익스텐션|[쓰스]러스트|브[릿리]지|풀다운|푸[쉬시](?:업|다운)|플라이|어브?덕[션터]|풀오버|크로스오버|(?:^|[^슬쓰스플홀내])로우|(?:^|[^티로지디])컬)$/;
+  var OTHER = /^(?:인터벌|달리기|뛰기|조깅|타바타|매달리기|폼롤러|[서써]킷|슬레드|줄넘기|복싱|수영|요가|필라테스|등산|스피닝|크로스핏|체력\s?측정|인바디|측정|마사지)$/, BY_WAY = /^(?:벤치에|(?:인터벌|타바타|폼롤러)로|[서써]킷으로)$/, BY_NEXT = /^(?:위|위에서?|전에|후에|뒤에|매트|깔고|풀고|밴드)$/;   // 운동 목록에 없지만 다음에 할 일을 부르는 말
   function saidFits(said, nm, rawName, quote) {
     var a0 = L.evNorm(said), a = L.evNorm(spokenKey(said)), b = L.evNorm(nm.name), b1 = L.evNorm(rawName), b2 = L.evNorm(spokenKey(rawName));
     if (a0.length < 2) return 0;
@@ -1024,17 +1024,16 @@
   // (마디마다 본다. "무게 빼고", "무리하지 말고"는 그 말만 뺀다: 앞의 "스쿼트는"은 남는다)
   var NOT_DO = /(?:(?:^|\s)(?:안\s?(?:하(?!고\s?다음)|합|할|해|한)|못\s?(?:하(?!고\s?다음)|합|할|해(?!도|서?\s?다음)|한)|하지\s?(?:않(?!고\s?다음)|마|말|못(?!\s?(?:해서?|했으니|했으므로|했기에)\s?다음))|뺍니다|뺄|빼기로|쉽니다|쉴|쉬겠|쉬기로|제외(?!하고(?:\s|$)|$)|생략(?!하고\s?다음)|건너(?:뜁|뛸|뛰(?!고\s?다음)))|[은는]\s패스[하합할])[가-힣]*/;
   var HOW = /(?:(?:무게|중량|원판|힘|반동)[을를은는도만]?(?:\s?(?:\d+(?:\.\d+)?\s?(?:kg|킬로)(?:씩|만|\s?정도)?|하나|한 장|조금|살짝|좀|더))*|\d+(?:\.\d+)?\s?(?:kg|킬로|초|분)(?:씩|만|\s?정도)?(?:\s?더)?)\s?(?:뺍|뺄|빼|쉽|쉴|쉬)[가-힣]*|(?:웜업|워밍업|준비\s?운동|스트레칭|휴식|쉬는\s?시간|세트|동작)[을를은는도]?\s?(?:생략|건너[뛰뜁뛸])[가-힣]*/g;   // 하는 방법이다: 그 말만 지운다
+  // "런지는 무릎이 아파서 당분간 쉬고": 이름과 "쉬고" 사이의 까닭과 기간은 건너뛴다. "잠깐 쉬고 이어서", "세트 사이에 쉬고", "벨트 빼고"는 하는 방법이라 그대로 둔다
+  var REST_WHY = /([은는을를도만])\s(?!(?:잠깐|잠시|좀|조금|한\s?번)만?\s쉬고\s(?:이어|다시|계속|마저|\S+\s?세트))(?:(?:(?!하고\s|\S*[은는]\s)\S+\s){0,4}\S*(?:때문에|[^에]서|니까|때까지|라)\s)?(?:(?:당분간|한동안|잠시|잠깐|좀|조금|일단|우선|아예|그냥|이제|앞으로|다음|이번|(?:이번|다음|한|두|몇|일|\d+)\s?(?:주일?|달|번|수업|시간))(?:\s?(?:은|는|만|간|동안|정도|까지만?|에는?|에도|엔|부터))?\s)*(?=(?:빼고|쉬고|제외하고)요?(?:\s|$))/g;
   L.agreed = function (text) {
-    return String(text == null ? '' : text).replace(HOW, ' ').split(/[.,()]/).map(function (c) {
+    return String(text == null ? '' : text).replace(HOW, ' ').replace(REST_WHY, '$1 ').split(/[.,()]/).map(function (c) {
       for (var m = NOT_DO.exec(c); m; m = NOT_DO.exec(c)) { var h = c.slice(0, m.index), k = h.lastIndexOf('하고 '); c = (k < 0 ? '' : h.slice(0, k + 3)) + ' | ' + c.slice(m.index + m[0].length); }
       var o = [];
       c.split(/\s+/).forEach(function (w, i, l) {
-        var one = /^(?:대신에?|말고|빼고|쉬고|제외|제외하고)$/.test(w);
+        var one = /^(?:대신에?|말고요?|빼고요?|쉬고요?|제외|제외하고)$/.test(w);
         if (!one && (!/[가-힣](?:보다|만큼|말고|대신에?)$/.test(w) || (/보다$/.test(w) && /^(?:먼저|나중)/.test(l[i + 1] || '')))) { o.push(w); return; }   // "런지보다 먼저"는 둘 다 한다
-        if (one) {   // "런지는 당분간 쉬고", "런지는 무릎 때문에 빼고": 사이에 낀 기간과 까닭까지 지우고 이름에 닿는다("세트 사이에 좀 쉬고"는 쉬는 방법이다)
-          var p = o.pop() || '';
-          if (/^(?:이제|당분간|한동안|잠시|잠깐|좀|조금|일단|우선|아예|아직|주|주만|주는|달|달만|달은|번|번만|번은)$|(?:때문에|[가-힣][서]|니까|까지)$/.test(p) && !/사이에?$|중간에?$|마다$/.test(o[o.length - 1] || '')) while (o.length && !/[은는을를도]$/.test(p) && !/하고$|^\|$/.test(o[o.length - 1])) p = o.pop();
-        }
+        if (one) o.pop();
         if (!/^(?:지난|저번|오늘|이번|평소|처음|전|예전|어제|지금)/.test(w)) while (o.length && !/(?:[은는을를로고게서에며면|]|[^라]이|까지|부터|만)$/.test(o[o.length - 1])) o.pop();   // "사이드 래터럴 레이즈 빼고"는 세 낱말이 한 이름이다
         o.push('|');
       });
@@ -1176,7 +1175,7 @@
   function manner(t) { return /[게히]$/.test(L.evNorm(t)); }   // 가볍게, 천천히: 운동의 이름이 아니라 하는 모양이다
   // 다음 수업 이야기의 근거 글이 그 운동(또는 부위)을 부르는가. "하체 운동 (스쿼트·런지)"는 괄호 안의 운동을 불러도 되지만, "하체 운동 (가볍게)"는 하체를 불러야 한다
   // 꾸밈말만 부르기도 한다: "다음 시간엔 인클라인으로 할게요", "원암은 다음 주에 해요", "스미스로 바꿔 볼게요". 앞에서 다른 운동을 불렀으면("런지를 스미스로 할게요") 그 운동의 이야기다
-  var HOW_ONLY = /(?:^|\s)(인클라인|시티드|라잉|원\s?암|스미스|와이드|사이드|프론트)(?:으?로|은|는|도|을|를|부터)?\s(?:(?:다음\s?(?:주|시간|번|수업)?(?:에는?|엔|부터는?)?|이제|좀|한\s?번)\s)*(?:할|하|해|갈|가|넣|들어|바꿔|바꾸|바꿀)/;
+  var HOW_ONLY = /(?:^|\s)(인클라인|시티드|라잉|원\s?암|스미스|와이드|사이드|프론트)(?:으?로|은|는|도|을|를|부터)?\s(?:(?:다음\s?(?:주|시간|번|수업)?(?:에는?|엔|부터는?)?|이제|좀|한\s?번|비면|자리\s?(?:나면|비면))\s)*(?:위주|진행|시작|할|하|해|갈|갑|가\s|가겠|가\s?볼|넣|들어가|들어갈|바꿔|바꾸|바꿀)/;
   function howOnly(text, nm) {
     var t = stripSpk(text), m = HOW_ONLY.exec(t), k = L.evNorm(nm.name); if (!m || k.indexOf(L.evNorm(m[1])) < 0) return false;
     return !t.slice(0, m.index).split(/[^0-9A-Za-z가-힣]+/).some(function (w) { return bares(w).some(function (b) { return CALL_WORD.test(L.evNorm(b)) && k.indexOf(L.evNorm(b)) < 0; }); });
@@ -1188,6 +1187,7 @@
   // 근거 글이 빼겠다고 말한 운동인가: "런지 말고 스쿼트로", "하체 대신 상체", "데드는 안 하고 랫풀다운". 이름이 빼는 말 바로 앞에 있을 때만 그렇게 본다("무게 빼고", "세 세트 말고", "스쿼트 말고도"는 아니다).
   // "오늘은 스쿼트 빼고 다음 주에"는 미룬 것이고, 같은 글의 다른 곳에서 그 운동을 하자고 부르면 빼는 것이 아니다
   var LEAVE = /(^|\s)((?:(?:이제|당분간|그냥|다음\s?(?:주|시간|번|수업)?(?:에는?|엔|부터는?)?)\s)*)(말고(?!도)|빼고(?!\s?싶)|대신|제외하고|그만하고|쉬고|쉴게|쉬겠|쉬죠|쉽시다|건너뛰고|생략하고|안\s(?:하고|할게|할\s?거예|할\s?겁|하겠|합니다|해도|하는\s?걸로)|하지\s(?:말|마시)고|하지\s?않고)/g;
+  var AGAIN = /^,?\s*(?:(?:그\s?)?다음|담)\s?(?:주|시간|번|수업|날)?(?:에는?|엔|부터는?)?\s(?:(?:다시|또|꼭|그때|이어서)\s)*(?:하|할|해|갈|가|합|갑|봐|봅|시작|들어)/;   // "쉬고 다음 주에 다시 갈게요": 빼는 것이 아니라 미룬 것이다
   function leftOut(text, nm, rawName) {
     var t = stripSpk(text).replace(/\s+/g, ' '), rest = t, cutAny = false, b = L.evNorm(nm.name) + '|' + L.evNorm(rawName), m;
     LEAVE.lastIndex = 0;
@@ -1196,7 +1196,7 @@
       if (/[.?!]$/.test(last) || !(named(last, nm, rawName) || bares(last.replace(/,$/, '')).some(function (w) { return w.length > 1 && b.indexOf(L.evNorm(w)) >= 0; }))) continue;
       for (var n = 1; n <= 5 && n <= ws.length; n++) if (named(ws.slice(-n).join(' '), nm, rawName)) {
         var h = ws.slice(0, -n).join(' ').split(/[.?!]|[가-힣](?:하고|는데|니까|지만)\s/);
-        if (!/오늘|이번|지금|아까|방금/.test(h[h.length - 1])) { cutAny = true; rest = rest.replace(ws.slice(-n).join(' ') + m[0], ' | '); }
+        if (!/오늘|이번|지금|아까|방금/.test(h[h.length - 1]) && !AGAIN.test(t.slice(LEAVE.lastIndex))) { cutAny = true; rest = rest.replace(ws.slice(-n).join(' ') + m[0], ' | '); }
         break;
       }
     }
@@ -1217,9 +1217,9 @@
     return false;
   }
   // 이름 칸에 운동 대신 수업을 적은 것("다음 주 수업", "다음 시간", "화요일 수업", "다음 수업 일정"). 하겠다고 말한 것은 설명에 있으므로 이름이 아니라 설명으로 가린다
-  var LESSON = /^(?=.*(?:다음|이번|수업|레슨|피티|pt|회차|요일|시간|일정|예약|약속|날짜))(?:다다음|다음|이번|주|달|번|때|수업|레슨|피티|pt|\d+회차?|운동|일정|예약|약속|시간|날짜|방문|계획|내용|방향|목표|[월화수목금토일]요일|오전|오후|저녁|아침|\d+(?:시|분|월|일)(?:반)?|및|과|와|의)+$/;
+  var LESSON = /^(?=.*(?:다음|이번|수업|레슨|피티|pt|회차|요일|시간|일정|예약|약속|날짜))(?:다다음|다음|이번|주|달|번|때|수업|레슨|피티|pt|\d+회차?|운동|일정|예약|약속|시간|날짜|방문|변경|이동|조정|계획|내용|방향|목표|[월화수목금토일]요일|오전|오후|저녁|아침|\d+(?:시|분|월|일)(?:반)?|및|과|와|의)+$/, APPOINT = /일정|예약|약속|날짜|방문|변경|이동|조정/;
   // 그 설명이 운동 이야기가 아니다: 만날 때만 말한 것("수요일 7시에 합니다")과 상담·결제
-  var NOT_WORKOUT = /^(?:다음|이번|주|달|번|수업|레슨|피티|pt|시간|일정|예약|약속|날짜|[월화수목금토일]요일|오전|오후|저녁|아침|점심|밤|낮|새벽|\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|시|분|월|일|반|회차?|에는?|엔|으?로|은|는|이|가|을|를|도|와|과|및|까지|부터|그대로|같은|똑같이|동일하게|평소|처럼|대로|일찍|늦게|합니다|하기로|했습니다|하겠습니다|진행합니다|시작합니다|있습니다|없습니다|봅니다|뵙겠습니다|만납니다|예정입니다|입니다|잡습니다|잡았습니다|정합니다|정했습니다|확정|변경|취소|옮깁니다|옮겼습니다|미룹니다|당깁니다|쉽니다|휴무|휴강|방문|오십니다|옵니다)*$|상담|결제|재?등록|회원권|계약|환불/;
+  var NOT_WORKOUT = /^(?:다음|이번|주|달|번|수업|레슨|피티|pt|시간|일정|예약|약속|날짜|[월화수목금토일]요일|오전|오후|저녁|아침|점심|밤|낮|새벽|\d+|(?:[일이삼사오유육칠팔구시십]+(?:월|일))|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|시|분|월|일|반|회차?|에는?|엔|으?로|은|는|이|가|을|를|도|와|과|및|까지|부터|그대로|같은|똑같이|동일하게|평소|처럼|대로|일찍|늦게|합니다|하기로|했습니다|하겠습니다|진행합니다|시작합니다|있습니다|없습니다|봅니다|뵙겠습니다|만납니다|예정(?:입니다)?|입니다|잡습니다|잡았습니다|정합니다|정했습니다|확정|변경|취소|옮깁니다|옮겼습니다|미룹니다|당깁니다|쉽니다|쉬고|그다음|휴무|휴강|방문|오십니다|옵니다|오시기로|늦지않게|맞춰서?)*$|상담|결제|재?등록|회원권|계약|환불|출장|휴가|연락|예약|(?:요일|\d시|오전|오후|저녁|아침|다음주|시간)(?:대|시간)?(?:으?로|을|를)?(?:옮[기긴겨겼깁길]|바[꾸꿉꿔꿨뀌뀝]|변경|미[루룹뤄뤘]|당[기겨겼깁길])/;
   // ---- 말한 숫자 ----
   // 글에 나온 수(아라비아 숫자·한글 수 낱말)를 모두 모은다 → { '12': 1, '7.5': 1, … }. "이제"의 이, "팔"(신체) 같은 한 글자는 단위가 붙을 때만 센다.
   var SINO = { '영': 0, '공': 0, '일': 1, '이': 2, '삼': 3, '사': 4, '오': 5, '육': 6, '륙': 6, '칠': 7, '팔': 8, '구': 9 };
@@ -1351,18 +1351,24 @@
     SET_ODD = new RegExp(SET_NO + SETS + '(?:를|는|은|만|이|가|도)?\\s?(?:덜|빼|뺐|빠[졌져진]|못|안\\s?[했하]|적게|줄[였여었어]|늘[렸려었어]|건너|생략|패스|쉬[었셨])'),
     SET_TOP = /[\d일이삼사오육칠팔구십백개번회초로]\s?까지\s?(?:올|늘|갔|했|해|버[텼티틴]|채[웠우]|들었|성공)/,
     SET_ODD1 = /(?:개|번|회|초|킬로)\s?밖에|(?:에서|부터)\s\S*(?:\s\S+)?로\s?(?:올|내|늘|줄)/,
-    SET_WHEN = /(?:처음|나중|마지막)에|마지막\s?(?:엔|은|만|거|건)|중간\s?(?:세트|셋트)|번째(?!\s?(?:운동|종목|동작|로))/g,
+    SET_WHEN = /(?:처음|나중|마지막|막판|막바지|초반|중반|후반)에|(?:^|\s)끝에(?=\s)|마지막\s?(?:엔|은|만|거|건)|중간\s?(?:세트|셋트)|번째(?!\s?(?:운동|종목|동작|로))/g,
     SET_MOVE = /올[렸리려]|내[렸리려]|늘|줄[이였여]|바[꾸꿨꾼]|추가|무겁게|가볍게/,
-    SENT = /[.?!](?=\s|$)|\n/, LATER = /(그\s?)?(?:다음|(?:^|[^가-힣])담)\s?(?:에|엔|(주|시간|번|수업|달|세션|레슨|피티|pt|회차|부터))|나중에|(내일|모레|[월화수목금토일]요일)|(앞으로|이제부터)(?=[는도]?\s)/i;
+    SENT = /[.?!](?=\s|$)|\n/, LATER = /(그\s?)?(?:다음|(?:^|[^가-힣])담)\s?(?:에|엔|으로\s?(?=[미넘])|(주|시간|번|수업|달|세션|레슨|피티|pt|회차|목표|부터))|나중에|(내일|모레|[월화수목금토일]요일)|(앞으로|이제부터)(?=[는도]?\s)/i;
   // 끝소리: ㄹ = 8, ㅂ = 17, ㅆ = 20
   function jong(c) { var n = c.charCodeAt(0) - 44032; return n >= 0 && n < 11172 ? n % 28 : -1; }
   // 지나간 말이 있는가: 했·하셨·갔·올렸(ㅆ 받침. "겠"과 "있"은 아니다)
   function past(t) { return t.split('').some(function (c) { return jong(c) === 20 && c !== '겠' && c !== '있'; }); }
-  // 하려는 말("갈게요", "올릴 거예요", "가겠습니다", "가기로 했어요", "해 보자고 했습니다")이 끝나는 자리. 없으면 -1
+  // 하려던 것, 하고 싶어한 것, 해 보고 안 된 것, 하지 못한 것은 오늘 한 것이 아니다("오십 도전하려다가 못 했고 다음에"). "여덟 개밖에 못 했고"는 한 것이다
+  // 들은 말("힘들다고 하셨고")과 지난 일을 꾸미는 말("지난번에 했던")은 했다는 말이 아니다
+  var NOT_YET = new RegExp('(?:[하가들]고\\s?)?싶[가-힣]*(?:\\s?(?:했|하[셨셔])[가-힣]*)?|(?:기로|려[고구]?|[할갈볼들올릴]까|자[고구]|달라고|(?:겠|[한간린운든])다[고구])\\s?(?:말씀\\s?)?(?:했|하[셨셔]|드렸)[가-힣]*|려다가?(?:\\s?(?:못|안)\\s?\\S*)?' +
+      '|(?:(?:도전|시도)[가-힣]*(?:\\s?봤[가-힣]*)?|봤는데|봤지만)\\s(?:(?:잘|아직|결국)\\s)?(?:안\\s?[되돼됐]|못|실패)\\s?\\S*|욕심[가-힣]*|말렸[가-힣]*|(?:상태|컨디션|경과)\\S*\\s?[보봐]\\S*|(^|[^에]\\s)(?:못|안)\\s?(?:했|하셨|갔)[가-힣]*', 'g'),
+    HEARD = /[다라]고\s?(?:말씀\s?)?(?:했|하셨|드렸)[가-힣]*|[가-힣]*[했셨였었갔]던/g,
+    DID = /성공|밖에|[더보]니|[해려]\s?보시?고|(?:세트|셋트|[개번회초분로씩다잘만])\s?(?:하셔서|해서|하시?고(?!\s?싶))/;
+  // 하려는 말("갈게요", "올릴 거예요", "가겠습니다", "가기로 했어요", "해 보자고 했습니다", "미뤘습니다")이 끝나는 자리. 없으면 -1
   function wants(t) {
     var m, i = -1, re = /([가-힣])\s?(?:[게께](?=요|\s*$)|거[예에고구니라야죠]|겁니|건데|걸요|것\s?같|까(?=요|\s*$|\s?[합해하싶봐])|생각|수\s?있)/g;
     while (i < 0 && (m = re.exec(t))) if (jong(m[1]) === 8) i = re.lastIndex;
-    if (i < 0 && (m = /(?:[자다라]고|[걸거]로|려[고구]|기로)(?:요|\s*$|\s?(?:정|결정|말씀|얘기|약속)?\s?(?:했|하셨|드렸|하였))|겠|기로|예정|계획|목표|도전(?!\s?(?:했|하셨|하셔|해서|하고|성공))|려\s?보|해\s?(?:보(?!셨|았|였|니)|봅|봐)/.exec(t))) i = m.index + m[0].length;
+    if (i < 0 && (m = /(?:[자다라]고|[걸거]로|려[고구]|기로)(?:요|\s*$|\s?(?:정|결정|말씀|얘기|약속)?\s?(?:했|하셨|드렸|하였))|겠|기로|예정|계획|목표|도전(?!\s?(?:했|하셨|하셔|해서|하고|성공))|려\s?보|해\s?(?:보(?!셨|았|였|니)|봅|봐)|미(?:루|뤘|뤄|룰|룹)|넘[겼기길깁]/.exec(t))) i = m.index + m[0].length;
     return i < 0 ? i : i + /^[가-힣]*/.exec(t.slice(i))[0].length;
   }
   // 한 문장을 [오늘 이야기, 다음 이야기]로 나눈다: "다음에는 한 세트 더 하겠습니다"는 오늘 이야기가 아니고, "오십으로 했고 다음에는 육십으로 갈 거예요"는 앞 마디만, "다음 주에 대회 나갈 거라서 오십으로 했어요"는 뒷마디만 오늘 이야기다.
@@ -1372,10 +1378,12 @@
     var h = t.slice(0, m.index), z = t.slice(m.index), e = wants(z), w = wants(h), rest = '', day = (m[2] || m[3]) && /^(?:에|엔|은|는|부터)/.test(z.slice(m[0].length));
     if (m[4] && e < 0) return [t, ''];   // "무릎이 앞으로 나갑니다"
     if (e >= 0) { if (past(z.slice(e))) { rest = z.slice(e); z = z.slice(0, e); } }
-    else if (past(z) || !(day || (!m[1] && /(?:[^입\s]니다|시다|세요|[^이\s](?:죠|지요)|까요|[가해와봐려여워돼줘내]요|[하가보리]자)[\s,~]*$/.test(z)))) return [t, ''];
-    var cut = past(h) || /(?:[고며요다죠]|[^에]서|는데|지만|니까|(?:킬로|키로|kg|개|회|번|초|분|세트|셋트)씩?\s?,),?\s*$/i.test(h);
-    if (!cut && !/(?:로|을|를|에|은|는|이|가|도|만|랑|까지|부터)\s*$/.test(h)) cut = [h, z].every(function (x) { return Object.keys(L.numsIn(x)).length > 0; });   // "오십 킬로 열두 개 다음에는 육십으로 갈게요"는 두 이야기이고, "육십 킬로 다음에 할게요"는 다음 이야기다
-    return cut && (w < 0 || past(h.slice(w))) ? [h + ' ' + rest, z] : [rest, h + z];
+    else if (past(z) || !(day || /목표|계획|예정/.test(h) || (!m[1] && /(?:[^입\s]니다|시다|세요|[^이\s](?:죠|지요)|까요|[가해와봐려여워돼줘내]요|[하가보리]자)[\s,~]*$/.test(z)))) return [t, ''];
+    var q = h.replace(NOT_YET, '$1|'), heard = q.replace(HEARD, ' '), done = past(heard) || DID.test(heard), own = Object.keys(L.numsIn(z)).length > 0;
+    var cut = done || /(?:[고며요다죠]|[^에]서|는데|지만|니까|(?:킬로|키로|kg|개|회|번|초|분|세트|셋트)씩?\s?,),?\s*$/i.test(h);
+    if (!done && !own && (heard !== q || /(?:서|니|니까|때문에|라),?\s*$/.test(h))) cut = false;   // "오십은 힘드셔서 다음에 하기로 했습니다"는 다음 이야기이고, "오십이 가벼우셔서 다음에는 오십오로"의 앞은 오늘 이야기다
+    if (!cut && !/(?:로|을|를|에|은|는|이|가|도|만|랑|까지|부터)\s*$/.test(h)) cut = own && Object.keys(L.numsIn(h)).length > 0;   // "오십 킬로 열두 개 다음에는 육십으로 갈게요"는 두 이야기이고, "육십 킬로 다음에 할게요"는 다음 이야기다
+    return cut && (done || (q === h && w < 0)) ? [h + ' ' + rest, z] : [rest, h + z];
   }
   function setAt(text, sp, N, one, told, news) {
     var t = text.replace(/(^|[^지])막(?=(?:세트|셋트))/g, '$1마지막 ').replace(/(^|\s)끝\s(?=(?:세트|셋트))/g, '$1마지막 ').replace(/[^\s.,]+\s?(?:세트|셋트)(?:가|는)?\s?(?:아니(?:라|고)|말고)/g, function (w) { return /^(?:첫|처음|마지막|\S*번째)/.test(w) ? w : ' '; }).replace(SET_UNDONE, ' ').replace(SET_PAST, '$1 ').replace(SET_TIMES, '$1 $2 세트').replace(/([한두])\s?세트\s\1\s?세트/g, '세트마다'), all = [], l = [], out = [], m, k, n, i, re, a, lost, vague = false, mute = sp.every(function (x) { return x.w == null && x.r == null; });
@@ -1549,9 +1557,9 @@
 
   var COND_PLAIN = /^(오늘\s*)?(컨디션\s*(은|이)?\s*)?(매우\s*|아주\s*|조금\s*|약간\s*|다소\s*)?(좋음|좋다|좋습니다|좋아요|좋은\s*편|보통|보통입니다|보통이에요|양호|양호합니다|괜찮음|괜찮습니다|괜찮아요|피곤|피곤함|피곤합니다|피곤해요|피곤한\s*편)(\s*(입니다|이에요|임))?[.\s]*$/;
 
-  var ONLY = '이름만 나온 운동', VAGUE = '때를 정하지 않은 말이라';
+  var ONLY = '이름만 나온 운동', VAGUE = '때를 정하지 않은 말이라', LEFT = '빼겠다고 말한 운동이라', FAR_OFF = '다음 수업보다 뒤에 하겠다고 말해';
   // AI 응답(raw)을 받아쓴 글과 대조해, 근거가 확인된 것만 남긴다. 운동은 "제안"(need:true)으로 돌려주고 트레이너가 맞음/아님으로 확인한다.
-  // ctx = { segs:[{i,t}], recap:'', memos:[], manual:[이름], record:[{name,unit,sets}](손 입력 기록의 숫자, 없어도 된다), rejected:[이름], healthOk:bool }. 어떤 raw 가 와도 예외를 던지지 않는다.
+  // ctx = { segs:[{i,t}], recap:'', memos:[], manual:[이름], record:[{name,unit,sets}](손 입력 기록의 숫자, 없어도 된다), rejected:[이름], healthOk:bool, at:수업 시각("다음 달"을 가리는 데만 쓴다. 없어도 된다) }. 어떤 raw 가 와도 예외를 던지지 않는다.
   L.gateAi = function (raw, ctx) {
     raw = isObj(raw) ? raw : {};
     ctx = isObj(ctx) ? ctx : {};
@@ -1653,6 +1661,8 @@
     // 다음 수업에 하겠다고 말한 것을 올린다. 같은 운동이 운동 줄과 next_said 두 곳으로 오면(안내문이 두 곳에 적게 한다) 설명은 어느 쪽에 있든 남긴다.
     // via[이름] = 그 운동을 올린 { 모델이 적은 이름, 근거 글 } 들(아래 left 를 정리할 때 본다) · td = 근거 문장에 이름은 없고 오늘 한 운동이라서 받아들인 것. 그 운동이 빠지면 계획에서도 빠진다(L.composeAi)
     var via = {};
+    // 근거 글이 다음 수업에 하겠다는 말이 아닌 까닭. 운동 줄로 오든 next_said 로 오든 같은 규칙으로 가린다(한쪽만 막으면 "다음 달에는 풀업도"가 다른 쪽으로 들어온다)
+    function offNext(q, nm, raw) { return someday(q, nm, raw) ? VAGUE : leftOut(q, nm, raw) ? LEFT : farOff(q, nm, raw, ctx.at) ? FAR_OFF : ''; }
     function saidNext(name) { return res.said.filter(function (x) { return U.norm(x.name) === U.norm(name); })[0]; }
     function sayNext(name, detail, quote, raw, td) {
       var o = saidNext(name), k = U.norm(name), pt = partOnly(name);
@@ -1742,8 +1752,7 @@
       var mine = manualOf(nm, said, quote);
       if (e.status === 'next_time') {
         var vague = someday(e.quote, nm, e.name);   // 모델이 옮긴 근거 전체로 본다: "앞 토막 … 뒤 토막"으로 줄여 옮긴 글의 뒤 토막에 다른 말이 있을 수 있다
-        if (vague && pf.seg >= 0) pieces(e.name, quote).forEach(function (t) { left.push({ name: nameOf(t).name, why: VAGUE }); });
-        if (!vague && pf.seg >= 0) pieces(e.name, quote).forEach(function (t) { var one = nameOf(t); if (named(quote, one, t)) sayNext(one.name, '', quote, one.name); });
+        if (pf.seg >= 0) pieces(e.name, quote).forEach(function (t) { var one = nameOf(t), off = vague ? VAGUE : offNext(e.quote, one, t); if (off) left.push({ name: one.name, why: off }); else if (named(quote, one, t)) sayNext(one.name, '', quote, one.name); });
         if (!mine || mine.near) suspect(nm, e, vague ? ONLY : '다음에 하겠다고 말한 운동', quote, pf.seg);
         return;
       }
@@ -1773,7 +1782,7 @@
       if (fit < 0) return suspect(nm, e, '원문 표현과 운동 이름이 다름', quote, pf.seg);
       if (!fit) return suspect(nm, e, 'AI가 추정한 운동(원문에 이름이 직접 나오지 않음)', quote, pf.seg);
       var nt = notToday(quote, said);
-      if (nt) { if (/^다음/.test(nt)) sayNext(nm.name, '', quote, nm.name); return suspect(nm, e, nt, quote, pf.seg); }
+      if (nt) { if (/^다음/.test(nt)) { var off = offNext(e.quote, nm, e.name); if (off) left.push({ name: nm.name, why: off }); else sayNext(nm.name, '', quote, nm.name); } return suspect(nm, e, nt, quote, pf.seg); }
       if (mine) return suspect(nm, e, '이미 있는 ' + mine.name + josa(mine.name, '과', '와') + ' 같은 운동일 수 있음', quote, pf.seg);
       if (e.confidence === 'low' || (pf.seg > 0 && !acted(quote, pf.after))) return suspect(nm, e, '확실하지 않음', quote, pf.seg);
       // 트레이너가 아님이라고 한 운동의 다른 이름(스쿼트 → 바벨 스쿼트)일 수 있다: 제안으로 올리지 않고 확인할 것으로만 둔다
@@ -1879,8 +1888,11 @@
       var t = String(ctx.recap), q = L.evNorm(stripSpk(quote)), n = '', at = [], i, j, c;
       try { t = t.normalize('NFC'); } catch (e) { }
       for (i = 0; i < t.length; i++) { c = L.evNorm(t[i]); n += c; for (j = 0; j < c.length; j++) at.push(i); }
-      var p = q.length >= 4 ? n.indexOf(q) : -1;
-      return p < 0 ? null : { pre: t.slice(0, at[p]), mid: t.slice(at[p], at[p + q.length - 1] + 1), post: t.slice(at[p + q.length - 1] + 1) };
+      // 같은 말이 두 번 나오면 마디의 첫머리인 자리를 고른다: "인클라인 벤치는 한 세트 더 했습니다. 벤치는 한 세트 더 했습니다"의 "벤치는 한 세트 더 했습니다"
+      var ps = [], p = q.length >= 4 ? n.indexOf(q) : -1;
+      for (; p >= 0; p = n.indexOf(q, p + 1)) ps.push(p);
+      p = ps.filter(function (a) { return !a || /(?:[.,?!\n]|[고며]|는데|지만)\s*$/.test(t.slice(0, at[a])); }).concat(ps)[0];
+      return p == null ? null : { pre: t.slice(0, at[p]), mid: t.slice(at[p], at[p + q.length - 1] + 1), post: t.slice(at[p + q.length - 1] + 1) };
     }
     var EACH = new RegExp('(?:전부|모두|다|각각)\\s(?:[^\\s.,]+\\s)?' + SET_NO + SETS + '씩'),   // "스쿼트는 오십, 벤치는 삼십오로 했어요. 다 네 세트씩이요"
       TOPIC = /(?:^|\s)(복근|유산소|코어|상체|하체|이두|삼두|원암|덤벨|머신|케이블)\s?(?:운동)?[은는도을를]\s/;   // "이두는 두 세트만 했습니다"
@@ -1888,7 +1900,31 @@
       var sp = recapSpan(x.quote); if (!sp) return '';
       var win = sp.mid, me = nameOf(x.name), i, l, ns;
       function mine(n) { var k = U.norm(n); return k === U.norm(x.name) || k === U.norm(x.nm.name) || alias[k] === x.name; }
-      function called(t) { return calls(t, x.nm, x.e.name) || (me && calls(t, me, x.name)); }
+      function hits(t) { return calls(t, x.nm, x.e.name) || (!!me && calls(t, me, x.name)); }
+      // 이름이 겹치는 다른 운동을 부른 말은 이 운동을 부른 것이 아니다: 벤치프레스를 볼 때의 "인클라인 벤치", 고블릿 스쿼트를 볼 때 함께 기록한 "스쿼트".
+      // who: 그 낱말들이 이 운동이면 1, 다른 운동이면 -1, 모르면 0. 모델이 이 운동을 그렇게 불렀다고 적은 말(said_as)은 이 운동이다
+      var said = L.evNorm(stripSpk(x.e.said_as)), my = exExact(x.name) || L.matchExercise(x.name), also = Object.keys(manual).map(function (k) { return manual[k]; }).filter(function (n) { return !mine(n); });
+      function who(w, n) {
+        var fs = bares(w), xs = fs.map(exExact).filter(Boolean), m;
+        if (fs.some(function (f) { return L.evNorm(f) === said || mine(f); }) || xs.some(function (r) { return my && r.n === my.n; })) return 1;
+        if (n > 1 && xs.length) return -1;
+        if (also.some(function (o) { var k = L.evNorm(o); return fs.some(function (f) { return L.evNorm(f) === k || (n < 2 && L.evNorm(x.name).indexOf(k) >= 0 && saidFits(f, nameOf(o), o, w) > 0); }); })) return -1;
+        m = / /.test(fs[fs.length - 1]) ? L.matchExercise(fs[fs.length - 1]) : null;   // "인클라인 벤치"처럼 줄인 이름. 앞 낱말까지 그 이름에 들어야 한다("했고 덤벨 벤치프레스는"의 "했고"는 아니다)
+        return m && (!my || m.n !== my.n) && L.evNorm(m.n).indexOf(L.evNorm(w.split(' ')[0])) >= 0 ? -1 : 0;
+      }
+      function called(t) {
+        if (!hits(t)) return false;
+        var ws = [], re = /[0-9A-Za-z가-힣]+/g, o = '', at = 0, m, i, n, v;
+        t = stripSpk(t);
+        while ((m = re.exec(t))) ws.push(m);
+        for (i = 0; i < ws.length; i++) for (n = Math.min(3, ws.length - i); n > 0; n--) {
+          m = ws.slice(i, i + n).map(function (w) { return w[0]; });
+          v = m.slice(0, -1).some(function (w) { return CALL_JOSA.test(w); }) ? 0 : who(m.join(' '), n);
+          if (v > 0) return true;
+          if (v < 0) { o += t.slice(at, ws[i].index) + ' '; i += n - 1; at = ws[i].index + ws[i][0].length; break; }
+        }
+        return !o || hits(o + t.slice(at));
+      }
       function cuts(t) { var o = [], re = /[?!\n]+|[.,](?!\d)/g, at = 0; while (re.exec(t)) { o.push(t.slice(at, re.lastIndex)); at = re.lastIndex; } return o.concat(t.slice(at)); }
       // 다른 운동만 부른 마디는 뺀다: "스쿼트는 네 세트 했고 벤치는 삼십오로 했습니다"의 네 세트는 벤치의 것이 아니다
       function other(c) {
@@ -1944,8 +1980,8 @@
     function apart(nm, q) {
       var t0 = todayFor(nm.name), c = byName[U.norm(t0)], as = c ? (c.ai || {}).said || '' : t0, k = L.evNorm(nm.name), t = L.evNorm(t0), more = t.indexOf(k) >= 0 ? t.replace(k, '') : '';
       if (!more || more === '바벨' || L.evNorm(as).indexOf(more.slice(0, 2)) < 0) return false;
-      function pick(x, re) { return x.split(as).join(' | ').split(/[.?!|]/).filter(function (y) { return re.test(y) && !/혼자|집에|다시|마무리|스트레칭|마지막|남았|(?:한|두|세|네)\s?(?:세트|바퀴)|[개번]\s?(?:만|더)|세트\s?(?:만|더|째)/.test(y); }).join(' | '); }
-      return L.callsEx(pick(near(q, 2), NEW_ASK) + ' | ' + pick(near(q), NEXT_ASK), nm.name);
+      function pick(x, re) { return x.split(as).join(' | ').split(/[.?!|]/).filter(function (y) { return re.test(y) && !numsOf(y).length && !/혼자|집에|다시|마무리|스트레칭|마지막|남았|세트|셋트|바퀴|[개번]\s?(?:만|더)|이 정도|이만큼|여기까지|더 하|계속/.test(y); }).join(' | '); }
+      return L.callsEx(pick(near(q, 2), NEW_ASK) + ' | ' + (PARTS.some(function (g) { return saysPart(q, g.split('|')[0]); }) || /새로|새\s?(?:운동|거|걸)|다른\s?(?:운동|거|걸)|뭐\s?(?:할|하)|이렇게/.test(q) ? pick(near(q), NEXT_ASK) : ''), nm.name);
     }
     function isToday(n) { var k = U.norm(todayFor(n)); return Object.keys(today).some(function (t) { return U.norm(today[t]) === k; }); }
     // about(어느 운동 이야기인지) 정리: 모델이 적은 운동·손 입력 운동·목록에 같은 이름이 있는 운동.
@@ -1982,7 +2018,7 @@
     // 있으면 바로 앞말의 운동은 그 글이 말하는 운동이 아니다("플랭크 끝. 다음 주에는 벤치 할게요")
     function speaks(q) {
       return namesOf(q).some(function (n) { return n !== '스트레칭'; }) || stripSpk(q).split(/[^0-9A-Za-z가-힣]+/).some(function (w, i, ws) {
-        return !/^벤치에/.test(w) && bares(w).concat(i ? bares(ws[i - 1] + w).filter(function (b) { return b.length > w.length; }) : []).some(function (b) { var k = L.evNorm(b); return isShort(k) || CALL_WORD.test(k) || OTHER.test(k); });
+        return !/^벤치에/.test(w) && !BY_WAY.test(w) && !(OTHER.test(L.evNorm(w)) && BY_NEXT.test(ws[i + 1] || '')) && bares(w).concat(i ? bares(ws[i - 1] + w).filter(function (b) { return b.length > w.length; }) : []).some(function (b) { var k = L.evNorm(b); return isShort(k) || CALL_WORD.test(k) || OTHER.test(k); });
       });
     }
     // 모델이 운동 목록에 적은(또는 손으로 넣은) 운동, 또는 그 이름의 일부인가
@@ -2045,7 +2081,7 @@
     res.fbManual = res.fbManual.filter(function (x) { return hasFb(x.fb); });
     // 다음에 하겠다고 말한 운동. 한 칸에 여럿 적은 답은 나누고, 설명은 그 설명이 이름을 부른 운동에만 붙인다(부른 이름이 없으면 모두에게).
     // 무게·횟수가 든 설명은 이름을 부른 운동이 하나일 때만 붙인다: 어느 운동의 것인지 알 수 없다
-    var first = [], nexts = [], NONAME = '다음 수업을 말한 부분에 이름이 없어', LEFT = '빼겠다고 말한 운동이라', FAR_OFF = '다음 수업보다 뒤에 하겠다고 말해', HEALTHY = '건강정보 동의가 없어, 건강 이야기가 든 다음 수업 이야기는 넣지 않았습니다.', NO_NUM = '말한 부분에서 찾지 못한 숫자가 있어', NO_QUOTE = '말한 부분만으로는 확인하기 어려워', bare = [];   // bare: 넣지 않은 설명 { names, d, why }
+    var first = [], nexts = [], NONAME = '다음 수업을 말한 부분에 이름이 없어', HEALTHY = '건강정보 동의가 없어, 건강 이야기가 든 다음 수업 이야기는 넣지 않았습니다.', NO_NUM = '말한 부분에서 찾지 못한 숫자가 있어', NO_QUOTE = '말한 부분만으로는 확인하기 어려워', bare = [];   // bare: 넣지 않은 설명 { names, d, why }
     list(raw.next_said).forEach(function (x) {
       if (!isObj(x)) return;
       var pn = plainName(cut(x.name, 160), healthOk);
@@ -2062,7 +2098,8 @@
       gone.forEach(function (t) { left.push({ name: nameOf(t).name, why: NONAME }); });
       var num = /\d/.test(d) || numsOf(d).length > 0, exs = ps.filter(function (t) { return exName(t) && !partOnly(t); });
       var own = num && ps.length > 1 && !to.length ? whose(d, x.quote, ps) : [];
-      if (own.length === 1) to = own; else if (num && !to.length && !own.length && exs.length === 1) to = exs;   // 근거 글로 가릴 수 없는 무게·횟수는 부위의 것이 아니다: 칸에 운동이 하나면 그 운동의 것이다("가슴·삼두 운동 (벤치프레스)" + "40kg부터")
+      // 근거 글로 가릴 수 없는 무게·횟수는 부위의 것이 아니다: 칸에 운동이 하나면 그 운동의 것이다("가슴·삼두 운동 (벤치프레스)" + "40kg부터"). 다만 근거 글이 그 부위도 나란히 불렀으면 알 수 없다("벤치랑 어깨 할게요. 오 킬로로 가볍게요")
+      if (own.length === 1) to = own; else if (num && !to.length && !own.length && exs.length === 1 && (partCell(pn) || !ps.some(function (t) { return partOnly(t) && saysPart(x.quote, t); }))) to = exs;
       if (to.length !== 1 && num) { to = []; bare.push({ names: ps, d: d, why: '어느 운동의 숫자인지 알 수 없어' }); } else if (!to.length) to = ps;
       // heard: 근거 글이 부위를 부르고("다음 주에는 하체 할게요") 괄호 안의 운동은 이어진 말이 불렀다. 다음에 하겠다고 말한 것이므로 오늘 카드가 아님이 되어도 남긴다(td 를 붙이지 않는다)
       var pc = partCell(pn), heard = !!pc && saysPart(x.quote, pc[1]);
@@ -2072,9 +2109,9 @@
       var nm = nameOf(x.name); if (!nm) return;
       // "다음 수업 | 인터벌로 땀을 냅니다", "화요일 수업 | 하체 위주로 합니다": 설명을 그대로 올려 계획을 짜는 AI 가 수업의 방향으로 쓰게 한다(ai.js 의 SYS_PLAN 1번). 약속 시간이나 상담 이야기는 말없이 뺀다
       var les = LESSON.test(L.evNorm(nm.name)), off = '';
-      if (les && NOT_WORKOUT.test(L.evNorm(x.detail))) return;
+      if (les && (NOT_WORKOUT.test(L.evNorm(x.detail)) || (APPOINT.test(nm.name) && !speaks(x.detail) && !PARTS.some(function (g) { return saysPart(x.detail, g.split('|')[0]); })))) return;
       if (partCell(cut(x.name, 160)) || String(x.name).indexOf(',') > 0) nm.name = cut(x.name, 160);   // 한 칸 그대로 올리는 "하체 운동 (운동, 운동, …)"과 "운동, 운동, …"은 가운데서 자르지 않는다
-      if (!les) off = someday(x.quote, nm, cut(x.name, 40)) ? VAGUE : leftOut(x.quote, nm, cut(x.name, 40)) ? LEFT : farOff(x.quote, nm, cut(x.name, 40), ctx.at) ? FAR_OFF : '';
+      if (!les) off = offNext(x.quote, nm, cut(x.name, 40));
       if (off) { left.push({ name: nm.name, why: off }); return; }
       // 근거 문장이 그 운동을(부위로 적었으면 그 부위를) 불러야 한다. "다음엔 여덟 개 두 번이 목표"처럼 이름이 빠진 말은 오늘 한 운동이거나 다른 근거로 이미 올라간 운동일 때만 받는다
       var td = !les && !named(x.quote, nm, cut(x.name, 40)), had = saidNext(nm.name), d = x.detail;

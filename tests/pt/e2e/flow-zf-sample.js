@@ -80,6 +80,9 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   const n2 = t.aiCalls('organize').length; t.script.v2Fail = Object.assign({ only: 'opus' }, BUSY); st = await run(sid); delete t.script.v2Fail;
   ok(/AI 정리 완료.*Sonnet 5\.6/.test(st) && !/기존 모델|이유:/.test(st), '정리한 모델이 그대로 보인다', st);
   eq(t.aiCalls('organize').slice(n2).map((r) => r.json.model.replace('claude-', '') + ' ' + r.status).filter((x) => !/ 0$/.test(x)), ['opus-5-6 529', 'sonnet-5-6 200'], '한 번만 더 물었다');
+  t.script.v2Fail = Object.assign({ only: 'opus' }, BUSY); st = await check(); delete t.script.v2Fail;
+  ok(st === '새 AI 모델준비됨 · Sonnet 5.6' && says(2, '`준비됨 · Sonnet 5.6`'), '연결 확인도 Sonnet 이 대신 답했다고 보인다(안내문에 적힌 대로)', st);
+  await t.go('#/review/' + encodeURIComponent(sid)); await page.waitForSelector('#ai-st [data-act="reorganize"]');
 
   step('새 모델이 이 요청을 거절한다면: 다시 정리해도 같고, 연결 확인에도 드러난다');
   t.okNet.push(['/claude', 400]); t.script.v2Fail = NO;

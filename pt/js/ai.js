@@ -412,7 +412,8 @@
     }
     var model = modelId(), i, a;
     for (i = 0; i < tos.length; i++) { a = await ask(tos[i], model); if (a) return a; if (fail.long) return null; }
-    if ((got400 || busy) && model !== SONNET && modelOk({ id: SONNET })) {   // 저장 서버가 받지 않는다고 알려 온 모델(PT_AI_MODELS)에는 묻지 않는다
+    // 붐빌 때는 저장 서버가 허용한다고 알려 온 모델(PT_AI_MODELS)에만 묻는다. 고른 모델을 받지 않는다고 했으면(400) 서버의 목록이 막 바뀐 것일 수 있어 아는 목록을 따르지 않는다
+    if ((got400 || (busy && modelOk({ id: SONNET }))) && model !== SONNET) {
       // 연결이 안 되거나 인증이 막힌 서버는 모델을 바꿔도 같으므로 다시 치지 않는다
       for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await ask(tos[i], SONNET); if (a) return a; if (fail.long) return null; }
     }
