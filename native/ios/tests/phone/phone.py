@@ -60,7 +60,7 @@ if sys.argv[1:]: runs = [r for r in runs if any(x in r[0] or x in r[1] for x in 
 
 def go(r):
     name, args, env = r; home = os.path.join(OUT, 'home', name); shutil.rmtree(home, ignore_errors=True); os.makedirs(home)
-    try: p = subprocess.run([os.path.join(PKG, '.build/release/App'), *args], env={**os.environ, 'HROOT': home, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=200); code, text = p.returncode, p.stdout.decode(errors='replace')
+    try: p = subprocess.run([os.path.join(PKG, '.build/release/App'), *args], env={**os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'HROOT': home, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=200); code, text = p.returncode, p.stdout.decode(errors='replace')
     except subprocess.TimeoutExpired as e: code, text = 'x', (e.stdout or b'').decode(errors='replace') + '\n틀림: 200초가 지나도 끝나지 않음\n'
     open(os.path.join(OUT, name + '.txt'), 'w', encoding='utf-8').write(text); return name, code, text
 bad = 0
