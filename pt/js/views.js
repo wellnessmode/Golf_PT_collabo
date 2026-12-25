@@ -14,6 +14,7 @@
   function has(o, k) { return !!o && typeof o[k] === 'function'; }
   function tryFn(f, d) { try { var r = f(); return r == null ? d : r; } catch (e) { return d; } }
   function rc(k, d) { var R = NG.Rec; return has(R, k) ? tryFn(function () { return R[k](); }, d) : d; }
+  function al(k) { return has(NG.Alert, k) ? tryFn(function () { return NG.Alert[k](); }, '') : ''; }   // 녹음 끊김 알림(alert.js)의 칸
   function str(v) { return typeof v === 'string' ? v : v == null ? '' : String(v); }
   function filled(e) { return tryFn(function () { return L.filledSets(e); }, []); }
   // 실제로 한 운동인가. 확인 전(need)인 AI 제안은 한 운동이 아니다.
@@ -271,6 +272,7 @@
     html += '<div id="q-wait">' + V.queueCard() + '</div>';
     html += '<section class="card start-card"><h2 class="eyebrow">수업 시작</h2><p class="hero-n">' + (S.set.lessonMin || 50) + ':00<small>타이머</small></p><p class="sub">회원을 고르면 ' + (S.set.lessonMin || 50) + '분 타이머가 시작됩니다. 시간이 끝나면 수업 확인과 일지 초안이 자동으로 만들어집니다.</p>' +
       '<button class="btn primary big wide" data-act="pickMember"' + (live ? ' disabled' : '') + '>수업 시작</button>' + (live ? '<p class="hint">진행 중인 수업을 먼저 종료하세요.</p>' : '') + '</section>';
+    html += al('homeCard');
     html += ibInbox();
     var drafts = S.sessions.filter(function (s) { return s.status === 'draft'; }).sort(function (a, b) { return b.startAt - a.startAt; });
     html += '<section class="card"><div class="card-h"><h2>검토할 일지</h2><span class="count' + (drafts.length ? ' warn' : '') + '">' + drafts.length + '</span></div>' +
@@ -621,7 +623,7 @@
 
   // ---------- 수업 진행 ----------
   // 녹음 줄. 수업 중에 한눈에 "지금 정말 녹음되고 있고 글로 바뀌고 있는가"를 보여 준다:
-  // 경고(있을 때만 맨 위) → REC 시계 → 소리 막대와 상태 → 입력 → 숫자 → 방금 받아쓴 말.
+  // 경고(있을 때만 맨 위) → “녹음 중”과 시계 → 소리 막대와 상태 → 입력 → 숫자 → 방금 받아쓴 말. 녹음 끊김 알림이 “녹음 중” 표시를 확인하라고 하므로 그 말을 그대로 둔다.
   var REC_WARN = {
     dead: '마이크에서 소리가 전혀 들어오지 않습니다. 송신기 전원·음소거·수신기 연결을 확인하세요.',
     needtap: '녹음이 멈췄습니다. 이 줄을 눌러 녹음을 이어가세요.',
@@ -692,9 +694,9 @@
       var sg = rc('segment', null), now = Date.now(), t0 = rc('startedAt', 0), ll = levelLine(), gap = (Number(rc('gapMs', 0)) || 0) + (Number(s.gapMs) || 0);
       var okN = s.sttOk || 0, lost = s.sttLost || 0, sent = okN + lost;
       var raw = info ? (info.raw !== false ? '소리 그대로' : '폰 처리') : '';
-      var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap');   // 멈춘 동안에는 REC 로 보이지 않게
+      var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap');   // 멈춘 동안에는 “녹음 중”으로 보이지 않게
       html = '<div class="rec on rec-live">' + recWarnHtml() +
-        '<div class="rec-top">' + (halt ? '<span class="rec-badge halt">녹음 멈춤</span>' : '<span class="rec-badge"><i class="dot rec pulse"></i>REC</span>') + '<b class="rec-clock' + (halt ? ' halt' : '') + '" id="rec-clock">' + (t0 ? mmss(now - t0) : '00:00') + '</b>' +
+        '<div class="rec-top">' + (halt ? '<span class="rec-badge halt">녹음 멈춤</span>' : '<span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span>') + '<b class="rec-clock' + (halt ? ' halt' : '') + '" id="rec-clock">' + (t0 ? mmss(now - t0) : '00:00') + '</b>' +
         '<button class="btn ghost sm" data-act="recToggle">녹음 끄기</button></div>' +
         '<span class="lv big' + ll.cls + '" title="들어오는 소리 크기"><i id="rec-lv"></i></span>' +
         '<p class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</p>' +
@@ -724,6 +726,7 @@
     }
     if (old && scribeOn()) html += '<p class="rec-note">예전 동의 문구라 기존 받아쓰기로 기록' + (on ? ' 중입니다.' : '합니다.') + ' <a class="link" href="#/consent/' + (m.id || '') + '">동의 받기</a></p>';
     if (!on && s.gapMs > 5000) html += '<p class="rec-err">녹음 공백 ' + mmss(s.gapMs) + ' · 이 시간만큼은 녹음되지 않았습니다.</p>';
+    if (on) html += al('barLine');
     var sbad = tryFn(function () { return NG.storeBad() === true; }, false);
     if (S.sttErr && pend) html += '<p class="rec-err">받아쓰기 대기 중: ' + esc(S.sttErr) + (sbad ? '' : ' 녹음은 이 폰에 보관하고 있다가 다시 보냅니다.') + '</p>';
     if (sbad) html = '<div class="rec-warn soft" role="alert" id="rec-store"><i class="rw-i">!</i><span class="rw-t">폰에 저장하지 못하고 있습니다. 앱을 닫지 마세요.</span></div>' + html;
@@ -1241,6 +1244,7 @@
       '<div class="btn-col"><button class="btn tonal" data-act="cmpSheet">받아쓰기 비교 (무료·유료 엔진)</button></div>' +
       '<div class="tog"><span>녹음이 끊기거나 소리가 안 들어오면 알림<small>소리와 진동으로 알립니다. 진동은 안드로이드만 됩니다.</small></span><button class="switch' + (st.beep !== false ? ' on' : '') + '" data-act="setToggle" data-k="beep" role="switch" aria-checked="' + (st.beep !== false) + '"><i></i></button></div>' +
       '<p class="hint">무선 마이크를 쓸 때: 수신기를 폰에 꽂고 “고르기·시험”에서 “녹음 품질 점검(8초)”으로 소리 크기와 받아쓴 결과를 확인하세요. “폰 소음 제거 쓰기”는 꺼 둡니다. 수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다. 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름이 나옵니다.</p></section>' +
+      al('setCard') +
       connCard() +
       crmCard() + ibCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +

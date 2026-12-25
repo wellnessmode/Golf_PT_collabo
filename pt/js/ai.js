@@ -217,6 +217,7 @@
     var o = noCaps(at), s = (j && j.stt) || {}, a = (j && j.claude) || {};
     o.stt = { v: Number(s.v) >= 2 ? 2 : 0, engines: strs(s.engines), cmp: strs(s.cmp) };   // cmp = 받아쓰기 비교에서 고를 수 있는 엔진(그 기능이 없는 서버면 빈 목록)
     o.claude = { v: Number(a.v) >= 2 ? 2 : 0, models: strs(a.models), stream: a.stream === true };
+    o.push = Number(j && j.push && (j.push.v || j.push)) || 0;   // 녹음 끊김 알림(alert.js). 저장해 둔 값에서 읽을 때는 숫자다
     return o;
   }
   function capsNow() {
@@ -672,6 +673,7 @@
     setModelKey: function (k) { if (MODELS.some(function (m) { return m.k === k; })) { modelPick = k; try { g.localStorage.setItem('ngpt_model', k); } catch (e) { } } },
     // 서버가 할 수 있는 일(마지막으로 안 값). capsLoad 는 10분에 한 번만 실제로 묻는다(실패했으면 2분 뒤 다시). 실제로 물었을 때 now = 이번에 서버의 답을 들었는가("연결 확인"이 본다)
     caps: capsOut,
+    pushV: function () { return capsNow().push || 0; },   // 저장 서버에 녹음 끊김 알림 길이 있는가(판 번호, 없으면 0)
     capsLoad: function (force) {
       if (capsP && !force) return capsP;
       if (!force && capsNow().until > Date.now()) return Promise.resolve(capsOut());
