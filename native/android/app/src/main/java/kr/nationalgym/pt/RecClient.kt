@@ -10,12 +10,10 @@ import android.os.Parcel
 import android.os.RemoteException
 import org.json.JSONObject
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 
 /** 화면 쪽 프로세스에서 녹음기(:rec)를 부르고 소식을 듣는다 */
 class RecClient(private val c: Context, private val heard: (ev: String, d: String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor()
     private val uri = "${c.packageName}.rec"
     private var port: IBinder? = null
     @Volatile private var front = false
@@ -50,7 +48,7 @@ class RecClient(private val c: Context, private val heard: (ev: String, d: Strin
         throw Fail("err", "녹음기가 답하지 않음")
     }
 
-    fun run(f: () -> Unit) { if (!closed) try { io.execute(f) } catch (e: RejectedExecutionException) { } }      // 막 닫힌 때
+    fun run(f: () -> Unit) { if (!closed) io.execute(f) }
 
     fun front(on: Boolean) {
         front = on
@@ -71,5 +69,7 @@ class RecClient(private val c: Context, private val heard: (ev: String, d: Strin
         } catch (e: RemoteException) { port = null }
     }
 
-    fun close() { closed = true; io.shutdown() }
+    fun close() { closed = true }
+
+    companion object { private val io = Executors.newSingleThreadExecutor() }      // 화면이 새로 만들어져도 '사라짐'과 '나타남'이 뒤바뀌어 닿지 않게 하나로 줄을 세운다
 }

@@ -49,5 +49,6 @@ class MicPickTest {
         p.works(usb(5)); p.failed(usb(5)); p.failed(usb(5)); assertEquals("usb:R", p.pick(listOf(usb(5), phone), "").id)
         p.failed(usb(6), true); assertEquals("phone", p.pick(listOf(usb(6), phone), "").id)
         p.failed(phone, true); assertEquals("폰 마이크는 건너뛰지 않는다", "phone", p.pick(listOf(phone), "").id)
+        p.forget(); assertEquals("사람이 다시 켜거나 고르면 다시 써 본다", "usb:R", p.pick(listOf(usb(6), phone), "").id)
     }
 }

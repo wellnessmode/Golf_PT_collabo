@@ -611,7 +611,7 @@ def old():
 
 def page():
     for n, f in (('인터넷 없음', page_offline), ('처음 켜기', page_first), ('가려지지 않음', page_box), ('크기 바뀜', page_size), ('뒤로', page_back), ('밖으로', page_out), ('묻는 창', page_dialog),
-                 ('내보내기와 공유', page_save), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('저장 서버 부르기', page_api), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('이번만 허용', page_once)):
+                 ('내보내기와 공유', page_save), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('저장 서버 부르기', page_api), ('화면이 새로 만들어짐', page_rebuilt), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('이번만 허용', page_once)):
         part(n, f)
         if not P.cur: raise RuntimeError('화면이 한 번도 열리지 않아 그만둠')
         part(n + ' 뒤', lambda: (front(), time.sleep(1), P.js('T.still = false; return 1;', 20)))
@@ -701,6 +701,15 @@ def page_api():
     """웹 화면이 다른 주소의 저장 서버를 부른다. 웹뷰는 모든 요청에 X-Requested-With(앱 이름)를 붙이는데, 서버의 허락 목록에 없는 그 머리말 때문에 막히지 않아야 한다"""
     r = P.js('var b = new Blob([new Uint8Array(300000)], {type: "audio/mp4"}); try { var x = await fetch("http://10.0.2.2:%d/api?app=pt", {method: "POST", headers: {"Content-Type": b.type, "X-PT-Token": "t", "X-API-Key": "k", "X-STT-Prompt": "p"}, body: b, credentials: "omit", cache: "no-store"}); return [location.origin, x.status, await x.json()]; } catch (e) { return [location.origin, String(e)]; }' % PORT, 60)
     check('다른 주소의 저장 서버를 부름', r[1] == 200 and r[2] == {'size': 300000, 'type': 'audio/mp4'} and API_SEEN[0][0] == '물음', '%s · 서버가 허락하는 머리말 %s · 서버가 본 것 %s' % (r, CORS['Access-Control-Allow-Headers'], API_SEEN))
+def page_rebuilt():
+    """아래 막대의 모양이나 폰의 테마를 바꾸면 시스템이 화면을 없앴다가 새로 만든다(프로세스는 그대로). 보던 곳으로 열리고, 녹음은 이어지고, 녹음기는 앱이 화면에 있다는 것을 바로 안다"""
+    P.js('location.hash = "#/here"; return 1;'); time.sleep(0.5); p = pid(PKG); was = sh('settings get secure navigation_mode'); look = lambda x: sh('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.' + x)
+    n = len(rec()['marks'])
+    for x in (('gestural', 'threebutton') if was == '0' else ('threebutton', 'gestural')):
+        old = P.cur; say('아래 막대', x, look(x))
+        if not P.fresh(old, 15): fact('화면이 새로 만들어짐', '이 에뮬레이터에서는 일어나지 않음'); return
+        time.sleep(1); r = start('first'); h = P.js('return location.hash;'); s = rec()
+        check('폰의 꾸밈이 바뀌어 화면이 새로 만들어져도 보던 곳으로 열리고 녹음이 이어짐', pid(PKG) == p and h == '#/here' and 'ok' in r and s['on'] and s['cut'] == '' and s['rid'] == 'first' and len(s['marks']) == n, '%s, 다시 켜기 %s, total=%d, 표시 %d개' % (h, 'ok' if 'ok' in r else r, s['total'], len(s['marks'])))
 def page_settings():
     """화면 켜 두기와 폰 설정 열기"""
     r = ok('awake', {'on': True}); time.sleep(1); w = 'KEEP_SCREEN_ON' in sh('dumpsys window windows | grep -A12 MainActivity'); ok('awake', {'on': False}); check('awake', w, '')

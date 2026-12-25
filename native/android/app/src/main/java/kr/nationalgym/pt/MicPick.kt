@@ -20,6 +20,7 @@ class MicPick {
     /** 켜지지 않았거나 켜자마자 끊겼다. dead 면 켜져 있는데도 아무것도 주지 않았다 */
     @Synchronized fun failed(i: MicItem, dead: Boolean = false) { if (i.ext) fails[i.key] = if (dead) TRIES else (fails[i.key] ?: 0) + 1 }
     @Synchronized fun works(i: MicItem) { fails.remove(i.key) }
+    @Synchronized fun forget() { fails.clear() }
 
     /** 될 때까지 차례로 켜 본다. 통화나 허용 때문이거나 폰 마이크까지 안 되면 그 마이크 탓이 아니므로 없던 일로 한다 */
     fun <T> open(list: () -> List<MicItem>, want: String, pause: (Long) -> Unit, f: (MicItem) -> T): T {
