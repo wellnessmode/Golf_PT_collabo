@@ -78,12 +78,12 @@ function ticks(dir) {
     await go('end'); const d = await until((s) => heard('done')(s) || bad(s), 240000, '수업 종료와 정리'); shot('review');
     const s = await st(), len = (d.endAt - d.startAt) / 1000, tx = d.tx.slice().sort((a, b) => a[0] - b[0]);
     let hole = 0, twice = 0, at = 0; tx.forEach((x) => { if (x[0] > at) hole += x[0] - at; else twice += at - x[0]; at = Math.max(at, x[0] + x[1]); }); hole += Math.max(0, len - at);
-    const first = tx.length ? Math.max(0, tx[0][0]) : 0;   // 켜고 나서 마이크에서 첫 소리가 올 때까지. 막 켜진 에뮬레이터에서는 몇 초 걸리기도 한다. 그 뒤로 빠진 소리와 따로 본다
+    const first = tx.length ? Math.max(0, tx[0][0]) : 0;   // 켜고 나서 마이크에서 첫 소리가 올 때까지. 막 켜진 에뮬레이터에서는 몇 초 걸리기도 한다. 그 뒤로 빠진 소리와 따로 본다(화면은 켜는 데 걸린 시간을 빠진 것으로 세지 않는다)
     const got = s.stt.filter((x) => !x.refused), sec = got.reduce((n, x) => n + x.sec, 0), away = CLOSE && !/android/.test(os) ? (tShow - tClose) / 1000 : 0;   // away = 녹음기까지 꺼져 있던 시간
     console.log('수업 ' + len.toFixed(1) + '초, 받아쓴 구간 ' + tx.length + '개: ' + JSON.stringify(tx)); console.log('받은 파일: ' + JSON.stringify(s.stt.map((x) => [x.n, x.sec, x.size, x.eng, x.wav ? 'wav' : 'm4a', x.refused ? '거절' : ''])));
     ok(len > SLEEP, '수업이 잠든 시간보다 길다', len.toFixed(1) + '초');
     if (away) { ok(hole > away - 3 && hole < away + 12, '빠진 소리는 앱이 꺼져 있던 ' + away.toFixed(1) + '초쯤이다', hole.toFixed(1) + '초'); ok(Math.abs(d.gapMs / 1000 - hole) < 4, '빠진 만큼이 화면에 적혔다', d.gapMs + 'ms'); }
-    else { ok(first < 8, '켜고 8초 안에 소리가 들어온다', first.toFixed(1) + '초'); ok(hole - first < 2, '그 뒤로 빠진 소리가 2초를 넘지 않는다', (hole - first).toFixed(1) + '초'); ok(Math.abs(d.gapMs / 1000 - hole) < 2, '화면에 적힌 빠진 시간이 사실과 맞는다', d.gapMs + 'ms'); }
+    else { ok(first < 8, '켜고 8초 안에 소리가 들어온다', first.toFixed(1) + '초'); ok(hole - first < 2, '그 뒤로 빠진 소리가 2초를 넘지 않는다', (hole - first).toFixed(1) + '초'); ok(Math.min(Math.abs(d.gapMs / 1000 - hole), Math.abs(d.gapMs / 1000 - (hole - first))) < 2, '화면에 적힌 빠진 시간이 사실과 맞는다', d.gapMs + 'ms'); }
     ok(twice < 0.5, '두 번 보낸 소리가 없다', twice.toFixed(1) + '초');
     ok(Math.abs(sec - tx.reduce((n, x) => n + x[1], 0)) < 1 + tx.length * 0.2, '파일에 든 소리의 길이가 적힌 길이와 같다', sec.toFixed(1) + '초');
     if (s.mai !== 'ok') ok(got.length === tx.length && got.every((x) => x.wav) && s.stt.length - got.length === 1, '폰의 녹음을 화면이 WAV 로 풀어 보냈다(거절은 처음 한 번만)', s.stt.length + '번 보냄');

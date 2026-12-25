@@ -256,7 +256,7 @@
     if (x && x.notif !== 'ok') off.push([x.notif === 'ask' ? 'ask' : 'notif', '알림 켜기', '알림이 꺼져 있으면 녹음이 멈췄을 때 폰과 워치로 알리지 못합니다.']);
     if (x && x.bat === 'limited') off.push(['bat', '배터리 설정 열기', '폰이 이 앱의 배터리 사용을 제한하고 있어 화면이 꺼진 동안 녹음이 멈출 수 있습니다. 배터리 사용을 “제한 없음”으로 바꾸세요.']);
     return '<div id="nat-card"><div class="conn"><span class="conn-l">설치형 앱' + (x && x.ver ? ' ' + esc(x.ver) : '') + '</span><span class="conn-v">' +
-      (x ? '알림 ' + (x.notif === 'ok' ? '허용됨' : '꺼짐') + ' · 워치 ' + (w && w.pair ? (w.app ? '연결됨' : '연결됨(워치에 앱 없음)') : '없음') : '확인 중') + '</span></div>' +
+      (x ? '알림 ' + (x.notif === 'ok' ? '허용됨' : '꺼짐') + ' · 워치 ' + (w && w.pair ? (w.app ? '연결됨' : '연결됨(워치에 앱 없음)') : w === undefined ? '확인 중' : '없음') : '확인 중') + '</span></div>' +
       '<div class="conn"><span class="conn-l">자료의 사본</span><span class="conn-v">' + (NG.kept && NG.kept().at ? U.mdw(NG.kept().at) + ' ' + U.hm(NG.kept().at) : '아직 없음') + '</span></div>' +
       (x && x.free != null ? '<div class="conn"><span class="conn-l">폰의 빈 공간</span><span class="conn-v">' + (lowOf(x) ? '<b class="warn-t">' + gb(x.free) + ' · 모자람</b>' : gb(x.free)) + '</span></div>' : '') +
       off.map(function (o) { return '<div class="btn-col"><p class="hint warn-t">' + o[2] + '</p><button class="btn tonal" data-act="natSet" data-v="' + o[0] + '">' + o[1] + '</button></div>'; }).join('') + '</div>';
