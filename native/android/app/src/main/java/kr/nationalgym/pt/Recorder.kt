@@ -74,7 +74,7 @@ object Recorder {
             store.purge(System.currentTimeMillis())
             engine = Engine(store, Phone, { mic -> Variant.source(mic) ?: MicSource.open(app, am, h, mic) }, { app.noBackupFilesDir.usableSpace }) { changed(it) }
             engine.recall()
-            Tidy.plan(app, store.due())
+            plan()
             val wrist = Wrist(app); watchers.add(wrist); wrist.woke(engine.snap)
             ready.countDown()
         }
@@ -133,7 +133,7 @@ object Recorder {
             Watchdog.disarm(app)
             service?.let { service = null; it.done() }         // 곧바로 다시 켜면 새 서비스를 세우도록 먼저 비운다
             if (lock.isHeld) lock.release()
-            Tidy.plan(app, store.due())
+            plan()
         }
     }
     private var lockTill = 0L
@@ -158,7 +158,7 @@ object Recorder {
             if (service == null) { missed(rid); throw Fail("back", "서비스를 켜지 못함: $upError") }
         }
         try {
-            on { h.removeCallbacks(loop); engine.start(rid, startAt, endAt, until, mic, again); h.post(loop) }
+            on { h.removeCallbacks(loop); engine.start(rid, startAt, endAt, until, mic, again); h.post(loop); h.post { plan() } }
         } catch (e: SourceError) {
             if (!engine.snap.on) service?.let { service = null; it.done() }
             throw Fail(e.why, e.message ?: "")
@@ -183,7 +183,7 @@ object Recorder {
     fun free(rid: String, off: Long): Long { ready.await(10, TimeUnit.SECONDS); try { return store.free(rid, off) } catch (e: NoSuchRec) { throw Fail("gone", "없는 녹음") } }
     fun drop(rid: String): Boolean = on {
         if (engine.snap.on && engine.snap.rid == rid) throw Fail("err", "녹음 중에는 지울 수 없음")
-        val ok = store.drop(rid); engine.forget(rid); Tidy.plan(app, store.due()); ok
+        val ok = store.drop(rid); engine.forget(rid); plan(); ok
     }
     fun mics(): JSONArray {
         val s = engine.snap; val cur = if (s.on && s.mic != "") s.mic else Mics.pick(am, "").id
@@ -219,7 +219,9 @@ object Recorder {
     private var missed = false
 
     /** 3일이 지난 녹음을 지우고, 남은 것이 있으면 그것을 지울 때를 다시 맡긴다 */
-    fun tidy(done: () -> Unit) { h.post { Log.i(TAG, "tidy ${store.purge(System.currentTimeMillis())}"); done(); Tidy.plan(app, store.due()) } }
+    fun tidy(done: () -> Unit) { h.post { Log.i(TAG, "tidy ${store.purge(System.currentTimeMillis())}"); done(); plan() } }
+    /** 가장 오래된 녹음을 지울 때를 폰에 맡긴다(녹음 실). 켜져 있는 녹음도 넣는다: 수업 중에 배터리가 다 되어 폰이 꺼지고 그 뒤로 앱을 열지 않아도 3일이 지나면 지워지게 */
+    private fun plan() = Tidy.plan(app, listOfNotNull(store.due(), if (engine.snap.on) System.currentTimeMillis() + Store.KEEP_MS else null).minOrNull())
 
     /** 알림을 허용받은 뒤에 녹음 표시를 다시 낸다 */
     fun renote() { ready.await(10, TimeUnit.SECONDS); h.post { if (engine.snap.on) notes.ongoing(service, engine.snap) } }
