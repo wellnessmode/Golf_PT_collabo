@@ -65,7 +65,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         c.addObserver(self, selector: #selector(onReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
         c.addObserver(self, selector: #selector(onHint), name: AVAudioSession.silenceSecondaryAudioHintNotification, object: nil)
         // iOS 27 부터: 끊은 쪽이 끝났으니 이어도 좋다는 알림(이 판의 도구에는 아직 이름이 없어 글자로 듣는다)
-        c.addObserver(self, selector: #selector(onHint), name: Notification.Name("AVAudioSessionResumptionRecommendationNotification"), object: nil)
+        c.addObserver(self, selector: #selector(onOver), name: Notification.Name("AVAudioSessionResumptionRecommendationNotification"), object: nil)
         calls.setDelegate(self, queue: core)
     }
 
@@ -493,6 +493,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     @objc private func onHint(_ n: Notification) {
         core.async { [self] in if logic.on, !logic.cut.isEmpty, !opening { hold(true); tries = 0; reopen(0.3) } }
     }
+    @objc private func onOver(_ n: Notification) { core.async { self.resume(0.3) } }
     func callObserver(_ o: CXCallObserver, callChanged call: CXCall) {
         guard logic.on, !logic.cut.isEmpty else { return }
         if call.hasEnded { if !inCall { resume(0.5) } } else if logic.cut != "call" { act(logic.broke("call", at: lastAt, now: Self.ms())) }
