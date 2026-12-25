@@ -295,6 +295,7 @@
     if (S.set.onboarded && !S.set.trainer && u) { S.set.trainer = u; await M.saveSet(); }
     if (location.hash && location.hash !== '#/' && !S.set.onboarded) location.hash = '#/'; else render(false);
     if (msg) toast(msg, '', 5000);
+    if (has(AI, 'sttLogged')) AI.sttLogged();   // "로그인이 풀려 예비 엔진으로 받아쓰고 있습니다"는 말을 지운다. 남아 있으면 로그아웃을 되풀이하게 된다
     ibSync();
     al('boot');
   }

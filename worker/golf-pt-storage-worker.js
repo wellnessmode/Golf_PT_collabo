@@ -168,7 +168,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122601;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122602;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -822,12 +822,20 @@ async function handleSttPt(request, env, ctx, L, url) {
   const cmp = url.searchParams.get('cmp');   // 수업 녹음에는 이 칸이 없다(null)
   if (cmp !== null && !sttOn(env, cmp)) { L.e = 'stt-cmp-off'; return json({ error: 'stt-cmp-off', cmp: sttCmpList(env) }, 501); }
   // Groq 말고는 로그인한 PT 앱만 쓴다. 공용 열쇠는 누구나 받아 볼 수 있는 앱 파일에 들어 있어서, 그것만 보고 받으면 모르는 사람이 충전해 둔 돈을 쓸 수 있다.
-  // 로그인 표가 없거나 풀린 수업 녹음은 거절하지 않고 Groq 로 받아쓴다(글이 되지 못하는 녹음이 없게). eng=v5 에는 miss 로 알린다(w = 'login')
+  // 로그인 표가 없거나 풀린 수업 녹음은 거절하지 않고 Groq 로 받아쓴다(글이 되지 못하는 녹음이 없게). 그 때문에 건너뛴 엔진이 있으면 miss 로 알린다(w = 'login')
+  const tok = request.headers.get('X-PT-Token');   // 앱 2.1 까지는 받아쓰기에 이 표를 내지 않는다
   let who = '', whoErr = false;
-  try { const c = await ptVerify(env, request.headers.get('X-PT-Token')); who = c ? c.u : ''; } catch (e) { whoErr = true; }
+  try { const c = await ptVerify(env, tok); who = c ? c.u : ''; } catch (e) { whoErr = true; }
   const may = function (k) { return !!who || k === 'large' || k === 'turbo'; };
+  const skipped = function (k) { return whoErr ? { k: k, st: 0 } : { k: k, st: 401, w: 'login' }; };
   if (who) L.u = who;
-  if (cmp !== null && !may(cmp)) { L.e = 'stt-login'; return whoErr ? capBusy(L) : json({ error: 'stt-login' }, 403); }
+  if (cmp !== null && !may(cmp)) {
+    L.e = 'stt-login';
+    if (whoErr) return capBusy(L);
+    // 앱 2.1 의 비교 화면은 403 을 '저장 서버 오류 403'으로만 적는다. 업체의 거절과 같은 꼴로 답하면 까닭을 그대로 적는다
+    if (!tok) return json({ error: 'stt-cmp-failed', cmp: cmp, tried: [{ e: cmp, st: 409, ms: 0, w: 'login', d: '새 앱(2.2)부터 쓸 수 있습니다' }] }, 502);
+    return json({ error: 'stt-login' }, 403);
+  }
   const engQ = String(url.searchParams.get('eng') || '').toLowerCase();
   const v5 = engQ === 'v5';
   const list = v5 ? sttOrder(env) : engQ.split(',').filter(function (k, i, a) { return sttOn(env, k) && a.indexOf(k) === i; }).slice(0, 4);
@@ -851,7 +859,10 @@ async function handleSttPt(request, env, ctx, L, url) {
   const file = new File([buf], f.name, { type: f.type });   // 한 번만 만들어 모든 시도에 같이 씀
   const snd = { file: file, u8: buf };
   const tried = [], miss = [];
-  if (v5 && list.length && !may(list[0])) miss.push(whoErr ? { k: list[0], st: 0 } : { k: list[0], st: 401, w: 'login' });
+  if (v5 && list.length && !may(list[0])) miss.push(skipped(list[0]));
+  // 4판 회원의 길: 로그인이 풀려 ElevenLabs 를 건너뛰었다(표를 내지 않는 옛 앱에는 말하지 않는다: 답의 모양이 예전 그대로다)
+  if (!v5 && tok && (engQ === '' || engQ === 'auto') && env.ELEVENLABS_API_KEY && !may('scribe')) miss.push(skipped('scribe'));
+  const tell = v5 || miss.length ? miss : undefined;
   let r = null;
   if (cmp !== null) {
     r = await STT_ENG[cmp].run(env, snd, STT_CMP_MS, tried, true);
@@ -874,7 +885,7 @@ async function handleSttPt(request, env, ctx, L, url) {
   if (!r && !want.length && useGroq && !v3Full) r = await sttGroqPt(env, file, 'whisper-large-v3-turbo', STT_PT_GROQ_TURBO_MS, tried);
   if (r) {
     L.eng = r.engine;
-    return json({ v: 2, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, tried: tried, miss: v5 ? miss : undefined, usd: v5 ? r.usd : undefined }, 200);
+    return json({ v: 2, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, tried: tried, miss: tell, usd: v5 ? r.usd : undefined }, 200);
   }
   L.eng = tried.map(function (t) { return t.e + ':' + t.st; }).join(',').slice(0, 200);
   // 하나라도 '바쁨'(429·5xx·연결 실패·시간 초과) → 잠시 뒤 다시. 녹음은 앱이 그대로 들고 있다.
@@ -883,17 +894,17 @@ async function handleSttPt(request, env, ctx, L, url) {
     const full = tried.filter(function (t) { return t.st === 429; }).pop();   // 마지막 429 가 알려 준 시간(retry-after)이 있으면 그대로 전달
     const retry = (full && full.ra) || STT_PT_RETRY_S;
     // lim = 업체가 밝힌 한도(예: 'ASPH:1800' = 1시간에 소리 1,800초). 앱이 왜 기다리는지 화면에 적는다
-    return json({ error: 'stt-upstream-busy', retry: retry, lim: (full && full.lim) || '', tried: tried, miss: v5 ? miss : undefined }, 503, { 'Retry-After': String(retry) });
+    return json({ error: 'stt-upstream-busy', retry: retry, lim: (full && full.lim) || '', tried: tried, miss: tell }, 503, { 'Retry-After': String(retry) });
   }
   // 모든 시도에 '이 소리 파일을 못 읽음'이라는 증거(sttNote 의 bad)가 있을 때만 파일 문제로 본다.
   // 계정 제한·요금·까닭 모를 400 은 502 → 앱이 녹음을 그대로 두고 나중에 다시 보낸다.
   // 휴대폰의 녹음 형식을 본래 읽는 엔진(Groq·ElevenLabs)이 못 읽는다고 했을 때만: 그 형식을 모르는 엔진 하나의 말로 녹음을 버리지 않게
   if (tried.length && tried.every(function (t) { return t.bad === 1; }) && tried.some(function (t) { return /^(?:whisper|scribe)/.test(t.e); })) {
     L.e = 'stt-bad-audio';
-    return json({ error: 'stt-bad-audio', tried: tried, miss: v5 ? miss : undefined }, 422);
+    return json({ error: 'stt-bad-audio', tried: tried, miss: tell }, 422);
   }
   L.e = 'stt-upstream';
-  return json({ error: 'stt-upstream', tried: tried, miss: v5 ? miss : undefined }, 502);
+  return json({ error: 'stt-upstream', tried: tried, miss: tell }, 502);
 }
 // eng=v5 의 차례: 설정 PT_STT_ORDER(예: scribe,large,turbo) 또는 기본 차례 가운데, 이 서버에서 쓸 수 있는 엔진만.
 // 모르는 이름은 건너뛴다. 아는 이름이 하나도 없으면 적지 않은 것과 같다
@@ -929,10 +940,11 @@ async function sttByOrder(env, snd, order, t0, tried, miss) {
   return null;
 }
 // 받아쓰지 못한 엔진 하나의 까닭: { k 이름, st 마지막 답의 상태(0 = 연결 실패·시간 초과),
-//   q:1 미리 넣어 둔 잔액이 없음, w 거절한 까닭(STT_WHY), lim 업체가 밝힌 한도, fmt:1 파일 형식을 거절한 듯함(앱이 WAV 로 바꿔 한 번 더 보낸다) }
+//   q:1 미리 넣어 둔 잔액이 없음, cap:1 그것이 열쇠에 걸어 둔 한도임(sttRouterPay), w 거절한 까닭(STT_WHY), lim 업체가 밝힌 한도, fmt:1 파일 형식을 거절한 듯함(앱이 WAV 로 바꿔 한 번 더 보낸다) }
 function sttMiss(k, recs, wav) {
   const z = recs[recs.length - 1] || { st: 0 }, m = { k: k, st: z.st };
-  if (z.q || z.st === 402 || /key limit exceeded/i.test(z.raw || '')) m.q = 1;   // 뒤의 것 = OpenRouter 에서 열쇠에 걸어 둔 금액을 다 씀(403)
+  if (z.q || z.st === 402) m.q = 1;
+  if (z.cap) m.cap = 1;
   if (z.w || (z.st === 401 && !m.q)) m.w = z.w || 'key';
   if (z.lim) m.lim = z.lim;
   if (!wav && !m.q && !m.w && !m.lim && recs.some(sttFmtNo)) m.fmt = 1;
@@ -980,14 +992,14 @@ function retryAfterSec(v) {
   const n = Number(s);
   return n >= 1 ? Math.min(3600, Math.ceil(n)) : 0;
 }
-// 시간 제한이 있는 fetch. 돌려주는 값 { st(0 = 연결 실패·시간 초과), ok, text, timeout, ra(429 의 retry-after 초), rd(Groq 가 알려 주는 하루 요청 한도) }
+// 시간 제한이 있는 fetch. 돌려주는 값 { st(0 = 연결 실패·시간 초과), ok, text, timeout, ra(429·402 의 retry-after 초), rd(Groq 가 알려 주는 하루 요청 한도) }
 async function fetchTimed(url, init, ms) {
   const ac = new AbortController();
   const timer = setTimeout(function () { try { ac.abort(); } catch (e) {} }, Math.max(1, ms));
   try {
     const up = await fetch(url, { ...init, signal: ac.signal });
     const text = await up.text();
-    return { st: up.status, ok: up.ok, text: text, timeout: false, ra: up.status === 429 ? retryAfterSec(up.headers.get('retry-after')) : 0, rd: Number(up.headers.get('x-ratelimit-limit-requests')) || 0 };
+    return { st: up.status, ok: up.ok, text: text, timeout: false, ra: up.status === 429 || up.status === 402 ? retryAfterSec(up.headers.get('retry-after')) : 0, rd: Number(up.headers.get('x-ratelimit-limit-requests')) || 0 };
   } catch (e) {
     return { st: 0, ok: false, text: '', timeout: ac.signal.aborted };
   } finally {
@@ -1261,6 +1273,19 @@ function geminiText(o) {
   return out.join(' ');
 }
 // 엔진 F — OpenRouter 를 거쳐 부르는 유료 엔진(열쇠 하나로 여러 업체)
+// OpenRouter 는 돈 때문에 거절한 까닭을 metadata.limit_source 에 적는다. 같은 까닭이 402 로도 403 으로도 온다:
+//   openrouter_credits = 충전한 돈이 없음(q)
+//   openrouter_key_limit, 그 밖에 계정에 걸어 둔 한도 = 한도를 다 씀(q 와 cap. 충전해도 풀리지 않고 한도를 올려야 한다)
+//   openrouter_in_flight_budget = 잔액은 있는데 한꺼번에 보낸 것이 많아 잠깐 막음 → 바쁨(429)과 같다
+const STT_OR_SRC_RE = /"limit_source"\s*:\s*"([a-z_]+)"/i, STT_OR_CAP_RE = /key limit exceeded/i;
+function sttRouterPay(rec, r) {
+  if (r.st !== 402 && r.st !== 403) return;
+  const src = (STT_OR_SRC_RE.exec(r.text || '') || ['', ''])[1];
+  if (/in_flight/i.test(src)) { delete rec.q; rec.st = r.st = 429; return; }
+  const cap = src ? !/credits/i.test(src) : STT_OR_CAP_RE.test(r.text || '');
+  if (src || cap) rec.q = 1;
+  if (cap) rec.cap = 1;
+}
 async function sttRouterPt(env, snd, model, ms, tried) {
   const until = Date.now() + ms;
   // 소리를 남기지 않는 곳(zdr)이 있는 모델은 먼저 그곳으로만 보내고, 그런 곳이 없다는 답이면 '학습에 쓰지 않는 곳'까지 넓힌다
@@ -1293,6 +1318,7 @@ async function sttRouterPt(env, snd, model, ms, tried) {
       rec.st = r.st = Number(no.code) >= 400 ? Number(no.code) : 502;   // 업체의 실패를 200 으로 전하는 일이 있다: 빈 글로 보지 않는다
     }
     sttNote(rec, r, env);
+    sttRouterPay(rec, r);
     if (zdr && rec.w === 'data') zdr = false;
     else if (form && !rec.w && !rec.q && !rec.bad && (r.st === 400 || r.st === 415 || r.st === 422)) form = false;   // 파일로 보내는 모양을 받지 않으면 JSON 으로 한 번 더
     else return null;
@@ -2013,15 +2039,16 @@ async function ptIssue(env, u, v) {
   const claims = { u: u, iat: now, exp: now + PT_TOKEN_TTL_MS, v: v };
   return { token: await ptSign(env, claims), exp: claims.exp };
 }
-// 맞는 토큰이면 {u, exp, v}, 아니면 null
+// 맞는 토큰이면 {u, exp, v}, 아니면 null. 저장소를 읽지 못해 확인할 수 없으면 던진다
 async function ptVerify(env, tok) {
   if (typeof tok !== 'string' || tok.length > 1024) return null;
   const parts = tok.split('.');
   if (parts.length !== 3 || parts[0] !== 'ptk1') return null;
   const sig = b64ToBytes(parts[2]);
   if (!sig) return null;
+  const key = await ptHmacKey(env);   // 읽지 못하면 던진다: 저장소가 잠깐 안 된 것을 '틀린 토큰'으로 답하면 멀쩡한 로그인이 풀린다
   let ok = false;
-  try { ok = await crypto.subtle.verify('HMAC', await ptHmacKey(env), sig, new TextEncoder().encode('ptk1.' + parts[1])); } catch (e) { ok = false; }
+  try { ok = await crypto.subtle.verify('HMAC', key, sig, new TextEncoder().encode('ptk1.' + parts[1])); } catch (e) { ok = false; }
   if (!ok) return null;
   let c = null;
   try { c = JSON.parse(new TextDecoder().decode(b64ToBytes(parts[1]))); } catch (e) { c = null; }
@@ -2251,7 +2278,7 @@ async function ptPushJob(request, env, L, say) {
   const op = L.op = b.op;
   if (typeof b.dev !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(b.dev)) return bad();
   if (!env.BUCKET) { L.e = 'pt-push-off'; return say(json({ error: 'pt-push-off' }, 501)); }
-  const c = await r2Try(async function () { await ptHmacKey(env); return ptVerify(env, b.t); });   // 서명 열쇠를 먼저 읽는다: 저장소가 잠깐 안 된 것을 '틀린 토큰'으로 답하지 않게
+  const c = await r2Try(function () { return ptVerify(env, b.t); });
   if (!c) { L.e = 'pt-token'; return say(json({ error: 'unauthorized' }, 401)); }
   L.u = c.u; L.auth = 'pt';
   const i = ptIdx(c.u);

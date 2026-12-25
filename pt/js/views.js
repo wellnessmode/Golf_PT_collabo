@@ -1117,6 +1117,7 @@
     var who = t.k === 'scribe' ? 'ElevenLabs' : 'Microsoft MAI';
     if (t.w === 'login') return '로그인이 풀려' + use + '로그아웃했다가 다시 로그인하세요.';
     if (t.w === 'no') return who + '가 받아쓰지 못해' + use + '설정의 받아쓰기 비교에서 까닭을 볼 수 있습니다.';
+    if (t.w === 'cap') return 'OpenRouter 열쇠에 걸어 둔 한도를 다 써' + use + 'openrouter.ai 의 API Keys 에서 한도를 올리세요. 충전만으로는 풀리지 않습니다.';
     if (t.w === 'big') return who + '에 보낼 큰 파일이 저장 서버를 지나지 못해' + use + '앱이 때를 두고 다시 해 봅니다.';
     return t.w === 'key' ? co + ' 열쇠가 맞지 않아' + use + '서버의 ' + (t.or ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.' : '받아쓰기 잔액이 없어' + use + co + ' 를 충전하세요.';
   };

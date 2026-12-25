@@ -126,7 +126,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122601, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order() }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
+    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122602, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order() }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
   }
 
   // ---------- POST /stt ----------
