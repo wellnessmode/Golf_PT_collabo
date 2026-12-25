@@ -10,6 +10,7 @@
 //   POST   /stt      → 음성(오디오 바이너리) → 텍스트 (Groq Whisper, 한국어, 하루 상한)
 //   POST   /claude (+ X-PT-Token, 새 모델 이름) → PT 수업일지 앱 전용 새 AI 모델 길 (본문 ≤600KB·출력 ≤32000 토큰·하루 상한 따로, stream:true 면 흘려보내기)
 //   POST   /stt?app=pt → PT 수업일지 앱 전용 받아쓰기 v2 (ElevenLabs Scribe → Groq large-v3 → Groq turbo, 힌트 문장 없음)
+//   POST   /stt?app=pt&cmp=<이름> → PT 앱 설정의 "받아쓰기 비교": 고른 엔진 하나로만 받아씀(다른 엔진으로 넘어가지 않음). 이름은 STT_CMP 표
 //   GET    /__ver    → 이 워커가 무엇을 할 수 있는지(받아쓰기 엔진·PT 용 AI 모델 목록). 열쇠 값은 절대 내보내지 않음
 //   GET    /__list   → R2 객체 목록 (관리자 스토리지 진단)
 //   POST   /db       → DB 쓰기 프록시 — 기본 꺼짐(410). DB_PROXY_ENABLED=1 일 때만, 직원 토큰 필수
@@ -64,6 +65,10 @@
 //   ── PT 수업일지 2.0 (모두 선택. 하나도 안 넣어도 PT 앱은 Groq large-v3 + 새 AI 모델로 동작, 골프 앱은 그대로) ──
 //   ELEVENLABS_API_KEY   (새 Secret, 선택) PT 앱 받아쓰기 1순위 엔진(ElevenLabs Scribe). 없으면 Groq 만 사용
 //   PT_SCRIBE_MODEL      Scribe 모델 이름 (기본 scribe_v3)
+//   AI                   (Workers AI 바인딩, 선택) 받아쓰기 비교에 Cloudflare 의 Whisper 를 넣는다. 설정 > Bindings 에서 이름 AI 로 붙임(열쇠 없음)
+//   OPENROUTER_API_KEY   (Secret, 선택) 받아쓰기 비교에 유료 엔진 셋(Microsoft MAI, OpenAI, ElevenLabs)을 넣는다
+//   GEMINI_API_KEY       (Secret, 선택) 받아쓰기 비교에 구글 Gemini Transcribe 를 넣는다
+//   GOLF_STT_MODEL       (선택) 값이 large-v3 일 때만 골프 앱 받아쓰기를 새 길로(large-v3 먼저, 안 되면 turbo). 비우면 예전과 똑같음
 //   PT_STT_DAILY_CAP     /stt?app=pt 하루 최대 횟수 (기본 3000. 골프 앱 STT_DAILY_CAP 과 따로 셈)
 //   PT_AI_DAILY_CAP      PT 앱 새 AI 모델 하루 최대 횟수 (기본 600. 골프 앱 AI_DAILY_CAP 과 따로 셈)
 //   PT_AI_MODELS         PT 앱에 허용할 새 AI 모델, 쉼표로 구분 (기본 claude-opus-5-6, claude-opus-5-5, claude-sonnet-5-6, claude-haiku-5-5)
@@ -71,7 +76,7 @@
 //   ※ PT 앱 계정·토큰 서명 열쇠는 R2 '__meta/ptacct/<번호>.json'·'__meta/ptkey.json' 에, 인바디 연결 코드는
 //     '__meta/ptib.json' 에, AI 토큰 사용량은 '__meta/aiuse/<날짜>.json' 에 둡니다(모두 공개 GET·PUT 불가).
 //   ※ 하루 상한은 한국시간 날짜 기준이며, R2 의 '__meta/ai/<날짜>'·'__meta/stt/<날짜>' 에 횟수를 적습니다.
-//     (PT 2.0 전용 횟수는 '__meta/ai-pt/<날짜>'·'__meta/stt-pt/<날짜>' 에 따로 적습니다.)
+//     (PT 2.0 전용 횟수는 '__meta/ai-pt/<날짜>'·'__meta/stt-pt/<날짜>' 에, 받아쓰기 비교는 엔진마다 '__meta/stt-cmp-<엔진>/<날짜>' 에 따로 적습니다.)
 //     Anthropic·Groq 를 부르기 전에 횟수를 '조건부 쓰기'(그사이 다른 요청이 썼으면 다시 읽고 재시도)로 먼저 올리므로
 //     동시에 몰려도 상한을 넘지 않습니다. 횟수를 읽거나 쓰지 못하면(4초 재시도 후) 그 요청은 503 {error:'cap-busy'}
 //     로 거절(비용 보호 우선 — 앱 녹음 변환은 1번 다시 시도하고, 그래도 안 되면 녹음 원본을 보관).
@@ -157,7 +162,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122201;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122501;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -200,6 +205,10 @@ const AI_V2_BETA = 'server-side-fallback-2026-07-01';
 const STT_PT_SCRIBE_MS = 30000;          // Scribe 에 쓰는 시간 합계(다시 보내기 포함)
 const STT_PT_GROQ_MS = 20000;            // Groq large-v3
 const STT_PT_GROQ_TURBO_MS = 15000;      // Groq large-v3-turbo
+const STT_CMP_MS = 45000;                // 받아쓰기 비교에서 엔진 하나에 주는 시간
+const STT_CMP_CAP = 300;                 //   엔진 하나를 비교에 부를 수 있는 하루 횟수(수업 받아쓰기 횟수와 따로 센다)
+const STT_PT_ENG_MS = 30000;             // 앱이 엔진을 정해 보낸 요청(eng=)에서 엔진 하나에 주는 시간
+const STT_PT_ALL_MS = 65000;             //   그 요청 하나의 시간 합계(앱은 75초를 기다린다)
 const STT_PT_RETRY_S = 120;              // '바쁨' 답에 적는 기본 재시도 간격(초). 엔진이 retry-after 를 주면 그 값
 
 const BAY_SRC = 'bay[A-Za-z0-9_-]{1,29}';
@@ -658,6 +667,42 @@ async function legacyAgentDb(request, env, L, A) {
 }
 // ────────────────────────────────────────────────────────
 
+const GOLF_HINT = '골프 레슨입니다. 그립, 어드레스, 셋업, 정렬, 백스윙, 탑, 전환, 다운스윙, 임팩트, 릴리스, 팔로우스루, 피니시, 템포, 리듬, 스윙 플레인, 온플레인, 샬로잉, 코킹, 힌징, 라그, 캐스팅, 오버더탑, 인아웃, 아웃인, 스웨이, 슬라이드, 히프턴, 체중이동, 로테이션, 클럽페이스, 페이스앵글, 어택앵글, 로프트, 다이나믹로프트, 스매시팩터, 볼스피드, 클럽스피드, 캐리, 토탈, 스핀, 런치앵글, 드로우, 페이드, 훅, 슬라이스, 뒤땅, 탑볼, 생크, 드라이버, 우드, 유틸리티, 아이언, 웨지, 퍼터, 어프로치, 치핑, 피칭, 벙커샷, 퍼팅.';
+const GOLF_V3_MS = 18000, GOLF_TURBO_MS = 12000;   // 합쳐서 30초: 골프 앱은 35초에서 끊는다
+// 골프 받아쓰기 새 길: large-v3 → 안 되면(한도·오류·시간 초과) turbo. 힌트는 기존과 같음.
+// 반복·무음으로 버린 조각은 어떤 때도 되살리지 않고, 신뢰도만 낮은 조각은 남는 글이 없을 때만 되살린다.
+async function sttGolfV3(env, file, L) {
+  const plan = [['whisper-large-v3', GOLF_V3_MS], ['whisper-large-v3-turbo', GOLF_TURBO_MS]];
+  let last = 0;
+  for (const [model, ms] of plan) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('model', model);
+    fd.append('language', 'ko');
+    fd.append('response_format', 'verbose_json');
+    fd.append('temperature', '0');
+    fd.append('prompt', GOLF_HINT);
+    const r = await fetchTimed('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + env.GROQ_API_KEY }, body: fd,
+    }, ms);
+    last = r.st;
+    if (!r.ok) continue;
+    let out = null; try { out = JSON.parse(r.text); } catch (e) {}
+    if (!out || typeof out !== 'object') continue;
+    L.eng = model;
+    return json({ text: golfText(out) }, 200);
+  }
+  L.e = 'upstream';
+  return json({ error: 'groq ' + last }, 502);
+}
+function golfText(out) {
+  if (!Array.isArray(out.segments) || !out.segments.length) return (out.text || '').trim();
+  const num = function (v) { return typeof v === 'number' ? v : 0; };
+  const join = function (a) { return a.map(function (s) { return (s.text || '').trim(); }).filter(Boolean).join(' ').trim(); };
+  const soft = out.segments.filter(function (s) { return !(num(s.no_speech_prob) > 0.8 && num(s.avg_logprob) < -0.6) && !(num(s.compression_ratio) > 2.6); });
+  return join(soft.filter(function (s) { return !(num(s.avg_logprob) < -1.0); })) || join(soft);
+}
+
 // ── 음성 → 텍스트 (/stt) — Groq Whisper, 한국어 ─────────
 async function handleStt(request, env, ctx, L, url) {
   if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
@@ -683,6 +728,10 @@ async function handleStt(request, env, ctx, L, url) {
     return json({ error: 'daily-cap', detail: '오늘 음성 변환 한도(' + cap + '회)를 다 썼습니다. 녹음 원본은 보관됩니다.' }, 429, { 'Retry-After': String(secondsToKstMidnight()) });
   }
   const ext = ct.indexOf('webm') !== -1 ? 'webm' : (ct.indexOf('mp4') !== -1 ? 'm4a' : 'audio');
+  // 스위치 GOLF_STT_MODEL=large-v3 일 때만 골프 앱 요청을 새 길로. 힌트 헤더가 있는 요청(예전 PT 앱)은 스위치와 상관없이 아래 기존 길.
+  if (String(env.GOLF_STT_MODEL || '').trim() === 'large-v3' && !request.headers.get('X-STT-Prompt')) {
+    return sttGolfV3(env, new File([buf], 'rec.' + ext, { type: ct }), L);
+  }
   const fd = new FormData();
   fd.append('file', new File([buf], 'rec.' + ext, { type: ct }));
   fd.append('model', 'whisper-large-v3-turbo');
@@ -693,7 +742,7 @@ async function handleStt(request, env, ctx, L, url) {
   // (헤더 prompt 는 URL 인코딩되어 옴 → 디코드. 없으면 기본 골프 사전)
   let bodyPrompt = '';
   try { const rawP = request.headers.get('X-STT-Prompt'); if (rawP) bodyPrompt = decodeURIComponent(rawP); } catch (e) {}
-  fd.append('prompt', bodyPrompt || '골프 레슨입니다. 그립, 어드레스, 셋업, 정렬, 백스윙, 탑, 전환, 다운스윙, 임팩트, 릴리스, 팔로우스루, 피니시, 템포, 리듬, 스윙 플레인, 온플레인, 샬로잉, 코킹, 힌징, 라그, 캐스팅, 오버더탑, 인아웃, 아웃인, 스웨이, 슬라이드, 히프턴, 체중이동, 로테이션, 클럽페이스, 페이스앵글, 어택앵글, 로프트, 다이나믹로프트, 스매시팩터, 볼스피드, 클럽스피드, 캐리, 토탈, 스핀, 런치앵글, 드로우, 페이드, 훅, 슬라이스, 뒤땅, 탑볼, 생크, 드라이버, 우드, 유틸리티, 아이언, 웨지, 퍼터, 어프로치, 치핑, 피칭, 벙커샷, 퍼팅.');
+  fd.append('prompt', bodyPrompt || GOLF_HINT);
   let up, txt;
   try {
     up = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -747,18 +796,24 @@ async function handleStt(request, env, ctx, L, url) {
 // 기존 길과 다른 점: ① 힌트 문장(prompt)을 어떤 엔진에도 보내지 않는다(X-STT-Prompt 무시) — 조용한 구간에서
 //   힌트에 적힌 운동 이름이 그대로 받아써지던 문제. ② 조각이 전부 헛인식으로 걸러지면 원문으로 되돌리지 않고 빈 글.
 // ③ 모든 엔진 호출에 시간 제한. ④ 실패 이유를 나눠서 알려 줌(503 잠시 뒤 다시 · 422 소리 파일 문제 · 502 그 밖).
+// eng= 로 엔진을 정해 보낼 수 있다: groq = Groq 만, 엔진 이름을 쉼표로 이은 것(예: cf,large) = 적힌 차례대로 그 엔진만.
+//   모르는 이름이나 이 서버에 없는 엔진만 적혀 있으면 Groq 로 받아쓴다(Scribe 로는 보내지 않는다).
 // 응답: { v:2, text, engine, dur, turns:[{s,e,sp?,t}], ev:[], kept, dropped, tried:[{e,st,ms}] }
 async function handleSttPt(request, env, ctx, L, url) {
+  const cmp = url.searchParams.get('cmp');   // 수업 녹음에는 이 칸이 없다(null)
+  if (cmp !== null && !sttOn(env, cmp)) { L.e = 'stt-cmp-off'; return json({ error: 'stt-cmp-off', cmp: sttCmpList(env) }, 501); }
   const engQ = String(url.searchParams.get('eng') || '').toLowerCase();
-  const useScribe = !!env.ELEVENLABS_API_KEY && engQ !== 'groq';   // eng=groq = 새 동의서 전 회원 → Scribe 로 보내지 않음
+  const want = engQ.split(',').filter(function (k, i, a) { return sttOn(env, k) && a.indexOf(k) === i; }).slice(0, 4);
+  const useScribe = !!env.ELEVENLABS_API_KEY && (engQ === '' || engQ === 'auto');   // eng=groq = 새 동의서 전 회원 → Scribe 로 보내지 않음
   const useGroq = !!env.GROQ_API_KEY;
-  if (!useScribe && !useGroq) return json({ error: 'stt-not-configured' }, 501);
+  if (cmp === null && !want.length && !useScribe && !useGroq) return json({ error: 'stt-not-configured' }, 501);
   const ct = request.headers.get('content-type') || 'audio/mp4';
-  const buf = await readBodyLimited(request, STT_BODY_MAX);
+  const buf = await readBodyLimited(request, STT_BODY_MAX, true);
   if (buf === null) { L.e = 'too-large'; return json({ error: 'audio too large (24MB max)' }, 413); }
   if (!buf.byteLength) return json({ error: 'empty audio' }, 400);   // 준비 확인 — 횟수에 안 셈
-  const cap = capOf(env.PT_STT_DAILY_CAP, 3000);
-  const c = await takeDaily(env, ctx, 'stt-pt', cap);
+  // 비교는 여러 엔진을 한꺼번에 부른다. 한 칸에 같이 세면 'R2 는 한 키에 1초 한 번만 쓴다'는 제한에 걸려 몇 엔진이 거절되므로 엔진마다 따로 센다
+  const cap = cmp === null ? capOf(env.PT_STT_DAILY_CAP, 3000) : STT_CMP_CAP;
+  const c = await takeDaily(env, ctx, cmp === null ? 'stt-pt' : 'stt-cmp-' + cmp, cap);
   if (!c.ok && c.busy) return capBusy(L);
   if (!c.ok) {
     L.e = 'daily-cap';
@@ -766,14 +821,27 @@ async function handleSttPt(request, env, ctx, L, url) {
   }
   const f = sttSniff(buf, ct);
   const file = new File([buf], f.name, { type: f.type });   // 한 번만 만들어 모든 시도에 같이 씀
+  const snd = { file: file, u8: buf };
   const tried = [];
   let r = null;
-  if (useScribe) r = await sttScribe(env, file, tried);
-  if (!r && useGroq) r = await sttGroqPt(env, file, 'whisper-large-v3', STT_PT_GROQ_MS, tried);
+  if (cmp !== null) {
+    r = await STT_ENG[cmp].run(env, snd, STT_CMP_MS, tried, true);
+    L.eng = 'cmp:' + cmp + (r ? '' : ':' + tried.map(function (t) { return t.st; }).join(','));
+    if (r) return json({ v: 2, cmp: cmp, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, usd: r.usd, tried: tried }, 200);
+    L.e = 'stt-cmp-failed';
+    // at = 이 요청을 처리한 Cloudflare 지점(공항 이름). 홍콩(HKG)이면 구글·OpenAI 가 거절할 수 있다
+    return json({ error: 'stt-cmp-failed', cmp: cmp, tried: tried, at: String((request.cf && request.cf.colo) || '') }, 502);
+  }
+  if (want.length) {
+    const until = Date.now() + STT_PT_ALL_MS;
+    for (let i = 0; i < want.length && !r && until - Date.now() > 1000; i++) r = await STT_ENG[want[i]].run(env, snd, Math.min(until - Date.now(), STT_PT_ENG_MS), tried);
+  }
+  if (!r && !want.length && useScribe) r = await sttScribe(env, file, tried, STT_PT_SCRIBE_MS);
+  if (!r && !want.length && useGroq) r = await sttGroqPt(env, file, 'whisper-large-v3', STT_PT_GROQ_MS, tried);
   // Groq 는 소리 길이 한도를 모델마다 따로 센다. large-v3 한도가 찼다고(429) turbo 로 넘기면 골프 앱이 쓰는 turbo 한도를
   // PT 녹음이 먹어 버린다 → 429 면 여기서 멈추고 '바쁨'으로 답한다. turbo 는 large-v3 가 다른 까닭으로 실패했을 때만.
   const v3Full = tried.some(function (t) { return t.e === 'whisper-large-v3' && t.st === 429; });
-  if (!r && useGroq && !v3Full) r = await sttGroqPt(env, file, 'whisper-large-v3-turbo', STT_PT_GROQ_TURBO_MS, tried);
+  if (!r && !want.length && useGroq && !v3Full) r = await sttGroqPt(env, file, 'whisper-large-v3-turbo', STT_PT_GROQ_TURBO_MS, tried);
   if (r) {
     L.eng = r.engine;
     return json({ v: 2, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, tried: tried }, 200);
@@ -784,17 +852,35 @@ async function handleSttPt(request, env, ctx, L, url) {
     L.e = 'stt-upstream-busy';
     const full = tried.filter(function (t) { return t.st === 429; }).pop();   // 마지막 429 가 알려 준 시간(retry-after)이 있으면 그대로 전달
     const retry = (full && full.ra) || STT_PT_RETRY_S;
-    return json({ error: 'stt-upstream-busy', retry: retry, tried: tried }, 503, { 'Retry-After': String(retry) });
+    // lim = 업체가 밝힌 한도(예: 'ASPH:1800' = 1시간에 소리 1,800초). 앱이 왜 기다리는지 화면에 적는다
+    return json({ error: 'stt-upstream-busy', retry: retry, lim: (full && full.lim) || '', tried: tried }, 503, { 'Retry-After': String(retry) });
   }
   // 모든 시도에 '이 소리 파일을 못 읽음'이라는 증거(sttNote 의 bad)가 있을 때만 파일 문제로 본다.
-  // 계정 제한·요금·까닭 모를 400 은 502 → 앱이 녹음을 그대로 두고 나중에 다시 보낸다
-  if (tried.length && tried.every(function (t) { return t.bad === 1; })) {
+  // 계정 제한·요금·까닭 모를 400 은 502 → 앱이 녹음을 그대로 두고 나중에 다시 보낸다.
+  // 휴대폰의 녹음 형식을 본래 읽는 엔진(Groq·ElevenLabs)이 못 읽는다고 했을 때만: 그 형식을 모르는 엔진 하나의 말로 녹음을 버리지 않게
+  if (tried.length && tried.every(function (t) { return t.bad === 1; }) && tried.some(function (t) { return /^(?:whisper|scribe)/.test(t.e); })) {
     L.e = 'stt-bad-audio';
     return json({ error: 'stt-bad-audio', tried: tried }, 422);
   }
   L.e = 'stt-upstream';
   return json({ error: 'stt-upstream', tried: tried }, 502);
 }
+// 받아쓰기 엔진 표. 비교 화면(cmp=)과, 앱이 엔진을 정해 보내는 요청(eng=)이 쓴다.
+// on = 이 서버에서 쓸 수 있는가(열쇠나 바인딩이 있는가), run = 그 엔진 하나로만 받아쓰기(실패하면 null, 까닭은 tried)
+// only = 비교 중: 이름이 비슷한 옛 모델로 대신 받아쓰지 않는다(화면의 이름과 다른 엔진의 점수가 되므로)
+const STT_ENG = {
+  turbo:  { on: function (env) { return !!env.GROQ_API_KEY; }, run: function (env, snd, ms, tried) { return sttGroqPt(env, snd.file, 'whisper-large-v3-turbo', ms, tried); } },
+  large:  { on: function (env) { return !!env.GROQ_API_KEY; }, run: function (env, snd, ms, tried) { return sttGroqPt(env, snd.file, 'whisper-large-v3', ms, tried); } },
+  cf:     { on: function (env) { return !!env.AI && typeof env.AI.run === 'function'; }, run: function (env, snd, ms, tried) { return sttCfPt(env, snd, ms, tried); } },
+  gemini: { on: function (env) { return !!env.GEMINI_API_KEY; }, run: function (env, snd, ms, tried) { return sttGeminiPt(env, snd, ms, tried); } },
+  mai:    { on: function (env) { return !!env.OPENROUTER_API_KEY; }, run: function (env, snd, ms, tried) { return sttRouterPt(env, snd, 'microsoft/mai-transcribe-2.5', ms, tried); } },
+  // ElevenLabs 열쇠가 있으면 바로, 없으면 OpenRouter 를 거쳐
+  scribe: { on: function (env) { return !!(env.ELEVENLABS_API_KEY || env.OPENROUTER_API_KEY); }, run: function (env, snd, ms, tried, only) { return env.ELEVENLABS_API_KEY ? sttScribe(env, snd.file, tried, ms, only) : sttRouterPt(env, snd, 'elevenlabs/scribe-v3', ms, tried); } },
+  gpt:    { on: function (env) { return !!env.OPENROUTER_API_KEY; }, run: function (env, snd, ms, tried) { return sttRouterPt(env, snd, 'openai/gpt-transcribe', ms, tried); } },
+};
+function sttOn(env, k) { return Object.prototype.hasOwnProperty.call(STT_ENG, k) && STT_ENG[k].on(env); }
+// 이 서버에서 비교할 수 있는 엔진 이름들
+function sttCmpList(env) { return Object.keys(STT_ENG).filter(function (k) { return STT_ENG[k].on(env); }); }
 // 파일 머리글로 형식을 알아낸다 (앱이 보낸 Content-Type 은 믿지 않음 — 아이폰이 mp4 를 webm 이라 보내는 일이 있음)
 function sttSniff(buf, ct) {
   const b = buf;
@@ -807,21 +893,21 @@ function sttSniff(buf, ct) {
   const ext = ct.indexOf('webm') !== -1 ? 'webm' : (ct.indexOf('mp4') !== -1 ? 'm4a' : 'audio');   // 기존 길과 같은 규칙
   return { name: 'rec.' + ext, type: ct };
 }
-// retry-after 머리글 → 초(1~3600 의 숫자일 때만, 아니면 0)
+// retry-after 머리글 → 초(숫자가 아니면 0). 하루 한도처럼 몇 시간 뒤라고 해도 1시간까지만 적는다
 function retryAfterSec(v) {
   const s = String(v == null ? '' : v).trim();
   if (!/^\d+(?:\.\d+)?$/.test(s)) return 0;
   const n = Number(s);
-  return n >= 1 && n <= 3600 ? Math.ceil(n) : 0;
+  return n >= 1 ? Math.min(3600, Math.ceil(n)) : 0;
 }
-// 시간 제한이 있는 fetch. 돌려주는 값 { st(0 = 연결 실패·시간 초과), ok, text, timeout, ra(429 의 retry-after 초) }
+// 시간 제한이 있는 fetch. 돌려주는 값 { st(0 = 연결 실패·시간 초과), ok, text, timeout, ra(429 의 retry-after 초), rd(Groq 가 알려 주는 하루 요청 한도) }
 async function fetchTimed(url, init, ms) {
   const ac = new AbortController();
   const timer = setTimeout(function () { try { ac.abort(); } catch (e) {} }, Math.max(1, ms));
   try {
     const up = await fetch(url, { ...init, signal: ac.signal });
     const text = await up.text();
-    return { st: up.status, ok: up.ok, text: text, timeout: false, ra: up.status === 429 ? retryAfterSec(up.headers.get('retry-after')) : 0 };
+    return { st: up.status, ok: up.ok, text: text, timeout: false, ra: up.status === 429 ? retryAfterSec(up.headers.get('retry-after')) : 0, rd: Number(up.headers.get('x-ratelimit-limit-requests')) || 0 };
   } catch (e) {
     return { st: 0, ok: false, text: '', timeout: ac.signal.aborted };
   } finally {
@@ -832,15 +918,32 @@ async function fetchTimed(url, init, ms) {
 const STT_CFG_RE = /model|decommission|response_format|verbose|api[ _-]?key|unauthori[sz]|permission|quota|billing|credit|subscription|organi[sz]ation|account|restricted|suspended|blocked|spend|payment|rate[ _-]?limit/i;
 // 업체가 '이 소리 파일을 못 읽는다'고 분명히 말한 글. 앱은 422 를 받으면 그 구간의 녹음을 지우므로, 이 증거가 없으면 422 로 답하지 않는다
 const STT_BAD_RE = /(?:could not|couldn't|cannot|can't|unable to|failed to) (?:process|decode|read|open|parse)\b.{0,30}\b(?:file|audio|media)\b|valid (?:media|audio) file|\bcorrupt|too[ _]short|invalid[ _]?(?:audio|file|media|content(?![ _-]?type))|unsupported[ _](?:audio|file|media|format)|must be one of the following types/i;
+const STT_PAY_RE = /quota[_ ]?exceeded|exceeds your quota|insufficient[_ ](?:quota|credit|fund|balance)|(?:not enough|no|out of) credits?|payment[_ ]required/i;
+// 업체가 밝힌 한도. Groq: "... on seconds of audio per hour (ASPH): Limit 1800, Used 1790". Cloudflare: 하루 무료 몫(10,000 뉴런)을 다 씀
+const STT_LIM_RE = /\(([A-Z]{3,5})\): Limit (\d+)/;
+const STT_CFDAY_RE = /daily free allocation/i;
+// 거절한 까닭. geo = 서버가 있는 나라의 요청을 받지 않음, phone = 계정의 본인 확인이 필요, data = '학습에 쓰지 않음' 조건으로는 쓸 수 없음, key = 열쇠가 틀림,
+// free = 열쇠는 맞지만 무료 계정이라 막음(ElevenLabs 는 여러 사람이 함께 쓰는 서버 주소에서 온 무료 계정의 요청을 401 로 막는다)
+const STT_WHY = [
+  ['geo', /location is not supported|unsupported[_ ]country|country, region,? or territory|(?:not available|unavailable) in (?:your|this) (?:region|country)/i],
+  ['phone', /verification_required/i],
+  ['data', /data policy|data_collection|zero data retention|\bzdr\b/i],
+  ['free', /unusual[_ ]activity/i],
+  ['key', /api[_ ]?key[_ ](?:not[_ ]valid|invalid)|invalid[_ ]api[_ ]key/i],
+];
 function sttNote(rec, r, env) {
   if (r.ra) rec.ra = r.ra;
+  const lim = STT_LIM_RE.exec(r.text || ''), why = STT_WHY.filter(function (w) { return w[1].test(r.text || ''); })[0];
+  if (lim) rec.lim = lim[1] + ':' + lim[2]; else if (STT_CFDAY_RE.test(r.text || '')) rec.lim = 'CFDAY:10000';
+  if (why) rec.w = why[0];
+  if (STT_PAY_RE.test(r.text || '')) rec.q = 1;   // 남은 사용량·잔액이 없음 (ElevenLabs 는 이것도 401 로 답한다)
   if (r.st === 401 || r.st === 403) return;
   let d = String(r.text || '');
-  [env.ELEVENLABS_API_KEY, env.GROQ_API_KEY].forEach(function (k) {
+  [env.ELEVENLABS_API_KEY, env.GROQ_API_KEY, env.OPENROUTER_API_KEY, env.GEMINI_API_KEY].forEach(function (k) {
     const v = k == null ? '' : String(k);
     if (v.length >= 4) d = d.split(v).join('***');
   });
-  d = d.replace(/\borg_[A-Za-z0-9]+/g, 'org_***').replace(/\s+/g, ' ').trim().slice(0, 160);
+  d = d.replace(/\b(org_|user_(?=\w{8}))\w+/g, '$1***').replace(/\s+/g, ' ').trim().slice(0, 160);
   if (d) rec.d = d;
   // 판단은 자르지 않은 본문으로 한다
   if (STT_CFG_RE.test(r.text)) rec.cfg = 1;   // 모델·형식·요금·계정 문제로 보임 → '소리 파일 문제'로 치지 않음
@@ -848,13 +951,13 @@ function sttNote(rec, r, env) {
 }
 function sec1(x) { return Math.round((Number(x) || 0) * 10) / 10; }
 // 엔진 A — ElevenLabs Scribe. 성공하면 결과, 아니면 null (tried 에 시도 기록)
-async function sttScribe(env, file, tried) {
+async function sttScribe(env, file, tried, ms, only) {
   const custom = String(env.PT_SCRIBE_MODEL == null ? '' : env.PT_SCRIBE_MODEL).trim();
   const first = custom || 'scribe_v3';
   // 400·404·422 일 때만 다음 단계로: 같은 모델 최소 요청 → (기본 모델이었다면) scribe_v2 → scribe_v1
   const plan = [{ m: first, full: true }, { m: first, full: false }];
-  if (!custom) plan.push({ m: 'scribe_v2', full: false }, { m: 'scribe_v1', full: false });
-  const until = Date.now() + STT_PT_SCRIBE_MS;
+  if (!custom && !only) plan.push({ m: 'scribe_v2', full: false }, { m: 'scribe_v1', full: false });
+  const until = Date.now() + ms;
   for (let i = 0; i < plan.length; i++) {
     const p = plan[i];
     const left = until - Date.now();
@@ -956,11 +1059,11 @@ async function sttGroqPt(env, file, model, ms, tried) {
       body: fd,
     }, left);
     const rec = { e: model, st: r.st, ms: Date.now() - t0 };
+    if (r.rd) rec.rd = r.rd;
     tried.push(rec);
     if (r.ok) {
-      let out = null;
-      try { out = JSON.parse(r.text); } catch (e) { out = null; }
-      if (!out || typeof out !== 'object' || Array.isArray(out)) { rec.err = 'parse'; return null; }
+      const out = objOf(r.text);
+      if (!out) { rec.err = 'parse'; return null; }
       return groqPtResult(model, out);
     }
     if (r.st === 0) { rec.err = r.timeout ? 'timeout' : 'network'; return null; }
@@ -970,6 +1073,149 @@ async function sttGroqPt(env, file, model, ms, tried) {
     return null;
   }
   return null;
+}
+function objOf(text) { let o = null; try { o = JSON.parse(text); } catch (e) { o = null; } return o && typeof o === 'object' && !Array.isArray(o) ? o : null; }
+function b64Of(u8) {
+  if (typeof u8.toBase64 === 'function') return u8.toBase64();
+  let t = '';
+  for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(t);
+}
+// 시각·신뢰도 없이 글만 주는 엔진의 결과
+function plainPtResult(engine, text, dur) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim(), d = typeof dur === 'number' ? sec1(dur) : null;
+  return { engine: engine, text: t, turns: t ? [{ s: 0, e: d || 0, t: t }] : [], ev: [], dur: d, kept: t ? 1 : 0, dropped: 0 };
+}
+// 엔진 D — Cloudflare Workers AI 의 Whisper large-v3-turbo. 열쇠 없이 이 워커에 붙인 AI 바인딩으로 부른다.
+// 말소리가 있는 구간만 골라 듣는 기능(vad_filter)을 켠다: 음악만 나오는 동안 말을 지어내는 일을 줄인다
+async function sttCfPt(env, snd, ms, tried) {
+  const id = 'cf-whisper-large-v3-turbo', until = Date.now() + ms;
+  for (let n = 0; n < 2; n++) {   // 파일을 그대로 보내고, 그 모양을 받지 않으면(400번대) 글자로 바꿔 한 번 더
+    const left = until - Date.now();
+    if (left < 300) { tried.push({ e: id, st: 0, ms: 0, err: 'timeout' }); return null; }
+    const t0 = Date.now();
+    const r = await aiTimed(env, '@cf/openai/whisper-large-v3-turbo', {
+      audio: n ? b64Of(snd.u8) : { body: new Response(snd.u8).body, contentType: snd.file.type },
+      language: 'ko', vad_filter: true, condition_on_previous_text: false,
+    }, left);
+    const rec = { e: id, st: r.st, ms: Date.now() - t0 };
+    tried.push(rec);
+    if (r.ok) {
+      let out = objOf(r.text);
+      if (out && out.result && typeof out.result === 'object') out = out.result;
+      if (!out || (typeof out.text !== 'string' && !Array.isArray(out.segments))) { rec.err = 'parse'; return null; }
+      const info = out.transcription_info || {};
+      return groqPtResult(id, { text: out.text, segments: out.segments, duration: info.duration });
+    }
+    if (r.st === 0) { rec.err = r.timeout ? 'timeout' : 'network'; return null; }
+    sttNote(rec, r, env);
+    if (n || r.st < 400 || r.st > 422 || r.st === 401 || r.st === 402 || r.st === 403 || r.st === 413) return null;
+  }
+  return null;
+}
+// 시간 제한이 있는 AI 바인딩 호출. 돌려주는 값은 fetchTimed 와 같다
+async function aiTimed(env, model, input, ms) {
+  const ac = new AbortController();
+  let timer = null;
+  const late = new Promise(function (res) {
+    timer = setTimeout(function () { try { ac.abort(); } catch (e) {} res({ st: 0, ok: false, text: '', timeout: true }); }, Math.max(1, ms));
+  });
+  const call = (async function () {
+    try {
+      const up = await env.AI.run(model, input, { returnRawResponse: true, signal: ac.signal });
+      if (up && typeof up.text === 'function' && typeof up.status === 'number') return { st: up.status, ok: up.ok, text: await up.text(), timeout: false, ra: up.status === 429 ? retryAfterSec(up.headers.get('retry-after')) : 0 };
+      return { st: 200, ok: true, text: JSON.stringify(up === undefined ? null : up), timeout: false };   // 답을 바로 풀어 주는 런타임
+    } catch (e) {
+      if (ac.signal.aborted) return { st: 0, ok: false, text: '', timeout: true };
+      const m = String((e && e.message) || e);
+      return { st: /\b30(?:36|40)\b/.test(m) ? 429 : 502, ok: false, text: m, timeout: false };
+    }
+  })();
+  try { return await Promise.race([call, late]); } finally { clearTimeout(timer); }
+}
+// 엔진 E — 구글 Gemini Transcribe 1
+async function sttGeminiPt(env, snd, ms, tried) {
+  const id = 'gemini-transcribe-1', until = Date.now() + ms, data = b64Of(snd.u8);
+  const type = snd.file.type === 'audio/mp4' ? 'audio/m4a' : snd.file.type;   // 구글이 아이폰 녹음 형식을 부르는 이름
+  for (let n = 0; n < 2; n++) {   // 구글이 이 모델에 안내하는 길(interactions) → 그 길을 받지 않으면(400·404) generateContent
+    const left = until - Date.now();
+    if (left < 300) { tried.push({ e: id, st: 0, ms: 0, err: 'timeout' }); return null; }
+    const body = n ? { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: type, data: data } }] }], generationConfig: { audioTranscriptionConfig: { languageCodes: ['ko-KR'] } } }
+      : { model: id, store: false, input: [{ type: 'audio', data: data, mime_type: type }], generation_config: { transcription_config: { language_codes: ['ko-KR'] } } };
+    const t0 = Date.now();
+    const r = await fetchTimed('https://generativelanguage.googleapis.com/v1beta/' + (n ? 'models/' + id + ':generateContent' : 'interactions'), {
+      method: 'POST',
+      headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }, left);
+    const rec = { e: id, st: r.st, ms: Date.now() - t0 };
+    tried.push(rec);
+    if (r.ok) {
+      const text = geminiText(objOf(r.text));
+      if (text === null) { rec.err = 'parse'; return null; }
+      return plainPtResult(id, text, null);
+    }
+    if (r.st === 0) { rec.err = r.timeout ? 'timeout' : 'network'; return null; }
+    sttNote(rec, r, env);
+    if (rec.w || (r.st !== 400 && r.st !== 404)) return null;   // 나라·열쇠·전화번호 문제는 다른 길로도 풀리지 않는다
+  }
+  return null;
+}
+// 구글의 답에서 받아쓴 글만. 두 길의 모양을 다 읽는다. 아는 모양이 아니거나 끝까지 받아쓰지 못한 답이면 null, 말이 없었으면 ''
+function geminiText(o) {
+  const c0 = o && Array.isArray(o.candidates) ? o.candidates[0] : null;
+  if (!o || (typeof o.status === 'string' && o.status !== 'completed') || (c0 && c0.finishReason && c0.finishReason !== 'STOP')) return null;
+  if (typeof o.output_text === 'string') return o.output_text;
+  const out = [];
+  const add = function (list) {
+    (Array.isArray(list) ? list : []).forEach(function (x) {
+      const t = x && (typeof x.text === 'string' ? x.text : x.audioTranscription && x.audioTranscription.text);
+      if (typeof t === 'string' && t.trim()) out.push(t.trim());
+    });
+  };
+  if (Array.isArray(o.steps)) o.steps.forEach(function (p) { if (p && (p.type == null || p.type === 'model_output')) add(p.content); });
+  else if (Array.isArray(o.outputs)) add(o.outputs);
+  else if (Array.isArray(o.candidates)) o.candidates.slice(0, 1).forEach(function (c) { add(c && c.content && c.content.parts); });
+  else return null;
+  return out.join(' ');
+}
+// 엔진 F — OpenRouter 를 거쳐 부르는 유료 엔진(열쇠 하나로 여러 업체)
+async function sttRouterPt(env, snd, model, ms, tried) {
+  const until = Date.now() + ms;
+  // 소리를 남기지 않는 곳(zdr)이 있는 모델은 먼저 그곳으로만 보내고, 그런 곳이 없다는 답이면 '학습에 쓰지 않는 곳'까지 넓힌다
+  let zdr = model.indexOf('openai/') !== 0, form = true;
+  for (;;) {
+    const left = until - Date.now();
+    if (left < 300) { tried.push({ e: model, st: 0, ms: 0, err: 'timeout' }); return null; }
+    const rule = { data_collection: 'deny' };   // 받은 소리를 학습에 쓰지 않는 곳으로만
+    if (zdr) rule.zdr = true;
+    if (model.indexOf('elevenlabs/') === 0) rule.options = { elevenlabs: { tag_audio_events: false } };   // "(음악)" 같은 소리 표시를 글에 섞지 않게 한다
+    const ask = { model: model, language: 'ko', response_format: 'json', provider: rule }, head = { 'Authorization': 'Bearer ' + env.OPENROUTER_API_KEY };
+    let body;
+    if (form) {
+      body = new FormData();
+      body.append('file', snd.file);
+      Object.keys(ask).forEach(function (k) { body.append(k, k === 'provider' ? JSON.stringify(rule) : ask[k]); });
+    } else {   // 소리를 글자로 바꿔 JSON 으로. 긴 글을 JSON.stringify 가 다시 훑지 않게 이어 붙인다
+      head['Content-Type'] = 'application/json';
+      body = '{"input_audio":{"format":"' + snd.file.name.slice(4) + '","data":"' + b64Of(snd.u8) + '"},' + JSON.stringify(ask).slice(1);
+    }
+    const t0 = Date.now();
+    const r = await fetchTimed('https://openrouter.ai/api/v1/audio/transcriptions', { method: 'POST', headers: head, body: body }, left);
+    const rec = { e: model, st: r.st, ms: Date.now() - t0 };
+    tried.push(rec);
+    if (r.st === 0) { rec.err = r.timeout ? 'timeout' : 'network'; return null; }
+    if (r.ok) {
+      const out = objOf(r.text), no = out && out.error;
+      if (out && !no && typeof out.text === 'string') return { ...plainPtResult(model, out.text, out.usage && out.usage.seconds), usd: Number(out.usage && out.usage.cost) || undefined };   // usd = 이 녹음에 실제로 든 값
+      if (!no) { rec.err = 'parse'; return null; }
+      rec.st = r.st = Number(no.code) >= 400 ? Number(no.code) : 502;   // 업체의 실패를 200 으로 전하는 일이 있다: 빈 글로 보지 않는다
+    }
+    sttNote(rec, r, env);
+    if (zdr && rec.w === 'data') zdr = false;
+    else if (form && !rec.w && !rec.q && !rec.bad && (r.st === 400 || r.st === 415 || r.st === 422)) form = false;   // 파일로 보내는 모양을 받지 않으면 JSON 으로 한 번 더
+    else return null;
+  }
 }
 function groqPtResult(model, out) {
   const dur = typeof out.duration === 'number' ? sec1(out.duration) : null;
@@ -1004,7 +1250,7 @@ function handleVer(request, env) {
   return json({
     build: BUILD,
     rev: REV,
-    stt: { v: 2, engines: engines },
+    stt: { v: 2, engines: engines, cmp: sttCmpList(env) },
     claude: { v: 2, models: ptModels(env), stream: true },
   }, 200, { 'cache-control': 'no-store' });
 }
@@ -1999,10 +2245,13 @@ async function handlePtUsage(request, env, L) {
 // ────────────────────────────────────────────────────────
 
 // 본문을 최대 max 바이트까지만 읽는다 (넘으면 null). 거대한 본문으로 메모리를 채우는 공격 방지
-async function readBodyLimited(request, max) {
+// whole = 길이를 아는 본문을 한 번에 읽는다(PT 녹음만). 조각마다 도는 것보다 처리 시간이 3분의 1쯤이다: 3분 녹음에 약 10 → 3ms(로컬 workerd).
+//   무료 요금제의 한도가 요청당 10ms 라서 중요하다. 골프 앱의 길은 예전 그대로 조각마다 읽는다.
+async function readBodyLimited(request, max, whole) {
   const cl = request.headers.get('content-length');
   if (cl && Number(cl) > max) return null;
   if (!request.body) return new Uint8Array(0);
+  if (whole && Number(cl) > 0) { const all = await request.arrayBuffer(); return all.byteLength > max ? null : new Uint8Array(all); }
   const reader = request.body.getReader();
   const chunks = [];
   let total = 0;

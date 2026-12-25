@@ -211,21 +211,34 @@
       '<div class="btn-row"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><a class="btn primary" href="' + esc(L.PUBLIC_BASE) + '/" target="_blank" rel="noopener">새 주소 열기</a></div></section>';
   }
   V.moveCard = moveCard;
+  // 받아쓰기가 밀린 수업: 까닭, 언제까지 두는지, 기다리기 어려울 때 할 일. 받아쓰기가 이어지면 저절로 사라진다
+  V.queueCard = function () {
+    var w = NG.queueSum ? tryFn(NG.queueSum, null) : null; if (!w || (!w.les && !w.lost)) return '';
+    return '<section class="card warn-card" id="q-card"><h2>' + (w.les ? '받아쓰기를 기다리는 수업 ' + w.les + '개' : '녹음 일부가 지워진 수업 ' + w.lost + '개') + '</h2>' +
+      (w.les ? '<p>' + (S.sttErr ? esc(S.sttErr) : '녹음을 차례대로 받아쓰고 있습니다.') + ' 남은 녹음 ' + w.n + '구간은 이 폰에 3일까지 두고, 앱을 열어 두면 이어서 받아씁니다.</p>' : '') +
+      (w.lost ? '<p>' + (w.les ? '녹음 일부가 지워진 수업도 ' + w.lost + '개 있습니다. ' : '') + '3일이 지났거나 폰에 둘 자리가 모자랐습니다.</p>' : '') +
+      '<p>' + (w.les ? '기다리기 어려운 수업은' : '그 수업은') + ' 아래 “검토할 일지”에서 열고 “말로 정리하기”에 글로 적어 주세요.</p></section>';
+  };
   // 저장 서버가 2.0 판인지(PT 앱의 하루 횟수를 골프 앱과 따로 센다)
   function newServer() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Number(c.stt.v) >= 2); }
-  // 1.x 를 쓰던 폰이 2.0 으로 올라온 뒤 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
+  // 업데이트한 폰에 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
+  // 2.0 의 안내를 이미 본 폰에는 2.1 에서 더해진 것(받아쓰기 비교)만, 그 기능이 있는 서버가 올라온 뒤에 보인다.
+  function cmpReady() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Array.isArray(c.stt.cmp) && c.stt.cmp.length); }
+  V.newsVer = function () { return cmpReady() ? NEWS : '2.0'; };
   function newsCard() {
-    if (S.set.news === NEWS || !S.members.some(function (m) { return !m.sample; })) return '';
-    return '<section class="card news" id="news"><h2>2.0에서 달라진 점</h2><ol class="help">' +
+    var old = S.set.news !== '2.0' && S.set.news !== NEWS, cmp = cmpReady();
+    if (S.set.news === NEWS || (!old && !cmp) || !S.members.some(function (m) { return !m.sample; })) return '';
+    return '<section class="card news" id="news"><h2>' + (old ? '이번 업데이트에서 달라진 점' : '2.1에서 달라진 점') + '</h2><ol class="help">' + (!old ? '' :
       '<li>수업이 끝나면 AI가 찾은 운동이 나옵니다. 오늘 한 운동이면 “맞음”, 아니면 “아님”을 누르세요. 맞음을 누른 운동만 회원에게 보입니다.</li>' +
       '<li>받아쓴 글이 부족하면 “말로 정리하기”를 누르고 오늘 한 운동을 30초쯤 말하세요. 그 말로 일지를 채웁니다.</li>' +
       '<li>내용이 비었거나 틀리게 나간 지난 일지는 그 수업을 열고 “일지 다시 고치기”를 누르면 고칠 수 있습니다. 회원에게 보낸 주소는 그대로입니다.</li>' +
       '<li>무선 마이크는 수업 전에 설정의 “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
-      (scribeOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '') +
+      (scribeOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
+      (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '') +
       '</ol><div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
   }
   V.newsCard = newsCard;
-  var NEWS = V.NEWS = '2.0';
+  var NEWS = V.NEWS = '2.1';
   // 오늘 화면 맨 위 숫자 4개: 오늘·이번 주(월요일부터)·이번 달 확정 수업, 담당 회원
   function statStrip() {
     var now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -255,6 +268,7 @@
     if (live) {
       html += V.lessonCard(live);
     }
+    html += '<div id="q-wait">' + V.queueCard() + '</div>';
     html += '<section class="card start-card"><h2 class="eyebrow">수업 시작</h2><p class="hero-n">' + (S.set.lessonMin || 50) + ':00<small>타이머</small></p><p class="sub">회원을 고르면 ' + (S.set.lessonMin || 50) + '분 타이머가 시작됩니다. 시간이 끝나면 수업 확인과 일지 초안이 자동으로 만들어집니다.</p>' +
       '<button class="btn primary big wide" data-act="pickMember"' + (live ? ' disabled' : '') + '>수업 시작</button>' + (live ? '<p class="hint">진행 중인 수업을 먼저 종료하세요.</p>' : '') + '</section>';
     html += ibInbox();
@@ -755,7 +769,7 @@
     var st = s.aiState, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0;
     var done = s.status === 'done', a2 = s.ai2 || null;
     // 아직 글로 바뀌지 않은 구간. 트레이너가 이미 확인하거나 고쳤으면 저절로 정리하지 않으므로 그렇게 적는다
-    var left = '아직 글로 바뀌지 않은 녹음 ' + pend + '구간이 있습니다. ', more = st === 'empty' || (NG.lateAuto && tryFn(function () { return NG.lateAuto(s); }, false));
+    var left = '아직 글로 바뀌지 않은 녹음 ' + pend + '구간이 있습니다. ' + (S.sttErr ? esc(S.sttErr) + ' ' : ''), more = st === 'empty' || (NG.lateAuto && tryFn(function () { return NG.lateAuto(s); }, false));
     if (done && (s.txLate || pend)) {
       return '<div class="ai-st' + (s.txLate ? ' fail' : '') + '"><span>' + (s.txLate ? '확정한 뒤에 받아쓴 글이 더 도착했습니다.<small>이 글은 일지와 회원 리포트에 들어가 있지 않습니다. 일지를 다시 고치기로 연 뒤 “다시 정리”를 누르면 넣을 수 있습니다.</small>' : left + '바뀌면 알려 드립니다.') +
         (s.txLate && pend ? '<small>' + left + '</small>' : '') + '</span>' + (s.txLate ? '<button class="btn primary sm" data-act="reopen">일지 다시 고치기</button>' : '') + '</div>';
@@ -1091,6 +1105,126 @@
       '<p class="hint">' + (newServer() ? '하루 사용 횟수는 이 기기마다 위 숫자까지입니다. 저장 서버의 하루 한도는 피티앤골프 앱과 따로 셉니다.' : '피티앤골프 앱과 같은 서버를 쓰고, 서버의 하루 한도도 함께 씁니다. 그 한도를 이 앱이 다 쓰지 않도록 기기마다 하루 사용 횟수를 위 숫자까지로 막아 두었습니다.') + ' AI 확인은 짧은 호출을 1~3회 사용합니다.</p>' + aiModelFld() + '</section>';
   }
   V.connCard = connCard;
+
+  // ---------- 받아쓰기 비교 창 (app.js 의 A.cmpSheet) ----------
+  function engOf(id) { return L.STT_ENG.filter(function (x) { return x.id === id; })[0] || { id: id, n: id }; }
+  function usd50(e) { return e.usd == null ? '' : '$' + (e.usd * 50 / 60).toFixed(2); }   // 50분 수업 하나의 값
+  function cmpRuns() { return Array.isArray(S.set.sttCmp) ? S.set.sttCmp : []; }
+  V.cmpRuns = cmpRuns;
+  // 엔진 이름 옆의 꼬리표와 값: 무료로 쓸 수 있는 만큼, 50분 수업 하나의 값, 한 달에 수업 500개일 때의 값
+  function engTag(e) { return e.usd == null ? '' : '<span class="tag' + (e.day ? ' free' : '') + '">' + (e.day ? '무료 하루 ' + e.day + '수업' : e.free ? '시험은 무료' : '유료') + '</span>'; }
+  function engCost(e) { return usd50(e) ? '50분 수업 ' + usd50(e) + (e.mo ? ' · 한 달 500수업이면 약 $' + e.mo : '') + (e.till ? ' (행사 값)' : '') : ''; }
+  // 값이 언제까지인지 정해져 있는 엔진이 표에 있으면 표 아래에 적는다
+  function tillNote(l) { return l.filter(function (x) { return x.e.till && x.e.mo; }).map(function (x) { return '* ' + x.e.n + '의 값은 ' + x.e.till + '.'; }).join(' '); }
+  function engRows(on) {
+    return '<div class="rows">' + L.STT_ENG.map(function (e) {
+      var ok = on.indexOf(e.id) >= 0;
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.n) + ' ' + engTag(e) + '</span><span class="row-s">' + esc([e.d, e.free, engCost(e).replace(' (행사 값)', ''), e.till && '이 값은 ' + e.till].filter(Boolean).join('. ')) + (ok ? '' : '<br>켜는 데 필요한 것: ' + esc(e.on)) + '</span></span><span class="row-r' + (ok ? ' live' : '') + '">' + (ok ? '비교함' : on.length ? '꺼짐' : '') + '</span></div>';
+    }).join('') + '</div><p class="hint">값은 2026년 12월에 확인한 공개 가격입니다. 무료 한도는 회사가 바꿀 수 있습니다. 켜는 방법은 저장소의 서버 올리기 안내에 있습니다.</p>';
+  }
+  // 서버가 알려 준 Groq 의 하루 요청 한도로 요금제를 말한다(2026년 12월 14일부터 무료는 하루 100번이다)
+  function groqPlan() {
+    var n = Number(S.set.groqRd) || 0;
+    return !n ? '' : '<p class="hint' + (n <= 100 ? ' warn-t' : '') + '">지금 서버의 Groq 열쇠는 ' + (n <= 100 ? '무료 요금제입니다(엔진마다 하루 ' + n + '번까지). 소리로는 하루 2시간쯤이라 수업 두세 개면 다 씁니다.' : '엔진마다 하루 ' + n.toLocaleString() + '번까지 쓸 수 있습니다. 위의 무료 한도보다 넉넉한 요금제입니다.') + '</p>';
+  }
+  function cmpCtl(c, on) {
+    if (c.phase === 'wait') return '<div class="ai-st run"><i class="spin"></i><span>서버에 어떤 엔진이 있는지 묻는 중</span></div>';
+    if (!on.length) return '<p class="verdict warn">' + (c.no ? '저장 서버의 답을 받지 못했습니다. 인터넷 연결을 확인하고 창을 닫았다가 다시 열어 주세요.' : '저장 서버에 새 파일을 올린 뒤에 쓸 수 있습니다.') + '</p>' +
+      '<p class="hint">같은 녹음 하나를 아래 엔진들에 보내 받아쓴 글과 정확도를 나란히 보여 줍니다. 엔진마다 필요한 것을 서버에 넣어야 나옵니다.</p>' + engRows(on);
+    var rec = c.phase === 'rec', run = c.phase === 'run', w = L.CMP_TEXTS.filter(function (x) { return x.k === c.k; })[0], off = L.STT_ENG.filter(function (e) { return on.indexOf(e.id) < 0; }).length;
+    // 녹음하는 동안에는 읽을 글만 남긴다. 멈추는 단추는 창 아래에 붙어 있다(cmpFoot): 긴 글을 굴려 읽어도 늘 보인다
+    return (rec ? '' : '<p class="sub">같은 녹음 하나를 여러 엔진에 보내 받아쓴 글을 나란히 보여 줍니다. 수업 때처럼 마이크를 차고, 음악이 나오는 곳에서 해 보세요.</p>' +
+      '<div class="chips">' + L.CMP_TEXTS.map(function (x) { return '<button class="chip' + (x.k === c.k ? ' on' : '') + '" data-act="cmpPick" data-v="' + x.k + '" aria-pressed="' + (x.k === c.k ? 'true' : 'false') + '"' + (run ? ' disabled' : '') + '>' + esc(x.n) + '</button>'; }).join('') + '</div>') +
+      (w.t ? '<p class="hint">아래 글을 수업할 때 목소리로 읽어 주세요.</p><p class="cmp-say">' + esc(w.t) + '</p>' : '<p class="cmp-say">' + esc(w.d) + '</p>') +
+      (rec ? '' : run ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중</span></div>'
+        : '<button class="recap-btn" data-act="cmpMic">' + ((V.IC && V.IC.mic) || '') + '<span>눌러서 녹음</span></button>') +
+      (c.err ? '<p class="rec-err">' + esc(c.err) + '</p>' : '') +
+      (rec || run ? '' : '<p class="hint">' + esc(cmpTo(on)) + ' 회원 목소리가 들어가지 않게 해 주세요. 한 번에 오늘 받아쓰기 횟수를 ' + on.length + '회 씁니다.</p>' +
+        '<details class="cmp-eng"' + (on.length < 3 ? ' open' : '') + '><summary>엔진과 값' + (off ? ' · 아직 켜지 않은 엔진 ' + off + '개' : '') + '</summary>' + engRows(on) + '</details>');
+  }
+  function cos(on) { return on.map(function (id) { return engOf(id).co || engOf(id).n; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
+  // 녹음이 어디로 가는지. MAI 가 켜져 있으면 OpenRouter 열쇠가 있는 서버다(그 엔진들은 OpenRouter 를 거쳐 간다)
+  function cmpTo(on) { return '녹음을 받는 회사: ' + cos(on).concat(on.indexOf('mai') >= 0 ? ['OpenRouter(중계)'] : []).join(', ') + '.' + (on.indexOf('gemini') >= 0 ? ' 구글은 무료로 쓰는 동안 받은 소리를 제품 개선에 쓸 수 있습니다.' : ''); }
+  function cmpBest(c, ids) {   // 가장 잘 받아쓴 엔진들(같은 점수면 모두)
+    var ok = ids.filter(function (id) { return c.res[id].sc; }); if (ok.length < 2) return [];
+    var key = function (id) { var s = c.res[id].sc; return s.hit * 1000 - s.extra.length * 1000 + s.acc; }, top = Math.max.apply(null, ok.map(key));
+    return ok.filter(function (id) { return key(id) === top && c.res[id].sc.hit > 0; });
+  }
+  function nears(s) { return s.items.filter(function (i) { return i.as; }).map(function (i) { return i.t + ' → ' + i.as; }).join(', '); }
+  function cmpPlay(c) { return c && c.url ? '<h3 class="cmp-t">받아쓴 결과</h3><p class="hint">엔진에 보낸 소리(' + c.sec + '초)</p><audio controls src="' + c.url + '"></audio>' : ''; }
+  function cmpOut(c) {
+    if (!c.ids.length) return '';
+    var done = !c.ids.some(function (id) { return c.res[id].st === 'run'; }), quiet = c.ran === 'quiet';
+    var ids = c.ids.slice(), pt = function (id) { var x = c.res[id]; return x.st !== 'ok' ? -1e9 : x.sc ? x.sc.hit * 1000 - x.sc.extra.length * 1000 + x.sc.acc : -x.t.length; };
+    if (done && c.ran !== 'free') ids.sort(function (a, b) { return pt(b) - pt(a) || c.ids.indexOf(a) - c.ids.indexOf(b); });   // 다 온 뒤에만 차례를 바꾼다(읽는 동안 줄이 움직이지 않게)
+    var best = done ? cmpBest(c, ids) : [], errs = ids.filter(function (id) { return c.res[id].st === 'err'; }).length;
+    return ids.map(function (id) {
+      var e = engOf(id), x = c.res[id], s = x.sc, miss = s ? s.items.filter(function (i) { return !i.ok; }).map(function (i) { return i.t; }) : [];
+      return '<section class="cmp-r"><div class="cmp-h"><b>' + esc(e.n) + '</b>' + engTag(e) + (best.indexOf(id) >= 0 ? '<span class="tag pr best">가장 정확</span>' : '') + '</div>' +
+        (x.st === 'run' ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중</span></div>'
+          : x.st === 'err' ? '<p class="rec-err">' + esc(x.msg) + '</p><button class="btn ghost sm" data-act="cmpAgain" data-v="' + esc(id) + '"' + (done ? '' : ' disabled') + '>다시 보내기</button>'
+          : (s ? '<p class="cmp-s"><b>' + s.total + '개 중 ' + s.hit + '개</b> 맞음 · 글자 ' + s.acc + '%</p>' : quiet ? '<p class="cmp-s"><b>' + (x.t ? '하지 않은 말을 적음' : '아무것도 적지 않음(맞음)') + '</b></p>' : '') +
+            (miss.length ? '<p class="hint">놓친 말: ' + esc(miss.join(', ')) + '</p>' : '') + (s && nears(s) ? '<p class="hint">비슷하게 적은 말(앱이 알아듣습니다): ' + esc(nears(s)) + '</p>' : '') + (s && s.extra.length ? '<p class="hint warn-t">읽지 않은 말: ' + esc(s.extra.join(', ')) + '</p>' : '') +
+            (x.t ? '<p class="tx">' + esc(x.t) + '</p>' : quiet ? '' : '<p class="hint warn-t">받아쓴 글이 없습니다.</p>')) +
+        '<p class="cmp-c">' + esc([engCost(e), x.usd && c.sec ? '이 녹음에 실제로 든 값 $' + x.usd.toFixed(4) + '(50분이면 $' + (x.usd / c.sec * 3000).toFixed(2) + ')' : '', x.ms ? '답한 시간 ' + (x.ms / 1000).toFixed(1) + '초' : ''].filter(Boolean).join(' · ')) + '</p></section>';
+    }).join('') + (done ? groqPlan() + '<div class="btn-col cmp-btns">' + (errs > 1 ? '<button class="btn tonal wide" data-act="cmpAgain" data-v="">답하지 못한 엔진 ' + errs + '개 모두 다시 보내기</button>' : '') +
+      (c.saved ? '<button class="btn ghost wide" data-act="cmpSkip">글을 잘못 읽었으면 이 녹음을 점수에서 빼기</button>' : c.skip ? '<p class="hint">이 녹음은 점수에서 뺐습니다.</p>' : '') +
+      '<button class="btn tonal wide" data-act="cmpCopy">결과 복사</button></div><div id="cmp-copy"></div>' : '');
+  }
+  function pct(a, b) { return b ? Math.round(a / b * 100) + '%' : '-'; }
+  // → { l: 점수가 높은 차례로 엔진마다 한 줄, n: 함께 들은 횟수, out: 함께 들은 것이 모자라 뺀 엔진을 말하는 글 }
+  function cmpSumRows() {
+    var s = L.cmpSum(cmpRuns()), m = s.rows;
+    return {
+      l: Object.keys(m).sort(function (a, b) { var x = m[a], y = m[b]; return (y.total ? (y.hit - y.extra) / y.total : -9) - (x.total ? (x.hit - x.extra) / x.total : -9) || y.acc - x.acc; }).map(function (id) { return Object.assign({ e: engOf(id) }, m[id]); }), n: s.n,
+      out: Object.keys(s.out).length ? '다른 엔진과 함께 들은 녹음이 모자라 표에서 뺀 엔진: ' + Object.keys(s.out).map(function (id) { return engOf(id).n + '(' + s.out[id] + '번)'; }).join(', ') : ''
+    };
+  }
+  // 모은 점수를 말로: 가장 잘 받아쓴 엔진, 그중 가장 싼 것, 무료로 쓸 수 있는 것 가운데 가장 나은 것. 우연으로도 벌어질 만한 차이는 같다고 본다(L.cmpTop)
+  // 말없이 녹음한 것에서 말을 지어낸 엔진(lie)은 따로 말하고, 가장 싼 것은 지어내지 않은 엔진에서 고른다. 세 번을 채우기 전에는 어느 것이 낫다고 권하지 않는다
+  function cmpSay(r) {
+    var ok = r.l.filter(function (x) { return x.n && x.total; }), nm = function (x) { return x.e.n; };
+    if (ok.length < 2) return '';
+    var top = L.cmpTop(ok), good = top.filter(function (x) { return !x.qBad; }), lie = ok.filter(function (x) { return x.qBad; }), mix = good.length > 0 && good.length < top.length;
+    var cheap = (mix ? good : top).slice().sort(function (a, b) { return (a.e.mo || 1e9) - (b.e.mo || 1e9); })[0], free = ok.filter(function (x) { return x.e.day; })[0];
+    var clean = good.length ? null : ok.filter(function (x) { return !x.qBad; })[0];   // 점수가 높은 엔진이 모두 말없이 한 녹음에서 글을 지어냈을 때, 그러지 않은 엔진 중 으뜸
+    var few = ok[0].total < 30, best = ok.filter(function (x) { return x.hit - x.extra === ok[0].hit - ok[0].extra; });
+    var s = [top.length === ok.length ? '엔진끼리 점수 차이가 아직 뚜렷하지 않습니다' : top.map(nm).join(', ') + ' 점수가 ' + (top.length > 1 ? '비슷하게 ' : '') + '가장 높습니다'], made = lie.length ? ['말이 없을 때 하지 않은 말을 적은 엔진이 있습니다: ' + lie.map(nm).join(', ')] : [];
+    var pick = mix && good.length < 2 ? ['점수가 높으면서 지어내지 않은 엔진은 ' + nm(good[0]) + ' 하나입니다'] : clean ? ['지어내지 않은 엔진 중에서는 ' + nm(clean) + (clean === free ? '(무료 한도 있음)' : '') + ' 점수가 가장 높습니다(맞힌 말 ' + pct(clean.hit, clean.total) + ')'] : top.length > 1 && cheap.e.mo ? [(mix ? '점수가 높으면서 지어내지 않은 엔진 중에서는 ' : '그중 ') + nm(cheap) + ' 쪽이 가장 쌉니다'] : [];
+    s = few ? ['지금까지는 ' + (best.length === ok.length ? '모든 엔진의 점수가 같습니다' : best.map(nm).join(', ') + ' 점수가 가장 높습니다'), '아직 ' + r.n + '번 들은 점수라 고르기에는 이릅니다'].concat(made) : s.concat(mix || clean ? made.concat(pick) : pick.concat(made));
+    if (ok[0].hit / ok[0].total < 0.7) s.push('가장 잘 받아쓴 엔진도 열에 셋 넘게 놓쳤습니다. 엔진보다 마이크 위치와 음악 소리를 먼저 바꿔 보세요');
+    if (!few && free && free !== clean && top.indexOf(free) < 0) s.push('무료로 쓸 수 있는 것 중에서는 ' + nm(free) + ' 점수가 가장 높습니다(맞힌 말 ' + pct(free.hit, free.total) + ')');
+    if (ok[0].total < 60) s.push('글을 바꿔 가며 ' + Math.ceil((60 - ok[0].total) / 11) + '번쯤 더 읽으면 믿을 수 있는 결과가 됩니다');   // 맞힐 말 60개쯤이면 뚜렷한 차이(100개에 15개)를 열에 아홉은 가려낸다
+    return s.join('. ') + '.';
+  }
+  function cmpQ(x) { return x.q ? '말없이 ' + x.q + '번 중 ' + (x.qBad ? x.qBad + '번 지어냄' : '지어낸 적 없음') : ''; }
+  function cmpSum(c) {
+    var r = cmpSumRows(), l = r.l, say = cmpSay(r); if (!l.length) return '';
+    return '<h3 class="cmp-t">지금까지 비교한 점수</h3>' + (say ? '<p class="cmp-say2">' + esc(say) + '</p>' : '') + (r.n ? '<p class="hint">' + (l.length > 1 ? '아래 엔진이 모두 들은 녹음 ' : '읽은 녹음 ') + r.n + '번으로 셉니다. 한 달 값은 수업 500개일 때입니다.</p>' : '') +
+      '<table class="tbl cmp-tbl"><thead><tr><th>엔진</th><th>맞힌 말</th><th>없던 말</th><th>한 달</th></tr></thead><tbody>' + l.map(function (x) {
+      return '<tr><td>' + esc(x.e.n) + '<small>' + esc(x.n ? '글자 ' + x.acc + '%' : '') + (x.q ? (x.n ? ' · ' : '') + '<span' + (x.qBad ? ' class="warn-t"' : '') + '>' + esc(cmpQ(x)) + '</span>' : '') + '</small></td><td>' + pct(x.hit, x.total) + '</td><td>' + (x.n ? x.extra + '개' : '-') + '</td><td>' + (x.e.mo ? '$' + x.e.mo + (x.e.till ? '*' : '') : '-') + '</td></tr>';
+    }).join('') + '</tbody></table>' + (r.out ? '<p class="hint">' + esc(r.out) + '</p>' : '') + (tillNote(l) ? '<p class="hint">' + esc(tillNote(l)) + '</p>' : '') + '<p class="hint">음악이 나올 때, 다른 선생님이 옆에서 말해 줄 때, 아무 말도 하지 않을 때도 해 보세요. 점수만 이 폰에 남고, 소리와 받아쓴 글은 창을 닫으면 사라집니다.</p>' +
+      '<button class="btn ghost sm" data-act="cmpClear">' + (c && c.clr ? '한 번 더 누르면 지웁니다' : '점수 지우기') + '</button>';
+  }
+  V.cmpParts = function (c, on) { return { ctl: cmpCtl(c, on), play: cmpPlay(c), out: cmpOut(c), sum: cmpSum(c) }; };
+  // 창 아래에 붙은 줄: 평소에는 닫기, 녹음하는 동안에는 시간·소리 크기와 멈춤·버리기
+  V.cmpFoot = function (rec) {
+    return rec ? '<div class="cmp-rec"><p class="rec-in"><span class="rec-in-t"><i class="dot rec pulse"></i>녹음 중 <b id="cmp-el">00:00</b></span><span class="lv big" title="들어오는 소리 크기"><i id="cmp-lv"></i></span></p>' +
+      '<div class="btn-row"><button class="btn ghost" data-act="cmpDrop">버리기</button><button class="btn primary" data-act="cmpMic">멈추고 보내기</button></div></div>'
+      : '<button class="btn tonal" data-act="sheetClose">닫기</button>';
+  };
+  // 대화창에 붙여 넣을 수 있는 글
+  V.cmpCopy = function (c) {
+    var w = c && L.CMP_TEXTS.filter(function (x) { return x.k === c.ran; })[0], out = ['받아쓰기 비교 ' + U.ymd(Date.now()) + (w ? ' · ' + w.n : '') + (c && c.sec ? ' · ' + c.sec + '초' : '') + (c && c.mic ? ' · 마이크 ' + c.mic : '')];
+    if (c) c.ids.forEach(function (id) {
+      var x = c.res[id], s = x.sc, miss = s ? s.items.filter(function (i) { return !i.ok; }).map(function (i) { return i.t; }) : [];
+      out.push('', '[' + engOf(id).n + '] ' + (engOf(id).day ? '무료 한도 있음 · ' : engOf(id).free ? '시험은 무료 · ' : engOf(id).usd ? '유료 · ' : '') + (x.st !== 'ok' ? x.msg || '받아쓰는 중' : (s ? s.hit + '/' + s.total + ' · 글자 ' + s.acc + '%' + (miss.length ? ' · 놓침 ' + miss.join(', ') : '') + (nears(s) ? ' · 비슷하게 적음 ' + nears(s) : '') + (s.extra.length ? ' · 읽지 않은 말 ' + s.extra.join(', ') : '') : '') + (x.ms ? ' · ' + (x.ms / 1000).toFixed(1) + '초' : '')));
+      if (x.st === 'ok') out.push(x.t || '(받아쓴 글 없음)');
+    });
+    var r = cmpSumRows(), l = r.l;
+    if (l.length) { out.push('', '지금까지' + (cmpSay(r) ? ': ' + cmpSay(r) : '')); l.forEach(function (x) { out.push(x.e.n + ': ' + x.n + '번 · 맞힌 말 ' + pct(x.hit, x.total) + ' · 읽지 않은 말 ' + x.extra + '개 · 글자 ' + x.acc + '%' + (x.q ? ' · ' + cmpQ(x) : '') + (x.e.mo ? ' · 한 달 500수업이면 약 $' + x.e.mo + (x.e.till ? '*' : '') : '')); }); if (r.out) out.push(r.out); if (tillNote(l)) out.push(tillNote(l)); }
+    return out.join('\n');
+  };
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
     var seg = [180, 300];
@@ -1104,6 +1238,7 @@
       '<div class="conn"><span class="conn-l">녹음 입력</span><span class="conn-v">' + (st.micId || st.micLabel ? esc(st.micLabel || '고른 마이크') : '자동(무선 마이크를 찾으면 그쪽으로)') + '</span></div>' +
       '<div class="conn"><span class="conn-l">소리 처리</span><span class="conn-v">' + (st.micProc === true ? '폰 소음 제거 켬' : '소리 그대로(무선 마이크에 맞음)') + '</span></div>' +
       micCheckRow(st.micCheck) +
+      '<div class="btn-col"><button class="btn tonal" data-act="cmpSheet">받아쓰기 비교 (무료·유료 엔진)</button></div>' +
       '<div class="tog"><span>녹음이 끊기거나 소리가 안 들어오면 알림<small>소리와 진동으로 알립니다. 진동은 안드로이드만 됩니다.</small></span><button class="switch' + (st.beep !== false ? ' on' : '') + '" data-act="setToggle" data-k="beep" role="switch" aria-checked="' + (st.beep !== false) + '"><i></i></button></div>' +
       '<p class="hint">무선 마이크를 쓸 때: 수신기를 폰에 꽂고 “고르기·시험”에서 “녹음 품질 점검(8초)”으로 소리 크기와 받아쓴 결과를 확인하세요. “폰 소음 제거 쓰기”는 꺼 둡니다. 수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다. 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름이 나옵니다.</p></section>' +
       connCard() +
@@ -1125,9 +1260,9 @@
       sec('수업 한 번의 흐름', ['오늘 화면에서 “수업 시작”을 누르고 회원을 고릅니다.', '타이머가 돌고, 녹음에 동의한 회원이면 녹음이 시작됩니다. 무선 마이크를 차고 평소처럼 수업합니다. 폰은 화면을 켠 채 한 곳에 둡니다.', '수업 화면의 녹음 칸에서 소리 막대가 움직이는지, “방금 받아쓴 말”이 올라오는지 가끔 봅니다. 주황색 경고 줄이 뜨면 적힌 대로 확인합니다.', '운동을 손으로 넣지 않아도 됩니다. 수업이 끝나면 AI가 받아쓴 글에서 오늘 한 운동을 찾아, 근거가 된 말과 함께 보여 줍니다.', '검토 화면에서 AI가 찾은 운동마다 “맞음” 또는 “아님”을 누릅니다. 맞음으로 확인한 운동만 회원 운동일지에 나갑니다.', '요약, 잘한 점, 코칭 포인트를 읽고 필요하면 고친 뒤 “일지 확정”을 누릅니다.', '확정한 일지는 회원 운동일지 주소에 올라갑니다. 주소를 아직 보내지 않은 회원은 “회원에게 보내기”로 카카오톡에 한 번 보냅니다.']) +
       sec('AI가 찾은 운동 확인', ['주황 점선 테두리 카드가 AI가 음성에서 찾은 운동입니다. 무게·횟수와 “근거”에 적힌 말이 수업 내용과 맞는지 봅니다.', '오늘 한 운동이면 “맞음”, 하지 않은 운동이면 “아님”을 누릅니다. 아님으로 지운 운동은 다시 정리해도 나오지 않습니다.', '무게와 횟수가 다르면 카드의 “무게·횟수·피드백 고치기”를 펼쳐 고칩니다. 숫자를 말하지 않은 운동은 숫자 없이 “한 운동”으로 나갑니다.', '전부 맞으면 목록 위의 “모두 맞음”을 누릅니다.', '“확인이 필요한 항목”은 AI가 근거를 찾지 못했거나 이름만 나온 운동입니다. 실제로 했으면 “오늘 한 운동에 추가”, 아니면 “지우기”를 누릅니다.', '운동마다 “잘된 점”과 “다음에 신경 쓸 점”을 적으면 회원 운동일지의 그 운동 아래에 나갑니다.', '확인하지 않은 운동이 남아 있으면 “일지 확정” 때 한 번 더 묻습니다.']) +
       sec('말로 정리하기', ['수업이 끝난 뒤 검토 화면의 AI 정리 칸에서 “말로 정리하기”를 누르고, 오늘 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말합니다.', '예: “스쿼트 20킬로 12개 3세트, 런지 맨몸 10개 2세트. 스쿼트 깊이가 좋아졌고 무릎이 안으로 모이는 건 다음에 더 봅니다.”', 'AI는 이 정리를 수업 중 받아쓴 글보다 먼저 믿습니다. 받아쓴 글이 비었거나 상태가 좋지 않을 때 이것만으로 일지를 만들 수 있습니다.', '말 대신 같은 내용을 글자로 쳐도 됩니다.', '이미 확정한 일지에 내용이 비어 있으면 검토 화면 아래의 “일지 다시 고치기”로 연 뒤 말로 정리해 채웁니다. 수업 확인과 차감은 그대로입니다.']) +
-      sec('말로 기록(수업 중)', ['수업 화면의 “말로 기록”은 운동 하나를 바로 넣는 기능입니다. “벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동은 “하고”로 이어 말해도 됩니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 계획에 있던 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
+      sec('말로 기록(수업 중)', ['수업 화면의 “말로 기록”은 운동을 바로 넣는 기능입니다. “벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동을 이어 말해도 되고(한 번에 90초까지), 종이에 적은 목록을 그대로 읽어도 됩니다. 이름만 말한 운동은 무게·횟수 없이 남습니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 계획에 있던 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
       sec('수업 확인 방식', ['자동 확인: 회원이 처음 한 번 동의서에 서명하면, 이후 녹음하며 진행한 수업이 끝날 때 앱이 자동으로 기록합니다. 받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않습니다.', '회원 직접 서명: 수업이 끝난 뒤 검토 화면에서 회원이 화면에 서명합니다.', '종이 서명: 종이 수업일지에 서명을 받고, 검토 화면에서 “종이 서명으로 기록”을 누릅니다. 동의하지 않은 회원은 이 방식으로 합니다.', '트레이너 확인: 서명 없이 트레이너가 확인 처리합니다.', '네 방식은 기록과 리포트에 서로 다른 이름으로 남습니다.']) +
-      sec('무선 마이크', ['수신기를 폰에 꽂고 수업을 시작합니다. 마이크를 “자동”으로 두면 꽂힌 무선 마이크를 찾아 그쪽으로 녹음합니다. 수업 화면의 “입력”에 그 마이크 이름이 나오는지 확인합니다.', '다른 이름이 나오면 설정 → 마이크 → “고르기·시험”에서 목록에 나온 무선 마이크를 직접 고릅니다. 목록에 없으면 그 폰이 수신기를 받지 못하는 것이고, 이때는 폰 마이크로 녹음됩니다.', '처음 쓰는 마이크이거나 자리를 바꿨으면 “녹음 품질 점검(8초)”을 누르고 화면의 문장을 읽습니다. 소리 크기, 깨짐, 실제로 받아쓴 글을 보여 줍니다.', '“폰 소음 제거 쓰기”는 꺼 둡니다. 무선 마이크는 소리를 그대로 받는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.', '수업 중 “소리가 너무 커서 깨집니다”가 뜨면 마이크를 입에서 조금 떼어 답니다.', '송신기 전원이 꺼지거나 음소거가 되면 “마이크에서 소리가 전혀 들어오지 않습니다”가 소리와 함께 뜹니다. 송신기 전원·음소거·수신기 연결을 확인합니다.', '전화가 오거나 다른 앱을 쓴 뒤 “녹음이 멈췄습니다” 줄이 보이면 그 줄을 눌러 녹음을 이어갑니다.', '폰에서 멀리 있으면 알림을 못 들을 수 있으니, 운동 사이에 화면을 한 번 확인하세요.']) +
+      sec('무선 마이크', ['수신기를 폰에 꽂고 수업을 시작합니다. 마이크를 “자동”으로 두면 꽂힌 무선 마이크를 찾아 그쪽으로 녹음합니다. 수업 화면의 “입력”에 그 마이크 이름이 나오는지 확인합니다.', '다른 이름이 나오면 설정 → 마이크 → “고르기·시험”에서 목록에 나온 무선 마이크를 직접 고릅니다. 목록에 없으면 그 폰이 수신기를 받지 못하는 것이고, 이때는 폰 마이크로 녹음됩니다.', '처음 쓰는 마이크이거나 자리를 바꿨으면 “녹음 품질 점검(8초)”을 누르고 화면의 문장을 읽습니다. 소리 크기, 깨짐, 실제로 받아쓴 글을 보여 줍니다.', '받아쓰기 엔진이 어떤 것이 나은지 보려면 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽습니다. 같은 녹음을 무료·유료 엔진들이 받아쓴 결과와 점수가 나란히 나옵니다(저장 서버를 새로 올린 뒤).', '“폰 소음 제거 쓰기”는 꺼 둡니다. 무선 마이크는 소리를 그대로 받는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.', '수업 중 “소리가 너무 커서 깨집니다”가 뜨면 마이크를 입에서 조금 떼어 답니다.', '송신기 전원이 꺼지거나 음소거가 되면 “마이크에서 소리가 전혀 들어오지 않습니다”가 소리와 함께 뜹니다. 송신기 전원·음소거·수신기 연결을 확인합니다.', '전화가 오거나 다른 앱을 쓴 뒤 “녹음이 멈췄습니다” 줄이 보이면 그 줄을 눌러 녹음을 이어갑니다.', '폰에서 멀리 있으면 알림을 못 들을 수 있으니, 운동 사이에 화면을 한 번 확인하세요.']) +
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다. 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.', '녹음이 시작되지 않으면 이유와 함께 “다시 시도”, “녹음 없이 진행”을 묻는 창이 뜹니다.', '인터넷이 끊기거나 서버가 바쁘면 녹음을 이 폰에 보관했다가 다시 보냅니다. 3일 안에 보내지 못한 녹음만 지워집니다.', '녹음이 안 된 수업도 “말로 정리하기”나 손 입력만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + esc(use.sttCap != null ? use.sttCap : '-') + '회, AI 정리 ' + esc(use.aiCap != null ? use.aiCap : '-') + '회까지만 씁니다. 받아쓰기 횟수를 다 쓰면 녹음은 폰에 보관했다가 다음 날 이어서 받아씁니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.']) +
       sec('로그인', ['이름을 고르고 비밀번호를 넣습니다. 처음에는 이름을 누르면 바로 비밀번호를 정하는 화면이 나옵니다.', '비밀번호를 잊으면 대표님 계정의 설정 → 로그인 → 선생님 비밀번호 초기화로 풀고, 다음 로그인 때 새로 정합니다.', '한 번 로그인하면 30일 동안 다시 묻지 않습니다. 앱을 열 때마다 기간이 다시 늘어납니다.', '비밀번호를 10번 틀리면 10분 동안 그 이름으로 로그인할 수 없습니다.', '비밀번호는 설정 → 로그인 → 비밀번호 바꾸기에서 바꿉니다. 바꾸면 다른 폰에 로그인해 둔 것은 풀립니다.', '로그아웃해도 이 폰의 자료는 지워지지 않습니다.']) +
@@ -1175,5 +1310,5 @@
   };
 
   V.notFound = function () { return topSub('찾을 수 없음', '#/') + '<main class="page"><section class="card"><p class="empty">이 화면의 자료를 찾지 못했습니다.</p><a class="btn tonal" href="#/">오늘 화면으로</a></section></main>'; };
-  NG.F = NG.F || {}; NG.F.views = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.views = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

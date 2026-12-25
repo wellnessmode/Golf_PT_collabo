@@ -240,5 +240,5 @@
     merge: function (put, del) { return swap(put, del || {}); },
     wipe: function () { var data = {}; STORES.forEach(function (n) { data[n] = []; }); return swap(data); }
   };
-  NG.F = NG.F || {}; NG.F.db = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.db = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

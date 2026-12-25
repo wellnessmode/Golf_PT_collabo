@@ -283,7 +283,7 @@ async function ptStt(o) {
   try {
     r = await call(worker, env, o.method || 'POST', o.path || '/stt?app=pt&v=2', {
       headers: o.headers || { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'X-STT-Prompt': encodeURIComponent('퍼스널 트레이닝 수업입니다. 랫풀다운, 스쿼트') },
-      body: o.body === undefined ? M4A() : o.body,
+      body: o.body === undefined ? M4A() : o.body, cf: o.cf,
     });
   } finally { m.restore(); }
   return { r, calls: m.calls, env, el: m.calls.filter((c) => c.url.indexOf(elUrl) !== -1), groq: m.calls.filter((c) => c.url.indexOf(groqUrl) !== -1) };
@@ -354,6 +354,173 @@ async function ptSttTests() {
     const z = await ptStt({ path: '/stt?app=pt&eng=groq', env: { ELEVENLABS_API_KEY: EL, GROQ_API_KEY: undefined } });
     assert.equal(z.r.status, 501, 'Groq 열쇠가 없고 Scribe 는 쓰면 안 되는 요청 → 501'); assert.equal(z.calls.length, 0);
   });
+  await t('PT 받아쓰기 비교(cmp): 고른 엔진 하나만 부르고, 실패해도 다른 엔진으로 넘어가지 않는다', async () => {
+    const run = (id, st, env) => ptStt({ path: '/stt?app=pt&v=2&cmp=' + id, env: { ELEVENLABS_API_KEY: EL, ...env }, handlers: [{ match: elUrl, reply: () => (st ? jsonRes({ detail: { status: 'x', message: 'bad ' + EL } }, st) : jsonRes(scribeOk())) }, { match: groqUrl, reply: () => (st ? jsonRes({ error: { message: 'bad ' + GROQ } }, st) : jsonRes(groqPtOk())) }] });
+    for (const [id, model] of [['turbo', 'whisper-large-v3-turbo'], ['large', 'whisper-large-v3'], ['scribe', 'scribe_v3']]) {
+      const x = await run(id);
+      assert.deepEqual([x.r.status, x.r.json.v, x.r.json.cmp, x.r.json.engine, x.calls.length], [200, 2, id, model, 1], id);
+      assert.equal(x.calls[0].form.model || x.calls[0].form.model_id, model);
+      assert.equal('prompt' in x.calls[0].form, false, '힌트 문장을 보내지 않음');
+      assert.ok(x.r.json.text.length > 5 && x.r.json.turns.length && x.r.json.tried.length === 1);
+      for (const st of [401, 429, 500]) {
+        const y = await run(id, st);
+        assert.deepEqual([y.r.status, y.r.json.error, y.r.json.cmp, y.calls.length, y.r.json.tried.map((a) => [a.e, a.st])], [502, 'stt-cmp-failed', id, 1, [[model, st]]], id + ' ' + st);
+        noSecrets(y.r.text);
+      }
+    }
+  });
+  await t('PT stt: 업체에 남은 사용량이 없다는 답이면 tried 에 q 를 단다(인증 실패 본문은 그대로 싣지 않는다)', async () => {
+    const x = await ptStt({ path: '/stt?app=pt&v=2&cmp=scribe', env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'quota_exceeded', message: 'This request exceeds your quota of 10000. You have 3 credits remaining' } }, 401) }] });
+    assert.deepEqual([x.r.status, x.r.json.tried[0].st, x.r.json.tried[0].q, 'd' in x.r.json.tried[0]], [502, 401, 1, false]);
+    const y = await ptStt({ path: '/stt?app=pt&v=2&cmp=large', handlers: [{ match: groqUrl, reply: () => jsonRes({ error: { message: 'Rate limit reached for model `whisper-large-v3` on seconds of audio per hour (ASPH)' } }, 429) }] });
+    assert.deepEqual([y.r.json.tried[0].st, 'q' in y.r.json.tried[0]], [429, false], '잠깐 붐비는 것은 사용량이 없는 것과 다르다');
+  });
+  await t('PT 받아쓰기 비교(cmp): 모르는 이름·열쇠 없는 엔진은 501(업체를 부르지 않고 횟수도 세지 않는다), 횟수는 수업 받아쓰기와 따로, 엔진마다 센다', async () => {
+    for (const [id, env] of [['nope', {}], ['', {}], ['constructor', {}], ['__proto__', {}], ['scribe', {}], ['large', { GROQ_API_KEY: undefined }]]) {
+      const x = await ptStt({ path: '/stt?app=pt&v=2&cmp=' + encodeURIComponent(id), env });
+      assert.deepEqual([x.r.status, x.r.json.error, x.calls.length, x.env.BUCKET.keys('__meta/').length], [501, 'stt-cmp-off', 0, 0], id);
+    }
+    const env = { ...baseEnv(), PT_STT_DAILY_CAP: '2' }, worker = await loadNew(), one = (p) => ptStt({ worker, envObj: env, path: p, handlers: [{ match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
+    assert.deepEqual([(await one('/stt?app=pt&v=2&cmp=turbo')).r.status, (await one('/stt?app=pt&v=2')).r.status, (await one('/stt?app=pt&v=2&cmp=large')).r.status, (await one('/stt?app=pt&v=2&cmp=large')).r.status, (await one('/stt?app=pt&v=2')).r.status, (await one('/stt?app=pt&v=2')).r.status], [200, 200, 200, 200, 200, 429], '비교가 수업의 하루 횟수를 줄이지 않는다');
+    assert.deepEqual(['stt-cmp-turbo', 'stt-cmp-large', 'stt-pt'].map((k) => env.BUCKET.first('__meta/' + k + '/').n), [1, 2, 2]);
+    // 일곱 엔진을 한꺼번에 불러도 서로 밀리지 않는다(R2 는 한 키에 1초 한 번만 쓸 수 있다). 엔진 하나는 하루 300번까지
+    const day = env.BUCKET.keys('__meta/stt-cmp-large/')[0], w2 = await loadNew(); await env.BUCKET.put(day, JSON.stringify({ n: 300 }));
+    const full = await ptStt({ worker: w2, envObj: env, path: '/stt?app=pt&v=2&cmp=large' }); assert.deepEqual([full.r.status, full.r.json.error, full.calls.length], [429, 'daily-cap', 0]);
+    const no = await ptStt({ path: '/stt?app=pt&v=2&cmp=turbo', headers: { 'Content-Type': 'audio/mp4' } });
+    assert.deepEqual([no.r.status, no.calls.length], [401, 0], '열쇠 없는 요청은 막힌다');
+  });
+  // ── 비교에 더한 엔진: Cloudflare(AI 바인딩), 구글(열쇠), OpenRouter 를 거치는 유료 셋(열쇠) ──
+  const OR = 'test-openrouter-key', GEM = 'test-gemini-key', orUrl = 'openrouter.ai', gemUrl = 'generativelanguage.googleapis.com', B64 = Buffer.from(M4A()).toString('base64');
+  const clean = (x) => { noSecrets(x.r.text); noSecrets(JSON.stringify(x.r.logs)); for (const k of [OR, GEM]) assert.equal((x.r.text + JSON.stringify(x.r.logs)).indexOf(k), -1, '열쇠 값이 새어 나감'); };
+  const ai = (reply) => { const calls = []; return { calls, run: async (model, input, opt) => { const c = { model, input, opt }; if (input.audio && input.audio.body) c.bytes = new Uint8Array(await new Response(input.audio.body).arrayBuffer()); calls.push(c); return reply(c, calls.length - 1); } }; };
+  const cfOk = () => ({ result: { text: '런지 열두 개', transcription_info: { duration: 30.04 }, segments: [seg(' 런지 열두 개', 0.01, -0.2, 1.2, 0, 3.26), seg(' 시청해 주셔서 감사합니다', 0.9, -0.9, 1.1, 4, 6)] }, success: true, errors: [] });
+  await t('PT 받아쓰기 비교: Cloudflare — 녹음을 그대로 넘기고, 말소리 구간만 듣게 하고, 지어낸 조각은 거른다', async () => {
+    const A = ai(() => jsonRes(cfOk())), x = await ptStt({ path: '/stt?app=pt&v=2&cmp=cf', env: { AI: A } });
+    assert.deepEqual([x.r.status, x.r.json.cmp, x.r.json.engine, x.r.json.text, x.r.json.dur, x.r.json.dropped, x.calls.length], [200, 'cf', 'cf-whisper-large-v3-turbo', '런지 열두 개', 30, 1, 0]);
+    const c = A.calls[0];
+    assert.equal(A.calls.length, 1); assert.equal(c.model, '@cf/openai/whisper-large-v3-turbo');
+    assert.deepEqual({ ...c.input, audio: c.input.audio.contentType }, { audio: 'audio/mp4', language: 'ko', vad_filter: true, condition_on_previous_text: false }, '힌트 문장(initial_prompt)을 보내지 않는다');
+    assert.deepEqual([...c.bytes], [...M4A()], '받은 녹음 그대로');
+    assert.equal(c.opt.returnRawResponse, true); assert.ok(c.opt.signal, '시간 제한이 걸려 있음');
+    // 답을 풀어서 주는 런타임도 읽는다
+    assert.equal((await ptStt({ path: '/stt?app=pt&v=2&cmp=cf', env: { AI: ai(() => cfOk().result) } })).r.json.text, '런지 열두 개');
+    // 말이 없는 소리 → 빈 글(실패가 아니다)
+    const e = await ptStt({ path: '/stt?app=pt&v=2&cmp=cf', env: { AI: ai(() => jsonRes({ result: { text: '', segments: [], transcription_info: { duration: 12 } } })) } });
+    assert.deepEqual([e.r.status, e.r.json.text, e.r.json.turns], [200, '', []]);
+  });
+  await t('PT 받아쓰기 비교: Cloudflare 가 파일 모양을 받지 않으면 글자로 바꿔 한 번 더, 하루 무료 몫을 다 썼으면 그 한도를 알린다', async () => {
+    const A = ai((c, i) => (i === 0 ? jsonRes({ errors: [{ message: 'AiError: Invalid input', code: 8001 }] }, 400) : jsonRes(cfOk()))), x = await ptStt({ path: '/stt?app=pt&v=2&cmp=cf', env: { AI: A } });
+    assert.deepEqual([x.r.status, A.calls.length, A.calls[1].input.audio, x.r.json.tried.map((a) => a.st)], [200, 2, B64, [400, 200]]);
+    const day = 'you have used up your daily free allocation of 10,000 neurons, please upgrade to Cloudflare\'s Workers Paid plan';
+    const wants = [['429 답', () => jsonRes({ errors: [{ message: day, code: 3036 }] }, 429), { st: 429, lim: 'CFDAY:10000' }], ['오류로 던짐', () => { throw new Error('3036: ' + day); }, { st: 429, lim: 'CFDAY:10000' }],
+      ['붐빔', () => { throw new Error('3040: Capacity temporarily exceeded, please try again.'); }, { st: 429, lim: undefined }], ['그 밖의 오류', () => { throw new Error('Internal error'); }, { st: 502, lim: undefined }], ['모양이 다른 답', () => jsonRes({ hello: 1 }), { st: 200, lim: undefined }]];
+    for (const [why, reply, want] of wants) {
+      const B = ai(reply), y = await ptStt({ path: '/stt?app=pt&v=2&cmp=cf', env: { AI: B } }), k = y.r.json.tried[0];
+      assert.deepEqual([y.r.status, y.r.json.error, B.calls.length, { st: k.st, lim: k.lim }], [502, 'stt-cmp-failed', 1, want], why); clean(y);
+    }
+  });
+  await t('PT 받아쓰기 비교: 구글 — 아이폰 녹음의 형식 이름을 바꾸고, 첫 길을 받지 않으면 다른 길로 한 번 더', async () => {
+    const run = (reply) => ptStt({ path: '/stt?app=pt&v=2&cmp=gemini', env: { GEMINI_API_KEY: GEM }, handlers: [{ match: gemUrl, reply }] });
+    const x = await run(() => jsonRes({ id: 'a', status: 'completed', steps: [{ type: 'user_input', content: [{ type: 'text', text: '보낸 말' }] }, { type: 'model_output', content: [{ type: 'text', text: '스쿼트 오십으로' }, { type: 'text', text: ' 네 세트 ' }] }] }));
+    assert.deepEqual([x.r.status, x.r.json.engine, x.r.json.text, x.r.json.dur, x.calls.length], [200, 'gemini-transcribe-1', '스쿼트 오십으로 네 세트', null, 1]);
+    assert.equal(x.calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/interactions'); assert.equal(x.calls[0].headers['x-goog-api-key'], GEM);
+    assert.deepEqual(x.calls[0].json, { model: 'gemini-transcribe-1', store: false, input: [{ type: 'audio', data: B64, mime_type: 'audio/m4a' }], generation_config: { transcription_config: { language_codes: ['ko-KR'] } } });
+    const y = await run((rec, i) => (i === 0 ? jsonRes({ error: { code: 400, message: 'Unknown name "store"', status: 'INVALID_ARGUMENT' } }, 400) : jsonRes({ candidates: [{ content: { parts: [{ text: '두 번째 길' }] } }, { content: { parts: [{ text: '다른 후보' }] } }] })));
+    assert.deepEqual([y.r.status, y.r.json.text, y.calls.length], [200, '두 번째 길', 2]);
+    assert.equal(y.calls[1].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent');
+    assert.deepEqual(y.calls[1].json, { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/m4a', data: B64 } }] }], generationConfig: { audioTranscriptionConfig: { languageCodes: ['ko-KR'] } } });
+    for (const [body, text] of [[{ output_text: '한 줄 글' }, '한 줄 글'], [{ outputs: [{ type: 'text', text: '가' }, { type: 'text', text: '나' }] }, '가 나'], [{ candidates: [{ content: { parts: [{ audioTranscription: { text: '전사 칸' } }] } }] }, '전사 칸'], [{ steps: [{ type: 'model_output', content: [] }] }, ''], [{ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '다 받아쓴 글' }] } }] }, '다 받아쓴 글']]) {
+      const z = await run(() => jsonRes(body)); assert.deepEqual([z.r.status, z.r.json.text], [200, text], JSON.stringify(body));
+    }
+    // 모르는 모양이나 끝까지 받아쓰지 못한 답이면 빈 글이 아니라 실패로 알린다
+    for (const body of [{ hello: 1 }, { status: 'failed', steps: [] }, { status: 'incomplete', steps: [{ type: 'model_output', content: [{ type: 'text', text: '중간까지' }] }] }, { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '중간까지' }] } }] }]) { const w = await run(() => jsonRes(body)); assert.deepEqual([w.r.status, w.r.json.tried[0].err], [502, 'parse'], JSON.stringify(body)); }
+  });
+  await t('PT 받아쓰기 비교: 거절한 까닭(서버 나라·열쇠·전화번호 확인·학습 조건)을 표시하고, 그럴 때는 다시 부르지 않는다', async () => {
+    const g = (body, st) => ptStt({ path: '/stt?app=pt&v=2&cmp=gemini', cf: { colo: 'HKG', country: 'KR' }, env: { GEMINI_API_KEY: GEM }, handlers: [{ match: gemUrl, reply: () => jsonRes(body, st) }] });
+    const o = (id, body, st) => ptStt({ path: '/stt?app=pt&v=2&cmp=' + id, env: { OPENROUTER_API_KEY: OR }, handlers: [{ match: orUrl, reply: () => jsonRes(body, st) }] });
+    const rows = [
+      ['geo', await g({ error: { code: 400, message: 'User location is not supported for the API use.', status: 'FAILED_PRECONDITION' } }, 400)],
+      ['key', await g({ error: { code: 400, message: 'API key not valid. Please pass a valid API key. ' + GEM, details: [{ reason: 'API_KEY_INVALID' }] } }, 400)],
+      ['geo', await o('gpt', { error: { code: 'unsupported_country_region_territory', message: 'Country, region, or territory not supported' } }, 403)],
+      ['phone', await o('gpt', { error: { code: 'verification_required', message: 'Please verify ' + OR } }, 403)],
+      ['data', await o('gpt', { error: { message: 'No endpoints found matching your data policy (Paid model training)', code: 404 } }, 404)],
+      ['data', await o('mai', { error: { message: 'No endpoints found matching your data policy (Zero data retention)', code: 404 } }, 404), 2],
+    ];
+    rows.forEach(([w, x, n = 1], i) => { assert.deepEqual([x.r.status, x.r.json.tried.length, x.r.json.tried[0].w, x.calls.length], [502, n, w, n], w + ' ' + i); clean(x); });
+    // 열쇠는 맞는데 무료 계정이라 막은 것(401)을 '틀린 열쇠'로 알리지 않는다
+    const free = await ptStt({ path: '/stt?app=pt&v=2&cmp=scribe', env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'detected_unusual_activity', message: 'Unusual activity detected. Free Tier usage disabled.' } }, 401) }] });
+    assert.deepEqual([free.r.status, free.r.json.tried.length, free.r.json.tried[0].w, free.r.json.tried[0].d], [502, 1, 'free', undefined]);
+    assert.equal(rows[0][1].r.json.at, 'HKG', '요청을 처리한 지점을 알려 앱이 까닭을 적는다'); assert.equal(rows[2][1].r.json.at, '');
+  });
+  await t('PT 받아쓰기 비교: 유료 셋은 OpenRouter 열쇠 하나로 부르고, 학습에 쓰지 않는 곳으로만 보낸다', async () => {
+    const run = (id, reply, env) => ptStt({ path: '/stt?app=pt&v=2&cmp=' + id, env: { OPENROUTER_API_KEY: OR, ...env }, handlers: [{ match: orUrl, reply }, { match: elUrl, reply: () => jsonRes(scribeOk()) }] });
+    for (const [id, model] of [['mai', 'microsoft/mai-transcribe-2.5'], ['gpt', 'openai/gpt-transcribe'], ['scribe', 'elevenlabs/scribe-v3']]) {
+      const x = await run(id, () => jsonRes({ text: ' 스쿼트  오십으로 네 세트 ', usage: { seconds: 12.34, cost: 0.0003 } })), c = x.calls[0];
+      assert.deepEqual([x.r.status, x.r.json.cmp, x.r.json.engine, x.r.json.text, x.r.json.dur, x.r.json.usd, x.calls.length], [200, id, model, '스쿼트 오십으로 네 세트', 12.3, 0.0003, 1], id);
+      assert.equal(c.url, 'https://openrouter.ai/api/v1/audio/transcriptions'); assert.equal(c.headers.authorization, 'Bearer ' + OR);
+      assert.deepEqual(c.form, { model, file: { name: 'rec.m4a', type: 'audio/mp4', size: 4000 }, language: 'ko', response_format: 'json', provider: { gpt: '{"data_collection":"deny"}', mai: '{"data_collection":"deny","zdr":true}', scribe: '{"data_collection":"deny","zdr":true,"options":{"elevenlabs":{"tag_audio_events":false}}}' }[id] }, id + ' 힌트 문장 없음, 소리를 남기지 않는 곳이 있으면 그곳으로만');
+      assert.ok(c.signal); clean(x);
+    }
+    assert.equal((await run('scribe', () => jsonRes({ text: 'x' }), { ELEVENLABS_API_KEY: EL })).r.json.engine, 'scribe_v3', 'ElevenLabs 열쇠가 있으면 거치지 않고 바로');
+    const pay = await run('mai', () => jsonRes({ error: { code: 402, message: 'Insufficient credits. Add more using https://openrouter.ai/settings/credits' } }, 402));
+    assert.deepEqual([pay.r.status, pay.r.json.tried[0].st, pay.r.json.tried[0].q], [502, 402, 1], '잔액이 없음');
+    const bad = await run('mai', () => jsonRes({ error: { code: 400, message: 'Unsupported file format: could not decode audio' } }, 400));
+    assert.deepEqual([bad.r.json.tried[0].st, bad.r.json.tried[0].bad], [400, 1], '형식을 못 읽는다는 답은 앱이 다른 형식으로 다시 보낼 수 있게 표시한다');
+    assert.equal((await run('gpt', () => jsonRes({ ok: 1 }))).r.json.tried[0].err, 'parse', '200 인데 글이 없으면 실패');
+    { let n = 0; const x = await run('mai', () => (++n === 1 ? jsonRes({ error: { code: 400, message: 'Invalid multipart body' } }, 400) : jsonRes({ text: '스쿼트 갈게요', usage: { cost: 0.001 } }))), j = JSON.parse(x.calls[1].bodyText);
+      assert.deepEqual([x.r.status, x.r.json.text, x.calls.length, x.calls[1].headers['content-type'], j.input_audio.format, Buffer.from(j.input_audio.data, 'base64').equals(Buffer.from(M4A()))], [200, '스쿼트 갈게요', 2, 'application/json', 'm4a', true], '파일로 보내는 모양을 받지 않으면 소리를 글자로 바꿔 JSON 으로 한 번 더');
+      delete j.input_audio; assert.deepEqual(j, { model: 'microsoft/mai-transcribe-2.5', language: 'ko', response_format: 'json', provider: { data_collection: 'deny', zdr: true } }); }
+    { const x = await run('gpt', () => jsonRes({ error: { code: 400, message: 'nope' } }, 400)); assert.deepEqual([x.r.status, x.calls.length], [502, 2], '두 모양을 다 거절하면 그만둔다'); }
+    { const x = await run('mai', () => jsonRes({ text: '', error: { message: 'Provider returned 524', code: 524 } })); assert.deepEqual([x.r.status, x.r.json.tried.length, x.r.json.tried[0].st, x.r.json.tried[0].d.includes('524')], [502, 1, 524, true], '업체의 실패를 200 으로 전해도 빈 글로 보지 않는다'); }
+    { let n = 0; const x = await run('scribe', () => (++n === 1 ? jsonRes({ error: { message: 'No endpoints found matching your data policy (Zero data retention). Configure: https://openrouter.ai/settings/privacy', code: 404 } }, 404) : jsonRes({ text: '스쿼트 갈게요', usage: { seconds: 3 } })));
+      assert.deepEqual([x.r.status, x.r.json.text, x.calls.map((c) => JSON.parse(c.form.provider).zdr || false), x.calls.every((c) => JSON.parse(c.form.provider).data_collection === 'deny')], [200, '스쿼트 갈게요', [true, false], true], '남기지 않는 곳이 없다는 답이면 학습에 쓰지 않는 곳까지 넓혀 한 번 더'); }
+    assert.equal((await run('gpt', () => { throw new TypeError('fetch failed'); })).r.json.tried[0].err, 'network');
+  });
+  await t('PT 받아쓰기 비교: 답이 없는 엔진은 45초에 끊는다', async () => {
+    for (const [id, env] of [['cf', { AI: { run: () => new Promise(() => { }) } }], ['gemini', { GEMINI_API_KEY: GEM }], ['mai', { OPENROUTER_API_KEY: OR }]]) {
+      const clock = fakeTimers();
+      try {
+        let done = null;
+        ptStt({ path: '/stt?app=pt&v=2&cmp=' + id, env, handlers: [{ match: gemUrl, reply: hang }, { match: orUrl, reply: hang }] }).then((x) => { done = x; });
+        for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
+        clock.tick(44000); for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
+        assert.equal(done, null, id + ' 아직 기다림');
+        clock.tick(1500); for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
+        assert.deepEqual([done && done.r.status, done && done.r.json.tried.map((a) => [a.st, a.err])], [502, [[0, 'timeout']]], id);
+      } finally { clock.restore(); }
+    }
+  });
+  await t('PT stt: eng= 로 엔진을 정해 보내면 적힌 차례대로 그 엔진만 부른다 (동의서에 없는 업체로는 보내지 않는다)', async () => {
+    const env = { ELEVENLABS_API_KEY: EL, OPENROUTER_API_KEY: OR, GEMINI_API_KEY: GEM }, okAll = [{ match: elUrl, reply: () => jsonRes(scribeOk()) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }, { match: orUrl, reply: () => jsonRes({ text: '거쳐 온 글' }) }, { match: gemUrl, reply: () => jsonRes({ output_text: '구글 글' }) }];
+    const go = (eng, o) => ptStt({ path: '/stt?app=pt&v=2&eng=' + eng, env: { ...env, ...(o || {}).env }, handlers: (o || {}).handlers || okAll });
+    assert.deepEqual([(await go('mai')).r.json.engine, (await go('large')).r.json.engine, (await go('gemini,mai')).r.json.engine, (await go('CF,Turbo')).r.json.engine], ['microsoft/mai-transcribe-2.5', 'whisper-large-v3', 'gemini-transcribe-1', 'whisper-large-v3-turbo'], '없는 엔진(cf)은 건너뛴다');
+    // 앞 엔진이 실패하면 적힌 다음 엔진으로, 적히지 않은 엔진으로는 가지 않는다
+    const a = await go('mai,large', { handlers: [{ match: orUrl, reply: () => jsonRes({ error: { message: 'Provider returned error' } }, 502) }, ...okAll.filter((h) => h.match !== orUrl)] });
+    assert.deepEqual([a.r.status, a.r.json.engine, a.r.json.tried.map((k) => [k.e, k.st])], [200, 'whisper-large-v3', [['microsoft/mai-transcribe-2.5', 502], ['whisper-large-v3', 200]]]);
+    const b = await go('mai', { handlers: [{ match: orUrl, reply: () => jsonRes({ error: { message: 'Provider returned error' } }, 502) }, ...okAll.filter((h) => h.match !== orUrl)] });
+    assert.deepEqual([b.r.status, b.r.json.error, b.calls.length], [503, 'stt-upstream-busy', 1], '하나만 적었으면 그 하나만');
+    // 모르는 이름, 이 서버에 없는 엔진만 적혀 있으면 Groq (Scribe 로는 보내지 않는다)
+    for (const eng of ['nope', 'cf', 'constructor', '__proto__', ',,']) { const x = await go(eng); assert.deepEqual([x.r.json.engine, x.el.length], ['whisper-large-v3', 0], eng); }
+    assert.deepEqual([(await go('')).r.json.engine, (await go('auto')).r.json.engine], ['scribe_v3', 'scribe_v3'], '비었거나 auto 면 예전 차례 그대로');
+    const n = await go('turbo,large,gemini,mai,gpt,scribe', { handlers: ['api', 'generativelanguage', 'openrouter'].map((m) => ({ match: m, reply: () => jsonRes({ error: { message: 'x' } }, 500) })) });
+    assert.equal(new Set(n.r.json.tried.map((k) => k.e)).size, 4, '한 요청에 많아야 네 엔진');
+    const none = await ptStt({ path: '/stt?app=pt&eng=cf', env: { GROQ_API_KEY: undefined, ELEVENLABS_API_KEY: EL } });
+    assert.deepEqual([none.r.status, none.calls.length], [501, 0]);
+    // 폰의 녹음 형식을 모르는 엔진 하나가 못 읽는다고 한 것으로는 녹음을 버리게(422) 하지 않는다. 본래 읽는 엔진(Groq·ElevenLabs)도 못 읽는다고 해야 422
+    const unread = (m, body) => ({ match: m, reply: () => jsonRes(body, 400) }), mai = unread(orUrl, { error: { message: 'Invalid or unsupported audio format' } }), gq = unread(groqUrl, { error: { message: 'could not process file - is it a valid media file?' } });
+    const one = await go('mai', { handlers: [mai] }), two = await go('mai,large', { handlers: [mai, gq] });
+    assert.deepEqual([one.r.status, one.r.json.error, one.r.json.tried.every((k) => k.bad === 1), two.r.status, two.r.json.error], [502, 'stt-upstream', true, 422, 'stt-bad-audio']);
+  });
+  await t('PT stt: 업체가 밝힌 한도(lim)와 하루 요청 한도(rd)를 앱에 알린다', async () => {
+    const lim = (name, n, h) => new Response(JSON.stringify({ error: { message: 'Rate limit reached for model `whisper-large-v3` in organization `org_01abc` service tier `on_demand` on seconds of audio per hour (' + name + '): Limit ' + n + ', Used 1790, Requested 20. Please try again in 6m0s.' } }), { status: 429, headers: h || {} });
+    for (const [name, n] of [['ASPH', 1800], ['ASPD', 7200], ['RPD', 100], ['RPM', 10]]) {
+      const x = await ptStt({ handlers: [{ match: groqUrl, reply: () => lim(name, n, { 'retry-after': '360', 'x-ratelimit-limit-requests': '100' }) }] });
+      assert.deepEqual([x.r.status, x.r.json.lim, x.r.json.retry, x.r.json.tried[0].rd], [503, name + ':' + n, 360, 100], name);
+    }
+    assert.equal((await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes('busy', 503) }] })).r.json.lim, '', '한도 때문이 아니면 비운다');
+    const ok = await ptStt({ path: '/stt?app=pt&v=2&cmp=large', handlers: [{ match: groqUrl, reply: () => new Response(JSON.stringify(groqPtOk()), { status: 200, headers: { 'x-ratelimit-limit-requests': '2000' } }) }] });
+    assert.deepEqual([ok.r.status, ok.r.json.tried[0].rd], [200, 2000], '성공한 답에도 하루 한도가 실린다');
+  });
   await t('PT stt: Scribe 401 → 바로 Groq', async () => {
     const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: { status: 'invalid_api_key', message: 'Invalid API key ' + EL } }, 401) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
     assert.equal(x.r.status, 200); assert.equal(x.el.length, 1); assert.equal(x.groq.length, 1);
@@ -372,6 +539,9 @@ async function ptSttTests() {
     const x = await ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec) => (rec.form.model_id === 'scribe_v2' ? jsonRes(scribeOk()) : jsonRes({ detail: { status: 'model_not_found' } }, 404)) }] });
     assert.equal(x.r.json.engine, 'scribe_v2');
     assert.deepEqual(x.el.map((c) => c.form.model_id), ['scribe_v3', 'scribe_v3', 'scribe_v2']);
+    // 비교에서는 옛 모델로 대신 받아쓰지 않는다: 화면의 이름은 v3 다
+    const z = await ptStt({ path: '/stt?app=pt&v=2&cmp=scribe', env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec) => (rec.form.model_id === 'scribe_v2' ? jsonRes(scribeOk()) : jsonRes({ detail: { status: 'model_not_found' } }, 404)) }] });
+    assert.deepEqual([z.r.status, z.el.map((c) => c.form.model_id)], [502, ['scribe_v3', 'scribe_v3']]);
     assert.deepEqual(Object.keys(x.el[2].form), ['model_id', 'file', 'language_code']);
     const y = await ptStt({ env: { ELEVENLABS_API_KEY: EL, PT_SCRIBE_MODEL: 'scribe_v9' }, handlers: [{ match: elUrl, reply: () => jsonRes({ detail: 'no' }, 404) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
     assert.deepEqual(y.el.map((c) => c.form.model_id), ['scribe_v9', 'scribe_v9'], '모델을 직접 정했으면 v2·v1 로 내려가지 않음');
@@ -449,7 +619,7 @@ async function ptSttTests() {
     assert.equal(x.r.status, 503); assert.equal(x.r.json.error, 'stt-upstream-busy');
     assert.deepEqual(x.groq.map((c) => c.form.model), ['whisper-large-v3'], 'turbo 는 부르지 않음');
     assert.equal(x.r.json.retry, 37); assert.equal(x.r.headers['retry-after'], '37');
-    for (const [ra, want] of [['1', 1], ['3600', 3600], ['12.4', 13], [null, 120], ['0', 120], ['3601', 120], ['-5', 120], ['Wed, 21 Oct 2026 07:28:00 GMT', 120], ['', 120], ['1e2', 120]]) {
+    for (const [ra, want] of [['1', 1], ['3600', 3600], ['12.4', 13], [null, 120], ['0', 120], ['3601', 3600], ['79200', 3600], ['-5', 120], ['Wed, 21 Oct 2026 07:28:00 GMT', 120], ['', 120], ['1e2', 120]]) {
       const y = await run(ra);
       assert.equal(y.r.status, 503); assert.equal(y.r.json.retry, want, 'retry-after ' + ra); assert.equal(y.r.headers['retry-after'], String(want)); assert.equal(y.groq.length, 1);
     }
@@ -483,6 +653,8 @@ async function ptSttTests() {
     for (const a of x.r.json.tried) assert.ok(!a.d || a.d.length <= 200);
     const org = await ptStt({ handlers: [{ match: groqUrl, reply: () => jsonRes({ error: { message: 'Rate limit reached in organization `org_01abcXYZ` on requests per minute' } }, 429) }] });
     assert.ok(org.r.json.tried[0].d.indexOf('org_***') !== -1); assert.equal(org.r.text.indexOf('org_01abcXYZ'), -1, '계정 표식도 내보내지 않음');
+    const usr = await ptStt({ path: '/stt?app=pt&v=2&cmp=mai', env: { OPENROUTER_API_KEY: 'sk-or-v1-FAKE_0123456789' }, handlers: [{ match: 'https://openrouter.ai/', reply: () => jsonRes({ error: { message: 'Provider returned error', code: 502 }, user_id: 'user_2qXyZaBc' }, 502) }] });
+    assert.ok(usr.r.json.tried[0].d.indexOf('"user_id":"user_***"') !== -1, usr.r.json.tried[0].d); assert.equal(usr.r.text.indexOf('2qXyZaBc'), -1, 'OpenRouter 의 계정 번호도');
     const y = await ptStt({ handlers: [{ match: groqUrl, reply: (rec) => { if (rec.form.model === 'whisper-large-v3') throw new TypeError('fetch failed'); return jsonRes({ error: { message: 'could not process file - is it a valid media file?' } }, 400); } }] });
     assert.equal(y.r.status, 503, '연결 실패가 하나라도 있으면 바쁨으로 본다(녹음을 버리지 않게)');
     assert.equal(y.r.json.tried[0].err, 'network');
@@ -563,6 +735,24 @@ async function ptSttTests() {
     const big = await ptStt({ headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'Content-Length': String(25 * 1024 * 1024) }, body: audio(10) });
     assert.equal(big.r.status, 413);
   });
+  await t('PT stt: 길이를 아는 녹음은 한 번에 읽는다(처리 시간). 소리는 한 글자도 달라지지 않고, 골프 앱의 길은 예전처럼 조각마다 읽는다', async () => {
+    const snd = audio(300000), was = Request.prototype.arrayBuffer; let n = 0;
+    for (let i = 12; i < snd.length; i++) snd[i] = (i * 31 + (i >> 8)) & 255;
+    Request.prototype.arrayBuffer = function () { n++; return was.call(this); };
+    try {
+      const H = (cl) => ({ 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', ...(cl ? { 'Content-Length': String(snd.length) } : {}) });
+      const sent = async (cl) => {
+        const x = await ptStt({ path: '/stt?app=pt&v=2&cmp=gemini', env: { GEMINI_API_KEY: 'AIza-FAKE' }, headers: H(cl), body: snd, handlers: [{ match: 'https://generativelanguage.googleapis.com/', reply: () => jsonRes({}, 500) }] });
+        return x.calls[0].bodyText;
+      };
+      const want = Buffer.from(snd).toString('base64'), one = await sent(true);
+      assert.equal(n, 1, '한 번에 읽음'); assert.ok(one.indexOf(want) > 0, '엔진에 간 소리가 보낸 것과 같다');
+      const many = await sent(false);
+      assert.equal(n, 1, '길이를 모르면 조각마다'); assert.ok(many.indexOf(want) > 0);
+      const golf = await ptStt({ path: '/stt', headers: H(true), body: snd, handlers: [{ match: groqUrl, reply: () => jsonRes({ text: '드라이버', segments: [] }) }] });
+      assert.equal(golf.r.status, 200); assert.equal(n, 1, '골프 앱의 길은 그대로'); assert.equal(golf.groq[0].form.file.size, snd.length);
+    } finally { Request.prototype.arrayBuffer = was; }
+  });
   await t('PT stt: 하루 횟수는 골프와 따로 센다', async () => {
     const worker = await loadNew();
     const env = { ...baseEnv(), PT_STT_DAILY_CAP: '2', STT_DAILY_CAP: '1' };
@@ -606,20 +796,23 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122201, stt: { v: 2, engines: ['scribe', 'groq'] }, claude: { v: 2, models: ALL, stream: true } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026122501, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'] }, claude: { v: 2, models: ALL, stream: true } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');
     assert.equal(a.headers['content-type'], 'application/json');
     noSecrets(a.text); noSecrets(JSON.stringify(a.headers));
     const b = await call(worker, baseEnv(), 'GET', '/__ver');
-    assert.deepEqual(b.json.stt, { v: 2, engines: ['groq'] });
+    assert.deepEqual(b.json.stt, { v: 2, engines: ['groq'], cmp: ['turbo', 'large'] });
+    const list = async (env) => (await call(worker, env, 'GET', '/__ver')).json.stt.cmp;
+    assert.deepEqual(await list({ ...baseEnv(), OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', AI: { run: () => { } } }), ['turbo', 'large', 'cf', 'gemini', 'mai', 'scribe', 'gpt'], '열쇠와 바인딩을 다 넣으면 일곱');
+    assert.deepEqual([await list({ BUCKET: fakeBucket(), AI: { run: () => { } } }), await list({ BUCKET: fakeBucket(), AI: 'x' }), await list({ BUCKET: fakeBucket(), OPENROUTER_API_KEY: 'k' })], [['cf'], [], ['mai', 'scribe', 'gpt']]);
     const env0 = { BUCKET: fakeBucket() };
     const c = await call(worker, env0, 'GET', '/__ver');
-    assert.equal(c.status, 200, '인증 없이 열림'); assert.deepEqual(c.json.stt.engines, []);
+    assert.equal(c.status, 200, '인증 없이 열림'); assert.deepEqual([c.json.stt.engines, c.json.stt.cmp], [[], []]);
     assert.equal(env0.BUCKET.keys().length, 0, 'R2 를 건드리지 않음');
     const d = await call(worker, { ...baseEnv(), GROQ_API_KEY: undefined, ELEVENLABS_API_KEY: EL }, 'GET', '/__ver');
-    assert.deepEqual(d.json.stt.engines, ['scribe']);
+    assert.deepEqual([d.json.stt.engines, d.json.stt.cmp], [['scribe'], ['scribe']]);
     const e = await call(worker, { ...baseEnv(), PT_AI_MODELS: ' claude-sonnet-5-6 , claude-haiku-4-5, nope ,claude-opus-5-6' }, 'GET', '/__ver');
     assert.deepEqual(e.json.claude.models, ['claude-sonnet-5-6', 'claude-opus-5-6'], 'PT_AI_MODELS 는 표에 있는 새 모델만');
     // 안내문의 예시 값을 따옴표째 넣으면 맞는 이름이 하나도 없어 빈 목록이 된다. 앱 화면은 바르게 적었을 때와 똑같아 보이므로, 안내문이 /__ver 의 "models" 를 보라고 알려야 한다

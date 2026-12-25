@@ -169,12 +169,13 @@ export function fakeTimers() {
 export const jsonRes = (body, status) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: status || 200, headers: { 'content-type': 'application/json' } });
 
 // ---------- 워커 한 번 부르기 ----------
-export async function call(worker, env, method, p, { headers, body } = {}) {
+export async function call(worker, env, method, p, { headers, body, cf } = {}) {
   const pending = [];
   const ctx = { waitUntil(pr) { pending.push(Promise.resolve(pr).catch(() => { })); } };
   const init = { method, headers: headers || {} };
   if (body !== undefined) { init.body = body; init.duplex = 'half'; }
   const req = new Request('https://worker.example.test' + p, init);
+  if (cf) Object.defineProperty(req, 'cf', { value: cf });   // Cloudflare 가 요청에 붙여 주는 정보(처리한 지점 등)
   const logs = [];
   const origLog = console.log;
   console.log = (...a) => { logs.push(a.join(' ')); };

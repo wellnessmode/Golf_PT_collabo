@@ -85,6 +85,8 @@
     try { if (NG.DB && budP) NG.DB.kvSet('budget', { d: bud.d, stt: bud.stt, ai: bud.ai }).catch(function () { }); } catch (e) { }
     return true;
   }
+  // 업체가 붐벼 받아쓰지 못한 요청은 오늘 횟수에서 뺀다(한도가 다시 찰 때까지 되풀이해 묻는 동안 하루 횟수가 다 닳지 않게)
+  function giveBack(kind) { if (bud[kind] > 0) bud[kind]--; try { if (NG.DB && budP) NG.DB.kvSet('budget', { d: bud.d, stt: bud.stt, ai: bud.ai }).catch(function () { }); } catch (e) { } }
   function capErr(kind) { var e = new Error(CAP_MSG[kind]); e.budget = true; return e; }
 
   // 받아쓰기 서버에 보내는 안내말은 L.STT_NEUTRAL 하나뿐이다(운동 이름 목록을 보내지 않는다 — 그 목록이 받아쓴 글에 그대로 되돌아와 하지 않은 운동이 생겼다).
@@ -209,11 +211,11 @@
   // 저장 서버의 /__ver 를 읽어 새 받아쓰기·새 AI 길이 있는지 안다. 옛 서버에는 이 주소가 없으므로(404 등) v:0 이고, 그때는 기존 방식으로 보낸다.
   // at = 서버의 답을 들은 때. 0 이면 아직 확인하지 못한 것(인터넷 끊김 포함).
   var CAPS_OK = 600000, CAPS_NG = 120000, caps = null, capsP = null, asked = 0, heard = 0;   // asked = 물은 차례 · heard = 지금 값을 알려 준 물음의 차례
-  function noCaps(at) { return { at: at || 0, until: 0, stt: { v: 0, engines: [] }, claude: { v: 0, models: [], stream: false } }; }
+  function noCaps(at) { return { at: at || 0, until: 0, stt: { v: 0, engines: [], cmp: [] }, claude: { v: 0, models: [], stream: false } }; }
   function strs(v) { return (Array.isArray(v) ? v : []).filter(function (x) { return typeof x === 'string'; }); }
   function readCaps(j, at) {
     var o = noCaps(at), s = (j && j.stt) || {}, a = (j && j.claude) || {};
-    o.stt = { v: Number(s.v) >= 2 ? 2 : 0, engines: strs(s.engines) };
+    o.stt = { v: Number(s.v) >= 2 ? 2 : 0, engines: strs(s.engines), cmp: strs(s.cmp) };   // cmp = 받아쓰기 비교에서 고를 수 있는 엔진(그 기능이 없는 서버면 빈 목록)
     o.claude = { v: Number(a.v) >= 2 ? 2 : 0, models: strs(a.models), stream: a.stream === true };
     return o;
   }
@@ -234,7 +236,7 @@
   }
   function capsOut() {
     var c = capsNow();
-    return { at: c.at, stt: { v: c.stt.v, engines: c.stt.engines.slice() }, claude: { v: c.claude.v, models: c.claude.models.slice(), stream: c.claude.stream } };
+    return { at: c.at, stt: { v: c.stt.v, engines: c.stt.engines.slice(), cmp: c.stt.cmp.slice() }, claude: { v: c.claude.v, models: c.claude.models.slice(), stream: c.claude.stream } };
   }
   // 서버에 묻고, 이번 물음에 서버가 답했으면(또는 나중에 물은 것이 먼저 답을 받았으면) true
   async function capsFetch() {
@@ -542,6 +544,60 @@
     throw new Error(AI.lastError);
   }
 
+  // ---------- 받아쓰기 ----------
+  // 소리 한 덩이를 받아쓰기 서버로 보낸다. 열쇠가 거절되면(401) 직원 로그인 표를 붙여 한 번 더 보낸다
+  async function sendSound(query, blob, more) {
+    var c = cfg(), h = Object.assign({ 'Content-Type': blob.type || 'application/octet-stream' }, more), url = c.stt + '/stt?app=pt&v=2' + query;
+    if (c.sttKey) h['X-API-Key'] = c.sttKey;
+    var r, tok;
+    try { r = await exchange(url, { method: 'POST', headers: h, body: blob }, 75000); }
+    catch (e) { if (!(e instanceof TypeError)) throw e; var ne = new TypeError('저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'); ne.net = true; throw ne; }   // 브라우저의 영어 글(Failed to fetch, Load failed)을 화면에 보이지 않는다
+    tok = r.status === 401 ? staffToken() : '';
+    if (tok) { try { r = await exchange(url, { method: 'POST', headers: Object.assign({}, h, { 'X-Staff-Token': tok }), body: blob }, 75000); } catch (e) { } }
+    return r;
+  }
+  function heardV2(j) {
+    var turns = Array.isArray(j.turns) ? j.turns : [];
+    return { text: turns.length ? L.turnsText(turns) : L.cleanStt(j.text), turns: turns, engine: String(j.engine || ''), dur: Number(j.dur) || 0, v: 2 };
+  }
+  // 옛 서버(1.x)는 업체의 거절을 글 그대로 돌려준다: "... on seconds of audio per hour (ASPH): Limit 1800, ... Please try again in 5m40.5s"
+  function busyOf(j) {
+    var d = String((j && j.detail) || ''), m = /\(([A-Z]{3,5})\): Limit (\d+)/.exec(d), w = /try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/.exec(d);
+    var sec = w ? Math.ceil((Number(w[1]) || 0) * 3600 + (Number(w[2]) || 0) * 60 + (Number(w[3]) || 0)) : 0;
+    return { lim: String((j && j.lim) || (m ? m[1] + ':' + m[2] : '')), retry: j && Number(j.retry) > 0 ? Number(j.retry) : sec || 120 };
+  }
+  // 받아쓰기 비교에서 엔진 하나가 답하지 못한 까닭(화면에 그대로 보인다)
+  var CMP_WHY = {
+    geo: '이 회사가 지금 서버가 있는 나라에서 온 요청을 받지 않습니다. 잠시 뒤 다시 보내 보세요. 계속되면 이 엔진은 지금 서버로 쓸 수 없습니다.',
+    phone: '이 회사 계정의 본인 확인을 먼저 마쳐야 합니다. 열쇠를 만든 곳에 로그인하면 확인하는 화면이 나옵니다.',
+    data: '보낸 소리를 학습에 쓰지 않는 조건으로는 지금 이 엔진을 쓸 수 없습니다. OpenRouter 의 개인정보 설정을 확인해 주세요.',
+    free: '이 회사가 무료 계정에서 온 요청을 막았습니다. 열쇠는 맞습니다. 유료 요금제로 바꾸면 쓸 수 있습니다.'
+  };
+  function cmpWhy(st, j, id) {
+    var t = (Array.isArray(j.tried) ? j.tried : []).filter(isObj).pop();
+    if (st === 501) return '이 엔진이 서버에 켜져 있지 않습니다. 창을 닫았다가 다시 열어 보세요.';
+    if (st >= 200 && st < 300) return '서버가 비교 기능을 모르는 판입니다. 서버 파일을 새로 올려 주세요.';
+    if (st === 429) return '오늘 이 엔진을 비교할 수 있는 횟수를 다 썼습니다. 내일 다시 보내 보세요.';
+    if (st === 401) return '받아쓰기 서버 인증 실패(401)';
+    if (st === 503) return '저장 서버가 잠시 바쁩니다. 조금 뒤 다시 보내 보세요.';
+    if (!t) return '저장 서버 오류 ' + st;
+    if (CMP_WHY[t.w]) return CMP_WHY[t.w];
+    // OpenRouter 를 거쳐 부른 엔진은 이름이 '회사/모델' 꼴이다. 충전과 열쇠는 그 회사가 아니라 OpenRouter 에서 본다
+    var or = /\//.test(String(t.e)), lim = t.lim ? L.sttLim(t.lim) : '', again = ' 다시 보내 보세요.';
+    if (lim) return '무료 한도(' + lim + ')를 다 썼습니다. ' + (/^(?:RPD|ASPD|CFDAY)/.test(t.lim) ? '내일' : /^RPM/.test(t.lim) ? '1분쯤 뒤에' : '한 시간쯤 뒤에') + again;
+    if (t.st === 429 && id === 'gemini') return '구글의 무료 한도(1분에 30번, 하루에 300번)를 넘었습니다. 1분쯤 뒤에 다시 보내 보고, 그래도 안 되면 내일 해 보세요.';
+    if ((t.q && t.st !== 429) || t.st === 402) return or ? 'OpenRouter 에 충전한 금액이 없습니다. openrouter.ai 에서 충전해 주세요.' : '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.';
+    if (t.w === 'key' || t.st === 401 || t.st === 403) return or ? 'OpenRouter 가 열쇠를 받지 않았습니다. 서버의 OPENROUTER_API_KEY 값을 확인해 주세요.' : '업체가 열쇠를 받지 않았습니다. 서버에 넣은 열쇠 값과 권한을 확인해 주세요.';
+    if (t.st === 429) return '업체의 사용 한도를 넘었습니다. 1분쯤 뒤에' + again;
+    if (t.bad) return '이 엔진이 이 폰의 녹음 형식을 받지 않았습니다.';
+    if (t.err === 'timeout') return '이 업체가 시간 안에 답하지 않았습니다.' + again;
+    if (!t.st) return '저장 서버가 이 업체에 연결하지 못했습니다. 조금 뒤' + again;
+    if (t.err) return '이 업체의 답을 읽지 못했습니다.' + again;
+    if (t.st >= 500 || t.st === 408) return '이 업체가 지금 답하지 못합니다(' + t.st + '). 조금 뒤' + again;
+    var d = /"message"\s*:\s*"([^"]{3,})/.exec(String(t.d || '')), say = d ? d[1] : /^[{<]/.test(String(t.d || '')) ? '' : String(t.d || '');
+    return '업체 오류 ' + t.st + (say ? ': ' + say.slice(0, 80) : '');
+  }
+
   // 수업 정리 안내문. 첫 문장은 서버가 사용량을 앱별로 나누는 데 쓰므로 바꾸지 않는다.
   var SYS_ORG = [
     '당신은 퍼스널 트레이닝 수업 기록을 정리하는 보조자입니다.',
@@ -665,16 +721,8 @@
       // 1.7.3 의 app.js 는 이 칸 없이 부르고, 돌아온 것을 글자 그대로 저장한 뒤 녹음을 지운다. 옛 파일이 섞인 것이므로 보내기 전에 멈춘다(fatal 이면 1.7.3 도 녹음을 남긴다).
       if (!isObj(opt)) { var eo = new Error('새 버전을 다 받지 못했습니다. 앱을 닫았다가 다시 여세요. 녹음은 이 폰에 보관합니다.'); eo.fatal = true; throw eo; }
       if (!c.stt) { var e0 = new Error('받아쓰기 서버 설정이 없습니다'); e0.fatal = true; throw e0; }
-      var type = blob.type || 'application/octet-stream';
       if (!(await take('stt'))) throw capErr('stt');
-      var once = async function (useHint) {
-        var h = { 'Content-Type': type }, url = c.stt + '/stt?app=pt&v=2' + eng;
-        if (useHint) h['X-STT-Prompt'] = encodeURIComponent(L.STT_NEUTRAL);
-        if (c.sttKey) h['X-API-Key'] = c.sttKey;
-        var r = await exchange(url, { method: 'POST', headers: h, body: blob }, 75000), tok = r.status === 401 ? staffToken() : '';
-        if (tok) { try { r = await exchange(url, { method: 'POST', headers: Object.assign({}, h, { 'X-Staff-Token': tok }), body: blob }, 75000); } catch (e) { } }
-        return r;
-      };
+      var once = function (useHint) { return sendSound(eng, blob, useHint ? { 'X-STT-Prompt': encodeURIComponent(L.STT_NEUTRAL) } : {}); };
       var res;
       if (!noHint) {
         try { res = await once(true); hintOk = true; hintMiss = 0; }
@@ -694,17 +742,35 @@
       }
       if (st === 429) { er = new Error('오늘 받아쓰기 서버 한도를 넘었습니다(429)'); er.fatal = true; er.cap = true; throw er; }
       if ((st === 503 && j && j.error === 'stt-upstream-busy') || (st === 502 && /groq 429/i.test(res.text))) {
-        er = new Error('받아쓰기 서버가 붐빕니다. 잠시 뒤 이어서 받아씁니다.');
-        er.busy = true; er.retry = j && Number(j.retry) > 0 ? Number(j.retry) : 120; throw er;
+        var full = busyOf(j), lim = L.sttLim(full.lim);
+        giveBack('stt');
+        er = new Error(lim ? '받아쓰기 업체의 한도(' + lim + ')를 다 썼습니다.' : '받아쓰기 서버가 붐빕니다.');   // 다음에 어떻게 되는지는 부르는 쪽이 덧붙인다(대기열은 이어서 받아쓰고, 시험 녹음은 다시 해야 한다)
+        er.busy = true; er.retry = full.retry; er.lim = full.lim; throw er;
       }
       if (st === 422 && j && j.error === 'stt-bad-audio') { er = new Error('소리로 풀 수 없는 녹음 구간입니다(422)'); er.bad = true; throw er; }
       if (!res.ok) throw new Error('받아쓰기 서버 오류 ' + st + (j && typeof j.error === 'string' && j.error ? ' · ' + j.error.slice(0, 60) : ''));
       if (!isObj(j)) throw new Error('받아쓰기 응답을 읽지 못했습니다');
-      if (j.v === 2) {
-        var turns = Array.isArray(j.turns) ? j.turns : [];
-        return { text: turns.length ? L.turnsText(turns) : L.cleanStt(j.text), turns: turns, engine: String(j.engine || ''), dur: Number(j.dur) || 0, v: 2 };
-      }
+      if (j.v === 2) return heardV2(j);
       return { text: L.cleanStt(j.text), turns: null, engine: 'whisper-large-v3-turbo(구)', dur: 0, v: 0 };
+    },
+
+    // 받아쓰기 비교(설정): 소리 하나를 엔진 하나(id)로만 받아쓴다. 수업 녹음과 똑같이 다듬은 글을 돌려준다. ms = 그 엔진이 답한 시간.
+    sttCmp: async function (blob, id) {
+      if (!cfg().stt) throw new Error('받아쓰기 서버 설정이 없습니다.');
+      if (!(await take('stt'))) throw capErr('stt');
+      var r = null, j = null;
+      try { r = await sendSound('&cmp=' + encodeURIComponent(id), blob, {}); }
+      catch (e) { throw new Error(e && e.total ? '저장 서버가 시간 안에 답하지 않았습니다. 다시 보내 보세요.' : '저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 보내 보세요.'); }
+      try { j = JSON.parse(r.text); } catch (e) { }
+      j = isObj(j) ? j : {};
+      var t = (Array.isArray(j.tried) ? j.tried : []).filter(isObj).pop() || {}, o, er;
+      if (r.status !== 200 || j.cmp !== id) {   // bad = 이 엔진이 이 소리 형식을 받지 않는다(app.js 가 WAV 로 바꿔 다시 보낸다). 까닭을 밝히지 않은 거절도 형식 때문일 수 있다
+        er = new Error(cmpWhy(r.status, j, id));
+        er.bad = !!t.bad || ((t.st === 400 || t.st === 415 || t.st === 422) && !t.w && !t.q && !t.lim);
+        throw er;
+      }
+      o = heardV2(j); o.ms = Number(t.ms) || 0; o.rd = Number(t.rd) || 0; o.usd = Number(j.usd) || 0;   // rd = Groq 가 알려 준 하루 요청 한도(100이면 무료 요금제), usd = 이 녹음에 실제로 든 값
+      return o;
     },
 
     // 글 → AI 응답(글). opt.prefill 을 주면 AI 응답의 첫머리를 그 글자로 정해 두고(예: "{"), 돌려줄 때 앞에 붙인다.
@@ -771,5 +837,5 @@
       return AI.claude(sys, JSON.stringify(input), 600);
     }
   };
-  NG.F = NG.F || {}; NG.F.ai = '2.0.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.ai = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);
