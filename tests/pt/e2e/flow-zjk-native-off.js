@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ZJK) 설치형 앱: 화면이 꺼진 사이에 폰의 녹음이 멈춰 있던 수업.
- *      폰이 스스로 끈 녹음 · 그 뒤 “녹음 켜기” · 끝나지 않은 전화 · 배터리 사용 제한 (소리를 건네지 않는 폰은 ZJN) */
+ *      폰이 스스로 끈 녹음 · 그 뒤 “녹음 켜기” · 끝나지 않은 전화 · 다시 연 앱의 첫 물음에 답하지 않는 폰 · 배터리 사용 제한 (소리를 건네지 않는 폰은 ZJN) */
 'use strict';
 require('./lib').flow('zjk-native-off', '설치형 앱: 폰의 녹음이 멈춰 있던 수업', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, X = await require('./end-lib')(t), { phone, MIN, said, ended, end, sentTo, done, begin } = X;
@@ -20,6 +20,13 @@ require('./lib').flow('zjk-native-off', '설치형 앱: 폰의 녹음이 멈춰 
   step('44분에 온 전화가 끝나지 않았다: 들을 소리가 없어도 수업을 붙잡지 않는다');
   sid = await begin('m_b'); await phone.sleep(44 * MIN); await t.sleep(800); await phone.drain(sid, 30000); await phone.cut('call', 0, 0); await t.sleep(4000); await phone.sleep(20 * MIN);
   s = await ended(sid); eq(end(s), 50, '예정 시각에 끝났다'); await phone.back(); await done(sid);
+
+  step('안드로이드가 닫은 앱을 52분 반에 다시 열었는데 폰이 첫 물음에 답하지 않는다: 돌고 있는 녹음에 그대로 붙는다');
+  for (const how of ['fail', 'silence']) {
+    sid = await begin('m_b', []); await phone.sleep(10 * MIN); await phone.reopen(0, async () => { await phone.jump(42.5 * MIN); if (how === 'fail') await phone.fail('state', 'err', 1); else await phone.silence('state', 1); });
+    await t.until(async () => (await t.s(sid)).extraMin > 0, 20000, '이어지는 것을 알고 늘린다'); eq([(await t.s(sid)).status, (await phone.rec(sid)).on, await page.evaluate(() => window.NG.Rec.isOn()), await t.text('#sheet-root')], ['live', true, true, ''], how);
+    await page.evaluate((id) => window.NG._t.finishLesson(id, {}), sid); await ended(sid, 9000); s = await done(sid); eq([s.sttLost || 0, s.gapMs || 0], [0, 0], '잃은 구간이 없다'); await said();
+  }
 
   step('배터리 사용이 제한된 폰: 첫 화면과 녹음 줄이 알리고, 누르면 그 설정이 열린다');
   await phone.set('bat', 'limited'); await t.reload(); await t.go('#/'); await page.waitForSelector('#nat-bat'); await t.shot('2-battery');

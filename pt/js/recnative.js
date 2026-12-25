@@ -454,7 +454,7 @@
       return new Promise(function (res) { if (!hidden()) { setTimeout(res, ms); return; } st.front.push(res); });
     }
     async function start1(o) {
-      var rid = String(o.rid || ''), S, j, e1, tries = 0, inf, a, fresh = 0, knew = false;
+      var rid = String(o.rid || ''), S, j, e1, tries = 0, inf, a, fresh = 0, knew = null;
       st.err = ''; st.errC = '';
       function fail(code) { st.errC = code; st.err = FAIL[code] || FAIL.err; emit(); return false; }
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(rid)) return fail('err');
@@ -474,7 +474,7 @@
       else if (o.over) {
         // 예정 시각이 한참 지났고 폰의 녹음도 이미 꺼져 있다: 새로 켜지 않고 쌓인 소리만 받는다
         st.rid = rid; st.o = o;
-        if ((knew || await sure(rid)) && jobs[rid] && due(jobs[rid])) lookBack(jobs[rid]);
+        if ((knew == null ? await sure(rid) : knew) && jobs[rid] && due(jobs[rid])) lookBack(jobs[rid]);   // 위에서 벌써 물었으면 다시 묻지 않는다
         return true;
       } else {
         st.log = []; st.gapLast = 0;

@@ -1372,8 +1372,10 @@
   function natPlan(s) {
     var end = M.plannedEnd(s), till = end + 20 * 60000, now = Date.now();
     if (s.autoEnd === false) till = Math.max(till, s.startAt + 125 * 60000);
-    return { startAt: s.startAt, endAt: end, until: till > now ? till : Math.ceil((now + 20 * 60000) / 600000) * 600000 };
+    return { startAt: s.startAt, endAt: end, until: till > now ? till : Math.ceil((now + 20 * 60000) / 600000) * 600000, late: till <= now };
   }
+  // 연장했거나 저절로 늘어난 시각을 폰에도 알린다(그대로면 보내지 않는다). 폰이 스스로 끌 때가 됐으면 보고 있는 화면에서만 뒤로 미룬다: 꺼진 화면이나 답이 없는 물음 뒤에서 녹음이 끝없이 이어지지 않게
+  function natTell(s) { var p = natPlan(s); if (!p.late || !(document.hidden || (ui.auto && ui.auto.ask))) Nat.plan(p); }
   // 녹음 켜기에 더 넘기는 것. cont: 켜 둔 녹음을 잇는다 · over: 예정 시각이 지나 곧 정리될 수업이거나 끝내는 것을 잊은 수업이다(꺼져 있으면 켜지 않는다) · hand: “녹음 켜기”를 눌렀다
   function natStart(s, hand, o) {
     if (!Nat) return o;
@@ -1534,7 +1536,7 @@
     if (cur.name === 'lesson' && cur.id === live.id) updateTimer(live);
     syncWake(!Nat || clipOn());   // 설치형 앱은 화면이 꺼져도 폰이 녹음하므로 켜 두지 않는다
     checkAuto(live);
-    if (Nat) Nat.plan(natPlan(live));   // 연장했거나 저절로 늘어난 시각을 폰에도 알린다(그대로면 보내지 않는다)
+    if (Nat) natTell(live);
   }
   function reviewBusy() {
     if (cur.name !== 'review') return false;

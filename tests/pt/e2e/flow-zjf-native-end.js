@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ZJF) 설치형 앱: 예정 시각을 넘긴 수업의 끝을 찾는 일이 다른 일과 겹칠 때.
- *      중간에 잠깐 본 화면 · 기다리지 않고 누른 "지금 시각으로 종료" · 한 시간 넘어 다시 연 앱 · 듣는 사이에 다시 잠든 화면 · 수업 뒤의 음악 */
+ *      중간에 잠깐 본 화면 · 저절로 늘린 시간과 손으로 늘린 시간 · 기다리지 않고 누른 "지금 시각으로 종료" · 한 시간 넘어 다시 연 앱 · 듣는 사이에 다시 잠든 화면 · 수업 뒤의 음악 */
 'use strict';
 require('./lib').flow('zjf-native-end', '설치형 앱: 수업의 끝을 찾는 일이 겹칠 때', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, X = await require('./end-lib')(t), { phone, MIN, said, ended, end, sentTo, done, begin, ask } = X;
@@ -8,6 +8,12 @@ require('./lib').flow('zjf-native-end', '설치형 앱: 수업의 끝을 찾는 
   step('48분이 조금 지나 잠깐 봤고(그때까지의 말은 글이 됐다) 58분이 지나 연다. 아직 말하고 있다: 수업이 이어진다');
   let sid = await begin('m_a'), s, talk; await phone.sleep(48.8 * MIN); await t.sleep(800); await phone.drain(sid, 30000); await phone.sleep(10 * MIN); await t.until(async () => (await t.s(sid)).extraMin > 0, 15000, '연장'); await t.sleep(1500);
   s = await t.s(sid); eq([s.status, await page.evaluate(() => window.NG.Rec.isOn())], ['live', true], '수업과 녹음이 이어진다'); await t.endLesson(); s = await done(sid); eq([s.sttLost || 0, s.gapMs || 0], [0, 0], '잃은 구간이 없다');
+
+  step('46분부터 말없이 운동하고 49분 반에 다시 말한다. 켜 둔 화면이 예정 시각에 시간을 늘렸고, 56분에 다시 연다: 이미 지나온 조용함으로 묻지 않는다. “5분 연장”을 누르면 그때까지가 선생님이 정한 시간이다');
+  sid = await begin('m_b', [[46, 'quiet'], [49.5, 'talk']]); await phone.sleep(49.75 * MIN); await t.sleep(1200); await phone.jump(16000); await t.until(async () => (await t.s(sid)).extraMin > 0, 9000, '켜 둔 화면이 늘린다'); s = await t.s(sid); const first = s.extraMin; eq([s.softMin, s.softAt > s.startAt + 49.9 * MIN], [first, true], '저절로 늘린 것으로 적는다');
+  await phone.sleep(6.2 * MIN); await t.until(async () => (await t.s(sid)).extraMin > first || (await t.text('#sheet-root')), 15000, '다시 들었다'); eq(await t.text('#sheet-root'), '', '묻지 않는다'); ok((await t.s(sid)).extraMin > first, '또 늘린다');
+  await t.act('lessonMenu').click(); await t.sleep(300); await page.locator('#sheet-root [data-act="extend"]').click(); await t.sleep(500); s = await t.s(sid); eq([s.softMin || 0, s.softAt || 0], [0, 0], '늘어난 시간이 모두 선생님의 것이 된다'); const all = s.extraMin;
+  await page.evaluate((id) => window.NG._t.finishLesson(id, {}), sid); await ended(sid, 9000); s = await done(sid); eq([s.extraMin, s.sttLost || 0, s.gapMs || 0], [all, 0, 0], '일찍 끝나도 선생님이 늘린 시간은 되돌리지 않는다');
 
   step('62분까지 한 수업을 64분에 열어 “수업 종료”, 기다리지 않고 “지금 시각으로 종료”를 누른다: 그대로 끝난다');
   sid = await begin('m_a', [[62, 'quiet']]); await X.slow(1500); await phone.sleep(64 * MIN); await t.act('endLesson').click(); await page.locator('#sheet-root [data-act="endSkip"]').click({ timeout: 6000 });
