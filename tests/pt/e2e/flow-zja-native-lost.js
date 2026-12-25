@@ -45,13 +45,14 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   await phone.cut('perm', 0, 0); await phone.jump(4000); await barHas(/폰 전체의 마이크가 꺼져 있어 녹음이 멈췄습니다/); await t.shot('2-switch'); await phone.back(); await barHas(ONAIR);
 
   step('저장소에 넣지 못한다: 폰의 소리를 지우지 않는다');
-  const f0 = await freed(sid); let n0 = (await t.s(sid)).tx.length;
+  // 자료의 사본도 두지 못하는 때다(사본에 그 글이 들어 있으면 다시 받지 않고 사본의 것을 쓴다: ZJO)
+  const f0 = await freed(sid); let n0 = (await t.s(sid)).tx.length; await phone.fail('keep', 'disk');
   await page.evaluate(() => { window.__dead = true; }); await phone.jump(181000);
   await barHas(/폰에 저장하지 못하고 있습니다/); await t.wait(([id, n]) => window.NG.M.session(id).tx.length > n, [sid, n0], 9000, '받아쓰기는 메모리의 것으로 한다');
   await t.sleep(1200); eq(await freed(sid), f0, '글도 녹음도 저장되지 않은 동안에는 폰에 지우라고 하지 않는다');
   step('그대로 앱이 꺼졌다 다시 열린다: 폰에 남은 소리로 다시 받는다');
   await phone.reopen(2000); await t.wait(() => window.NG.Rec.isOn(), null, 10000, '녹음에 이어 붙음'); await phone.drain(sid);
-  await t.until(async () => (await freed(sid)) > f0, 9000, '이번에는 저장됐고 폰의 소리를 지움');
+  await t.until(async () => (await freed(sid)) > f0, 9000, '이번에는 저장됐고 폰의 소리를 지움'); await phone.fail('keep', '');
   let s = await t.s(sid), ats = s.tx.map((x) => x.at); ok(s.tx.length > n0 && new Set(ats).size === ats.length && ats.every((x, i) => !i || x > ats[i - 1]), '받아쓴 글은 한 번씩만 들어 있다', ats);
 
   step('저장소가 저절로 돌아왔다: 앱을 다시 열지 않아도 이어서 저장하고, 그때 폰의 소리를 지운다');

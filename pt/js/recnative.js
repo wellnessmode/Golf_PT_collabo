@@ -441,7 +441,7 @@
       else if (o.over) {
         // 예정 시각이 한참 지났고 폰의 녹음도 이미 꺼져 있다: 새로 켜지 않고 쌓인 소리만 받는다
         st.rid = rid; st.o = o;
-        if (await scan() && jobs[rid] && due(jobs[rid])) lookBack(jobs[rid]);
+        if (await sure(rid) && jobs[rid] && due(jobs[rid])) lookBack(jobs[rid]);
         return true;
       } else {
         st.log = []; st.gapLast = 0;
@@ -682,6 +682,17 @@
       kick();
       return !!l;
     }
+    // 돌아보기 전에: 폰의 지금 상태를 듣는다. 한 번 답하지 않았다고 모르는 채로 정하지 않는다. 끝내 듣지 못했으면 false: 어디까지 쌓였는지 모르는 것이라, 앞서 돌아본 것이 없으면 그 뒤를 조용했다고 하지 않고 모른다고 한다
+    async function sure(rid) {
+      for (var i = 0, t = now(), j, p; ; i++) {
+        if (await (st.on && st.rid === rid ? state() : scan())) return true;
+        if (i === AGAIN.length || now() - t >= SHORT) break;
+        await pause(AGAIN[i]);
+      }
+      j = jobs[rid]; p = num((job(rid) || {}).plan);
+      if (j && !(j.over && j.over.plan === p) && !(st.lookP && st.lookR === rid)) j.dim = p;
+      return false;
+    }
     function left(rid) { var j = jobs[rid], h; if (!j || j.dead || j.off == null) return 0; h = job(rid); return h ? pieces(ask4(j, h)).n : 0; }
 
     // ---- 말로 기록: 수업 녹음 중에는 마이크를 또 열지 않고, 폰이 녹음하고 있는 소리에서 그 시간만큼을 쓴다 ----
@@ -865,7 +876,7 @@
     R.look = async function (rid) {
       if (st.bootP) await st.bootP;
       if (st.startP) await st.startP;
-      if (!(await (st.on && st.rid === rid ? state() : scan()))) return;   // 폰이 답하지 않는다: 어디까지 쌓였는지 모르는 채로 조용했다고 보지 않는다
+      if (!(await sure(rid))) return;
       var j = jobs[rid]; if (!j || j.dead || !due(j)) return;
       await (st.lookP && st.lookR === rid ? st.lookP : lookBack(j));
     };
