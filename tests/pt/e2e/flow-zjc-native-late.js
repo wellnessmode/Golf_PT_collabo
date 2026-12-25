@@ -32,7 +32,7 @@ require('./lib').flow('zjc-native-late', '설치형 앱: 예정 시각을 넘겨
 
   step('50분에 끝났고, 60분부터 다음 회원과 말하고 있다. 66분에 연다: 50분에 끝난 것이고, 뒤의 말은 담지 않는다');
   sid = await lesson('m_b', 66, [[50, 'quiet'], [60, 'talk']]); s = await ended(sid); talk = await said();
-  eq([end(s), s.extraMin || 0, s.recMore], [50, 0, 1], '예정 시각에 끝났다'); ok(/50분|\d\d:\d\d 뒤에 다시 들린 말소리는 담지 않았습니다/.test(talk), '담지 않은 말소리가 있다고 말한다', talk); s = await done(sid);
+  eq([end(s), s.extraMin || 0, !!s.recMore], [50, 0, true], '예정 시각에 끝났다'); ok(/50분|\d\d:\d\d 뒤에 다시 들린 말소리는 담지 않았습니다/.test(talk), '담지 않은 말소리가 있다고 말한다', talk); s = await done(sid);
   ok((await sentTo(sid)) <= 51.1, '다음 회원의 말은 서버로 보내지 않는다', await sentTo(sid)); await t.go('#/review/' + sid); ok(/종료 시각 뒤에 다시 들린 말소리는 담지 않음/.test(await t.text('#app')), '검토 화면에도 남는다');
 
   step('끝난 뒤 큰 소리만 한 번 났다: 수업이 이어지는 것으로 보지 않는다');

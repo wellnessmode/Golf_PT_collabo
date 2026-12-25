@@ -964,6 +964,7 @@
     if (s.gapMs > 5000) bits.push('녹음 공백 ' + mmss(s.gapMs));
     if (s.autoExt) bits.push('말소리가 이어져 수업 시간을 ' + s.autoExt + '분 자동 연장');
     if (s.recMore) bits.push('종료 시각 뒤에 다시 들린 말소리는 담지 않음');
+    if (s.recCut) bits.push('종료 시각에 폰의 녹음이 꺼져 그 뒤의 말소리는 없음');
     if (s.recIssue) bits.push('녹음 중 소리가 안 들어온다는 알림 ' + s.recIssue + '번');
     var body = segs.length ? segs.map(function (x, i) {
       var min = x.at != null && isFinite(x.at) ? Math.max(0, Math.round(Number(x.at) / 60000)) : null;

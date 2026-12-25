@@ -121,7 +121,7 @@ now     이 답을 만든 때(ms). 안드로이드는 녹음기가 꺼져 있으
 ## 알림 글 (두 앱이 똑같이)
 
 앱이 화면에 보이는 동안에는 폰 알림을 내지 않는다(웹 앱이 화면에 띄운다). 워치에는 언제나 상태를 보낸다.
-끊김은 3초 넘게 이어질 때 알리고, 1분 뒤와 3분 뒤에 한 번씩 더 알린다(모두 세 번까지). 이어지면 알림을 지운다. 소리가 들어오지 않는 것도 똑같이 세 번까지 알린다(무선 마이크의 송신기가 꺼진 것이 가장 흔하다. 한 번만 알리면 그 뒤의 수업을 모두 잃는다).
+끊김은 3초 넘게 이어질 때 알리고, 1분 뒤와 3분 뒤에 한 번씩 더 알린다(모두 세 번까지. 아이폰은 10분 뒤에 한 번 더 온다: 긴 통화 뒤에 시스템이 앱을 깨우지 않으면 앱이 새로 알릴 수 없어, 끊긴 때에 미리 걸어 둔다). 이어지면 알림을 지운다. 소리가 들어오지 않는 것도 똑같이 세 번까지 알린다(무선 마이크의 송신기가 꺼진 것이 가장 흔하다. 한 번만 알리면 그 뒤의 수업을 모두 잃는다).
 
 | 때 | 제목 | 글 |
 |---|---|---|
@@ -152,4 +152,4 @@ now     이 답을 만든 때(ms). 안드로이드는 녹음기가 꺼져 있으
 
 - 앱 하나하나의 시험은 각 폴더에 있다(`native/android/tools`, `native/ios/UITests`). 시험용 화면으로 끊김·전화·꺼짐을 하나씩 일으킨다.
 - `native/e2e` 는 설치형 앱 안에서 진짜 수업일지 화면(`pt/`)으로 수업을 시작부터 정리까지 돌린다(화면을 끈 수업, 그 사이에 앱까지 꺼진 수업). GitHub 의 "Native 전체 시험"이 돌리고, 아이폰은 커밋 글에 `[ios]` 를 적은 때만 돈다.
-- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`(녹음을 잇고 끝을 찾는 규칙), `tests/pt/e2e/flow-zj-native.js`(수업 하나), `flow-zja-native-lost.js`(끊김·꺼짐), `flow-zjb-native-app.js`(첫 화면·설정·백업), `flow-zjc-native-late.js`(늦게 연 앱과 수업의 끝), `flow-zjd-native-keep.js`(지워진 자료 되살리기)와 `flow-zje-native-wipe.js`(그 일이 다른 일과 겹칠 때), `tests/pt/keep.test.js`(사본의 규칙).
+- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`(녹음을 잇고 끝을 찾는 규칙), `tests/pt/e2e/flow-zj-native.js`(수업 하나), `flow-zja-native-lost.js`(끊김·꺼짐), `flow-zjb-native-app.js`(첫 화면·설정·백업), `flow-zjc-native-late.js`(늦게 연 앱과 수업의 끝), `flow-zjf-native-end.js`(끝을 찾는 일이 다른 일과 겹칠 때), `flow-zjg-native-long.js`(긴 수업의 끝), `flow-zjd-native-keep.js`(지워진 자료 되살리기)와 `flow-zje-native-wipe.js`(그 일이 다른 일과 겹칠 때), `tests/pt/keep.test.js`(사본의 규칙).

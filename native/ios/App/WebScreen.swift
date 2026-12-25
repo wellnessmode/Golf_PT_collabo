@@ -90,17 +90,20 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
         // 다른 주소로 넘기거나 내려받기로 바꾼 것은 실패가 아니다
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" && e.code == 102 { return }
         Log.note("화면을 불러오지 못함 \(e.domain) \(e.code)")
-        lost.wait(false); lost.isHidden = false
+        // 시간 초과, 주소를 찾지 못함, 이어지지 않음, 도중에 끊김, 인터넷 없음, 로밍·통화 중 데이터 꺼짐
+        lost.show(net: e.domain == NSURLErrorDomain && [-1001, -1003, -1004, -1005, -1006, -1009, -1018, -1019, -1020].contains(e.code))
     }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { bridge.newPage(); loaded = true; lost.isHidden = true; lost.wait(false) }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { w.scrollView.pinchGestureRecognizer?.isEnabled = false }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { failed(e) }
 
-    /// 폰의 기억이 모자라 웹 화면만 꺼진 것. 녹음은 앱이 하고 있어 그대로 이어진다.
+    /// 폰의 기억이 모자라 웹 화면만 꺼진 것. 녹음은 앱이 하고 있어 그대로 이어진다. 열 때마다 꺼지면(1분에 네 번) 되풀이하지 않고 사람이 누르기를 기다린다.
+    private var falls = [Date]()
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
         Log.note("웹 화면이 꺼져 다시 부름")
         bridge.newPage()
-        if UIApplication.shared.applicationState == .background { dead = true } else { reload() }
+        falls = falls.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
+        if falls.count > 3 { lost.show(net: false) } else if UIApplication.shared.applicationState == .background { dead = true } else { reload() }
     }
 
     @objc private func settle() {
@@ -123,6 +126,8 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
         }
     }
     func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler done: @escaping (WKNavigationResponsePolicy) -> Void) {
+        // 서버가 오류로 답하면 그 글을 보여 주지 않는다. 서비스 워커가 저장해 둔 화면으로 열 수 있으면 여기에 오류가 오지 않는다.
+        if r.isForMainFrame, let h = r.response as? HTTPURLResponse, h.statusCode >= 400 { Log.note("서버가 \(h.statusCode) 로 답함"); done(.cancel); lost.show(net: false); return }
         done(r.canShowMIMEType ? .allow : .download)
     }
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -192,18 +197,16 @@ private final class Once<T> {
     deinit { f?(other) }
 }
 
-/// 처음 켰는데 인터넷이 없을 때
+/// 웹 화면을 열지 못했을 때: 인터넷이 없거나 서버가 오류로 답함
 private final class Lost: UIView {
-    private let again: () -> Void, button = UIButton(type: .system), wheel = UIActivityIndicatorView(style: .medium)
+    private let again: () -> Void, button = UIButton(type: .system), wheel = UIActivityIndicatorView(style: .medium), t = UILabel(), s = UILabel()
 
     init(_ again: @escaping () -> Void) {
         self.again = again
         super.init(frame: .zero)
         let white = UIColor(red: 244 / 255, green: 244 / 255, blue: 241 / 255, alpha: 1), gray = UIColor(red: 180 / 255, green: 180 / 255, blue: 174 / 255, alpha: 1)
         backgroundColor = UIColor(red: 10 / 255, green: 10 / 255, blue: 11 / 255, alpha: 1)
-        let t = UILabel(), s = UILabel()
-        t.text = "인터넷 연결을 확인하세요"; t.font = .systemFont(ofSize: 22, weight: .bold); t.textColor = white
-        s.text = "와이파이나 데이터가 켜져 있는지 보고 다시 시도하세요."; s.font = .systemFont(ofSize: 16); s.textColor = gray
+        t.font = .systemFont(ofSize: 22, weight: .bold); t.textColor = white; s.font = .systemFont(ofSize: 16); s.textColor = gray
         for l in [t, s] { l.numberOfLines = 0; l.textAlignment = .center }
         var c = UIButton.Configuration.filled()
         c.title = "다시 시도"; c.baseBackgroundColor = UIColor(red: 1, green: 107 / 255, blue: 0, alpha: 1); c.baseForegroundColor = .black
@@ -220,4 +223,9 @@ private final class Lost: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
     func wait(_ on: Bool) { button.isEnabled = !on; if on { wheel.startAnimating() } else { wheel.stopAnimating() } }
+    func show(net: Bool) {
+        t.text = net ? "인터넷 연결을 확인하세요" : "화면을 열지 못했습니다"
+        s.text = net ? "와이파이나 데이터를 켠 뒤 다시 시도하세요." : "잠시 뒤에 다시 시도하세요."
+        wait(false); isHidden = false
+    }
 }

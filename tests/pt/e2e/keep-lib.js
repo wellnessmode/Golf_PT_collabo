@@ -5,7 +5,7 @@ module.exports = async function (t, opt) {
   const { page } = t, now = Date.now(), at = now - 10 * D.DAY, MIN = 60000, x = { D, now, at, MIN };
   const phone = x.phone = await require('./native-mock').install(t, Object.assign({ os: 'android' }, opt || {})), cdp = t.ctx.newCDPSession ? await t.ctx.newCDPSession(page) : null;
   // 폰이 하는 것처럼 저장소만 통째로 지운다(localStorage 는 남는다). 크로미움이 아니면 줄을 모두 지우는 것으로 대신한다
-  x.wipe = () => (cdp ? cdp.send('Storage.clearDataForOrigin', { origin: t.base, storageTypes: 'indexeddb' }) : page.evaluate(() => new Promise((res, rej) => { const r = indexedDB.open('ngpt_db'); r.onerror = rej; r.onsuccess = () => { const d = r.result, l = [...d.objectStoreNames]; if (!l.length) { d.close(); return res(); } const w = d.transaction(l, 'readwrite'); l.forEach((n) => w.objectStore(n).clear()); w.oncomplete = () => { d.close(); res(); }; w.onerror = rej; }; })));
+  x.wipe = () => (cdp ? cdp.send('Storage.clearDataForOrigin', { origin: t.base, storageTypes: 'indexeddb' }) : page.evaluate(() => new Promise((res, rej) => { const r = indexedDB.open('ngpt_db'); r.onerror = rej; r.onsuccess = () => { const d = r.result, l = [...d.objectStoreNames]; if (!l.length) { d.close(); return res(); } const w = (d._tx || d.transaction).call(d, l, 'readwrite'); l.forEach((n) => w.objectStore(n).clear()); w.oncomplete = () => { d.close(); res(); }; w.onerror = rej; }; })));
   x.off = () => page.goto(t.base + '/__blank'); x.dead = async (ms) => { await x.off(); await x.wipe(); await phone.reopen(ms || 0); await t.go('#/'); };   // 앱이 꺼진 사이에 지워졌고, 다시 연다
   x.tick = () => page.evaluate(() => window.NG._t.kpTick());
   x.soon = async (ms) => { await phone.jump(ms || 4000); await x.tick(); await x.tick(); };   // ms 가 지났다. 앞의 것이 하던 일이 끝날 때까지 기다린다

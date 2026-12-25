@@ -259,10 +259,14 @@ test('깨어났을 때 조용하면(음악만 있어도) 말소리가 이어지�
 // 끝난 때 찾기: 0.25초 토막들의 소리 크기에서 말소리를 고르고, 예정 종료 뒤로 3분 넘게 끊긴 첫 자리를 찾는다
 test('말소리 고르기: 한두 번 난 큰 소리는 말이 아니고, 작게 녹음되는 말과 음악 위의 말도 가린다', () => {
   open({ native: false }); const t = NT(), pct = X.Rec._t.pct, B = 0.0178, w = (n, f) => Array.from({ length: n }, (_, i) => f(i)), first = (l) => (l.length ? [l[0], l[l.length - 1]] : null);
+  const say = (i, a, b, v, bg) => (i >= a && i < b ? (i % 7 === 6 ? v * 0.2 : v * (0.8 + 0.2 * Math.sin(i * 2))) : bg);   // 말: 1.5초쯤마다 작아지는 때가 있다
   assert.deepStrictEqual(t.talkOf(w(400, (i) => (i % 60 === 0 ? 0.6 : 0.002)), B, 0.1, pct), [], '15초마다 역기 떨어지는 소리'); assert.deepStrictEqual(t.talkOf(w(400, (i) => (i === 100 || i === 101 ? 0.8 : 0.002)), B, 0.1, pct), []);
-  assert.deepStrictEqual(first(t.talkOf(w(400, (i) => (i >= 100 && i < 140 ? 0.05 : 0.002)), B, 0.1, pct)), [107, 139], '2초 넘게 말한 자리부터 말이 끝난 자리까지');
-  assert.deepStrictEqual(t.talkOf(w(400, (i) => (i >= 100 && i < 140 ? 0.009 : 0.001)), B, 0.1, pct), [], '크게 녹음되던 수업에서 멀리서 들리는 작은 소리'); assert.deepStrictEqual(first(t.talkOf(w(400, (i) => (i >= 100 && i < 140 ? 0.009 : 0.001)), B, 0.012, pct)), [107, 139], '늘 작게 녹음되던 수업의 말');
-  const music = (i) => 0.025 + 0.006 * Math.sin(i); assert.deepStrictEqual(t.talkOf(w(4000, music), B, 0.1, pct), [], '음악만'); assert.deepStrictEqual(first(t.talkOf(w(4000, (i) => (i >= 2000 && i < 2100 ? 0.09 : music(i))), B, 0.1, pct)), [2007, 2099], '음악 위의 말');
+  assert.deepStrictEqual(first(t.talkOf(w(400, (i) => say(i, 100, 140, 0.05, 0.002)), B, 0.1, pct)), [108, 138], '2초 넘게 말한 자리부터 말이 끝난 자리까지');
+  assert.deepStrictEqual(t.talkOf(w(400, (i) => say(i, 100, 140, 0.009, 0.001)), B, 0.1, pct), [], '크게 녹음되던 수업에서 멀리서 들리는 작은 소리'); assert.deepStrictEqual(first(t.talkOf(w(400, (i) => say(i, 100, 140, 0.009, 0.001)), B, 0.009, pct)), [108, 138], '늘 작게 녹음되던 수업의 말');
+  const music = (i) => 0.025 + 0.006 * Math.sin(i); assert.deepStrictEqual(t.talkOf(w(4000, music), B, 0.1, pct), [], '음악만'); const on = first(t.talkOf(w(4000, (i) => Math.max(music(i), say(i, 2000, 2100, 0.09, 0))), B, 0.1, pct)); near(on[0], 2009, 3, '음악 위의 말'); near(on[1], 2098, 2);
+  // 절 30초 · 후렴 30초 · 쉬는 대목 10초인 노래. 후렴이 절보다 몇 dB 커도 말로 세지 않는다
+  for (const db of [0, 4, 6, 9]) assert.deepStrictEqual(t.talkOf(w(4800, (i) => { const u = (i / 4) % 70; return 0.02 * (u < 30 ? 1 : u < 60 ? Math.pow(10, db / 20) : 0.5) * (0.92 + 0.08 * Math.sin(i * 1.7)); }), B, 0.1, pct), [], '후렴 +' + db + 'dB');
+  assert.deepStrictEqual(first(t.talkOf(w(400, (i) => (i < 14 || i > 385 ? 0.09 : 0.002)), B, 0.1, pct)), [7, 399], '들은 소리의 처음 앞과 끝 뒤는 모른다: 거기 붙은 말을 버리지 않는다');
   const l = []; t.loudOf(new Int16Array(9000).fill(3277), l); assert.strictEqual(l.length, 2); near(l[0], 0.1, 1e-4);
 });
 test('끝난 때 고르기: 예정 종료 뒤로 3분 넘게 말이 끊긴 첫 자리', () => {
@@ -324,6 +328,62 @@ test('돌아볼 소리가 하나도 없어도(통화 중에 켠 뒤 소리가 �
 test('작게 녹음되는 수업도 끝난 때를 찾는다: 이 수업의 말소리 크기를 기준으로 삼는다', async () => {
   // 말소리가 문턱(0.0178)에 못 미치는 수업. 가장 말이 많던 구간의 크기를 수업에 적어 둔다
   const app = await begin({ phone: { scene: 'soft' } }); await adv(10 * M1); assert.ok(app.ss.a1.recN.lv > 0.008 && app.ss.a1.recN.lv < 0.0178, String(app.ss.a1.recN.lv)); scenes([61, 'quiet']); await asleep(65 * M1); for (let i = 0; i < 60 && X.Rec.syncing('a1'); i++) await adv(1000); near(X.Rec.over('a1').at, T0 + 61 * M1, 2500);
+});
+// 다 듣고 정할 때까지 기다린다. 걸린 초를 돌려준다
+async function decided(max) { let i = 0; for (; i < (max || 90) && X.Rec.syncing('a1'); i++) await adv(1000); return i; }
+test('끝난 때를 듣는 사이에 다시 잠들었다 깨어났거나 녹음이 꺼졌다: 듣던 것은 낡은 답이라 지금까지를 다시 듣는다', async () => {
+  // 폰의 답이 느리다. 48분이나 58분에 1초만 보고 다시 껐다. 62분까지 말했고 80분에 연다
+  for (const m of [48, 58]) {
+    const app = await begin(); await adv(10 * M1); scenes([62, 'quiet']); P.delay = 300; await asleep((m - 10) * M1); await adv(1000); assert.strictEqual(X.Rec.syncing('a1'), true); assert.ok(X.Rec._n.st.lookP, m + '분에 듣기 시작했다');
+    await asleep((80 - m) * M1 - 1000); await decided(); const v = X.Rec.over('a1'); assert.ok(v, m + '분에 잠깐 본 수업'); near(v.at, T0 + 62 * M1, 1500); assert.strictEqual(v.more, false); joined(app, 'a1', 0);
+  }
+  // 아직 말하고 있다. 69분 56초에 열어 듣는 사이에 폰이 스스로 녹음을 껐다(70분)
+  await begin(); await adv(10 * M1); P.delay = 300; await asleep(60 * M1 - 4000); await adv(1000); assert.strictEqual(X.Rec.isOn(), true); await decided(); assert.strictEqual(X.Rec.isOn(), false); const v = X.Rec.over('a1'); assert.ok(v); near(v.at, T0 + 70 * M1, 1500); assert.strictEqual(v.cut, true);
+});
+test('끝난 때를 듣다가 읽지 못하면 쉬었다 다시 읽는다. 끝내 듣지 못하면 모른다고 답한다', async () => {
+  await begin(); await adv(10 * M1); scenes([62, 'quiet']); P.fail('read', 'err', 4); await asleep(70 * M1); await decided(); near(X.Rec.over('a1').at, T0 + 62 * M1, 1500); assert.strictEqual(X.Rec.unsure('a1'), false);
+  const app = await begin(); await adv(10 * M1); P.fail('read', 'err'); await asleep(55 * M1); await decided(); assert.deepStrictEqual([X.Rec.over('a1'), X.Rec.held('a1'), X.Rec.unsure('a1')], [null, false, true]);
+  app.ss.a1.planMin = 85; assert.strictEqual(X.Rec.unsure('a1'), false, '수업 시간을 늘렸으면 그 일은 지난 일이다');
+  // 폰이 아예 답하지 않는다: 1분까지 기다린다. 그 안에 답하면 듣고 정하고, 아니면 모른다고 답한다
+  const mute = (n) => { P.d.mute = { state: n }; P.save(); };
+  await begin(); await adv(10 * M1); scenes([62, 'quiet']); mute(3); await asleep(70 * M1); await decided(); near(X.Rec.over('a1').at, T0 + 62 * M1, 1500); assert.strictEqual(X.Rec.unsure('a1'), false);
+  await begin(); await adv(10 * M1); mute(-1); await asleep(70 * M1); const s = await decided(); near(s, 60, 3); assert.deepStrictEqual([X.Rec.over('a1'), X.Rec.unsure('a1')], [null, true]);
+});
+test('말소리가 지금까지 이어지고 있는가(held): 이어지면 참, 2분 넘게 조용해졌거나 수업 시간이 바뀌었으면 거짓', async () => {
+  let app = await late(10, 65); assert.deepStrictEqual([X.Rec.over('a1'), X.Rec.held('a1')], [null, true]); app.ss.a1.planMin = 75; assert.strictEqual(X.Rec.held('a1'), false);
+  await late(10, 58, () => scenes([59, 'quiet'])); assert.strictEqual(X.Rec.held('a1'), true); await adv(4 * M1); assert.strictEqual(X.Rec.held('a1'), false); assert.ok(X.Rec.over('a1'));
+  await late(10, 65, () => scenes([49, 'quiet'])); assert.strictEqual(X.Rec.held('a1'), false); await late(10, 45); assert.strictEqual(X.Rec.held('a1'), false, '아직 예정 시각 전이다'); await begin(); await adv(51 * M1); assert.strictEqual(X.Rec.held('a1'), false, '깨어 있던 화면은 돌아보지 않았다');
+});
+test('녹음이 꺼질 때까지 말하고 있었는지(cut) 가린다', async () => {
+  await late(10, 90); assert.strictEqual(X.Rec.over('a1').cut, true, '70분에 폰이 끌 때까지 말했다'); await late(10, 90, () => scenes([62, 'quiet'])); assert.strictEqual(X.Rec.over('a1').cut, false); await late(10, 90, () => scenes([45, 'quiet'])); assert.strictEqual(X.Rec.over('a1').cut, false);
+  await late(10, 68, () => scenes([57, 'quiet'])); assert.strictEqual(X.Rec.over('a1').cut, false, '녹음은 아직 돌고 있다');
+});
+test('작게 녹음되는 수업: 이어지는 말소리를 그 크기로 듣고, 처음부터 화면을 꺼 두었어도 크기를 안다', async () => {
+  // 47분에 깨워 둔 채 50분을 넘긴다
+  await begin({ phone: { scene: 'soft' } }); await adv(10 * M1); await asleep(37 * M1); await adv(4 * M1); near(clock.now - X.Rec.heard(), 5000, 5000, '방금도 말했다');
+  // 켜고 18초 만에 화면을 껐다: 가장 작은 말소리의 크기는 돌아보는 사이에 받은 구간에서 처음 나온다
+  await begin({ phone: { scene: 'far' } }); await adv(18000); scenes([62, 'quiet']); await asleep(80 * M1 - 18000); await decided(); const v = X.Rec.over('a1'); near(v.at, T0 + 62 * M1, 3000);
+});
+test('노래의 후렴은 다음 회원의 말이 아니다: 수업이 끝난 뒤의 음악을 말로 듣지 않는다', async () => {
+  const song = []; for (let m = 50; m < 60; m += 1) song.push([m, 'verse'], [m + 0.5, 'chorus']);
+  await late(10, 66, () => scenes(...song, [60, 'talk'])); const v = X.Rec.over('a1'); assert.ok(v, '음악 때문에 수업이 이어진 것으로 보았다'); assert.strictEqual(v.at, T0 + 50 * M1); assert.strictEqual(v.more, true);
+});
+test('예정 시각 뒤에 다른 사람의 말일 수 있는 소리가 있으면, 정리하기 전에는 예정 시각을 넘는 구간도 넘기지 않는다', async () => {
+  // 48분 수업이 44.5분에 끝났고, 48.1분부터 다음 회원과 말한다. 구간의 경계(45.5~48.5분)가 예정 시각을 걸친다
+  const app = await begin(null, { planMin: 48 }); await adv(10 * M1); scenes([44.5, 'quiet'], [48.1, 'talk']); await asleep(50 * M1); await decided(); const v = X.Rec.over('a1'); assert.strictEqual(v.more, true); assert.strictEqual(v.at, T0 + 48 * M1);
+  await adv(60000); near(Math.max(...app.rows.map((r) => r.i.o + r.i.len)) / 960000, 45.5, 0.01, '정하기 전에 넘긴 구간의 끝(분)');
+  // 이어지는 수업이면 그 구간도 넘긴다
+  const b = await begin(null, { planMin: 48 }); await adv(10 * M1); await asleep(50 * M1); await decided(); assert.strictEqual(X.Rec.held('a1'), true); near(Math.max(...b.rows.map((r) => r.i.o + r.i.len)) / 960000, 48.5, 0.01);
+});
+test('손으로 끝낼 때 부탁하면(look) 지금까지의 소리를 듣는다. 폰이 답하지 않아도 끝난다', async () => {
+  // 깨어나자마자 부탁한다: 이미 듣는 중이면 그것을 기다린다
+  const gap = () => scenes([50, 'quiet'], [58, 'talk']); await begin(); await adv(10 * M1); gap(); await asleep(51 * M1); await run(X.Rec.look('a1')); let v = X.Rec.over('a1'); assert.deepStrictEqual([v.at, v.more], [T0 + 50 * M1, true]); assert.strictEqual(X.Rec._n.st.lookP, null);
+  // 앱이 다시 열린 직후
+  const app = await begin(); await adv(10 * M1); gap(); clock.now += 51 * M1; P.tick(); open(); X.Rec.host(app.host()); X.Rec.start(startOpt(app, 'a1', { cont: true, over: true })); await run(X.Rec.look('a1')); v = X.Rec.over('a1'); assert.deepStrictEqual([v.at, v.more], [T0 + 50 * M1, true]);
+  // 지난 수업의 녹음이 이미 꺼져 있고 아무도 이어 붙이지 않았다
+  const b = await begin(); await adv(10 * M1); gap(); clock.now += 80 * M1; P.tick(); open(); await run(X.Rec.host(b.host())); await run(X.Rec.look('a1')); v = X.Rec.over('a1'); assert.deepStrictEqual([v.at, v.more], [T0 + 50 * M1, true]);
+  await begin(); await adv(10 * M1); P.d.mute = { state: -1, read: -1, list: -1 }; P.save(); await asleep(51 * M1); await run(X.Rec.look('a1')); assert.strictEqual(X.Rec.over('a1'), null);
+  await begin(); await adv(5 * M1); const n = P.calls('read').length; await run(X.Rec.look('a1')); assert.strictEqual(P.calls('read').length, n, '끝날 때가 멀었으면 듣지 않는다'); await run(X.Rec.look('zz'));
 });
 test('자료의 사본: 나눠 두고 나눠 읽어도 그대로다. 없으면 null, 되지 않으면 오류다', async () => {
   await begin(); const R = X.Rec, n = 786432 * 2 + 777, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = (i * 31 + (i >> 8)) & 255;
@@ -428,6 +488,10 @@ test('권한이 없으면 까닭을 말하고, 묻기 전이면 먼저 묻는다
 test('앱이 화면에 없어 켤 수 없으면(back) 화면에 나올 때 다시 켠다', async () => {
   const app = fresh({ hidden: true }); app.add('a1'); await run(X.Rec.host(app.host())); let v; X.Rec.start(startOpt(app, 'a1')).then((r) => { v = r; }); await adv(60000); assert.strictEqual(v, undefined); assert.strictEqual(P.rec('a1'), null);
   hid = false; fire('visibilitychange'); await adv(500); assert.strictEqual(v, true); assert.strictEqual(X.Rec.isOn(), true);
+});
+test('수업 시작을 누르고 바로 폰을 잠가도 켜진다: 폰의 사정을 이미 들었으면 다시 묻느라 기다리지 않는다', async () => {
+  const app = fresh(); app.add('a1'); await run(X.Rec.host(app.host())); await run(X.Rec.info()); await adv(60000); P.set('late', { info: 1500 }); let v; X.Rec.start(startOpt(app, 'a1')).then((r) => { v = r; }); await adv(100); hid = true; P.set('back', true); fire('visibilitychange'); await adv(60000);
+  assert.deepStrictEqual([v, P.rec('a1') && P.rec('a1').on], [true, true]); assert.ok(P.rec('a1').total > 50 * 16000);
 });
 test('켜는 사이에 끄면 켜지 않은 것으로 끝난다', async () => {
   const app = fresh(); app.add('a1'); await run(X.Rec.host(app.host())); const p = X.Rec.start(startOpt(app, 'a1')); await adv(8); await X.Rec.stop(); assert.strictEqual(await run(p), false); await adv(1000); assert.strictEqual(X.Rec.isOn(), false); const r = P.rec('a1'); assert.ok(!r || !r.on, '폰의 녹음기도 꺼져 있다');

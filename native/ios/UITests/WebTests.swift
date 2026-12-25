@@ -151,6 +151,9 @@ final class WebTests: Base {
         rest(2); app.terminate(); mac("unlisten", ["p": "8099"]); app.launch()
         let kept = app.webViews.staticTexts["PT 앱 시험 화면"].waitForExistence(timeout: 20); say("인터넷 없이 다시 켬: 저장해 둔 화면이 \(kept ? "뜸" : "안 뜸")"); shot("offline-kept")
         XCTAssertTrue(kept); XCTAssertFalse(app.staticTexts["인터넷 연결을 확인하세요"].exists)
+        // 서버가 오류로 답하면(여기서는 404) 그 글 대신 안내가 보인다
+        launch(page: "/t/none.html"); XCTAssertTrue(app.staticTexts["화면을 열지 못했습니다"].waitForExistence(timeout: 20)); shot("server-error")
+        app.buttons["다시 시도"].tap(); rest(2); XCTAssertTrue(app.staticTexts["화면을 열지 못했습니다"].exists); XCTAssertTrue(app.buttons["다시 시도"].isEnabled)
     }
 
     /// 실제 주소를 열어 본다. 화면 그림은 남기지 않고, 되는지 안 되는지만 적는다.
