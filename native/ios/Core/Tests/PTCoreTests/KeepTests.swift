@@ -55,7 +55,7 @@ final class KeepTests: XCTestCase {
         // 공간이 모자라면 쓰다 만 것을 버리고 앞의 사본을 남긴다. 녹음할 자리(1000)는 건드리지 않는다.
         XCTAssertEqual(try k.put("data", off: 0, a, end: false), 2000); free = 2999; fails(try k.put("data", off: 2000, a, end: true), .full)
         XCTAssertEqual(files, ["data"]); XCTAssertEqual(try load(k, "data").count, 610); free = 3000; XCTAssertEqual(try k.put("data", off: 0, a, end: true), 2000)
-        // 모두 200MB 까지(빈 구멍이 있는 파일로 크기만 만든다)
+        // 모두 1GB 까지(빈 구멍이 있는 파일로 크기만 만든다)
         let big = open(dir.path + "/old", O_WRONLY | O_CREAT, 0o600); XCTAssertEqual(ftruncate(big, off_t(Keep.all - 2000)), 0); close(big); free = 1 << 40
         XCTAssertEqual(try k.put("data", off: 0, a, end: true), 2000); fails(try k.put("data", off: 0, bytes(2001), end: true), .bad); XCTAssertEqual(try load(k, "data"), a)
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 실제 폰·워치에 넣을 출시판 묶음(.xcarchive)을 만든다. 서명은 하지 않고 권한 목록만 붙인다(seal.sh). 진짜 서명은 올릴 때 한다.
-#   쓰는 법: bash native/ios/tools/archive.sh <나올 묶음> [판 번호]
+#   쓰는 법: bash native/ios/tools/archive.sh <나올 묶음> [올릴 때마다 다른 번호] [판 번호. 없으면 project.yml 의 것]
 set -euo pipefail
 mkdir -p "$(dirname "$1")"; out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; number="${2:-1}"
 cd "$(dirname "$0")/.."
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 rm -rf "$out"
 # 개발용 서명에는 등록된 아이폰이 있어야 하므로 여기서는 서명하지 않는다
 if ! xcodebuild archive -project PTLog.xcodeproj -scheme PTLog -configuration Release -destination 'generic/platform=iOS' -archivePath "$out" \
-  -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$number" > release.log 2>&1; then
+  -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$number" ${3:+MARKETING_VERSION="$3"} > release.log 2>&1; then
   grep -nE "error:|fatal|\*\*" release.log | sort -u | head -60; tail -30 release.log; exit 1
 fi
 bash tools/seal.sh "$out"

@@ -11,7 +11,7 @@ public final class Keep {
     public struct Part { public let at: Double, size: Int, data: Data }
 
     /// 한 번에 주고받는 크기와 다 합친 크기의 한도(바이트)
-    public static let part = 1_048_576, all = 200 * 1_048_576
+    public static let part = 1_048_576, all = 1024 * 1_048_576
     private let root: String, spare: Int, room: () -> Int
 
     /// room 폰에 남은 공간(바이트) · spare 녹음할 자리로 남겨 두는 만큼
