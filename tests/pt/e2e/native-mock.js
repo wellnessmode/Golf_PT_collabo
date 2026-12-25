@@ -246,6 +246,10 @@ function wire(opt) {
   // 웹 뷰에 없는 것: 안드로이드 웹 뷰에는 공유 창과 화면 꺼짐 방지가 없다
   if (opt.os !== 'ios') { try { Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }); Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }); } catch (e) { } }
   setInterval(() => { if (!window.__asleep) P.tick(); }, 200);
+  // 화면이 스스로 마이크를 연 횟수: 수업 녹음은 폰의 녹음기가 하므로 0 이어야 한다
+  window.__gum = 0;
+  const md = navigator.mediaDevices, gum = md && md.getUserMedia;
+  if (gum) md.getUserMedia = function (c) { if (c && c.audio) window.__gum++; return gum.apply(md, arguments); };
   // 받아쓰기 서버로 간 파일마다 폰의 어느 소리였는지 적어 둔다(새로 고쳐도 남는다)
   const f = window.fetch;
   window.fetch = function (u, init) {
@@ -264,7 +268,8 @@ function wire(opt) {
 async function install(t, opt) {
   const fs = require('fs'), path = require('path'); opt = Object.assign({ os: 'android' }, opt);
   const bridge = fs.readFileSync(path.join(__dirname, '../../../native/shared/bridge.js'), 'utf8').replace(/__OS__/g, opt.os);
-  await t.ctx.addInitScript({ content: 'window.fakePhoneMake = ' + fakePhone.toString() + ';\n(' + wire.toString() + ')(' + JSON.stringify(opt) + ');\n' + bridge });
+  // __web 을 적어 두면 다음 문서부터는 설치형 앱이 아닌 그냥 브라우저다(ph.web)
+  await t.ctx.addInitScript({ content: '(function () { try { if (localStorage.getItem("__web")) return; } catch (e) { return; }\nwindow.fakePhoneMake = ' + fakePhone.toString() + ';\n(' + wire.toString() + ')(' + JSON.stringify(opt) + ');\n' + bridge + '\n})();' });
   const page = t.page, run = (name) => (...a) => page.evaluate(([n, l]) => { const v = window.__phone[n].apply(null, l); return v === undefined ? null : v; }, [name, a]);
   const ph = {};
   ['cut', 'back', 'scene', 'fail', 'silence', 'plug', 'set', 'kill', 'jump', 'rec', 'state', 'calls', 'tick'].forEach((n) => { ph[n] = run(n); });
@@ -279,6 +284,19 @@ async function install(t, opt) {
     await page.evaluate((n) => { window.__asleep = true; window.__phone.jump(n); }, ms);
     await page.evaluate(() => { window.__asleep = false; window.__phone.tick(); });
     await ph.hide(false);
+  };
+  // 앱이 꺼졌다 다시 열린다(폰의 녹음기는 그대로 돈다). ms: 꺼져 있던 시간. 그 사이에 그 폰에서 할 일은 fn 에 적는다
+  ph.reopen = async (ms, fn) => {
+    await page.goto(t.base + '/__blank'); if (ms) await ph.jump(ms); if (fn) await fn();
+    await page.goto(t.app, { waitUntil: 'load' });
+    await t.wait(() => window.NG && window.NG.S && window.NG.S.ready && document.querySelector('#app main.page:not(.boot)'), null, 20000, '다시 열린 앱의 첫 화면');
+  };
+  ph.web = (on) => page.evaluate((x) => { if (x) localStorage.setItem('__web', '1'); else localStorage.removeItem('__web'); }, on);
+  ph.gum = () => page.evaluate(() => window.__gum);
+  // 받아쓰기 요청 사이의 3초를 기다리지 않고 밀린 구간을 모두 글로 바꾼다
+  ph.drain = async (sid, ms) => {
+    await page.evaluate(() => window.NG.Rec._n.state());   // 방금 민 시계만큼 쌓인 소리를 화면이 먼저 알게 한다
+    await t.until(() => page.evaluate(async (id) => { const T = window.NG._t; T.Q.last = 0; T.Q.hold = 0; await T.pump(); return !window.NG.pendingOf(id); }, sid), ms || 20000, '밀린 구간이 모두 글이 됨');
   };
   ph.out = () => page.evaluate(() => window.__phone.out);
   ph.sent = (sid) => page.evaluate((id) => JSON.parse(localStorage.getItem('__sent') || '[]').filter((x) => !id || x.rid === id || !x.rid), sid || '');

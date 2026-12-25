@@ -78,6 +78,14 @@ function fresh(o) { for (const k in store) delete store[k]; clock.now = T0; soun
 async function begin(o, p) { const app = fresh(o); app.add('a1', p); await run(X.Rec.host(app.host())); assert.strictEqual(await run(X.Rec.start(startOpt(app, 'a1'))), true); return app; }
 // 페이지가 잠든 동안: 타이머는 돌지 않고 시각만 간다. 깨어나면 밀린 타이머가 한 번씩 돈다
 async function asleep(ms) { hid = true; fire('visibilitychange'); await flush(); clock.now += ms; hid = false; P.tick(); fire('visibilitychange'); await flush(); }
+// 화면이 꺼진 채 타이머가 1분에 한 번만 도는 페이지(폰이 아끼느라 늦춘다): 그때 밀린 타이머가 한 번씩 돌고, 폰의 답은 바로 온다
+async function drowsy(min, until) {
+  if (!hid) { hid = true; fire('visibilitychange'); await flush(); }
+  for (let i = 0; i < min && !(until && until()); i++) {
+    clock.now += 59000; P.tick(); for (const t of [...clock.map.values()].filter((x) => x.at <= clock.now)) { if (t.every) t.at = clock.now + 59500; else clock.map.delete(t.id); t.f(); await flush(); }
+    await adv(1000);
+  }
+}
 const secs = (app) => app.rows.map((r) => Math.round(r.i.ms / 1000)), near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, (m || '') + ' ' + a + ' ≉ ' + b);
 // 보낸 구간들이 겹치지도 비지도 않는가: from 부터 to 까지
 function joined(app, rid, from, to) { let at = from; app.rows.filter((r) => r.rid === rid).forEach((r) => { assert.strictEqual(r.i.o, at, '구간이 이어지지 않는다'); at = r.i.o + r.i.len; }); if (to != null) assert.strictEqual(at, to, '끝까지 받지 않았다'); return at; }
@@ -222,6 +230,16 @@ test('깨어났을 때 조용하면(음악만 있어도) 말소리가 이어지�
     // 예정 종료 1분 뒤(51분)를 넘는 소리는 넘기지 않고, 끝내면 거기서 자른다
     const s = app.ss.a1, top = app.rows.reduce((a, r) => Math.max(a, r.i.at + r.i.ms), 0); assert.ok(top <= s.startAt + 51 * 60000 + 200); s.endAt = app.end(s); await run(R.stop(s)); s.status = 'draft'; await adv(5000);
     const end = app.rows.reduce((a, r) => Math.max(a, r.i.at + r.i.ms), 0); near(end, s.endAt + 60000, 200); joined(app, 'a1', 0); assert.strictEqual(P.rec('a1'), null);
+  }
+});
+test('화면이 꺼져 타이머가 1분에 한 번만 돌아도 수업 시계가 정할 수 있고, 그 전에는 소리를 되풀이해 듣지 않는다', async () => {
+  for (const kind of ['talk', 'quiet']) {
+    const app = fresh(), end = T0 + 50 * 60000, h = app.host(); app.add('a1'); let at = 0;
+    const tick = h.tick = () => { if (at || clock.now < end + 60000 || X.Rec.syncing('a1')) return; at = clock.now; }; G.setInterval(tick, 1000);
+    await run(X.Rec.host(h)); await run(X.Rec.start(startOpt(app, 'a1'))); if (kind === 'quiet') P.scene('quiet', 45 * 60000);
+    await adv(20000); await drowsy(40); const n = P.calls('read').length; assert.strictEqual(n, app.rows.reduce((a, r) => a + Math.ceil(r.i.len / 480000), 0), '구간을 받을 때만 읽는다');
+    await drowsy(20, () => at); near(at, end + 120000, 65000, '예정 종료 1분 뒤부터 두 번 안에 정한다'); assert.ok(kind === 'quiet' ? at - X.Rec.heard() > 120000 : at - X.Rec.heard() < 120000, kind + ' ' + (at - X.Rec.heard()));
+    joined(app, 'a1', 0); assert.ok(app.rows.length >= 16);
   }
 });
 test('새로 고침: 돌고 있는 녹음에 빈틈 없이 이어 붙고, 지난 수업의 남은 소리도 받고, 모르는 녹음은 지운다', async () => {

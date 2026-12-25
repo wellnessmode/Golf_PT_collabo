@@ -1328,8 +1328,11 @@
     return { live: live, want: s.rec !== false, pos: s.recN || null, end: live && s.autoEnd === false ? 0 : (live ? M.plannedEnd(s) : s.endAt || M.plannedEnd(s)) + 60000,
       segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, room: b < 0.8 * (DB.full ? AUDIO_MAX : Q.max || AUDIO_MAX), keep: !!DB.memOnly };
   }
+  // 웹에서 고른 마이크 번호는 이 앱의 것과 다르다(백업으로 넘어온 설정). '자동'으로 되돌린다: 꽂혀 있는 무선 마이크를 먼저 쓴다
+  function natMic() { if (S.set.micId && !/^n:/.test(S.set.micId)) { S.set.micId = S.set.micLabel = ''; M.saveSet(); } }
   function natHost() {
-    if (Nat) Nat.host({ job: natJob, put: enqueue,
+    if (Nat) natMic();
+    if (Nat) Nat.host({ job: natJob, put: enqueue, tick: tick,
       lose: function (rid, i) { var s = M.session(rid); if (!s) return; natOff(s, i); s.sttLost = (s.sttLost || 0) + 1; M.touchSession(s); onRecState(); },   // 폰에서 끝내 받지 못한 구간
       done: function () { autoSweep(); onRecState(); } });
   }
@@ -1384,8 +1387,8 @@
     var le = $('live-el'); if (le) le.textContent = U.clock((Date.now() - live.startAt) / 1000);
     if (cur.name === 'lesson' && cur.id === live.id) updateTimer(live);
     syncWake(!Nat || clipOn());   // 설치형 앱은 화면이 꺼져도 폰이 녹음하므로 켜 두지 않는다
-    if (Nat) Nat.plan(natPlan(live));
     checkAuto(live);
+    if (Nat) Nat.plan(natPlan(live));   // 연장했거나 저절로 늘어난 시각을 폰에도 알린다(그대로면 보내지 않는다)
   }
   function reviewBusy() {
     if (cur.name !== 'review') return false;
@@ -2694,12 +2697,12 @@
       v.phase = 'stt'; voiceRefresh();
       var blob = await Rec.clipStop();
       if (ui.voice !== v) return;
-      if (!blob) { v.phase = 'idle'; v.err = (cut ? '마이크가 바뀌면서 녹음이 끊겼습니다.' : '소리가 녹음되지 않았습니다.') + ' 다시 눌러 말해 주세요.'; voiceRefresh(); return; }
+      if (!blob) { v.phase = 'idle'; v.err = (cut ? (Nat ? '' : '마이크가 바뀌면서 ') + '녹음이 끊겼습니다.' : '소리가 녹음되지 않았습니다.') + ' 다시 눌러 말해 주세요.'; voiceRefresh(); return; }
       try {
         var vs = curSession(), t = plainTx(sttRes(await AI.stt(blob, { eng: vs && sttNewOk(M.member(vs.memberId)) ? '' : 'groq' })).text);
         if (ui.voice !== v) return;
         if (!t) { v.phase = 'idle'; v.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
-        else { v.text = t; v.items = L.parseVoice(t); v.phase = 'result'; v.err = cut || end ? (cut ? '마이크가 바뀌면서 녹음이 끊겨' : '한 번에 말할 수 있는 ' + VOICE_MAX / 1000 + '초가 지나') + ' 여기까지만 받아썼습니다. 빠진 운동은 추가한 뒤 다시 말해 주세요.' : ''; }
+        else { v.text = t; v.items = L.parseVoice(t); v.phase = 'result'; v.err = cut || end ? (cut ? (Nat ? '' : '마이크가 바뀌면서 ') + '녹음이 끊겨' : '한 번에 말할 수 있는 ' + VOICE_MAX / 1000 + '초가 지나') + ' 여기까지만 받아썼습니다. 빠진 운동은 추가한 뒤 다시 말해 주세요.' : ''; }
       } catch (e) { if (ui.voice !== v) return; v.phase = 'idle'; v.err = '받아쓰기 실패: ' + ((e && e.message) || e) + ' 아래 칸에 글로 입력할 수 있습니다.'; }
       voiceRefresh();
       return;
@@ -4125,7 +4128,7 @@
         try { await DB.importAll(dump); }
         catch (e) { toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
         try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
-        if (Nat) Nat.sweep();
+        if (Nat) { natMic(); Nat.sweep(); }
         toast('백업을 가져왔습니다.'); render(false);
       }, true);
     };
