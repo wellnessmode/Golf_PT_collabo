@@ -1,0 +1,72 @@
+package kr.nationalgym.pt
+
+import android.content.Context
+import android.os.Binder
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Parcel
+import android.os.RemoteException
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/** 화면 쪽 프로세스에서 녹음기(:rec)를 부르고 소식을 듣는다 */
+class RecClient(private val c: Context, private val heard: (ev: String, d: String) -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val uri = "${c.packageName}.rec"
+    private var port: IBinder? = null
+    @Volatile private var front = false
+    @Volatile private var closed = false
+
+    private val ear = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code != IBinder.FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags)
+            val ev = data.readString() ?: return true
+            val d = data.readString() ?: return true
+            main.post { if (!closed) heard(ev, d) }
+            return true
+        }
+    }
+
+    /** 녹음기가 꺼져 있으면 이 부름이 되살린다. 돌려주는 것은 JSON 글이다. 실패하면 Fail */
+    fun call(m: String, a: JSONObject): String {
+        for (turn in 0..1) {
+            val p = c.contentResolver.acquireUnstableContentProviderClient(uri) ?: break       // 저쪽이 꺼져도 이쪽이 같이 꺼지지 않게 '불안정'으로 잡는다
+            try {
+                val r = p.call(m, a.toString(), Bundle().apply { putBinder("ear", ear) }) ?: continue
+                r.getBinder("port")?.let { watch(it) }
+                r.getString("err")?.let { throw Fail(it, r.getString("msg") ?: "") }
+                return r.getString("r") ?: "null"
+            } catch (e: RemoteException) {
+                // 부르는 사이에 녹음기가 꺼졌다. start 는 두 번 하지 않는다(웹 앱이 상태를 보고 다시 부른다).
+                if (m == "start") break
+            } finally { p.close() }
+        }
+        throw Fail("err", "녹음기가 답하지 않음")
+    }
+
+    fun run(f: () -> Unit) { if (!closed) io.execute(f) }
+
+    fun front(on: Boolean) {
+        front = on
+        run { try { call("front", JSONObject().put("on", on)) } catch (e: Fail) { } }
+    }
+
+    @Synchronized private fun watch(b: IBinder) {
+        if (b == port) return
+        port = b
+        try {
+            b.linkToDeath({
+                synchronized(this) { if (port == b) port = null }
+                // 녹음기 프로세스가 꺼졌다. 다시 불러 지금 상태를 묻고(저장된 데까지 남아 있다) 웹 앱에 알린다.
+                run {
+                    try { call("front", JSONObject().put("on", front)); val s = call("state", JSONObject()); main.post { if (!closed) heard("state", s) } } catch (e: Fail) { }
+                }
+            }, 0)
+        } catch (e: RemoteException) { port = null }
+    }
+
+    fun close() { closed = true; io.shutdown() }
+}

@@ -1,0 +1,12 @@
+package kr.nationalgym.pt
+
+import android.content.Context
+import android.content.Intent
+
+/** 정식판: 시험용 길이 하나도 없다(시험판의 것은 src/debug) */
+object Variant {
+    fun startUrl(c: Context, i: Intent?): String? = null
+    fun places(url: String): List<Place> = Places.LIVE
+    fun source(mic: String): Source? = null
+    fun mics(): List<MicItem> = emptyList()
+}
