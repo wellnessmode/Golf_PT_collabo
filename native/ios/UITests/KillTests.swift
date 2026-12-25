@@ -1,0 +1,43 @@
+import XCTest
+
+/// 앱이 갑자기 없어졌을 때: 마지막 1초까지 남는가, 알림이 뜨는가, 이어 붙일 수 있는가
+final class KillTests: Base {
+    func testKilledInBackground() throws {
+        launch(["-ngSynth", "1"]); try ready()
+        try record("k1", start: -60); rest(2); home(); rest(35)
+        let r = mac("kill"), at = macNow
+        say("시스템이 없앤 것처럼: " + r); XCTAssertTrue(r.hasPrefix("killed"))
+        let d = disk("k1"), t0 = (d.marks.first?["t"] as? NSNumber)?.doubleValue ?? 0
+        let secs = (at - t0) / 1000, got = Double(d.total) / 16000
+        say(String(format: "[갑자기 꺼짐] 켠 지 %.2f초에 꺼짐, 디스크에 남은 소리 %.2f초 → 잃은 것 %.2f초", secs, got, secs - got))
+        XCTAssertLessThan(secs - got, 1.0)
+        XCTAssertTrue(banner("녹음이 멈췄습니다", 75), "앱이 꺼지면 1분 안에 알림이 뜬다")
+        say(String(format: "꺼진 지 %.0f초 뒤 알림이 뜸", (macNow - at) / 1000)); shot("dead-banner")
+        lock(); rest(1); lock(); rest(2); shot("dead-lock")
+        home(); rest(1)
+        launch(["-ngSynth", "1"]); try ready()
+        let s = try state(), l = (try js("return N.call('list')") as? [[String: Any]] ?? []).first ?? [:]
+        say("다시 켠 뒤 on=\(s["on"] ?? "") end=\(s["end"] ?? "") rid=\(s["rid"] ?? "") total=\(s["total"] ?? "") / list total=\(l["total"] ?? "") kept=\(l["kept"] ?? "")")
+        XCTAssertEqual(s["on"] as? Bool, false); XCTAssertEqual(s["end"] as? String, "err"); XCTAssertEqual(s["rid"] as? String, "k1"); XCTAssertEqual(l["total"] as? Int, d.total)
+        XCTAssertEqual((try js("return T.pcm('k1', 0, 16000)") as? [String: Any])?.count ?? 16000, 16000)
+        // 같은 이름으로 다시 켜면 뒤에 이어진다
+        let b = try record("k1"); XCTAssertGreaterThanOrEqual(b["total"] as? Int ?? 0, d.total); rest(3)
+        let m = (try state())["marks"] as? [[String: Any]] ?? []
+        XCTAssertEqual(m.map { $0["k"] as? String ?? "" }, ["start", "start"]); XCTAssertEqual(m.last?["o"] as? Int, d.total)
+        let z = try js("return N.call('stop', { rid: 'k1' })") as? [String: Any]; XCTAssertEqual(z?["end"] as? String, "user")
+        // 일부러 끈 뒤에는 알림이 오지 않는다
+        home(); XCTAssertFalse(banner("녹음이 멈췄습니다", 65)); say("일부러 끈 뒤 65초 동안 알림 없음")
+    }
+
+    /// 사용자가 앱 전환 화면에서 밀어 껐을 때
+    func testSwipedAway() throws {
+        launch(["-ngSynth", "1"]); try ready(); try record("k2"); rest(5)
+        let bottom = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999)), mid = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        bottom.press(forDuration: 0.05, thenDragTo: mid, withVelocity: .slow, thenHoldForDuration: 1.2); rest(1.5); shot("switcher")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.03, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)), withVelocity: .fast, thenHoldForDuration: 0)
+        let at = macNow, ok = banner("녹음이 멈췄습니다", 75)
+        say(String(format: "[밀어서 끔] 알림 %@, %.0f초 뒤, 앱 상태 %d", ok ? "뜸" : "안 뜸", (macNow - at) / 1000, app.state.rawValue)); shot("swiped-banner")
+        for x in probe().suffix(6) { say("앱 기록: " + x) }
+        XCTAssertTrue(ok)
+    }
+}
