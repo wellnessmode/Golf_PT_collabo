@@ -22,6 +22,9 @@ object Variant {
 
     fun places(url: String): List<Place> = Places.LIVE + listOfNotNull(test(url))
 
+    /** 시험판만 남기는 기록. 주소처럼 정식판의 기록에는 남기지 않을 것을 적는다 */
+    fun note(f: () -> String) { android.util.Log.i("ngpt", f()) }
+
     private fun test(url: String): Place? {
         val u = Uri.parse(url)
         return if (u.scheme == "http" && u.host in setOf("localhost", "10.0.2.2")) Place("http", u.host!!, if (u.port < 0) 80 else u.port, "") else null

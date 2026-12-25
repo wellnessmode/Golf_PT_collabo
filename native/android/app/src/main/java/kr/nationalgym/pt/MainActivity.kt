@@ -93,7 +93,7 @@ class MainActivity : Activity() {
         url = saved?.getString("url") ?: Variant.startUrl(this, intent) ?: Places.HOME       // 폰이 화면 쪽을 꺼 두었다가 다시 열 때는 보던 곳으로
         places = Variant.places(url)
         if (!Places.inside(url, places)) url = Places.HOME
-        if (BuildConfig.DEBUG) Log.i("ngpt", "screen open saved=${saved != null} at=$url")
+        Variant.note { "screen open saved=${saved != null} at=$url" }
         build()
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net, main)
     }
@@ -106,7 +106,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(o: Bundle) {
         super.onSaveInstanceState(o)
-        if (BuildConfig.DEBUG) Log.i("ngpt", "screen save told=$url web=${web?.url}")
+        Variant.note { "screen save told=$url web=${web?.url}" }
         o.putString("url", here())
     }
 
@@ -209,7 +209,8 @@ class MainActivity : Activity() {
         override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean {
             Log.w("ngpt", "renderer gone crash=${d.didCrash()}")
             if (v !== web) { v.destroy(); return true }
-            tear()
+            Variant.note { "screen gone told=$url web=${v.url}" }
+            here(); tear()
             val t = SystemClock.elapsedRealtime()
             gone.addLast(t); while (gone.isNotEmpty() && t - gone.first() > 60_000) gone.removeFirst()
             if (gone.size > 3) cover("화면을 열지 못했습니다", "잠시 뒤에 다시 시도하세요.", "다시 시도") { gone.clear(); build() }

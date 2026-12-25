@@ -401,16 +401,17 @@ def plug():
     그 준비로 소리 서버를 껐다 켜는데, 진짜 폰에서도 가끔 있는 일이라 녹음을 켜 둔 채로 해서 스스로 이어지는지도 본다"""
     rid = 'plug'; r = start(rid); check('켜짐(마이크 꽂기 시험)', 'ok' in r and r['ok']['on'], r.get('err', '')); time.sleep(4)
     off = lambda s: s['marks'][-1]['t'] + (s['total'] - s['marks'][-1]['o']) / 16 - s['now']                      # 마지막 표시부터 센 시각과 지금의 차이(ms)
-    hole = lambda s: (lambda a, b: (b['t'] - a['t'] - (b['o'] - a['o']) / 16) / 1000)(*s['marks'][-2:]) if len(s['marks']) > 1 else 0
-    def moved(name, ext, n, a):
-        """a 때 한 일로 표시가 n 개보다 늘며 ext 인 마이크로 옮겨 가고, 그 뒤로도 시각이 맞는가"""
+    lost = lambda s0, s: (s['now'] - s0['now'] - (s['total'] - s0['total']) / 16) / 1000                           # 두 때 사이에 들어오지 않은 소리(초). 1초가 안 되는 빈틈은 표시에 나오지 않아 시계로 잰다
+    def moved(name, ext, s0, a):
+        """s0 뒤 a 때 한 일로 표시가 늘며 ext 인 마이크로 옮겨 가고, 그 뒤로도 시각이 맞는가"""
+        n = len(s0['marks'])
         s = until(lambda: (lambda x: x if x['cut'] == '' and x['ext'] == ext and len(x['marks']) > n else None)(rec()), 15, 0.1); d = 0
         if s: d = (s['marks'][-1]['t'] - a) / 1000; time.sleep(3)
-        s = rec(); return check(name, s['on'] and s['cut'] == '' and len(s['marks']) > n and s['label'] == ('유선 마이크' if ext else '폰 내장 마이크') and hole(s) < 3 and abs(off(s)) < 1500, '%.1f초 만에 %s, 빠진 시간 %.2f초, 3초 뒤 시각 차이 %.0fms, 켠 길 %s' % (d, s['label'], hole(s), off(s), [l.split(': ', 1)[-1] for t, l in logged(' mic ') if t > a][:4]))
-    def now(): return len(rec()['marks']), phone_ms()
+        s = rec(); return check(name, s['on'] and s['cut'] == '' and len(s['marks']) > n and s['label'] == ('유선 마이크' if ext else '폰 내장 마이크') and lost(s0, s) < 3 and abs(off(s)) < 1500, '%.1f초 만에 %s, 빠진 시간 %.2f초, 3초 뒤 시각 차이 %.0fms, 켠 길 %s' % (d, s['label'], lost(s0, s), off(s), [l.split(': ', 1)[-1] for t, l in logged(' mic ') if t > a][:4]))
+    def now(): return rec(), phone_ms()
     for module in ('r_submix', 'primary'):                          # 앞의 것은 열리는 마이크(빈 소리), 뒤의 것은 폰이 열지 못하는 마이크가 된다
         s0 = rec(); a = phone_ms(); wrote, seen, p, q = declare(module); s = until(lambda: (lambda x: x if x['cut'] == '' and x['now'] - a > 5000 and abs(off(x)) < 1500 else None)(rec()), 40, 0.5)
-        check('소리 서버가 꺼졌다 켜져도 스스로 이어짐', s and s['on'] and s['rid'] == rid and q and s['total'] > s0['total'] > 16000, '소리 서버 %s → %s, 시계로 잰 빠진 시간 %.2f초, 표시 %d개' % (p, q, (s['now'] - s0['now'] - (s['total'] - s0['total']) / 16) / 1000, len(s['marks'])) if s else json.dumps(rec(), ensure_ascii=False)[:300])
+        check('소리 서버가 꺼졌다 켜져도 스스로 이어짐', s and s['on'] and s['rid'] == rid and q and s['total'] > s0['total'] > 16000, '소리 서버 %s → %s, 빠진 시간 %.2f초, 표시 %d개' % (p, q, lost(s0, s), len(s['marks'])) if s else json.dumps(rec(), ensure_ascii=False)[:300])
         if wrote: jack.open()
         w = now(); m = wrote and (jack(1), until(lambda: [x for x in ok('mics') if x['id'] == 'wired'], 12))[1]
         if not m:
@@ -563,9 +564,9 @@ def cut_page():
     kept = lambda: any(re.match(r'#\d+: ActivityRecord\{[^}]*%s/' % re.escape(PKG), b) and 'aveState=true' in b for b in re.split(r'Hist +', sh('dumpsys activity activities')))
     P.js('location.hash = "#/here"; return 1;'); old = P.cur; t = time.time(); home(); k = until(kept, 25); t = time.time() - t; time.sleep(1); sh('kill -9 ' + pid(PKG)); time.sleep(3); front(); p = P.fresh(old, 40); h = p and P.js('return location.hash;'); s = state() if p else {}
     check('뒤에 있는 동안 화면 쪽이 꺼졌으면 보던 곳으로 다시 열리고 녹음은 이어짐', p and h == '#/here' and s['on'] and len(s['marks']) == 1, '화면 %s → %s, 주소 %s, 홈으로 나가고 %.1f초 뒤에 화면이 멈춤(%s)' % (old, p, h, t, '맡김' if k else '맡긴 것이 보이지 않음')); say(' / '.join(l.split(': ', 1)[-1] for _, l in logged(' screen ')[-5:]))
-    old = P.cur; o = sh('ps -A -o PID,NAME | grep -i sandboxed'); say(o)
+    P.js('location.hash = "#/there"; return 1;'); old = P.cur; o = sh('ps -A -o PID,NAME | grep -i sandboxed'); say(o)
     for l in o.splitlines(): sh('kill -9 ' + l.split()[0])
-    p = P.fresh(old, 40); s = state() if p else {}; check('그리는 프로세스가 죽어도 새 화면이 뜨고 녹음은 이어짐', p and s['on'] and len(s['marks']) == 1, 'pid 화면 %s, 화면 %s → %s' % (pid(PKG), old, p))
+    p = P.fresh(old, 40); h = p and P.js('return location.hash;'); s = state() if p else {}; check('그리는 프로세스가 죽어도 보던 곳으로 새 화면이 뜨고 녹음은 이어짐', p and h == '#/there' and s['on'] and len(s['marks']) == 1, 'pid 화면 %s, 화면 %s → %s, 주소 %s' % (pid(PKG), old, p, h)); say(' / '.join(l.split(': ', 1)[-1] for _, l in logged(' screen ')[-3:]))
 
 def cut_kill():
     """녹음기 프로세스가 갑자기 꺼짐: 앱이 뒤에 있을 때"""
