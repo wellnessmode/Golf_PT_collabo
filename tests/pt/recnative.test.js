@@ -457,6 +457,8 @@ test('예정 종료를 걸친 통화: 끊은 뒤 2분을 듣기 전에는 끝났
   await begin({ phone: { os: 'ios' } }); await adv(10 * M1); scenes([43, 'quiet'], [49, 'talk']); P.cut('call', 34 * M1, 2 * M1); await asleep(45 * M1); await decided(); { const v = X.Rec.over('a1'); assert.ok(v); assert.deepStrictEqual([v.early, v.hole], [true, null]); near(v.at, T0 + 43 * M1, 2500); }
   // 51분에 켰을 때 통화 중이었고, 51분 반에 끊자마자 다시 말한다: 2분을 기다리지 않고 바로 다시 들어 이어 간다
   app = await begin({ phone: { os: 'ios' } }); await adv(10 * M1); P.cut('call', 39 * M1, 2.5 * M1); await dark(51); await lit(); await adv(15000); assert.deepStrictEqual([X.Rec.syncing('a1'), X.Rec.held('a1')], [true, false]); for (let i = 0; i < 120 && !X.Rec.held('a1'); i++) await ticks(1); assert.deepStrictEqual([X.Rec.syncing('a1'), X.Rec.held('a1'), X.Rec.over('a1')], [false, true, null]); assert.ok(clock.now < T0 + 52.7 * M1, '2분을 다 기다리지 않는다 ' + (clock.now - T0) / M1);
+  // 제때 끝낸 뒤 53~56분에 통화했다. 58분에 켠다: 통화 전에 3분 가까이 조용했으니 묻지 않고 끝낸다
+  await begin({ phone: { os: 'ios' } }); await adv(10 * M1); scenes([49.9, 'quiet']); P.cut('call', 43 * M1, 3 * M1); await asleep(48 * M1); await decided(); { const v = X.Rec.over('a1'); assert.ok(v); assert.deepStrictEqual([v.at, v.more, v.hole, X.Rec.syncing('a1')], [T0 + 50 * M1, false, null, false]); }
   // 전화를 끊지 않는다: 예정 종료 10분 뒤까지만 기다린다
   app = await begin({ phone: { os: 'ios' } }); await adv(10 * M1); P.cut('call', 39 * M1); await dark(52); await lit(); await adv(15000); const n = P.calls('read').length; await ticks(435); assert.strictEqual(X.Rec.over('a1'), null); assert.strictEqual(P.calls('read').length, n, '통화 중에는 새로 들을 것이 없다'); await adv(M1); await decided(); { const v = X.Rec.over('a1'); assert.ok(v, '10분 뒤에는 정한다'); assert.strictEqual(v.more, false); }
 });

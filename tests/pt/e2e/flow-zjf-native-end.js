@@ -7,7 +7,7 @@ require('./lib').flow('zjf-native-end', '설치형 앱: 수업의 끝을 찾는 
 
   step('48분이 조금 지나 잠깐 봤고(그때까지의 말은 글이 됐다) 58분이 지나 연다. 아직 말하고 있다: 수업이 이어진다');
   let sid = await begin('m_a'), s, talk; await phone.sleep(48.8 * MIN); await t.sleep(800); await phone.drain(sid, 30000); await phone.sleep(10 * MIN); await t.until(async () => (await t.s(sid)).extraMin > 0, 15000, '연장'); await t.sleep(1500);
-  s = await t.s(sid); eq([s.status, await page.evaluate(() => window.NG.Rec.isOn())], ['live', true], '수업과 녹음이 이어진다'); await t.endLesson(); s = await done(sid); eq([s.sttLost || 0, s.gapMs || 0], [0, 0], '잃은 구간이 없다');
+  s = await t.s(sid); eq([s.status, await page.evaluate(() => window.NG.Rec.isOn())], ['live', true], '수업과 녹음이 이어진다'); await t.act('endLesson').click(); s = await ended(sid, 9000); eq([s.endedBy, end(s) >= 58.8], ['manual', true], '앱이 저절로 늘린 시간이 남았다고 “일찍 끝내는지” 묻지 않는다'); s = await done(sid); eq([s.sttLost || 0, s.gapMs || 0], [0, 0], '잃은 구간이 없다');
 
   step('46분부터 말없이 운동하고 49분 반에 다시 말한다. 켜 둔 화면이 예정 시각에 시간을 늘렸고, 56분에 다시 연다: 이미 지나온 조용함으로 묻지 않는다. “5분 연장”을 누르면 그때까지가 선생님이 정한 시간이다');
   sid = await begin('m_b', [[46, 'quiet'], [49.5, 'talk']]); await phone.sleep(49.75 * MIN); await t.sleep(1200); await phone.jump(16000); await t.until(async () => (await t.s(sid)).extraMin > 0, 9000, '켜 둔 화면이 늘린다'); s = await t.s(sid); const first = s.extraMin; eq([s.softMin, s.softAt > s.startAt + 49.9 * MIN], [first, true], '저절로 늘린 것으로 적는다');
