@@ -27,7 +27,7 @@
     //        full 모두 다시 뜬다(1 뜨는 것이 좋다, 2 떠야 한다: q 를 믿을 수 없다), from 이 번호까지의 사본은 못 쓴다, h 자료를 통째로 바꾸는 중, m·s 회원·수업 수, wipe 지워진 때, was 안내할 것,
     //        f 이 번호까지의 사본에 든 것은 저장소도 모두 받았다, w 아직 어느 사본에도 들지 못한 변화가 처음 생긴 때(없으면 0) }
     var KP = { q: {} }, kv = {}, kvOk = false, on = false, ready = false, hold = false, dirty = false, q1 = null, epoch = 0, line = Promise.resolve();
-    var timer = null, dueAt = 0, lastAt = 0, bad = 0, next = 0, badAll = 0, nextAll = 0, seenAt = 0, noMore = 0, base = null, told = false, late = false;   // base = 저장소가 스스로 적어 둔 f(모르면 null) · late = 저장소는 있는데, 거기 없는 것이 든 사본을 읽지 못했다
+    var timer = null, dueAt = 0, lastAt = 0, bad = 0, next = 0, badAll = 0, nextAll = 0, seenAt = 0, noMore = 0, base = null, told = false, why = '';   // base = 저장소가 스스로 적어 둔 f(모르면 null) · why = boot 가 false 인 까닭
 
     // 두 곳에 적는다: 저장소(자료와 같은 차례로 바로 남는다) · localStorage(저장소가 지워져도 남는다. 폰이 앱을 끄면 마지막 얼마 동안의 것은 빠질 수 있다)
     // f: 저장소가 다 받은 사본의 번호. 쓰고 있거나 쓰지 못한 줄이 하나도 없을 때만 올린다(그 줄들보다 뒤에 적히므로, 저장소에 이 번호가 있으면 그 사본에 든 것도 모두 있다)
@@ -316,20 +316,20 @@
               if (await marked()) break;
               if (i > 1) throw new Error('채우는 사이에 거듭 지워졌습니다');
             }
-          } catch (e) { if (r || no) { KP.id = had; return !had && !r; } }   // 사본을 읽지 못했다(no). 처음 켠 앱(사본을 모르는 폰의 앱도)이면 사본 없이 쓴다
+          } catch (e) { if (r || no) { KP.id = had; why = r ? 'put' : 'read'; return !had && !r; } }   // 사본을 읽지 못했다(no). 처음 켠 앱(사본을 모르는 폰의 앱도)이면 사본 없이 쓴다
           // 여기까지 왔는데 표식을 적지 못했으면: 폰이 처음부터 꽉 차 있고 둔 사본도 없다. 이대로 시작해 사본부터 둔다. 자리가 나면 watch 가 저장소에 넣고 표식을 적는다
         } else if (id !== had) { KP = { id: id, v: KP.v, n: KP.n, q: KP.q, full: 2 }; m = s = 0; }   // 적어 둔 것을 잃었다: 무엇이 바뀌었는지 모르니 모두 다시 뜬다
         else if (base != null && !h) {   // 자료를 통째로 바꾸다 꺼졌으면(h) 그 앞의 사본은 보지 않는다
           x = null; y = KP.n || 0;   // y 는 사본의 가장 나중 번호(아는 만큼)
           try { r = await tries(function () { return read('more'); }); if (r) y = Math.max(y, r.n); if (y > base && (r = await tries(both))) x = await over(r); }
           catch (e) {
-            x = null; if (y > Math.max(base, KP.from || 0)) { late = true; return false; }   // 저장소에 없는 것이 사본에만 있다: 이대로 시작하면 그 사본을 덮어 아주 잃는다
+            x = null; if (y > Math.max(base, KP.from || 0)) { why = 'late'; return false; }   // 저장소에 없는 것이 사본에만 있다: 이대로 시작하면 그 사본을 덮어 아주 잃는다
             KP.full = KP.full || 1;   // 저장소에 다 있다: 그것으로 다시 뜬다
           }
           if (x) {
             w = (KP.was || {}).late || {}; w = { at: r.at, m: Math.max(w.m || 0, x.m), s: Math.max(w.s || 0, x.s), n: Math.max(w.n || 0, x.n), ph: w.ph || 0 };   // 아직 보지 않은 앞의 안내가 있으면 큰 쪽: 폰이 계속 꽉 차 있으면 켤 때마다 같은 것을 다시 얹는다
             KP.wipe = now(); KP.dn = r.dn; KP.n = Math.max(KP.n || 0, r.n); KP.q = r.q; KP.full = KP.full || 1;
-            r = null; try { await o.load(); } catch (e) { late = true; return false; }   // 이 창에는 얹기 전의 것이 있다: 그대로 쓰면 다시 덮는다
+            r = null; try { await o.load(); } catch (e) { why = 'late'; return false; }   // 이 창에는 얹기 전의 것이 있다: 그대로 쓰면 다시 덮는다
             x = await lost('late'); w.ph += x.ph || 0; if (w.n || w.ph) KP.was = Object.assign({}, KP.was, { late: w });
           }
           r = null;
@@ -356,11 +356,11 @@
         if (!ok) return false;
         hold = false; KP.h = 0; counts(); dirty = true; save(); plan(true); return true;
       },
-      // boot 가 false 인 까닭: true 이면 저장소는 그대로 있고, 거기 저장되지 못한 마지막 내용이 든 사본을 읽지 못했다
-      behind: function () { return late; },
+      // boot 가 false 인 까닭: read 저장소가 비었는데 사본도 읽지 못했다 · put 사본은 온전한데 저장소에 다시 넣지 못했다(폰이 꽉 찼다) · late 저장소는 그대로 있고, 거기 저장되지 못한 마지막 내용이 든 사본을 읽지 못했다
+      why: function () { return why; },
       // 사본을 읽지 못했는데 그대로 시작한다. 그 사이에 읽을 수 있게 됐으면 false(다시 열면 되살아난다)
       skip: async function () {
-        var ok = false; try { ok = !!(await (late ? both() : copies())); } catch (e) { } if (ok) return false;
+        var ok = false; try { ok = !!(await (why === 'late' ? both() : copies())); } catch (e) { } if (ok) return false;
         KP = { id: o.uid(), v: KP.v, n: KP.n, q: {}, full: 2, wipe: now() }; jump(); KP.from = KP.n; save();
         try { await mark('kpT', 1); await mark('kpId', KP.id); } catch (e) { }   // 폰이 꽉 차 적지 못했어도, 사본을 비웠으면 다음에 열린다
         try { await o.phone.keep('data', new Blob([])); await o.phone.keep('more', new Blob([])); } catch (e) { }

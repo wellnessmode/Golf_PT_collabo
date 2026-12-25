@@ -343,9 +343,9 @@ test('저장소에 없는 것이 든 사본을 읽지 못했다: 네 번까지 �
   }
   for (const bad of ['more', 'data']) for (const skip of [false, true]) {
     const w = await fresh(73); w.A.put('members', mem('m1')); w.A.put('sessions', ses('s1', 'm1')); await w.run(50 * SEC); w.writeErr = true; w.A.del('sessions', 's1'); w.A.setting({ v: 5 }); w.A.put('members', mem('m2')); await w.run(MIN); assert.ok(!w.copy()['sessions s1'] && w.copy()['members m2']); w.kill(); w.writeErr = false; w.keptErr = { [bad]: -1 }; const f = clone(w.files);
-    assert.strictEqual(await w.open(), false, bad); assert.strictEqual(w.A.K.behind(), true); await w.run(20 * MIN); assert.deepStrictEqual(clone(w.files), f, '사본을 그대로 둔다'); assert.strictEqual(await again(w, false), false);
+    assert.strictEqual(await w.open(), false, bad); assert.strictEqual(w.A.K.why(), 'late'); await w.run(20 * MIN); assert.deepStrictEqual(clone(w.files), f, '사본을 그대로 둔다'); assert.strictEqual(await again(w, false), false);
     if (!skip) { w.keptErr = {}; assert.strictEqual(await during(w, w.A.K.skip()), false, '이제 읽힌다: 지우지 않는다'); assert.deepStrictEqual(clone(w.files), f); assert.strictEqual(await again(w, false), true); assert.deepStrictEqual([ids(w, 'sessions'), ids(w, 'members'), w.A.set.v], [[], ['m1', 'm2'], 5]); continue; }
-    w.keepErr = 'err'; assert.strictEqual(await during(w, w.A.K.skip()), true); w.keepErr = ''; for (const err of [{ [bad]: -1 }, {}]) { w.keptErr = err; assert.strictEqual(await again(w, false), true, '지우지 못한 앞의 사본은 이제 보지 않는다'); assert.deepStrictEqual([ids(w, 'sessions'), ids(w, 'members'), w.A.set.v, w.A.K.was(), w.A.K.behind()], [['s1'], ['m1'], 1, null, false]); }
+    w.keepErr = 'err'; assert.strictEqual(await during(w, w.A.K.skip()), true); w.keepErr = ''; for (const err of [{ [bad]: -1 }, {}]) { w.keptErr = err; assert.strictEqual(await again(w, false), true, '지우지 못한 앞의 사본은 이제 보지 않는다'); assert.deepStrictEqual([ids(w, 'sessions'), ids(w, 'members'), w.A.set.v, w.A.K.was(), w.A.K.why()], [['s1'], ['m1'], 1, null, '']); }
     await w.run(12 * MIN); assert.deepStrictEqual(Object.keys(w.copy()).sort(), ['members m1', 'sessions s1'], '화면에 있는 것으로 새로 뜬다'); assert.strictEqual(await again(w, true), true); assert.deepStrictEqual([ids(w, 'sessions'), ids(w, 'members')], [['s1'], ['m1']]);
   }
 });
@@ -354,10 +354,10 @@ test('폰이 아직 꽉 차 있어도 마지막 내용 없이 시작할 수 있�
   w.keptErr = {}; assert.strictEqual(await again(w, false), true); assert.deepStrictEqual([ids(w, 'members'), w.A.K.was()], [['m1'], null]); w.writeErr = false; await w.run(2 * MIN); assert.deepStrictEqual(Object.keys(w.copy()), ['members m1']); assert.strictEqual(await again(w, true), true); assert.deepStrictEqual(ids(w, 'members'), ['m1']);
 });
 test('저장소에 다 있으면 사본을 읽지 못해도 막지 않는다. 읽지 못한 사본은 모두 새로 뜬다', async () => {
-  const w = await fresh(77); w.A.put('members', mem('m1')); await w.run(MIN); const n = w.file('data').n; w.keptErr = { data: -1, more: -1 }; assert.strictEqual(await again(w, false), true); assert.deepStrictEqual([ids(w, 'members'), w.A.K.was(), w.A.K.behind()], [['m1'], null, false]); w.keptErr = {}; await w.run(12 * MIN); assert.ok(w.copy()['members m1'] && w.file('data').n > n);
+  const w = await fresh(77); w.A.put('members', mem('m1')); await w.run(MIN); const n = w.file('data').n; w.keptErr = { data: -1, more: -1 }; assert.strictEqual(await again(w, false), true); assert.deepStrictEqual([ids(w, 'members'), w.A.K.was(), w.A.K.why()], [['m1'], null, '']); w.keptErr = {}; await w.run(12 * MIN); assert.ok(w.copy()['members m1'] && w.file('data').n > n);
 });
 test('사본을 얹은 뒤 저장소를 다시 읽지 못했다: 얹기 전의 것으로 시작하지 않는다. 다시 열면 얹은 것까지 있다', async () => {
-  const w = await fresh(82); w.A.put('members', mem('m1')); await w.run(50 * SEC); w.writeErr = true; w.A.put('members', mem('m2')); await w.run(MIN); w.kill(); w.writeErr = false; assert.strictEqual(await w.open({ loadErr: 1 }), false); assert.strictEqual(w.A.K.behind(), true);
+  const w = await fresh(82); w.A.put('members', mem('m1')); await w.run(50 * SEC); w.writeErr = true; w.A.put('members', mem('m2')); await w.run(MIN); w.kill(); w.writeErr = false; assert.strictEqual(await w.open({ loadErr: 1 }), false); assert.strictEqual(w.A.K.why(), 'late');
   assert.strictEqual(await again(w, false), true); assert.deepStrictEqual([ids(w, 'members'), w.db.members.size], [['m1', 'm2'], 2]);
 });
 test('백업을 가져온 뒤 적어 둔 것(kpQ)만 저장되지 않은 채 꺼졌다: 못 쓰는 앞의 사본을 읽지 못했다고 막지 않는다', async () => {
@@ -382,7 +382,7 @@ test('폰이 계속 꽉 차 있으면 켤 때마다 같은 것을 얹는다: 되
 test('처음 켤 때 이미 폰이 꽉 차 있었다: 그래도 사본은 둔다. 아직 꽉 차 있으면 열지 않고 기다렸다가, 자리가 나면 돌아온다', async () => {
   const w = new World(86); w.writeErr = 'put'; assert.strictEqual(await w.open({ lsLag: 0 }), true); await w.run(MIN); assert.strictEqual(w.copy(), null, '적은 것이 없으면 두지 않는다');
   assert.strictEqual(await again(w, false, { lsLag: 0 }), true, '되살릴 것이 없으면 꽉 차 있어도 열린다'); assert.strictEqual(w.A.K.was(), null); w.A.setting({ v: 1, onboarded: true }); w.A.put('members', mem('m1')); w.A.put('sessions', ses('s1', 'm1')); await w.run(40 * SEC); assert.ok(w.copy()['members m1'] && w.copy()['sessions s1']);
-  assert.strictEqual(await again(w, false, { lsLag: 0 }), false); assert.strictEqual(w.A.K.behind(), false); const n = w.file('data').n; await w.run(MIN); assert.strictEqual(w.file('data').n, n, '사본은 그대로 둔다'); w.kill(); w.writeErr = false; assert.strictEqual(await w.open(), true); const l = w.A.K.was(); assert.deepStrictEqual([ids(w, 'members'), ids(w, 'sessions'), w.A.set.v, l.m, l.s, l.lm], [['m1'], ['s1'], 1, 1, 1, 0]);
+  assert.strictEqual(await again(w, false, { lsLag: 0 }), false); assert.strictEqual(w.A.K.why(), 'put'); const n = w.file('data').n; await w.run(MIN); assert.strictEqual(w.file('data').n, n, '사본은 그대로 둔다'); w.kill(); w.writeErr = false; assert.strictEqual(await w.open(), true); const l = w.A.K.was(); assert.deepStrictEqual([ids(w, 'members'), ids(w, 'sessions'), w.A.set.v, l.m, l.s, l.lm], [['m1'], ['s1'], 1, 1, 1, 0]);
 });
 test('처음 켤 때 폰이 꽉 차 있다가 자리가 났다: 앱을 닫지 않아도 저장소와 표식이 갖춰지고, 그 뒤에 지워져도 돌아온다', async () => {
   const w = new World(87); w.writeErr = 'put'; assert.strictEqual(await w.open(), true); w.A.setting({ v: 1, onboarded: true }); w.A.put('members', mem('m1')); await w.run(20 * SEC); w.writeErr = false; await w.run(40 * SEC); assert.ok(w.db.kv.has('kpId') && w.db.kv.has('kpT') && w.db.members.has('m1')); assert.strictEqual(w.A.K.was(), null, '잃은 것이 없으면 말하지 않는다');
@@ -559,7 +559,7 @@ async function random(seed) {
       // 사본을 읽는 일이 몇 번 되지 않거나(그래도 열린다) 아주 되지 않는다: 거기에만 있는 것이 있으면 열리지 않아야 한다. 다만 사본을 둔 것이 어디에도 적히지 못했으면(적자마자 꺼졌다) 모른다
       const kq = (w.db.kv.get('kpQ') || { val: {} }).val, know = (lsn.v || 0) > (kq.v || 0) ? lsn : kq, sd = (w.db.kv.get('settings') || { val: {} }).val.v || 0, sc = setOf(g, f, lsn, kq), files = clone(w.files), mark = w.db.kv.has('kpId') && w.db.kv.has('kpT'); let ne = R() < 0.25 ? pick([1, 2, 3, -1]) : 0; if (ne) { w.keptErr = { [pick(['more', 'data'])]: ne }; say('사본 읽기 실패', JSON.stringify(w.keptErr)); }
       const d = {}; TABLES.forEach((t) => w.db[t].forEach((r) => { d[key(t, r)] = r; })); let up = await boot(opt());
-      if (!up && ne === -1) { assert.strictEqual(w.A.K.behind(), mark); assert.deepStrictEqual(clone(w.files), files, '사본을 그대로 둔다'); w.kill(); w.keptErr = {}; ne = 0; up = await boot(opt()); } w.keptErr = {}; assert.strictEqual(up, true, '그냥 껐다 켰다'); if (ne === -1 && (!mark || !((know.n || 0) > (kq.f || 0)))) lossy = true; const now = truth();   // 지워졌는데 more 를 못 읽었으면 data 만으로 되살리고 그렇게 말한다
+      if (!up && ne === -1) { assert.strictEqual(w.A.K.why(), mark ? 'late' : 'read'); assert.deepStrictEqual(clone(w.files), files, '사본을 그대로 둔다'); w.kill(); w.keptErr = {}; ne = 0; up = await boot(opt()); } w.keptErr = {}; assert.strictEqual(up, true, '그냥 껐다 켰다'); if (ne === -1 && (!mark || !((know.n || 0) > (kq.f || 0)))) lossy = true; const now = truth();   // 지워졌는데 more 를 못 읽었으면 data 만으로 되살리고 그렇게 말한다
       // 견주지 않는 때: 통째로 바꾸거나 합치다 꺼진 것으로 적혀 있다(localStorage 는 늦게 적힌다) · data 를 막 쓰고 이어서 쓰는 more 를 쓰기 전에 꺼진 적이 있다(큰 data 를 켤 때마다 읽어 보지는 않는다)
       const fair = !lossy && w.t - holdAt > 100000 && !(g && g.n === half); if (fair && w.A.set.v < Math.max(sc, sd)) assert.fail('설정이 옛것이다 ' + w.A.set.v + ' < ' + sd + ' · ' + sc);
       if (fair) Object.keys(hist).forEach((k) => {

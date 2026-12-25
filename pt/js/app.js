@@ -1496,7 +1496,7 @@
   NG.kept = function () { return { was: kp ? kp.was() : null, at: kp ? kp.at() : 0, stale: !!kp && kp.stale() }; };
   A.keptOk = function (el) { if (kp) kp.seen(el.getAttribute('data-v') === 'late'); natHome(); };
   // 사본을 읽지 못했는데 그대로 시작한다: 빈 자료가 이 폰의 자료가 되고 사본은 지운다. 그 사이에 읽을 수 있게 됐으면 지우지 않고 되살린다
-  A.keptSkip = function () { var late = kp.behind(); confirmSheet(late ? '마지막 내용 없이 시작' : '사본 없이 시작', late ? '저장되어 있는 회원과 수업으로 시작하고, 폰 안에 따로 둔 사본은 지웁니다. 최근에 적은 내용이 없을 수 있습니다. 지운 사본은 되돌릴 수 없습니다.' : '폰 안에 따로 둔 사본을 지우고 빈 자료로 시작합니다. 지운 사본은 되돌릴 수 없습니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본을 지우고 시작', async function () { try { await kp.skip(); } catch (e) { } location.reload(); }, true); };
+  A.keptSkip = function () { var late = kp.why() === 'late'; confirmSheet(late ? '마지막 내용 없이 시작' : '사본 없이 시작', late ? '저장되어 있는 회원과 수업으로 시작하고, 폰 안에 따로 둔 사본은 지웁니다. 최근에 적은 내용이 없을 수 있습니다. 지운 사본은 되돌릴 수 없습니다.' : '폰 안에 따로 둔 사본을 지우고 빈 자료로 시작합니다. 지운 사본은 되돌릴 수 없습니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본을 지우고 시작', async function () { try { await kp.skip(); } catch (e) { } location.reload(); }, true); };
 
   // ---------- 타이머·자동 종료 ----------
   function updateTimer(s) {
@@ -4588,10 +4588,12 @@
       return;
     }
     if (!(await kpBoot())) {
-      var late = kp.behind();
+      var why = kp.why(), put = why === 'put';   // put: 사본은 온전하니 사본 없이 시작할 까닭이 없다
       document.body.className = 'no-tabs';
-      $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>자료의 사본을 불러오지 못했습니다</h2><p>' + (late ? '지난번에 폰이 마지막 내용을 저장하지 못한 채 앱이 꺼졌습니다. 그 내용은 폰 안에 따로 둔 사본에 있는데, 지금 읽지 못했습니다.' : '폰의 저장소에 이 앱의 자료가 없습니다. 폰이 지웠거나 저장하지 못했습니다. 폰 안에 따로 둔 사본이 있는데, 지금 되살리지 못했습니다.') + ' 폰의 빈 공간을 1GB 넘게 비운 뒤, 앱을 완전히 닫았다가 다시 여세요.</p>' +
-        '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button><button class="btn tonal" data-act="keptSkip">' + (late ? '마지막 내용 없이 시작' : '사본 없이 시작') + '</button></div></section></main>';
+      $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>' + (put ? '자료를 되살리지 못했습니다' : '자료의 사본을 읽지 못했습니다') + '</h2><p>' +
+        (why === 'late' ? '지난번에 폰이 마지막 내용을 저장하지 못한 채 앱이 꺼졌습니다. 그 내용은 폰 안에 따로 둔 사본에 있는데, 지금 읽지 못했습니다.' :
+          '폰의 저장소에 이 앱의 자료가 없습니다. ' + (put ? '폰 안에 따로 둔 사본은 그대로 있는데, 저장소에 다시 넣지 못했습니다.' : '폰 안에 따로 둔 사본도 지금 읽지 못했습니다.')) + ' 폰의 빈 공간을 1GB 넘게 비운 뒤, 앱을 완전히 닫았다가 다시 여세요.</p>' +
+        '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button>' + (put ? '' : '<button class="btn tonal" data-act="keptSkip">' + (why === 'late' ? '마지막 내용 없이 시작' : '사본 없이 시작') + '</button>') + '</div></section></main>';
       return;
     }
     if (!S.ready) { M.ledAgain(); S.ready = true; }

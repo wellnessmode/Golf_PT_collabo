@@ -54,7 +54,7 @@ require('./lib').flow('zje-native-wipe', '설치형 앱: 자료가 지워지는 
   step('되살리는 데 오래 걸린다: 닫지 말라고 알린다. 그래도 닫으면 다음에 켤 때 이어서 넣는다');
   await soon(11 * MIN); const many = await rows('members'), ses = await rows('sessions'), led = await rows('ledger'); await x.off(); await x.wipe();
   await t.ctx.addInitScript({ content: '(function () { var ms = Number(localStorage.getItem("__slow") || 0); if (!ms || !window.IDBObjectStore) return; var P = IDBObjectStore.prototype, put = P.put; P.put = function (v) { if (this.name === "sessions") throw new DOMException("시험", "AbortError"); return put.apply(this, arguments); }; })();' }); await page.evaluate(() => localStorage.setItem('__slow', '1'));
-  await page.goto(t.app, { waitUntil: 'load' }); await t.wait(() => /자료를 되살리는 중입니다. 앱을 닫지 마세요/.test(document.body.textContent) || /사본을 불러오지 못했습니다/.test(document.body.textContent), null, 15000, '알리는 글'); await t.sleep(700); await x.off(); await page.evaluate(() => localStorage.removeItem('__slow')); await phone.reopen(1000); await t.go('#/');
+  await page.goto(t.app, { waitUntil: 'load' }); await t.wait(() => /자료를 되살리는 중입니다. 앱을 닫지 마세요/.test(document.body.textContent) || /자료를 되살리지 못했습니다/.test(document.body.textContent), null, 15000, '알리는 글'); await t.sleep(700); await x.off(); await page.evaluate(() => localStorage.removeItem('__slow')); await phone.reopen(1000); await t.go('#/');
   eq([await rows('members'), await rows('sessions'), await rows('ledger')], [many, ses, led], '이어서 모두 넣었다'); ok(/되살렸습니다/.test(await card()), '되살렸다고 말한다', await card()); await seen();
 
   step('작은 사본 하나가 깨졌다: 큰 사본으로 되살리고, 최근 것이 빠졌을 수 있다고 말한다');
