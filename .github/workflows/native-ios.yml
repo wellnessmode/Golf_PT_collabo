@@ -3,7 +3,8 @@
 #   - 저장소 내용을 읽기만 한다(contents: read). 앱스토어나 앱 주소에 아무것도 올리지 않는다.
 #   - 시험은 시뮬레이터에서 가짜 자료로만 한다. 보통은 잠근 채 5분 녹음하기와 앱이 갑자기 꺼졌을 때만 본다(15분 안팎).
 #     커밋 설명에 [full] 이 있으면 모든 시험(출시판 만들기와 진짜 수업일지 화면으로 수업 하나까지), [long] 이 있으면 50분 녹음, 둘 다 있으면 50분 녹음까지 모두, [ui:이름,이름] 이 있으면 그 시험만 한다.
-#     [ios27] 이 있으면 iOS 27 시뮬레이터가 있는 맥에서, [intel] 이 있으면 인텔 맥에서 한다(애플 칩 맥이 모자라 차례가 오지 않을 때).
+#     [ios27] 이 있으면 iOS 27 시뮬레이터가 있는 맥에서, [intel] 이 있으면 인텔 맥에서 한다.
+#   - 맥이 모자라 차례가 오지 않으면(15분) 저절로 다시 줄을 선다. 세 번째에는 차례가 잘 오는 인텔 맥에서 한다. 되었는지는 마지막 작업("맺음")이 정한다.
 name: Native iOS (build & test)
 
 on:
@@ -42,9 +43,15 @@ jobs:
   ios:
     name: 만들기와 시뮬레이터 시험
     # 이 계정은 맥을 한 번에 한 대만 빌릴 수 있어 여러 작업으로 나누지 않는다. 시뮬레이터를 켜는 동안 앱을 만들면 둘 다 몇 배로 느려지므로 차례대로 한다.
-    runs-on: ${{ contains(github.event.head_commit.message, '[ios27]') && 'xcode-27' || contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || 'macos-latest' }}
-    timeout-minutes: 140
-    steps:
+    runs-on: &mac ${{ contains(github.event.head_commit.message, '[ios27]') && 'xcode-27' || contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || 'macos-latest' }}
+    timeout-minutes: 180
+    continue-on-error: true          # 맥이 오지 않은 것만으로 실패가 되지 않게. 시험이 틀리면 "맺음"이 실패한다
+    outputs: &told
+      began: ${{ steps.begin.outputs.began }}
+      ok: ${{ steps.done.outputs.ok }}
+    steps: &steps
+      - id: begin
+        run: echo began=1 >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - name: 준비
         env:
@@ -108,3 +115,38 @@ jobs:
         run: |
           [ ! -f out/a/test.log ] || bash native/ios/tools/sim.sh show a
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head
+      - id: done                     # 앞의 것이 모두 되었을 때만 여기까지 온다
+        run: echo ok=1 >> "$GITHUB_OUTPUT"
+  second:
+    name: 만들기와 시뮬레이터 시험(맥이 오지 않아 두 번째)
+    needs: ios
+    if: ${{ !cancelled() && needs.ios.outputs.began != '1' }}
+    runs-on: *mac
+    timeout-minutes: 180
+    continue-on-error: true
+    outputs: *told
+    steps: *steps
+  third:
+    name: 만들기와 시뮬레이터 시험(맥이 오지 않아 세 번째)
+    needs: [ios, second]
+    if: ${{ !cancelled() && needs.ios.outputs.began != '1' && needs.second.outputs.began != '1' }}
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios27]') && 'xcode-27' || 'macos-26-intel' }}
+    timeout-minutes: 180
+    continue-on-error: true
+    outputs: *told
+    steps: *steps
+  verdict:
+    name: 맺음
+    needs: [phone, ios, second, third]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PHONE: ${{ needs.phone.result }}
+          BEGAN: ${{ needs.ios.outputs.began }}${{ needs.second.outputs.began }}${{ needs.third.outputs.began }}
+          OK: ${{ needs.ios.outputs.ok }}${{ needs.second.outputs.ok }}${{ needs.third.outputs.ok }}
+        run: |
+          echo "흉내 낸 아이폰: $PHONE · 맥에서 시작함: ${BEGAN:-아니요} · 맥에서 모두 됨: ${OK:-아니요}"
+          [ -n "$BEGAN" ] || echo "::error::맥의 차례가 세 번 모두 오지 않았습니다. 코드의 잘못이 아닙니다. 조금 뒤에 다시 올리세요."
+          [ "$PHONE" = success ] && [ "$OK" = 1 ]
