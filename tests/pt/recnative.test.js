@@ -266,7 +266,9 @@ test('말소리 고르기: 한두 번 난 큰 소리는 말이 아니고, 작게
   const music = (i) => 0.025 + 0.006 * Math.sin(i); assert.deepStrictEqual(t.talkOf(w(4000, music), B, 0.1, pct), [], '음악만'); const on = first(t.talkOf(w(4000, (i) => Math.max(music(i), say(i, 2000, 2100, 0.09, 0))), B, 0.1, pct)); near(on[0], 2009, 3, '음악 위의 말'); near(on[1], 2098, 2);
   // 절 30초 · 후렴 30초 · 쉬는 대목 10초인 노래. 후렴이 절보다 몇 dB 커도 말로 세지 않는다
   for (const db of [0, 4, 6, 9]) assert.deepStrictEqual(t.talkOf(w(4800, (i) => { const u = (i / 4) % 70; return 0.02 * (u < 30 ? 1 : u < 60 ? Math.pow(10, db / 20) : 0.5) * (0.92 + 0.08 * Math.sin(i * 1.7)); }), B, 0.1, pct), [], '후렴 +' + db + 'dB');
-  assert.deepStrictEqual(first(t.talkOf(w(400, (i) => (i < 14 || i > 385 ? 0.09 : 0.002)), B, 0.1, pct)), [7, 399], '들은 소리의 처음 앞과 끝 뒤는 모른다: 거기 붙은 말을 버리지 않는다');
+  // 음악이 말소리보다 2dB 작을 뿐이라 말 사이의 틈이 음악에 묻힌다. 그래도 말은 센다(세지 않으면 이어지는 수업을 끝낸다). 음악만 남으면 세지 않는다
+  const loud = (i) => 0.08 * (0.92 + 0.08 * Math.sin(i * 1.7)), over = first(t.talkOf(w(4000, (i) => Math.hypot(loud(i), say(i, 2000, 2100, 0.1, 0))), B, 0.128, pct)); assert.ok(over, '큰 음악 위의 말'); near(over[0], 2009, 12); near(over[1], 2098, 8);
+  assert.deepStrictEqual(first(t.talkOf(w(400, (i) => (i < 14 || i > 385 ? 0.05 : 0.002)), B, 0.1, pct)), [7, 399], '들은 소리의 처음 앞과 끝 뒤는 모른다: 거기 붙은 말을 버리지 않는다');
   const l = []; t.loudOf(new Int16Array(9000).fill(3277), l); assert.strictEqual(l.length, 2); near(l[0], 0.1, 1e-4);
 });
 test('끝난 때 고르기: 예정 종료 뒤로 3분 넘게 말이 끊긴 첫 자리', () => {

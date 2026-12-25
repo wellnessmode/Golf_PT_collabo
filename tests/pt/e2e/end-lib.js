@@ -19,6 +19,11 @@ module.exports = async (t, set) => {
   X.done = async (sid) => { await phone.drain(sid, 30000); await t.until(async () => !(await phone.rec(sid)), 9000, '폰의 녹음을 지움'); return t.s(sid); };
   X.begin = async (mid, set) => { await phone.scene('talk', 0); const sid = await t.startLesson(mid); await t.sleep(700); for (const [m, k] of set || []) await phone.scene(k, m * MIN); await X.said(); return sid; };
   X.slow = (ms) => page.evaluate((n) => { window.__phone.delay = n; }, ms);   // 폰이 답하는 데 걸리는 때
+  // 말소리가 끊겼다가 다시 들렸을 때 어디까지 담을지 묻는 창. act 를 주면 그 단추를 누른다(endNow 앞의 것만 · endAll 모두 · extend 계속). 창의 글을 돌려준다
+  X.ask = async (act, ms) => {
+    await t.wait(() => /3분 넘게 조용하다가 다시 들립니다/.test((document.querySelector('#sheet-root') || {}).textContent), null, ms || 15000, '어디까지 담을지 묻는다');
+    const text = await t.text('#sheet-root'); if (act) { await t.sleep(900); await page.locator('#sheet-root [data-act="' + act + '"]').click({ timeout: 4000 }); } return text;
+  };
   X.look = async (sid) => { await t.go('#/review/' + sid); return t.text('#app'); };
   return X;
 };
