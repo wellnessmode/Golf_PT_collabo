@@ -83,7 +83,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
                     else a.allow(Manifest.permission.POST_NOTIFICATIONS) { if (it) again(); q.ok(JSONObject().put("state", if (it && notif() == "ok") "ok" else "no")) }
                 else -> q.no("err", "what")
             }
-            "settings" -> { a.startActivity(page(x.optString("what"))); q.ok() }
+            "settings" -> q.run { a.startActivity(page(x.optString("what"))); "{}" }
             "start" -> start(x, q)
             "state", "plan", "stop", "list", "free", "drop", "mics" -> rec.run { q.run { rec.call(m, x) } }
             "read" -> files.execute { q.run {
@@ -154,7 +154,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
                 if (i == 0) a.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name)) { ok, d ->
                     val to = d?.data
                     if (!ok || to == null) q.no("cancel", "그만둠")
-                    else files.execute { q.run { (a.contentResolver.openOutputStream(to, "wt") ?: throw IOException("열지 못함")).use { o -> f.inputStream().use { it.copyTo(o) } }; f.delete(); "{\"how\":\"file\"}" } }
+                    else Thread { q.run { (a.contentResolver.openOutputStream(to, "wt") ?: throw IOException("열지 못함")).use { o -> f.inputStream().use { it.copyTo(o) } }; f.delete(); "{\"how\":\"file\"}" } }.start()          // 자리를 고르는 사이에 웹 화면이 새로 열렸어도 저장은 끝낸다
                 } else {
                     val u = FileProvider.getUriForFile(a, "${a.packageName}.files", f)
                     a.share(Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(name, u) }) { if (it) q.ok("{\"how\":\"share\"}") else q.no("cancel", "그만둠") }

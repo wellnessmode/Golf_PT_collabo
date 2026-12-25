@@ -11,8 +11,8 @@ if protoc.main(['', '-I' + lib, '-I' + std, '--python_out=' + out, '--grpc_pytho
 sys.path.insert(0, out)
 import emulator_controller_pb2 as pb, emulator_controller_pb2_grpc as rpc
 
-RATE = 16000; STEP = RATE // 50                                   # 20ms 씩. 딱 소리 사이에는 낮고 작은 소리를 깔아, 빈 소리로 바뀐 곳이 드러나게 한다
-one = struct.pack('<%dh' % RATE, *[int(12000 * math.sin(2 * math.pi * 1000 * i / RATE)) if i < STEP else int(200 * math.sin(2 * math.pi * 220 * i / RATE)) for i in range(RATE)])
+RATE = 16000; STEP = RATE // 50                                   # 20ms 씩. 딱 소리(0.1초) 사이에는 낮고 작은 소리를 깔아, 빈 소리로 바뀐 곳이 드러나게 한다
+one = struct.pack('<%dh' % RATE, *[int(12000 * math.sin(2 * math.pi * 1000 * i / RATE)) if i < RATE // 10 else int(200 * math.sin(2 * math.pi * 220 * i / RATE)) for i in range(RATE)])
 fmt = pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16); sent = 0
 
 def packets():
@@ -22,8 +22,9 @@ def packets():
         yield pb.AudioPacket(format=fmt, timestamp=int(time.time() * 1e6), audio=one[a:a + STEP * 2])
 
 stub = rpc.EmulatorControllerStub(grpc.insecure_channel('localhost:' + (sys.argv[1] if len(sys.argv) > 1 else '8554')))
-for n in range(600):                                              # 끊기면 다시 잇는다
-    was = sent; t = time.time()
-    try: stub.injectAudio(packets()); print('끝남', flush=True)
-    except grpc.RpcError as e: print('%s 마이크에 넣는 길이 끊김: %s %s · %.0f초 동안 넣은 소리 %.1f초' % (time.strftime('%H:%M:%S'), e.code(), e.details(), time.time() - t, (sent - was) / RATE), flush=True)
-    time.sleep(2)
+for n in range(600):                                              # 끊기면 다시 잇는다. 끊기지 않은 채 소리가 멎는 것은 emu.py 가 녹음 파일을 보고 안다
+    t = time.time()
+    try: stub.injectAudio(packets()); w = '끝남'
+    except grpc.RpcError as e: w = '%s %s' % (e.code(), e.details())
+    print('%s 마이크에 넣는 길이 끊김(%.0f초 만에): %s' % (time.strftime('%H:%M:%S'), time.time() - t, w), flush=True)
+    time.sleep(1)

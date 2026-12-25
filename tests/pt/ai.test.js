@@ -466,6 +466,9 @@ test('caps: 기본값·캐시·강제·옛 서버·잠깐 끊김', async () => {
   await AI.capsLoad(); assert.strictEqual(fresh.ver, 1); await AI.capsLoad(true); assert.strictEqual(fresh.ver, 2);
   const saved = JSON.parse(G.sessionStorage.getItem('ngpt_caps')); assert.strictEqual(saved.claude.v, 2);
   fresh({ session: { ngpt_caps: JSON.stringify(saved) }, on: () => js({}) }); assert.strictEqual(AI.caps().claude.v, 2);
+  // 앞 판의 앱이 적어 둔 값은 믿지 않고 바로 다시 묻는다(그 판이 모르던 기능은 적혀 있지 않다)
+  fresh({ session: { ngpt_caps: JSON.stringify(Object.assign({}, saved, { ver: '2.1.0', until: Date.now() + 600000 })) }, ver: Object.assign({}, VER_S, { push: { v: 1 } }), on: () => js({}) });
+  assert.deepStrictEqual([AI.caps().at, AI.pushV()], [0, 0]); await AI.capsLoad(); assert.deepStrictEqual([fresh.ver, AI.pushV()], [1, 1]);
   // 오래된 값 + 인터넷 끊김 → 알던 값을 유지
   fresh({ session: { ngpt_caps: JSON.stringify(Object.assign({}, saved, { until: 1 })) }, ver: () => { throw new TypeError('x'); }, on: () => js({}) });
   assert.strictEqual((await AI.capsLoad()).claude.v, 2); assert.strictEqual(fresh.ver, 1);

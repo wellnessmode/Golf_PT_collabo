@@ -46,7 +46,7 @@ object Packer {
                 if (!inDone) {
                     val i = codec.dequeueInputBuffer(10_000)
                     if (i >= 0) {
-                        if (at >= buf.size && fed < len) { buf = Store.read(root, rid, off + fed, minOf(CHUNK, len - fed)); at = 0 }
+                        if (at >= buf.size && fed < len && pad == 0) { buf = Store.read(root, rid, off + fed, minOf(CHUNK, len - fed)); at = 0 }
                         val b = codec.getInputBuffer(i)!!
                         b.clear()
                         val n = minOf(b.remaining(), buf.size - at) / 2 * 2

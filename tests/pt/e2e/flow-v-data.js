@@ -27,6 +27,8 @@ require('./lib').flow('v-data', '저장소·올리기 다시 해 보기', { mode
   await page.evaluate(() => sessionStorage.setItem('openFail', '2')); await t.reload();
   eq(await page.evaluate(() => [window.NG.DB.memOnly, window.NG.S.members.length, window.NG.S.set.onboarded]), [false, 1, true], '두 번 안 열려도 세 번째에 열려 회원이 그대로 있다');
   await page.evaluate(() => sessionStorage.setItem('openFail', '-1')); await page.reload({ waitUntil: 'load' });
+  const slow = () => page.evaluate(() => { const e = document.querySelector('.boot .slow'), a = e && e.getAnimations()[0]; if (!a) return null; const r = [getComputedStyle(e).visibility, a.effect.getTiming().delay]; a.finish(); r.push(getComputedStyle(e).visibility, e.innerText); return r; });
+  eq(await slow(), ['hidden', 10000, 'visible', '오래 걸리면 앱을 완전히 닫았다가 다시 여세요. 자료는 이 폰에 그대로 있습니다.'], '여는 데 10초가 넘으면 할 일을 알린다');
   await t.wait(() => /저장소를 열지 못했습니다/.test(document.querySelector('#app').textContent), null, 10000, '안내'); await t.shot('open-fail');
   ok(/자료는 이 폰에 그대로 있습니다\. 앱을 완전히 닫았다가 다시 여세요\./.test(await text()) && !/처음 설정/.test(await text()), '자료가 그대로라고 알리고, 처음 설정 화면을 띄우지 않는다', await text());
   await page.evaluate(() => { location.hash = '#/members'; window.dispatchEvent(new Event('online')); }); await show(); await t.sleep(700);
