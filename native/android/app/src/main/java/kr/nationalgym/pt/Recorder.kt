@@ -106,6 +106,9 @@ object Recorder {
             if (!s.on) return
             val m = SystemClock.elapsedRealtime()
             if (m - alertAt >= 500) { alertAt = m; alerts.tick(s, m, visible) }
+            // 앱을 보고 있는데도 폰이 마이크를 막아 두고 있다. 앱을 연 뒤, 그리고 새로 막힐 때마다 한 번만 새로 열어 본다
+            // (빠른 설정에서 마이크 사용을 꺼 두었으면, 새로 열 때마다 폰이 켜겠느냐고 묻는 창을 띄우므로 거듭하지 않는다)
+            if (visible && s.cut == "perm" && s.cutAt != reopened && m - shownAt >= 1_500 && s.now - s.cutAt >= 1_000) { reopened = s.cutAt; engine.kick(true) }
             if (m - tellAt >= 1_000) { tellAt = m; tell(s, false) }
             if (m - armedAt >= 30_000) { armedAt = m; Watchdog.arm(app) }
             h.postDelayed(this, wait)
@@ -135,6 +138,8 @@ object Recorder {
     }
     private var lockTill = 0L
     private var asked = ""
+    private var reopened = 0L                                // 앱을 보고 있는 동안 막힌 마이크를 새로 열어 본 끊김(cutAt)
+    private var shownAt = 0L                                 // 앱이 화면에 나타난 때
 
     // ---- 다리에서 부르는 것(바인더 실) ----
 
@@ -193,7 +198,7 @@ object Recorder {
         ready.await(10, TimeUnit.SECONDS)
         h.post {
             if (on) {
-                engine.kick(true)
+                engine.kick(true); reopened = 0; shownAt = SystemClock.elapsedRealtime()
                 lift(); h.postDelayed({ if (visible) lift() }, 1_500)
                 store.purge(System.currentTimeMillis())
             }

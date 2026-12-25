@@ -27,6 +27,9 @@ opts="-no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio"
 declare -A pid
 go() { nohup emulator -avd $1 -port $2 $opts -memory $3 -cores 2 ${4:-} >/tmp/$1.log 2>&1 & pid[$2]=$!; }
 up() { [ "$(timeout 10 adb -s emulator-$1 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+# adb 를 먼저 켜 열쇠를 만들어 둔다. 에뮬레이터는 켜질 때 그 열쇠를 읽어 간다. 둘이 같은 때에 만들면 서로 다른 열쇠를 갖게 되어,
+# 사람에게 파는 것과 같은 워치 그림(android-wear-signed)이 adb 를 끝까지 받아 주지 않는다(unauthorized)
+adb start-server 2>&1 | tail -n 1; ls "$ANDROID_USER_HOME"/adbkey*
 [ -n "$phone" ] && go p 5554 3072
 go w 5556 1536
 echo "::endgroup::"
@@ -37,8 +40,8 @@ for d in "w 5556 1536" ${phone:+"p 5554 3072"}; do
     s=$(date +%s)
     until up $p || ! kill -0 ${pid[$p]} 2>/dev/null || [ $(( $(date +%s) - s )) -gt 180 ]; do sleep 2; done
     up $p && { echo "부팅 $p $(( $(date +%s) - s ))초"; continue 2; }
-    echo "켜지지 않음 $p ($k번째)"; tail -n 25 /tmp/$n.log
-    [ $k = 3 ] || { kill -9 ${pid[$p]} 2>/dev/null; sleep 4; rm -f "$ANDROID_AVD_HOME/$n.avd"/*.lock; go $n $p $m -wipe-data; }
+    echo "켜지지 않음 $p ($k번째)"; adb devices; tail -n 12 /tmp/$n.log | cut -c1-200
+    [ $k = 3 ] || { kill -9 ${pid[$p]} 2>/dev/null; adb kill-server; sleep 4; adb start-server; rm -f "$ANDROID_AVD_HOME/$n.avd"/*.lock; go $n $p $m -wipe-data; }
   done
   exit 1
 done
