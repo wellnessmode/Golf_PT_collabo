@@ -72,6 +72,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; text-align: l
 
 /* ---------- 본문과 카드 ---------- */
 .page { max-width: 600px; margin: 0 auto; padding: 12px 12px 8px; }
+.page:first-child { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }   /* 위 막대가 없는 화면: 첫 줄이 폰의 시계 밑에 깔리지 않게 */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-bottom: 12px; }
 .card > h2 { margin-bottom: 10px; }
 .card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
@@ -197,10 +198,10 @@ input::placeholder, textarea::placeholder { color: var(--ph); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 
 /* ---------- 처음 화면 ---------- */
-.onboard { padding-top: 28px; }
+.page.onboard { padding-top: calc(28px + env(safe-area-inset-top, 0px)); }
 .ob-brand { padding: 4px 4px 16px; }
 .ob-brand h1 { margin: 4px 0 8px; font-size: 30px; }
-.boot { padding: 48px 20px; color: var(--tx-2); }
+.page.boot { padding: calc(48px + env(safe-area-inset-top, 0px)) 20px 48px; color: var(--tx-2); }
 .boot .slow { visibility: hidden; margin-top: 14px; font-size: 14px; animation: boot-slow 0s 10s forwards; }   /* 저장소가 답하지 않으면 '여는 중'이 1분 넘게 간다: 10초가 지나면 할 일을 알린다 */
 @keyframes boot-slow { to { visibility: visible; } }
 

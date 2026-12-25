@@ -1,6 +1,7 @@
 /* 설치형 앱(갤럭시·아이폰) 안에서 진짜 수업일지 화면(pt/)으로 수업 하나를 끝까지 돌려 보는 시험의 서버.
  *
  *   node native/e2e/serve.js [포트=8787] [받은 소리를 둘 폴더]
+ *   E2E_MICID=n:test 갤럭시 시험판에 든 시험용 소리로 녹음한다(에뮬레이터가 넣어 준 소리를 받지 않는 판에서)
  *   E2E_MAI=fmt(기본) 첫 엔진이 폰의 녹음 형식을 거절한다 · ok 그대로 받아쓴다
  *   앱이 여는 주소: http://localhost:<포트>/__start      (안드로이드는 adb reverse 로 이 포트를 잇는다. localhost 라야 화면이 https 처럼 동작한다)
  *
@@ -80,9 +81,13 @@ async function main() {
     req.on('data', (c) => parts.push(c)); req.on('error', () => { }); res.on('error', () => { });
     req.on('end', () => {
       const body = Buffer.concat(parts), now = Date.now();
+      if (/^kr\.nationalgym\.pt/.test(req.headers['x-requested-with'] || '')) delete req.headers['x-requested-with'];   // 안드로이드 웹 화면이 모든 요청에 스스로 붙인다. 브라우저의 허용 머리말 검사와는 상관없다
+      if (u.pathname === '/favicon.ico') return out(res, 204, 'image/x-icon', '');
       if (u.pathname === '/__start') {
+        // 준비는 한 번만 한다: 잠든 사이에 폰이 앱을 껐다면, 다시 열 때 폰이 처음 연 주소를 또 연다. 그때 지우고 새로 넣으면 하던 수업이 사라진다
+        if (st.seeded) { res.writeHead(302, { location: '/pt/' }); return res.end(); } st.seeded = true;
         const at = now - 30 * D.DAY, rows = {
-          settings: Object.assign({}, D.SETTINGS17, { lessonMin: MIN, trainer: '박트레이너' }),
+          settings: Object.assign({}, D.SETTINGS17, { lessonMin: MIN, trainer: '박트레이너' }, process.env.E2E_MICID ? { micId: process.env.E2E_MICID, micLabel: '시험용 소리' } : {}),
           members: [D.member17(MID, '김회원', { consent: D.consent(ver, at) })], sessions: [], inbody: [], ledger: [D.added(MID, 20, at)]
         };
         return out(res, 200, 'text/html; charset=utf-8', page('<p>준비하는 중입니다.</p><script>(' + seed.toString() + ')(' + JSON.stringify({ u: srv.users[0], tok: srv.issue(srv.users[0]), rows, mid: MID }).replace(/</g, '\\u003c') + ')</script>'));

@@ -8,6 +8,7 @@
  * - 녹음은 시계로 셈한다: 페이지가 잠들어 있던 동안에도 소리는 쌓이고, 물을 때 그때까지의 것을 답한다. 새로 고쳐도 남는다(localStorage).
  * - 소리는 시각마다 정해져 있다(같은 자리를 두 번 읽으면 똑같다). scene 으로 말소리 · 조용함 · 잡음 · 무음 · 깨짐을 고른다.
  * - pack 은 진짜 M4A 파일(무음 AAC)을 준다. 파일 속 빈 칸(free 상자)에 어느 자리의 소리인지 적어, 시험이 보낸 자리를 되짚을 수 있다.
+ * - 자료의 사본(keep · kept)은 웹 저장소와 따로 남는다: IndexedDB 를 지워도 그대로다(localStorage 의 __keep:이름).
  * - 폰 두 가지의 다른 점도 흉내 낸다: 안드로이드는 1분 파일이 다 비어야 지우고(free 의 kept 가 더 작다) 도는 녹음은 지우지 않는다. 아이폰은 소리 없는 녹음을 목록에 넣지 않는다.
  */
 'use strict';
@@ -16,13 +17,13 @@
 function fakePhone(g, opt) {
   opt = opt || {};
   var RATE = 16, MIN = 960000, KEY = '__phone', LOOP = 160000, FRAME = [0x00, 0xc8, 0x00, 0x80, 0x23, 0x80];
-  var P = { log: [], out: [], sent: 0, delay: opt.delay == null ? 5 : opt.delay }, D = null, loops = {}, queue = [], last = '';
+  var P = { log: [], out: [], sent: 0, delay: opt.delay == null ? 5 : opt.delay }, D = null, loops = {}, queue = [], parts = {};
 
   // ---- 남는 것(새로 고쳐도 그대로) ----
   try { D = JSON.parse(g.localStorage.getItem(KEY)); } catch (e) { }
   if (!D) {
     D = { os: opt.os || 'android', skew: 0, recs: {}, cur: '', cuts: [], scenes: [{ t: 0, k: opt.scene || 'talk' }], perm: opt.perm || 'ok', notif: opt.notif || 'ok', bat: opt.bat == null ? (opt.os === 'ios' ? '' : 'ok') : opt.bat, watch: opt.watch === undefined ? { pair: true, app: true, seen: 0 } : opt.watch,
-      mics: opt.mics || [{ id: 'in', label: '폰 마이크', ext: false }], use: '', want: '', fail: {}, mute: {}, back: false, drift: opt.drift || 0, room: true };
+      mics: opt.mics || [{ id: 'in', label: '폰 마이크', ext: false }], use: '', want: '', fail: {}, mute: {}, back: false, drift: opt.drift || 0, room: true, free: opt.free == null ? 50e9 : opt.free, last: '' };
   }
   P.d = D;
   function save() { try { g.localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { } }
@@ -48,7 +49,7 @@ function fakePhone(g, opt) {
       else if (k === 'clip') x = Math.sin(i * 0.07) * 1.3;                                      // 깨진 소리
       else {                                                                                    // 말소리: 음절(0.2~0.4초)마다 크기가 다르고, 4초쯤 말하고 1초쯤 쉰다
         sy = Math.floor(i / 4800); env = Math.sin(Math.PI * (i % 4800) / 4800); amp = i % 80000 < 64000 ? 0.12 + 0.2 * ((sy * 37) % 10) / 10 : 0;
-        x = amp * env * (0.6 * Math.sin(i * 0.06) + 0.3 * Math.sin(i * 0.17) + 0.1 * r) + r * 0.0012;
+        x = (k === 'soft' ? 0.13 : 1) * amp * env * (0.6 * Math.sin(i * 0.06) + 0.3 * Math.sin(i * 0.17) + 0.1 * r) + r * 0.0012;   // soft: 멀리서 작게 녹음되는 말소리
       }
       a[i] = Math.max(-32768, Math.min(32767, Math.round(x * 32767)));
     }
@@ -110,7 +111,7 @@ function fakePhone(g, opt) {
   }
   function S(at) {
     var r = cur(), m = mic(), w, i, x, pk = 0, sq = 0, n;
-    if (!r) return { on: false, rid: '', cut: '', cutAt: 0, end: '', total: 0, kept: 0, marks: [], label: '', ext: false, lv: 0, pk: 0, rms: 0, real: 0, now: Math.round(at || now()) };
+    if (!r) return { on: false, rid: D.last, cut: '', cutAt: 0, end: '', total: 0, kept: 0, marks: [], label: '', ext: false, lv: 0, pk: 0, rms: 0, real: 0, now: Math.round(at || now()) };
     if (r.on && !r.cut && r.total >= 4000) { w = pcm(r, Math.floor(r.total) - 4000, 4000); n = w.length; for (i = 0; i < n; i++) { x = Math.abs(w[i] / 32768); if (x > pk) pk = x; sq += x * x; } sq = Math.sqrt(sq / n); }
     return { on: r.on, rid: r.rid, cut: r.cut, cutAt: Math.round(r.cutAt), end: r.on ? '' : r.end, total: Math.floor(r.total), kept: r.kept, marks: JSON.parse(JSON.stringify(r.marks)),
       label: m.label, ext: !!m.ext, lv: pk > 0 ? Math.max(0, Math.min(1, (20 * Math.log(pk) / Math.LN10 + 60) / 60)) : 0, pk: pk, rms: sq, real: real1(r), now: Math.round(at || now()) };
@@ -153,7 +154,7 @@ function fakePhone(g, opt) {
 
   // ---- 부를 수 있는 것 ----
   var H = {
-    info: function () { return { ver: '1.0.0', build: 1, os: D.os, osVer: D.os === 'ios' ? '18.5' : '15', model: '시험폰', mic: D.perm, notif: D.notif, bat: D.bat, watch: D.watch }; },
+    info: function () { return { ver: '1.0.0', build: 1, os: D.os, osVer: D.os === 'ios' ? '18.5' : '15', model: '시험폰', mic: D.perm, notif: D.notif, bat: D.bat, watch: D.watch, free: D.free }; },
     ask: function (a) { if (a.what === 'mic') { if (D.perm === 'ask') D.perm = D.say || 'ok'; return { state: D.perm }; } if (D.notif === 'ask') D.notif = D.say || 'ok'; return { state: D.notif }; },
     settings: function (a) { P.out.push({ m: 'settings', what: a.what }); return {}; },
     mics: function () { var m = mic(); return D.mics.map(function (x) { return { id: x.id, label: x.label, ext: !!x.ext, cur: x.id === m.id }; }); },
@@ -162,14 +163,15 @@ function fakePhone(g, opt) {
       var r = D.recs[a.rid], o = cur(), t = now(), before = mic().id;
       if (r && r.on) {   // 같은 수업: 새로 만들지 않는다. 마이크가 다르면 잠깐 끊겼다 그 마이크로 이어진다
         r.startAt = a.startAt; r.endAt = a.endAt; r.until = a.until; D.want = a.mic || '';
-        if (mic().id !== before) D.cuts.push({ a: t, b: t + 300, k: 'route' });
+        if (mic().id !== before || a.again) D.cuts.push({ a: t, b: t + 300, k: 'route' });   // again: 끊기지 않았어도 마이크를 닫았다가 다시 연다
+        if (a.again && D.dud) P.scene(D.dud, 300);   // 다시 열면 살아나는 마이크
         var c = cutAt(t); if (c && c.heal && front()) c.b = t;   // 화면에 나온 앱이 다시 잡으면 풀리는 끊김
         run(r, t + 1); return S();
       }
       if (D.perm !== 'ok') throw err('perm');
       if (!front()) throw err('back');
       if (D.busy) throw err('busy');
-      if (!D.room) throw err('err', '저장 공간');
+      if (!D.room) throw err('disk');
       if (o && o.on) stop(o, 'user');
       if (!r) r = D.recs[a.rid] = { rid: a.rid, marks: [], segs: [], total: 0, kept: 0, sync: 0 };
       r.total = Math.floor(r.total); r.on = true; r.end = ''; r.cut = ''; r.cutAt = 0; r.fresh = 1; r.gap = 0; r.t0 = t; r.at = t + (opt.warm == null ? 120 : opt.warm); r.sync = r.at; r.startAt = a.startAt; r.endAt = a.endAt; r.until = a.until > t ? a.until : t + 10800000;
@@ -189,7 +191,22 @@ function fakePhone(g, opt) {
     free: function (a) { var r = recOf(a.rid), k = Math.min(a.off, Math.floor(r.total)); r.freed = Math.max(r.freed || 0, k); if (D.os === 'android') k = Math.floor(k / MIN) * MIN; r.kept = Math.max(r.kept, k); return { kept: r.kept }; },
     stop: function (a) { var r = recOf(a.rid); stop(r, 'user'); return S(); },
     list: function () { return Object.keys(D.recs).map(function (k) { return D.recs[k]; }).filter(function (r) { return r.total > 0 || (r.on && D.os !== 'ios'); }).map(function (r) { var e = r.segs[r.segs.length - 1]; return { rid: r.rid, total: Math.floor(r.total), kept: r.kept, marks: r.marks, on: r.on, t0: r.marks.length ? r.marks[0].t : 0, t1: e ? Math.round(e.t + (r.total - e.o) / rate()) : 0 }; }); },
-    drop: function (a) { var r = D.recs[a.rid]; if (r && r.on && D.os === 'android') throw err('err', '녹음 중입니다'); if (r && r.on) stop(r, 'user'); delete D.recs[a.rid]; if (D.cur === a.rid) D.cur = ''; return {}; },
+    drop: function (a) { var r = D.recs[a.rid]; if (r && r.on && D.os === 'android') throw err('err', '녹음 중입니다'); if (r && r.on) stop(r, 'user'); delete D.recs[a.rid]; if (D.cur === a.rid) { D.cur = ''; D.last = D.holdRid ? a.rid : ''; } return {}; },   // holdRid: 지운 녹음의 번호를 계속 말하는 폰
+    // 자료의 사본: 차례대로 이어 적고, 끝나면 앞의 것과 바꾼다. 빈 채로 끝나면 지운다
+    keep: function (a) {
+      if (!/^[a-z0-9-]{1,32}$/.test(a.name || '')) throw err('err', 'name');
+      var u = g.atob(a.b64 || ''), t = a.off ? parts[a.name] : '', k = '__keep:' + a.name;
+      if (u.length > 1048576) throw err('err', '너무 깁니다'); if (t == null || t.length !== a.off) throw err('err', 'off');
+      if (!D.room) throw err('disk');
+      t += u; parts[a.name] = t;
+      if (a.end) { delete parts[a.name]; if (t) g.localStorage.setItem(k, now() + ' ' + g.btoa(t)); else g.localStorage.removeItem(k); }
+      return { size: t.length };
+    },
+    kept: function (a) {
+      var v = g.localStorage.getItem('__keep:' + a.name), i, t; if (v == null) throw gone();
+      i = v.indexOf(' '); t = g.atob(v.slice(i + 1)); if (!(a.len <= 1048576)) throw err('err', '너무 깁니다');
+      return { at: Number(v.slice(0, i)), size: t.length, off: a.off, len: Math.max(0, Math.min(a.len, t.length - a.off)), b64: g.btoa(t.slice(a.off, a.off + a.len)) };
+    },
     awake: function (a) { D.awake = !!a.on; return {}; },
     share: function (a) { if (D.cancel) throw err('cancel'); P.out.push({ m: 'share', title: a.title, text: a.text, url: a.url }); return {}; },
     save: function (a) { if (D.cancel) throw err('cancel'); P.out.push({ m: 'save', name: a.name, type: a.type, b64: a.b64 }); return {}; },

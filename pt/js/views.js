@@ -220,6 +220,26 @@
       '<ol class="help"><li>쓰던 앱의 설정에서 “백업 파일 내보내기”를 누릅니다.</li><li>이 앱의 설정에서 “백업 파일 가져오기”를 누르고 그 파일을 고릅니다.</li></ol>' +
       '<p class="hint">처음 쓰는 것이면 바로 시작하세요. 회원을 추가하면 이 안내는 사라집니다.</p><div class="btn-row"><a class="btn tonal" href="#/settings">설정 열기</a></div></section>';
   }
+  function gb(n) { return (Math.round(n / 1e8) / 10).toFixed(1) + 'GB'; }
+  // 폰의 빈 공간이 모자란가. 안드로이드는 2GB 쯤 아래로 내려가면 이 앱의 웹 저장소를 지울 수 있다
+  function lowOf(x) { return !!(x && x.free != null && Number(x.free) >= 0 && Number(x.free) < (nat().os === 'ios' ? 1e9 : 3e9)); }
+  // 첫 화면 맨 위(#nat-home): 폰이 지운 자료를 되살렸다 · 빈 공간이 모자라다 · 배터리 사용이 제한돼 있다
+  V.natHome = function () {
+    if (!nat()) return '';
+    var w = NG.kept ? NG.kept().was : null, x = ui.nat, h = '', n;
+    function cnt(m, l) { return [m ? '회원 ' + m + '명' : '', l ? '수업 ' + l + '건' : ''].filter(Boolean).join('과 '); }
+    if (w) {
+      n = cnt(w.lm, w.ls);
+      h += '<section class="card warn-card" id="nat-kept"><h2>' + (w.at ? '폰이 지운 자료를 되살렸습니다' : '폰이 이 앱의 자료를 지웠습니다') + '</h2>' +
+        (w.at ? '<p>폰의 저장 공간이 모자라면 폰이 앱의 자료를 지우기도 합니다. ' + U.mdw(w.at) + ' ' + U.hm(w.at) + '에 따로 둔 사본으로 ' + (cnt(w.m, w.s) ? cnt(w.m, w.s) + '을' : '자료를') + ' 되살렸습니다. 그 뒤에 적은 것은 없을 수 있으니 최근 수업을 확인해 주세요.</p>' +
+            (n ? '<p>사본에도 없던 ' + n + '은 되살리지 못했습니다. 내보내 둔 백업 파일이 있으면 설정의 “백업 파일 합치기”로 더하세요.</p>' : '')
+            : '<p>' + (n ? n + '이' : '자료가') + ' 없어졌고, 따로 둔 사본이 없어 되살리지 못했습니다. 내보내 둔 백업 파일이 있으면 설정에서 “백업 파일 가져오기”로 넣으세요.</p>') +
+        '<div class="btn-row"><button class="btn tonal" data-act="keptOk">확인</button></div></section>';
+    }
+    if (lowOf(x)) h += '<section class="card warn-card" id="nat-low"><h2>폰의 빈 공간이 모자랍니다</h2><p>남은 공간이 ' + gb(x.free) + '입니다. ' + (nat().os === 'ios' ? '공간이 다 차면 녹음이 멈춥니다. 사진이나 동영상을 지워 1GB 넘게 비워 두세요.' : '모자라면 폰이 이 앱의 자료를 지우거나 녹음을 멈출 수 있습니다. 사진이나 동영상을 지워 3GB 넘게 비워 두세요.') + '</p></section>';
+    if (nat().limited()) h += '<section class="card warn-card" id="nat-bat"><h2>화면을 끄면 녹음이 멈춥니다</h2><p>폰이 이 앱의 배터리 사용을 제한하고 있습니다. 배터리 사용을 “제한 없음”으로 바꾸세요.</p><div class="btn-row"><button class="btn tonal" data-act="natSet" data-v="bat">배터리 설정 열기</button></div></section>';
+    return '<div id="nat-home">' + h + '</div>';
+  };
   // 설정: 설치형 앱 한 줄. x = 폰이 알려 준 것(없으면 아직 묻는 중). 꺼진 것이 있으면 무엇이 안 되는지와 폰 설정으로 가는 단추를 함께 보인다
   V.natCard = function (x) {
     if (!nat()) return '';
@@ -229,6 +249,8 @@
     if (x && x.bat === 'limited') off.push(['bat', '배터리 설정 열기', '폰이 이 앱의 배터리 사용을 제한하고 있어 화면이 꺼진 동안 녹음이 멈출 수 있습니다. 배터리 사용을 “제한 없음”으로 바꾸세요.']);
     return '<div id="nat-card"><div class="conn"><span class="conn-l">설치형 앱' + (x && x.ver ? ' ' + esc(x.ver) : '') + '</span><span class="conn-v">' +
       (x ? '알림 ' + (x.notif === 'ok' ? '허용됨' : '꺼짐') + ' · 워치 ' + (w && w.pair ? (w.app ? '연결됨' : '연결됨(워치에 앱 없음)') : '없음') : '확인 중') + '</span></div>' +
+      '<div class="conn"><span class="conn-l">자료의 사본</span><span class="conn-v">' + (NG.kept && NG.kept().at ? U.mdw(NG.kept().at) + ' ' + U.hm(NG.kept().at) : '아직 없음') + '</span></div>' +
+      (x && x.free != null ? '<div class="conn"><span class="conn-l">폰의 빈 공간</span><span class="conn-v">' + (lowOf(x) ? '<b class="warn-t">' + gb(x.free) + ' · 모자람</b>' : gb(x.free)) + '</span></div>' : '') +
       off.map(function (o) { return '<div class="btn-col"><p class="hint warn-t">' + o[2] + '</p><button class="btn tonal" data-act="natSet" data-v="' + o[0] + '">' + o[1] + '</button></div>'; }).join('') + '</div>';
   };
   // 받아쓰기가 밀린 수업: 까닭, 언제까지 두는지, 기다리기 어려울 때 할 일. 받아쓰기가 이어지면 저절로 사라진다
@@ -285,7 +307,7 @@
     html += '<main class="page">';
     if (NG.DB.memOnly) html += nat() ? '<section class="card warn-card"><h2>자료를 저장하지 못하고 있습니다</h2><p>이 앱을 닫으면 방금 넣은 자료가 사라집니다. 폰의 남은 저장 공간을 확인하고, 앱을 완전히 닫았다가 다시 여세요.</p></section>'
       : '<section class="card warn-card"><h2>저장이 안 되는 브라우저입니다</h2><p>사생활 보호 모드이거나 저장소가 막혀 있습니다. 이 화면을 닫으면 자료가 사라집니다. 크롬이나 사파리의 일반 창에서 여세요.</p></section>';
-    html += moveCard() + bringCard();
+    html += V.natHome() + moveCard() + bringCard();
     if (!live) html += newsCard();   // 수업 중에는 가리지 않는다
     html += statStrip();
     if (ui.inapp) html += '<section class="card warn-card"><h2>카카오톡 안에서 열렸습니다</h2><p>이 화면에서는 녹음이 되지 않을 수 있습니다. 오른쪽 위 메뉴에서 “다른 브라우저로 열기”를 눌러 크롬이나 사파리로 여세요.</p></section>';
@@ -421,7 +443,8 @@
     if (!m.rid || !m.ridSharedAt) {
       return h + '<p class="sub">주소를 한 번 보내 두면, 이후 일지를 확정할 때마다 같은 주소에 새 기록이 올라갑니다. 회원에게 알림은 가지 않습니다.</p>' +
         '<div class="btn-row"><button class="btn tonal" data-act="livePreview" data-id="' + m.id + '"' + (done ? '' : ' disabled') + '>미리보기</button><button class="btn primary" data-act="liveSend" data-id="' + m.id + '"' + (done ? '' : ' disabled') + '>주소 보내기</button></div>' +
-        (done ? '' : '<p class="hint">확정한 수업이 하나 이상 있어야 보낼 수 있습니다.</p>') + '</section>';
+        (done ? '' : '<p class="hint">확정한 수업이 하나 이상 있어야 보낼 수 있습니다.</p>') +
+        (m.rid ? '<p class="hint">만들어 둔 주소가 있습니다. 공유 창에서 “복사”를 눌러 이미 보냈으면 다시 보내지 않아도 됩니다.</p><button class="link danger" data-act="liveOff" data-id="' + m.id + '">주소 끄기(회원이 그만 받길 원할 때)</button>' : '') + '</section>';
     }
     var wait = NG.Live && NG.Live.isPending(m.id);
     var state = m.ridErr ? '<b class="off">올리지 못함</b> · ' + esc(m.ridErr) : wait ? '<b class="off">올리는 중</b>' : '<b class="ok">최신</b>' + (m.ridUp ? ' · ' + U.mdw(m.ridUp) + ' ' + U.hm(m.ridUp) : '');
@@ -665,7 +688,7 @@
     if (!kind || !REC_WARN[kind]) return '';
     var msg = esc(kind === 'needtap' && cut ? cut : w && w.kind === kind && w.msg ? w.msg : REC_WARN[kind]);
     if (kind === 'needtap' || kind === 'dead') {
-      return '<button class="rec-warn tap" data-act="recHeal" role="alert"><i class="rw-i">!</i><span class="rw-t">' + msg + '</span><span class="rw-go">' + (kind === 'needtap' ? (cut && nat().cutCode() === 'perm' ? '눌러서 폰 설정 열기' : '눌러서 녹음 이어가기') : '눌러서 마이크 다시 잡기') + '</span></button>';
+      return '<button class="rec-warn tap" data-act="recHeal" role="alert"><i class="rw-i">!</i><span class="rw-t">' + msg + '</span><span class="rw-go">' + (kind === 'needtap' ? (cut && inL(['perm', 'bat'], nat().cutCode()) ? '눌러서 폰 설정 열기' : '눌러서 녹음 이어가기') : '눌러서 마이크 다시 잡기') + '</span></button>';
     }
     return '<div class="rec-warn soft" role="alert"><i class="rw-i">!</i><span class="rw-t">' + msg + '</span></div>';
   }
@@ -728,7 +751,7 @@
         '<div class="rec-top">' + (halt ? '<span class="rec-badge halt">녹음 멈춤</span>' : '<span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span>') + '<b class="rec-clock' + (halt ? ' halt' : '') + '" id="rec-clock">' + (t0 ? mmss(now - t0) : '00:00') + '</b>' +
         '<button class="btn ghost sm" data-act="recToggle">녹음 끄기</button></div>' +
         '<span class="lv big' + ll.cls + '" title="들어오는 소리 크기"><i id="rec-lv"></i></span>' +
-        '<p class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</p>' + (nat() && !halt ? '<p class="rec-note">화면을 꺼도 녹음이 이어집니다.</p>' : '') +
+        '<p class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</p>' + (!nat() || halt ? '' : nat().limited() ? '<button class="rec-warn tap" data-act="natSet" data-v="bat"><i class="rw-i">!</i><span class="rw-t">폰이 이 앱의 배터리 사용을 제한하고 있어, 화면을 끄면 녹음이 멈춥니다.</span><span class="rw-go">눌러서 “제한 없음”으로 바꾸기</span></button>' : '<p class="rec-note">화면을 꺼도 녹음이 이어집니다.</p>') +
         '<p class="rec-in live"><span class="rec-in-t">입력: <b>' + esc(label || '기본 마이크') + '</b>' + (raw ? ' · ' + raw : '') + (rc('fellBack', false) ? ' (고른 마이크를 찾지 못해 폰 마이크로 녹음 중)' : '') + '</span>' +
         '<button class="link" data-act="micSheet">마이크 바꾸기</button></p>' +
         '<div class="rec-grid three">' +
@@ -936,6 +959,7 @@
     if ((s.sttLost || 0) + (s.sttBad || 0)) bits.push('받아쓰지 못한 구간 ' + ((s.sttLost || 0) + (s.sttBad || 0)) + '개');
     if (s.gapMs > 5000) bits.push('녹음 공백 ' + mmss(s.gapMs));
     if (s.autoExt) bits.push('말소리가 이어져 수업 시간을 ' + s.autoExt + '분 자동 연장');
+    if (s.recMore) bits.push('종료 시각 뒤에 다시 들린 말소리는 담지 않음');
     if (s.recIssue) bits.push('녹음 중 소리가 안 들어온다는 알림 ' + s.recIssue + '번');
     var body = segs.length ? segs.map(function (x, i) {
       var min = x.at != null && isFinite(x.at) ? Math.max(0, Math.round(Number(x.at) / 60000)) : null;
@@ -1298,7 +1322,7 @@
       '<div class="conn"><span class="conn-l">소리 처리</span><span class="conn-v">' + (st.micProc === true && !nat() ? '폰 소음 제거 켬' : '소리 그대로(무선 마이크에 맞음)') + '</span></div>' +
       micCheckRow(st.micCheck) +
       '<div class="btn-col"><button class="btn tonal" data-act="cmpSheet">받아쓰기 비교 (무료·유료 엔진)</button></div>' +
-      '<div class="tog"><span>녹음이 끊기거나 소리가 안 들어오면 알림<small>소리와 진동으로 알립니다. 진동은 안드로이드만 됩니다.</small></span><button class="switch' + (st.beep !== false ? ' on' : '') + '" data-act="setToggle" data-k="beep" role="switch" aria-checked="' + (st.beep !== false) + '"><i></i></button></div>' +
+      '<div class="tog"><span>녹음이 끊기거나 소리가 안 들어오면 알림<small>' + (nat() ? '이 앱을 열어 두었을 때의 소리와 진동입니다. 화면을 껐을 때의 알림은 폰의 알림 설정에서 바꿉니다.' : '소리와 진동으로 알립니다. 진동은 안드로이드만 됩니다.') + '</small></span><button class="switch' + (st.beep !== false ? ' on' : '') + '" data-act="setToggle" data-k="beep" role="switch" aria-checked="' + (st.beep !== false) + '"><i></i></button></div>' +
       '<p class="hint">무선 마이크를 쓸 때: 수신기를 폰에 꽂고 “고르기·시험”에서 “녹음 품질 점검(8초)”으로 소리 크기와 받아쓴 결과를 확인하세요. ' + (nat() ? '화면을 꺼도 녹음이 이어집니다.' : '“폰 소음 제거 쓰기”는 꺼 둡니다. 수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다.') + ' 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름이 나옵니다.</p></section>' +
       connCard() +
       al('setCard') +
@@ -1307,7 +1331,7 @@
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
       '<input type="file" id="imp-file" accept="application/json,.json" hidden><input type="file" id="mrg-file" accept="application/json,.json" hidden>' +
-      '<p class="hint">가져오기는 이 기기의 자료를 백업 파일 내용으로 바꿉니다. 합치기는 이 기기의 자료를 그대로 두고 백업 파일의 회원과 수업을 더합니다. 표로 가져오기는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다.</p><p class="hint">' + (nat() ? '폰을 바꾸거나 이 앱을 지우면 기록이 사라집니다. 주 1회 백업 파일을 내보내 두세요. 브라우저나 홈 화면 앱에서 쓰던 자료는 저절로 넘어오지 않습니다. 쓰던 앱에서 백업 파일을 내보낸 뒤 여기서 가져오세요.'
+      '<p class="hint">가져오기는 이 기기의 자료를 백업 파일 내용으로 바꿉니다. 합치기는 이 기기의 자료를 그대로 두고 백업 파일의 회원과 수업을 더합니다. 표로 가져오기는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다.</p><p class="hint">' + (nat() ? '이 앱은 자료의 사본을 폰 안에 따로 두고, 폰이 자료를 지우면 그것으로 되살립니다. 폰을 바꾸거나 이 앱을 지우면 사본까지 사라지니 주 1회 백업 파일을 내보내 두세요. 브라우저나 홈 화면 앱에서 쓰던 자료는 저절로 넘어오지 않습니다. 쓰던 앱에서 백업 파일을 내보낸 뒤 여기서 가져오세요.'
         : '폰을 바꾸거나 브라우저 자료를 지우면 기록이 사라집니다. 주 1회 백업 파일을 내보내 두세요. 아이폰은 사파리와 홈 화면 앱의 자료가 따로 저장되니, 홈 화면에 추가한 뒤 그 아이콘으로 연 앱에서만 쓰세요.') + '</p></section>' +
       '<section class="card"><h2>앱</h2><p class="sub">내셔널짐 PT 수업일지 v' + NG.VER + '</p>' + V.natCard(ui.nat) + '<div class="btn-col"><a class="btn tonal" href="#/help">사용법</a><button class="btn ghost" data-act="updateCheck">새 버전 확인</button></div></section>' +
       '</main>' + tabs('settings');
@@ -1326,7 +1350,7 @@
       sec('무선 마이크', ['수신기를 폰에 꽂고 수업을 시작합니다. 마이크를 “자동”으로 두면 꽂힌 무선 마이크를 찾아 그쪽으로 녹음합니다. 수업 화면의 “입력”에 그 마이크 이름이 나오는지 확인합니다.', '다른 이름이 나오면 설정 → 마이크 → “고르기·시험”에서 목록에 나온 무선 마이크를 직접 고릅니다. 목록에 없으면 그 폰이 수신기를 받지 못하는 것이고, 이때는 폰 마이크로 녹음됩니다.', '처음 쓰는 마이크이거나 자리를 바꿨으면 “녹음 품질 점검(8초)”을 누르고 화면의 문장을 읽습니다. 소리 크기, 깨짐, 실제로 받아쓴 글을 보여 줍니다.', '받아쓰기 엔진이 어떤 것이 나은지 보려면 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽습니다. 같은 녹음을 무료·유료 엔진들이 받아쓴 결과와 점수가 나란히 나옵니다(저장 서버를 새로 올린 뒤).', nat() ? '무선 마이크의 소리는 폰이 고치지 않고 그대로 녹음합니다.' : '“폰 소음 제거 쓰기”는 꺼 둡니다. 무선 마이크는 소리를 그대로 받는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.', '수업 중 “소리가 너무 커서 깨집니다”가 뜨면 마이크를 입에서 조금 떼어 답니다.', '송신기 전원이 꺼지거나 음소거가 되면 “마이크에서 소리가 전혀 들어오지 않습니다”가 소리와 함께 뜹니다. 송신기 전원·음소거·수신기 연결을 확인합니다.', nat() ? '전화가 오면 녹음이 멈췄다가 통화가 끝나면 이어집니다. “눌러서 녹음 이어가기” 줄이 보이면 그 줄을 누릅니다.' : '전화가 오거나 다른 앱을 쓴 뒤 “녹음이 멈췄습니다” 줄이 보이면 그 줄을 눌러 녹음을 이어갑니다.', '폰에서 멀리 있으면 알림을 못 들을 수 있으니, 운동 사이에 화면을 한 번 확인하세요.']) +
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', (nat() ? ['이 앱의 마이크와 알림을 허용합니다. 설정 화면 맨 아래의 “설치형 앱” 줄에 꺼진 것이 있으면 적힌 단추를 눌러 켭니다.', '수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다. 통화 중이거나 다른 앱이 마이크를 쓰는 동안에는 멈추고, 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.']
-        : ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다. 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.']).concat(['녹음이 시작되지 않으면 이유와 함께 “다시 시도”, “녹음 없이 진행”을 묻는 창이 뜹니다.', '인터넷이 끊기거나 서버가 바쁘면 녹음을 이 폰에 보관했다가 다시 보냅니다. 3일 안에 보내지 못한 녹음만 지워집니다.', '녹음이 안 된 수업도 “말로 정리하기”나 손 입력만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + esc(use.sttCap != null ? use.sttCap : '-') + '회, AI 정리 ' + esc(use.aiCap != null ? use.aiCap : '-') + '회까지만 씁니다. 받아쓰기 횟수를 다 쓰면 녹음은 폰에 보관했다가 다음 날 이어서 받아씁니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.'])) +
+        : ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다. 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.']).concat(['녹음이 시작되지 않으면 이유와 함께 “다시 시도”, “녹음 없이 진행”을 묻는 창이 뜹니다.', '인터넷이 끊기거나 서버가 바쁘면 녹음을 이 폰에 보관했다가 다시 보냅니다. 3일 안에 보내지 못한 녹음과 수업이 끝난 뒤의 소리는 지워집니다.', '녹음이 안 된 수업도 “말로 정리하기”나 손 입력만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + esc(use.sttCap != null ? use.sttCap : '-') + '회, AI 정리 ' + esc(use.aiCap != null ? use.aiCap : '-') + '회까지만 씁니다. 받아쓰기 횟수를 다 쓰면 녹음은 폰에 보관했다가 다음 날 이어서 받아씁니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.'])) +
       sec('로그인', ['이름을 고르고 비밀번호를 넣습니다. 처음에는 이름을 누르면 바로 비밀번호를 정하는 화면이 나옵니다.', '비밀번호를 잊으면 대표님 계정의 설정 → 로그인 → 선생님 비밀번호 초기화로 풀고, 다음 로그인 때 새로 정합니다.', '한 번 로그인하면 30일 동안 다시 묻지 않습니다. 앱을 열 때마다 기간이 다시 늘어납니다.', '비밀번호를 10번 틀리면 10분 동안 그 이름으로 로그인할 수 없습니다.', '비밀번호는 설정 → 로그인 → 비밀번호 바꾸기에서 바꿉니다. 바꾸면 다른 폰에 로그인해 둔 것은 풀립니다.', '로그아웃해도 이 폰의 자료는 지워지지 않습니다.']) +
       sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 로그인한 폰 한 대에서 설정 → 인바디 자동 받기에 지점 연결 코드(NGIB1. 로 시작)를 한 번 넣으면, 로그인한 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 휴대폰 번호와 숫자가 같으면 같은 회원으로 봅니다.', '번호가 같은 회원이 있으면 그 회원 인바디 기록에 바로 들어가고, 없으면 그 사람을 회원으로 자동 등록합니다. 자동 등록한 사람은 회원 목록에 “인바디 등록” 표시가 붙고, 수업을 하거나 횟수를 등록하면 수업 회원으로 옮겨집니다.', '같은 번호 회원이 여러 명이거나, 이 폰에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 모입니다. “회원 고르기”로 넣거나 새로 등록하고, “숨기기”로 치웁니다.', '앱을 열 때, 오늘·회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 기록이나 자동 등록한 회원을 지우면 다시 들어오지 않습니다.']) +
       (nat() ? sec('쓰던 앱의 자료 옮기기', ['브라우저나 홈 화면 앱에서 쓰던 자료는 이 앱으로 저절로 넘어오지 않습니다.', '쓰던 앱의 설정에서 “백업 파일 내보내기”를 눌러 파일을 저장합니다.', '이 앱의 설정에서 “백업 파일 가져오기”를 누르고 그 파일을 고릅니다.', '회원과 수업이 보이면 그 뒤로는 이 앱에서만 씁니다.']) : sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.'])) +
