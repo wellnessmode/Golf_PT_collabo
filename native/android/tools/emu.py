@@ -378,11 +378,11 @@ class Jack:
     그다음은 진짜 폰과 같다: 시스템이 알아차려 소리 장치에 잇고 앱에 알린다. 만든 단자는 이 명령이 끝날 때 없어진다"""
     p = None
     def tell(self, d): self.p.stdin.write((json.dumps(dict({'id': 1}, **d)) + '\n').encode()); self.p.stdin.flush()
-    def __call__(self, on):
+    def open(self):
         if not self.p:
             self.p = subprocess.Popen(['adb', 'shell', 'uinput', '-'], stdin=subprocess.PIPE, stdout=open(os.path.join(OUT, 'uinput.txt'), 'wb'), stderr=subprocess.STDOUT)
             self.tell({'command': 'register', 'name': 'Test Jack', 'vid': 1, 'pid': 1, 'bus': 'usb', 'configuration': [{'type': 100, 'data': [5]}, {'type': 109, 'data': [2, 4]}]}); time.sleep(3)          # 스위치(EV_SW) 두 개: 이어폰(2) · 마이크(4)
-        self.tell({'command': 'inject', 'events': [5, 2, on, 5, 4, on, 0, 0, 0]}); time.sleep(0.2)
+    def __call__(self, on): self.open(); self.tell({'command': 'inject', 'events': [5, 2, on, 5, 4, on, 0, 0, 0]}); time.sleep(0.2)
     def close(self):
         if self.p: self.p.stdin.close(); self.p.wait(20)
 jack = Jack()
@@ -411,6 +411,7 @@ def plug():
     for module in ('r_submix', 'primary'):                          # 앞의 것은 열리는 마이크(빈 소리), 뒤의 것은 폰이 열지 못하는 마이크가 된다
         s0 = rec(); a = phone_ms(); wrote, seen, p, q = declare(module); s = until(lambda: (lambda x: x if x['cut'] == '' and x['now'] - a > 5000 and abs(off(x)) < 1500 else None)(rec()), 40, 0.5)
         check('소리 서버가 꺼졌다 켜져도 스스로 이어짐', s and s['on'] and s['rid'] == rid and q and s['total'] > s0['total'] > 16000, '소리 서버 %s → %s, 시계로 잰 빠진 시간 %.2f초, 표시 %d개' % (p, q, (s['now'] - s0['now'] - (s['total'] - s0['total']) / 16) / 1000, len(s['marks'])) if s else json.dumps(rec(), ensure_ascii=False)[:300])
+        if wrote: jack.open()
         w = now(); m = wrote and (jack(1), until(lambda: [x for x in ok('mics') if x['id'] == 'wired'], 12))[1]
         if not m:
             fact('마이크를 꽂고 뺌', '이 에뮬레이터에서는 흉내 내지 못함(%s, 목록 파일을 고침 %s, 소리 서버가 그것을 읽음 %s) · %s' % (module, wrote, seen, open(os.path.join(OUT, 'uinput.txt')).read()[-300:] if jack.p else ''))
@@ -561,7 +562,7 @@ def cut_page():
     # 폰은 화면이 다 멈추고 볼 것을 맡긴(onSaveInstanceState) 뒤에야 뒤에 있는 앱을 끈다. 느린 에뮬레이터에서는 거기까지 몇 초가 걸려, 맡긴 것을 보고 끈다
     kept = lambda: any(re.match(r'#\d+: ActivityRecord\{[^}]*%s/' % re.escape(PKG), b) and 'aveState=true' in b for b in re.split(r'Hist +', sh('dumpsys activity activities')))
     P.js('location.hash = "#/here"; return 1;'); old = P.cur; t = time.time(); home(); k = until(kept, 25); t = time.time() - t; time.sleep(1); sh('kill -9 ' + pid(PKG)); time.sleep(3); front(); p = P.fresh(old, 40); h = p and P.js('return location.hash;'); s = state() if p else {}
-    check('뒤에 있는 동안 화면 쪽이 꺼졌으면 보던 곳으로 다시 열리고 녹음은 이어짐', p and h == '#/here' and s['on'] and len(s['marks']) == 1, '화면 %s → %s, 주소 %s, 홈으로 나가고 %.1f초 뒤에 화면이 멈춤(%s)' % (old, p, h, t, '맡김' if k else '맡긴 것이 보이지 않음'))
+    check('뒤에 있는 동안 화면 쪽이 꺼졌으면 보던 곳으로 다시 열리고 녹음은 이어짐', p and h == '#/here' and s['on'] and len(s['marks']) == 1, '화면 %s → %s, 주소 %s, 홈으로 나가고 %.1f초 뒤에 화면이 멈춤(%s)' % (old, p, h, t, '맡김' if k else '맡긴 것이 보이지 않음')); say(' / '.join(l.split(': ', 1)[-1] for _, l in logged(' screen ')[-5:]))
     old = P.cur; o = sh('ps -A -o PID,NAME | grep -i sandboxed'); say(o)
     for l in o.splitlines(): sh('kill -9 ' + l.split()[0])
     p = P.fresh(old, 40); s = state() if p else {}; check('그리는 프로세스가 죽어도 새 화면이 뜨고 녹음은 이어짐', p and s['on'] and len(s['marks']) == 1, 'pid 화면 %s, 화면 %s → %s' % (pid(PKG), old, p))

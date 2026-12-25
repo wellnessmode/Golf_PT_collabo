@@ -93,6 +93,7 @@ class MainActivity : Activity() {
         url = saved?.getString("url") ?: Variant.startUrl(this, intent) ?: Places.HOME       // 폰이 화면 쪽을 꺼 두었다가 다시 열 때는 보던 곳으로
         places = Variant.places(url)
         if (!Places.inside(url, places)) url = Places.HOME
+        if (BuildConfig.DEBUG) Log.i("ngpt", "screen open saved=${saved != null} at=$url")
         build()
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net, main)
     }
@@ -103,7 +104,14 @@ class MainActivity : Activity() {
         url = u; places = Variant.places(u); build()
     }
 
-    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putString("url", url) }
+    override fun onSaveInstanceState(o: Bundle) {
+        super.onSaveInstanceState(o)
+        if (BuildConfig.DEBUG) Log.i("ngpt", "screen save told=$url web=${web?.url}")
+        o.putString("url", here())
+    }
+
+    /** 웹 화면이 지금 있는 곳 */
+    private fun here(): String { web?.url?.let { if (Places.inside(it, places)) url = it }; return url }
     override fun onStart() { super.onStart(); shown = true; rec.front(true); bridge?.tell("front", "{\"on\":true}"); if (web == null && cover == null) build() }
     override fun onStop() { super.onStop(); shown = false; rec.front(false); bridge?.tell("front", "{\"on\":false}") }
 
