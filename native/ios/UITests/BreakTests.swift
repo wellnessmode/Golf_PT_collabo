@@ -1,0 +1,106 @@
+import XCTest
+
+/// 끊김과 이어짐. 시뮬레이터에서는 전화를 걸 수 없으므로 시스템이 보내는 것과 같은 알림을 앱에 넣어 흉내 낸다(끊긴 동안 마이크를 다시 잡지 못하게 막는다).
+final class BreakTests: Base {
+    /// 시험 신호를 보내고 그것이 앱의 상태로 나타날 때까지 기다린다
+    private func waitCut(_ want: String) throws -> [String: Any] {
+        try js("return T.until(async function () { var s = await N.call('state'); return s.cut === '\(want)' ? s : null; }, 6000)") as? [String: Any] ?? [:]
+    }
+
+    func testInFront() throws {
+        launch(["-ngSynth", "1"]); try ready()
+        try record("br1"); rest(4)
+        try js("T.ev.length = 0; return 1")
+        signal("began")
+        var s = try waitCut("busy")
+        XCTAssertEqual(s["on"] as? Bool, true); XCTAssertGreaterThan((s["cutAt"] as? NSNumber)?.doubleValue ?? 0, 1_000_000)
+        rest(5); shot("cut-app")
+        XCTAssertFalse(banner("녹음이 멈췄습니다", 1), "앱이 화면에 있으면 폰 알림을 내지 않는다")
+        let frozen = disk("br1").total; rest(2); XCTAssertEqual(disk("br1").total, frozen, "끊긴 동안 빈 소리로 채우지 않는다")
+        signal("ended")
+        s = try waitCut(""); rest(3)
+        s = try state()
+        let marks = s["marks"] as? [[String: Any]] ?? []
+        XCTAssertEqual(marks.map { $0["k"] as? String ?? "" }, ["start", "back"])
+        let o = marks.last?["o"] as? Int ?? 0, t = (marks.last?["t"] as? NSNumber)?.doubleValue ?? 0, t0 = (marks.first?["t"] as? NSNumber)?.doubleValue ?? 0
+        say(String(format: "[앞에서 끊김] 이어진 자리 %d샘플(%.1f초), 그때까지 흐른 시간 %.1f초 → 빠진 시간 %.1f초", o, Double(o) / 16000, (t - t0) / 1000, (t - t0) / 1000 - Double(o) / 16000))
+        XCTAssertEqual(o, frozen)
+        say("화면에 온 알림 " + (String(data: try JSONSerialization.data(withJSONObject: try js("return T.ev")), encoding: .utf8) ?? ""))
+        // 소리 기능이 통째로 다시 시작됨, 마이크가 바뀜
+        let a = disk("br1"); signal("reset"); rest(4); signal("route"); rest(3)
+        pace("소리 기능 다시 시작 뒤", a, disk("br1"), slack: 2.5)
+        XCTAssertEqual(try state()["cut"] as? String, "")
+        // 같은 이름으로 다시 켜면 이어 붙인다. 화면이 새로 떠도 그대로 이어진다.
+        let before = disk("br1").total
+        let again = try record("br1", end: 5000)
+        XCTAssertGreaterThanOrEqual(again["total"] as? Int ?? 0, before)
+        XCTAssertEqual(err("return N.call('start', { rid: '../x' })"), "err"); XCTAssertEqual(err("return N.call('read', { rid: 'br1', off: 0, len: 480001 })"), "err")
+        XCTAssertEqual(err("return N.call('read', { rid: 'none', off: 0, len: 10 })"), "gone"); XCTAssertEqual(err("return N.call('nothing')"), "err")
+        // 가져간 만큼 지우기
+        let f = try js("var s = await N.call('state'); var r = await N.call('free', { rid: 'br1', off: 16000 }); return [r.kept, (await N.call('state')).kept, s.total]") as? [Int] ?? []
+        XCTAssertEqual(f.prefix(2), [16000, 16000]); XCTAssertEqual(err("return N.call('read', { rid: 'br1', off: 15999, len: 10 })"), "gone")
+        // 다른 이름으로 켜면 앞의 것은 끝난다
+        try record("br2"); rest(2)
+        let l = try js("return N.call('list')") as? [[String: Any]] ?? []
+        XCTAssertEqual(l.first { $0["rid"] as? String == "br1" }?["on"] as? Bool, false); XCTAssertEqual(l.first { $0["rid"] as? String == "br2" }?["on"] as? Bool, true)
+        try js("await N.call('drop', { rid: 'br1' }); return N.call('stop', { rid: 'br2' })")
+        XCTAssertEqual((try js("return N.call('list')") as? [[String: Any]] ?? []).map { $0["rid"] as? String ?? "" }, ["br2"])
+    }
+
+    /// 화면 밖에서 끊김 → 알림 → 저절로 이어짐 → 알림 지워짐. 카드도 바뀐다.
+    func testInBackground() throws {
+        launch(["-ngSynth", "1"]); try ready()
+        try record("br3"); rest(3); home(); rest(3)
+        signal("began")
+        XCTAssertTrue(banner("녹음이 멈췄습니다", 10)); shot("cut-banner")
+        rest(6); shot("cut-island")
+        lock(); rest(2); lock(); rest(2); shot("cut-lock")
+        rest(50); signal("stats"); rest(1)
+        signal("endedno"); rest(4)
+        signal("stats"); rest(1); shot("back-lock")
+        let a = disk("br3"); rest(15); pace("이어진 뒤(잠금)", a, disk("br3"))
+        XCTAssertEqual(a.marks.map { $0["k"] as? String ?? "" }, ["start", "back"])
+        for x in probe().suffix(40) where x.contains("알림") || x.contains("끊김") || x.contains("이어짐") { say("앱 기록: " + x) }
+        XCTAssertFalse(probe().last { $0.contains("떠 있는 알림") }?.contains("cut") ?? true, "이어지면 알림을 지운다")
+        home(); rest(1); app.activate(); rest(1)
+        XCTAssertEqual(try state()["cut"] as? String, ""); try js("return N.call('stop', { rid: 'br3' })")
+    }
+
+    /// 화면 밖에서 끝날 시각과 끄는 시각이 됨
+    func testEndTimes() throws {
+        launch(["-ngSynth", "1"]); try ready()
+        try record("br4", end: 20, until: 45); rest(2); home()
+        XCTAssertTrue(banner("수업 시간이 끝났습니다", 30)); shot("end-banner")
+        XCTAssertTrue(banner("녹음을 껐습니다", 40)); shot("until-banner")
+        rest(2); app.activate(); rest(1)
+        let s = try state()
+        XCTAssertEqual(s["on"] as? Bool, false); XCTAssertEqual(s["end"] as? String, "until")
+        let secs = Double(s["total"] as? Int ?? 0) / 16000; say(String(format: "[정한 시각에 끔] 45초로 정함 → 저장 %.1f초", secs)); XCTAssertEqual(secs, 45, accuracy: 1.5)
+        // 소리가 없는 마이크
+        app.terminate(); launch(["-ngSynth", "2"]); try ready(); try record("br5"); rest(1); home()
+        XCTAssertTrue(banner("소리가 들어오지 않습니다", 75)); shot("mute-banner")
+        app.activate(); rest(1); let m = try state()
+        XCTAssertEqual(m["cut"] as? String, "", "소리가 없어도 녹음은 이어진다"); XCTAssertEqual((m["pk"] as? NSNumber)?.doubleValue, 0)
+        try js("return N.call('stop', { rid: 'br5' })")
+    }
+
+    /// 다른 앱이 실제로 소리 기능을 가져갈 때(시뮬레이터가 흉내 내는 만큼)
+    func testOtherAppTakesAudio() throws {
+        launch(["-ngSynth", "1"]); try ready(); try record("br6"); rest(3)
+        let noise = XCUIApplication(bundleIdentifier: "kr.nationalgym.pt.noise")
+        for mode in ["play", "rec", "mix"] {
+            let a = disk("br6"), n0 = probe().count
+            noise.launchArguments = ["-mode", mode, "-secs", "12"]; noise.launch()
+            rest(6); let during = disk("br6"), label = noise.staticTexts.firstMatch.label
+            rest(12); let b = disk("br6")
+            let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000
+            say(String(format: "[다른 앱 %@ → '%@'] 흐른 시간 %.1f초, 저장 %.1f초, 그동안 %.1f초/%.1f초", mode, label, secs, got, Double(during.total - a.total) / 16000, (during.now - a.now) / 1000))
+            for x in probe().dropFirst(n0) { say("앱 기록: " + x) }
+            noise.terminate()
+        }
+        app.activate(); rest(4)
+        let s = try state(); say("끝난 뒤 상태 cut=\(s["cut"] ?? "") marks=\((s["marks"] as? [Any])?.count ?? 0)")
+        XCTAssertEqual(s["on"] as? Bool, true); XCTAssertEqual(s["cut"] as? String, "", "앱을 열면 이어져야 한다")
+        try js("return N.call('stop', { rid: 'br6' })")
+    }
+}

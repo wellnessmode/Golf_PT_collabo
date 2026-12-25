@@ -2,6 +2,7 @@
 import AVFAudio
 import PTCore
 import UIKit
+import UserNotifications
 import WebKit
 
 /// 시험판에만 들어가는 도구. 앱스토어에 올리는 판(Release)에는 이 파일의 내용이 하나도 들어가지 않는다.
@@ -37,7 +38,8 @@ final class Probe {
 
     func begin() {
         line("앱 시작 " + UIDevice.current.systemVersion)
-        for name in ["began", "ended", "endedno", "reset", "route", "js", "killweb", "stats"] {
+        if UserDefaults.standard.bool(forKey: "ngBeat") { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in Probe.shared.line("박동") } }
+        for name in ["began", "ended", "endedno", "reset", "route", "js", "killweb", "stats", "live"] {
             let c = CFNotificationCenterGetDarwinNotifyCenter()
             CFNotificationCenterAddObserver(c, nil, { _, _, n, _, _ in if let n { Probe.shared.told(String((n.rawValue as String).dropFirst(3))) } }, "ng.\(name)" as CFString, nil, .deliverImmediately)
         }
@@ -63,6 +65,19 @@ final class Probe {
                     Probe.shared.line("화면에 물음: 답 \(v as? String ?? "없음") 걸린 시간 \(Int(Date().timeIntervalSince(t) * 1000))ms 오류 \((e as NSError?)?.code ?? 0) 상태 \(UIApplication.shared.applicationState.rawValue)")
                 }
             }
+        case "stats":
+            let c = UNUserNotificationCenter.current()
+            c.getPendingNotificationRequests { p in c.getDeliveredNotifications { d in
+                Probe.shared.line("예약한 알림 \(p.map { $0.identifier }.sorted()) / 떠 있는 알림 \(d.map { $0.request.identifier }.sorted())")
+            } }
+        case "live":
+            let ask = """
+            var n = navigator.serviceWorker, g = n ? await Promise.race([n.ready, new Promise(function (k) { setTimeout(k, 8000); })]) : null;
+            return 'bridge=' + !!window.NGNative + ' os=' + (window.NGNative && NGNative.os) + ' ua=' + /NGPT\\//.test(navigator.userAgent) + ' sw=' + !!(g && g.active) + ' controlled=' + !!(n && n.controller) + ' path=' + location.pathname + ' caches=' + (await caches.keys()).length;
+            """
+            DispatchQueue.main.async { Probe.web?.callAsyncJavaScript(ask, arguments: [:], in: nil, in: .page) { r in
+                switch r { case .success(let v): Probe.shared.line("실제 주소 " + (v as? String ?? "")); case .failure(let e): Probe.shared.line("실제 주소 오류 \((e as NSError).code)") }
+            } }
         case "killweb": DispatchQueue.main.async { Probe.web?.perform(NSSelectorFromString("_killWebContentProcessAndResetState")) }
         default: break
         }

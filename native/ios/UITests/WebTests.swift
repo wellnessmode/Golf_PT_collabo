@@ -1,0 +1,126 @@
+import XCTest
+
+/// 웹 화면을 띄우는 껍데기: 저장소, 서비스 워커, 링크, 묻는 창, 파일, 카메라, 화면이 꺼졌을 때
+final class WebTests: Base {
+    private var safari: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.mobilesafari") }
+
+    func testStorageAndServiceWorker() throws {
+        launch(); try ready()
+        let ua = try js("return navigator.userAgent") as? String ?? ""; say("사용자 에이전트 " + ua)
+        XCTAssertTrue(ua.contains("Mobile/15E148 NGPT/1.0.0")); XCTAssertTrue(ua.contains("AppleWebKit"))
+        let i = try js("return N.call('info')") as? [String: Any] ?? [:]; say("info " + String(data: try JSONSerialization.data(withJSONObject: i, options: .sortedKeys), encoding: .utf8)!)
+        XCTAssertEqual(i["mic"] as? String, "ok"); XCTAssertEqual(i["notif"] as? String, "ask"); XCTAssertTrue(i["watch"] is NSNull)
+        say("마이크 \(try js("return N.call('mics')"))".replacingOccurrences(of: "\n", with: ""))
+        let r = try js("""
+        if (!navigator.serviceWorker) return 'none';
+        await navigator.serviceWorker.register('/t/sw.js'); var g = await navigator.serviceWorker.ready; await T.wait(500);
+        localStorage.setItem('k', '남음');
+        await new Promise(function (ok, no) { var o = indexedDB.open('t', 1); o.onupgradeneeded = function () { o.result.createObjectStore('s'); }; o.onerror = no; o.onsuccess = function () { var x = o.result.transaction('s', 'readwrite'); x.objectStore('s').put(new Blob(['abc']), 'b'); x.oncomplete = ok; x.onerror = no; }; });
+        return [g.active && g.active.state, await (await fetch('/t/kept.txt')).text(), !!navigator.serviceWorker.controller, await navigator.storage.persisted ? await navigator.storage.persisted() : null]
+        """)
+        say("서비스 워커 \(r)".replacingOccurrences(of: "\n", with: "")); XCTAssertEqual((r as? [Any])?[1] as? String, "남아 있음")
+        app.terminate(); launch(); try ready()
+        let z = try js("""
+        var c = !!(navigator.serviceWorker && navigator.serviceWorker.controller), t = await (await fetch('/t/kept.txt')).text();
+        var b = await new Promise(function (ok) { var o = indexedDB.open('t', 1); o.onsuccess = function () { var q = o.result.transaction('s').objectStore('s').get('b'); q.onsuccess = function () { ok(q.result ? q.result.size : 0); }; }; });
+        return [c, t, localStorage.getItem('k'), b]
+        """) as? [Any] ?? []
+        say("앱을 껐다 켠 뒤 \(z)"); XCTAssertEqual(z.first as? Bool, true); XCTAssertEqual(z[1] as? String, "남아 있음"); XCTAssertEqual(z[2] as? String, "남음"); XCTAssertEqual(z[3] as? Int, 3)
+    }
+
+    func testLinksAndFrames() throws {
+        launch(); try ready(); let born = try js("return T.start") as? Double
+        func same() throws { app.activate(); rest(1); XCTAssertEqual(try js("return T.start") as? Double, born, "앱 화면은 그대로여야 한다") }
+        for name in ["바깥 링크", "새 창"] {
+            app.webViews.links[name].tap(); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), name); try same()
+        }
+        try js("setTimeout(function () { location.href = 'https://example.com/moved'; }, 50); return 1"); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
+        try js("await N.call('open', { url: 'https://example.com/open' }); return 1"); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
+        XCTAssertEqual(err("return N.call('open', { url: 'javascript:1' })"), "err")
+        app.webViews.links["전화"].tap(); rest(2); try same()
+        // 화면 안의 틀(iframe)에는 다리가 없고, 틀에서 직접 보내도 받지 않는다
+        let f = try js("""
+        var i = document.createElement('iframe'); i.src = '/t/frame.html'; document.body.appendChild(i);
+        return await new Promise(function (ok) { window.addEventListener('message', function (e) { ok(e.data); }); setTimeout(function () { ok('no answer'); }, 6000); })
+        """) as? [String: Any] ?? [:]
+        say("틀 안 \(f)".replacingOccurrences(of: "\n", with: "")); XCTAssertEqual(f["bridge"] as? Bool, false); XCTAssertEqual(f["answered"] as? Bool, false)
+        // 확대 막기
+        say("보기 설정 \(try js("return [document.querySelector('meta[name=viewport]').content, visualViewport.scale, innerWidth, innerHeight, getComputedStyle(document.body).paddingTop]"))".replacingOccurrences(of: "\n", with: ""))
+        app.webViews.textFields.element(boundBy: 0).tap(); rest(1.5); shot("keyboard"); XCTAssertEqual((try js("return visualViewport.scale") as? NSNumber)?.doubleValue, 1)
+        try js("document.activeElement.blur(); return 1"); rest(1); XCTAssertEqual((try js("return [scrollX, visualViewport.offsetTop]") as? [NSNumber])?.map { $0.doubleValue }, [0, 0])
+        XCUIDevice.shared.orientation = .landscapeLeft; rest(2); shot("landscape"); XCUIDevice.shared.orientation = .portrait; rest(1)
+    }
+
+    func testDialogsAndFiles() throws {
+        launch(); try ready()
+        app.webViews.buttons["묻기"].tap()
+        XCTAssertTrue(app.alerts.staticTexts["지울까요?"].waitForExistence(timeout: 5)); shot("confirm"); app.alerts.buttons["확인"].tap()
+        XCTAssertTrue(app.alerts.textFields.firstMatch.waitForExistence(timeout: 5)); app.alerts.buttons["확인"].tap()
+        XCTAssertTrue(app.alerts.staticTexts["답을 받았습니다"].waitForExistence(timeout: 5)); app.alerts.buttons["확인"].tap()
+        let a = try js("return T.ans") as? [Any] ?? []; XCTAssertEqual(a.first as? Bool, true); XCTAssertEqual(a.last as? String, "회원A")
+        func sheet(_ n: String) { XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10), n); rest(1); shot(n) }
+        func close() {
+            let b = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label IN {'닫기', 'Close'}")).firstMatch
+            if b.waitForExistence(timeout: 3) { b.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }; rest(1)
+        }
+        app.webViews.buttons["파일 받기"].tap(); sheet("download"); close()
+        try js("T.saved = ''; N.call('save', { name: '시험 기록.csv', type: 'text/csv', b64: btoa('a,b') }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("save"); close()
+        XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
+        try js("T.saved = ''; N.call('share', { title: '리포트', text: '운동 리포트', url: 'https://pt.nationalgym.kr/r' }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("share"); close()
+        XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
+        try js("await N.call('awake', { on: true }); await N.call('awake', { on: false }); return 1")
+        // 파일 고르기 창이 뜨는가
+        app.webViews.firstMatch.swipeUp(); let pick = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '파일' AND NOT label CONTAINS '받기'")).firstMatch
+        if pick.waitForExistence(timeout: 3) { pick.tap(); rest(3); shot("file-pick") } else { say("파일 단추를 찾지 못함 \(app.webViews.buttons.allElementsBoundByIndex.map { $0.label })") }
+    }
+
+    /// 녹음하는 동안 화면이 영상·소리·마이크·카메라를 써도 녹음은 끊기지 않는다
+    func testPageMediaWhileRecording() throws {
+        launch(["-ngSynth", "1"]); try ready(); try record("w1"); rest(2); let a = disk("w1")
+        func check(_ what: String, _ code: String) throws {
+            let x = disk("w1"), n0 = probe().count, r = try js(code, wait: 40); rest(1)
+            let s = try state(), y = disk("w1")
+            say("[녹음 중 \(what)] 결과 \(r) · cut='\(s["cut"] ?? "")' 표시 \((s["marks"] as? [Any])?.count ?? 0)개".replacingOccurrences(of: "\n", with: ""))
+            for p in probe().dropFirst(n0) { say("앱 기록: " + p) }
+            pace(what, x, y); XCTAssertEqual(s["cut"] as? String, "", what)
+        }
+        try check("소리 있는 영상", "var v = document.getElementById('v'); v.src = '/t/tone.wav'; v.loop = true; await v.play(); await T.wait(6000); var t = v.currentTime; v.pause(); return [v.muted, +t.toFixed(1)]")
+        try check("화면의 마이크", "var s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); await T.wait(5000); var t = s.getAudioTracks()[0], o = [t.label, t.readyState, t.muted]; t.stop(); return o")
+        try check("화면의 마이크(소리 다듬기 켬)", "var s = await navigator.mediaDevices.getUserMedia({ audio: true }); await T.wait(4000); var t = s.getAudioTracks()[0], o = [t.readyState, t.muted]; t.stop(); return o")
+        try check("카메라", "try { var s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment' } }); await T.wait(4000); var t = s.getVideoTracks()[0], o = [t.label, t.readyState]; t.stop(); return o } catch (e) { return e.name }")
+        try check("소리 내기(AudioContext)", "var c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); g.gain.value = 0.05; o.connect(g); g.connect(c.destination); await c.resume(); o.start(); await T.wait(3000); o.stop(); var s = c.state; await c.close(); return s")
+        pace("모두 합쳐", a, disk("w1"), slack: 1.2)
+        // 웹 화면이 통째로 꺼져도(기억이 모자랄 때) 녹음은 이어지고, 화면은 저절로 다시 뜬다
+        let born = try js("return T.start") as? Double, x = disk("w1"); signal("killweb"); rest(4)
+        try ready(); let s = try state(); XCTAssertNotEqual(try js("return T.start") as? Double, born); XCTAssertEqual(s["on"] as? Bool, true); XCTAssertEqual(s["rid"] as? String, "w1")
+        pace("웹 화면이 꺼졌다 뜨는 동안", x, disk("w1")); try js("return N.call('stop', { rid: 'w1' })")
+        // 녹음하지 않을 때의 화면 마이크(시험 녹음)도 된다
+        say("녹음을 끈 뒤 화면의 마이크 \(try js("var s = await navigator.mediaDevices.getUserMedia({ audio: true }); await T.wait(1500); var t = s.getAudioTracks()[0], o = [t.readyState, t.muted]; t.stop(); return o"))".replacingOccurrences(of: "\n", with: ""))
+    }
+
+    func testOfflineScreen() throws {
+        app.launchArguments = ["-ngURL", "http://localhost:8099/t/page.html"]; app.launch()
+        XCTAssertTrue(app.staticTexts["인터넷 연결을 확인하세요"].waitForExistence(timeout: 20)); shot("offline")
+        app.buttons["다시 시도"].tap(); rest(2); XCTAssertTrue(app.staticTexts["인터넷 연결을 확인하세요"].exists)
+        mac("listen", ["p": "8099"]); app.buttons["다시 시도"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["PT 앱 시험 화면"].waitForExistence(timeout: 15)); XCTAssertFalse(app.staticTexts["인터넷 연결을 확인하세요"].exists)
+    }
+
+    /// 실제 주소를 열어 본다. 화면 그림은 남기지 않고, 되는지 안 되는지만 적는다.
+    func testLiveAddress() throws {
+        app.launchArguments = []; app.launch(); rest(12); signal("live"); rest(3)
+        let r = probe().last { $0.contains("실제 주소") } ?? ""; say(r)
+        XCTAssertTrue(r.contains("bridge=true")); XCTAssertTrue(r.contains("ua=true")); XCTAssertTrue(r.contains("sw=true"))
+        app.terminate(); app.launch(); rest(6); signal("live"); rest(2)
+        let z = probe().last { $0.contains("실제 주소") } ?? ""; say("다시 켠 뒤 " + z); XCTAssertTrue(z.contains("controlled=true"))
+    }
+
+    /// 견주기: 녹음하지 않을 때는 앱이 보통처럼 잠드는가(그래야 위의 결과가 녹음 덕분이라고 말할 수 있다)
+    func testSleepsWithoutRecording() throws {
+        launch(["-ngBeat", "1"]); try ready(); let t0 = macNow; rest(3); home(); rest(50); app.activate(); rest(3)
+        let b = probe().filter { $0.contains("박동") }.compactMap { Double($0.split(separator: " ")[0]) }.filter { $0 >= t0 }
+        let gaps = zip(b, b.dropFirst()).map { ($1 - $0) / 1000 }.filter { $0 > 2.5 }
+        say("녹음하지 않고 50초 동안 화면 밖: 앱의 1초 박동이 멎은 시간 \(gaps.map { String(format: "%.1f초", $0) }), 화면 소식 " + String(decoding: http("/ticks?since=\(Int(t0))"), as: UTF8.self))
+        XCTAssertGreaterThan(gaps.max() ?? 0, 20)
+    }
+}

@@ -30,7 +30,7 @@ env:
 
 jobs:
   build:
-    name: 만들기 · 단위 시험
+    name: 만들기 · 계산 시험
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -54,13 +54,6 @@ jobs:
           grep -E "warning: " build.log | grep -v "appintents\|Metadata extraction" | sort -u | head -30 || true
           grep -E "\*\* TEST BUILD" build.log
           ls build/Build/Products build/Build/Products/Debug-iphonesimulator/PTLog.app
-      - name: 앱 안에서 도는 시험(소리 줄이기)
-        run: |
-          cd native/ios
-          bash tools/sim.sh build/Build/Products out
-          source <(grep UDID "$GITHUB_ENV")
-          xcodebuild test-without-building -project PTLog.xcodeproj -scheme PTLog -derivedDataPath build -destination "id=$UDID" -only-testing:PTLogTests 2>&1 | tee test.log | grep -E "NG |error:|Test Case.*(passed|failed)|\*\*|Executed" || true
-          grep -q "\*\* TEST EXECUTE SUCCEEDED" test.log
       - name: 시험판 넘기기
         run: tar -C native/ios/build/Build -czf products.tgz Products
       - uses: actions/upload-artifact@v4
@@ -86,6 +79,8 @@ jobs:
           plutil -extract WKAppBoundDomains json -o - "$app/Info.plist"; echo
           ! grep -rqa "ngSynth\|localhost" "$app" || { echo "출시판에 시험 도구가 들어 있음"; exit 1; }
           lipo -archs "$app/PTLog" "$app/Watch/PTWatch.app/PTWatch"
+      - name: 올리는 도구의 설명(올리는 작업이 쓰는 말이 맞는지 본다)
+        run: xcodebuild -help 2>&1 | grep -v "^$" | tail -190
 
   sim:
     name: 시뮬레이터 · ${{ matrix.what }}
@@ -96,11 +91,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: 화면을 떠나도 이어지는가, test: BackgroundTests, key: bg }
+          - { key: bg, what: 화면을 떠나도 이어지는가, tests: PTUITests/BackgroundTests }
+          - { key: break, what: 끊김과 이어짐, tests: PTUITests/BreakTests }
+          - { key: kill, what: 앱이 꺼졌을 때, tests: PTUITests/KillTests PTLogTests }
+          - { key: web, what: 웹 화면, tests: PTUITests/WebTests }
+          - { key: mic, what: 진짜 소리, tests: PTUITests/MicTests }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: products }
+      - name: 맥의 소리를 마이크로 되돌리는 가상 장치
+        if: matrix.key == 'mic'
+        run: |
+          brew install --quiet switchaudio-osx && brew install --quiet --cask blackhole-2ch || true
+          sudo killall coreaudiod || true; sleep 4
+          for t in input output system; do SwitchAudioSource -t $t -s "BlackHole 2ch" || true; done
+          osascript -e "set volume output volume 100" || true
       - name: 시뮬레이터와 시험 서버
         run: |
           tar xzf products.tgz
@@ -112,8 +118,8 @@ jobs:
         run: |
           run=$(ls Products/*.xctestrun | head -1)
           TEST_RUNNER_NG_MINUTES="$MINUTES" xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -resultBundlePath out/result.xcresult \
-            -only-testing:PTUITests/${{ matrix.test }} > out/test.log 2>&1 && ok=1 || ok=0
-          grep -E "error:|Test Case.*(passed|failed|skipped)|\*\* |Executed" out/test.log | sort -u | head -40
+            $(printf -- '-only-testing:%s ' ${{ matrix.tests }}) > out/test.log 2>&1 && ok=1 || ok=0
+          grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" out/test.log | sort -u | head -40
           [ "$ok" = 1 ]
       - name: 결과
         if: always()

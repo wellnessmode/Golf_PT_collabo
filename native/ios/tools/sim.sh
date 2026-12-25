@@ -17,13 +17,19 @@ P
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b | tail -3
 xcrun simctl status_bar "$UDID" override --time "14:23" --batteryState discharging --batteryLevel 80 --wifiBars 3 --cellularBars 4 || true
-app="$prod/Debug-iphonesimulator/PTLog.app"
-xcrun simctl install "$UDID" "$app"
-xcrun simctl install "$UDID" "$prod/Debug-iphonesimulator/PTNoise.app"
+# 막 켠 시뮬레이터는 설치를 거절할 때가 있어 몇 번 더 해 본다
+put() { for i in 1 2 3 4 5 6; do xcrun simctl install "$UDID" "$1" && return 0; echo "설치 다시 $i"; sleep 15; done; return 1; }
+put "$prod/Debug-iphonesimulator/PTLog.app"
+put "$prod/Debug-iphonesimulator/PTNoise.app"
 xcrun simctl privacy "$UDID" grant microphone kr.nationalgym.pt
 xcrun simctl privacy "$UDID" grant microphone kr.nationalgym.pt.noise
 xcrun simctl privacy "$UDID" grant camera kr.nationalgym.pt
 [ -n "${GITHUB_ENV:-}" ] && echo "UDID=$UDID" >> "$GITHUB_ENV"
+python3 - "$out/tone.wav" <<'P'
+import math, struct, sys, wave
+w = wave.open(sys.argv[1], 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
+w.writeframes(b''.join(struct.pack('<h', int(9830 * math.sin(2 * math.pi * 500 * i / 48000))) for i in range(48000 * 60))); w.close()
+P
 nohup python3 "$here/tests/server.py" "$UDID" "$out" > "$out/server.log" 2>&1 &
 echo $! > "$out/server.pid"
 sleep 2; curl -fsS -m 5 -X POST --data '' "http://localhost:8088/do?w=now"; echo
