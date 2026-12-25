@@ -94,6 +94,10 @@ final class Probe {
         }
     }
 
+    /// 화면(웹)을 그리는 프로세스의 번호. 시험이 시스템의 기록에서 그 프로세스를 재웠는지 찾을 때 쓴다.
+    func page(_ w: WKWebView) {
+        let k = "_webProcessIdentifier"; if w.responds(to: NSSelectorFromString(k)), let n = w.value(forKey: k) as? Int { line("웹 프로세스 \(n)") }
+    }
     private static var web: WKWebView? {
         func find(_ v: UIView) -> WKWebView? { if let w = v as? WKWebView { return w }; for s in v.subviews { if let w = find(s) { return w } }; return nil }
         for case let s as UIWindowScene in UIApplication.shared.connectedScenes { for w in s.windows { if let x = find(w) { return x } } }

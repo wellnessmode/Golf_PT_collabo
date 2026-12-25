@@ -93,7 +93,12 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
         // 시간 초과, 주소를 찾지 못함, 이어지지 않음, 도중에 끊김, 인터넷 없음, 로밍·통화 중 데이터 꺼짐. -1200 대는 와이파이에 로그인해야 하는 곳에서 흔하다
         lost.show(net: e.domain == NSURLErrorDomain && ([-1001, -1003, -1004, -1005, -1006, -1009, -1018, -1019, -1020].contains(e.code) || (-1204 ... -1200).contains(e.code)))
     }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { bridge.newPage(); loaded = true; lost.isHidden = true; lost.wait(false) }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+        bridge.newPage(); loaded = true; lost.isHidden = true; lost.wait(false)
+        #if DEBUG
+        Probe.shared.page(w)
+        #endif
+    }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { w.scrollView.pinchGestureRecognizer?.isEnabled = false }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { failed(e) }
 

@@ -105,46 +105,62 @@ def watch():
             a, t = b, u
         except Exception as e: note('재지 못함 %s' % e)
 
+def asked(secs, what, wait):
+    """시스템(RunningBoard)의 기록에서 what 에 맞는 줄"""
+    p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % secs, '--info', '--style', 'compact', '--predicate', 'process == "runningboardd" AND (%s)' % what],
+                       capture_output=True, text=True, timeout=wait)
+    return [x for x in p.stdout.splitlines() if re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d', x)], p.stderr.strip()[:200] if p.returncode else ''
+
+def web():
+    """지금 화면(웹)을 그리는 프로세스의 번호. 앱이 적는다(WebScreen, 시험판만). iOS 26 의 기록에는 그 프로세스가 어느 앱의 것인지 함께 적히지만 27 에는 적히지 않아 번호로 찾는다."""
+    try: return (re.findall(r'^\d+ 웹 프로세스 (\d+)$', open(os.path.join(data(), 'Documents/probe.log'), encoding='utf-8').read(), re.M) or [''])[-1]
+    except OSError: return ''
+def named(lines, pid):
+    """시스템이 그 번호의 프로세스를 부르는 이름. 상태를 적은 줄에는 번호 없이 이 이름만 있다."""
+    r = re.compile(r'\[((?:[^\[\]]|\[[^\[\]]*\])+):%s\]' % pid)
+    return {m[1] for m in map(r.search, lines) if m} if pid else set()
+MINE = 'eventMessage CONTAINS "kr.nationalgym.pt((null))"'
+STATE = re.compile(r'Calculated state for (.*?): ([\w-]+) \(role: (\w+)\)')
+
 def board(name, secs):
-    """시스템(RunningBoard)이 앱과 화면(웹) 프로세스를 어떻게 두었는지: 상태가 바뀐 때와, 앱을 깨어 있게 한 까닭. 모두 board-<번호>.log 에 넣고 줄여서 돌려준다."""
-    try:
-        p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % secs, '--info', '--style', 'compact', '--predicate',
-                            'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND (eventMessage CONTAINS "Calculated state for" OR eventMessage CONTAINS "uspend" OR eventMessage CONTAINS "Acquiring assertion")'],
-                           capture_output=True, text=True, timeout=180 + secs / 10)
+    """시스템이 앱과 화면(웹) 프로세스를 어떻게 두었는지: 상태가 바뀐 때와, 앱을 깨어 있게 한 까닭. 모두 board-<번호>.log 에 넣고 줄여서 돌려준다."""
+    pid = web()
+    try: lines, bad = asked(secs, '(' + MINE + ' AND (eventMessage CONTAINS "Calculated state for" OR eventMessage CONTAINS "uspend" OR eventMessage CONTAINS "Acquiring assertion")) OR eventMessage CONTAINS ":%s]" OR (eventMessage CONTAINS "Calculated state for" AND eventMessage CONTAINS "WebContent")' % (pid or 'x'), 180 + secs / 10)
     except subprocess.TimeoutExpired: return '제때 읽지 못함'
-    line, why, n = {}, {}, 0
-    for x in p.stdout.splitlines():
-        m = re.match(r'\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\S* +\S+ +runningboardd\S* *(.*)', x)
-        if not m: continue
-        n += 1; t, x = m[1], m[2]; k = re.search(r'WebKit\.(WebContent|Networking|GPU)', x)
-        who = {'WebContent': '화면(웹)', 'Networking': '통신', 'GPU': '그리기'}[k[1]] if k else '앱'
-        z = re.search(r'Calculated state for .*?: ([\w-]+) \(role: (\w+)\)', x)
-        if z:
-            v = line.setdefault(who, []); y = z[1].replace('running-', '') + '/' + z[2]
+    line, why, ours = {}, {}, named(lines, pid)
+    for x in lines:
+        t, z = x[11:19], STATE.search(x); mine = 'kr.nationalgym.pt((null))' in x
+        k = re.search(r'WebKit\.(WebContent|Networking|GPU)', x)
+        who = '화면(웹)' if z and z[1] in ours else {'WebContent': '화면(웹)', 'Networking': '통신', 'GPU': '그리기'}[k[1]] if k and mine else '' if k or not mine else '앱'
+        if z and who:
+            v = line.setdefault(who, []); y = z[2].replace('running-', '') + '/' + z[3]
             if not v or v[-1][1] != y: v.append((t, y))
         z = re.search(r'Acquiring assertion targeting \[app<.*?RBSAssertionDescriptor\| "([^"]*)', x)
         if z and not k: y = re.sub(r'\d+', '#', z[1])[:60]; why[y] = why.get(y, 0) + 1
-    out = ['%s 최근 %d초 %d줄' % (name, secs, n)] + ['%s: %s' % (k, ' → '.join('%s %s' % y for y in v)) for k, v in line.items()] + ['앱을 깨어 있게 한 것: ' + ', '.join('%s %d번' % y for y in sorted(why.items(), key=lambda y: -y[1]))]
+    out = ['%s 최근 %d초 %d줄, 화면(웹) %s번' % (name, secs, len(lines), pid or '?')] + ['%s: %s' % (k, ' → '.join('%s %s' % y for y in v)) for k, v in line.items()] + ['앱을 깨어 있게 한 것: ' + ', '.join('%s %d번' % y for y in sorted(why.items(), key=lambda y: -y[1]))]
     with open(os.path.join(OUT, 'board-%d.log' % len(glob.glob(os.path.join(OUT, 'board-*.log')))), 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')
-    return '\n   '.join(x[:900] for x in out) + (' 오류 ' + p.stderr.strip()[:200] if p.returncode else '')
+    return '\n   '.join(x[:900] for x in out) + (' 오류 ' + bad if bad else '')
 
 def slept(secs):
-    """지난 secs 초 가운데 시스템(RunningBoard)이 화면(웹) 프로세스를 재우기로 한 동안(초). 시뮬레이터는 실제로 재우지는 않지만 정한 것은 기록에 남는다."""
-    now = time.time(); v = []
+    """지난 secs 초 가운데 시스템이 화면(웹) 프로세스를 재우기로 한 동안(초). 시뮬레이터는 실제로 재우지는 않지만 정한 것은 기록에 남는다."""
+    now = time.time(); pid = web(); v = []
     for more in (60, 1500):                 # 그동안 한 번도 바뀌지 않았으면 더 앞을 보아 어떤 상태였는지 안다
-        try:
-            p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % (secs + more), '--info', '--style', 'compact', '--predicate',
-                                'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND eventMessage CONTAINS "WebKit.WebContent" AND eventMessage CONTAINS "Calculated state for"'],
-                               capture_output=True, text=True, timeout=90 + secs / 10)
+        try: lines, bad = asked(secs + more, 'eventMessage CONTAINS ":%s]" OR eventMessage CONTAINS "WebContent"' % (pid or 'x'), 90 + secs / 10)
         except subprocess.TimeoutExpired: return '-1 제때 읽지 못함'
-        for x in p.stdout.splitlines():
-            m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d+).*Calculated state for .*?: ([\w-]+) \(role', x)
-            if m: v.append((time.mktime(time.strptime(m[1], '%Y-%m-%d %H:%M:%S')) + float('0.' + m[2]), 'uspend' in m[3]))
+        ours = named(lines, pid)
+        for x in lines:
+            z = STATE.search(x)
+            if z and (z[1] in ours or not ours and 'kr.nationalgym.pt((null))' in x and 'WebContent' in z[1]):
+                v.append((time.mktime(time.strptime(x[:19], '%Y-%m-%d %H:%M:%S')) + float('0' + (re.match(r'\.\d+', x[19:]) or ['.0'])[0]), 'uspend' in z[2]))
         if v: break
+    if not v:                               # 적는 꼴이 또 달라졌으면 고칠 수 있게 줄을 그대로 남긴다
+        seen = {}
+        for x in lines: seen.setdefault(re.sub(r'\b[0-9A-F]{8}-[0-9A-F-]{27}\b|0x[0-9a-fA-F]+|\d+', '#', x[24:])[:90], x[11:460])
+        say('화면(웹) 프로세스 %s번의 상태를 찾지 못함. 이름 %s, 줄 %d개\n   ' % (pid or '?', sorted(ours)[:2], len(lines)) + '\n   '.join(list(seen.values())[:14])); return '-1 기록이 없음'
     a, off = now - secs, 0.0
     for (t, s), (u, _) in zip(v, v[1:] + [(now, 0)]):
         if s: off += max(0, min(u, now) - max(t, a))
-    return '%.1f 바뀐 횟수 %d' % (off, sum(1 for t, s in v if t > a)) if v else '-1 기록이 없음'
+    return '%.1f 바뀐 횟수 %d' % (off, sum(1 for t, s in v if t > a))
 
 def who(secs):
     """앱을 켜고 끈 것이 누구인지: 시스템의 기록에서 그 줄만(누가 앱을 다시 켰는지 알 수 없을 때 본다)"""

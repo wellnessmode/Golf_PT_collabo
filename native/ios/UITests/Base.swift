@@ -11,7 +11,8 @@ class Base: XCTestCase {
     private var seen = 0
     /// 앱의 기록 가운데 아직 적지 않은 것(1초 박동은 빼고)
     func log(_ why: String) {
-        let all = probe(); let new = all.dropFirst(min(seen, all.count)).filter { !$0.hasSuffix("박동") }; seen = all.count
+        let all = probe(); if all.count < seen { seen = 0 }                  // 앱을 지웠다 다시 넣으면 기록도 새로 시작한다
+        let new = all.dropFirst(seen).filter { !$0.hasSuffix("박동") }; seen = all.count
         if !new.isEmpty { say("앱 기록(\(why))\n   " + new.suffix(60).joined(separator: "\n   ")) }
     }
 
@@ -56,10 +57,10 @@ class Base: XCTestCase {
     func err(_ code: String) -> String { json("/run?wait=20", code)["err"] as? String ?? "" }
     func state() throws -> [String: Any] { try js("return N.call('state')") as? [String: Any] ?? [:] }
     /// skip = 앱을 켠 뒤로 마이크(시뮬레이터의 소리 장치)가 건네지 않고 건너뛴 소리(ms)
-    struct Disk { let total: Int, now: Double, marks: [[String: Any]], skip: Double }
+    struct Disk { let rid: String, total: Int, now: Double, marks: [[String: Any]], skip: Double }
     /// 끊김과 이어짐의 표시. "sync"(시각만 다시 적은 것)는 시험하는 맥이 잠깐 멎어도 생기므로 뺀다.
     func kinds(_ m: [[String: Any]]) -> [String] { m.map { $0["k"] as? String ?? "" }.filter { $0 != "sync" } }
-    func disk(_ rid: String) -> Disk { let d = json("/disk?rid=" + rid); return Disk(total: d["total"] as? Int ?? 0, now: (d["now"] as? NSNumber)?.doubleValue ?? 0, marks: d["marks"] as? [[String: Any]] ?? [], skip: (d["skip"] as? NSNumber)?.doubleValue ?? 0) }
+    func disk(_ rid: String) -> Disk { let d = json("/disk?rid=" + rid); return Disk(rid: rid, total: d["total"] as? Int ?? 0, now: (d["now"] as? NSNumber)?.doubleValue ?? 0, marks: d["marks"] as? [[String: Any]] ?? [], skip: (d["skip"] as? NSNumber)?.doubleValue ?? 0) }
 
     // ---- 앱 ----
 
@@ -116,6 +117,9 @@ class Base: XCTestCase {
     /// 시험하는 맥이 바쁘거나 멎으면 시뮬레이터의 소리 장치가 소리를 건너뛴다. 건너뛴 만큼은 앱이 받은 조각에 붙은 시각에 드러나므로 빼고 견준다. 앱이 받아 놓고 버린 것이 있으면 틀린 것이다.
     @discardableResult
     func pace(_ what: String, _ a: Disk, _ b: Disk, slack: Double? = nil, file: StaticString = #filePath, line: UInt = #line) -> Double {
+        // 맥이 멎었던 바로 뒤에는 저장이 몇 초 밀려 있을 수 있다. 늦은 것은 조금 뒤에 다시 재면 채워지고, 잃은 것은 채워지지 않는다.
+        var b = b; func short() -> Bool { (b.now - a.now) / 1000 - Double(b.total - a.total) / 16000 > (slack ?? 0.7 + (b.now - a.now) / 1e6) + max(0, b.skip - a.skip) / 1000 }
+        for i in 1 ... 2 where short() { say(String(format: "[%@] 아직 %.2f초 모자람, 조금 뒤에 다시 잼(%d)", what, (b.now - a.now) / 1000 - Double(b.total - a.total) / 16000, i)); rest(5); b = disk(b.rid) }
         let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000, slack = slack ?? 0.7 + secs / 1000, skip = max(0, b.skip - a.skip) / 1000
         say(String(format: "[%@] 흐른 시간 %.1f초, 저장된 소리 %.1f초 (차이 %+.2f초%@)", what, secs, got, got - secs, skip > 0 ? String(format: ", 소리 장치가 건너뛴 것 %.2f초", skip) : ""))
         if got - secs > slack || secs - got > slack + skip { log("어긋남") }

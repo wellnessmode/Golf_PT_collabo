@@ -124,6 +124,14 @@ public final class RecLogic {
         return zip(RecLogic.cuts, RecLogic.cutAfter).map { .say($0, after: $1, .cut(why)) } + (new ? [.card, .tell, .watch] : [])
     }
 
+    /// 알림이 방금 허용됐다. 허용되기 전에 맡긴 것은 시스템이 받지 않으므로 다시 맡긴다.
+    public func allowed(now: Double) -> [Act] {
+        guard on else { return [] }
+        if !cut.isEmpty { return soon(now) + remind(cut, now: now) }
+        deadAt = now
+        return [.say("dead", after: RecLogic.deadAfter, .cut("err"))]
+    }
+
     /// 앱이 화면을 떠난다. 앱이 보이는 동안에는 알림을 내지 않으므로, 끊겼거나 소리가 없는 채로 떠나면 지금부터 다시 센다.
     public func away(now: Double) -> [Act] {
         guard on, !cut.isEmpty || mute else { return [] }
