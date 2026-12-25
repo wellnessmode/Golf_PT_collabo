@@ -77,7 +77,7 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   // 아이폰처럼 커서를 옮기지 않고 누른다
   const press = async (sel) => { await page.evaluate((q) => document.querySelector(q).click(), sel); await t.sleep(300); }, onFocus = () => page.evaluate((q) => document.activeElement === document.querySelector(q), F);
   await open('stay'); const n9 = t.aiCalls('plan').length;
-  t.script.plan = [{ json: D.PLAN, delay: 600 }, { json: { focus: '하체 근력을 이어 갑니다', items: [{ name: '레그 프레스', sets: 3, reps: 15, weight: 60, unit: 'rep', note: '하체' }] }, delay: 300 }];
+  t.script.plan = [{ json: D.PLAN, delay: 600 }, { json: { focus: '하체 근력을 이어 갑니다', items: [{ name: '레그 프레스', sets: 3, reps: 15, weight: 60, unit: 'rep', note: '하체' }] }, delay: 1500 }];   // 묻는 창을 누르기 전에 계획이 와 버리지 않게 넉넉히 둔다
   await press('#app [data-act="planAi"]'); await sent('plan', n9); await page.click(F); await page.keyboard.type('상체 위주로'); await t.sleep(1400);
   eq([(await t.s('stay')).planState, t.aiCalls('plan').length - n9, await onFocus()], ['run', 1, true], '(커서가 초점 칸에 있는 동안에는 적는 것을 기다린다)');
   await press('#app [data-act="finalize"]'); eq(await t.sheetTitle(), '다음 수업 계획을 아직 만드는 중입니다', '확정을 누르면 계획을 기다릴지 묻는다'); await press('#sheet-root [data-act="finPlanWait"]');

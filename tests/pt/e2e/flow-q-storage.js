@@ -36,7 +36,8 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   await t.sleep(500); eq([await use('s_c'), ups.length], [0, 0], '아직 폰에 없다');
   await dead(0); await t.wait(() => !document.getElementById('store-bad'), null, 12000, '줄이 사라짐');
   eq([await use('s_c'), (await t.db('sessions')).find((s) => s.id === 's_c').confirm.led], [1, 1], '차감이 폰에 남았다');
-  await t.until(() => ups.indexOf(blobKey) >= 0, 8000, '기다리던 사진 올리기'); await t.reload();
+  await t.until(() => ups.indexOf(blobKey) >= 0, 8000, '기다리던 사진 올리기');
+  await t.until(async () => (await t.db('sessions')).find((s) => s.id === 's_b').entries[0].media.every((x) => x.up), 8000, '올렸다고 폰에 적음'); await t.reload();   // 서버가 받은 것과 앱이 그 답을 듣고 적는 것은 다르다: 적기 전에 새로 고치면 다음에 다시 올린다
   eq([(await t.pack('m_p')).used, (await t.s('s_b')).entries[0].media.map((x) => !!x.up)], [1, [true, true]], '다시 열어도 차감과 사진이 그대로다');
 
   step('차감 줄을 쓰기 전에 꺼졌던 수업');
