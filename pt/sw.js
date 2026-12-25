@@ -7,7 +7,7 @@ var CORE = [
   'css/app.css?v=' + VER, 'css/report.css?v=' + VER,
   'js/alert.js?v=' + VER, 'icons/badge-96.png',
   'js/exdata.js?v=' + VER, 'js/util.js?v=' + VER, 'js/db.js?v=' + VER, 'js/auth.js?v=' + VER, 'js/logic.js?v=' + VER, 'js/icons.js?v=' + VER, 'js/ai.js?v=' + VER,
-  'js/rec.js?v=' + VER, 'js/recnative.js?v=' + VER, 'js/sample.js?v=' + VER, 'js/store.js?v=' + VER, 'js/live.js?v=' + VER, 'js/crm.js?v=' + VER, 'js/inbox.js?v=' + VER, 'js/media.js?v=' + VER, 'js/views.js?v=' + VER, 'js/app.js?v=' + VER, 'js/report.js?v=' + VER, 'js/log.js?v=' + VER,
+  'js/rec.js?v=' + VER, 'js/recnative.js?v=' + VER, 'js/keep.js?v=' + VER, 'js/sample.js?v=' + VER, 'js/store.js?v=' + VER, 'js/live.js?v=' + VER, 'js/crm.js?v=' + VER, 'js/inbox.js?v=' + VER, 'js/media.js?v=' + VER, 'js/views.js?v=' + VER, 'js/app.js?v=' + VER, 'js/report.js?v=' + VER, 'js/log.js?v=' + VER,
   'icons/icon-192.png', 'icons/apple-touch-icon.png', '../config.js'
 ];
 
@@ -79,7 +79,13 @@ self.addEventListener('fetch', function (e) {
         var copy = res.clone();
         saved = caches.open(CACHE).then(function (c) { return keep(c, u, copy); }).catch(function () { });
       }
-      return res;
+      if (!res || res.ok) return res;
+      // 인터넷은 되는데 앱을 두는 곳이 오류를 준다(503·404 같은 것): 똑같은 주소로 저장해 둔 것으로 연다. 그것도 없으면 화면은 연결이 없을 때처럼 한다
+      return same().then(function (hit) {
+        if (hit) { if (page) lean = Date.now(); return hit; }
+        if (page && (res.status >= 500 || res.status === 429)) throw new Error(u);
+        return res;
+      });
     });
     // 늦게 온 답도 저장한다. 다만 30초까지만 붙들고 있는다(답이 없는 연결 때문에 새 판으로 넘어가는 것이 막히지 않게)
     e.waitUntil(Promise.race([p.then(function () { return saved; }, function () { }), new Promise(function (r) { setTimeout(r, 30000); })]));

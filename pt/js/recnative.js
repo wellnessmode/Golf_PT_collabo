@@ -17,7 +17,7 @@
   var END_MIN_MS = 500;       // 녹음을 끈 자리의 마지막 토막이 이보다 짧으면 넘기지 않는다
   var QUIET_MS = 180000;      // 예정 시각이 지난 뒤 말소리가 이만큼 끊겼다가 다시 들리면, 수업은 끊긴 자리에서 끝난 것으로 본다
   var STILL_MS = 120000;      // 예정 시각이 지났고 마지막 말소리가 이보다 오래됐으면 수업은 그때 끝난 것이다(app.js 의 TALK_MS 와 같은 값)
-  var PART = 786432;          // 자료의 사본을 한 번에 이만큼씩 주고받는다(바이트)
+  var PART = 786432;          // 파일과 자료의 사본을 한 번에 이만큼씩 주고받는다(바이트)
 
   // ---- 계산만 하는 함수들(시험할 수 있게 NG.RecN._t 로 내놓는다) ----
   function num(x) { x = Number(x); return isFinite(x) && x > 0 ? x : 0; }
@@ -454,7 +454,7 @@
     function kick(ms) {
       if (!host.job) return;
       var at = now() + (ms || 0);
-      if (st.wT && st.wAt <= at) return;
+      if (st.wT && st.wAt <= at && st.wAt > now() - 1000) return;   // 폰이 자는 동안 멈춰 있던 타이머는 때가 지나도 울리지 않는다: 다시 건다
       clearTimeout(st.wT); st.wAt = at;
       st.wT = setTimeout(function () { st.wT = null; work(); }, ms || 0);
     }
@@ -483,6 +483,7 @@
       var h = job(j.rid), p, ok, n = now();
       if (h === undefined) return false;                     // 수업 자료를 아직 읽지 못했다: 아무것도 지우지 않는다
       if (j.dead || h === null) return kill(j);
+      if (!h) { if (j.on && !st.startP && !(st.on && st.rid === j.rid)) await halt(j); j.next = n + ROOM_MS; return false; }   // 폰이 지운 자료에 있던 수업인 듯하다: 녹음은 멈추되 소리는 지우지 않는다(3일이 지나면 폰이 지운다)
       // 끝났거나 녹음을 끈 수업인데 폰이 아직 녹음하고 있다(끄라는 말이 닿지 않았다)
       if (j.on && (!h.live || !h.want) && !st.startP && !(st.on && st.rid === j.rid) && !(await halt(j))) { later(j); return false; }
       if (j.hold > n) { j.next = j.hold; return false; }
@@ -821,9 +822,16 @@
     R.awake = function (on) { on = !!on; if (st.aw === on) return; st.aw = on; call('awake', { on: on }, SHORT).then(null, function () { st.aw = null; }); };
     // 공유 창과 파일 저장 창. 사용자가 그만두면 false
     R.share = function (d) { return call('share', { title: d.title || '', text: d.text || '', url: d.url || '' }).then(function () { return true; }, function (e) { if (e && e.code === 'cancel') return false; throw e; }); };
+    // 파일은 나누어 넘긴다: 백업은 수십 MB 가 될 수 있어 한 번에 넘기면 폰의 앱이 꺼진다. 창은 끝 토막을 받은 뒤에 뜨므로 그 답은 끝없이 기다린다
     R.save = async function (name, blob) {
-      var b64 = await b64Of(blob);
-      try { await call('save', { name: name, type: blob.type || 'application/octet-stream', b64: b64 }); return true; } catch (e) { if (e && e.code === 'cancel') return false; throw e; }
+      var o = 0, n, end;
+      try {
+        for (; !end; o += n) {
+          n = Math.min(PART, blob.size - o); end = o + n >= blob.size;
+          await call('save', { name: name, type: blob.type || 'application/octet-stream', off: o, b64: n ? await b64Of(blob.slice(o, o + n)) : '', end: end }, end ? 0 : READ_WAIT); if (!end) await pause();
+        }
+        return true;
+      } catch (e) { if (e && e.code === 'cancel') return false; throw e; }
     };
 
     // 자료의 사본을 웹 저장소 밖(앱의 자기 파일)에 두고 읽는다. 언제 두고 언제 되살리는지는 app.js 가 정한다

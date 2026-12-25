@@ -578,7 +578,7 @@ test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장�
   const world = () => {
     const W = { h: {}, map: new Map(), net: {}, asked: [] }, cache = { match: async (u, o) => { u = abs(u); for (const [k, v] of W.map) if (o && o.ignoreSearch ? k.split('?')[0] === u.split('?')[0] : k === u) return v; }, put: async (u, r) => { W.map.set(abs(u), r.body); } };
     const Rs = (b) => ({ ok: true, type: 'basic', body: b, clone() { return Rs(b); }, text: async () => b });
-    const ft = (r) => { const u = abs(r.url || r); W.asked.push(u); const a = W.net[u] !== undefined ? W.net[u] : W.all; return a === undefined ? Promise.reject(new TypeError('off')) : a === 'hang' ? new Promise(() => { }) : Array.isArray(a) ? new Promise((ok) => later(a[0], () => ok(Rs(a[1])))) : Promise.resolve(Rs(a)); };
+    const ft = (r) => { const u = abs(r.url || r); W.asked.push(u); const a = W.net[u] !== undefined ? W.net[u] : W.all; return a === undefined ? Promise.reject(new TypeError('off')) : a === 'hang' ? new Promise(() => { }) : a && a.status ? Promise.resolve(Object.assign(Rs('오류 ' + a.status), { ok: false, status: a.status })) : Array.isArray(a) ? new Promise((ok) => later(a[0], () => ok(Rs(a[1])))) : Promise.resolve(Rs(a)); };
     new Function('self', 'caches', 'fetch', 'Response', 'URL', 'Request', src)({ addEventListener: (n, f) => { W.h[n] = f; }, location: { origin: 'https://x' }, skipWaiting: async () => { W.skip = 1; } }, { open: async () => cache }, ft, { error: () => 'none' }, URL, class { constructor(u) { this.url = u; } });
     W.get = async (u, nav) => { let p, r, t = clock.now; W.h.fetch({ request: { method: 'GET', url: abs(u), mode: nav ? 'navigate' : 'no-cors' }, waitUntil(x) { x.catch(() => { }); }, respondWith(x) { p = x; } }); p.then((x) => { r = x.body || x; }); while (r === undefined && clock.now - t < 60000) await adv(100); return [r, Math.round((clock.now - t) / 1000)]; };
     W.install = async () => { let r = ''; W.h.install({ waitUntil(p) { p.then(() => { r = 'ok'; }, () => { r = 'no'; }); } }); await adv(100); return [r, !!W.skip]; };
@@ -590,6 +590,13 @@ test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장�
   W = world(); W.map.set(O, page(V)); W.map.set(abs(A), js(V)); W.net[O] = [5000, page('9.9.9')]; W.net[abs(A)] = js('9.9.9'); W.net[abs('js/app.js?v=9.9.9')] = js('9.9.9'); W.net[abs('../config.js')] = [5000, 'new'];
   assert.strictEqual((await W.get(A))[0], js('9.9.9'), '평소에는 인터넷이 먼저다'); await W.get('./', 1); await adv(12000); assert.deepStrictEqual([W.map.get(O), W.map.get(abs(A))], [page(V), js(V)], '새 판의 화면과 내용이 저장해 둔 이 판을 바꾸지 않는다');
   W.map.set(abs('../config.js'), 'old'); assert.deepStrictEqual(await W.get('../config.js'), ['old', 4]); await adv(2000); assert.strictEqual(W.map.get(abs('../config.js')), 'new', '늦은 답도 저장한다'); await W.get('js/app.js?v=9.9.9'); assert.strictEqual(W.map.get(abs('js/app.js?v=9.9.9')), js('9.9.9'));
+  // 앱을 두는 곳이 오류를 준다: 저장해 둔 것으로 열고, 오류 화면을 저장하지 않는다. 저장해 둔 것이 없으면 화면은 연결이 없을 때처럼, 파일은 받은 답 그대로다
+  for (const status of [503, 502, 500, 429, 404, 403]) {
+    W = world(); W.map.set(O, page(V)); W.map.set(abs(A), js(V)); W.map.set(abs('report.html'), 'r'); W.all = { status };
+    assert.deepStrictEqual([await W.get('./', 1), await W.get(A), await W.get('report.html#x', 1), (await W.get('js/none.js'))[0]], [[page(V), 0], [js(V), 0], ['r', 0], '오류 ' + status], String(status));
+    assert.deepStrictEqual([(await W.get('./?a=1', 1))[0], W.map.size, W.map.get(O)], [status >= 500 || status === 429 ? page(V) : '오류 ' + status, 3, page(V)], String(status));
+    W.map.clear(); assert.strictEqual((await W.get('./', 1))[0], status >= 500 || status === 429 ? 'none' : '오류 ' + status);
+  }
   // 설치: 여는 데 드는 파일이 빠지면 끝내지 않는다(예전 판이 계속 맡는다). 그림은 빠져도 된다
   W = world(); W.all = 'x'; W.net[O] = page(V); W.net[abs('icons/icon-192.png')] = undefined; assert.deepStrictEqual(await W.install(), ['ok', true]);
   for (const [u, v] of [[A, js('9.9.9')], [O, page('9.9.9')], [abs('js/rec.js?v=' + V), 'cut']]) { W = world(); W.all = 'x'; W.net[O] = page(V); W.net[abs(u)] = v; if (v === 'cut') { const n = W.net; W.net = new Proxy(n, { get: (o, k) => { if (k === u) throw new TypeError('off'); return o[k]; } }); } let r; try { r = await W.install(); } catch (e) { r = ['no', false]; } assert.deepStrictEqual(r, ['no', false], u); }

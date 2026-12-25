@@ -333,6 +333,19 @@ test('자료의 사본: 나눠 두고 나눠 읽어도 그대로다. 없으면 n
   P.set('room', false); await assert.rejects(() => run(R.keep('data', new Blob(['새 글']))), (e) => e.code === 'disk'); assert.strictEqual(Buffer.from(await (await run(R.kept('data'))).blob.arrayBuffer()).toString('utf8'), '짧은 글', '다 두지 못했으면 앞의 것이 남는다');
   P.set('room', true); await run(R.keep('data', new Blob([]))); assert.strictEqual(await run(R.kept('data')), null, '빈 것을 두면 지운다'); P.fail('kept', 'err'); await assert.rejects(() => run(R.kept('data')), '읽지 못한 것을 없는 것으로 말하지 않는다');
 });
+test('파일: 나누어 넘기고 끝 토막에서 창이 뜬다. 그만두면 false, 도중에 실패하면 실패라고 알린다', async () => {
+  open(); const R = X.Rec, u = new Uint8Array(2 * 786432 + 1001); for (let i = 0; i < u.length; i++) u[i] = (i * 7 + (i >> 9)) & 255;
+  assert.strictEqual(await run(R.save('백업.json', new Blob([u], { type: 'application/json' }))), true);
+  assert.deepStrictEqual(P.calls('save').map((c) => [c.a.name, c.a.type, c.a.off, c.a.end]), [0, 786432, 1572864].map((o, i) => ['백업.json', 'application/json', o, i === 2]));
+  assert.ok(P.out.length === 1 && Buffer.compare(Buffer.from(P.out[0].b64, 'base64'), Buffer.from(u)) === 0, '한 파일로 이어졌다');
+  assert.strictEqual(await run(R.save('a.txt', new Blob(['짧은 글']))), true); assert.deepStrictEqual([P.calls('save').length, P.calls('save')[3].a.off, P.calls('save')[3].a.end, P.out[1].type], [4, 0, true, 'application/octet-stream'], '작은 파일은 한 번에 넘긴다');
+  assert.strictEqual(await run(R.save('b.txt', new Blob([]))), true); assert.strictEqual(P.out[2].b64, '');
+  P.set('cancel', true); assert.strictEqual(await run(R.save('백업.json', new Blob([u]))), false, '사람이 그만두었다'); P.set('cancel', false);
+  P.set('room', false); await assert.rejects(() => run(R.save('백업.json', new Blob([u]))), (e) => e.code === 'disk'); P.set('room', true); assert.strictEqual(P.out.length, 3);
+  // 창이 떠 있는 동안은 얼마나 걸려도 기다린다. 앞 토막에 답이 없으면 끝없이 기다리지 않는다
+  P.silence('save', 1); let done = false; R.save('c.txt', new Blob(['글'])).then(() => { done = true; }, () => { done = true; }); await adv(30 * 60000); assert.strictEqual(done, false);
+  P.silence('save', 1); await assert.rejects(() => run(R.save('백업.json', new Blob([u]))), (e) => e.code === 'wait');
+});
 test('화면이 꺼져 타이머가 1분에 한 번만 돌아도 수업 시계가 정할 수 있고, 그 전에는 소리를 되풀이해 듣지 않는다', async () => {
   for (const kind of ['talk', 'quiet']) {
     const app = fresh(), end = T0 + 50 * 60000, h = app.host(); app.add('a1'); let at = 0;

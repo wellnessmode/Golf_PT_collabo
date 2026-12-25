@@ -8,6 +8,7 @@ on:
       - 'native/e2e/**'
       - 'native/shared/bridge.js'
       - 'pt/js/recnative.js'
+      - 'pt/js/keep.js'
       - '.github/workflows/native-e2e.yml'
   workflow_dispatch:
 

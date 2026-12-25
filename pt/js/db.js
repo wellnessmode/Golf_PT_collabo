@@ -71,7 +71,7 @@
       function no(e) { clearTimeout(w); rej(e); }
       try { t = d.transaction(store, mode); } catch (e) { e = e || new Error('tx'); try { e._again = e.name !== 'NotFoundError'; } catch (x) { } no(e); return; }
       try { out = fn(t.objectStore(store)); } catch (e2) { try { e2._never = /^(DataError|DataCloneError)$/.test(e2.name); } catch (x) { } no(e2); return; }
-      if (mode === 'readwrite') w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, WRITE_MS);
+      if (mode === 'readwrite') w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, ms || WRITE_MS);
       // 읽기도 끝없이 기다리지 않는다: 답이 없으면 그 연결을 버리고 새로 맺어 한 번 더 읽는다(그래도 없으면 실패로 알린다)
       else w = setTimeout(function () { var e = new Error('저장소가 답하지 않습니다'); e._again = true; drop(d); no(e); }, ms || GET_MS);
       t.oncomplete = function () { clearTimeout(w); res(out && typeof out === 'object' && 'result' in out ? out.result : out); };
@@ -96,14 +96,14 @@
     DB.failing = bad; DB.full = full;
     if (DB.onWrite) { try { DB.onWrite(bad); } catch (e) { } }
   }
-  // 자료가 바뀔 때마다 부른다(설치형 앱이 사본을 다시 둘지 정한다). del: 지운 것이다. 녹음과 그 기기의 값은 사본에 담지 않으므로 부르지 않는다
-  function data1(s, k, del) { if (DB.onData && s !== 'audio' && !(s === 'kv' && (DEVICE_KV.indexOf(k) >= 0 || /^mq:/.test(String(k))))) { try { DB.onData(!!del); } catch (e) { } } }
+  // 자료가 바뀔 때마다 바뀐 줄을 알린다(설치형 앱의 사본, keep.js). l = [[저장소, 번호, 지웠나, 줄]…], 통째로 바꿨으면 null
+  function tellData(l) { if (DB.onData) { try { DB.onData(l); } catch (e) { } } }
   function doIt(e) { return function (st) { return e.del ? st.delete(e.k) : st.put(e.o); }; }
   function write(e) {
     var id = e.s + ' ' + e.k;
     e.n = newest[id] = ++seq;
     if (todo[id]) { e.busy = true; e.full = todo[id].full; todo[id] = e; }
-    data1(e.s, e.k, e.del);
+    tellData([[e.s, e.k, !!e.del, e.o]]);
     return tx(e.s, 'readwrite', doIt(e)).then(function (r) { settle(id, e, null); return r; }, function (err) { settle(id, e, err); throw err; });
   }
   function settle(id, e, err) {
@@ -160,7 +160,7 @@
   }
 
   // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함)
-  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpId'];
+  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ'];
   // 저장소를 통째로 바꾼다. data = { 저장소: [줄…] }. 한 번에 묶어 쓰므로, 도중에 꺼지거나 공간이 모자라면 예전 자료가 그대로 남는다.
   // 백업을 가져오거나 자료를 지워도 이 기기의 값(DEVICE_KV)은 그대로 둔다(오늘 사용량의 한도를 되돌리는 길이 되지 않게).
   // del = { 저장소: [번호…] } 를 주면 비우지 않고, 그 줄만 지우고 data 를 더한다(백업 합치기).
@@ -178,7 +178,7 @@
     var d = await open();
     try { await swapOn(d, names, data, del); }
     catch (e) { if (!e || !e._again) throw e; drop(d); await swapOn(await open(), names, data, del); }
-    data1('', '', !del || names.some(function (n) { return (del[n] || []).length > 0; }));
+    tellData(del ? [].concat.apply([], names.map(function (n) { return (del[n] || []).map(function (k) { return [n, k, true]; }).concat(data[n].map(function (o) { return [n, keyOf(n, o), false, o]; })); })) : null);
     if (del) {   // 방금 쓴 줄의 못 쓴 옛것만 버린다
       names.forEach(function (n) { data[n].map(function (o) { return keyOf(n, o); }).concat(del[n] || []).forEach(function (k) { delete todo[n + ' ' + k]; delete newest[n + ' ' + k]; }); });
       tell(); return;
@@ -207,7 +207,7 @@
       } catch (e) { stop(e); }
     });
   }
-  // 저장소의 줄에, 아직 저장하지 못한 것까지 얹은 것(백업 파일에는 이것을 담는다)
+  // 저장소의 줄에, 아직 저장하지 못한 것까지 얹은 것(백업 파일에는 이것을 담고, 합친 뒤에 다시 읽을 때도 이것을 읽는다)
   async function fresh(s) {
     var rows = await DB.all(s), pend = Object.keys(todo).map(function (k) { return todo[k]; }).filter(function (e) { return e.s === s && !e.app; });
     pend.forEach(function (e) { rows = rows.filter(function (r) { return keyOf(s, r) !== e.k; }); if (!e.del) rows.push(e.o); });
@@ -218,31 +218,23 @@
     open: function () { return open().then(function () { return true; }, function () { return false; }); },
     get: function (s, id) { return tx(s, 'readonly', function (st) { return st.get(id); }); },
     all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }, LIST_MS).then(function (r) { return r || []; }); },
+    fresh: fresh,
     put: function (s, o) { if (held(s)) return Promise.resolve(); return write({ s: s, k: o ? keyOf(s, o) : '', o: o }); },
     del: function (s, id) { if (frozen) return Promise.resolve(); return write({ s: s, k: id, del: true }); },
     freeze: function () { frozen = DB.frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },
     kvGet: function (key) { return DB.get('kv', key).then(function (r) { return r ? r.val : undefined; }); },
     kvSet: function (key, val) { return DB.put('kv', { key: key, val: val }); },
-    // own: 이 폰 안에 두는 사본이다. 그 기기의 값도 따로(dev) 담는다
-    exportAll: async function (own) {
+    // 사본으로 다시 채울 때(keep.js): 있는 줄의 번호들 · 여러 줄을 한 번에 넣기(onData 를 부르지 않는다)
+    keys: function (s) { return tx(s, 'readonly', function (st) { return st.getAllKeys(); }, LIST_MS).then(function (r) { return r || []; }); },
+    fill: function (s, rows) { if (frozen) return Promise.resolve(); return tx(s, 'readwrite', function (st) { rows.forEach(function (o) { st.put(o); }); }, ALL_MS); },
+    exportAll: async function () {
       var out = { app: 'ngpt', ver: 1, at: new Date().toISOString(), data: {} };
       var names = ['members', 'sessions', 'inbody', 'ledger', 'kv'];
       for (var i = 0; i < names.length; i++) out.data[names[i]] = await fresh(names[i]);
       // 오늘 사용량(하루 요청 한도)은 그 기기의 것이라 백업에 담지 않는다
       // CRM 연결 열쇠·주소 확인 결과도 그 기기(그 주소)의 것이라 담지 않는다
-      if (own) out.dev = out.data.kv.filter(function (r) { return r && DEVICE_KV.indexOf(r.key) >= 0; });
       out.data.kv = out.data.kv.filter(function (r) { return r && DEVICE_KV.indexOf(r.key) < 0 && !/^mq:/.test(String(r.key)); });
       return out;
-    },
-    // 저장소에 없는 줄만 더한다(지워진 자료를 사본에서 채울 때). 같은 줄이 여럿이면 앞의 것을 쓴다. 더한 줄을 돌려준다
-    addMissing: async function (data) {
-      var put = {}, n = 0, names = Object.keys(data), i, s, have;
-      for (i = 0; i < names.length; i++) {
-        s = names[i]; have = {}; (await fresh(s)).forEach(function (r) { have[keyOf(s, r)] = 1; });
-        put[s] = data[s].filter(function (r) { var k = r ? keyOf(s, r) : null; if (k == null || have[k]) return false; have[k] = 1; return true; }); n += put[s].length;
-      }
-      if (n) await swap(put, {});
-      return put;
     },
     importAll: async function (dump) {
       if (!dump || dump.app !== 'ngpt' || !dump.data) throw new Error('이 앱의 백업 파일이 아닙니다');

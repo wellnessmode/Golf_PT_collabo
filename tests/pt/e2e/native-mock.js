@@ -209,7 +209,14 @@ function fakePhone(g, opt) {
     },
     awake: function (a) { D.awake = !!a.on; return {}; },
     share: function (a) { if (D.cancel) throw err('cancel'); P.out.push({ m: 'share', title: a.title, text: a.text, url: a.url }); return {}; },
-    save: function (a) { if (D.cancel) throw err('cancel'); P.out.push({ m: 'save', name: a.name, type: a.type, b64: a.b64 }); return {}; },
+    // 파일: 차례대로 이어 받고 끝 토막에서 창이 뜬다. 한 번에 너무 크게 넘기면 진짜 앱은 메모리가 모자라 꺼진다
+    save: function (a) {
+      var u = g.atob(a.b64 || ''), t = a.off ? parts['<save>'] : '';
+      if (u.length > 1048576) throw err('err', '너무 깁니다'); if (t == null || t.length !== (a.off || 0)) throw err('err', 'off');
+      if (!D.room) throw err('disk'); t += u; parts['<save>'] = t; if (a.end === false) return { size: t.length };
+      delete parts['<save>']; if (D.cancel) throw err('cancel');
+      P.out.push({ m: 'save', name: a.name, type: a.type, b64: g.btoa(t) }); return {};
+    },
     open: function (a) { P.out.push({ m: 'open', url: a.url }); return {}; }
   };
   P.handle = function (m) {   // m = {id, m, a} → 답을 reply 로 보낸다

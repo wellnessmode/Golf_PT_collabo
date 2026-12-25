@@ -13,7 +13,7 @@
   M.load = async function () {
     await DB.open();
     // 모두 읽은 뒤에 한꺼번에 바꾼다: 하나라도 읽지 못하면 던진다(못 읽은 것을 '없음'으로 보고 덮어쓰거나, 새것과 옛것이 섞이면 안 된다)
-    var set = await DB.kvGet('settings'), ms = await DB.all('members'), ss = await DB.all('sessions'), ib = await DB.all('inbody'), led = await DB.all('ledger');
+    var set = await DB.kvGet('settings'), ms = await DB.fresh('members'), ss = await DB.fresh('sessions'), ib = await DB.fresh('inbody'), led = await DB.fresh('ledger');
     S.set = Object.assign({}, DEF, set || {});
     // 녹음 구간은 3분 이상만 쓴다(서버 호출 수를 줄이기 위해). 예전 값이 더 짧으면 3분으로 올린다.
     if (!(Number(S.set.segSec) >= 180)) S.set.segSec = 180;

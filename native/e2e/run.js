@@ -91,8 +91,7 @@ function ticks(dir) {
     ok(d.ai === 'ok', '수업이 정리되었다', d.ex.join(', '));
     // 폰이 웹 화면의 저장소를 지워도 회원과 수업은 앱이 따로 둔 사본에서 되살아난다
     PHONE.hide(); await wait(6000); PHONE.show(); await go('wipe'); const w = await until((x) => heard('wiped')(x) || bad(x), 90000, '저장소 비우기');
-    if (!w.at) console.log('  -    자료의 사본을 두지 않는 앱이다: 되살리기는 보지 않는다');
-    else { const b = await until((x) => x.says.find((y) => y.k === 'ready' && y.rt > w.rt) || bad(x), 60000, '비운 뒤 첫 화면'); await wait(1500); shot('kept'); ok(b.was && b.members === w.members && b.sessions === w.sessions && b.left === w.left, '웹 저장소가 지워져도 회원·수업·남은 회차가 되살아난다', [w.members, w.sessions, w.left, b.members, b.sessions, b.left]); }
+    if (ok(w.at > 0, '회원·수업 자료의 사본을 폰 안에 두었다', w)) { const b = await until((x) => x.says.find((y) => y.k === 'ready' && y.rt > w.rt) || bad(x), 60000, '비운 뒤 첫 화면'); await wait(1500); shot('kept'); ok(b.was && b.members === w.members && b.sessions === w.sessions && b.left === w.left, '웹 저장소가 지워져도 회원·수업·남은 회차가 되살아난다', [w.members, w.sessions, w.left, b.members, b.sessions, b.left]); }
     ok(!s.complaints.length, '저장 서버 흉내가 본 잘못된 요청이 없다', s.complaints); const err = (await st()).says.filter((x) => x.k === 'error'); ok(!err.length, '화면에 오류가 없다', err);
   } catch (e) { failed++; console.log('  FAIL 멈춤: ' + e.message); shot('fail'); }
   srv.kill(); if (mic) mic.kill();
