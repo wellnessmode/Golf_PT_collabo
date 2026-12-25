@@ -168,7 +168,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122602;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122603;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -1366,6 +1366,9 @@ function handleVer(request, env) {
 
 // ── R2 객체 목록 (/__list) — 관리자 스토리지 진단·고아 파일 정리용. 관리자 인증 필수 ──
 // 응답: { objects:[{key,size,uploaded}], truncated, cursor }
+// 공용 열쇠로는 골프 앱의 파일만 보인다. 그 진단이 쓰는 것이 그뿐이다. PT 앱의 자료와 서버가 스스로 쓰는 자리는 관리자에게만 보인다
+const NOT_GOLF = ['__live/', '__meta/', 'pti/', 'ptm/', 'ptr/'];
+function notGolf(key) { return NOT_GOLF.some(function (p) { return key.indexOf(p) === 0; }); }
 async function handleList(request, env, url, L) {
   if (request.method !== 'GET') return json({ error: 'use GET' }, 405);
   const A = await authFor(request, env, L);
@@ -1377,9 +1380,16 @@ async function handleList(request, env, url, L) {
   setAuth(L, A, how);
   const cursor = url.searchParams.get('cursor') || undefined;
   const prefix = url.searchParams.get('prefix') || undefined;
-  const listed = await env.BUCKET.list({ cursor, prefix, limit: 1000 });
+  const own = how === 'legacy';
+  if (own && prefix && notGolf(prefix)) return authFail(L);
+  let listed = await env.BUCKET.list({ cursor, prefix, limit: 1000 }), all = listed.objects;
+  // 다음 장을 가리키는 값(cursor)이 보이지 않는 파일에서 끊기지 않게, 그 자리를 지나 골프 앱의 파일에서 끊는다
+  while (own && listed.truncated && listed.cursor && (!listed.objects.length || notGolf(listed.objects[listed.objects.length - 1].key))) {
+    listed = await env.BUCKET.list({ cursor: listed.cursor, prefix, limit: 1000 });
+    all = all.concat(listed.objects);
+  }
   return json({
-    objects: listed.objects.filter(function (o) { return o.key.indexOf('__live/') !== 0; }).map(function (o) {   // __live/ = 알림이 잠깐 쓰는 자리(기기 표식이 이름에 있다)
+    objects: all.filter(function (o) { return own ? !notGolf(o.key) : o.key.indexOf('__live/') !== 0; }).map(function (o) {   // __live/ = 알림이 잠깐 쓰는 자리(기기 표식이 이름에 있다)
       return { key: o.key, size: o.size, uploaded: o.uploaded ? new Date(o.uploaded).getTime() : null };
     }),
     truncated: !!listed.truncated,

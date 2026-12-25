@@ -254,6 +254,17 @@ async function golfDifferential() {
   await sameAsBefore('GET __meta 는 막힘', { method: 'GET', path: '/__meta/stt/2026-12-22' });
   await sameAsBefore('POST /db 꺼짐 → 410', { method: 'POST', path: '/db', headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'upsert', table: 'members', rows: [] }) });
   await sameAsBefore('GET /__list', { method: 'GET', path: '/__list', headers: { 'X-API-Key': KEY } });
+  await t('골프 앱의 저장소 목록: 공용 열쇠로는 골프 앱의 파일만 보이고, 관리자에게는 모두 보인다', async () => {
+    const worker = await loadNew(), env = baseEnv(), B = env.BUCKET, H = { 'X-API-Key': KEY }, put = (k) => B.put(k, 'x'), hidden = /^(?:__|pt[rmi]\/)/;
+    const golf = ['bay1/tm_bay1_1766400000000_scene.mp4', 'bay2/a_fo.mp4', 'hb/bay1.json', 'logo.png', 'orig/x.mov', 'ptx.json', 'rec/bay1_1766400000000_3.m4a']; for (const k of golf) await put(k);
+    for (let i = 0; i < 2300; i++) await put('ptm/TokTokTok0123456/s_1/e' + i + '.jpg'); for (const k of ['ptr/AbCdEfGhIjKlMnOpQrStUv.json', 'pti/AbCdEfGhIjKlMnOpQrStUv.json', '__meta/ptib.json', '__live/open/x']) await put(k);
+    // 골프 앱이 하는 대로 끝까지 읽는다(js/app_handlers.js 의 스토리지 진단)
+    const all = async (h, q, e) => { const got = []; let c = null, n = 0; do { const r = await call(worker, e || env, 'GET', '/__list?' + (q || '') + (c ? '&cursor=' + encodeURIComponent(c) : ''), { headers: h }); assert.equal(r.status, 200); if (h === H) assert.ok(!hidden.test(r.json.cursor || ''), '다음 장을 가리키는 값에도 이름이 없다'); r.json.objects.forEach((o) => got.push(o.key)); c = r.json.cursor; n++; } while (c && n < 60); return got; };
+    assert.deepEqual(await all(H), golf); assert.deepEqual(await all(H, 'prefix=p'), ['ptx.json']); assert.deepEqual(await all(H, 'prefix=bay'), golf.slice(0, 2));
+    for (const p of ['ptr/', 'ptm/', 'ptm/Tok', 'pti/', '__meta/', '__live/']) { const r = await call(worker, env, 'GET', '/__list?prefix=' + encodeURIComponent(p), { headers: H }); assert.equal(r.status, 401, p); assert.equal(r.text.indexOf('AbCd'), -1); }
+    const E = { ...env, ADMIN_KEY: 'admin-key-for-test' }, boss = await all({ 'X-Admin-Key': 'admin-key-for-test' }, '', E); assert.equal(boss.length, B.keys().length - 1); assert.ok(boss.includes('ptr/AbCdEfGhIjKlMnOpQrStUv.json') && !boss.some((k) => /^__live/.test(k)));
+    assert.equal((await call(worker, E, 'GET', '/__list', { headers: H })).status, 401, '관리자 열쇠를 넣으면 공용 열쇠로는 열리지 않는다(예전 그대로)');
+  });
   await sameAsBefore('POST /pt-auth ping', { method: 'POST', path: '/pt-auth', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ping' }) });
   await sameAsBefore('GET /pt-usage 인증 없음', { method: 'GET', path: '/pt-usage' });
   await sameAsBefore('GET /pt-ib 인증 없음', { method: 'GET', path: '/pt-ib' });
@@ -1026,7 +1037,7 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122602, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'] }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026122603, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'] }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');

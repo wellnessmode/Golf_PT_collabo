@@ -424,12 +424,13 @@ await sim('__live/ 와 알림 열쇠는 읽기·쓰기·지우기·목록 보기
       assert.ok(W.B._store.has(k) && Buffer.compare(W.B._store.get(k).buf, stored) === 0, p);
     }
   }
-  const l = await get(w, W.env, 'GET', '/__list', H); assert.equal(l.status, 200); assert.ok(l.json.objects.some((o) => o.key === VAPID) && !l.json.objects.some((o) => /^__live/.test(o.key)));
+  const l = await get(w, W.env, 'GET', '/__list', H); assert.equal(l.status, 200); assert.ok(!l.json.objects.some((o) => /^__/.test(o.key)), '공용 열쇠에는 서버가 쓰는 자리가 보이지 않는다');
+  const ad = await get(w, { ...W.env, ADMIN_KEY: 'admin-key-for-test' }, 'GET', '/__list', { 'X-Admin-Key': 'admin-key-for-test' }); assert.ok(ad.json.objects.some((o) => o.key === VAPID) && !ad.json.objects.some((o) => /^__live/.test(o.key)), '관리자에게도 폰의 표식은 보이지 않는다');
   for (const s of W.phones[0].secrets.concat(DEV, W.B.json(VAPID).d)) assert.equal(l.text.indexOf(s), -1, '목록에 비밀이나 폰의 표식이 없다');
 });
 await sim('골프 앱의 길은 그대로: 목록·올리기·받기·지우기·로그·없는 길의 답이 예전 워커와 같다', async (W) => {
   await W.send('hid', { run: RUN, n: 1 }); await W.to(10);   // 알림이 쓰는 자리가 있어도 골프 앱의 목록은 달라지지 않는다
-  const old = await loadBase(), was = { APP_API_KEY: KEY, BUCKET: fakeBucket() }; for (const k of W.B.keys().filter((x) => x.indexOf('__live/') !== 0)) was.BUCKET._store.set(k, W.B._store.get(k));
+  const old = await loadBase(), was = { APP_API_KEY: KEY, BUCKET: fakeBucket() }; for (const k of W.B.keys().filter((x) => x.indexOf('__') !== 0)) was.BUCKET._store.set(k, W.B._store.get(k));
   const H = { 'X-API-Key': KEY }, k = 'bay1/tm_bay1_1766800000_scene.mp4', body = new Uint8Array(3000).fill(5), strip = (r) => { const h = { ...r.headers }; delete h.etag; return { ...r, headers: h, text: r.text.replace(/"etag":"[^"]*"/g, ''), json: 0, logs: r.logs.map((x) => { const c = { ...x }; delete c.t; delete c.ms; return c; }) }; };
   for (const [m, p, h, b] of [['GET', '/__list', H], ['PUT', '/' + encodeURIComponent(k), { ...H, 'Content-Type': 'video/mp4' }, body], ['HEAD', '/' + k, {}], ['GET', '/' + k, { Range: 'bytes=0-99' }], ['GET', '/' + k, {}], ['GET', '/__list', H], ['DELETE', '/' + k, H], ['GET', '/' + k, {}],
     ['POST', '/stt', H, ''], ['POST', '/db', H, '{}'], ['GET', '/r/__ping', {}], ['OPTIONS', '/' + k, {}], ['DELETE', '/__meta/x', H], ['PUT', '/nope.txt', { ...H, 'Content-Type': 'text/plain' }, 'x'], ['GET', '/nope', {}]]) assert.deepEqual(strip(await get(W.iso[0], W.env, m, p, h, b)), strip(await get(old, was, m, p, h, b)), m + ' ' + p);
