@@ -21,6 +21,7 @@ import kotlin.math.sqrt
 class FaceView(c: Context) : View(c) {
     private var l = Look(Face.NONE)
     private var dim = false; private var safe = false; private var low = false
+    private var drawn = 0L                                   // 마지막으로 그린 때(분)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }       // 숫자가 바뀌어도 글이 흔들리지 않게
@@ -34,8 +35,11 @@ class FaceView(c: Context) : View(c) {
         // 화면을 읽어 주는 기능(TalkBack): 상태가 바뀔 때만 스스로 읽고, 흐르는 시간은 짚었을 때 읽는다
         accessibilityLiveRegion = if (x.face != l.face) ACCESSIBILITY_LIVE_REGION_POLITE else ACCESSIBILITY_LIVE_REGION_NONE
         if (contentDescription != x.say) contentDescription = x.say
+        // 어두운 화면은 1분에 한 번만 그린다. 폰의 말은 15초마다 닿지만, 멈춤처럼 보이는 것이 달라졌을 때만 그 자리에서 다시 그린다
+        val min = System.currentTimeMillis() / 60_000
+        val same = dim && this.dim && min == drawn && x.face == l.face && x.dead == l.dead
         l = x; this.dim = dim; this.safe = safe; this.low = low
-        invalidate()
+        if (!same) { drawn = min; invalidate() }
     }
 
     override fun onDraw(c: Canvas) {

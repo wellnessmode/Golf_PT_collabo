@@ -13,7 +13,7 @@ import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
-/** 알림의 글과 소리. 글은 native/README.md 의 표 그대로다. 회원 이름은 넣지 않는다 */
+/** 녹음 표시와 알림을 폰에 띄운다. 언제 어떤 글로 알릴지는 Alerts 가 정한다 */
 class Notes(private val c: Context) {
     private val nm = c.getSystemService(NotificationManager::class.java)
     private var alertId = (nm.activeNotifications.maxOfOrNull { it.id } ?: 0).let { if (it >= ALERTS) it - ALERTS + 1 else 0 }      // 꺼지기 전의 녹음기가 낸 것과 번호가 겹치지 않게
@@ -57,22 +57,12 @@ class Notes(private val c: Context) {
     }
 
     @SuppressLint("InlinedApi")                                                 // 안드로이드 10에는 없는 종류인데 ServiceCompat 이 알아서 뺀다
-    fun front(s: RecService) = ServiceCompat.startForeground(s, ONGOING, build(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+    fun front(s: RecService, snap: Snap? = null) = ServiceCompat.startForeground(s, ONGOING, build(snap), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
     fun ongoing(s: RecService?, snap: Snap) { if (s != null) nm.notify(ONGOING, build(snap)) }
 
     /** 같은 일로 다시 알릴 때는 앞의 것을 지우고 새로 낸다. 같은 알림을 고치기만 하면 워치가 다시 울리지 않을 수 있다 */
     fun alert(kind: String, nth: Int, s: Snap) {
-        val (title, text) = when (kind) {
-            Alerts.DEAD -> "소리가 들어오지 않습니다" to "마이크 전원과 연결을 확인하세요."
-            Alerts.END -> "수업 시간이 끝났습니다" to "앱을 열어 수업을 종료하세요. 녹음은 아직 켜져 있습니다."
-            Alerts.UNTIL -> "녹음을 껐습니다" to "수업이 끝난 지 오래되어 녹음을 껐습니다. 앱을 열어 마무리하세요."
-            else -> "녹음이 멈췄습니다" to when (s.cut) {
-                "call" -> "통화가 끝나면 이어서 녹음합니다. 이어지지 않으면 앱을 여세요."
-                "busy" -> "다른 앱이 마이크를 쓰고 있습니다. 그 앱을 닫거나 이 앱을 여세요."
-                "disk" -> "폰의 저장 공간이 모자랍니다. 사진이나 동영상을 지우면 이어집니다."
-                else -> "앱을 열고 녹음 표시를 확인하세요."
-            }
-        }
+        val (title, text) = Alerts.words(kind, s)
         clear(kind)
         val id = ALERTS + (alertId++ % 100)
         ids[kind] = id
@@ -81,7 +71,7 @@ class Notes(private val c: Context) {
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             // 수업 소리를 잃고 있는 때는 알람으로 알린다. 알람이 아니면 요즘 안드로이드가 스스로 약하게 하거나 소리 없이 두고(1분 안의 두 번째 알림,
             // 폰을 켜거나 비행기 모드를 끈 뒤 2분), 방해 금지에서도 감춘다. 무음 · 진동으로 둔 것은 알람이어도 그대로 따른다.
-            .setCategory(if (kind == Alerts.CUT || kind == Alerts.DEAD) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setCategory(if (kind == Alerts.CUT || kind == Alerts.DEAD || kind == Alerts.MISS) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setWhen(System.currentTimeMillis()).setShowWhen(true).setAutoCancel(true).setContentIntent(tap()).setGroup("$ALERT-$kind")
             // 워치 앱은 이 표가 붙은 알림만 워치로 넘어오지 않게 한다(wear 의 Hub). 끊김은 워치 앱이 스스로 알리기 때문이다. 워치 앱이 없으면 모두 넘어간다

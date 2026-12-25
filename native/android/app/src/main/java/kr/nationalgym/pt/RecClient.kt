@@ -50,6 +50,9 @@ class RecClient(private val c: Context, private val heard: (ev: String, d: Strin
 
     fun run(f: () -> Unit) { if (!closed) io.execute(f) }
 
+    /** 지금 상태를 물어 state 소식으로 알린다 */
+    fun renew() = run { try { val s = call("state", JSONObject()); main.post { if (!closed) heard("state", s) } } catch (e: Fail) { } }
+
     fun front(on: Boolean) {
         front = on
         run { try { call("front", JSONObject().put("on", on)) } catch (e: Fail) { } }
@@ -62,9 +65,8 @@ class RecClient(private val c: Context, private val heard: (ev: String, d: Strin
             b.linkToDeath({
                 synchronized(this) { if (port == b) port = null }
                 // 녹음기 프로세스가 꺼졌다. 다시 불러 지금 상태를 묻고(저장된 데까지 남아 있다) 웹 앱에 알린다.
-                run {
-                    try { call("front", JSONObject().put("on", front)); val s = call("state", JSONObject()); main.post { if (!closed) heard("state", s) } } catch (e: Fail) { }
-                }
+                run { try { call("front", JSONObject().put("on", front)) } catch (e: Fail) { } }
+                renew()
             }, 0)
         } catch (e: RemoteException) { port = null }
     }

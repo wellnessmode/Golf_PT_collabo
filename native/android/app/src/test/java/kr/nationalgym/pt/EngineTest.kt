@@ -53,6 +53,8 @@ class EngineTest {
         eng = Engine(store, time, { next().also { mics.add(it) } }, { room }) { ev.add(if (it.on) (if (it.cut == "") "on" else "cut:" + it.cut) else "off:" + it.end) }
     }
 
+    private var turn = 0
+    private fun set2() { ev.clear(); store = Store(File(tmp.root, "rec${++turn}")); eng = Engine(store, time, { next().also { mics.add(it) } }, { room }) { ev.add(if (it.on) "on" else "off") } }
     private fun start(until: Long = 3_600_000L, rid: String = "a") = eng.start(rid, t0, t0 + 3_000_000L, time.w + until, "")
     private fun run(ms: Long, step: Long = 100) { var left = ms; while (left > 0) { val d = minOf(step, left); time.go(d); eng.step(); left -= d } }
     private fun marks() = eng.snap.marks.map { "${it.k}@${it.o}" }
@@ -249,6 +251,21 @@ class EngineTest {
 
     private fun assertEquals(a: Long, b: Long, d: Long) = assertTrue("$a ~ $b", abs(a - b) <= d)
     private fun assertEquals(w: String, a: Long, b: Long, d: Long) = assertTrue("$w: $a ~ $b", abs(a - b) <= d)
+
+    @Test fun `녹음 실만 멈칫했고 마이크에는 다 쌓여 있으면 빠졌다고 하지 않는다`() {
+        // 한 번에 4초씩 읽는다. 쌓인 것을 다 읽기 전에 시계와 견주면 남은 만큼 빠진 것으로 보인다
+        for (stall in listOf(3_000L, 6_000L, 12_000L, 25_000L)) {
+            set2(); start(); run(10_000); time.go(stall); run(10_000)
+            assertEquals("$stall", listOf("start@0"), marks()); assertEquals(0, eng.snap.gap); assertEquals((20_000 + stall) * 16, eng.snap.total); assertEquals("$stall", listOf("on"), ev)
+        }
+    }
+
+    @Test fun `멈칫한 동안 마이크도 흘렸으면 흘린 만큼만 빠졌다고 적는다`() {
+        for (stall in listOf(6_000L, 12_000L)) {
+            set2(); start(); run(10_000); time.go(stall); mics.last().made += 2_000 * 16; run(10_000)          // 마이크에 쌓이다가 2초가 넘쳤다
+            assertEquals("$stall", 2, marks().size); assertEquals("back", eng.snap.marks[1].k); assertTrue("$stall ${eng.snap.gap}", abs(eng.snap.gap - 2_000) <= 101); assertEquals((18_000 + stall) * 16, eng.snap.total)
+        }
+    }
 
     @Test fun `사용자가 폰 시계를 바꾸면 다시 맞춘다`() {
         start(); run(10_000); time.w += 600_000; run(10_000)

@@ -157,6 +157,16 @@ class StoreTest {
         assertTrue("empty" in Store(root).purge(t0))
     }
 
+    @Test fun `다음에 지울 때를 안다`() {
+        val s = Store(root); assertEquals("녹음이 없으면 없다", null, s.due())
+        fun rec(rid: String, t: Long) { s.open(rid, 0, 0, 0); s.mark(t, "start"); put(s, 16_000); s.end(t + 1_000, "user") }       // t 부터 1초
+        rec("b", t0 + 50_000); rec("a", t0); rec("c", t0 + 90_000); val due = { t: Long -> t + 1_000 + Store.KEEP_MS + 1 }
+        assertEquals("가장 오래된 것", due(t0), s.due())
+        s.open("a", 0, 0, 0); assertEquals("켜져 있는 것은 치지 않는다", due(t0 + 50_000), s.due()); s.end(t0 + 1_000, "user")
+        assertEquals("그 앞에는 지우지 않는다", emptyList<String>(), s.purge(due(t0) - 1)); assertEquals("바로 그때 지운다", listOf("a"), s.purge(due(t0))); assertEquals("다음 것으로 넘어간다", due(t0 + 50_000), s.due())
+        assertEquals("앱을 다시 켜도 같다", due(t0 + 50_000), Store(root).due()); s.drop("b"); s.drop("c"); assertEquals(null, s.due())
+    }
+
     @Test fun `소리가 들어오기 전에 다시 켠 표시는 나중 것만 남는다`() {
         val s = Store(root); s.open("a", 1, 2, 3); s.mark(t0, "start"); s.end(t0 + 1, "err")
         s.open("a", 1, 2, 3); s.mark(t0 + 5_000, "start"); put(s, 160)

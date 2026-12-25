@@ -3,6 +3,10 @@ package kr.nationalgym.pt
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentProvider
@@ -15,6 +19,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Log
 import org.json.JSONObject
 
 /** 앞면 서비스(마이크). 이것이 서 있는 동안 화면을 꺼도, 다른 앱을 써도, 앱을 밀어서 닫아도 마이크를 쓸 수 있다. 일은 Recorder 가 한다 */
@@ -75,6 +80,7 @@ class RecProvider : ContentProvider() {
                 "drop" -> JSONObject().put("ok", Recorder.drop(rid))
                 "mics" -> Recorder.mics()
                 "front" -> { Recorder.front(a.getBoolean("on")); JSONObject() }
+                "missed" -> { Recorder.missed(rid); JSONObject() }
                 "renote" -> { Recorder.renote(); JSONObject() }
                 else -> throw Fail("err", "없는 이름: $method")
             }
@@ -95,7 +101,8 @@ class RecProvider : ContentProvider() {
 }
 
 /**
- * 녹음기가 살아 있는지 보는 알람. 녹음 중에는 30초마다 1분 30초 뒤로 미룬다. 미루지 못하면(프로세스가 통째로 꺼짐) 울려서 사람에게 알린다.
+ * 녹음기가 살아 있는지 보는 알람. 녹음 중에는 30초마다 50초 뒤로 미룬다. 미루지 못하면(프로세스가 통째로 꺼짐) 울려서 사람에게 알린다.
+ * 폰은 이런 알람을 남은 시간의 4분의 3까지 늦춘다. 그래도 1분 30초 안에는 울린다.
  * 시스템이 서비스를 되살려 주지 않는 폰(배터리 관리가 센 폰)을 위한 것이다.
  */
 class Watchdog : BroadcastReceiver() {
@@ -103,7 +110,25 @@ class Watchdog : BroadcastReceiver() {
 
     companion object {
         private fun pi(c: Context) = PendingIntent.getBroadcast(c, 1, Intent(c, Watchdog::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        fun arm(c: Context) = c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 90_000, pi(c))
+        fun arm(c: Context) = c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 50_000, pi(c))
         fun disarm(c: Context) = c.getSystemService(AlarmManager::class.java).cancel(pi(c))
+    }
+}
+
+/**
+ * 3일이 지난 녹음을 지우는 일. 회원에게 3일이 지나면 지운다고 약속하므로, 앱을 열지 않아도 때가 되면 폰이 이것만 잠깐 부른다. 알림도 앞면 서비스도 없다.
+ * 앱을 '강제 종료'했거나 폰이 깊이 재워 둔 동안에는 폰이 부르지 않는다. 그때는 앱을 다시 켤 때 지운다(Recorder.init).
+ */
+class Tidy : JobService() {
+    override fun onStartJob(p: JobParameters): Boolean { Recorder.tidy { jobFinished(p, false) }; return true }
+    override fun onStopJob(p: JobParameters) = false
+
+    companion object {
+        /** at(벽시계 ms)에 부르도록 맡긴다. 맡긴 일은 늘 하나다. 지울 것이 없으면(null) 거둔다 */
+        fun plan(c: Context, at: Long?) {
+            val js = c.getSystemService(JobScheduler::class.java)
+            if (at == null) { js.cancel(1); return }
+            try { js.schedule(JobInfo.Builder(1, ComponentName(c, Tidy::class.java)).setMinimumLatency((at - System.currentTimeMillis()).coerceAtLeast(1_000)).setPersisted(true).build()) } catch (e: RuntimeException) { Log.w("ngpt", "tidy", e) }      // 맡기지 못해도 녹음은 그대로 간다
+        }
     }
 }
