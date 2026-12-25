@@ -53,7 +53,7 @@ def watch(apk, pkg, name, phone, more=()):
     p = {x['name'].replace('android.permission.', '') for x in one('uses-permission')}; own = {x for x in p if x.startswith(pkg)}; check(name + ': 허용 목록', p - own == WNEED, '더 있는 것 %s, 없는 것 %s' % (sorted(p - own - WNEED), sorted(WNEED - p)))
     check(name + ': 백업하지 않음 · 디버거가 붙지 않음', a.get('allowBackup') == 'false' and 'dataExtractionRules' in a and 'fullBackupContent' in a and a.get('debuggable') != 'true')
     u = one('uses-sdk')[0]; ft = [x for x in one('uses-feature') if x.get('name') == 'android.hardware.type.watch']; check(name + ': 워치 앱(Wear OS 3부터)', u['minSdkVersion'] == '30' and u['targetSdkVersion'] == '36' and ft and ft[0].get('required') != 'false', '%s %s' % (u, ft))
-    check(name + ': 폰이 찾는 이름표', b'ngpt_watch' in subprocess.run([AAPT, 'dump', 'resources', apk], stdout=subprocess.PIPE).stdout)
+    r = subprocess.run([AAPT, 'dump', 'resources', apk], stdout=subprocess.PIPE).stdout.decode(); i = r.find('array/android_wear_capabilities'); check(name + ': 폰이 찾는 이름표', i > 0 and 'ngpt_watch' in r[i:i + 300], ' '.join(r[i:i + 160].split()) if i > 0 else '없음: ' + ' '.join(re.findall(r'resource 0x\w+ (\S+)', r)))
 
 rel, tri = sys.argv[1:3]
 look(rel, 'kr.nationalgym.pt', '정식판'); look(tri, 'kr.nationalgym.pt.trial', '시험판')
