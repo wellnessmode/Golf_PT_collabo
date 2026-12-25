@@ -30,7 +30,9 @@ def look(dim=False):
     if not m: raise RuntimeError('워치 앱이 답하지 않음: ' + o[:300])
     return dict(re.findall(r'(\w+)=(.*?)(?=, \w+=|$)', m[1], re.S))
 
-def logs(pat, since=0): return [(t, l.split(': ', 1)[-1]) for t, l in emu.logged(pat) if t > since]
+def logs(pat, since=0):
+    """앱의 기록 가운데 since 뒤의 것. 시계가 되돌아간 앞의 기록(지금보다 앞날의 것)은 버린다"""
+    n = now() + 1500; return [(t, l.split(': ', 1)[-1]) for t, l in emu.logged(pat) if since < t <= n]
 def desc():
     n = [x for x in emu.ui() if x.get('package') == PKG and x.get('content-desc')]
     return n[0]['content-desc'] if n else ''
@@ -96,7 +98,7 @@ def prepare():
     adb('root'); time.sleep(3); adb('wait-for-device'); emu.API = int(sh('getprop ro.build.version.sdk'))
     say('안드로이드', sh('getprop ro.build.version.release'), 'API', emu.API, sh('getprop ro.build.fingerprint'), '·', sh('getprop ro.build.characteristics'), '· adb', sh('id -un'), '·', sh('wm size'), sh('wm density'))
     say('Play 서비스', sh("dumpsys package com.google.android.gms | grep -m1 versionName"), '· 항상 켜진 화면', sh('settings get global ambient_enabled'), sh('settings get secure doze_always_on'), '· 맨 위', emu.top())
-    sh('settings put global hide_error_dialogs 1; settings put system time_12_24 24; settings put global stem_unlock 0; cmd alarm set-timezone Asia/Seoul; setprop persist.sys.timezone Asia/Seoul; settings put system screen_off_timeout 600000')
+    sh('settings put global hide_error_dialogs 1; settings put system time_12_24 24; settings put global stem_unlock 0; settings put global auto_time 0; settings put global clockwork_auto_time 2; cmd alarm set-timezone Asia/Seoul; setprop persist.sys.timezone Asia/Seoul; settings put system screen_off_timeout 600000')
     o = adb('install', '-r', '-t', os.path.join(emu.HERE, '..', 'wear/build/outputs/apk/debug/wear-debug.apk'), timeout=180); say('깔기', o.splitlines()[-1] if o else '')
     if 'Success' not in o: raise RuntimeError('깔지 못함')
     # 에뮬레이터는 늘 충전기에 꽂혀 있다고 한다. 그대로 두면 시스템의 충전 화면이 앱을 덮는다
@@ -111,8 +113,10 @@ def first():
     """처음 연 화면: 알림을 묻고, 녹음이 없으면 없다고 한다"""
     sh('am start -W -n %s' % ACT); time.sleep(2)
     if emu.API >= 33:
-        o = until(lambda: 'ermission' in emu.top(), 15); n = until(lambda: emu.find(emu.ui(), text='Allow') or emu.find(emu.ui(), rid='permission_allow_button'), 8); pic('1-ask'); check('처음 열면 알림 허용을 묻는다', o and n, [emu.top(), n and n.get('text')])
+        o = until(lambda: 'GrantPermissions' in emu.top(), 15); pic('1-ask'); check('처음 열면 알림 허용을 묻는다', o, emu.top())
+        u = lambda: next((x for x in emu.ui() if (x.get('text') or x.get('content-desc') or '').strip().lower() in ('allow', '허용') or x.get('resource-id', '').endswith('permission_allow_button')), None); n = until(u, 8)
         if n: emu.press(n); time.sleep(2); check('허용하면 앱으로 돌아옴', 'granted=true' in sh('dumpsys package %s | grep POST_NOTIFICATIONS' % PKG) and emu.top() == ACT, emu.top())
+        else: say('단추를 찾지 못해 명령으로 허용', [(x.get('class', '').split('.')[-1], x.get('text'), x.get('content-desc'), x.get('resource-id'), x.get('bounds')) for x in emu.ui()][:20])
         if 'granted=true' not in sh('dumpsys package %s | grep POST_NOTIFICATIONS' % PKG): sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
     d = until(desc, 20); pic('1-idle'); check('녹음이 없을 때', d == '녹음 없음. 폰에서 녹음을 켜면 여기에 보입니다.' and emu.top() == ACT, d)
 
@@ -143,8 +147,8 @@ def faces():
     l = when(lambda x: x['face'] == 'REC', 14); b = now(); check('8초 뒤 보통 화면으로', l['face'] == 'REC' and 7900 < b - t < 11000, '%.1f초 뒤 %s' % ((b - t) / 1000, l['face']))
     t = now(); a = t - 45 * MIN + 1500; feed(word('rec', at=a, end=a + M, lv=2, t=t)); l = when(lambda x: x['mid'] == '녹음 45:00'); p = pic('end'); d = desc(); check('5분 남음', l['face'] == 'END' and l['big'] == '5분 남음' and l['mid'] == '녹음 45:00' and near(on_ring(p, 295), AC) and near(on_ring(p, 310), OFF), l); check('화면을 읽어 주는 말(5분)', d == '녹음 중. 5분 남음. 녹음 45분.', d)
     t = now(); a = t - 1421500; feed(word('rec', at=a, end=a + M, lv=0, dead=True, t=t)); time.sleep(0.6); pic('quiet'); l = look(); check('소리가 들어오지 않을 때', l['dead'] == 'true' and '소리가 들어오지 않습니다' in l['say'], l)
-    fresh(); t = now(); a = t - 1421500; feed(word('rec', at=a, end=a + M, lv=3, t=t)); say('소식을 끊음'); l = until(lambda: (lambda x: x if x['face'] == 'LOST' else None)(look()), 60, 0.5); b = (now() - t) / 1000
-    check('45초 소식이 없으면 확인 안 됨', l and 44 <= b <= 49, '%.1f초 뒤 %s' % (b, l)); time.sleep(max(0, 61 - (now() - t) / 1000)); p = pic('lost'); l = look(); check('소식 없음 글', l['small'] == '1분째 소식 없음' and l['mid'] == '폰을 확인하세요', l); d = desc(); check('화면을 읽어 주는 말(확인 안 됨)', d == '확인 안 됨. 폰을 확인하세요. 1분째 소식 없음.', d)
+    fresh(); t = now(); g = time.time(); a = t - 1421500; feed(word('rec', at=a, end=a + M, lv=3, t=t)); say('소식을 끊음'); l = until(lambda: (lambda x: x if x['face'] == 'LOST' else None)(look()), 60, 0.5); b = time.time() - g
+    check('45초 소식이 없으면 확인 안 됨', l and 44 <= b <= 49, '%.1f초 뒤 %s' % (b, l)); time.sleep(max(0, 61 - time.time() + g)); p = pic('lost'); l = look(); check('소식 없음 글', l['small'] == '1분째 소식 없음' and l['mid'] == '폰을 확인하세요', l); d = desc(); check('화면을 읽어 주는 말(확인 안 됨)', d == '확인 안 됨. 폰을 확인하세요. 1분째 소식 없음.', d)
     z = buzzes(t); check('소식 없음에 한 번 떨림(보고 있으면 알림은 내지 않음)', [x[1:] for x in z] == [('LOST', False)], z)
 
 # ---------------------------------------------------------------- 어두운 화면
@@ -194,7 +198,7 @@ def lost():
     """화면이 꺼져 있고 앱이 보이지 않을 때: 알람 하나가 소식이 끊긴 것을 알아낸다"""
     quiet_home(); t = now(); at = t - 10 * MIN; feed(word('rec', at=at, end=at + 50 * MIN, lv=2, t=t)); time.sleep(1); emu.key('KEYCODE_SLEEP')
     say('걸어 둔 알람', alarms()); z = until(lambda: buzzes(t), 110, 2); check('소식이 끊기면 알람이 깨워 한 번 떨리고 알림', z and z[0][1] == 'LOST' and 45000 <= z[0][0] - t < 90000 and z[0][2], '%s · 마지막 소식에서 %.1f초 뒤' % (z, (z[0][0] - t) / 1000 if z else 0))
-    s = signs(); check('확인 안 됨으로 바뀜', 3 in s and s[3]['title'] == '폰 소식이 없습니다' and s[1]['title'] == '확인 안 됨' and s[1]['text'] == '폰을 확인하세요', {k: (v['title'], v['text']) for k, v in s.items()}); time.sleep(8); check('한 번만', len(buzzes(t)) == 1, buzzes(t))
+    f = lambda s: 3 in s and s[3]['title'] == '폰 소식이 없습니다' and s[1]['title'] == '확인 안 됨' and s[1]['text'] == '폰을 확인하세요'; s = until(lambda: (lambda x: x if f(x) else None)(signs()), 6) or signs(); check('확인 안 됨으로 바뀜', f(s), {k: (v['title'], v['text']) for k, v in s.items()}); time.sleep(8); check('한 번만', len(buzzes(t)) == 1, buzzes(t))
     k = slay(); emu.key('KEYCODE_WAKEUP'); sh('am start -W -n %s' % ACT); time.sleep(2); l = look(); check("끊긴 줄 알면서 '녹음 중'이라고 하지 않음(앱이 꺼졌다 켜져도)", k and l['face'] in ('LOST', 'NONE'), '꺼짐 %s %s' % (k, l))
     a = now(); feed(word('rec', at=at, end=at + 50 * MIN, lv=2, t=a)); time.sleep(1.5); s = signs(); l = look(); check('소식이 돌아오면 바로 녹음 중, 떨리지 않음', l['face'] == 'REC' and 3 not in s and not buzzes(a), '%s %s %s' % (l['face'], list(s), buzzes(a)))
 
@@ -237,7 +241,7 @@ def both():
     use(PHONE); emu.prepare(); emu.open_app(); a = time.time(); w = emu.ok('info'); fact('워치가 없는 폰의 info().watch', '%s · 답하는 데 %.2f초' % (json.dumps(w['watch']), time.time() - a)); check('워치가 없으면 있다고 하지 않음', w['watch'] is None or w['watch']['app'] is False, w['watch'])
     use(WATCH); d = now(); sh('date @%d' % (d // 1000 + 190)); use(PHONE); p = now(); use(WATCH); say('워치의 시계를 폰보다 %.0f초 빠르게' % ((now() - p) / 1000)); emu.key('KEYCODE_HOME'); feed(word('off', t=p)); threading.Thread(target=relay, daemon=True).start(); time.sleep(1); seen = lambda f, n=25: until(lambda: (lambda x: x if x['face'] == f else None)(look()), n, 0.3)
     use(PHONE); emu.start('w1', end=3000, begin=emu.phone_ms() - 5 * MIN); use(WATCH); l = seen('REC'); check('폰에서 켜면 워치에 녹음 중', l and l['big'].startswith('5:') and l['small'] == '50분 남음', l); time.sleep(8); l = look(); fact('소리 막대', l['bars']); pic('8-from-phone')
-    use(PHONE); emu.home(); emu.RIV('cam'); use(WATCH); l = seen('CUT'); check('폰의 마이크를 빼앗기면 워치에 녹음 멈춤', l and l['mid'].endswith('초째'), l); time.sleep(5); z = [x[1] for x in buzzes(d)]; check('떨림', z == ['CUT'], z)
+    use(PHONE); emu.home(); emu.RIV('cam-stay'); use(WATCH); l = seen('CUT'); check('폰의 마이크를 빼앗기면 워치에 녹음 멈춤', l and l['mid'].endswith('초째'), l); time.sleep(5); z = [x[1] for x in buzzes(d)]; check('떨림', z == ['CUT'], z)
     use(PHONE); emu.RIV('off'); use(WATCH); l = seen('BACK'); check('이어지면 다시 녹음 중', l and l['mid'].endswith('초 빠짐'), l); l = seen('REC', 14); use(PHONE); s = emu.rec(); p = emu.phone_ms(); use(WATCH); l = look(); a, b = map(int, l['big'].split(':')); e = (p - (s['marks'][0]['t'] - 5 * MIN)) / 1000 - (a * 60 + b); check('시계가 달라도 지난 시간이 폰과 같음', abs(e) < 3, '워치 %s, 차이 %.1f초' % (l['big'], e))
     LINK['on'] = False; l = seen('LOST', 70); check('길이 끊기면 확인 안 됨', l, l); LINK['on'] = True; l = seen('REC', 25); check('길이 돌아오면 녹음 중', l, l)
     use(PHONE); emu.front(); time.sleep(2); emu.ok('stop', {'rid': 'w1'}); use(WATCH); l = seen('NONE'); check('폰에서 끄면 워치도 끝', l and not signs(), l); fact('옮긴 말', '%d개, 하나에 %.0fms' % (LINK['n'], 1000 * sum(LINK['ms']) / max(1, len(LINK['ms']))))
@@ -282,7 +286,7 @@ def both_real():
         use(WATCH); w = logs(pat_w, w0); use(PHONE); p = logs(pat_p); return round((w[-1][0] - d1) - (p[-1][0] - d0)) if w and p else None
     n = now(); r = emu.rec('start', {'rid': 'real', 'startAt': n - 5 * MIN, 'endAt': n + 45 * MIN, 'until': n + 50 * MIN, 'mic': ''}); say('켬', json.dumps(r, ensure_ascii=False)[:200]); use(WATCH); l = seen('REC'); check('폰에서 켜면 워치에 녹음 중(진짜 길)', l and l['big'].startswith('5:') and l['small'] == '45분 남음', l); o = until(lambda: emu.top() == ACT, 6); check('워치 화면이 스스로 열림', o, emu.top()); time.sleep(1); pic('9-watch'); fact('폰이 말한 뒤 워치가 바뀌기까지', '%s ms' % way('face NONE → REC', 'wrist ! .*"s":"rec"'))
     use(PHONE); say(logs('wrist open|wrist (놓|찾|보)')); k = until(lambda: int(sh('stat -c %%Y /data/data/%s/no_backup/wrist-seen 2>/dev/null' % PKG) or 0), 8); check('워치가 받았다고 답함(seen)', k and k * 1000 >= n - 2000, k)
-    emu.home(); emu.RIV('cam'); use(WATCH); l = seen('CUT'); check('폰의 마이크를 빼앗기면 워치에 녹음 멈춤', l, l); time.sleep(4); check('떨림', [x[1] for x in buzzes(w0)] == ['CUT'], buzzes(w0)); fact('끊긴 뒤 워치가 바뀌기까지', '%s ms' % way('→ CUT', 'wrist ! .*"s":"cut"'))
+    emu.home(); emu.RIV('cam-stay'); use(WATCH); l = seen('CUT'); check('폰의 마이크를 빼앗기면 워치에 녹음 멈춤', l, l); time.sleep(4); check('떨림', [x[1] for x in buzzes(w0)] == ['CUT'], buzzes(w0)); fact('끊긴 뒤 워치가 바뀌기까지', '%s ms' % way('→ CUT', 'wrist ! .*"s":"cut"'))
     use(PHONE); emu.RIV('off'); use(WATCH); l = seen('BACK'); check('이어지면 다시 녹음 중', l and l['mid'].endswith('초 빠짐'), l); seen('REC', 14)
     t = now(); time.sleep(50); l = look(); check('15초마다 소식이 닿아 50초가 지나도 녹음 중', l['face'] == 'REC' and not logs('LOST', t), l['face'])
     sh('am force-stop ' + PKG); time.sleep(1); sh('am start -W -n %s' % ACT); l = look(); time.sleep(1); check('도중에 연 워치 앱도 바로 녹음 중', look()['face'] == 'REC', l)

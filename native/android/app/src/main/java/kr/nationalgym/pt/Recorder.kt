@@ -194,9 +194,7 @@ object Recorder {
         h.post {
             if (on) {
                 engine.kick(true)
-                // 배터리 사용이 '제한됨'인 동안 앱이 화면에서 사라지면 폰이 이 서비스를 앞면에서 내리고 마이크를 거둔다.
-                // '제한됨'을 풀어도 저절로 올라오지는 않아서, 앱을 열 때마다 다시 올린다. 그러지 않으면 다음에 화면을 끌 때 또 끊긴다.
-                if (engine.snap.on) service?.let { try { notes.front(it, engine.snap) } catch (e: RuntimeException) { Log.w(TAG, "front", e) } }
+                lift(); h.postDelayed({ if (visible) lift() }, 1_500)
                 store.purge(System.currentTimeMillis())
             }
             alerts.tick(engine.snap, SystemClock.elapsedRealtime(), visible)
@@ -205,6 +203,13 @@ object Recorder {
             else if (engine.snap.endAt == 0L || engine.snap.endAt > System.currentTimeMillis()) fell()
         }
     }
+
+    /**
+     * 배터리 사용이 '제한됨'인 동안 앱이 화면에서 사라지면 폰이 이 서비스를 앞면에서 내리고 마이크를 거둔다.
+     * '제한됨'을 풀어도 저절로 올라오지는 않아서, 앱을 열 때마다 다시 올린다. 그러지 않으면 다음에 화면을 끌 때 또 끊긴다.
+     * 폰은 앱이 맨 위에 있을 때 올린 것에만 뒤에서도 마이크를 쓰게 한다. 막 열리는 참에는 폰이 아직 맨 위로 치지 않을 때가 있어 조금 뒤에 한 번 더 올린다. 이미 올라가 있으면 아무 일도 없다.
+     */
+    private fun lift() { val s = service ?: return; if (engine.snap.on) try { notes.front(s, engine.snap) } catch (e: RuntimeException) { Log.w(TAG, "front", e) } }
 
     /** 앱이 화면에 없어 켜지 못했다(수업 시작을 누르자마자 폰을 잠갔을 때). 웹 화면은 앱이 다시 보이면 스스로 켠다. 그때까지 녹음되지 않는다는 것을 사람에게 알린다 */
     fun missed(rid: String) {

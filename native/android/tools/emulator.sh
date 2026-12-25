@@ -22,14 +22,18 @@ wait
 emulator -version 2>/dev/null | head -1; ls -la /dev/kvm; free -g | sed -n 2p; nproc
 echo no | avdmanager create avd -n t -k "$img" -d pixel_6 --force >/tmp/avd.log 2>&1 || cat /tmp/avd.log
 sed -i 's/^hw.audioInput.*/hw.audioInput=yes/' "$ANDROID_AVD_HOME/t.avd/config.ini"; grep -E "audio|camera|ramSize" "$ANDROID_AVD_HOME/t.avd/config.ini"
-nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -allow-host-audio -grpc 8554 -camera-back emulated -camera-front emulated -memory 3072 -cores 3 >/tmp/emulator.log 2>&1 &
-epid=$!
+go() { nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -allow-host-audio -grpc 8554 -camera-back emulated -camera-front emulated -memory 3072 -cores 3 ${1:-} >/tmp/emulator.log 2>&1 & epid=$!; }
+up() { [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+go
 echo "::endgroup::"
-s=$(date +%s)
-while [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; do
-  kill -0 $epid 2>/dev/null || { echo "에뮬레이터가 꺼짐"; tail -40 /tmp/emulator.log; exit 1; }
-  [ $(( $(date +%s) - s )) -gt 420 ] && { echo "부팅이 끝나지 않음"; tail -40 /tmp/emulator.log; exit 1; }
-  sleep 2
+# 보통 1분 안에 켜지는데, 켜지다 멎는 일이 가끔 있다. 3분을 기다려도 켜지지 않으면 끄고 처음부터 다시 켠다(두 번까지)
+for k in 1 2 3; do
+  s=$(date +%s)
+  until up || ! kill -0 $epid 2>/dev/null || [ $(( $(date +%s) - s )) -gt 180 ]; do sleep 2; done
+  up && break
+  echo "켜지지 않음($k번째)"; tail -n 30 /tmp/emulator.log
+  [ $k = 3 ] && exit 1
+  kill -9 $epid 2>/dev/null; sleep 4; rm -f "$ANDROID_AVD_HOME"/t.avd/*.lock; go -wipe-data
 done
 echo "부팅 $(( $(date +%s) - s ))초"; grep -i -E "audio|error" /tmp/emulator.log | head -8
 sleep 8; adb shell input keyevent 82
@@ -38,7 +42,10 @@ if [ "$what" = app ]; then
   # 옛 웹뷰(115 이하)는 갓 켠 에뮬레이터에서 Play 서비스가 다시 켜질 때 함께 꺼진다. 까닭은 emu.py 의 prepare 에 적었다
   adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; v=$(adb shell dumpsys webviewupdate | sed -n 's/.*Current WebView package.*(\([a-z.]*\), \([0-9]*\).*/\2/p' | head -1)
   [ "${v:-999}" -ge 100 ] && [ "${v:-999}" -lt 116 ] && adb shell pm disable com.google.android.gms/.fonts.provider.FontsProvider
+  # 갓 켠 에뮬레이터는 마이크를 처음 여는 데 2초까지 걸린다. 시험용 앱으로 한 번 열었다 닫아 둔다
+  adb install -r -t "$here/../rival/build/outputs/apk/debug/rival-debug.apk" | tail -n 1; r=kr.nationalgym.pt.rival; adb shell "pm grant $r android.permission.RECORD_AUDIO; am start -W -n $r/.RivalActivity --es src mic; sleep 5; am force-stop $r; pm uninstall $r; logcat -d -s rival:I | tail -n 2"
   bash "$here/../../e2e/android.sh" "$out" "$min"; code=$?
+  echo "==== 앱 기록 ===="; adb logcat -d -s ngpt:* | grep -v wrist | cut -c1-260 | tail -n 60
 else python3 "$here/emu.py" "$what" --min "$min" --out "$out"; code=$?; fi
 for f in "$out"/*.jpg; do [ -f "$f" ] && bash "$here/../../tools/logfile.sh" "$f" "$api-$what-$(basename "$f")"; done
 adb emu kill >/dev/null 2>&1; sleep 2; kill $epid 2>/dev/null

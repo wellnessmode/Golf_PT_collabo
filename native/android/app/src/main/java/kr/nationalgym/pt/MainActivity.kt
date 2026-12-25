@@ -309,8 +309,9 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(box, FrameLayout.LayoutParams(-1, -1))
         cover = box
+        web?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS      // 안내에 가려진 글(서버의 오류 글 따위)을 화면 읽기(TalkBack)가 읽지 않게
     }
-    private fun uncover() { cover?.let { root.removeView(it) }; cover = null }
+    private fun uncover() { cover?.let { root.removeView(it) }; cover = null; web?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO }
 
     // ---- 뒤로 ----
 
