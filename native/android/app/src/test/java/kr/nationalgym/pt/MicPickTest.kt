@@ -32,6 +32,18 @@ class MicPickTest {
         assertEquals("폰 마이크가 켜지지 않으면 그대로 알린다", "err", assertThrows(SourceError::class.java) { p.open({ listOf(phone) }, "", { }) { throw SourceError("err", "") } }.why)
     }
 
+    @Test fun `폰 마이크까지 켜지지 않으면 바깥 마이크 탓으로 돌리지 않는다`() {
+        val all = listOf(usb(5), phone); var down = true; val tried = ArrayList<Int>()
+        fun open() = p.open({ all }, "", { }) { tried.add(it.key); if (down) throw SourceError("busy", "") else it.id }
+        assertEquals("busy", assertThrows(SourceError::class.java) { open() }.why); assertEquals(listOf(5, 5, 5, 1), tried)
+        down = false; assertEquals("usb:R", open())
+    }
+
+    @Test fun `줄이 헐거워 켤 때마다 새로 꽂힌 것이 되어도 붙들리지 않는다`() {
+        var n = 100; var waited = 0L
+        assertEquals("phone", p.open({ listOf(usb(n++), phone) }, "", { waited += it }) { if (it.ext) throw SourceError("err", "") else it.id }); assertEquals(1_000L, waited)
+    }
+
     @Test fun `켜져 있는데 아무것도 주지 않으면 바로 넘어가고, 잘 되던 것은 한두 번 끊겨도 계속 쓴다`() {
         p.failed(usb(5)); p.failed(usb(5)); assertEquals("usb:R", p.pick(listOf(usb(5), phone), "").id)
         p.works(usb(5)); p.failed(usb(5)); p.failed(usb(5)); assertEquals("usb:R", p.pick(listOf(usb(5), phone), "").id)

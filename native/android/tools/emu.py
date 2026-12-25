@@ -2,7 +2,7 @@
 """에뮬레이터에서 앱을 실제로 돌려 보는 시험. 파이썬에 처음부터 들어 있는 것만 쓴다.
 
 쓰는 법: python3 emu.py <묶음> [--min 분] [--out 폴더]
-  keep    녹음이 이어지는가: 홈 · 다른 앱 · 화면 끔 · 잠든 폰(doze) · 앱을 밀어서 닫기
+  keep    녹음이 이어지는가: 홈 · 다른 앱 · 화면 끔 · 잠든 폰(doze) · 앱을 밀어서 닫기 · 마이크를 꽂고 뺌
   cut     끊김과 이어짐: 통화 · 다른 녹음 앱 · 마이크 사용 끄기 · 녹음기 꺼짐 · 화면 쪽 꺼짐 · 시각 알림
   page    화면: 허용 묻기 · 바깥 링크 · 창 · 자판 · 뒤로 · 인터넷 없음 · 파일 · 공유
   old     웹뷰가 오래되어 화면을 열 수 없는 에뮬레이터(안드로이드 10~12): 안내 화면과, 화면 없이 부리는 녹음기
@@ -308,8 +308,8 @@ def keep(minutes):
     th = threading.Thread(target=lambda: (time.sleep(0.7), shot('0-splash'))); th.start(); open_app(); th.join()
     i = P.js('return T.info;'); fact('폰 정보', json.dumps(i, ensure_ascii=False))
     shot('1-app')
-    r = start(rid); check('켜짐', 'ok' in r and r['ok']['on'] and r['ok']['cut'] == '', json.dumps(r, ensure_ascii=False)[:300]); sound_on(state)
-    mark = state()['marks'][0]; t0 = mark['t']
+    a = phone_ms(); r = start(rid); check('켜짐', 'ok' in r and r['ok']['on'] and r['ok']['cut'] == '', json.dumps(r, ensure_ascii=False)[:300]); sound_on(state)
+    mark = state()['marks'][0]; t0 = mark['t']; fact('켜 달라고 한 때부터 첫 소리까지', '%.1f초' % ((t0 - a) / 1000))
     rec = pid(PKG + ':rec'); c0 = cpu(rec); m0 = phone_ms()
     # 5초마다 폰에 저장된 크기를 재서, 어느 순간에도 멈추지 않는지 본다
     log, stop = [], threading.Event()
@@ -369,6 +369,49 @@ def keep(minutes):
     fact('시각 맞춤(sync) 표시와 샘플 시계의 차이', json.dumps([round(x['t'] - t0 - x['o'] / 16) for x in s['marks']]) + ' ms')
     whole(rid, s)
     packs(rid, s)
+    part('마이크를 꽂고 뺌', plug)
+
+# ---------------------------------------------------------------- 마이크를 꽂고 뺌
+
+def jack(on):
+    """에뮬레이터의 이어폰 단자에 마이크 달린 이어폰을 꽂거나 뺀다. 폰이 진짜로 알아차리고 앱에 알린다"""
+    return emu('event', 'send', 'EV_SW:SW_HEADPHONE_INSERT:%d' % on, 'EV_SW:SW_MICROPHONE_INSERT:%d' % on, 'EV_SYN:0:0')
+def declare(module):
+    """에뮬레이터의 소리 장치 목록에는 유선 마이크가 없다. 목록 파일의 module 에 하나 적은 것을 덮어씌우고(root) 소리 서버를 꺼서 다시 읽게 한다"""
+    sh('for i in 1 2 3; do umount /vendor/etc/r_submix_audio_policy_configuration.xml /vendor/etc/primary_audio_policy_configuration.xml; done 2>/dev/null')
+    f = sh("grep -rl 'module name=\"%s\"' /vendor/etc /odm/etc 2>/dev/null | head -1" % module); x = sh('cat ' + f) if f else ''
+    y = x.replace('</devicePorts>', '<devicePort tagName="Plug Mic" type="AUDIO_DEVICE_IN_WIRED_HEADSET" role="source"/></devicePorts>', 1); y = re.sub(r'(<route type="mix" sink="(?:primary|r_submix) input"\s*sources=")', r'\1Plug Mic,', y, count=1)
+    if y.count('Plug Mic') == 2:
+        p = os.path.join(OUT, 'plug.xml'); open(p, 'w').write(y); adb('push', p, '/data/local/tmp/plug.xml'); say(f, sh('chmod 644 /data/local/tmp/plug.xml; chcon u:object_r:vendor_configs_file:s0 /data/local/tmp/plug.xml; mount -o bind /data/local/tmp/plug.xml %s; grep -c Plug %s' % (f, f)))
+    else: say('소리 장치 목록을 고치지 못함', module, f, len(x))
+    p = pid('audioserver'); sh('kill -9 ' + p); until(lambda: pid('audioserver') not in ('', p), 15); return y.count('Plug Mic') == 2 and (until(lambda: 'Plug Mic' in sh('dumpsys media.audio_policy'), 10) or True)
+def plug():
+    """유선 마이크를 꽂으면 그것으로, 빼면 폰 마이크로 바꾸어 이어 가는가. 꽂혀 있지만 폰이 열지 못하는 마이크에 붙들리지 않는가.
+    그 준비로 소리 서버를 껐다 켜는데, 진짜 폰에서도 가끔 있는 일이라 녹음을 켜 둔 채로 해서 스스로 이어지는지도 본다"""
+    rid = 'plug'; r = start(rid); check('켜짐(마이크 꽂기 시험)', 'ok' in r and r['ok']['on'], r.get('err', '')); time.sleep(4)
+    off = lambda s: s['marks'][-1]['t'] + (s['total'] - s['marks'][-1]['o']) / 16 - s['now']                      # 마지막 표시부터 센 시각과 지금의 차이(ms)
+    hole = lambda s: (lambda a, b: (b['t'] - a['t'] - (b['o'] - a['o']) / 16) / 1000)(*s['marks'][-2:]) if len(s['marks']) > 1 else 0
+    def moved(name, ext, n, a):
+        """a 때 한 일로 표시가 n 개보다 늘며 ext 인 마이크로 옮겨 가고, 그 뒤로도 시각이 맞는가"""
+        s = until(lambda: (lambda x: x if x['cut'] == '' and x['ext'] == ext and len(x['marks']) > n else None)(rec()), 15, 0.1); d = 0
+        if s: d = (s['marks'][-1]['t'] - a) / 1000; time.sleep(3)
+        s = rec(); return check(name, s['on'] and s['cut'] == '' and len(s['marks']) > n and s['label'] == ('유선 마이크' if ext else '폰 내장 마이크') and hole(s) < 3 and abs(off(s)) < 1500, '%.1f초 만에 %s, 빠진 시간 %.2f초, 3초 뒤 시각 차이 %.0fms, 켠 길 %s' % (d, s['label'], hole(s), off(s), [l.split(': ', 1)[-1] for t, l in logged(' mic ') if t > a][:4]))
+    def now(): return len(rec()['marks']), phone_ms()
+    for module in ('r_submix', 'primary'):                          # 앞의 것은 열리는 마이크(빈 소리), 뒤의 것은 폰이 열지 못하는 마이크가 된다
+        a = phone_ms(); have = declare(module); s = until(lambda: (lambda x: x if x['cut'] == '' and x['now'] - a > 5000 and abs(off(x)) < 1500 else None)(rec()), 40, 0.5)
+        check('소리 서버가 꺼졌다 켜져도 스스로 이어짐', s and s['on'] and s['rid'] == rid, '빠진 시간 %.2f초, 표시 %d개' % (hole(s), len(s['marks'])) if s else json.dumps(rec(), ensure_ascii=False)[:300])
+        w = now(); m = have and (jack(1), until(lambda: [x for x in ok('mics') if x['id'] == 'wired'], 12))[1]
+        if not m:
+            fact('마이크를 꽂고 뺌', '이 에뮬레이터에서는 흉내 내지 못함(%s, 목록에 넣음 %s) · %s' % (module, bool(have), sh("getevent -lp 2>/dev/null | grep -A3 SW_ | tr -s ' ' | head -6; logcat -d | grep -iE 'WiredAccessory|setWiredDevice|Plug Mic|checkInputsForDevice' | tail -6"))); jack(0); continue
+        if module == 'r_submix':
+            moved('유선 마이크를 꽂으면 그것으로 바꾸어 이어 감', True, *w)
+            w = now(); start(rid, mic='phone'); moved('꽂은 채로 폰 마이크를 고르면 폰 마이크로', False, *w)
+            w = now(); start(rid); moved('다시 폰이 정하게 하면 꽂은 마이크로', True, *w)
+            w = now(); jack(0); moved('빼면 폰 마이크로 이어 감', False, *w)
+        else:
+            moved('폰이 열지 못하는 마이크를 꽂으면 폰 마이크로 이어 감', False, *w); check('그런 마이크는 목록에서도 고른 것으로 보이지 않음', [x['id'] for x in ok('mics') if x['cur']] == ['phone'], ok('mics'))
+            jack(0); time.sleep(4); s = rec(); check('그 마이크를 빼도 이어짐', s['on'] and s['cut'] == '' and not s['ext'] and abs(off(s)) < 1500, '%s, 표시 %d개, 시각 차이 %.0fms' % (s['label'], len(s['marks']), off(s)))
+    s = ok('stop', {'rid': rid}); t, n = disk(rid); check('꽂고 뺀 녹음이 모두 남음', s['total'] == n and s['end'] == 'user', 'total=%d 파일=%d 표시 %s' % (s['total'], n, [x['k'] for x in s['marks']])); ok('drop', {'rid': rid})
 
 def whole(rid, s):
     a, n, t = b'', 0, time.time()

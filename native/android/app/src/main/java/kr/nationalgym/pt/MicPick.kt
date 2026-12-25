@@ -21,13 +21,14 @@ class MicPick {
     @Synchronized fun failed(i: MicItem, dead: Boolean = false) { if (i.ext) fails[i.key] = if (dead) TRIES else (fails[i.key] ?: 0) + 1 }
     @Synchronized fun works(i: MicItem) { fails.remove(i.key) }
 
-    /** 될 때까지 차례로 켜 본다. 통화나 허용 때문에 안 되는 것은 어느 마이크나 같으므로 그만둔다 */
+    /** 될 때까지 차례로 켜 본다. 통화나 허용 때문이거나 폰 마이크까지 안 되면 그 마이크 탓이 아니므로 없던 일로 한다 */
     fun <T> open(list: () -> List<MicItem>, want: String, pause: (Long) -> Unit, f: (MicItem) -> T): T {
+        val bad = ArrayList<MicItem>()
         while (true) {
-            val i = pick(list(), want)
+            val all = list(); val i = if (bad.size > TRIES) all.last() else pick(all, want)      // 줄이 헐거워 자꾸 새로 꽂히는 마이크에 붙들리지 않게 한다
             try { return f(i) } catch (e: SourceError) {
-                if (!i.ext || e.why == "call" || e.why == "perm") throw e
-                failed(i); pause(250)                               // 갓 꽂은 마이크는 조금 뒤에야 켜지기도 한다
+                if (!i.ext || e.why == "call" || e.why == "perm") { bad.forEach { works(it) }; throw e }
+                bad.add(i); failed(i); pause(250)                   // 갓 꽂은 마이크는 조금 뒤에야 켜지기도 한다
             }
         }
     }
