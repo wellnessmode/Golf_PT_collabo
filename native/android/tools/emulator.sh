@@ -16,12 +16,13 @@ sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 ( yes 2>/dev/null | sdkmanager --install "emulator" "$img" >/tmp/sdk.log 2>&1; ls "$ANDROID_HOME/${img//;//}/system.img" || tr '\r' '\n' </tmp/sdk.log | tail -20 ) &
 # 꾸러미 서버가 답하지 않아 끝없이 기다리던 일이 있어, 멈추면 끊고 다시 한다
 ( for n in 1 2 3; do command -v ffmpeg >/dev/null && break; sudo timeout 60 apt-get update -q >/dev/null 2>&1; sudo timeout 150 apt-get install -y -q --no-install-recommends ffmpeg >/tmp/apt.log 2>&1 || tail -5 /tmp/apt.log; done ) &
-[ -n "${NGPT_MIC:-}" ] && { pip install --break-system-packages -q grpcio grpcio-tools >/tmp/pip.log 2>&1 || tail -5 /tmp/pip.log; } &
+# 에뮬레이터 마이크에 소리를 넣는 데 쓴다(mic.py). 없어도 시험은 돈다
+case $what in keep|old) timeout 120 pip install --break-system-packages -q grpcio grpcio-tools >/tmp/pip.log 2>&1 || tail -5 /tmp/pip.log;; esac &
 wait
 emulator -version 2>/dev/null | head -1; ls -la /dev/kvm; free -g | sed -n 2p; nproc
 echo no | avdmanager create avd -n t -k "$img" -d pixel_6 --force >/tmp/avd.log 2>&1 || cat /tmp/avd.log
 sed -i 's/^hw.audioInput.*/hw.audioInput=yes/' "$ANDROID_AVD_HOME/t.avd/config.ini"; grep -E "audio|camera|ramSize" "$ANDROID_AVD_HOME/t.avd/config.ini"
-nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim ${NGPT_EMU--allow-host-audio} -grpc 8554 -camera-back emulated -camera-front emulated -memory 3072 -cores 3 >/tmp/emulator.log 2>&1 &
+nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -allow-host-audio -grpc 8554 -camera-back emulated -camera-front emulated -memory 3072 -cores 3 >/tmp/emulator.log 2>&1 &
 epid=$!
 echo "::endgroup::"
 s=$(date +%s)
@@ -32,11 +33,8 @@ while [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '
 done
 echo "부팅 $(( $(date +%s) - s ))초"; grep -i -E "audio|error" /tmp/emulator.log | head -8
 sleep 8; adb shell input keyevent 82
-# 이 컴퓨터에는 소리 장치가 없어 에뮬레이터 마이크는 빈 소리만 준다. 1초마다 '딱' 소리를 넣어 주면 마이크 길까지 진짜로 시험하는 셈이다.
-mic=; [ "${NGPT_MIC:-}" = 1 ] && { python3 "$here/mic.py" 8554 >/tmp/mic.log 2>&1 & mic=$!; }
 
 python3 "$here/emu.py" "$what" --min "$min" --out "$out"; code=$?
-[ -n "$mic" ] && { echo "마이크에 소리 넣기: $(kill -0 $mic 2>/dev/null && echo 넣는 중)"; tail -12 /tmp/mic.log; kill $mic 2>/dev/null; }
 for f in "$out"/*.jpg; do [ -f "$f" ] && bash "$here/../../tools/logfile.sh" "$f" "$api-$what-$(basename "$f")"; done
 adb emu kill >/dev/null 2>&1; sleep 2; kill $epid 2>/dev/null
 exit $code
