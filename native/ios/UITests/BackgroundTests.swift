@@ -3,7 +3,7 @@ import XCTest
 /// 화면을 떠나도, 다른 앱을 써도, 잠가도 녹음이 이어지는가
 final class BackgroundTests: Base {
     func testKeepsRecording() throws {
-        let mins = Double(env["NG_MINUTES"] ?? "") ?? 5
+        let mins = Double(Base.env["NG_MINUTES"] ?? "") ?? 5
         launch(["-ngSynth", "1"]); try ready()
         let t0 = macNow
         try record("bg1", end: mins * 60 + 600, until: mins * 60 + 1500)

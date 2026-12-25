@@ -3,8 +3,8 @@ import XCTest
 /// 시뮬레이터 시험의 바탕. 맥에서 도는 시험 서버(tests/server.py)를 거쳐 화면(웹)과 맥에 일을 시킨다.
 class Base: XCTestCase {
     let app = XCUIApplication(), board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    static let host = "http://localhost:8088"
-    var env: [String: String] { ProcessInfo.processInfo.environment }
+    static let env = ProcessInfo.processInfo.environment
+    static let host = "http://localhost:" + (env["NG_PORT"] ?? "8088")
 
     override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 5400 }
 
