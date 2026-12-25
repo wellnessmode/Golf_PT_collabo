@@ -1,7 +1,9 @@
 # 설치형 PT 앱(아이폰 · 애플워치) 만들기와 시험.
 #   - native/ios · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 앱스토어나 앱 주소에 아무것도 올리지 않는다.
-#   - 시험은 시뮬레이터에서 가짜 자료로만 한다. 커밋 설명에 [long] 이 있으면 50분 녹음까지 한다.
+#   - 시험은 시뮬레이터에서 가짜 자료로만 한다. 보통은 잠근 채 5분 녹음하기와 앱이 갑자기 꺼졌을 때만 본다(15분 안팎).
+#     커밋 설명에 [full] 이 있으면 모든 시험, [long] 이 있으면 50분 녹음, [ui:이름,이름] 이 있으면 그 시험만 한다.
+#     [ios27] 이 있으면 iOS 27 시뮬레이터가 있는 맥에서 한다.
 name: Native iOS (build & test)
 
 on:
@@ -29,29 +31,29 @@ env:
   HOMEBREW_NO_ENV_HINTS: '1'
 
 jobs:
-  # 이 계정은 맥을 한 번에 한 대만 빌릴 수 있어, 여러 작업으로 나누지 않고 한 대에서 시뮬레이터 두 대를 나란히 돌린다.
   ios:
     name: 만들기와 시뮬레이터 시험
-    runs-on: macos-latest
+    # 이 계정은 맥을 한 번에 한 대만 빌릴 수 있어 여러 작업으로 나누지 않는다. 시뮬레이터를 켜는 동안 앱을 만들면 둘 다 몇 배로 느려지므로 차례대로 한다.
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios27]') && 'xcode-27' || 'macos-latest' }}
     timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
-      - name: 준비(시뮬레이터 켜기, 도구)
+      - name: 준비
         env:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           python3 native/ios/tools/check.py
           ruby -ryaml -e 'YAML.load_file(".github/workflows/native-ios-release.yml")["jobs"].each_value { |j| j["steps"].each { |s| next unless s["run"]; IO.popen(["/bin/bash", "-n"], "w") { |b| b.write s["run"] }; abort "올리는 작업의 글이 틀림: " + s["name"].to_s unless $?.success? } }; puts "올리는 작업의 글 확인됨"'
-          xcodebuild -version; sysctl -n hw.ncpu hw.memsize
-          # 처음 켜는 데 4분쯤 걸린다. 앱을 만드는 동안 뒤에서 켜 둔다.
-          for n in a b; do mkdir -p out/$n; nohup bash native/ios/tools/sim.sh boot $n > out/$n/boot.log 2>&1 & done
+          # iOS 27 용 맥에서는 가장 새 정식 Xcode 를 쓴다
+          new=$(ls -d /Applications/Xcode_27.2.app 2>/dev/null || true); if [ -n "$new" ]; then echo "DEVELOPER_DIR=$new" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$new"; fi
+          xcodebuild -version; sw_vers -productVersion; sysctl -n hw.ncpu hw.memsize
           brew install --quiet xcodegen
-          # 커밋 설명에 [long] 이 있으면 50분 녹음, [ui:이름,이름] 이 있으면 그 시험만
-          if printf '%s' "$MSG" | grep -q '\[long\]'; then echo "NG_MINUTES=50" >> "$GITHUB_ENV"; else echo "NG_MINUTES=5" >> "$GITHUB_ENV"; fi
-          a="PTUITests/BackgroundTests PTUITests/WebTests/testSleepsWithoutRecording PTUITests/MicTests PTLogTests"; b="PTUITests/BreakTests PTUITests/KillTests PTUITests/WebTests"
+          t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground PTLogTests"; m=5
+          if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; fi
+          if printf '%s' "$MSG" | grep -q '\[long\]'; then t="PTUITests/BackgroundTests"; m=50; fi
           only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
-          if [ -n "$only" ]; then a=""; b=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
-          echo "TESTS_A=$a" >> "$GITHUB_ENV"; echo "TESTS_B=$b" >> "$GITHUB_ENV"; echo "a: $a"; echo "b: $b"
+          if [ -n "$only" ]; then t=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
+          echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분"
       - name: 계산 꾸러미 시험(저장, 끊김, 알림 글, 주소)
         run: swift test --package-path native/ios/Core 2>&1 | grep -E "error|warning|NG |Executed|failed" | head -60
       - name: 시험판 만들기(아이폰 앱 · 카드 · 워치 앱)
@@ -67,17 +69,15 @@ jobs:
           # 애플 계정이 없으므로 여기서 멈추는 것이 맞다. 묶음과 설정이 올릴 수 있는 꼴인지(계정·인증서 말고 다른 잘못이 없는지)만 본다.
           python3 native/ios/tools/export.py 0000000000 export out/export.plist
           xcodebuild -exportArchive -archivePath out/PTLog.xcarchive -exportOptionsPlist out/export.plist -exportPath out/ipa 2>&1 | grep -E "error|\*\*" | sort -u | head -12 || true
-      - name: 시뮬레이터 준비
+      - name: 시뮬레이터 켜고 앱 넣기
         run: |
           system_profiler SPAudioDataType | sed -n 1,40p
-          p=native/ios/build/Build/Products
-          bash native/ios/tools/sim.sh ready a $p 8088 & x=$!; bash native/ios/tools/sim.sh ready b $p 8089 & y=$!; wait $x; wait $y
+          bash native/ios/tools/sim.sh boot a
+          bash native/ios/tools/sim.sh ready a native/ios/build/Build/Products 8088
       - name: 시뮬레이터 시험
-        run: |
-          p=native/ios/build/Build/Products; x=0; y=0
-          run() { [ -n "$3" ] || return 0; bash native/ios/tools/sim.sh test "$1" $p "$2" $3; }
-          run a 8088 "$TESTS_A" & i=$!; run b 8089 "$TESTS_B" & j=$!
-          wait $i || x=$?; wait $j || y=$?; echo "a=$x b=$y"; [ "$x$y" = 00 ]
+        run: bash native/ios/tools/sim.sh test a native/ios/build/Build/Products 8088 $TESTS
       - name: 결과
         if: always()
-        run: for n in a b; do [ ! -f out/$n/test.log ] || bash native/ios/tools/sim.sh show $n; done; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head
+        run: |
+          [ ! -f out/a/test.log ] || bash native/ios/tools/sim.sh show a
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head

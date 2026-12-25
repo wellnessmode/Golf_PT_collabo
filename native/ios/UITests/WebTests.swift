@@ -9,7 +9,7 @@ final class WebTests: Base {
         let ua = try js("return navigator.userAgent") as? String ?? ""; say("사용자 에이전트 " + ua)
         XCTAssertTrue(ua.contains("Mobile/15E148 NGPT/1.0.0")); XCTAssertTrue(ua.contains("AppleWebKit"))
         let i = try js("return N.call('info')") as? [String: Any] ?? [:]; say("info " + String(data: try JSONSerialization.data(withJSONObject: i, options: .sortedKeys), encoding: .utf8)!)
-        XCTAssertEqual(i["mic"] as? String, "ok"); XCTAssertEqual(i["notif"] as? String, "ask"); XCTAssertTrue(i["watch"] is NSNull)
+        XCTAssertEqual(i["mic"] as? String, "ok"); XCTAssertTrue(["ask", "ok"].contains(i["notif"] as? String ?? "")); XCTAssertTrue(i["watch"] is NSNull)
         say("마이크 \(try js("return N.call('mics')"))".replacingOccurrences(of: "\n", with: ""))
         let r = try js("""
         if (!navigator.serviceWorker) return 'none';

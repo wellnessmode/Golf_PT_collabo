@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 시뮬레이터 시험을 맡는다. GitHub Actions 의 맥에서만 쓴다. 이름(a, b …)마다 시뮬레이터 하나와 시험 서버 하나를 쓴다.
-#   sim.sh boot  <이름> [기기]            만들어 켠다(4분쯤 걸려 앱을 만드는 동안 뒤에서 돌린다)
+# 시뮬레이터 시험을 맡는다. GitHub Actions 의 맥에서만 쓴다. 이름(a …)마다 시뮬레이터 하나와 시험 서버 하나를 쓴다.
+#   sim.sh boot  <이름> [기기]            켠다(처음에는 3~4분 걸린다)
 #   sim.sh ready <이름> <Products> <포트>  다 켜지기를 기다려 앱을 넣고 시험 서버를 띄운다
 #   sim.sh test  <이름> <Products> <포트> <시험…>   시험을 돌린다
 #   sim.sh show  <이름>                    결과와 그림을 작업 기록에 찍는다
@@ -10,10 +10,18 @@ out="$PWD/out/$name"; mkdir -p "$out"
 
 case "$what" in
 boot)
-  model="${1:-iPhone 17 Pro}"
-  runtime="$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['identifier'].split('.')[-1].startswith('iOS')]; print(sorted(r,key=lambda x:[int(v) for v in x['version'].split('.')])[-1]['identifier'])")"
-  id="$(xcrun simctl create "NG-$name" "$model" "$runtime")"; echo "$id" > "$out/udid"
-  echo "기기 $name: $model · ${runtime##*.} · $id"
+  # 가장 새 iOS 의 아이폰 프로. 이 맥에 이미 만들어져 있는 것을 쓴다(없으면 만든다)
+  xcrun simctl list -j | python3 -c "
+import json, re, subprocess, sys
+d = json.load(sys.stdin); want = sys.argv[1] if len(sys.argv) > 1 else ''
+runs = [r for r in d['runtimes'] if r['isAvailable'] and r['identifier'].split('.')[-1].startswith('iOS')]
+for r in sorted(runs, key=lambda x: [int(v) for v in x['version'].split('.')], reverse=True):
+    have = [x for x in d['devices'].get(r['identifier'], []) if x['isAvailable'] and (x['name'] == want if want else re.fullmatch(r'iPhone \d+ Pro', x['name']))]
+    if have: print(have[-1]['udid'], have[-1]['name'].replace(' ', '_'), r['version']); break
+    kinds = [k for k in r.get('supportedDeviceTypes', []) if (k['name'] == want if want else re.fullmatch(r'iPhone \d+ Pro', k['name']))]
+    if kinds: print(subprocess.check_output(['xcrun', 'simctl', 'create', 'NG', kinds[-1]['identifier'], r['identifier']], text=True).strip(), kinds[-1]['name'].replace(' ', '_'), r['version']); break
+" "$@" > "$out/device"
+  read -r id kind os < "$out/device"; echo "$id" > "$out/udid"; echo "기기 $kind · iOS $os"
   # 처음 켜기 전에 말을 한국어로 정한다
   pref="$HOME/Library/Developer/CoreSimulator/Devices/$id/data/Library/Preferences"; mkdir -p "$pref"
   python3 - "$pref/.GlobalPreferences.plist" <<'P'
@@ -22,7 +30,7 @@ plistlib.dump({'AppleLanguages': ['ko-KR', 'en-US'], 'AppleLocale': 'ko_KR', 'Ap
 P
   xcrun simctl boot "$id" ;;
 ready)
-  prod="$1/Debug-iphonesimulator"; port="$2"; cat "$out/boot.log"; id="$(cat "$out/udid")"
+  prod="$1/Debug-iphonesimulator"; port="$2"; id="$(cat "$out/udid")"
   xcrun simctl bootstatus "$id" -b | tail -2
   xcrun simctl status_bar "$id" override --time "14:23" --batteryState discharging --batteryLevel 80 --wifiBars 3 --cellularBars 4 || true
   # 막 켠 시뮬레이터는 설치를 거절할 때가 있어 몇 번 더 해 본다
@@ -41,7 +49,6 @@ P
 test)
   prod="$1"; port="$2"; shift 2; id="$(cat "$out/udid")"; ok=0
   only=(); for t in "$@"; do only+=("-only-testing:$t"); done
-  # 두 시뮬레이터가 같은 시험 묶음을 쓰므로 설정 파일을 하나씩 따로 쓴다
   run="$(ls "$prod"/PTLog*.xctestrun | head -1)"; mine="$prod/$name.xctestrun"; cp "$run" "$mine"
   TEST_RUNNER_NG_PORT="$port" TEST_RUNNER_NG_MINUTES="${NG_MINUTES:-5}" xcodebuild test-without-building -xctestrun "$mine" -destination "id=$id" \
     -resultBundlePath "$out/result.xcresult" "${only[@]}" > "$out/test.log" 2>&1 || ok=$?

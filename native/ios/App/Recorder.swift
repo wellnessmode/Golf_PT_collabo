@@ -259,11 +259,12 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         do {
             if let a = ask {
                 try store.begin(a.rid); try store.mark(a.rid, t: at, k: "start")
-                ask = nil; lastAt = end; syncO = store.info(a.rid)?.total ?? 0; syncAt = now; diskAt = now
+                let from = store.info(a.rid)?.total ?? 0
+                try pcm.withUnsafeBufferPointer { try store.append(a.rid, $0) }
+                ask = nil; lastAt = end; syncO = from; syncAt = now; diskAt = now
                 UserDefaults.standard.set(a.rid, forKey: Recorder.last)
-                meter.since(now)
+                meter.since(now); pcm.withUnsafeBufferPointer { meter.add($0, at: at) }
                 act(logic.begin(a.rid, a.plan, now: now))
-                try pcm.withUnsafeBufferPointer { try store.append(a.rid, $0); meter.add($0, at: at) }
                 a.done.forEach { $0(.success(snap())) }
                 Log.note("녹음 켬")
                 return
@@ -286,7 +287,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             }
         } catch {
             Log.note("저장 실패 \(error)")
-            if ask != nil { fail("err", "폰에 저장하지 못했습니다") } else if logic.cut.isEmpty { full = true; diskAt = now; cut("err") }
+            if let a = ask { store.finish(a.rid); fail("err", "폰에 저장하지 못했습니다") } else if logic.cut.isEmpty { full = true; diskAt = now; cut("err") }
         }
     }
 
