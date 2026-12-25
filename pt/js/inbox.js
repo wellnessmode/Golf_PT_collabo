@@ -6,7 +6,8 @@
    - 번호가 같은 회원이 1명이면 그 회원 인바디 기록에 바로 넣는다.
    - 번호(없으면 이름)가 맞는 회원이 없으면 회원으로 새로 등록하고 넣는다(표시: 인바디로 등록).
    - 같은 번호 회원이 여러 명이거나, 이 기기에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 남긴다.
-   - 연결 코드·숨긴 목록은 이 기기에 두고 백업 파일에 담지 않는다(DB DEVICE_KV). */
+   - 연결 코드·숨긴 목록은 이 기기에 두고 백업 파일에 담지 않는다(DB DEVICE_KV).
+   - 지운 회원은 번호와 이름을 그대로 두지 않고 표식으로 바꾸어 남긴다(대조하는 데에만 쓴다. 번호를 하나씩 넣어 보면 맞출 수 있으므로 암호는 아니다). 인바디를 쓰지 않는 기기에는 그것도 남기지 않는다. */
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
@@ -24,14 +25,30 @@
   }
   function save() { put1('ib', function () { return conf; }); }
   function saveHide() { put1('ibHide', function () { return hide; }); }
-  function saveGone() { put1('ibGone', function () { return gone; }); }
+  // fresh = 방금 더한 표식. 인바디를 연결하지 않은 기기면(읽어 봐야 안다) 도로 뺀다
+  function saveGone(fresh) { put1('ibGone', function () { if (fresh && !conf.codes.length) fresh.forEach(function (k) { delete gone[k]; }); return gone; }); }
+  // 지운 사람의 번호·이름을 눈으로는 알아볼 수 없게 바꾼 표식. 같은 사람이면 늘 같다
+  function mark(t) {
+    var a = 0xdeadbeef, b = 0x41c6ce57;
+    for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return '#' + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  }
+  function wasGone(t) { return !!gone[mark(t)]; }
+  // 적어 둔 것을 더한다. 2.1.0 까지는 번호와 이름을 그대로 적었다: 표식으로 바꾸고, 바꾼 것이 있으면 참
+  function takeGone(v) {
+    var old = false;
+    if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { var x = k.charAt(0) === '#' ? k : mark(k); if (x !== k) old = true; gone[x] = Math.max(gone[x] || 0, Number(v[k]) || 1); });
+    return old;
+  }
   // 읽지 못하면 '없음'으로 보지 않고 실패로 돌려준다(다음에 부르면 다시 읽는다)
   function load() {
     if (!loaded) {
       var p = loaded = Promise.all([DB.kvGet('ib'), DB.kvGet('ibHide'), DB.kvGet('ibGone')]).then(function (v) {
         if (v[0] && Array.isArray(v[0].codes)) conf = { codes: v[0].codes.filter(function (c) { return c && CODE_RE.test(c.code); }).slice(0, MAX_CODES) };
         if (v[1] && typeof v[1] === 'object') hide = Object.assign({}, v[1], hide);
-        if (v[2] && typeof v[2] === 'object') gone = Object.assign({}, v[2], gone);
+        if (takeGone(v[2])) saveGone();
       });
       p.catch(function () { if (loaded === p) loaded = null; });
     }
@@ -93,14 +110,14 @@
       var ms = matches(it);
       if (ms.length === 1) return { mid: ms[0].id };
       if (ms.length > 1) return { why: 'many' };
-      return gone['p:' + p] ? { why: 'gone' } : { make: true };
+      return wasGone('p:' + p) ? { why: 'gone' } : { make: true };
     }
     if (!nm) return { why: 'none' };
     // 번호 없이 이름만 있으면: 이름이 같은 회원이 1명이고 그 회원에게 번호가 없을 때만 넣는다
     var ns = live().filter(function (m) { return nkey(m.name) === nkey(nm); });
     if (ns.length === 1) return digits(ns[0].phone) ? { why: 'many' } : { mid: ns[0].id };
     if (ns.length > 1) return { why: 'many' };
-    return gone['n:' + nkey(nm)] ? { why: 'gone' } : { make: true };
+    return wasGone('n:' + nkey(nm)) ? { why: 'gone' } : { make: true };
   }
   function make(it) {
     var p = phoneOf(it), nm = nameOf(it.who && it.who.name);
@@ -253,7 +270,7 @@
       var it = IB.item(k); if (!it) return { ok: false, why: '측정을 찾지 못했습니다.' };
       if (imported(k)) return { ok: false, why: '이미 넣은 측정입니다.' };
       var p = phoneOf(it), nm = nameOf(it.who && it.who.name);
-      if (p) delete gone['p:' + p]; if (nm) delete gone['n:' + nkey(nm)]; saveGone();
+      if (p) delete gone[mark('p:' + p)]; if (nm) delete gone[mark('n:' + nkey(nm))]; saveGone();
       var m = make(it); put(it, m.id); apply();
       return { ok: true, member: m };
     },
@@ -261,11 +278,15 @@
     dropMember: function (m) {
       if (!m) return;
       S.inbody.forEach(function (r) { if (r.memberId === m.id && r.k) hide[r.k] = Date.now(); });
-      var p = digits(m.phone);
-      if (/^01\d{8,9}$/.test(p)) gone['p:' + p] = Date.now();
-      if (m.name) gone['n:' + nkey(m.name)] = Date.now();
-      saveHide(); saveGone();
+      var p = digits(m.phone), l = [];
+      if (/^01\d{8,9}$/.test(p)) l.push(mark('p:' + p));
+      if (m.name) l.push(mark('n:' + nkey(m.name)));
+      l = l.filter(function (k) { return !gone[k]; });
+      l.forEach(function (k) { gone[k] = Date.now(); });
+      saveHide(); saveGone(l);
     },
+    // 백업 파일로 바꾼 뒤: 파일에 있던 표식과 이 기기의 표식을 합친다(지운 회원을 다시 자동 등록하지 않게)
+    moved: function () { return DB.kvGet('ibGone').then(function (v) { takeGone(v); saveGone(); }, function () { }); },
     made: function () { return made; },
     // 로그인한 폰끼리 연결 코드 맞추기
     sync: sync,
@@ -273,7 +294,7 @@
     // 자동으로 들어온 기록을 지우면 다시 들어오지 않게 숨긴다
     forget: function (rec) { if (rec && rec.k) { hide[rec.k] = Date.now(); saveHide(); } },
     apply: apply,
-    _t: { open: open, parse: parse, digits: digits, target: target, set: function (x) { items = x; }, reset: function () { conf = { codes: [] }; hide = {}; gone = {}; items = []; loaded = null; last = 0; made = 0; } }
+    _t: { open: open, parse: parse, digits: digits, target: target, mark: mark, set: function (x) { items = x; }, reset: function () { conf = { codes: [] }; hide = {}; gone = {}; items = []; loaded = null; last = 0; made = 0; } }
   };
   if (g.addEventListener) g.addEventListener('online', function () { sync().then(function (r) { if (!(r && r.got) && conf.codes.length) fetchAll(true); }, function () { }); });
   NG.F = NG.F || {}; NG.F.inbox = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다

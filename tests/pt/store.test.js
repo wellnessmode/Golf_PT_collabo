@@ -680,6 +680,36 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       seed(); Live.drop(RID); await new Promise((r) => keepSt(r, 20)); assert.deepStrictEqual(dels, []); M.member('v1').rid = ''; await Live.sweep(); assert.deepStrictEqual(dels, ['ptr/' + RID]);
       ok('회원·수업 삭제: 올려 둔 것을 함께 지우고, 다른 수업이 쓰는 사진은 남긴다');
 
+      // 동의 철회: 주소가 없는 회원의 사진·영상도 셀 수 있고, 한 번에 지울 수 있다(아직 못 올린 것은 세지 않는다)
+      seed(); M.member('v1').rid = ''; M.session('v-b').entries[0].media.push({ k: key('v-b', 'n1'), t: 'p' }); assert.deepStrictEqual([Live.shots('v1'), Live.shots('v2'), Live.shots('none')], [3, 1, 0]);
+      await Live.cutShots('v1'); await wait(() => !Live.trashLeft());
+      assert.deepStrictEqual([dels.slice().sort(), Live.shots('v1'), Live.shots('v2')], [[key('v-a', 'e1'), key('v-a', 'e2'), key('v-b', 'e1'), key('v-b', 'n1')].sort(), 0, 1]);
+      // 이 앱이 모르는 주소: 회원이 받은 글에서 찾아 끈다. 이 앱의 회원이 쓰는 사진은 남긴다
+      seed(); const OLD = 'oldRid0123456789abcdefgh'; let seen = [], back = { ok: true, status: 200, page: { t: 'm', v: 1, n: '최회원', ss: [{ e: [['스쿼트', 0, 0, 0, 0, 0, 0, [[key('o', 'p1'), 'p'], [key('v-c', 'e1'), 'p']]]] }, {}] } };
+      NG.AI.getLog = async (r) => { seen.push(r); return back; };
+      const urls = ['https://pt.nationalgym.kr/log/' + OLD, 'https://x.test/app/l/?' + OLD, 'https://x.test/app/pt/log.html?i=' + OLD, '[내셔널짐] 최회원 회원님, 운동일지 주소입니다.\nhttps://x.test/app/l/?' + OLD + '\n감사합니다', OLD, '  ' + OLD + ' '];
+      for (const u of urls) assert.strictEqual((await Live.look(u) || {}).rid, OLD, u);
+      for (const u of ['', '안녕하세요', 'https://x.test/app/l/?short', 'https://x.test/' + OLD, 'https://x.test/app/l/?' + 'a'.repeat(70)]) assert.strictEqual(await Live.look(u), null, u);
+      seen = []; assert.deepStrictEqual([await Live.look('https://x.test/l/?' + RID), seen.length], [{ rid: RID, mid: 'v1' }, 0], '이 앱의 회원이 쓰는 주소');
+      const o1 = await Live.look(urls[1]); assert.deepStrictEqual(o1, { rid: OLD, name: '최회원', n: 2, keys: [key('o', 'p1'), key('v-c', 'e1')] });
+      net = false; assert.strictEqual((await Live.shut(o1)).ok, false); assert.strictEqual(Live.trashLeft(), 3); net = true; dels = []; await Live.sweep();
+      assert.deepStrictEqual([dels, Live.trashLeft()], [['ptr/' + OLD, key('o', 'p1')], 1], '인터넷이 없었으면 다음에 지우고, 다른 회원이 쓰는 사진은 남긴다');
+      Live.cutMedia(M.session('v-c'), key('v-c', 'e1')); await Live.sweep(); assert.strictEqual(Live.trashLeft(), 0);
+      back = { ok: false, status: 404 }; assert.deepStrictEqual(await Live.look(OLD), { rid: OLD, none: true }); back = { ok: false, status: 0 }; assert.deepStrictEqual(await Live.look(OLD), { rid: OLD, bad: true });
+      ok('받은 주소로 끄기 · 주소 없는 회원의 사진·영상 지우기');
+
+      // 백업 파일로 바꿀 때: 그 뒤에 철회한 동의, 끈 주소, 새로 보낸 주소, 찍지 않겠다는 뜻은 되돌아가지 않는다
+      reset(); const at = T0, cs = (t) => ({ v: 5, rec: true, media: true, at: t }), offd = (t, page) => ({ consent: null, consentWas: Object.assign({ v: 5, at: 1, offAt: t }, page ? { page } : {}) });
+      const carry = (now, file) => { S.members.length = 0; if (now) S.members.push(Object.assign({ id: 'c1', name: '김회원' }, now)); const r = Object.assign({ id: 'c1', name: '김회원' }, file); M.carryOver([r, null, { id: 'c2' }], at); return r; }, pick = (r) => [r.consent ? 1 : 0, r.consentWas ? r.consentWas.offAt : 0, r.rid || '', r.ridSharedAt || 0];
+      assert.deepStrictEqual(pick(carry(offd(at + 5, 'P'), { consent: cs(at - 9), mediaOk: 1, rid: 'A' })), [0, at + 5, 'A', 0]); assert.strictEqual(carry(offd(at + 5, 'P'), { consent: cs(at - 9) }).consentWas.page, 'P');
+      assert.deepStrictEqual(pick(carry(offd(at - 5), { consent: cs(at - 2) })), [1, 0, '', 0], '철회한 뒤 다시 서명한 것은 그대로');
+      assert.deepStrictEqual(pick(carry({ ridOffAt: at + 5 }, { rid: 'A', ridSharedAt: 3 })), [0, 0, '', 0], '끈 주소는 되살아나지 않는다');
+      assert.deepStrictEqual(pick(carry({ ridOffAt: at + 5, rid: 'B', ridSharedAt: at + 6 }, { rid: 'A', ridSharedAt: 3 })), [0, 0, 'B', at + 6], '끄고 새로 보낸 주소');
+      assert.deepStrictEqual(pick(carry({ rid: 'B', ridSharedAt: at + 6 }, {})), [0, 0, 'B', at + 6], '파일을 만든 뒤에 처음 보낸 주소');
+      assert.deepStrictEqual([carry({ ridOffAt: at - 5 }, { rid: 'A', ridSharedAt: at - 1 }).rid, carry({ rid: 'A', ridSharedAt: at - 9 }, { ridOffAt: at - 3 }).rid, carry({}, { rid: 'A' }).rid, carry(null, { rid: 'A' }).rid], ['A', undefined, 'A', 'A'], '파일이 더 새것이면 파일대로');
+      assert.deepStrictEqual([carry({ noMedia: { at: at + 1 } }, {}).noMedia, carry({ noMedia: { at: at - 1 } }, {}).noMedia], [{ at: at + 1 }, undefined]);
+      reset(); ok('백업 가져오기: 철회한 동의와 끈 주소는 되살아나지 않는다');
+
       // 올리는 사이에 지운 사진은 서버에 남지 않는다. 올리는 사이에 찍은 사진은 이어서 올린다.
       seed(); const k1 = key('v-a', 'x1'), k2 = key('v-a', 'x2'), up = []; let hold; onPut = async (k) => { up.push(k); if (k === k1) await new Promise((r) => { hold = r; }); };
       const f1 = NG.Media.enqueue(k1, new Blob(['abc'], { type: 'image/jpeg' })); await wait(() => hold); NG.Media.enqueue(k2, new Blob(['abc'], { type: 'image/jpeg' }));

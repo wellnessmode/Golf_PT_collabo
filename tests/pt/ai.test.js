@@ -476,6 +476,27 @@ test('v5: WAV 로 바꾸는 사이에 수업을 지웠거나 동의를 철회했
   assert.strictEqual((await AI.stt(blob(), opt)).text, '가나다라', '이미 받은 글은 돌려준다(남길지는 부르는 쪽이 정한다)'); assert.deepStrictEqual(sent(), ['v5:raw']);
   gone = false; left = AI.left('stt'); const e = await thrown(AI.stt(blob(), opt)); assert.deepStrictEqual([e.net, e.bad, e.fatal, e.busy, sent().length, left - AI.left('stt')], [undefined, undefined, undefined, undefined, 1, 0], '아는 뒤로는 처음부터 바꾸므로 아무것도 보내지 않고, 오늘 횟수도 쓰지 않는다');
 });
+test('v5: 다른 폰의 녹음에서 앞 엔진이 멈춘 것을 서버가 알려 주면 이 폰도 안다. 다시 받아쓴 것도 서버에서 듣고 지운다', async () => {
+  const real = Date.now; let shift = 0, bad = null, ans = () => MAI('가나다라'); Date.now = () => real() + shift;
+  const ver = () => { const o = V5(); o.stt.bad = bad; return js(o); }, sees = () => { const t = AI.sttTrouble(); return t && [t.k, t.w, t.by, t.all, t.told, AI.sttDown()]; }, ask = async () => { await AI.capsLoad(true); return sees(); }, L3 = 'whisper-large-v3', seen = [];
+  const cap = (more) => ({ k: 'mai', w: 'q', at: Date.now(), by: L3, ...more });
+  try {
+    fresh({ ver, on: () => ans() }); AI.onTrouble = (t) => seen.push(t && [t.w, t.all]); assert.strictEqual(await ask(), null); assert.deepStrictEqual(seen, []);
+    bad = cap(); assert.deepStrictEqual([await ask(), seen], [['mai', 'q', L3, true, '', true], [['q', true]]], '이 폰은 녹음한 적이 없다'); AI.sttTold('2026-12-25'); assert.strictEqual((await ask())[4], '2026-12-25', '언제 말했는지 이 폰에 남는다');
+    bad = cap({ w: 'cap' }); assert.deepStrictEqual((await ask()).slice(1, 5), ['cap', L3, true, ''], '까닭이 바뀌면 다시 말한다'); bad = cap({ w: 'no' }); assert.strictEqual((await ask())[5], false); bad = cap({ at: Date.now() - 90000000 }); assert.strictEqual((await ask())[5], false, '하루가 지난 일로는 새 동의를 미루지 않는다');
+    bad = cap({ k: 'gemini' }); assert.strictEqual(await ask(), null); bad = 'x'; assert.strictEqual(await ask(), null); bad = undefined; assert.strictEqual(await ask(), null);
+    // 이 폰에서 MAI 가 받아썼으면 서버에 다시 묻기 전에도 지운다. 화면을 새로 고쳐도 되살아나지 않는다
+    bad = cap(); await ask(); await AI.stt(blob(), { eng: 'v5' }); assert.strictEqual(sees(), null); const kept = { ngpt_caps: G.sessionStorage.getItem('ngpt_caps') }; fresh({ session: kept, ver, on: () => ans() }); AI.onTrouble = (t) => seen.push(t && [t.w, t.all]); assert.strictEqual(sees(), null);
+    assert.ok(JSON.parse(kept.ngpt_caps).until > Date.now() + 500000, '다시 묻는 때는 그대로');
+    bad = cap(); await ask(); ans = () => js({ v: 2, cmp: 'mai', text: '가', engine: 'mai', tried: [{ e: 'mai', st: 200, ms: 1 }] }); await AI.sttCmp(blob(), 'mai'); assert.strictEqual(sees(), null, '비교에서 답한 것도');
+    // 이 폰의 녹음이 거절당했다 → 충전한 뒤 다른 폰이 먼저 받아썼다
+    const dry = () => GROQ('가나다라', [{ k: 'mai', st: 402, q: 1 }]); ans = dry; bad = null; await ask(); await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual(sees().slice(0, 4), ['mai', 'q', L3, false]);
+    assert.ok(await ask(), '서버가 적는 데 걸리는 때(1분)에는 믿지 않는다'); shift = 61000; bad = undefined; assert.ok(await ask(), '서버가 모른다고 하면 그대로 둔다'); bad = null; seen.length = 0; assert.strictEqual(await ask(), null); assert.deepStrictEqual([seen, mem().tr], [[null], null]);
+    for (const [m, w] of [[{ st: 401, w: 'login' }, 'login']]) { ans = () => GROQ('가', [Object.assign({ k: 'mai' }, m)]); await AI.stt(blob(), { eng: 'v5' }); shift += 120000; assert.strictEqual((await ask())[1], w, '이 폰만의 문제는 서버의 말로 지우지 않는다'); }
+    // 서버에서 듣고 오늘 말했는데 이 폰의 녹음도 거절당했다: 하루에 두 번 말하지 않는다
+    fresh({ ver, on: () => ans() }); ans = dry; bad = cap(); await ask(); AI.sttTold('2026-12-26'); await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual(sees().slice(3, 5), [false, '2026-12-26']);
+  } finally { Date.now = real; }
+});
 test('v5: 잔액이 비었거나 열쇠가 맞지 않으면 적어 두고 알린다. MAI 가 다시 받아쓰면 지운다', async () => {
   let ans = null; const seen = []; fresh({ ver: V5(), on: () => ans() });
   AI.onTrouble = (t) => seen.push(t && [t.k, t.w, t.by, t.or]);

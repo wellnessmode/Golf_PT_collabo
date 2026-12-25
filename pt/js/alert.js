@@ -147,13 +147,18 @@
     put({ last: l }); known = me;
     return 'ok';
   }
+  // 로그인을 거절당했다: 정말 풀렸을 수도, 서버를 알림을 모르는 옛 것으로 되돌렸을 수도 있다. 서버에 무엇을 할 수 있는지 다시 물어 앞의 말이 맞는지 본다(words 가 고른다)
+  function ail(h) {
+    var was = health; health = h; draw();
+    if (h === 'login' && was !== h) { try { NG.AI.capsLoad(true).then(draw, function () { }); } catch (e) { } }
+  }
   // 앱을 열 때마다, 그리고 서버가 이 폰을 잊었다고 할 때 다시 적는다(브라우저가 알림 연결을 말없이 바꾸거나 지우는 일이 있다)
   var known = '', health = '', syncP = null, syncAt = 0;   // known = 이 폰을 서버에 적을 때 쓴 로그인
   function sync() {
     if (syncP) return syncP;
     if (nat() || !st.on || !tok() || srv() === 0) return Promise.resolve();
     syncAt = Date.now();
-    syncP = enrol().catch(function () { return 'sub'; }).then(function (h) { syncP = null; health = h; draw(); });
+    syncP = enrol().catch(function () { return 'sub'; }).then(function (h) { syncP = null; ail(h); });
     return syncP;
   }
 
@@ -212,7 +217,7 @@
       if (run !== r) return;
       if (h === 'ok' && ok && r.due && r.due <= n) r.due = 0;
       if (h === 'ok' && a.j.sub === false) { if (Date.now() - syncAt > 60000) sync(); }   // 서버가 이 폰을 잊었다
-      else if (h !== 'net' && h !== health && !/^(perm|sw|sub)$/.test(health)) { health = h; draw(); }
+      else if (h !== 'net' && h !== health && !/^(perm|sw|sub)$/.test(health)) ail(h);
     });
   }
   function step() {
@@ -295,6 +300,8 @@
     try { var reg = await mine(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { }
     await p;
   }
+  // 로그아웃: 로그인이 살아 있을 때 서버의 등록만 지운다. 켠 것은 그대로 두어, 다시 로그인하면 저절로 다시 적힌다
+  function leave() { end(); if (!nat() && st.on) { known = ''; say('unsub'); } }
   // 10초 뒤에 시험 알림을 하나 보내게 한다(그사이 화면을 꺼서 워치로 오는지 본다). 결과는 돌아와서 설정 화면에 적는다
   async function test() {
     if (!live()) return no(perm() === 'denied' ? 'denied' : 'server');
@@ -422,7 +429,7 @@
   } catch (e) { }
 
   NG.Alert = {
-    can: can, on: on, off: off, test: test, later: later, begin: begin, end: end, boot: boot, sync: sync,
+    can: can, on: on, off: off, test: test, later: later, begin: begin, end: end, leave: leave, boot: boot, sync: sync,
     homeCard: homeCard, barLine: barLine, setCard: setCard, draw: draw,
     _t: { look: look, run: function () { return run; }, step: step, K: { BEAT: BEAT, TICK: TICK, FAST: FAST, FLOW: FLOW, BAD: BAD, LOCAL: LOCAL, LATE: LATE, FIN: FIN, WAIT: WAIT } }
   };

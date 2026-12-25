@@ -61,7 +61,7 @@
   function inL(l, k) { return Array.isArray(l) && l.indexOf(k) >= 0; }
   // 이 회원이 새 동의서에 서명하면 더 정확한 받아쓰기를 쓰게 되는가(서버에 그 엔진이 정말 있을 때만).
   // 새 동의를 받아도 달라지는 것이 없을 때 수업 중에 동의 이야기를 꺼내지 않기 위해 본다.
-  function sttGain(m) { return has(M, 'sttGain') && tryFn(function () { return M.sttGain(m, sttSt()); }, false); }
+  function sttGain(m) { return has(M, 'sttGain') && tryFn(function () { return M.sttGain(m, sttSt()) && !(has(NG.AI, 'sttDown') && NG.AI.sttDown()); }, false); }
   // 동의서에 업체가 적혀 있어야 쓰는 엔진(ElevenLabs, Microsoft MAI)을 서버가 가장 먼저 부르는가
   function newSttOn() { var c = sttSt(), o = c.order || []; return o.length ? o[0] === 'mai' || o[0] === 'scribe' : inL(c.engines, 'scribe'); }
 
@@ -352,16 +352,18 @@
 
   // ---------- 회원 상세 ----------
   function consentRows(m) {
-    var c = m.consent, was = m.consentWas;
+    var c = m.consent, was = m.consentWas, shots = !c && !m.rid && has(NG.Live, 'shots') ? NG.Live.shots(m.id) : 0;
+    var left = shots ? '<p class="hint warn-t">이 회원의 사진·영상 ' + shots + '개가 저장 서버에 남아 있습니다.</p><button class="link danger" data-act="shotsDel" data-id="' + esc(m.id) + '">사진·영상 지우기</button>' : '';
     if (!c && was) {
-      return '<p class="empty">회원이 동의를 철회했습니다(' + U.ymd(was.offAt) + ' ' + U.hm(was.offAt) + '). 다시 동의를 받기 전에는 녹음과 AI 정리를 하지 않고, 수업 확인은 회원 서명, 종이 서명, 트레이너 확인 가운데 하나로 남깁니다.</p>' +
+      return '<p class="empty">회원이 동의를 철회했습니다(' + U.ymd(was.offAt) + ' ' + U.hm(was.offAt) + '). 다시 동의를 받기 전에는 녹음과 AI 정리를 하지 않고, 사진·영상을 찍지 않습니다. 수업 확인은 회원 서명, 종이 서명, 트레이너 확인 가운데 하나로 남깁니다.</p>' +
         '<dl class="kv"><div><dt>예전 동의</dt><dd>' + U.ymd(was.at) + (was.sig ? ' · 서명 보관' : '') + '</dd></div></dl>' +
-        (m.rid ? '<p class="hint warn-t">예전에 만든 운동일지 주소가 아직 열려 있습니다.</p><button class="link danger" data-act="liveOff" data-id="' + esc(m.id) + '">주소 끄기</button>' : '');
+        (m.rid ? '<p class="hint warn-t">예전에 만든 운동일지 주소가 아직 열려 있습니다.</p><button class="link danger" data-act="liveOff" data-id="' + esc(m.id) + '">주소 끄기</button>' : '') + left;
     }
-    if (!c) return '<p class="empty">아직 동의를 받지 않았습니다. 동의 전에는 녹음과 AI 정리를 하지 않고, 수업 확인은 회원 서명, 종이 서명, 트레이너 확인 가운데 하나로 남깁니다.</p>';
+    if (!c) return '<p class="empty">아직 동의를 받지 않았습니다. 동의 전에는 녹음과 AI 정리를 하지 않고, 사진·영상을 찍지 않습니다. 수업 확인은 회원 서명, 종이 서명, 트레이너 확인 가운데 하나로 남깁니다.</p>' + left;
     var yn = function (v) { return v ? '<b class="ok">동의</b>' : '<b class="off">미동의</b>'; };
     return '<dl class="kv"><div><dt>수업 녹음과 글 기록</dt><dd>' + yn(c.rec) + '</dd></div><div><dt>건강 관련 내용 기록</dt><dd>' + yn(c.health) + '</dd></div><div><dt>수업 자동 확인</dt><dd>' + yn(c.auto) + '</dd></div>' +
       '<div><dt>동의 일자</dt><dd>' + U.ymd(c.at) + (c.sample ? ' (샘플)' : c.sig ? ' · 서명 보관' : '') + '</dd></div></dl>' +
+      '<div class="tog"><span>사진·영상 찍지 않음<small>동의서에 서명했지만 촬영은 원하지 않는 회원이면 켭니다. 이 회원의 수업에서 카메라가 열리지 않습니다.</small></span><button class="switch' + (m.noMedia ? ' on' : '') + '" data-act="noMedia" data-id="' + esc(m.id) + '" role="switch" aria-checked="' + !!m.noMedia + '"><i></i></button></div>' +
       csOldHint(m) +
       '<button class="link danger" data-act="csOff" data-id="' + esc(m.id) + '">동의 철회</button>';
   }
@@ -1052,11 +1054,11 @@
       '<p class="cs-lead">' + esc(L.CONSENT_LEAD) + '</p>' +
       '<p class="sub">회원이 아래 글을 끝까지 읽고 서명하면 맨 아래 “동의하고 시작” 단추가 켜집니다. 동의하지 않으면 단추를 누르지 않고 이 화면을 닫으면 됩니다. 그때는 녹음 없이 트레이너가 손으로 기록하고, 수업이 끝날 때 종이 수업일지에 서명합니다.</p>' +
       (M.consentOld(m) ? '<p class="hint warn-t">예전 문구로 받은 동의가 있습니다(' + U.ymd(m.consent.at) + '). 아래 새 문구로 다시 받으면 새 문구 기준으로 바뀝니다.</p>' : '') +
-      sec('1. 수업 녹음과 글 기록', '<ul><li>수업 중 음성을 녹음해 글로 변환하고, AI가 수업일지 초안을 정리합니다.</li><li>정리된 기록은 회원님의 정확한 운동 빈도·강도 설정, 운동 목적에 맞춘 프로그램 구성, 부상 방지, 체력과 신체 능력 향상에만 사용합니다.</li><li>녹음 파일은 글로 변환되는 즉시 파기하며, 정리된 수업 기록만 남깁니다. 인터넷이 끊겨 변환하지 못한 녹음도 3일이 지나면 파기합니다.</li><li>받아쓴 글과 수업 시각은 담당 트레이너의 업무용 기기에 보관합니다.</li></ul>') +
+      sec('1. 수업 녹음과 글 기록', '<ul><li>수업 중 음성을 녹음해 글로 변환하고, AI가 수업일지 초안을 정리합니다.</li><li>녹음과 받아쓴 글은 미국 회사(Microsoft, OpenRouter, ElevenLabs, Groq, Anthropic, Cloudflare)로 보내 글로 바꾸고 정리합니다. 회사마다 하는 일과 보내는 항목은 아래 “국외 처리 업체 안내”를 누르면 나옵니다.</li><li>정리된 기록은 회원님의 정확한 운동 빈도·강도 설정, 운동 목적에 맞춘 프로그램 구성, 부상 방지, 체력과 신체 능력 향상에만 사용합니다.</li><li>녹음 파일은 글로 변환되는 즉시 파기하며, 정리된 수업 기록과 받아쓴 글만 남깁니다. 인터넷이 끊겨 변환하지 못한 녹음은 3일이 지나면 보내지 않고, 앱을 여는 때에 파기합니다.</li><li>받아쓴 글과 수업 시각은 담당 트레이너의 업무용 기기에 보관합니다.</li></ul>') +
       sec('2. 건강 관련 내용 기록', '<ul><li>수업 중 말씀하신 통증·부상 관련 내용을 수업일지에 기록합니다.</li><li>안전을 위해 몸 상태는 트레이너에게 직접 말씀해 주세요.</li></ul>') +
       sec('3. 수업 자동 확인', '<ul><li>녹음하며 진행한 레슨은 수업 진행으로 간주하는 데 동의합니다.</li><li>수업 시간이 끝나면 매번 서명하지 않아도 수업 1회가 확인되고 횟수에서 차감됩니다.</li><li>근거로 수업 시작·종료 시각, 회차, 받아쓴 기록을 보관합니다.</li><li>받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않고 서명으로 확인합니다.</li><li>기록이 사실과 다르면 담당 트레이너나 데스크에 알려 정정할 수 있습니다.</li></ul>') +
-      sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
-      sec('5. 운동 자세 사진·영상', '<ul><li>수업 중 자세 확인을 위해 운동 동작 사진과 10초 이내의 짧은 영상을 찍어 4번 운동일지에 올립니다. 얼굴이 함께 찍힐 수 있습니다.</li><li>사진·영상은 운동일지 주소를 아는 사람이 볼 수 있습니다. 찍지 않기를 원하시거나 지워 달라고 하시면 지웁니다.</li></ul>') +
+      sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li><li>기간 리포트와 수업 하나짜리 링크는 내용이 링크 안에 들어 있어, 보낸 뒤에는 지울 수 없습니다. 받은 대화에서 지워 주세요.</li></ul>') +
+      sec('5. 운동 자세 사진·영상', '<ul><li>수업 중 자세 확인을 위해 운동 동작 사진과 10초 이내의 짧은 영상을 찍어 4번 운동일지에 올립니다. 얼굴이 함께 찍힐 수 있습니다.</li><li>사진·영상은 운동일지 주소를 아는 사람이 볼 수 있습니다. 찍지 않기를 원하시면 찍지 않고, 지워 달라고 하시면 지웁니다.</li></ul>') +
       '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
       row('이전받는 자와 국가', 'Microsoft Corporation(미국), OpenRouter, Inc.(미국), ElevenLabs, Inc.(미국), Groq, Inc.(미국): 녹음을 글로 바꿉니다. OpenRouter는 녹음을 Microsoft나 ElevenLabs로 전달합니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리하고, 다음 수업 계획과 기간 리포트의 총평을 만듭니다.<br>Cloudflare, Inc.(미국): 위 업체들로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
       row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항, 인바디 측정값, 운동 자세 사진·영상. 음성과 글을 정리하는 업체에는 앱이 회원 이름과 연락처를 따로 붙여 보내지 않습니다. 수업 중에 말한 이름은 녹음과 받아쓴 글에 들어갈 수 있습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
@@ -1140,15 +1142,23 @@
   function sttOrd(ord) { return ord.map(function (k) { return k === 'mai' ? 'Microsoft MAI' : k === 'scribe' ? 'ElevenLabs' : 'Groq'; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
   function sttCo(id) { return /mai-transcribe/i.test(id) ? 'Microsoft MAI' : /scribe/i.test(id) ? 'ElevenLabs' : 'Groq'; }
   function sttBad() { return has(NG.AI, 'sttTrouble') ? tryFn(function () { return NG.AI.sttTrouble(); }, null) : null; }
-  // 앞 엔진을 쓰지 못할 때의 말(연결 상태 카드와, 관리자에게 뜨는 알림 줄). t = AI.sttTrouble()
+  // 앞 엔진을 쓰지 못할 때의 말(연결 상태 카드와 알림 줄). t = AI.sttTrouble(). 돈과 열쇠는 대표만 고칠 수 있다: 다른 선생님에게는 대표에게 알리라고만 한다
+  function fixBy(x) { return NG.Auth && NG.Auth.isAdmin && tryFn(function () { return NG.Auth.isAdmin(); }, false) ? x : '대표에게 알려 주세요.'; }
   V.sttTroubleMsg = function (t) {
     var use = t.by ? ' 예비 엔진(' + sttCo(t.by) + ')으로 받아쓰고 있습니다. ' : ' 받아쓰지 못하고 있습니다. ', co = t.or ? 'OpenRouter' : 'ElevenLabs';
     var who = t.k === 'scribe' ? 'ElevenLabs' : 'Microsoft MAI';
     if (t.w === 'login') return '로그인이 풀려' + use + '로그아웃했다가 다시 로그인하세요.';
     if (t.w === 'no') return who + '가 받아쓰지 못해' + use + '설정의 받아쓰기 비교에서 까닭을 볼 수 있습니다.';
-    if (t.w === 'cap') return 'OpenRouter 열쇠에 걸어 둔 한도를 다 써' + use + 'openrouter.ai 의 API Keys 에서 한도를 올리세요. 충전만으로는 풀리지 않습니다.';
+    if (t.w === 'cap') return 'OpenRouter 열쇠에 걸어 둔 한도를 다 써' + use + fixBy('openrouter.ai 의 API Keys 에서 한도를 올리세요. 충전만으로는 풀리지 않습니다.');
     if (t.w === 'big') return who + '에 보낼 큰 파일이 저장 서버를 지나지 못해' + use + '앱이 때를 두고 다시 해 봅니다.';
-    return t.w === 'key' ? co + ' 열쇠가 맞지 않아' + use + '서버의 ' + (t.or ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.' : '받아쓰기 잔액이 없어' + use + co + ' 를 충전하세요.';
+    return t.w === 'key' ? co + ' 열쇠가 맞지 않아' + use + fixBy('서버의 ' + (t.or ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.') : '받아쓰기 잔액이 없어' + use + fixBy(co + ' 를 충전하세요.');
+  };
+  // 예비 엔진까지 받아쓰지 못한 구간: 앞 엔진이 돈이나 열쇠 때문에 거절했으면 그 까닭과 할 일. 아니면 ''. miss = 서버가 알려 준 목록
+  V.sttMissWhy = function (miss) {
+    var x = (Array.isArray(miss) ? miss : []).filter(function (m) { return m && (m.k === 'mai' || m.k === 'scribe') && (m.q || m.w === 'key'); })[0];
+    if (!x) return '';
+    var co = x.k === 'scribe' && inL(sttSt().engines, 'scribe') ? 'ElevenLabs' : 'OpenRouter';
+    return x.cap ? 'OpenRouter 열쇠에 걸어 둔 한도를 다 썼습니다. ' + fixBy('openrouter.ai 의 API Keys 에서 한도를 올리세요.') : x.q ? '받아쓰기 잔액이 없습니다. ' + fixBy(co + ' 를 충전하세요.') : '받아쓰기 열쇠가 맞지 않습니다. ' + fixBy('서버의 ' + (co === 'OpenRouter' ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.');
   };
   // 받아쓰기 엔진 줄 아래: 문제가 있으면 그 말, 어느 엔진에 새 동의서가 있어야 하는지, 서버의 차례를 쓰지 않는 까닭
   function sttNotes(c, ord, tr) {
@@ -1332,8 +1342,8 @@
       connCard() +
       al('setCard') +
       crmCard() + ibCard() +
-      '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
-      '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +
+      '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
+      '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button><button class="btn tonal" data-act="oldAddr">받은 주소로 운동일지 끄기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
       '<input type="file" id="imp-file" accept="application/json,.json" hidden><input type="file" id="mrg-file" accept="application/json,.json" hidden>' +
       '<p class="hint">가져오기는 이 기기의 자료를 백업 파일 내용으로 바꿉니다. 합치기는 이 기기의 자료를 그대로 두고 백업 파일의 회원과 수업을 더합니다. 표로 가져오기는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다.</p><p class="hint">' + (nat() ? '이 앱은 자료의 사본을 폰 안에 따로 두고, 폰이 자료를 지우면 그것으로 되살립니다. 폰을 바꾸거나 이 앱을 지우면 사본까지 사라지니 주 1회 백업 파일을 내보내 두세요. 브라우저나 홈 화면 앱에서 쓰던 자료는 저절로 넘어오지 않습니다. 쓰던 앱에서 백업 파일을 내보낸 뒤 여기서 가져오세요.'
@@ -1358,8 +1368,8 @@
         : ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 녹음이 멈출 수 있습니다. 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.']).concat(['녹음이 시작되지 않으면 이유와 함께 “다시 시도”, “녹음 없이 진행”을 묻는 창이 뜹니다.', '인터넷이 끊기거나 서버가 바쁘면 녹음을 이 폰에 보관했다가 다시 보냅니다. 3일 안에 보내지 못한 녹음' + (nat() ? '과 수업이 끝난 뒤의 소리는' : '은') + ' 지워집니다.', '녹음이 안 된 수업도 “말로 정리하기”나 손 입력만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + esc(use.sttCap != null ? use.sttCap : '-') + '회, AI 정리 ' + esc(use.aiCap != null ? use.aiCap : '-') + '회까지만 씁니다. 받아쓰기 횟수를 다 쓰면 녹음은 폰에 보관했다가 다음 날 이어서 받아씁니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.'])) +
       sec('로그인', ['이름을 고르고 비밀번호를 넣습니다. 처음에는 이름을 누르면 바로 비밀번호를 정하는 화면이 나옵니다.', '비밀번호를 잊으면 대표님 계정의 설정 → 로그인 → 선생님 비밀번호 초기화로 풀고, 다음 로그인 때 새로 정합니다.', '한 번 로그인하면 30일 동안 다시 묻지 않습니다. 앱을 열 때마다 기간이 다시 늘어납니다.', '비밀번호를 10번 틀리면 10분 동안 그 이름으로 로그인할 수 없습니다.', '비밀번호는 설정 → 로그인 → 비밀번호 바꾸기에서 바꿉니다. 바꾸면 다른 폰에 로그인해 둔 것은 풀립니다.', '로그아웃해도 이 폰의 자료는 지워지지 않습니다.']) +
       sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 로그인한 폰 한 대에서 설정 → 인바디 자동 받기에 지점 연결 코드(NGIB1. 로 시작)를 한 번 넣으면, 로그인한 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 휴대폰 번호와 숫자가 같으면 같은 회원으로 봅니다.', '번호가 같은 회원이 있으면 그 회원 인바디 기록에 바로 들어가고, 없으면 그 사람을 회원으로 자동 등록합니다. 자동 등록한 사람은 회원 목록에 “인바디 등록” 표시가 붙고, 수업을 하거나 횟수를 등록하면 수업 회원으로 옮겨집니다.', '같은 번호 회원이 여러 명이거나, 이 폰에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 모입니다. “회원 고르기”로 넣거나 새로 등록하고, “숨기기”로 치웁니다.', '앱을 열 때, 오늘·회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 기록이나 자동 등록한 회원을 지우면 다시 들어오지 않습니다.']) +
-      (nat() ? sec('쓰던 앱의 자료 옮기기', ['브라우저나 홈 화면 앱에서 쓰던 자료는 이 앱으로 저절로 넘어오지 않습니다.', '쓰던 앱의 설정에서 “백업 파일 내보내기”를 눌러 파일을 저장합니다.', '이 앱의 설정에서 “백업 파일 가져오기”를 누르고 그 파일을 고릅니다.', '회원과 수업이 보이면 그 뒤로는 이 앱에서만 씁니다.']) : sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.'])) +
-      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에만 저장됩니다. 다른 폰에서는 보이지 않습니다. 예외: 운동일지 주소를 보낸 회원은 확정한 수업 최근 ' + L.LOG_MAX + '개가 저장 서버에 올라갑니다(주소를 아는 사람만 열람).', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
+      (nat() ? sec('쓰던 앱의 자료 옮기기', ['브라우저나 홈 화면 앱에서 쓰던 자료는 이 앱으로 저절로 넘어오지 않습니다.', '쓰던 앱의 설정에서 “백업 파일 내보내기”를 눌러 파일을 저장합니다.', '이 앱의 설정에서 “백업 파일 가져오기”를 누르고 그 파일을 고릅니다.', '회원과 수업이 보이면 그 뒤로는 이 앱에서만 씁니다.', '며칠 써 보고 빠진 것이 없으면 홈 화면에 있던 예전 아이콘과 폰의 “다운로드”에 남은 백업 파일을 지웁니다. 백업 파일에는 서명과 회원 자료가 들어 있습니다.']) : sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.'])) +
+      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에 저장됩니다. 다른 폰에서는 보이지 않습니다. 저장 서버에 올라가는 것은 둘입니다: 운동일지 주소를 보낸 회원의 확정한 수업 최근 ' + L.LOG_MAX + '개, 수업 중에 찍은 사진·영상(주소를 아는 사람만 열람).', '인바디 자동 받기를 켜면 측정한 사람의 이름, 휴대폰 번호, 측정값이 로그인한 모든 선생님 폰에 들어갑니다. 저장 서버의 잠근 상자에도 최근 60일 치가 있습니다. 한 폰에서 회원을 지워도 다른 폰과 상자에는 남습니다.', '폰을 잃어버렸거나 회원을 지워서 앱에 주소가 없으면, 설정 → “받은 주소로 운동일지 끄기”에 회원이 받은 주소를 붙여 넣어 끕니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
       '</main>';
   };
 

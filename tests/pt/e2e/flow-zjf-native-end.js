@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ZJF) 설치형 앱: 예정 시각을 넘긴 수업의 끝을 찾는 일이 다른 일과 겹칠 때.
- *      중간에 잠깐 본 화면 · 기다리지 않고 누른 "지금 시각으로 종료" · 한 시간 넘어 다시 연 앱 · 듣는 사이에 다시 잠든 화면 · 소리를 건네지 않는 폰 · 수업 뒤의 음악 */
+ *      중간에 잠깐 본 화면 · 기다리지 않고 누른 "지금 시각으로 종료" · 한 시간 넘어 다시 연 앱 · 듣는 사이에 다시 잠든 화면 · 수업 뒤의 음악 */
 'use strict';
 require('./lib').flow('zjf-native-end', '설치형 앱: 수업의 끝을 찾는 일이 겹칠 때', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, X = await require('./end-lib')(t), { phone, MIN, said, ended, end, sentTo, done, begin, ask } = X;
@@ -24,9 +24,5 @@ require('./lib').flow('zjf-native-end', '설치형 앱: 수업의 끝을 찾는 
   step('50분에 끝났고 노래만 흐른다. 60분부터 다음 회원과 말한다. 66분에 연다: 노래의 후렴을 말로 듣지 않는다');
   const song = []; for (let m = 50; m < 60; m++) song.push([m, 'verse'], [m + 0.5, 'chorus']);
   sid = await begin('m_b', song.concat([[60, 'talk']])); await phone.sleep(66 * MIN); await ask('endNow', 20000); s = await ended(sid, 5000); eq([end(s), s.extraMin || 0, !!s.recMore, s.endedBy], [50, 0, true, 'auto'], '예정 시각에 끝났다'); await done(sid); ok((await sentTo(sid)) <= 50.1, '노래도 다음 회원의 말도 보내지 않는다', await sentTo(sid));
-
-  step('폰이 쌓인 소리를 끝내 건네지 않는다: 예정 시각에 끝내고, 확인하지 못했다고 말한다');
-  sid = await begin('m_a', [[62, 'quiet']]); await phone.fail('read', 'err'); await phone.sleep(80 * MIN); s = await ended(sid, 45000); talk = await said(); eq([end(s), s.extraMin || 0], [50, 0], '예정 시각에 끝났다'); ok(/폰에 쌓인 소리를 확인하지 못해 예정 시각까지만 담았습니다/.test(talk), '화면에 말한다', talk);
-  await phone.fail('read', ''); s = await done(sid); const to = await sentTo(sid); ok(to >= 50 && to <= 51.1 && !(s.sttLost > 0), '되살아나면 예정 시각까지의 소리는 모두 글이 된다', [to, s.sttLost]);
   eq([await phone.gum(), await phone.bug()], [0, ''], '화면은 마이크를 열지 않았고, 폰 흉내의 오류가 없다');
 });

@@ -53,7 +53,8 @@
   // 그 회원의 동의로 쓸 수 있는 받아쓰기 길: 'v5' 서버가 정한 차례(5판) · '' ElevenLabs, Groq(4판) · 'groq' Groq 로만(그보다 앞선 판). at = 녹음을 시작한 때
   function sttEng(m, at) { return has(M, 'sttEng') ? M.sttEng(m, at) : 'groq'; }
   // 새 문구로 서명하면 더 정확한 받아쓰기를 쓰게 되는 회원인가. 저장 서버에 그 엔진이 정말 있을 때만 그렇다(마지막으로 안 값. 모르면 아니라고 본다)
-  function sttGain(m) { try { return has(M, 'sttGain') && has(AI, 'caps') && M.sttGain(m, AI.caps().stt); } catch (e) { return false; } }
+  // 잔액이나 열쇠 때문에 그 엔진이 멈춰 있는 동안에도 아니다: 서명해도 달라지는 것이 없다
+  function sttGain(m) { try { return has(M, 'sttGain') && has(AI, 'caps') && M.sttGain(m, AI.caps().stt) && !(has(AI, 'sttDown') && AI.sttDown()); } catch (e) { return false; } }
   // 녹음에 동의한 회원인가. 아니면 이 회원의 것은 받아쓰기·AI 업체로 아무것도 보내지 않는다(트레이너 본인 목소리로 하는 마이크 점검은 빼고).
   function recOk(m) { return has(M, 'recOk') ? !!M.recOk(m) : !!(m && m.consent && m.consent.rec); }
   function hideName(m, v) { return m && m.name && has(M, 'hideName') ? M.hideName(m.name, v) : v; }
@@ -208,12 +209,13 @@
     var was = AI.caps().at;
     try { AI.capsLoad(false).then(function () { if (AI.caps().at !== was) { connDraw(); al('draw'); } }, function () { }); } catch (e) { }
   }
-  // MAI 를 쓰지 못하고 있다(또는 나았다): 그 카드를 고쳐 그리고, 대표 계정에만 알림 줄로 말한다(열쇠는 한 번, 나머지는 하루 한 번). 풀린 로그인은 그 폰의 사람에게 말한다
+  // MAI 를 쓰지 못하고 있다(또는 나았다): 그 카드를 고쳐 그리고 알림 줄로 말한다(열쇠는 한 번, 나머지는 하루 한 번).
+  // 이 폰의 녹음이 거절당했으면 누구에게나 말하고(대표가 아니면 “대표에게 알려 주세요”), 다른 폰의 녹음에서 안 것과 까닭을 모르는 실패는 대표 계정에만 말한다
   var trbT = null;
   AI.onTrouble = function (t) {
     connDraw(); clearTimeout(trbT);
     var day = U.ymd(Date.now());
-    if (!t || !has(V, 'sttTroubleMsg') || !(t.w === 'login' || (NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin())) || (t.w === 'key' ? t.told : t.told === day)) return;
+    if (!t || !has(V, 'sttTroubleMsg') || !(t.w === 'login' || (!t.all && /^(?:q|cap|key)$/.test(t.w)) || (NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin())) || (t.w === 'key' ? t.told : t.told === day)) return;
     // 알림 줄은 자리가 하나다: 받아쓴 글을 저장하며 뜨는 다른 알림이 사라지고 화면이 켜져 있을 때 말한다(묻히면 그날은 다시 말하지 않으므로)
     trbT = setTimeout(function say() {
       var r = $('toast-root'); if ((r && r.firstChild) || document.visibilityState === 'hidden') { trbT = setTimeout(say, 1000); return; }
@@ -306,7 +308,7 @@
   }
   A.logout = function () {
     confirmSheet('로그아웃', '이 폰의 회원·수업 자료는 그대로 남습니다. 다시 쓰려면 비밀번호로 로그인합니다.', '로그아웃', function () {
-      al('end');   // 로그인이 살아 있을 때 알린다
+      al('leave');   // 로그인이 살아 있을 때 알린다
       NG.Auth.logout(); ui.lg = { u: '', must: false, busy: false, err: '' }; render(false);
     });
   };
@@ -453,7 +455,8 @@
     var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
     var live = M.live();
     if (live && live.memberId === id) { toast('이 회원의 수업이 진행 중입니다. 먼저 종료하세요.', 'warn'); return; }
-    confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다.' + (m.rid || M.sessionsOf(id).some(function (s) { return NG.Live.mediaKeys(s).length; }) ? ' 저장 서버에 올린 운동일지와 사진·영상도 지웁니다.' : '') + ' 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다.' : ''), '삭제', function () {
+    confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다.' + (m.rid || M.sessionsOf(id).some(function (s) { return NG.Live.mediaKeys(s).length; }) ? ' 저장 서버에 올린 운동일지와 사진·영상도 지웁니다.' : '') + ' 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다. 다른 선생님 폰과 인바디 상자(최근 60일)에 있는 측정값은 그대로 남습니다.' : '') +
+      (M.sessionsOf(id).some(function (s) { return s.status === 'done'; }) ? ' 따로 보낸 리포트 링크(기간 리포트 등)는 내용이 링크 안에 들어 있어 지울 수 없습니다.' : ''), '삭제', function () {
       if (NG.IB) NG.IB.dropMember(m);
       return M.deleteMember(id).then(function () { if (Nat) Nat.sweep(); deleted(); go('#/members'); });
     }, true);
@@ -592,27 +595,35 @@
   // 동의 철회: 먼저 무엇이 바뀌는지 알리고, 운동일지 주소가 있으면 함께 끌지도 고르게 한다
   A.csOff = function (el) {
     var m = M.member(el.getAttribute('data-id')); if (!m || !m.consent) return;
-    var live = M.live(), on = !!(live && live.memberId === m.id && ui.recSid === live.id), id = esc(m.id), left = NG.Live.unsent(m.id).length, shots = -left;
-    M.sessionsOf(m.id).forEach(function (s) { shots += NG.Live.mediaKeys(s).length; });
+    var live = M.live(), on = !!(live && live.memberId === m.id && ui.recSid === live.id), id = esc(m.id), left = NG.Live.unsent(m.id).length, shots = NG.Live.shots(m.id);
     openSheet('csoff', '동의 철회', '<div class="gate"><p class="sub">' + esc(m.name) + ' 회원의 동의를 철회합니다. 철회하면 이렇게 바뀝니다.</p><ul class="help">' +
       '<li>지금부터 이 회원의 수업은 녹음하지 않고, AI로 정리하지 않으며, 수업 확인과 차감을 자동으로 하지 않습니다.' + (on ? ' 지금 하는 수업의 녹음도 바로 멈춥니다.' : '') + '</li>' +
       '<li>아직 받아쓰지 않은 이 회원의 녹음은 지웁니다.</li>' +
       (left ? '<li>아직 올리지 못한 이 회원의 사진·영상 ' + left + '개는 올리지 않고 지웁니다.</li>' : '') +
       '<li>이미 만든 일지와 받아쓴 글은 그대로 남습니다. 예전 동의는 철회한 날짜와 함께 보관합니다.</li>' +
-      (m.rid ? '<li>보낸 운동일지 주소는 끄기 전까지 지금 내용이 계속 열립니다. 새 기록은 올라가지 않고, 이 앱에서 수업이나 운동, 사진을 지우면 주소에서도 빠집니다. 주소도 함께 끄면 저장 서버의 운동일지' + (shots > 0 ? '와 이 회원의 사진·영상 ' + shots + '개를 지우며, 지운 사진·영상은 이 앱에서도 볼 수 없습니다.' : '를 지웁니다.') + '</li>' : '') + '</ul><div class="btn-col">' +
+      (m.rid ? '<li>보낸 운동일지 주소는 끄기 전까지 지금 내용이 계속 열립니다. 새 기록은 올라가지 않고, 이 앱에서 수업이나 운동, 사진을 지우면 주소에서도 빠집니다. 주소도 함께 끄면 저장 서버의 운동일지' + (shots > 0 ? '와 이 회원의 사진·영상 ' + shots + '개를 지우며, 지운 사진·영상은 이 앱에서도 볼 수 없습니다.' : '를 지웁니다.') + '</li>' : shots ? '<li>저장 서버에 올린 이 회원의 사진·영상 ' + shots + '개는 함께 지우지 않으면 그대로 남습니다. 지우면 이 앱에서도 볼 수 없습니다.</li>' : '') + linkLeft(m) + '</ul><div class="btn-col">' +
       (m.rid ? '<button class="btn danger" data-act="csOffGo" data-id="' + id + '" data-v="log">철회하고 운동일지 주소도 끄기</button><button class="btn tonal" data-act="csOffGo" data-id="' + id + '">동의만 철회</button>'
+        : shots ? '<button class="btn danger" data-act="csOffGo" data-id="' + id + '" data-v="shots">철회하고 사진·영상도 지우기</button><button class="btn tonal" data-act="csOffGo" data-id="' + id + '">동의만 철회</button>'
         : '<button class="btn danger" data-act="csOffGo" data-id="' + id + '">동의 철회</button>') +
       '<button class="btn ghost" data-act="sheetClose">취소</button></div></div>');
   };
+  // 내용이 링크 안에 들어 있는 리포트(기간 리포트, 주소 없이 보낸 수업 리포트)는 보낸 뒤에 지울 길이 없다: 지우는 창마다 알린다
+  function linkLeft(m) { return M.sessionsOf(m.id).some(function (s) { return s.status === 'done'; }) ? '<li>따로 보낸 리포트 링크(기간 리포트 등)는 내용이 링크 안에 들어 있어 여기서 지울 수 없습니다. 받은 대화에서 지워야 합니다.</li>' : ''; }
   A.csOffGo = async function (el) {
-    var m = M.member(el.getAttribute('data-id')), log = el.getAttribute('data-v') === 'log', off = null;
+    var m = M.member(el.getAttribute('data-id')), log = el.getAttribute('data-v') === 'log', shots = el.getAttribute('data-v') === 'shots', off = null;
     closeSheet();
     if (!m || !M.withdraw(m)) return;
     await dropVoice(m.id);
     if (log && m.rid && NG.Live) { try { off = await NG.Live.off(m); } catch (e) { off = { ok: false }; } }
+    if (shots && NG.Live) NG.Live.cutShots(m.id);
     if (off && !off.ok) toast('동의를 철회했습니다. ' + LATER, 'warn', 8000);
-    else toast(off ? '동의를 철회하고 운동일지 주소를 껐습니다.' : '동의를 철회했습니다.', '', 4000);
+    else toast(off ? '동의를 철회하고 운동일지 주소를 껐습니다.' : shots ? '동의를 철회하고 사진·영상을 지웠습니다.' : '동의를 철회했습니다.', '', 4000);
     render(true);
+  };
+  // 철회한 뒤에 남아 있는 사진·영상을 회원이 지워 달라고 할 때
+  A.shotsDel = function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!m) return;
+    confirmSheet('사진·영상 지우기', m.name + ' 회원의 사진·영상 ' + NG.Live.shots(m.id) + '개를 저장 서버와 이 앱에서 지웁니다. 되돌릴 수 없습니다.', '지우기', function () { NG.Live.cutShots(m.id); deleted(); render(true); }, true);
   };
   // 이 회원의 녹음 가운데 아직 글이 되지 않은 것을 모두 지운다. 녹음 중이면 먼저 멈추고, 멈추면서 나오는 마지막 구간도 보내지 않는다.
   async function dropVoice(mid) {
@@ -1011,6 +1022,9 @@
     } catch (e) {
       if (lockLost) { Q.cur = null; Q.busy = false; return; }
       S.sttErr = got ? '' : (e && e.message) || '받아쓰기 실패';
+      // 앞 엔진이 돈이나 열쇠 때문에 멈춘 것이면 그것부터 말한다: 예비 엔진의 한도만 말하면 기다리면 되는 줄 안다
+      var why0 = got || !has(V, 'sttMissWhy') ? '' : V.sttMissWhy(e && e.miss);
+      if (why0) S.sttErr = why0 + ' ' + S.sttErr.replace('받아쓰기 업체의 한도', '예비 업체의 한도');
       // 통신 실패는 ai.js 가 표시해 준다(net). 프로그램 오류(TypeError)를 통신 실패로 보고 같은 구간을 되풀이해 보내지 않는다.
       var net = !!(e && e.net), t0 = Date.now();
       if (got) { try { console.error(e); } catch (_) { } keepText(it); }
@@ -2662,7 +2676,9 @@
     if (!e) return;
     var m = M.member(s.memberId);
     if (m && m.sample) { toast('보기 예시 회원은 사진·영상을 올리지 않습니다.', 'warn'); return; }
+    if (m && m.noMedia) { toast(m.name + ' 회원은 사진·영상을 찍지 않기로 했습니다. 바뀌었으면 회원 화면의 “동의 상태”에서 끄고 찍어 주세요.', 'warn', 6000); return; }
     if (!mediaOk(m)) {
+      if (!m || !m.consent) { csSheet(m, '동의 전이라 사진·영상을 찍지 않습니다. 찍은 것이 저장 서버에 올라가기 때문입니다.', '자세는 말이나 메모로 남겨 주세요.'); return; }
       ui.camAsk = { eid: eid, kind: kind };
       openSheet('camok', '사진·영상 촬영 동의', '<p class="sub">' + esc(m ? m.name : '') + ' 회원은 사진·영상 촬영 항목이 들어간 동의서를 쓰기 전에 서명했습니다. 운동 자세 사진·영상을 찍어 운동일지에 올리는 것을 회원에게 말로 확인했으면 기록을 남기고 찍습니다. 새 동의서로 다시 받아도 됩니다.</p>',
         '<button class="btn ghost" data-act="sheetClose">취소</button><a class="btn tonal" href="#/consent/' + (m ? m.id : '') + '">새 동의서 받기</a><button class="btn primary" data-act="camOkSave">말로 동의받음</button>');
@@ -2686,6 +2702,12 @@
     m.mediaOk = { at: Date.now(), by: S.set.trainer || '', how: 'verbal' }; M.putMember(m);
     closeSheet(); ui.camAsk = null;
     A.camOpen({ getAttribute: function (k) { return k === 'data-e' ? a.eid : k === 'data-kind' ? a.kind : null; } });
+  };
+  // 동의서에 서명했어도 사진·영상은 원하지 않는 회원
+  A.noMedia = function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!m) return;
+    if (m.noMedia) delete m.noMedia; else m.noMedia = { at: Date.now(), by: S.set.trainer || '' };
+    M.putMember(m); render(true);
   };
   function closeCam() { try { Media.stopCam(); } catch (e) { } ui.cam = null; closeSheet(); }
   A.camClose = function () { closeCam(); };
@@ -2926,7 +2948,7 @@
 
   // ---------- 말로 정리하기 ----------
   // 수업이 끝난 뒤 트레이너가 30초쯤 말해서 정리한다. 받아쓴 글이 부실하거나 아예 없는 수업(빈 리포트)을 채우는 길이기도 하다.
-  // 트레이너 본인의 목소리지만 회원의 수업을 말한 것이다: Microsoft MAI 로는 그 업체가 적힌 동의서(5판)에 서명한 회원의 것만 보내고, 그 밖에는 지금까지처럼 보낸다(recapSend).
+  // 트레이너 본인의 목소리지만 회원의 수업을 말한 것이다: 수업 중 녹음과 똑같이, 그 회원이 서명한 동의서에 적힌 업체로만 보낸다(recapSend).
   var RECAP_HELP = '수업에서 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말해 주세요. 예: “스쿼트 20킬로 12개 3세트, 런지 맨몸 10개 2세트. 스쿼트 깊이가 좋아졌고 무릎이 안으로 모이는 건 다음에 더 봅니다.”';
   var RECAP_MAX = 120000;
   function recapCtl() {
@@ -3008,7 +3030,7 @@
     if (ui.recapS === r) recapRefresh();
     function drop() { if (ui.recapBlob && ui.recapBlob.blob === blob) ui.recapBlob = null; }
     try {
-      var rs = M.session(r.sid), t = plainTx(sttRes(await AI.stt(blob, { eng: rs && sttEng(M.member(rs.memberId)) === 'v5' ? 'v5' : '' })).text);
+      var rs = M.session(r.sid), t = plainTx(sttRes(await AI.stt(blob, { eng: rs ? sttEng(M.member(rs.memberId)) : 'groq' })).text);
       drop();
       if (t) recapPut(r.sid, t); else r.err = '받아쓴 글이 없습니다. 조금 더 크게 말하거나 아래 칸에 글로 적어 주세요.';
     } catch (e) {
@@ -3732,6 +3754,25 @@
     top.emptyOk = true; M.putSession(top);
     return A.liveSend(el);
   };
+  // 이 앱이 모르는 주소 끄기: 회원이 받은 주소를 붙여 넣어 찾는다
+  A.oldAddr = function () {
+    openSheet('oldaddr', '받은 주소로 운동일지 끄기', '<p class="sub">폰을 바꾸었거나 회원을 지워서 이 앱에 주소가 남아 있지 않을 때 씁니다. 회원이 받은 운동일지 주소를 붙여 넣으세요.</p>' + fld('운동일지 주소', '<textarea id="oa-url" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>') + '<p class="hint" id="oa-msg" aria-live="polite"></p>',
+      '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="oldAddrFind">찾기</button>');
+  };
+  A.oldAddrFind = async function (el) {
+    var say = function (t) { var x = $('oa-msg'); if (x) x.textContent = t; }, box = $('oa-url'); if (!box) return;
+    if (el) el.disabled = true; say('찾는 중입니다.');
+    var o = null; try { o = await NG.Live.look(box.value); } catch (e) { o = { bad: true }; }
+    if (el) el.disabled = false;
+    if ($('oa-url') !== box) return;   // 그사이 창을 닫았다
+    if (!o) return say(/report\.html/.test(box.value) ? '이 링크는 내용이 링크 안에 들어 있는 리포트입니다. 저장 서버에 올린 것이 없어 끌 수 없습니다. 받은 대화에서 지워야 합니다.' : '운동일지 주소가 아닙니다. 회원이 받은 주소를 처음부터 끝까지 복사해 붙여 넣으세요.');
+    if (o.mid) { closeSheet(); return A.liveOff({ getAttribute: function () { return o.mid; } }); }
+    if (o.bad) return say('확인하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.');
+    if (o.none) return say('이 주소는 이미 꺼져 있습니다. 열어도 아무것도 나오지 않습니다.');
+    confirmSheet('운동일지 주소 끄기', (o.name ? o.name + ' 회원의 ' : '') + '운동일지(수업 ' + o.n + '건' + (o.keys.length ? ', 사진·영상 ' + o.keys.length + '개' : '') + ')를 저장 서버에서 지우고 이 주소를 닫습니다. 되돌릴 수 없습니다.' + (o.n >= L.LOG_MAX ? ' 주소에는 최근 수업 ' + L.LOG_MAX + '건까지만 실려 있습니다. 그보다 오래된 수업의 사진·영상은 저장 서버에 남습니다.' : ''), '주소 끄기', function () {
+      return NG.Live.shut(o).then(function (r) { if (r.ok) toast('운동일지 주소를 껐습니다.'); else toast(LATER, 'warn', 7000); });
+    }, true);
+  };
   A.livePreview = async function (el) { var m = M.member(el.getAttribute('data-id')); if (!liveFor(m)) return; previewSheet(await logPreviewUrl(m.id), 'liveSend', m.id, m.ridSharedAt ? '주소 다시 보내기' : '회원에게 보내기'); };
   A.liveCopy = async function (el) {
     var m = M.member(el.getAttribute('data-id')); if (!m || !m.rid) return;
@@ -4299,14 +4340,19 @@
     rd.onload = function () {
       var dump = null; try { dump = JSON.parse(String(rd.result)); } catch (e) { }
       if (!dump || dump.app !== 'ngpt' || !dump.data) { toast('이 앱의 백업 파일이 아닙니다.', 'warn', 4000); return; }
-      var n = (dump.data.members || []).length, k = (dump.data.sessions || []).length;
-      confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.', '가져오기', async function () {
+      var ms = Array.isArray(dump.data.members) ? dump.data.members.filter(Boolean) : [], n = ms.length, k = (dump.data.sessions || []).length;
+      var mine = S.members.filter(function (m) { return !m.sample; }), only = mine.filter(function (m) { return !ms.some(function (r) { return r.id === m.id; }); }).length;
+      var back = mine.length ? ms.filter(function (r) { return !r.sample && !M.member(r.id); }).length : 0;
+      confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.' +
+        (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 다시 지워 주세요.' : ''), '가져오기', async function () {
         M.flush(); if (kp) await kp.hold();
+        M.carryOver(ms, Date.parse(dump.at) || 0);
         try { await DB.importAll(dump); }
         catch (e) { if (kp) kp.free(); toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
         try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
         if (kp && !(await kp.free(true))) { location.reload(); return; }
         if (Nat) { natMic(); Nat.sweep(); }
+        if (NG.IB) NG.IB.moved();
         toast('백업을 가져왔습니다.'); render(false);
       }, true);
     };

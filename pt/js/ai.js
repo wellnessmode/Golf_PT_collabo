@@ -215,7 +215,8 @@
   function strs(v) { return (Array.isArray(v) ? v : []).filter(function (x) { return typeof x === 'string'; }); }
   function readCaps(j, at) {
     var o = noCaps(at), s = (j && j.stt) || {}, a = (j && j.claude) || {};
-    o.stt = { v: Number(s.v) >= 2 ? 2 : 0, engines: strs(s.engines), cmp: strs(s.cmp), order: strs(s.order) };   // cmp = 받아쓰기 비교에서 고를 수 있는 엔진, order = 5판 동의 회원의 녹음(eng=v5)을 받아쓰는 차례(그 기능이 없는 서버면 빈 목록)
+    o.stt = { v: Number(s.v) >= 2 ? 2 : 0, engines: strs(s.engines), cmp: strs(s.cmp), order: strs(s.order), bad: isObj(s.bad) ? { k: String(s.bad.k || ''), w: String(s.bad.w || ''), at: Number(s.bad.at) || 0, by: String(s.bad.by || '') } : s.bad };
+    // bad = 앞 엔진이 돈이나 열쇠 때문에 멈춰 있음(어느 폰의 녹음에서 알았든. null = 아님, 없으면 모름), cmp = 받아쓰기 비교에서 고를 수 있는 엔진, order = 5판 동의 회원의 녹음(eng=v5)을 받아쓰는 차례(그 기능이 없는 서버면 빈 목록)
     o.claude = { v: Number(a.v) >= 2 ? 2 : 0, models: strs(a.models), stream: a.stream === true };
     o.push = Number(j && j.push && (j.push.v || j.push)) || 0;   // 녹음 끊김 알림(alert.js). 저장해 둔 값에서 읽을 때는 숫자다
     return o;
@@ -254,10 +255,20 @@
     } catch (e) { }
     // 물음은 겹칠 수 있다("연결 확인"은 앞선 물음을 기다리지 않는다). 나중에 물은 것이 답을 받은 뒤에 온 옛 답(서버를 바꾸기 전의 목록, 실패)은 버린다
     if (me < heard) return true;
-    if (o) { heard = me; setCaps(o, ms); return true; }
+    if (o) { heard = me; setCaps(o, ms); srvBad(o.stt.bad); return true; }
     // 답을 받지 못했다(끊김·시간 초과·서버 오류): 전에 들은 답이 있으면 그대로 쓰고 2분 뒤에 다시 묻는다(그 사이 서버가 바뀌었어도 안 되는 길은 다음 길로 넘어간다)
     setCaps(capsNow().at ? capsNow() : noCaps(0), CAPS_NG);
     return false;
+  }
+
+  // 앞 엔진이 멈춰 있는지 서버가 알려 준 것(bad). 이 폰의 녹음에서 알게 된 것(own.tr)과 따로 온다:
+  //  · 이 폰은 멈춘 줄 아는데 서버는 아니라고 한다: 그 뒤에 다른 폰의 녹음이나 비교에서 다시 받아쓴 것이다(충전했다) → 지운다. 서버는 답한 뒤에 적으므로 1분이 지난 것만 믿는다
+  //  · 서버가 멈췄다고 한다: 화면에 알린다(app.js 가 대표 계정에만 알림 줄로 말한다)
+  function srvOk(it) { var c = capsNow(); if (isObj(c.stt.bad) && it(c.stt.bad.k)) { c.stt.bad = null; setCaps(c, c.until - Date.now()); } }   // 서버가 멈췄다고 한 엔진(이나 더 앞의 것)이 방금 이 폰의 녹음을 받아썼다
+  function srvBad(b) {
+    if (b === null && own.sv) { delete own.sv; saveOwn(); }
+    if (b === null && isObj(own.tr) && /^(?:q|cap|key)$/.test(own.tr.w) && Date.now() - own.tr.at > 60000) return setTr(null);
+    if (isObj(b)) { try { AI.onTrouble(AI.sttTrouble()); } catch (e) { } }
   }
 
   // ---------- AI 정리 모델 ----------
@@ -669,7 +680,7 @@
   }
   // 앞 엔진을 쓰지 못한 까닭을 적거나(t) 지우고(null) 화면에 알린다. 같은 문제가 이어지면 언제 말했는지(told)는 남긴다
   function setTr(t) { own.tr = t; saveOwn(); try { AI.onTrouble(AI.sttTrouble()); } catch (e) { } }
-  function trOf(x, w, by) { var was = isObj(own.tr) ? own.tr : null; return { k: x.k, w: w, by: by, at: Date.now(), told: was && was.k === x.k && was.w === w ? was.told || '' : '' }; }
+  function trOf(x, w, by) { var was = isObj(own.tr) ? own.tr : null; return { k: x.k, w: w, by: by, at: Date.now(), told: was && was.k === x.k && was.w === w ? was.told || '' : isObj(own.sv) && own.sv.k === x.k && own.sv.w === w ? own.sv.told : '' }; }
   // MAI·ElevenLabs 를 잔액(q)·열쇠에 건 한도(cap)·열쇠(key)·풀린 로그인(login) 때문에 건너뛰었으면 적어 둔다. 그 엔진이나 차례에서 더 앞인 엔진이 다시 받아쓰면 지운다
   // 까닭이 그것이 아니어도, 그중 먼저 부르는 엔진이 잇달아 받아쓰지 못하면(거절은 세 번, 답이 없는 것은 여섯 번) 적는다(no): 예비 엔진만 쓰고 있는 것을 모르고 지나가지 않게.
   // 밀린 구간을 한꺼번에 보내면 몇십 초 만에도 여섯 번이 된다. 잠깐의 장애를 문제로 적지 않게, 실패가 10분 넘게 이어졌을 때만 적는다
@@ -679,6 +690,7 @@
     var k = o.filter(function (x) { return x === 'mai' || x === 'scribe'; })[0], no = !t && miss.filter(function (x) { return x.k === k; })[0];
     own.no = no ? Math.min(n + (no.st >= 400 && no.st < 500 && no.st !== 429 ? 2 : 1), 6) : k && k === engKey(engine) ? 0 : n;
     if (no && !n) own.nt = Date.now();
+    srvOk(function (k) { return i >= 0 && i <= o.indexOf(k); });
     if (t) setTr(trOf(t, t.cap ? 'cap' : t.q ? 'q' : t.w, engine));
     else if (no && own.no >= 6 && !since('nt', NO_MS)) setTr(trOf(no, wavCuts() >= 2 ? 'big' : 'no', engine));   // big = 큰 파일(WAV)로 바꿔 보내야 하는데 그것이 가지 않는다
     else if (was && i >= 0 && i <= Math.max(0, o.indexOf(was.k))) setTr(null);
@@ -896,6 +908,13 @@
         return { ok: r.ok, status: r.status, why: r.ok ? '' : r.status === 400 ? '저장 서버가 아직 운동일지 저장을 받지 않음(400)' : '저장 서버 오류 ' + r.status };
       } catch (e) { return { ok: false, status: 0, why: '인터넷 연결 확인' }; }
     },
+    // 올려 둔 운동일지를 그대로 읽는다(회원이 받은 주소만 알 때). page = 내용, 없으면 null
+    getLog: async function (rid) {
+      var c = cfg();
+      if (!c.stt) return { ok: false, status: 0 };
+      try { var r = await timed(c.stt + '/ptr/' + encodeURIComponent(rid) + '.json', { cache: 'no-store' }, 15000); return { ok: r.ok, status: r.status, page: r.ok ? await r.json() : null }; }
+      catch (e) { return { ok: false, status: 0 }; }
+    },
     delLog: async function (rid) {
       var c = cfg();
       if (!c.stt) return { ok: false, status: 0 };
@@ -923,13 +942,21 @@
     },
     // MAI·ElevenLabs 를 쓰지 못하고 있는가(마지막으로 받아쓴 때 기준). 아니면 null
     // k = 그 엔진, w = 'q' 잔액 · 'cap' 열쇠에 건 한도 · 'key' 열쇠 · 'login' 이 폰의 로그인이 풀림 · 'no' 까닭 모르게 잇달아 받아쓰지 못함 · 'big' WAV 로 바꾼 큰 파일이 서버에 가지 못함, by = 대신 받아쓴 엔진('' = 아무도 못 함), or = OpenRouter 를 거치는가(충전과 열쇠를 거기서 본다), told = 알림 줄로 말한 날
+    // all = 이 폰의 녹음이 아니라 서버에서 알게 됨(다른 폰의 녹음에서 거절당했다)
     sttTrouble: function () {
-      var t = own.tr;
-      var el = isObj(t) && t.k === 'scribe' && capsNow().stt.engines.indexOf('scribe') >= 0;   // ElevenLabs 를 직접 부르는 서버: 차례에 없어도 4판 회원의 수업에 쓴다
-      if (!isObj(t) || (v5Order().indexOf(t.k) < 0 && !el)) return null;
-      return { k: t.k, w: /^(?:cap|key|login|no|big)$/.test(t.w) ? t.w : 'q', by: String(t.by || ''), at: Number(t.at) || 0, told: String(t.told || ''), or: !el };
+      var st = capsNow().stt, t = own.tr, sv = st.bad, all;
+      function on(x) { return isObj(x) && (v5Order().indexOf(x.k) >= 0 || (x.k === 'scribe' && st.engines.indexOf('scribe') >= 0)); }   // 뒤의 것 = ElevenLabs 를 직접 부르는 서버: 차례에 없어도 4판 회원의 수업에 쓴다
+      if ((all = !on(t))) t = on(sv) ? { k: sv.k, w: sv.w, by: sv.by, at: sv.at, told: isObj(own.sv) && own.sv.k === sv.k && own.sv.w === sv.w ? own.sv.told : '' } : null;
+      if (!t) return null;
+      return { k: t.k, w: /^(?:cap|key|login|no|big)$/.test(t.w) ? t.w : 'q', by: String(t.by || ''), at: Number(t.at) || 0, told: String(t.told || ''), or: !(t.k === 'scribe' && st.engines.indexOf('scribe') >= 0), all: all };
     },
-    sttTold: function (day) { if (isObj(own.tr)) { own.tr.told = String(day || ''); saveOwn(); } },
+    sttTold: function (day) {
+      var t = AI.sttTrouble(); if (!t) return;
+      if (t.all) own.sv = { k: t.k, w: t.w, told: String(day || '') }; else own.tr.told = String(day || '');
+      saveOwn();
+    },
+    // 앞 엔진이 돈이나 열쇠 때문에 멈춰 있는가(하루 안에 본 것만). 그동안은 새 동의서에 서명해도 받아쓰기가 달라지지 않는다
+    sttDown: function () { var t = AI.sttTrouble(); return !!t && /^(?:q|cap|key)$/.test(t.w) && Math.abs(Date.now() - t.at) < 86400000; },
     sttLogged: function () { if (isObj(own.tr) && own.tr.w === 'login') setTr(null); },   // 다시 로그인했다: 다음 녹음을 기다리지 않고 지운다
     onTrouble: function () { },   // app.js 가 바꿔 넣는다. 위의 문제가 있는 채로 받아썼을 때마다, 그리고 나았을 때(null) 부른다
 
@@ -948,6 +975,7 @@
         er.bad = !!t.bad || ((t.st === 400 || t.st === 415 || t.st === 422) && !t.w && !t.q && !t.lim);
         throw er;
       }
+      srvOk(function (k) { return k === id; });
       if (isObj(own.tr) && own.tr.k === id && own.tr.w !== 'big') { own.no = 0; setTr(null); }   // 그 엔진이 다시 답한다(충전했거나 장애가 끝났다). 짧은 녹음이 간 것으로 큰 파일까지 간다고 보지는 않는다
       o = heardV2(j); o.ms = Number(t.ms) || 0; o.rd = Number(t.rd) || 0; o.usd = Number(j.usd) || 0;   // rd = Groq 가 알려 준 하루 요청 한도(100이면 무료 요금제), usd = 이 녹음에 실제로 든 값
       return o;
