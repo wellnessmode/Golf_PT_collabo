@@ -287,7 +287,7 @@ SOUND = []; HUSH = [0, 0]
 def sound_go(): SOUND.append(subprocess.Popen([sys.executable, os.path.join(HERE, 'mic.py'), '8554'], stdout=open('/tmp/mic.log', 'a'), stderr=subprocess.STDOUT))
 def sound_on(ask):
     """에뮬레이터 마이크에 1초마다 '딱' 소리를 들려준다(mic.py). 마이크가 한 번 열린 뒤에 넣어야 들어가므로 녹음을 켠 다음에 부른다. 넣지 못해도 시험은 샘플 수로 이어 간다"""
-    a = time.time(); HUSH[:] = [0, 0]; sound_go(); s = until(lambda: ask()['pk'] > 0.003, 25); say('마이크에 소리 넣기:', '%.0f초 만에 들어감' % (time.time() - a) if s else '들어가지 않음 ' + open('/tmp/mic.log').read()[-300:])
+    a = time.time(); HUSH[:] = [0, 0]; sound_go(); s = until(lambda: ask()['pk'] > 0.003, 25); say('마이크에 소리 넣기:', '%.0f초 만에 들어감' % (time.time() - a) if s else '들어가지 않음 ' + open('/tmp/mic.log').read()[-300:]); return s
 def sound_keep(rid):
     """에뮬레이터가 넣어 준 소리를 어느 틈에 받지 않게 되는 일이 있다. 저장된 파일의 끝 1초를 보고(앱에는 묻지 않는다) 두 번 이어서 비어 있으면 다시 넣는다(세 번까지)"""
     if not SOUND or HUSH[1] == 3: return
@@ -880,11 +880,12 @@ def page_bat():
     def heard(sec):
         """저장된 파일의 끝 sec 초에 든 가장 큰 소리. 이어졌다고 하면서 빈 소리만 적고 있지 않은지 본다"""
         b = adb('exec-out', 'cat $(ls %s/first/*.pcm | tail -2) | tail -c %d' % (REC, sec * 32000), raw=True); x = array.array('h', b[:len(b) // 2 * 2]); return max(max(x), -min(x)) if x else 0
-    front(); sound_on(rec); sh('logcat -c -b main -b system; cmd appops set %s RUN_ANY_IN_BACKGROUND ignore' % PKG); time.sleep(1); b1 = ok('info')['bat']; home(); n, t = grows('first', 12); s = rec(); fact("배터리 '제한됨'일 때", 'info.bat=%s, 뒤로 간 %.0f초 동안 %.1f초 저장(끝 5초의 가장 큰 소리 %d), on=%s cut=%s' % (b1, t, n, heard(5), s['on'], s['cut'])); say('제한된 채 뒤로 감:', kept())
+    front(); fed = sound_on(rec); sh('logcat -c -b main -b system; cmd appops set %s RUN_ANY_IN_BACKGROUND ignore' % PKG); time.sleep(1); b1 = ok('info')['bat']; home(); n, t = grows('first', 12); s = rec(); fact("배터리 '제한됨'일 때", 'info.bat=%s, 뒤로 간 %.0f초 동안 %.1f초 저장(끝 5초의 가장 큰 소리 %d), on=%s cut=%s' % (b1, t, n, heard(5), s['on'], s['cut'])); say('제한된 채 뒤로 감:', kept())
     sh('cmd appops set %s RUN_ANY_IN_BACKGROUND allow' % PKG); a = phone_ms(); front(); time.sleep(0.4); say('막 열림:', kept()); s = until(lambda: (lambda x: x if x['cut'] == '' else None)(rec()), 20); b2 = ok('info')['bat']; check('info.bat', b1 == 'limited' and b2 == 'ok', [b1, b2]); c = [(round((t - a) / 1000, 1), re.search(r"cut='(\w*)'", l)[1]) for t, l in logged('state on=true rid=first') if t > a]; check('앱을 열면 녹음이 이어짐', s and s['on'], '연 뒤의 끊김과 이어짐(초, 까닭) %s' % c); time.sleep(4); say('열고 조금 뒤:', kept(), '· 끝 2초의 가장 큰 소리', heard(2))
-    home(); time.sleep(15); say('다시 뒤로 감:', kept()); n, t = grows('first', 10); x = rec(); f = re.search(r'ServiceRecord\{[^\n]*RecService.*?isForeground=(\w+)', sh('dumpsys activity services %s' % PKG), re.S); f = f and f[1]; h = heard(5); quiet = SOUND and h < 300
-    if not check("배터리 제한을 풀고 앱을 연 뒤에는 나가도 이어짐", s and x['on'] and x['cut'] == '' and abs(n - t) < 1.5 and f == 'true' and not quiet, '나가고 15초 뒤 %.1f초 동안 %.1f초 저장(끝 5초의 가장 큰 소리 %d), cut=%s, 앞면 서비스 %s' % (t, n, h, x['cut'], f)) or API < 35:
-        print(sh("logcat -d -v epoch -b main -b system | grep -i -E 'ngpt|AudioPolicy|AudioFlinger|ServiceUtil|AppOps|silenc|SensorPrivacy|RecService' | grep -v wrist | cut -c1-260 | tail -n 70")); who()
+    home(); time.sleep(15); say('다시 뒤로 감:', kept()); n, t = grows('first', 10); x = rec(); f = re.search(r'ServiceRecord\{[^\n]*RecService.*?isForeground=(\w+)', sh('dumpsys activity services %s' % PKG), re.S); f = f and f[1]; h = heard(5)
+    if fed and h < 300: SOUND.pop().kill(); time.sleep(1); sound_go(); time.sleep(9); say('소리를 다시 넣어 봄: %d → %d' % (h, heard(4))); h = heard(4)      # 가상 폰이 넣어 준 소리를 놓치는 일이 있다. 앱이 막힌 것이면 다시 넣어도 비어 있다
+    if not check("배터리 제한을 풀고 앱을 연 뒤에는 나가도 이어짐", s and x['on'] and x['cut'] == '' and abs(n - t) < 1.5 and f == 'true' and (h >= 300 or not fed), '나가고 15초 뒤 %.1f초 동안 %.1f초 저장(끝 5초의 가장 큰 소리 %d), cut=%s, 앞면 서비스 %s' % (t, n, h, x['cut'], f)):
+        print(sh("logcat -d -v epoch -b main -b system | grep -E 'ngpt|AudioPolicyService|AppOps|SensorPrivacy|RecService' | grep -v wrist | cut -c1-260 | tail -n 70")); who()
     sound_off()
 def page_mics():
     """마이크 목록"""

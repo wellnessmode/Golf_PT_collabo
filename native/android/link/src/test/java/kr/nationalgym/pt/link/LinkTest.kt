@@ -137,8 +137,19 @@ class LinkTest {
         val x = beat.again(phoneWall)!!; assertTrue(w.heard(x)); assertEquals(Face.REC, w.tick()); right("물어서 들은 뒤", w)
     }
 
+    @Test fun `폰의 말이 되살린 워치 앱은 묵은 상태를 먼저 읽어도 소식이 끊겼다고 떨리지 않는다`() {
+        rec(50); go(12 * 60_000L); val x = Word.parse(item)!!; val w = Watch({ watchMono }, { watchWall }); w.kept(x, false); assertEquals("12분 앞의 것이지만 말이 곧 닿을 수 있다", Face.REC, w.tick()); assertNull(w.buzz())
+        assertEquals("말이 닿지 않으면 45초 뒤에 안다", watchMono + 45_000, w.next()); now += 150; assertTrue(w.heard(beat.again(phoneWall)!!)); assertEquals(Face.REC, w.tick()); assertNull(w.buzz()); assertEquals(watchMono + 45_000, w.next())
+        val v = Watch({ watchMono }, { watchWall }); v.kept(x, false); now += 44_900; assertEquals(Face.REC, v.tick()); now += 100; assertEquals(Face.LOST, v.tick()); assertEquals(Buzz.LOST, v.buzz()); assertNull(v.buzz())
+    }
+
     @Test fun `알람이 되살린 워치 앱은 45초를 더 기다리지 않는다`() {
-        rec(50); go(12 * 60_000L); val w = Watch({ watchMono }, { watchWall }); w.kept(Word.parse(item)!!, false); assertEquals(Face.LOST, w.tick()); assertEquals(Buzz.LOST, w.buzz())
+        rec(50); go(12 * 60_000L); val x = Word.parse(item)!!
+        for (first in listOf(true, false)) {                  // 놓아 둔 것을 읽는 일과 알람은 어느 쪽이 먼저일지 모른다
+            val w = Watch({ watchMono }, { watchWall }); if (first) w.kept(x, false); assertTrue(w.late(3_000)); if (!first) w.kept(x, false)
+            assertEquals("폰이 답할 때까지만", Face.REC, w.tick()); now += 3_000; assertEquals(Face.LOST, w.tick()); assertEquals(Buzz.LOST, w.buzz()); assertNull(w.buzz())
+        }
+        go(1_100); assertFalse("그 사이에 말이 와 있으면 끊긴 것이 아니다", watch.late(3_000)); assertEquals(Face.REC, face())
     }
 
     @Test fun `워치 앱이 도중에 꺼졌다 켜져도 같은 일로 두 번 떨리지 않고 화면도 다시 열지 않는다`() {

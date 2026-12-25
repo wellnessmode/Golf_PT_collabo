@@ -89,8 +89,9 @@ def when(f, n=10):
     """보일 것이 뜻한 대로 될 때까지 기다린다"""
     return until(lambda: (lambda x: x if f(x) else None)(look()), n, 0.1) or look()
 def quiet_home():
-    """시계 화면으로 나간다"""
-    emu.key('KEYCODE_HOME'); time.sleep(2)
+    """시계 화면으로 나간다. 이미 시계 화면이면 누르지 않는다(거기서 누르면 앱 목록이 열린다)"""
+    if emu.top().startswith(PKG): emu.key('KEYCODE_HOME')
+    time.sleep(2)
 
 # ---------------------------------------------------------------- 준비
 
@@ -209,11 +210,14 @@ def killed():
     """멈춘 동안 워치 앱이 꺼졌다 켜져도 같은 일로 다시 떨리지 않는다"""
     quiet_home(); c = now() - 70000; at = c - 5 * MIN; w = lambda: word('cut', at=at, end=at + 50 * MIN, cutAt=c, why='busy', t=now()); a = now(); feed(w()); time.sleep(1.5); z = buzzes(a); k = slay(); feed(w()); time.sleep(1.5)
     y = buzzes(a); l = look(); check('앱이 꺼졌다 켜져도 두 번 떨리지 않음', [x[1] for x in z] == ['CUT'] and k and len(y) == 1 and l['face'] == 'CUT', '꺼짐 %s, %s → %s, %s' % (k, z, y, l['face'])); t = now(); feed(word('rec', at=at, end=at + 50 * MIN, gap=t - c, backAt=t, t=t)); time.sleep(1); check('이어짐은 알림', [x[1] for x in buzzes(t)] == ['BACK'], buzzes(t))
+    # 폰의 말이 앱을 되살릴 때는 폰이 놓아 둔 묵은 상태부터 읽게 되기도 한다. 말이 곧 닿을 것이므로 소식이 끊겼다고 떨리면 안 된다
+    feed(word('rec', at=at, end=at + 50 * MIN, lv=2, t=now() - 3 * MIN), 'item'); time.sleep(1.5); k = slay(); a = now(); f = when(lambda x: x['face'] != 'NONE', 8)['face']; time.sleep(2); g = look()['face']; feed(word('rec', at=at, end=at + 50 * MIN, lv=2, t=now())); time.sleep(1)
+    check('되살아나며 묵은 상태를 먼저 읽어도 소식이 끊겼다고 떨리지 않음', k and f == g == look()['face'] == 'REC' and not buzzes(a), '꺼짐 %s, %s → %s, 떨림 %s' % (k, f, g, buzzes(a)))
 
 def denied():
     """알림을 허용하지 않은 워치: 시계 화면의 표시와 알림 글은 뜨지 않는다. 그래도 화면은 스스로 열리고, 멈추면 떨린다"""
     if emu.API < 33: return
-    P = PKG + ' android.permission.POST_NOTIFICATIONS'; feed(word('off', why='user')); time.sleep(1.5); sh('pm revoke %s; pm set-permission-flags %s user-set user-fixed' % (P, P)); quiet_home(); time.sleep(1)
+    P = PKG + ' android.permission.POST_NOTIFICATIONS'; feed(word('off', why='user'), 'item'); time.sleep(2); sh('pm revoke %s; pm set-permission-flags %s user-set user-fixed' % (P, P)); quiet_home(); time.sleep(1)
     try:
         a = now(); at = a - 60000; end = at + 50 * MIN; feed(word('rec', at=at, end=end, lv=2, t=a), 'item'); o = until(lambda: emu.top() == ACT, 10); l = when(lambda x: x['face'] == 'REC'); s = signs(); check('알림을 허용하지 않아도 화면은 스스로 열림', o and l['face'] == 'REC', '%s %s, 떠 있는 표시 %s' % (emu.top(), l['face'], list(s)))
         v = shaken(); c = now() - 4000; feed(word('cut', at=at, end=end, cutAt=c, why='busy', t=now())); time.sleep(2.5); z = buzzes(a); y = shaken(); check('알림을 허용하지 않아도 멈추면 떨림', [x[1] for x in z] == ['CUT'] and (not y or y[-1] not in v and y[-1][1] == 'finished') and not signs(), '%s %s' % (z, y[-1:]))
