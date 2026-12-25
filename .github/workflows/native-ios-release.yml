@@ -12,6 +12,9 @@ on:
         type: choice
         default: '올리지 않고 만들기만'
         options: ['올리지 않고 만들기만', 'TestFlight 에 올리기']
+      ver:
+        description: '판 번호. 앱스토어에 정식으로 낸 적이 있으면 그때보다 큰 번호(예 1.0.1). 아니면 비워 두세요'
+        type: string
 
 permissions:
   contents: read
@@ -30,11 +33,16 @@ env:
   HOMEBREW_NO_ENV_HINTS: '1'
 
 jobs:
-  secrets:                            # 맥을 기다리기 전에 먼저 본다
-    name: 비밀값 확인
+  check:                              # 맥을 기다리기 전에 먼저 본다
+    name: 적은 것 확인
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: 판 번호를 바르게 적었는지 확인
+        env:
+          VER: ${{ inputs.ver }}
+        run: |
+          if [ -n "$VER" ] && ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error title=올리지 않았습니다::판 번호는 1.0.1 처럼 점으로 나눈 숫자 세 개로 적으세요. 앱스토어에 정식으로 낸 적이 없으면 비워 두세요."; exit 1; fi
       - name: 비밀값이 다 있는지 확인
         if: inputs.what == 'TestFlight 에 올리기'
         env:
@@ -52,16 +60,18 @@ jobs:
           case "$ASC_KEY_P8" in *"BEGIN PRIVATE KEY"*) ;; *) echo "::error title=올리지 않았습니다::ASC_KEY_P8 에는 내려받은 .p8 파일의 내용을 첫 줄(BEGIN PRIVATE KEY)부터 끝 줄까지 모두 넣으세요."; exit 1;; esac
   release:
     name: 만들어서 올리기
-    needs: secrets
+    needs: check
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: 앱 만들기
+        env:
+          VER: ${{ inputs.ver }}
         run: |
           python3 native/ios/tools/check.py
           brew install --quiet xcodegen
-          bash native/ios/tools/archive.sh "$RUNNER_TEMP/PTLog.xcarchive" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          bash native/ios/tools/archive.sh "$RUNNER_TEMP/PTLog.xcarchive" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" "$VER"
       - name: 서명해서 TestFlight 에 올리기
         if: inputs.what == 'TestFlight 에 올리기'
         env:
@@ -76,7 +86,7 @@ jobs:
           if ! xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/PTLog.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/out" \
             -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/export.log" 2>&1; then
             grep -E "error:|Error|\*\*" "$RUNNER_TEMP/export.log" | sort -u | head -40
-            echo "::error title=올리지 못했습니다::위의 까닭을 보세요. 열쇠의 권한(관리), 약관 동의, 앱 만들기(식별자 kr.nationalgym.pt)를 native/ios/올리기.md 의 순서대로 확인하세요."
+            echo "::error title=올리지 못했습니다::위의 까닭을 보세요. 열쇠의 권한(관리), 약관 동의, 앱 만들기(식별자 kr.nationalgym.pt), 판 번호(정식으로 낸 것보다 커야 합니다)를 native/ios/올리기.md 의 순서대로 확인하세요."
             exit 1
           fi
           tail -5 "$RUNNER_TEMP/export.log"

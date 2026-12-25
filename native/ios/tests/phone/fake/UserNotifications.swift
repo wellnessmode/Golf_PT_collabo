@@ -1,0 +1,31 @@
+@_exported import Foundation
+
+/// 예약한 알림과 울린 알림
+public enum Box {
+    static let l = NSLock(); static var wait = [String: Date](), rang = [String]()
+    static func settle() { let n = Date(); for (k, t) in wait where t <= n { rang.append(k); wait[k] = nil } }
+    static func on(_ f: () -> Void) { l.lock(); settle(); f(); settle(); l.unlock() }
+    public static var out: [String] { on {}; return rang }
+    public static var pending: [String] { on {}; return wait.keys.sorted() }
+}
+public protocol UNUserNotificationCenterDelegate: AnyObject {}
+public final class UNMutableNotificationContent { public enum Level { case timeSensitive }; public init() {}; public var title = "", body = "", threadIdentifier = "", relevanceScore = 0.0, sound: UNNotificationSound?, interruptionLevel = Level.timeSensitive }
+public final class UNNotificationSound { public static let `default` = UNNotificationSound() }
+public final class UNTimeIntervalNotificationTrigger { let s: Double; public init(timeInterval: Double, repeats: Bool) { s = timeInterval } }
+public final class UNNotificationRequest { let id: String, s: Double; public init(identifier: String, content: UNMutableNotificationContent, trigger: UNTimeIntervalNotificationTrigger?) { id = identifier; s = trigger?.s ?? 0 } }
+public final class UNNotification {}
+public final class UNNotificationResponse {}
+public struct UNNotificationPresentationOptions: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue } }
+public struct UNAuthorizationOptions: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let alert = UNAuthorizationOptions(rawValue: 1), sound = UNAuthorizationOptions(rawValue: 2) }
+public struct UNNotificationSettings { public enum S { case notDetermined, denied, authorized }; public var authorizationStatus = S.authorized }
+public final class UNUserNotificationCenter {
+    static let one = UNUserNotificationCenter(); public static func current() -> UNUserNotificationCenter { one }
+    public weak var delegate: UNUserNotificationCenterDelegate?
+    public func requestAuthorization(options: UNAuthorizationOptions, _ f: @escaping (Bool, Error?) -> Void) { f(true, nil) }
+    public func getNotificationSettings(_ f: @escaping (UNNotificationSettings) -> Void) { f(UNNotificationSettings()) }
+    public func add(_ r: UNNotificationRequest, _ f: ((Error?) -> Void)? = nil) { Box.on { Box.wait[r.id] = Date().addingTimeInterval(r.s) }; f?(nil) }
+    public func removePendingNotificationRequests(withIdentifiers i: [String]) { Box.on { i.forEach { Box.wait[$0] = nil } } }
+    public func removeDeliveredNotifications(withIdentifiers i: [String]) {}
+    public func removeAllDeliveredNotifications() {}
+    public func getPendingNotificationRequests(_ f: @escaping ([UNNotificationRequest]) -> Void) { f([]) }
+}

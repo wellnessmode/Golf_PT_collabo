@@ -7,7 +7,7 @@
 #define RATE 48000
 #define CAP (1u << 20)          // 약 21.8초
 #define STAMPS (1u << 12)
-#define MAXF 4096
+#define MAXF 16384             // 한 조각의 가장 큰 크기. 하드웨어가 44.1kHz 로 돌면(블루투스 스피커를 붙인 때 따위) 4096 짜리 조각이 48kHz 로 늘어 4459 가 된다. 넘치는 조각은 통째로 잃는다.
 
 typedef struct { uint64_t pos, host; } Stamp;
 
@@ -18,6 +18,7 @@ struct NGMic {
     Stamp stamp[STAMPS];
     _Atomic uint64_t w, r, sw, lost;     // w·sw 는 소리 실만, r 은 꺼내는 쪽만 바꾼다
     _Atomic int32_t err;
+    _Atomic uint32_t piece;
     uint64_t sr;
 };
 
@@ -31,6 +32,7 @@ static double ticks(double frames) { mach_timebase_info_data_t b = base(); retur
 
 static OSStatus onInput(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts, UInt32 bus, UInt32 n, AudioBufferList *io) {
     NGMic *m = ref;
+    atomic_store_explicit(&m->piece, n, memory_order_relaxed);
     if (n == 0 || n > MAXF) { atomic_store_explicit(&m->err, kAudioUnitErr_TooManyFramesToProcess, memory_order_relaxed); return noErr; }
     struct { AudioBufferList l; AudioBuffer second; } b;
     b.l.mNumberBuffers = (UInt32)m->ch;
@@ -118,5 +120,7 @@ int NGMicRead(NGMic *m, float *l, float *r, int max, uint64_t *host) {
     return (int)n;
 }
 
+int NGMicReady(NGMic *m) { return atomic_load_explicit(&m->w, memory_order_acquire) > 0; }
 uint64_t NGMicLost(NGMic *m) { return atomic_load_explicit(&m->lost, memory_order_relaxed); }
 OSStatus NGMicError(NGMic *m) { return atomic_load_explicit(&m->err, memory_order_relaxed); }
+int NGMicPiece(NGMic *m) { return (int)atomic_load_explicit(&m->piece, memory_order_relaxed); }

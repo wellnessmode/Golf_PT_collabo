@@ -21,8 +21,8 @@ final class BreakTests: Base {
         s = try waitCut(""); rest(3)
         s = try state()
         let marks = s["marks"] as? [[String: Any]] ?? []
-        XCTAssertEqual(marks.map { $0["k"] as? String ?? "" }, ["start", "back"])
-        let o = marks.last?["o"] as? Int ?? 0, t = (marks.last?["t"] as? NSNumber)?.doubleValue ?? 0, t0 = (marks.first?["t"] as? NSNumber)?.doubleValue ?? 0
+        XCTAssertEqual(kinds(marks), ["start", "back"]); let back = marks.first { $0["k"] as? String == "back" }
+        let o = back?["o"] as? Int ?? 0, t = (back?["t"] as? NSNumber)?.doubleValue ?? 0, t0 = (marks.first?["t"] as? NSNumber)?.doubleValue ?? 0
         say(String(format: "[앞에서 끊김] 이어진 자리 %d샘플(%.1f초), 그때까지 흐른 시간 %.1f초 → 빠진 시간 %.1f초", o, Double(o) / 16000, (t - t0) / 1000, (t - t0) / 1000 - Double(o) / 16000))
         XCTAssertEqual(o, frozen)
         say("화면에 온 알림 " + (String(data: try JSONSerialization.data(withJSONObject: try js("return T.ev")), encoding: .utf8) ?? ""))
@@ -36,7 +36,7 @@ final class BreakTests: Base {
         XCTAssertEqual(s["label"] as? String, "시험 수신기"); XCTAssertEqual(s["cut"] as? String, ""); rest(4)
         signal("unplug"); s = try js("return T.until(async function () { var s = await N.call('state'); return s.ext ? null : s; }, 6000)") as? [String: Any] ?? [:]
         XCTAssertNotEqual(s["label"] as? String ?? "시험 수신기", "시험 수신기"); rest(3)
-        pace("수신기를 꽂았다 뺌(흉내)", p, disk("br1"), slack: 1.5); XCTAssertEqual(try state()["cut"] as? String, "")
+        pace("수신기를 꽂았다 뺌(흉내)", p, disk("br1")); XCTAssertEqual(try state()["cut"] as? String, "")
         // 끊기지 않았는데 다시 열라고 하면(빈 소리만 들어올 때) 소리 기능까지 놓았다가 새로 잡는다
         let q = disk("br1"); try record("br1", more: ", again: true"); rest(5)
         pace("마이크를 새로 엶(again)", q, disk("br1"), slack: 2); XCTAssertEqual(try state()["cut"] as? String, ""); log("again")
@@ -44,8 +44,8 @@ final class BreakTests: Base {
         signal("full"); s = try waitCut("disk", 15_000); XCTAssertEqual(s["cut"] as? String, "disk"); XCTAssertEqual(s["on"] as? Bool, true)
         let stuck = disk("br1").total; rest(8); XCTAssertEqual(disk("br1").total, stuck); log("저장 공간이 참")
         signal("roomy"); s = try waitCut("", 15_000); rest(2)
-        let kinds = (try state()["marks"] as? [[String: Any]] ?? []).map { $0["k"] as? String ?? "" }; say("저장 공간이 찼다 풀린 뒤 표시 \(kinds)")
-        XCTAssertEqual(kinds.last, "back"); XCTAssertGreaterThan(disk("br1").total, stuck)
+        let after = kinds(try state()["marks"] as? [[String: Any]] ?? []); say("저장 공간이 찼다 풀린 뒤 표시 \(after)")
+        XCTAssertEqual(after.last, "back"); XCTAssertGreaterThan(disk("br1").total, stuck)
         // 같은 이름으로 다시 켜면 이어 붙인다. 화면이 새로 떠도 그대로 이어진다.
         let before = disk("br1").total
         let again = try record("br1", end: 5000)
@@ -89,7 +89,7 @@ final class BreakTests: Base {
         signal("endedno"); rest(5)
         signal("stats"); rest(1); shot("back-lock")
         let a = disk("br3"); rest(15); pace("이어진 뒤(잠금)", a, disk("br3"))
-        XCTAssertEqual(a.marks.map { $0["k"] as? String ?? "" }, ["start", "back"])
+        XCTAssertEqual(kinds(a.marks), ["start", "back"])
         XCTAssertFalse(probe().last { $0.contains("떠 있는 알림") }?.contains("cut") ?? true, "이어지면 알림을 지운다")
         home(); rest(1); front()
         XCTAssertEqual(try state()["cut"] as? String, ""); try js("return N.call('stop', { rid: 'br3' })")
@@ -136,6 +136,23 @@ final class BreakTests: Base {
         XCTAssertTrue(again, "끊긴 채로 떠나면 처음부터 다시 센다(예약했거나 막 떴다)")
         signal("endedno"); rest(4); XCTAssertFalse(try alarms().contains("cut"))
         let a = disk("br10"); rest(5); pace("통화 뒤에 이어짐", a, disk("br10")); front(); XCTAssertEqual(try state()["cut"] as? String, ""); try js("return N.call('stop', { rid: 'br10' })")
+    }
+
+    /// 폰을 잠근 채 수신기를 꽂고 빼거나 통화가 끝났을 때. 아이폰은 앱이 스스로 끈 마이크를 화면 밖에서 다시 켜 주지 않는다. 시뮬레이터는 켜 주므로 -ngStrict 로 거절을 흉내 낸다.
+    func testLockedMicChange() throws {
+        try open(["-ngSynth", "1", "-ngStrict", "1"]); try record("br11"); rest(3); home(); rest(1); lock(); rest(2)
+        var a = disk("br11"); let from = probe().count
+        for s in ["plug", "unplug", "plug", "unplug"] { signal(s); rest(4) }
+        pace("잠근 채 수신기를 두 번 꽂았다 뺌(흉내)", a, disk("br11")); log("수신기")
+        let p = probe().dropFirst(from)
+        XCTAssertFalse(p.contains { $0.contains("끊김") }); XCTAssertEqual(p.filter { $0.contains("마이크 엶") }.count, 4, "바뀔 때마다 새 마이크를 잡는다"); XCTAssertEqual(kinds(disk("br11").marks), ["start"])
+        // 거절을 제대로 흉내 내는가: 끊긴 채로는 켜지지 않고, 통화가 끝나야 이어진다. 이어진 뒤에 남은 "다시 열기"가 녹음을 또 건드리면 안 된다
+        signal("call"); rest(8); let n = disk("br11").total; signal("over"); rest(6); log("통화"); a = disk("br11")
+        XCTAssertGreaterThan(a.total, n); XCTAssertEqual(kinds(a.marks), ["start", "back"])
+        let all = probe(), i = all.lastIndex { $0.contains("다시 이어짐") } ?? all.count - 1
+        XCTAssertFalse(all[(i + 1)...].contains { $0.contains("마이크 엶") || $0.contains("거절됨") }, "이어진 뒤에 마이크를 또 열면 안 된다")
+        rest(8); pace("잠근 채 통화가 끝난 뒤", a, disk("br11")); lock(); rest(1); home(); rest(1); front()
+        XCTAssertEqual(try state()["cut"] as? String, ""); try js("return N.call('stop', { rid: 'br11' })"); say("물결 검사 \(json("/wave?rid=br11", wait: 60))".replacingOccurrences(of: "\n", with: ""))
     }
 
     /// 켜자마자 폰을 잠가(또는 다른 앱으로 가) 켜라는 부탁이 화면을 떠난 뒤에 왔을 때

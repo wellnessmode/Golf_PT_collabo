@@ -8,17 +8,28 @@ struct Route: Equatable { var id = "", label = "", ext = false }
 /// Mic.c 를 감싼 것. 마지막으로 쥔 쪽이 놓으면 스스로 정리된다.
 final class Mic {
     private let p: OpaquePointer
+    #if DEBUG
+    private(set) static var live = 0               // 지금 듣고 있는 것의 수
+    private var on = false { didSet { if on != oldValue { Mic.live += on ? 1 : -1 } } }
+    #endif
     init(channels: Int) throws {
         var e: OSStatus = 0
         guard let m = NGMicNew(Int32(channels), &e) else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(e)) }
         p = m
     }
-    deinit { NGMicFree(p) }
-    func start() throws { let e = NGMicStart(p); if e != 0 { throw NSError(domain: NSOSStatusErrorDomain, code: Int(e)) } }
-    func stop() { NGMicStop(p) }
+    deinit { count(false); NGMicFree(p) }
+    func start() throws { let e = NGMicStart(p); if e != 0 { throw NSError(domain: NSOSStatusErrorDomain, code: Int(e)) }; count(true) }
+    func stop() { NGMicStop(p); count(false) }
+    private func count(_ now: Bool) {
+        #if DEBUG
+        on = now
+        #endif
+    }
     func read(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ max: Int, _ host: inout UInt64) -> Int { Int(NGMicRead(p, l, r, Int32(max), &host)) }
+    var ready: Bool { NGMicReady(p) != 0 }
     var lost: UInt64 { NGMicLost(p) }
     var error: OSStatus { NGMicError(p) }
+    var piece: Int { Int(NGMicPiece(p)) }
 }
 
 /// 마이크를 잡고 놓는 일. 시스템에 묻는 일은 몇 초씩 걸릴 수 있어 이 줄(q)에서만 한다. 소리를 저장하는 줄은 기다리지 않는다.
@@ -29,7 +40,7 @@ final class Gear {
     private var known = [String: String]()        // 전에 본 무선 헤드셋: id → 이름
 
     enum Failed: Error { case why(String) }
-    struct Open { let mic: Mic; let route: Route; let channels: Int }
+    struct Open { let mic: Mic; let route: Route; let channels: Int; let most: Int; let rate: Double }      // most = 이 마이크가 줄 수 있는 채널 수, rate = 하드웨어의 빠르기
 
     // 통화용 무선 헤드셋(HFP)은 고른 때에만 켠다. 켜 두면 무선 이어폰이 멋대로 통화 음질로 잡힌다.
     private static let hfp = AVAudioSession.CategoryOptions(rawValue: 0x4)
@@ -43,16 +54,26 @@ final class Gear {
         if s.category != .playAndRecord || s.mode != .default || s.categoryOptions != o { try s.setCategory(.playAndRecord, mode: .default, options: o) }
     }
     private func has(_ id: String) -> Bool { (s.availableInputs ?? []).contains { $0.uid == id } }
+    /// 고른 통화용 무선 헤드셋이 지금 보인다
+    private var blue: Bool { s.categoryOptions.contains(Gear.hfp) && (s.availableInputs ?? []).contains { $0.uid == want && $0.portType == .bluetoothHFP } }
+    /// 다른 앱의 소리와 함께 쓰지 않는 것으로 잡혀 있다
+    private var lone: Bool { s.category == .playAndRecord && !s.categoryOptions.contains(.mixWithOthers) }
+    private var count: Int {
+        #if DEBUG
+        if fake != nil { return 2 }
+        #endif
+        return min(2, max(1, s.inputNumberOfChannels))
+    }
 
-    /// 마이크를 잡고 듣기 시작한다
-    func open(_ want: String, _ done: @escaping (Result<Open, Failed>) -> Void) {
+    /// 마이크를 잡고 듣기 시작한다. spare = 지금 듣고 있는 것이 없다. 있으면 그것이 쓰는 방식을 건드리지 않는다.
+    func open(_ want: String, spare: Bool, _ done: @escaping (Result<Open, Failed>) -> Void) {
         q.async { [self] in
             self.want = want
             do {
-                do { done(.success(try grab(alone: false))) } catch let e as NSError where e.code == AVAudioSession.ErrorCode.cannotStartRecording.rawValue {
+                do { done(.success(try grab(alone: !spare && lone))) } catch let e as NSError where spare && e.code == AVAudioSession.ErrorCode.cannotStartRecording.rawValue {
                     // 화면 밖에서는 "다른 소리와 함께 쓰는" 녹음을 새로 켜지 못하게 되어 있다. 혼자 쓰는 것으로 한 번 더 해 본다(다른 앱이 소리를 내는 중이면 거절된다).
                     Log.note("함께 쓰기 거절됨, 혼자 쓰기로 다시")
-                    done(.success(try grab(alone: true)))
+                    do { done(.success(try grab(alone: true))) } catch { try? category(blue: blue); throw error }
                 }
             } catch {
                 let e = error as NSError
@@ -61,8 +82,15 @@ final class Gear {
             }
         }
     }
+    /// 앱이 화면에 있을 때: 혼자 쓰기로 잡아 둔 것을 함께 쓰기로 되돌린다. 그대로 두면 다른 앱이 소리를 낼 때마다 녹음이 끊긴다.
+    func together() {
+        q.async { [self] in
+            guard lone else { return }
+            do { try category(blue: blue); Log.note("함께 쓰기로 되돌림") } catch { Log.note("함께 쓰기로 되돌리지 못함 \((error as NSError).code)") }
+        }
+    }
     private func grab(alone: Bool) throws -> Open {
-        try category(blue: false, alone: alone)
+        try category(blue: blue, alone: alone)       // 고른 무선 헤드셋으로 듣는 중이면 그 기능을 껐다 켜지 않는다(그사이 소리가 끊긴다)
         if !want.isEmpty, !has(want) { try category(blue: true, alone: alone); if !has(want) { try category(blue: false, alone: alone) } }
         // 전화가 와도 받기 전에는 끊기지 않게(배너로 뜰 때), 알림이 진동할 수 있게
         try? s.setPrefersNoInterruptionsFromSystemAlerts(true)
@@ -74,9 +102,13 @@ final class Gear {
         try s.setActive(true)
         choose()
         try? s.setPreferredInputNumberOfChannels(min(2, max(1, s.maximumInputNumberOfChannels)))
-        let ch = min(2, max(1, s.inputNumberOfChannels)), m = try Mic(channels: ch)
+        let m = try Mic(channels: min(2, max(1, s.inputNumberOfChannels)))
+        #if DEBUG
+        if strict, away, Mic.live == 0, !permit { throw NSError(domain: NSOSStatusErrorDomain, code: AVAudioSession.ErrorCode.cannotStartRecording.rawValue) }
+        permit = false
+        #endif
         try m.start()
-        return Open(mic: m, route: route(), channels: ch)
+        return Open(mic: m, route: route(), channels: count, most: s.maximumInputNumberOfChannels, rate: s.sampleRate)
     }
 
     func close(_ m: Mic?) {
@@ -91,17 +123,15 @@ final class Gear {
     /// 마이크가 꽂히거나 빠졌을 때, 다른 것을 골랐을 때: 다시 고르고 지금 쓰는 것을 알려 준다
     func rechoose(_ want: String?, _ done: @escaping (Route, Int) -> Void) {
         q.async { [self] in
-            if let w = want, w != self.want { self.want = w; if !w.isEmpty, !has(w) { try? category(blue: true) } }
-            choose()
-            var ch = min(2, max(1, s.inputNumberOfChannels))
-            #if DEBUG
-            if fake != nil { ch = 2 }
-            #endif
-            done(route(), ch)
+            if let w = want, w != self.want { self.want = w; if !w.isEmpty, !has(w) { try? category(blue: true, alone: lone) } }
+            choose(); done(route(), count)
         }
     }
     #if DEBUG
     var fake: Route?           // 시험: 채널이 둘인 무선 수신기를 꽂은 것처럼
+    /// 시험(-ngStrict 1): 시뮬레이터는 화면 밖에서도 마이크를 켜게 해 주지만 아이폰은 거절한다. 그것을 흉내 낸다: 앱이 화면 밖에 있고(away) 듣고 있는 것이 하나도 없으면 켜지 못한다. 시스템이 끊었다가 돌려준 뒤에는 한 번 켤 수 있다(permit).
+    let strict = UserDefaults.standard.bool(forKey: "ngStrict")
+    var away = false, permit = false
     #endif
 
     private func pick(_ a: [AVAudioSessionPortDescription]) -> AVAudioSessionPortDescription? {

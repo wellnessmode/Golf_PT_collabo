@@ -57,6 +57,8 @@ class Base: XCTestCase {
     func state() throws -> [String: Any] { try js("return N.call('state')") as? [String: Any] ?? [:] }
     /// skip = 앱을 켠 뒤로 마이크(시뮬레이터의 소리 장치)가 건네지 않고 건너뛴 소리(ms)
     struct Disk { let total: Int, now: Double, marks: [[String: Any]], skip: Double }
+    /// 끊김과 이어짐의 표시. "sync"(시각만 다시 적은 것)는 시험하는 맥이 잠깐 멎어도 생기므로 뺀다.
+    func kinds(_ m: [[String: Any]]) -> [String] { m.map { $0["k"] as? String ?? "" }.filter { $0 != "sync" } }
     func disk(_ rid: String) -> Disk { let d = json("/disk?rid=" + rid); return Disk(total: d["total"] as? Int ?? 0, now: (d["now"] as? NSNumber)?.doubleValue ?? 0, marks: d["marks"] as? [[String: Any]] ?? [], skip: (d["skip"] as? NSNumber)?.doubleValue ?? 0) }
 
     // ---- 앱 ----
