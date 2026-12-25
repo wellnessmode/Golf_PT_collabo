@@ -32,6 +32,8 @@ public final class AVAudioSession {
     public var inCall = false
     public var strict = false              // 화면 밖에서 섞지 않는 세션을 켜는 것도 거절한다
     public var lazy = false                // 채널 수를 바꿔 달라는 부탁이 0.3초 뒤에 이루어진다
+    public var hush = false                // 그러고도 아무 알림을 보내지 않는다
+    public var held: AVAudioSessionPortDescription?        // 마이크를 골라도 0.3초 동안은 아직 이것으로 듣는다
     public var outRate: Double?            // 나가는 쪽(블루투스 스피커 따위)이 정하는 빠르기
     public var ports = [AVAudioSessionPortDescription("phone", "아이폰 마이크", .builtInMic, 1)]
 
@@ -47,16 +49,18 @@ public final class AVAudioSession {
     /// 마이크가 바뀔 때 하드웨어의 채널 수와 빠르기를 다시 정한다
     public func settle() { let most = now?.most ?? 0; fk.hwRate = outRate ?? 48000; fk.inCh = Int32(asked > 0 ? min(asked, most) : min(1, most)) }
     private var asked = 0, preferred: AVAudioSessionPortDescription?
-    private var now: AVAudioSessionPortDescription? { ports.first { $0.uid == preferred?.uid } ?? ports.last }
+    private var now: AVAudioSessionPortDescription? { held ?? ports.first { $0.uid == preferred?.uid } ?? ports.last }
     public var preferredInput: AVAudioSessionPortDescription? { preferred }
     public var availableInputs: [AVAudioSessionPortDescription]? { ports }
-    public var currentRoute: AVAudioSessionRouteDescription { AVAudioSessionRouteDescription(inputs: now.map { [$0] } ?? []) }
+    public var blank = false               // 듣기 시작하기 전에는 어떤 마이크인지 알려 주지 않는다
+    public var currentRoute: AVAudioSessionRouteDescription { AVAudioSessionRouteDescription(inputs: blank && fk.running == 0 ? [] : now.map { [$0] } ?? []) }
     public var maximumInputNumberOfChannels: Int { now?.most ?? 0 }
     public var inputNumberOfChannels: Int { Int(fk.inCh) }
     public var sampleRate: Double { fk.hwRate }
-    public func setPreferredInput(_ p: AVAudioSessionPortDescription?) throws { preferred = p; settle() }
+    public func soon(_ f: @escaping () -> Void) { DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { f(); if self.hush { self.settle() } else { self.rerouted() } } }
+    public func setPreferredInput(_ p: AVAudioSessionPortDescription?) throws { preferred = p; if held != nil { soon { self.held = nil }; return }; settle() }
     public func setPreferredInputNumberOfChannels(_ n: Int) throws {
-        if lazy, n != asked { DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { self.asked = n; self.rerouted() }; return }
+        if lazy, n != asked { soon { self.asked = n }; return }
         asked = n; settle()
     }
     public func setPreferredSampleRate(_ r: Double) throws {}

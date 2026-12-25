@@ -38,9 +38,10 @@ final class Gear {
     private let s = AVAudioSession.sharedInstance()
     private var want = ""                         // 고른 마이크. 비었으면 스스로 고른다
     private var known = [String: String]()        // 전에 본 무선 헤드셋: id → 이름
+    private var asked = 0                         // 시스템에 부탁해 둔 채널 수. 바뀔 때만 다시 부탁한다(부탁이 "마이크가 바뀌었다"는 말을 부르고, 그 말이 또 부탁을 부르지 않게)
 
     enum Failed: Error { case why(String) }
-    struct Open { let mic: Mic; let route: Route; let channels: Int; let most: Int; let rate: Double }      // most = 이 마이크가 줄 수 있는 채널 수, rate = 하드웨어의 빠르기
+    struct Open { let mic: Mic; let base: String; let channels: Int; let route: Route; let most: Int; let rate: Double }      // base·channels = 만들 때 꽂혀 있던 마이크와 채널 수, route = 켠 뒤의 마이크, most = 그것이 줄 수 있는 채널 수, rate = 하드웨어의 빠르기
 
     // 통화용 무선 헤드셋(HFP)은 고른 때에만 켠다. 켜 두면 무선 이어폰이 멋대로 통화 음질로 잡힌다.
     private static let hfp = AVAudioSession.CategoryOptions(rawValue: 0x4)
@@ -58,11 +59,12 @@ final class Gear {
     private var blue: Bool { s.categoryOptions.contains(Gear.hfp) && (s.availableInputs ?? []).contains { $0.uid == want && $0.portType == .bluetoothHFP } }
     /// 다른 앱의 소리와 함께 쓰지 않는 것으로 잡혀 있다
     private var lone: Bool { s.category == .playAndRecord && !s.categoryOptions.contains(.mixWithOthers) }
-    private var count: Int {
+    private var count: Int { min(2, max(1, s.inputNumberOfChannels)) }
+    private func told(_ n: Int) -> Int {
         #if DEBUG
-        if fake != nil { return 2 }
+        if fake != nil { return 2 }                // 시험: 꽂은 척한 수신기는 채널이 둘이다
         #endif
-        return min(2, max(1, s.inputNumberOfChannels))
+        return n
     }
 
     /// 마이크를 잡고 듣기 시작한다. spare = 지금 듣고 있는 것이 없다. 있으면 그것이 쓰는 방식을 건드리지 않는다.
@@ -100,15 +102,15 @@ final class Gear {
         try? s.setPreferredSampleRate(Double(Sound.micRate))
         try? s.setPreferredIOBufferDuration(0.08)
         try s.setActive(true)
-        choose()
-        try? s.setPreferredInputNumberOfChannels(min(2, max(1, s.maximumInputNumberOfChannels)))
-        let m = try Mic(channels: min(2, max(1, s.inputNumberOfChannels)))
+        choose(anew: true)
+        // 만들 때의 채널 수만큼만 듣는다. 시스템은 마이크와 채널 수를 조금 뒤에, 켜는 사이에 바꾸기도 한다. 그래서 켜기 전의 것을 적어 둔다: 녹음기가 달라진 것을 알아보고 새로 잡는다(rerouted)
+        let base = route().id, n = count, m = try Mic(channels: n)
         #if DEBUG
         if strict, away, Mic.live == 0, !permit { throw NSError(domain: NSOSStatusErrorDomain, code: AVAudioSession.ErrorCode.cannotStartRecording.rawValue) }
         permit = false
         #endif
         try m.start()
-        return Open(mic: m, route: route(), channels: count, most: s.maximumInputNumberOfChannels, rate: s.sampleRate)
+        return Open(mic: m, base: base, channels: told(n), route: route(), most: s.maximumInputNumberOfChannels, rate: s.sampleRate)
     }
 
     func close(_ m: Mic?) {
@@ -124,7 +126,7 @@ final class Gear {
     func rechoose(_ want: String?, _ done: @escaping (Route, Int) -> Void) {
         q.async { [self] in
             if let w = want, w != self.want { self.want = w; if !w.isEmpty, !has(w) { try? category(blue: true, alone: lone) } }
-            choose(); done(route(), count)
+            choose(); done(route(), told(count))
         }
     }
     #if DEBUG
@@ -139,9 +141,13 @@ final class Gear {
         for t in [AVAudioSession.Port.usbAudio, .lineIn, .headsetMic, .builtInMic] { if let x = a.first(where: { $0.portType == t }) { return x } }
         return a.first
     }
-    private func choose() {
-        guard let x = pick(s.availableInputs ?? []), s.preferredInput?.uid != x.uid else { return }
-        do { try s.setPreferredInput(x) } catch { Log.note("마이크 고르기 실패 \((error as NSError).code)") }
+    private func choose(anew: Bool = false) {
+        if let x = pick(s.availableInputs ?? []), s.preferredInput?.uid != x.uid {
+            do { try s.setPreferredInput(x) } catch { Log.note("마이크 고르기 실패 \((error as NSError).code)") }
+        }
+        // 채널은 둘까지 달라고 한다. 마이크가 늦게 바뀌었으면 앞의 마이크에 맞춰 하나만 달라고 해 둔 것이 남아 있다
+        let n = min(2, max(1, s.maximumInputNumberOfChannels))
+        if anew || n != asked { asked = n; try? s.setPreferredInputNumberOfChannels(n) }
     }
     private func route() -> Route {
         #if DEBUG

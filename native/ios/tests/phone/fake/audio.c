@@ -54,6 +54,7 @@ static void *run(void *p) {
 }
 OSStatus AudioOutputUnitStart(AudioUnit u) {
     if (u->on) return 0;
+    if (getenv("START")) usleep((useconds_t)(atof(getenv("START")) * 1e6));                                  // 폰에서 유닛 하나를 켜는 데 걸리는 시간. 그사이에 마이크가 또 바뀔 수 있다
     if (!fk.active) return 1768841571;                                                                        // 'inac' 세션이 꺼져 있다
     if (fk.bg && fk.mix && (getenv("HARD") || !fk.running) && !fk.permit) return 561145187;                   // '!rec' 화면 밖에서 다른 소리와 섞는 녹음을 새로 켬
     fk.permit = 0; u->no = __sync_add_and_fetch(&born, 1); u->on = u->has = 1; __sync_fetch_and_add(&fk.running, 1);
