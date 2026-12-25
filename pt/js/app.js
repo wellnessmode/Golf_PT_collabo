@@ -1421,8 +1421,13 @@
   }
   A.natSet = function (el) { var v = el.getAttribute('data-v'); return Nat && (v === 'ask' ? Nat.ask('notif').then(natCard) : Nat.settings(v)); };
   // 설정 화면의 설치형 앱 줄: 화면에 들어올 때와 폰 설정에서 돌아올 때 폰에 다시 묻는다
-  function natCard() {
-    if (Nat) Nat.info().then(function (x) { var c = $('nat-card'); ui.nat = x; if (c && cur.name === 'settings') c.outerHTML = V.natCard(x); }, function () { });
+  function natCard(n) {
+    n = n > 0 ? n : 0;
+    if (Nat) Nat.info().then(function (x) {
+      var c = $('nat-card'); ui.nat = x; if (!c || cur.name !== 'settings') return;
+      c.outerHTML = V.natCard(x); clearTimeout(ui.natT);
+      if (x.watch === undefined && n < 5) ui.natT = setTimeout(function () { natCard(n + 1); }, 3500);   // 폰이 워치가 있는지 아직 모른다: 몇 번 더 묻는다
+    }, function () { });
   }
   // 앱으로 돌아왔다
   function natBack() {
