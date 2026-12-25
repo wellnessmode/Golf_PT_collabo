@@ -10,6 +10,7 @@ final class WebTests: Base {
         XCTAssertTrue(ua.contains("Mobile/15E148 NGPT/1.0.0")); XCTAssertTrue(ua.contains("AppleWebKit"))
         let i = try js("return N.call('info')") as? [String: Any] ?? [:]; say("info " + String(data: try JSONSerialization.data(withJSONObject: i, options: .sortedKeys), encoding: .utf8)!)
         XCTAssertEqual(i["mic"] as? String, "ok"); XCTAssertTrue(["ask", "ok"].contains(i["notif"] as? String ?? "")); XCTAssertTrue(i["watch"] is NSNull)
+        XCTAssertGreaterThan((i["free"] as? NSNumber)?.doubleValue ?? 0, 1e9); say("info 가 걸린 시간 \(try js("var t = Date.now(); await N.call('info'); return Date.now() - t"))ms")
         say("마이크 \(try js("return N.call('mics')"))".replacingOccurrences(of: "\n", with: ""))
         let r = try js("""
         if (!navigator.serviceWorker) return 'none';
@@ -26,6 +27,24 @@ final class WebTests: Base {
         return [c, t, localStorage.getItem('k'), b]
         """) as? [Any] ?? []
         say("앱을 껐다 켠 뒤 \(z)"); XCTAssertEqual(z.first as? Bool, true); XCTAssertEqual(z[1] as? String, "남아 있음"); XCTAssertEqual(z[2] as? String, "남음"); XCTAssertEqual(z[3] as? Int, 3)
+        say("폰에 둔 것 " + mac("files"))
+    }
+
+    /// 웹 자료의 사본(keep · kept): 나누어 두고 읽기, 새것을 쓰다가 앱이 꺼져도 앞의 것이 남음, 지우기
+    func testKeptCopy() throws {
+        try open(); let same = "k[0] === u.length && k[1] === T.sum(u)"
+        try js("await N.call('keep', { name: 'test-1', off: 0, b64: '', end: true }); return 1"); XCTAssertEqual(err("return N.call('kept', { name: 'test-1', off: 0, len: 10 })"), "gone")
+        let a = try js("var u = T.fill(2500000, 7), t = Date.now(); await T.keep('test-1', u); var w = Date.now() - t, k = await T.kept('test-1'); return [\(same), k[2], w, Date.now() - t - w]", wait: 40) as? [Any] ?? []
+        say("사본 2.5MB (같은가, 둔 지 ms, 쓰는 데 ms, 읽는 데 ms) \(a)"); XCTAssertEqual(a.first as? Bool, true); XCTAssertLessThan(abs(a.count > 1 ? a[1] as? Int ?? 99_999 : 99_999), 10_000)
+        for bad in ["name: 'test-1', off: 5, b64: 'AAAA', end: true", "name: '../x', off: 0, b64: 'AAAA', end: true", "name: 'test-1', off: 0, b64: '?', end: true", "name: 'test-1', off: 0, b64: btoa(Array(1048578).join('a')), end: true"] {
+            XCTAssertEqual(err("return N.call('keep', { \(bad) })"), "err", bad)
+        }
+        XCTAssertEqual(try js("return T.keep('test-1', T.fill(2500000, 8), 1500000)", wait: 40) as? Int, 1_572_864)
+        say("새것을 쓰다가 " + mac("kill")); rest(1); try open()
+        XCTAssertEqual(try js("var u = T.fill(2500000, 7), k = await T.kept('test-1'); return \(same)", wait: 40) as? Bool, true, "앞의 사본이 그대로 있어야 한다")
+        say("폰에 둔 것 " + mac("files"))
+        XCTAssertEqual(try js("var u = T.fill(1000, 9); await T.keep('test-1', u); var k = await T.kept('test-1'); return \(same)") as? Bool, true)
+        try js("return T.keep('test-1', new Uint8Array(0))"); XCTAssertEqual(err("return N.call('kept', { name: 'test-1', off: 0, len: 10 })"), "gone")
     }
 
     func testLinksAndFrames() throws {
@@ -37,6 +56,9 @@ final class WebTests: Base {
         try js("setTimeout(function () { location.href = 'https://example.com/moved'; }, 50); return 1"); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
         try js("await N.call('open', { url: 'https://example.com/open' }); return 1"); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
         XCTAssertEqual(err("return N.call('open', { url: 'javascript:1' })"), "err")
+        // 폰에 없는 앱의 주소(시뮬레이터에는 카카오톡이 없다)는 열 수 없다고 말해 준다
+        try js("setTimeout(function () { location.href = 'kakaotalk://test'; }, 50); return 1")
+        XCTAssertTrue(app.alerts.staticTexts["이 링크를 열 수 있는 앱이 폰에 없습니다."].waitForExistence(timeout: 10)); app.alerts.buttons["확인"].tap(); rest(1); try same()
         app.webViews.links["전화"].tap(); rest(2); try same()
         // 화면 안의 틀(iframe)에는 다리가 없고, 틀에서 직접 보내도 받지 않는다
         let f = try js("""
@@ -70,9 +92,18 @@ final class WebTests: Base {
         try js("T.saved = ''; N.call('share', { title: '리포트', text: '운동 리포트', url: 'https://pt.nationalgym.kr/r' }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("share"); close()
         XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
         try js("await N.call('awake', { on: true }); await N.call('awake', { on: false }); return 1")
-        // 파일 고르기 창이 뜨는가
+        // 파일 고르기(백업 가져오기): 폰의 "파일" 앱에 둔 파일을 골라 화면이 그 내용을 읽는다
+        say("파일을 둠 " + (json("/do?w=place&f=" + "시험 백업.json".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!, "{\"test\":\"회원A\"}")["r"] as? String ?? ""))
         app.webViews.firstMatch.swipeUp(); let pick = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '파일' AND NOT label CONTAINS '받기'")).firstMatch
-        if pick.waitForExistence(timeout: 3) { pick.tap(); rest(3); shot("file-pick") } else { say("파일 단추를 찾지 못함 \(app.webViews.buttons.allElementsBoundByIndex.map { $0.label })") }
+        XCTAssertTrue(pick.waitForExistence(timeout: 5)); pick.tap()
+        func find(_ f: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: f)).firstMatch }
+        let look = find("label == '둘러보기' AND elementType == \(XCUIElement.ElementType.button.rawValue)")
+        XCTAssertTrue(look.waitForExistence(timeout: 30), "파일 고르기 창"); rest(1); shot("file-pick"); look.tap(); rest(2)
+        let file = find("label BEGINSWITH '시험 백업'"), phone = find("label BEGINSWITH '나의 iPhone'")
+        if !file.waitForExistence(timeout: 5), phone.exists { phone.tap() }
+        if file.waitForExistence(timeout: 10) { shot("file-list"); file.tap() } else { shot("file-list"); say("파일을 찾지 못함 " + app.debugDescription.suffix(5000)) }
+        let got = try js("return T.until(function () { return T.picked; }, 10000)") as? [Any] ?? []
+        say("고른 파일 \(got)"); XCTAssertEqual(got.last as? String, "{\"test\":\"회원A\"}")
     }
 
     /// 녹음하는 동안 화면이 영상·소리·마이크·카메라를 써도 녹음은 끊기지 않는다
@@ -125,8 +156,20 @@ final class WebTests: Base {
         let z = probe().last { $0.contains("실제 주소") } ?? ""; say("다시 켠 뒤 " + z); XCTAssertTrue(z.contains("controlled=true"))
     }
 
-    /// 견주기: 녹음하지 않을 때 앱은 화면 밖에서 어떻게 되는가. 재기만 한다. 시뮬레이터는 녹음하지 않는 앱도 재우지 않아(50초 동안 멎지 않았다)
-    /// "녹음 덕분에 잠들지 않는다"는 것은 여기서 증명되지 않는다. 시스템이 재우려 했는지는 시스템의 기록에서 본다.
+    /// 녹음하는 동안은 웹 화면도 깨워 두는가(Bridge.stay). 깨워 두지 않을 때와 견준다.
+    /// 시뮬레이터는 프로세스를 실제로 재우지 않으므로, 시스템이 재우기로 정했는지를 시스템의 기록에서 본다.
+    func testPageAwake() throws {
+        var off = [Double]()
+        for sleep in ["1", "0"] {
+            try open(["-ngSynth", "1", "-ngSleep", sleep]); try record("s" + sleep); rest(3); home(); rest(5); let t = macNow; rest(40)
+            off.append(webSlept(since: t)); say(String(format: "[웹 화면을 깨워 %@] 화면 밖 40초 가운데 시스템이 재우기로 한 시간 %.1f초", sleep == "1" ? "두지 않음" : "둠", off.last!))
+            sleepy("깨워 두기 " + sleep, since: t); front(); try js("return N.call('stop', { rid: 's\(sleep)' })")
+        }
+        XCTAssertGreaterThan(off[0], 15); XCTAssertLessThan(off[1], 3)
+    }
+
+    /// 견주기: 녹음하지 않을 때 앱은 화면 밖에서 어떻게 되는가. 재기만 한다. 시뮬레이터는 녹음하지 않는 앱도 실제로는 재우지 않으므로
+    /// "녹음 덕분에 잠들지 않는다"는 것은 앱의 박동이 아니라 시스템의 기록에서 본다(재우기로 정한 때가 남는다).
     func testWithoutRecording() throws {
         try open(["-ngBeat", "1"]); let t0 = macNow; rest(3); home(); rest(100); front(); rest(2)
         let b = probe().filter { $0.contains("박동") }.compactMap { Double($0.split(separator: " ")[0]) }.filter { $0 >= t0 }

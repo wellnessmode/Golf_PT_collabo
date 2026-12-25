@@ -28,7 +28,10 @@ final class BackgroundTests: Base {
             if abs(d) > 500 { pace("잠근 지 \(Int((n.now - l0.now) / 60_000))분", last, n) }
             worst = max(worst, abs(d)); last = n
         }
-        pace("잠금 전체", l0, last); say(String(format: "1분마다 잰 어긋남 가운데 가장 큰 것 %.0fms, 그동안 앱이 쓴 처리 시간 %.1f초", worst, (Double(mac("cpu")) ?? 0) - c0))
+        pace("잠금 전체", l0, last)
+        let off = webSlept(since: l0.now); say(String(format: "잠근 %.0f초 가운데 시스템이 화면(웹)을 재우기로 한 시간 %.1f초", (last.now - l0.now) / 1000, off))
+        XCTAssertLessThan(off, 10, "녹음하는 동안은 화면(웹)도 깨어 있어야 한다")
+        say(String(format: "1분마다 잰 어긋남 가운데 가장 큰 것 %.0fms, 그동안 앱이 쓴 처리 시간 %.1f초", worst, (Double(mac("cpu")) ?? 0) - c0))
         say("잠금 상태 " + mac("locked")); signal("js"); signal("stats"); rest(2)
         shot("lock-late"); lock(); rest(2); shot("lock-late2")    // 화면이 꺼져 있을 때와 켰을 때
         let end = disk("bg1")

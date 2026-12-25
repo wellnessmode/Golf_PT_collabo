@@ -89,6 +89,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
 
         rec = RecClient(this) { ev, d -> bridge?.tell(ev, d) }
+        Wrist.look(this)
         File(cacheDir, "share").listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
         url = saved?.getString("url") ?: Variant.startUrl(this, intent) ?: Places.HOME       // 폰이 화면 쪽을 꺼 두었다가 다시 열 때는 보던 곳으로
         places = Variant.places(url)

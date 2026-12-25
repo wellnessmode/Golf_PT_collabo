@@ -118,7 +118,7 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
         }
         switch site.go(u, fresh: a.targetFrame == nil) {
         case .inside: done(.allow)
-        case .outside: done(.cancel); UIApplication.shared.open(u)
+        case .outside: done(.cancel); out(u)
         case .none: done(.cancel)
         }
     }
@@ -126,8 +126,13 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
         done(r.canShowMIMEType ? .allow : .download)
     }
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let u = a.request.url, site.go(u, fresh: true) == .outside { UIApplication.shared.open(u) }
+        if let u = a.request.url, site.go(u, fresh: true) == .outside { out(u) }
         return nil
+    }
+    private func out(_ u: URL) {
+        UIApplication.hand(u) { [weak self] ok in
+            if !ok { self?.ask("이 링크를 열 수 있는 앱이 폰에 없습니다.") { $0.addAction(UIAlertAction(title: "확인", style: .default)) } }
+        }
     }
 
     // ---- 카메라와 마이크(동작 영상, 시험 녹음) ----

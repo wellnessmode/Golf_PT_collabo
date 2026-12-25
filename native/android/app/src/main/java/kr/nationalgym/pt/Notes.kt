@@ -41,7 +41,7 @@ class Notes(private val c: Context) {
         val now = System.currentTimeMillis()
         val from = when { s == null -> now; cut -> s.cutAt; s.startAt in 1..now -> s.startAt; else -> s.marks.firstOrNull()?.t ?: now }
         return NotificationCompat.Builder(c, REC)
-            .setSmallIcon(R.drawable.ic_note)
+            .setSmallIcon(kr.nationalgym.pt.link.R.drawable.ic_note)
             .setColor(0xFFFF6B00.toInt())
             .setContentTitle(if (cut) "녹음 멈춤" else "PT 수업 녹음 중")
             .setWhen(from).setShowWhen(true).setUsesChronometer(true)          // 시간은 폰이 스스로 흐르게 한다
@@ -77,13 +77,15 @@ class Notes(private val c: Context) {
         val id = ALERTS + (alertId++ % 100)
         ids[kind] = id
         nm.notify(id, NotificationCompat.Builder(c, ALERT)
-            .setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6B00.toInt())
+            .setSmallIcon(kr.nationalgym.pt.link.R.drawable.ic_note).setColor(0xFFFF6B00.toInt())
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             // 수업 소리를 잃고 있는 때는 알람으로 알린다. 알람이 아니면 요즘 안드로이드가 스스로 약하게 하거나 소리 없이 두고(1분 안의 두 번째 알림,
             // 폰을 켜거나 비행기 모드를 끈 뒤 2분), 방해 금지에서도 감춘다. 무음 · 진동으로 둔 것은 알람이어도 그대로 따른다.
             .setCategory(if (kind == Alerts.CUT || kind == Alerts.DEAD) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setWhen(System.currentTimeMillis()).setShowWhen(true).setAutoCancel(true).setContentIntent(tap()).setGroup("$ALERT-$kind")
+            // 워치 앱은 이 표가 붙은 알림만 워치로 넘어오지 않게 한다(wear 의 Hub). 끊김은 워치 앱이 스스로 알리기 때문이다. 워치 앱이 없으면 모두 넘어간다
+            .extend(NotificationCompat.WearableExtender().apply { if (kind == Alerts.CUT && s.on) setBridgeTag(kr.nationalgym.pt.link.Link.BRIDGE) })
             .build())
         android.util.Log.i("ngpt", "alert $kind $nth '$title' cut='${s.cut}'")
     }

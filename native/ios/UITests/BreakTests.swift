@@ -37,9 +37,12 @@ final class BreakTests: Base {
         signal("unplug"); s = try js("return T.until(async function () { var s = await N.call('state'); return s.ext ? null : s; }, 6000)") as? [String: Any] ?? [:]
         XCTAssertNotEqual(s["label"] as? String ?? "시험 수신기", "시험 수신기"); rest(3)
         pace("수신기를 꽂았다 뺌(흉내)", p, disk("br1"), slack: 1.5); XCTAssertEqual(try state()["cut"] as? String, "")
+        // 끊기지 않았는데 다시 열라고 하면(빈 소리만 들어올 때) 소리 기능까지 놓았다가 새로 잡는다
+        let q = disk("br1"); try record("br1", more: ", again: true"); rest(5)
+        pace("마이크를 새로 엶(again)", q, disk("br1"), slack: 2); XCTAssertEqual(try state()["cut"] as? String, ""); log("again")
         // 폰의 저장 공간이 다 참(흉내) → 멈췄다고 알리고, 자리가 생기면 저절로 이어진다
-        signal("full"); s = try waitCut("err", 15_000); XCTAssertEqual(s["cut"] as? String, "err"); XCTAssertEqual(s["on"] as? Bool, true)
-        let stuck = disk("br1").total; rest(2); XCTAssertEqual(disk("br1").total, stuck)
+        signal("full"); s = try waitCut("disk", 15_000); XCTAssertEqual(s["cut"] as? String, "disk"); XCTAssertEqual(s["on"] as? Bool, true)
+        let stuck = disk("br1").total; rest(8); XCTAssertEqual(disk("br1").total, stuck); log("저장 공간이 참")
         signal("roomy"); s = try waitCut("", 15_000); rest(2)
         let kinds = (try state()["marks"] as? [[String: Any]] ?? []).map { $0["k"] as? String ?? "" }; say("저장 공간이 찼다 풀린 뒤 표시 \(kinds)")
         XCTAssertEqual(kinds.last, "back"); XCTAssertGreaterThan(disk("br1").total, stuck)
@@ -59,6 +62,12 @@ final class BreakTests: Base {
         try js("await N.call('drop', { rid: 'br1' }); return N.call('stop', { rid: 'br2' })")
         let left = (try js("return N.call('list')") as? [[String: Any]] ?? []).map { $0["rid"] as? String ?? "" }
         XCTAssertTrue(left.contains("br2")); XCTAssertFalse(left.contains("br1"))
+        // 지운 녹음은 더 말하지 않는다
+        XCTAssertEqual(try state()["rid"] as? String, "br2"); try js("return N.call('drop', { rid: 'br2' })")
+        s = try state(); XCTAssertEqual(s["rid"] as? String, ""); XCTAssertEqual(s["end"] as? String, ""); XCTAssertEqual(s["total"] as? Int, 0); XCTAssertEqual((s["marks"] as? [Any])?.count, 0)
+        // 저장 공간이 모자라면 켜지지 않고 까닭을 알려 준다
+        signal("full"); rest(1); XCTAssertEqual(err("return N.call('start', { rid: 'br9', until: Date.now() + 60000 })"), "disk")
+        XCTAssertEqual(err("return N.call('keep', { name: 'test-2', off: 0, b64: 'AAAA', end: true })"), "disk"); XCTAssertEqual(try state()["on"] as? Bool, false); signal("roomy")
     }
 
     /// 화면 밖에서 끊김 → 알림 → 저절로 이어짐 → 알림 지워짐. 카드도 바뀐다.

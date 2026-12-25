@@ -11,7 +11,7 @@ final class LogicTests: XCTestCase {
     func testTextsMatchContract() throws {
         let f = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../README.md").standardizedFileURL
         let doc = try String(contentsOf: f, encoding: .utf8)
-        for n in [Note.cut("call"), .cut("busy"), .cut("route"), .mute, .over, .off] {
+        for n in [Note.cut("call"), .cut("busy"), .cut("disk"), .cut("route"), .mute, .over, .off] {
             XCTAssertTrue(doc.contains("| \(n.title) | \(n.body) |"), n.title + " / " + n.body)
         }
         XCTAssertEqual(Note.cut("err").body, Note.cut("route").body); XCTAssertEqual(Note.cut("perm").body, Note.cut("route").body)
@@ -35,6 +35,14 @@ final class LogicTests: XCTestCase {
         a = l.back(at: t0 + 92_000, now: t0 + 92_300)
         XCTAssertEqual(hushed(a), Set(RecLogic.cuts)); XCTAssertEqual(says(a), ["dead": 60])
         XCTAssertEqual(l.gap, 72_000); XCTAssertEqual(l.cut, ""); XCTAssertEqual(l.cutAt, 0); XCTAssertEqual(l.back(at: 0, now: 0), [])
+    }
+
+    /// 앱을 다시 켜면 지난 녹음을 말하고, 지운 녹음은 말하지 않는다
+    func testRecallAndForget() {
+        let l = RecLogic(); l.recall(rid: "a", end: "err"); XCTAssertEqual([l.rid, l.end], ["a", "err"])
+        l.forget("b"); XCTAssertEqual([l.rid, l.end], ["a", "err"]); l.forget("a"); XCTAssertEqual([l.rid, l.end], ["", ""])
+        _ = l.begin("c", Plan(), now: t0); l.forget("c"); XCTAssertEqual(l.rid, "c"); XCTAssertTrue(l.on)          // 녹음 중인 것은 그대로다
+        _ = l.finish("until", now: t0 + 1000); XCTAssertEqual([l.rid, l.end], ["c", "until"]); l.forget("c"); XCTAssertEqual([l.rid, l.end], ["", ""])
     }
 
     func testMute() {
