@@ -37,7 +37,7 @@ final class BackgroundTests: Base {
         // 화면의 자바스크립트는 그동안 어땠나
         say("화면이 본 빈 시간(ms) " + (String(data: try JSONSerialization.data(withJSONObject: try js("return T.gaps")), encoding: .utf8) ?? ""))
         say("서버가 본 화면 소식 " + String(decoding: http("/ticks?since=\(Int(t0))"), as: UTF8.self))
-        for x in probe() where x.contains("화면에 물음") || x.contains("끊김") || x.contains("빠짐") { say("앱 기록: " + x) }
+        log("녹음하는 동안")
         // 소리의 내용: 정해진 물결이 한 샘플도 빠지지 않았나
         let pk = try js("var o = []; for (var i = 0; i < 8; i++) { var s = await N.call('state'); o.push([+s.pk.toFixed(3), +s.rms.toFixed(3), +s.lv.toFixed(2)]); await T.wait(250); } return o")
         say("크기(정해진 소리 0.5와 0.05) \(pk)".replacingOccurrences(of: "\n", with: ""))

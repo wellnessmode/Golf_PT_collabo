@@ -6,7 +6,14 @@ class Base: XCTestCase {
     static let env = ProcessInfo.processInfo.environment
     static let host = "http://localhost:" + (env["NG_PORT"] ?? "8088")
 
-    override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 5400 }
+    override func setUpWithError() throws { continueAfterFailure = true; executionTimeAllowance = 5400; say("---- " + name); seen = probe().count }
+    override func tearDownWithError() throws { log("끝날 때까지") }
+    private var seen = 0
+    /// 앱의 기록 가운데 아직 적지 않은 것(1초 박동은 빼고)
+    func log(_ why: String) {
+        let all = probe(); let new = all.dropFirst(min(seen, all.count)).filter { !$0.hasSuffix("박동") }; seen = all.count
+        if !new.isEmpty { say("앱 기록(\(why))\n   " + new.suffix(60).joined(separator: "\n   ")) }
+    }
 
     // ---- 서버 ----
 
@@ -48,7 +55,15 @@ class Base: XCTestCase {
         app.launchArguments = ["-ngURL", Base.host + page] + args
         app.launch()
     }
-    func ready() throws { XCTAssertEqual(try js("return N ? N.os : 'none'", wait: 60) as? String, "ios") }
+    /// 화면이 떠서 답할 때까지. 막 사라진 앞 화면이 일을 가져가 버리는 때가 있어 짧게 여러 번 묻는다.
+    func ready(file: StaticString = #filePath, line: UInt = #line) throws {
+        let t = Date(); var last = [String: Any]()
+        while Date().timeIntervalSince(t) < 90 {
+            last = json("/run?wait=6", "return N ? N.os : 'none'", wait: 15)
+            if last["r"] as? String == "ios" { let s = Date().timeIntervalSince(t); if s > 8 { say(String(format: "화면이 뜨는 데 %.0f초", s)) }; return }
+        }
+        shot("not-ready"); XCTFail("화면이 답하지 않음 \(last)", file: file, line: line); throw XCTSkip("화면이 답하지 않음")
+    }
 
     /// 녹음을 켠다. 알림을 물으면 허용한다.
     @discardableResult
@@ -75,6 +90,7 @@ class Base: XCTestCase {
     func pace(_ what: String, _ a: Disk, _ b: Disk, slack: Double = 0.6, file: StaticString = #filePath, line: UInt = #line) -> Double {
         let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000
         say(String(format: "[%@] 흐른 시간 %.1f초, 저장된 소리 %.1f초 (차이 %+.2f초)", what, secs, got, got - secs))
+        if abs(got - secs) > slack { log("어긋남") }
         XCTAssertEqual(got, secs, accuracy: slack, what, file: file, line: line)
         return got - secs
     }

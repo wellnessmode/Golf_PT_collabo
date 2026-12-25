@@ -51,6 +51,7 @@ struct WatchCard: View {
             } else {
                 CardLead(c: c, size: 34)
                 CardWords(c: c, big: 23, small: 15.5, watch: true)
+                Spacer(minLength: 0)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -68,8 +69,8 @@ struct CardWords: View {
                 Text("PT 수업 녹음 중").font(.system(size: big * 0.85, weight: .semibold)).foregroundStyle(CardColor.white)
             case .cut:
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("녹음 멈춤").font(.system(size: big, weight: .bold)).foregroundStyle(CardColor.white).layoutPriority(1)
-                    CardClock(from: c.s.cutAt ?? c.s.at, size: big * 0.66).foregroundStyle(CardColor.orange)
+                    Text("녹음 멈춤").font(.system(size: big, weight: .bold)).foregroundStyle(CardColor.white)
+                    CardClock(from: c.s.cutAt ?? c.s.at, size: big * 0.66).foregroundStyle(CardColor.orange).layoutPriority(1)
                 }
                 Text(watch ? "폰에서 앱을 여세요" : "앱을 여세요").font(.system(size: small)).foregroundStyle(CardColor.gray)
             case .lost:
@@ -84,9 +85,14 @@ struct CardWords: View {
 /// 스스로 흐르는 시간
 struct CardClock: View {
     let from: Date, size: CGFloat
+    private var text: Text {
+        let to = from.addingTimeInterval(9 * 3600)
+        // 새 방식은 글자 폭만큼만 자리를 차지한다(옛 방식은 가장 긴 시간만큼 넓게 잡는다)
+        if #available(iOS 18.0, *) { return Text(.currentDate, format: .timer(countingUpIn: from..<to)) }
+        return Text(timerInterval: from...to, countsDown: false)
+    }
     var body: some View {
-        Text(timerInterval: from...from.addingTimeInterval(9 * 3600), countsDown: false)
-            .font(.system(size: size, weight: .semibold)).monospacedDigit().tracking(size > 30 ? -0.8 : 0)
+        text.font(.system(size: size, weight: .semibold)).monospacedDigit().tracking(size > 30 ? -0.8 : 0)
             .lineLimit(1).minimumScaleFactor(0.6).multilineTextAlignment(.leading)
     }
 }
@@ -122,6 +128,6 @@ struct CardRing: View {
         }
     }
     @ViewBuilder private func left(_ end: Date) -> some View {
-        if #available(iOS 18.0, *) { Text(.currentDate, format: .timer(countingDownIn: s.at..<end, showsHours: false, maxPrecision: .seconds(60))) } else { Text(s.left.map { "\($0)분" } ?? "끝") }
+        if #available(iOS 18.0, *), s.left != nil { Text(.currentDate, format: .timer(countingDownIn: s.at..<end, showsHours: false, maxPrecision: .seconds(60))) } else { Text(s.left.map { "\($0)분" } ?? "끝") }
     }
 }

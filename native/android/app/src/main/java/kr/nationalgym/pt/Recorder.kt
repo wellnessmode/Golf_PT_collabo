@@ -52,8 +52,9 @@ object Recorder {
     private var ear: IBinder? = null                         // 화면 쪽 프로세스에서 소식을 듣는 귀
     private var armedAt = 0L
     private var alertAt = 0L
+    private var tellAt = 0L
 
-    /** 상태가 바뀔 때와 1초마다 불린다. 워치로 보내는 쪽이 여기에 붙는다(changed 가 true 면 바뀐 것) */
+    /** 녹음하는 동안 1초마다, 그리고 상태가 바뀔 때 녹음 실에서 불린다. 워치로 보내는 쪽이 여기에 붙는다(changed 가 true 면 바뀐 것). 오래 붙들지 않는다 */
     val watchers = CopyOnWriteArrayList<(s: Snap, changed: Boolean) -> Unit>()
 
     private object Phone : Clock {
@@ -106,16 +107,19 @@ object Recorder {
             if (!s.on) return
             val m = SystemClock.elapsedRealtime()
             if (m - alertAt >= 500) { alertAt = m; alerts.tick(s, m, visible) }
-            if (m - armedAt >= 30_000) { armedAt = m; Watchdog.arm(app); for (w in watchers) w(s, false) }
+            if (m - tellAt >= 1_000) { tellAt = m; tell(s, false) }
+            if (m - armedAt >= 30_000) { armedAt = m; Watchdog.arm(app) }
             h.postDelayed(this, wait)
         }
     }
+
+    private fun tell(s: Snap, changed: Boolean) { for (w in watchers) try { w(s, changed) } catch (e: RuntimeException) { Log.w(TAG, "watcher", e) } }
 
     /** 켜짐 · 꺼짐 · 끊김 · 이어짐 · 마이크 바뀜(녹음 실) */
     private fun changed(s: Snap) {
         Log.i(TAG, "state on=${s.on} rid=${s.rid} cut='${s.cut}' end='${s.end}' total=${s.total} marks=${s.marks.size} mic='${s.label}' gap=${s.gap}")
         send("state", json(s))
-        for (w in watchers) try { w(s, true) } catch (e: RuntimeException) { Log.w(TAG, "watcher", e) }
+        tell(s, true)
         alerts.tick(s, SystemClock.elapsedRealtime(), visible)
         if (s.on) {
             notes.ongoing(service, s)

@@ -78,7 +78,10 @@ class Notes(private val c: Context) {
         nm.notify(id, NotificationCompat.Builder(c, ALERT)
             .setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6B00.toInt())
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_ERROR).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // 수업 소리를 잃고 있는 때는 알람으로 알린다. 알람이 아니면 요즘 안드로이드가 스스로 약하게 하거나 소리 없이 두고(1분 안의 두 번째 알림,
+            // 폰을 켜거나 비행기 모드를 끈 뒤 2분), 방해 금지에서도 감춘다. 무음 · 진동으로 둔 것은 알람이어도 그대로 따른다.
+            .setCategory(if (kind == Alerts.CUT || kind == Alerts.DEAD) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setWhen(System.currentTimeMillis()).setShowWhen(true).setAutoCancel(true).setContentIntent(tap()).setGroup("$ALERT-$kind")
             .build())
         android.util.Log.i("ngpt", "alert $kind $nth '$title' cut='${s.cut}'")

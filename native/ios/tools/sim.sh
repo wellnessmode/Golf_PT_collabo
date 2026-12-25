@@ -44,8 +44,9 @@ w = wave.open(sys.argv[1], 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setfra
 one = b''.join(struct.pack('<h', int(9830 * math.sin(2 * math.pi * 500 * i / 48000))) for i in range(48000)); w.writeframes(one * 60); w.close()
 P
   nohup python3 "$here/tests/server.py" "$id" "$out" "$port" > "$out/server.log" 2>&1 &
-  echo $! > "$out/server.pid"; sleep 1
-  curl -fsS -m 5 -X POST --data '' "http://localhost:$port/do?w=now"; echo " 서버 $port 준비됨" ;;
+  echo $! > "$out/server.pid"
+  for i in $(seq 1 40); do curl -fs -m 5 -X POST --data '' "http://localhost:$port/do?w=now" > /dev/null && break; sleep 1; done
+  curl -fsS -m 5 -X POST --data '' "http://localhost:$port/do?w=now" || { cat "$out/server.log"; exit 1; }; echo " 서버 $port 준비됨($i)" ;;
 test)
   prod="$1"; port="$2"; shift 2; id="$(cat "$out/udid")"; ok=0
   only=(); for t in "$@"; do only+=("-only-testing:$t"); done
@@ -56,8 +57,8 @@ test)
 show)
   id="$(cat "$out/udid")"
   echo "=== [$name] 시험"; grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" "$out/test.log" | awk '!seen[$0]++' | cut -c1-400 | head -80 || true
-  echo "=== [$name] 잰 값"; cut -c1-900 "$out/say.log" || true
-  echo "=== [$name] 앱의 기록(끝부분)"; tail -60 "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/probe.log" || true
+  echo "=== [$name] 잰 값"; cut -c1-1500 "$out/say.log" || true
+  echo "=== [$name] 앱의 기록(끝부분)"; grep -v "박동$" "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/probe.log" | tail -30 || true
   cp "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/cards.png" "$out/" 2>/dev/null || true
   for f in "$out"/*.png; do
     [ -f "$f" ] || continue

@@ -23,5 +23,12 @@
 
 ## 시험
 
-`native/ios` 아래를 고쳐 올리면 GitHub Actions 의 `Native iOS (build & test)` 가 맥에서 만들고 시뮬레이터 두 대로 시험한다.
-커밋 설명에 `[long]` 을 넣으면 50분 녹음을, `[ui:BreakTests,WebTests/testLiveAddress]` 처럼 쓰면 그 시험만 한다.
+`native/ios` 아래를 고쳐 올리면 GitHub Actions 의 `Native iOS (build & test)` 가 맥에서 만들고 시뮬레이터에서 시험한다. 보통은 잠근 채 5분 녹음하기와 앱이 갑자기 꺼졌을 때만 본다.
+커밋 설명(맨 위 커밋)에 넣는 말로 고른다.
+
+| 말 | 하는 시험 |
+|---|---|
+| `[full]` | 모두 |
+| `[long]` | 잠근 채 50분 녹음 |
+| `[ui:BreakTests,WebTests/testLiveAddress]` | 적은 것만 |
+| `[ios27]` | iOS 27 시뮬레이터에서(다른 말과 함께 쓴다) |

@@ -5,7 +5,7 @@
 #include <string.h>
 
 #define RATE 48000
-#define CAP (1u << 19)          // 약 10.9초
+#define CAP (1u << 20)          // 약 21.8초
 #define STAMPS (1u << 12)
 #define MAXF 4096
 

@@ -30,10 +30,12 @@ class RecClient(private val c: Context, private val heard: (ev: String, d: Strin
         }
     }
 
-    /** 녹음기가 꺼져 있으면 이 부름이 되살린다. 돌려주는 것은 JSON 글이다. 실패하면 Fail */
+    /** 녹음기가 꺼져 있으면 이 부름이 되살린다. 돌려주는 것은 JSON 글이다. 실패하면 Fail. 화면 실에서 부르지 않는다 */
     fun call(m: String, a: JSONObject): String {
-        for (turn in 0..1) {
-            val p = c.contentResolver.acquireUnstableContentProviderClient(uri) ?: break       // 저쪽이 꺼져도 이쪽이 같이 꺼지지 않게 '불안정'으로 잡는다
+        // 녹음기가 막 꺼진 때에는 시스템이 그것을 아직 몰라 죽은 길을 다시 줄 때가 있다(안드로이드 12L·16에서 그랬다). 조금씩 쉬며 3초까지 다시 부른다.
+        for (turn in 0..5) {
+            if (turn > 0) Thread.sleep(200L * turn)
+            val p = c.contentResolver.acquireUnstableContentProviderClient(uri) ?: continue    // 저쪽이 꺼져도 이쪽이 같이 꺼지지 않게 '불안정'으로 잡는다
             try {
                 val r = p.call(m, a.toString(), Bundle().apply { putBinder("ear", ear) }) ?: continue
                 r.getBinder("port")?.let { watch(it) }
