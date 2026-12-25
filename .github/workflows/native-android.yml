@@ -69,7 +69,14 @@ jobs:
         run: |
           gradle :app:lintDebug --console=plain || { cat app/build/reports/lint-results-debug.txt; exit 1; }
           cat app/build/reports/lint-results-debug.txt | head -120
-      - name: 시험판 넘기기
+      - run: cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pt-trial.apk"
+      - name: 사람이 폰에 깔아 볼 시험판(올리기.md 1번)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt-trial-phone
+          path: ${{ runner.temp }}/pt-trial.apk
+          retention-days: 14
+      - name: 시험판을 아래의 폰 시험에 넘기기
         uses: actions/upload-artifact@v4
         with:
           name: trial-apk
@@ -145,18 +152,38 @@ jobs:
       - run: bash native/android/tools/emulator.sh ${{ matrix.api }} ${{ matrix.part }}
 
   mic:
-    name: (임시) 소리를 넣어 보기 ${{ matrix.api }}
+    name: (임시) 소리를 넣어 보기 ${{ matrix.emu }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 36]
+        emu: ['-allow-host-audio', '']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: trial-apk
           path: native/android
-      - run: NGPT_MIC=1 bash native/android/tools/emulator.sh ${{ matrix.api }} keep 3
+      - run: bash native/android/tools/emulator.sh 34 mic
+        env:
+          NGPT_MIC: '2'
+          NGPT_EMU: ${{ matrix.emu }}
+
+  again:
+    name: (임시) 화면 쪽이 왜 꺼지는가 ${{ matrix.n }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh 34 keep 3

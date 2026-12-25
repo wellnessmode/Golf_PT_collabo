@@ -207,6 +207,28 @@ def logged(pat):
     """앱이 남긴 기록: [(폰 시각 ms, 글)]"""
     return [(int(float(l.split()[0]) * 1000), l) for l in sh('logcat -d -v epoch -s ngpt:*').splitlines() if re.match(r'^\s*\d+\.\d+ ', l) and re.search(pat, l)]
 
+def deaths(since=0):
+    """이 앱의 프로세스가 꺼진 때와 까닭을 폰이 적어 둔 것: [(폰 시각 ms, 글)]"""
+    out = []
+    for l in sh('logcat -d -b events -v epoch').splitlines():
+        m = re.match(r'^\s*(\d+\.\d+) .*?(am_kill|am_proc_died|am_crash|am_anr) *: (.*)$', l)
+        if m and PKG in m[3] and float(m[1]) * 1000 > since: out.append((int(float(m[1]) * 1000), m[2] + ' ' + m[3].replace(PKG, '')))
+    return out
+def exits():
+    """같은 것을 시스템이 까닭까지 적어 둔 것(안드로이드 11부터)"""
+    out = []
+    for b in sh('dumpsys activity exit-info %s' % PKG).split('ApplicationExitInfo #')[1:]:
+        b = ' '.join(b.split()); g = lambda k: (re.search(r'\b%s=(.*?)(?= \w+=|$)' % k, b) or [None, ''])[1]
+        out.append('%s pid %s %s · %s · %s · %s' % (g('timestamp'), g('pid'), g('process').replace(PKG, '') or '화면', g('reason'), g('subreason'), g('description')))
+    return out
+def rang(since=0):
+    """알림마다 폰이 실제로 한 일: [(폰 시각 ms, 알림 번호, 진동, 소리, 약하게 한 정도, 소리 내지 않은 까닭)]. 앞의 둘은 1 이면 한 것, 뒤의 둘은 0 이면 제 세기(옛 판에는 없어 0)"""
+    out = []
+    for l in sh('logcat -d -b events -v epoch').splitlines():
+        m = re.match(r'^\s*(\d+\.\d+) .*?notification_alert *: \[\d+\|%s\|(\d+)\|[^,]*,([\d,]+)\]' % re.escape(PKG), l)
+        if m and float(m[1]) * 1000 > since and int(m[2]) >= 100: v = list(map(int, m[3].split(','))) + [0, 0]; out.append((int(float(m[1]) * 1000), int(m[2]), v[0], v[1], v[3], v[4]))
+    return out
+
 # ---------------------------------------------------------------- 준비
 
 def prepare(grant=True):
@@ -261,7 +283,9 @@ def keep(minutes):
         a, na = disk(rid)
         if name.startswith('홈'):
             # 여기부터 잠든 폰까지는 화면에 말을 걸지 않는다. 인터넷도 쓰지 않는 조용한 화면의 시계가 얼마나 드물어지는지 본다
-            P.js('T.still = true; T.quiet = Date.now() + %d; return 1;' % (sum(x[1] for x in phases[1:5]) * 1000 + 8000)); home()
+            try: P.js('T.still = true; T.quiet = Date.now() + %d; return 1;' % (sum(x[1] for x in phases[1:5]) * 1000 + 8000))
+            except TimeoutError as e: say(e, '맨 위', top(), deaths())
+            home()
         elif name.startswith('다른'): sh('am start -W -n %s/.RivalActivity --es src none' % RIVAL)
         elif name.startswith('화면을 끔'):
             shot('2-other-app'); sh('cmd statusbar expand-notifications'); time.sleep(2); shot('3-shade'); sh('cmd statusbar collapse')
@@ -274,6 +298,7 @@ def keep(minutes):
             for (n, x, y), v in zip(beats, r['beat']): fact('웹 화면의 시계: ' + n, json.dumps(v))
             fact('웹 화면이 재워지고 깨어난 때(홈으로 나간 때부터 초)', json.dumps([[k, round((t - beats[1][1]) / 1000, 1)] for k, t in r['life']])); fact('돌아와서 웹 화면이 답하기까지', '%.1f초' % ((phone_ms() - back) / 1000)); fact('웹 화면이 받은 소식', json.dumps(r['ev'])); home()
             o = sh('am stack list'); m = re.search(r'taskId=(\d+): %s/' % re.escape(PKG), o)
+            check('돌아왔을 때 보던 화면이 그대로 있음(다시 열리지 않음)', P.cur == old, '%s → %s, 꺼진 기록 %s' % (old, P.cur, deaths()))
             check('최근 앱 목록에 있음', m, ''); say(sh('am stack remove %s' % (m[1] if m else '0'))); time.sleep(2)
             check('밀어서 닫음: 화면이 사라짐', 'MainActivity' not in sh('dumpsys activity activities | grep %s' % PKG), 'pid 화면=%s 녹음기=%s' % (pid(PKG), pid(PKG + ':rec')))
         elif name.startswith('앱을 다시'):
@@ -353,6 +378,9 @@ def cutcase(name, why, make, undo, hold, alert_text):
         undo(); time.sleep(3); return
     n = until(alerts, 12); at = [t for t, l in logged('alert cut 1 ') if t > a]
     check(name + ': 알림', n and at and n[0]['title'] == '녹음이 멈췄습니다' and n[0]['text'] == alert_text, '끊긴 때부터 %.1f초 뒤 %s' % (((at or [0])[-1] - s['cutAt']) / 1000, [(x['title'], x['text']) for x in n or []]))
+    r = rang(a)
+    if why == 'call': fact(name + ': 통화하는 동안의 알림에 폰이 한 일(때, 번호, 진동, 소리, 약하게, 까닭)', r)
+    else: check(name + ': 제 세기로 진동과 소리', r and r[0][2] and r[0][3] and not r[0][4], r)
     on = notes('rec'); check(name + ': 늘 떠 있는 표시', on and on[0]['title'] == '녹음 멈춤', [x['title'] for x in on])
     time.sleep(max(0, hold - (phone_ms() - a) / 1000)); m = rec(); c = phone_ms(); undo()
     s2 = until(lambda: (lambda x: x if x['cut'] == '' and len(x['marks']) > len(s0['marks']) else None)(rec()), 30, 0.2)
@@ -393,10 +421,13 @@ def cut_rival():
     else: fact('보통 녹음 앱이 켜지면(안드로이드 10에는 양보하지 않는 길이 없다)', 'cut=%s · %s' % (s['cut'], d))
     RIV('off'); until(lambda: rec()['cut'] == '', 10); time.sleep(2); home(); a = phone_ms()
     cutcase('동영상 찍는 앱', 'busy', lambda: RIV('cam'), lambda: RIV('off'), 72, '다른 앱이 마이크를 쓰고 있습니다. 그 앱을 닫거나 이 앱을 여세요.')
-    at = [t for t, l in logged('alert cut [12] ') if t > a]; ev = [l.split('notification_alert:')[1].strip().replace(PKG, '') for l in sh('logcat -d -b events -v epoch').splitlines() if 'notification_alert:' in l and PKG in l and float(l.split()[0]) * 1000 > a]
-    check('1분 뒤 한 번 더 알림', len(at) == 2 and 60000 < at[1] - at[0] < 65000, '앞의 알림에서 %.1f초 뒤 · 폰의 기록(진동, 소리, 불, 약하게 한 정도 …) %s' % ((at[-1] - at[0]) / 1000 if at else 0, ev))
-    home(); RIV('cam-stay'); s = until(lambda: (lambda x: x if x['cut'] == 'busy' else None)(rec()), 10); time.sleep(4); n = alerts(); t = phone_ms(); front(); s2 = until(lambda: (lambda x: x if x['cut'] == '' else None)(rec()), 10, 0.2)
-    check('다른 앱이 뒤에서 계속 쥐고 있어도 이 앱을 열면 되찾음', s and s2, '알림 %s, 연 뒤 %.1f초 만에, 저쪽 기록 %s' % ([x['title'] for x in n], (((s2 or {'marks': [{'t': t}]})['marks'][-1]['t']) - t) / 1000, sh('logcat -d -s rival:I').splitlines()[-2:])); RIV('off'); time.sleep(1); home(); time.sleep(2)
+    at = [t for t, l in logged('alert cut [12] ') if t > a]; r = rang(a)
+    check('1분 뒤 한 번 더 알림', len(at) == 2 and 60000 < at[1] - at[0] < 65000 and len(r) == 2 and r[1][2] and r[1][3] and not r[1][4], '앞의 알림에서 %.1f초 뒤 · 폰이 한 일(때, 번호, 진동, 소리, 약하게, 까닭) %s' % ((at[-1] - at[0]) / 1000 if at else 0, r))
+    home(); a = phone_ms(); sh('cmd notification set_dnd priority'); dnd = sh('settings get global zen_mode') == '1'; RIV('cam-stay'); s = until(lambda: (lambda x: x if x['cut'] == 'busy' else None)(rec()), 10); time.sleep(4); n = alerts(); t = phone_ms(); front(); s2 = until(lambda: (lambda x: x if x['cut'] == '' else None)(rec()), 10, 0.2)
+    check('다른 앱이 뒤에서 계속 쥐고 있어도 이 앱을 열면 되찾음', s and s2, '알림 %s, 연 뒤 %.1f초 만에, 저쪽 기록 %s' % ([x['title'] for x in n], (((s2 or {'marks': [{'t': t}]})['marks'][-1]['t']) - t) / 1000, sh('logcat -d -s rival:I').splitlines()[-2:])); r = rang(a)
+    if dnd: check('방해 금지(알람은 허용)에서도 끊김을 진동과 소리로 알림', r and r[0][2] and r[0][3] and not r[0][4], r); sh('cmd notification set_dnd off')
+    else: say('이 판은 명령으로 방해 금지를 켤 수 없음')
+    RIV('off'); time.sleep(1); home(); time.sleep(2)
 
 def cut_privacy():
     if API < 31: return
@@ -442,7 +473,8 @@ def cut_kill():
 def cut_stopapp():
     """앱 통째로 꺼짐(폰의 '실행 중인 앱'에서 중지). 시스템이 되살리지 않으므로 알람이 알린다"""
     rid = 'crash'; home(); time.sleep(3); t, n = disk(rid); a = phone_ms(); o = sh('cmd activity stop-app %s' % PKG); time.sleep(1); say('stop-app', o, 'pid', pid(PKG + ':rec'))
-    al = until(alerts, 200, 2); fact('작업 관리자에서 끄면', ('%.0f초 뒤 알림: %s' % ((phone_ms() - a) / 1000, al[0]['title'])) if al else '200초 안에 알림이 오지 않음')
+    if pid(PKG + ':rec'): say('이 판에는 앱을 통째로 끄는 명령이 없음'); front(); time.sleep(2); ok('stop', {'rid': rid})
+    else: al = until(alerts, 200, 2); fact('작업 관리자에서 끄면', ('%.0f초 뒤 알림: %s' % ((phone_ms() - a) / 1000, al[0]['title'])) if al else '200초 안에 알림이 오지 않음')
     open_app(); l = {x['rid']: x for x in ok('list')}; check('모두 남아 있음', l.get(rid, {}).get('total', 0) >= n and 'cut' in l and 'clock' in l, json.dumps({k: [v['total'], v['kept'], v['on'], v['end']] for k, v in l.items()}))
     for k in l: ok('drop', {'rid': k})
     check('지우면 목록과 파일이 함께 사라짐', ok('list') == [] and sh('ls ' + REC) == '', '')
@@ -462,6 +494,12 @@ def synth():
 
 # ---------------------------------------------------------------- 웹뷰가 오래된 에뮬레이터
 
+def who():
+    """마이크를 막고 있는 것이 무엇인지 볼 거리"""
+    say('도우미 앱', sh('settings get secure assistant; settings get secure voice_interaction_service').replace('\n', ' · '), '맨 위', top())
+    for t, c in (('녹음 기록', "dumpsys audio | sed -n '/RecordActivityMonitor/,/^$/p' | tail -40; dumpsys audio | grep -i ' rec ' | tail -20"), ('마이크를 쓰는 앱들', "dumpsys media.audio_policy | grep -i -A60 'record client\\|AudioRecordClient\\|Inputs dump' | head -80"),
+                 ('마이크 기록(앱별)', 'dumpsys media.audio_flinger | grep -i -B2 -A12 "input thread" | head -60'), ('프로세스', "dumpsys activity processes | grep -E 'Proc #|Proc +[0-9]+:' | head -14")): print('  -- %s\n%s' % (t, sh(c)))
+
 def old():
     """안드로이드 10~12 에뮬레이터에 든 웹뷰는 너무 오래되어 다리를 넣지 못한다(진짜 폰의 웹뷰는 Play 스토어가 새것으로 바꿔 둔다).
     안내 화면이 나오는지 보고, 녹음기는 화면을 거치지 않고 바로 부려서 본다"""
@@ -470,6 +508,7 @@ def old():
     n = phone_ms(); r = rec('start', {'rid': 'old', 'startAt': n, 'endAt': n + 3000000, 'until': n + 3600000, 'mic': ''}); check('켜짐', r.get('on') and r['cut'] == '', json.dumps(r, ensure_ascii=False)[:200]); time.sleep(3); t0 = r['marks'][0]['t']; me = pid(PKG + ':rec')
     for name, sec, do in (('앱을 보고 있음', 10, lambda: None), ('홈으로 나감', 30, home), ('다른 앱을 씀', 30, lambda: sh('am start -W -n %s/.RivalActivity --es src none' % RIVAL)), ('화면을 끔', 30, lambda: key('KEYCODE_SLEEP')), ('폰이 잠듦(doze)', 45, lambda: sh('dumpsys battery unplug; dumpsys deviceidle force-idle'))):
         do(); time.sleep(1); a, na = disk('old'); time.sleep(sec); b, nb = disk('old'); check('이어짐: ' + name, abs((nb - na) / 16 - (b - a)) < 1500, '%.1f초 동안 %.1f초 저장(차이 %+.2f초)' % ((b - a) / 1000, (nb - na) / 16000, (nb - na) / 16000 - (b - a) / 1000))
+        if name.startswith('홈') and rec()['cut']: who()
     say('deviceidle', sh('dumpsys deviceidle get deep')); key('KEYCODE_WAKEUP'); time.sleep(2); shot('4-lock'); sh('dumpsys deviceidle unforce; dumpsys battery reset; wm dismiss-keyguard'); time.sleep(2); home()
     t, k = disk('old'); check('켠 때부터 모두 들어 있음', abs(k / 16 - (t - t0)) < 1500 and pid(PKG + ':rec') == me, '%.1f초 가운데 %.1f초, 녹음기 pid %s' % ((t - t0) / 1000, k / 16000, me))
     part('전화', cut_call); part('다른 녹음 앱', cut_rival); part('마이크 사용 끄기', cut_privacy)
@@ -608,20 +647,33 @@ def page_live():
         except Exception as e: say('아직', repr(e)[:100])
     r = until(look, 60, 2); check('진짜 주소가 열리고 다리가 들어감', r and r['at'] == 'https://wellnessmode.github.io/Golf_PT_collabo/pt/' and r['os'] == 'android' and r['len'] and not find(ui(), '다시 시도'), json.dumps(r, ensure_ascii=False))
 
+def mic():
+    """(임시) 에뮬레이터 마이크에 소리를 넣는 길을 하나씩 해 본다"""
+    open_app(); start('mic', until=4000)
+    def level():
+        v = []
+        for _ in range(8): time.sleep(0.5); v.append(state()['pk'])
+        return max(v)
+    say('넣기 전', level())
+    for a in ((16000, 1, 0), (16000, 1, 1), (44100, 2, 0), (48000, 1, 1), (8000, 1, 0)):
+        p = subprocess.Popen([sys.executable, os.path.join(HERE, 'mic.py'), '8554', *map(str, a)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(5); x = level(); ok('stop', {'rid': 'mic'}); time.sleep(1.5); start('mic', until=4000); y = level(); p.terminate(); o = p.communicate()[0].decode()[-300:]
+        fact('넣기 %dHz %d채널 방식 %d' % a, '녹음 중에 넣으면 %s, 넣는 중에 새로 켜면 %s · %s' % (x, y, o))
+
 # ---------------------------------------------------------------- 돌리기
 
 def main():
     global OUT
     a = sys.argv[1:]; what = a[0] if a else 'keep'; minutes = float(a[a.index('--min') + 1]) if '--min' in a else 5.4; OUT = a[a.index('--out') + 1] if '--out' in a else 'out'
     os.makedirs(OUT, exist_ok=True); prepare(grant=what != 'page')
-    try: {'keep': lambda: keep(minutes), 'cut': cut, 'page': page, 'old': old}[what]()
+    try: {'keep': lambda: keep(minutes), 'cut': cut, 'page': page, 'old': old, 'mic': mic}[what]()
     except Exception as e:
         import traceback; traceback.print_exc(); check('끝까지 돎', False, repr(e))
         try: shot('99-stuck'); say('맨 위', top())
         except Exception: pass
     print('\n==== 앱 기록 ====\n' + sh('logcat -d -s ngpt:* rival:* AndroidRuntime:E 2>/dev/null | grep -v beginning | cut -c1-200 | tail -70'))
-    crash = sh('logcat -d -b crash | grep -A12 kr.nationalgym | head -60'); hang = sh('logcat -d -s ActivityManager:E | grep "ANR in kr.nationalgym" | head -5')
-    check('앱이 스스로 죽거나 멎은 적이 없음', 'FATAL' not in crash and not hang, crash[:1500] + hang)
+    crash = sh('logcat -d -b crash'); mine = 'Process: ' + PKG in crash or '>>> ' + PKG in crash; hang = sh('logcat -d -s ActivityManager:E | grep "ANR in kr.nationalgym" | head -5')
+    print('\n==== 프로세스가 꺼진 기록(시험이 끈 것도 들어 있다) ====\n' + '\n'.join(['%d %s' % x for x in deaths()] + exits()))
+    check('앱이 스스로 죽거나 멎은 적이 없음', not mine and not hang, (crash[:6000] if mine else '') + hang)
     bad = [r for r in results if r[0] is False]
     print('\n==== %s · API %d · 통과 %d · 실패 %d ====' % (what, API, sum(1 for r in results if r[0]), len(bad)))
     for o, n, d in results: print({True: '통과', False: '실패', None: '잰 값'}[o], '|', n, '|', d)

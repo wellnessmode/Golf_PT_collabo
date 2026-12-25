@@ -11,15 +11,17 @@ if protoc.main(['', '-I' + lib, '-I' + std, '--python_out=' + out, '--grpc_pytho
 sys.path.insert(0, out)
 import emulator_controller_pb2 as pb, emulator_controller_pb2_grpc as rpc
 
-RATE = 16000; STEP = RATE // 50                                   # 20ms 씩
-one = struct.pack('<%dh' % RATE, *[int(16000 * math.sin(2 * math.pi * 1000 * i / RATE)) if i < 320 else int(200 * math.sin(2 * math.pi * 220 * i / RATE)) for i in range(RATE)])
-fmt = pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16); sent = 0
+A = [int(x) for x in sys.argv[2:]] + [0] * 3; RATE = A[0] or 16000; CH = A[1] or 1; MODE = A[2]; STEP = RATE // 50                                   # 20ms 씩
+one = struct.pack('<%dh' % (RATE * CH), *[v for i in range(RATE) for v in [int(16000 * math.sin(2 * math.pi * 1000 * i / RATE)) if i < RATE // 50 else int(200 * math.sin(2 * math.pi * 220 * i / RATE))] * CH])
+fmt = pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Stereo if CH == 2 else pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16, mode=MODE); sent = 0; t0 = time.time()
 
 def packets():
     global sent
     while True:
-        a = sent % RATE * 2; sent += STEP
-        yield pb.AudioPacket(format=fmt, timestamp=int(time.time() * 1e6), audio=one[a:a + STEP * 2])
+        a = sent % RATE * 2 * CH; sent += STEP
+        if MODE == 1: time.sleep(max(0, t0 + sent / RATE - time.time()))
+        if sent % (RATE * 3) < STEP: print('넣은 소리 %.0f초' % (sent / RATE), flush=True)
+        yield pb.AudioPacket(format=fmt, timestamp=int(time.time() * 1e6), audio=one[a:a + STEP * 2 * CH])
 
 stub = rpc.EmulatorControllerStub(grpc.insecure_channel('localhost:' + (sys.argv[1] if len(sys.argv) > 1 else '8554')))
 for n in range(600):                                              # 끊기면 다시 잇는다
