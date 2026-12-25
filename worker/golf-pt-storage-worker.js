@@ -68,6 +68,7 @@
 //   AI                   (Workers AI 바인딩, 선택) 받아쓰기 비교에 Cloudflare 의 Whisper 를 넣는다. 설정 > Bindings 에서 이름 AI 로 붙임(열쇠 없음)
 //   OPENROUTER_API_KEY   (Secret, 선택) 받아쓰기 비교에 유료 엔진 셋(Microsoft MAI, OpenAI, ElevenLabs)을 넣는다
 //   GEMINI_API_KEY       (Secret, 선택) 받아쓰기 비교에 구글 Gemini Transcribe 를 넣는다
+//   GOLF_STT_MODEL       (선택) 값이 large-v3 일 때만 골프 앱 받아쓰기를 새 길로(large-v3 먼저, 안 되면 turbo). 비우면 예전과 똑같음
 //   PT_STT_DAILY_CAP     /stt?app=pt 하루 최대 횟수 (기본 3000. 골프 앱 STT_DAILY_CAP 과 따로 셈)
 //   PT_AI_DAILY_CAP      PT 앱 새 AI 모델 하루 최대 횟수 (기본 600. 골프 앱 AI_DAILY_CAP 과 따로 셈)
 //   PT_AI_MODELS         PT 앱에 허용할 새 AI 모델, 쉼표로 구분 (기본 claude-opus-5-6, claude-opus-5-5, claude-sonnet-5-6, claude-haiku-5-5)
@@ -161,7 +162,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122404;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122501;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -666,6 +667,42 @@ async function legacyAgentDb(request, env, L, A) {
 }
 // ────────────────────────────────────────────────────────
 
+const GOLF_HINT = '골프 레슨입니다. 그립, 어드레스, 셋업, 정렬, 백스윙, 탑, 전환, 다운스윙, 임팩트, 릴리스, 팔로우스루, 피니시, 템포, 리듬, 스윙 플레인, 온플레인, 샬로잉, 코킹, 힌징, 라그, 캐스팅, 오버더탑, 인아웃, 아웃인, 스웨이, 슬라이드, 히프턴, 체중이동, 로테이션, 클럽페이스, 페이스앵글, 어택앵글, 로프트, 다이나믹로프트, 스매시팩터, 볼스피드, 클럽스피드, 캐리, 토탈, 스핀, 런치앵글, 드로우, 페이드, 훅, 슬라이스, 뒤땅, 탑볼, 생크, 드라이버, 우드, 유틸리티, 아이언, 웨지, 퍼터, 어프로치, 치핑, 피칭, 벙커샷, 퍼팅.';
+const GOLF_V3_MS = 18000, GOLF_TURBO_MS = 12000;   // 합쳐서 30초: 골프 앱은 35초에서 끊는다
+// 골프 받아쓰기 새 길: large-v3 → 안 되면(한도·오류·시간 초과) turbo. 힌트는 기존과 같음.
+// 반복·무음으로 버린 조각은 어떤 때도 되살리지 않고, 신뢰도만 낮은 조각은 남는 글이 없을 때만 되살린다.
+async function sttGolfV3(env, file, L) {
+  const plan = [['whisper-large-v3', GOLF_V3_MS], ['whisper-large-v3-turbo', GOLF_TURBO_MS]];
+  let last = 0;
+  for (const [model, ms] of plan) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('model', model);
+    fd.append('language', 'ko');
+    fd.append('response_format', 'verbose_json');
+    fd.append('temperature', '0');
+    fd.append('prompt', GOLF_HINT);
+    const r = await fetchTimed('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + env.GROQ_API_KEY }, body: fd,
+    }, ms);
+    last = r.st;
+    if (!r.ok) continue;
+    let out = null; try { out = JSON.parse(r.text); } catch (e) {}
+    if (!out || typeof out !== 'object') continue;
+    L.eng = model;
+    return json({ text: golfText(out) }, 200);
+  }
+  L.e = 'upstream';
+  return json({ error: 'groq ' + last }, 502);
+}
+function golfText(out) {
+  if (!Array.isArray(out.segments) || !out.segments.length) return (out.text || '').trim();
+  const num = function (v) { return typeof v === 'number' ? v : 0; };
+  const join = function (a) { return a.map(function (s) { return (s.text || '').trim(); }).filter(Boolean).join(' ').trim(); };
+  const soft = out.segments.filter(function (s) { return !(num(s.no_speech_prob) > 0.8 && num(s.avg_logprob) < -0.6) && !(num(s.compression_ratio) > 2.6); });
+  return join(soft.filter(function (s) { return !(num(s.avg_logprob) < -1.0); })) || join(soft);
+}
+
 // ── 음성 → 텍스트 (/stt) — Groq Whisper, 한국어 ─────────
 async function handleStt(request, env, ctx, L, url) {
   if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
@@ -691,6 +728,10 @@ async function handleStt(request, env, ctx, L, url) {
     return json({ error: 'daily-cap', detail: '오늘 음성 변환 한도(' + cap + '회)를 다 썼습니다. 녹음 원본은 보관됩니다.' }, 429, { 'Retry-After': String(secondsToKstMidnight()) });
   }
   const ext = ct.indexOf('webm') !== -1 ? 'webm' : (ct.indexOf('mp4') !== -1 ? 'm4a' : 'audio');
+  // 스위치 GOLF_STT_MODEL=large-v3 일 때만 골프 앱 요청을 새 길로. 힌트 헤더가 있는 요청(예전 PT 앱)은 스위치와 상관없이 아래 기존 길.
+  if (String(env.GOLF_STT_MODEL || '').trim() === 'large-v3' && !request.headers.get('X-STT-Prompt')) {
+    return sttGolfV3(env, new File([buf], 'rec.' + ext, { type: ct }), L);
+  }
   const fd = new FormData();
   fd.append('file', new File([buf], 'rec.' + ext, { type: ct }));
   fd.append('model', 'whisper-large-v3-turbo');
@@ -701,7 +742,7 @@ async function handleStt(request, env, ctx, L, url) {
   // (헤더 prompt 는 URL 인코딩되어 옴 → 디코드. 없으면 기본 골프 사전)
   let bodyPrompt = '';
   try { const rawP = request.headers.get('X-STT-Prompt'); if (rawP) bodyPrompt = decodeURIComponent(rawP); } catch (e) {}
-  fd.append('prompt', bodyPrompt || '골프 레슨입니다. 그립, 어드레스, 셋업, 정렬, 백스윙, 탑, 전환, 다운스윙, 임팩트, 릴리스, 팔로우스루, 피니시, 템포, 리듬, 스윙 플레인, 온플레인, 샬로잉, 코킹, 힌징, 라그, 캐스팅, 오버더탑, 인아웃, 아웃인, 스웨이, 슬라이드, 히프턴, 체중이동, 로테이션, 클럽페이스, 페이스앵글, 어택앵글, 로프트, 다이나믹로프트, 스매시팩터, 볼스피드, 클럽스피드, 캐리, 토탈, 스핀, 런치앵글, 드로우, 페이드, 훅, 슬라이스, 뒤땅, 탑볼, 생크, 드라이버, 우드, 유틸리티, 아이언, 웨지, 퍼터, 어프로치, 치핑, 피칭, 벙커샷, 퍼팅.');
+  fd.append('prompt', bodyPrompt || GOLF_HINT);
   let up, txt;
   try {
     up = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
