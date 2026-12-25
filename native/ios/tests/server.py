@@ -6,7 +6,7 @@
 시험:  POST /run?wait=초   화면에서 돌릴 글    GET /disk?rid=           밖에서 본 녹음 파일의 길이
        GET /wave?rid=      정해진 소리(500Hz)가 한 샘플도 빠지지 않았는지    GET /ticks  화면이 멎은 때    GET /probe  앱의 기록
        POST /do?w=…        맥에서 할 일(시뮬레이터 다루기)                   POST /say   작업 기록에 한 줄"""
-import array, glob, json, math, operator, os, queue, select, socket, subprocess, sys, threading, time, urllib.parse
+import array, base64, glob, json, math, operator, os, queue, select, socket, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -70,20 +70,56 @@ def quiet(since):
         if b[0] - a[0] > 2.5: out.append([round(a[0] - since, 1), round(b[0] - since, 1), a[2]])
     return {'n': len(t), 'gaps': out, 'last': round(time.time() - t[-1][0], 1) if t else None, 'span': round(time.time() - since, 1)}
 
+def watch():
+    """맥이 얼마나 바쁜가: 30초마다 처리 시간을 많이 쓴 것과 남은 기억, 맥 자체가 멎은 때(load.log)"""
+    def note(s):
+        with open(os.path.join(OUT, 'load.log'), 'a', encoding='utf-8') as f: f.write(time.strftime('%H:%M:%S ') + s + '\n')
+    def used():
+        d = {}
+        for x in subprocess.run(['ps', '-Ao', 'pid=,time=,comm='], capture_output=True, text=True).stdout.splitlines():
+            pid, t, name = (x.split(None, 2) + [''])[:3]; v = 0.0
+            for y in t.replace('-', ':').split(':'): v = v * 60 + float(y)
+            d[pid] = (v, os.path.basename(name))
+        return d
+    def beat():
+        while True:
+            t = time.time(); time.sleep(0.5)
+            if time.time() - t > 2: note('맥이 %.1f초 멎음' % (time.time() - t))
+    threading.Thread(target=beat, daemon=True).start()
+    a, t = used(), time.time()
+    while True:
+        time.sleep(30)
+        try:
+            b, u, by = used(), time.time(), {}
+            for k, (v, n) in b.items(): by[n] = by.get(n, 0) + max(0, v - a.get(k, (0, n))[0])
+            top = sorted(by.items(), key=lambda x: -x[1])[:7]
+            swap = subprocess.run(['sysctl', '-n', 'vm.swapusage', 'vm.loadavg'], capture_output=True, text=True).stdout.split()
+            free = subprocess.run(['memory_pressure', '-Q'], capture_output=True, text=True).stdout.strip().split()[-1:]
+            note('쓴 처리기 %d%% (%s) 짐 %s 스왑 %s 남은 기억 %s' % (100 * sum(by.values()) / (u - t), ' '.join('%s %d' % (n[:24], 100 * v / (u - t)) for n, v in top), swap[-4] if len(swap) > 4 else '', swap[5] if len(swap) > 5 else '', ''.join(free)))
+            a, t = b, u
+        except Exception as e: note('재지 못함 %s' % e)
+
 def do(w, q, body):
-    if w == 'notify': return sim('spawn', UDID, 'notifyutil', '-p', q['n'])[1] or 'ok'
+    if w == 'launch':                    # 사람이 누른 것처럼 켜기. fresh 가 없으면 켜 둔 것을 앞으로 부른다
+        return sim('launch', *(['--terminate-running-process'] if q.get('fresh') else []), UDID, APP, *q.get('args', '').split())[1]
     if w == 'terminate': return sim('terminate', UDID, q.get('app', APP))[1] or 'ok'
     if w == 'kill':                      # 시스템이 앱을 갑자기 없앤 것처럼(뒷정리할 틈이 없다)
         c, o = sim('spawn', UDID, 'launchctl', 'list')
         for line in o.splitlines():
             if 'UIKitApplication:' + APP + '[' in line and line.split()[0].isdigit():
-                pid = int(line.split()[0]); os.kill(pid, 9); return 'killed %d' % pid
+                pid = int(line.split()[0]); os.kill(pid, 9); return 'killed %d %d' % (int(time.time() * 1000), pid)
         return 'not found'
     if w == 'shot':
-        f = os.path.join(OUT, os.path.basename(q['n']) + '.png'); c, o = sim('io', UDID, 'screenshot', f); return 'ok' if c == 0 else o
+        f = os.path.join(OUT, os.path.basename(q['n']) + '.png')
+        try: c, o = sim('io', UDID, 'screenshot', f, timeout=20)
+        except subprocess.TimeoutExpired: return '20초 안에 찍지 못함'
+        return 'ok' if c == 0 else o
     if w == 'crash': return json.dumps(sorted(os.path.basename(x) for x in glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/PTL*'))))
     if w == 'forget': home[0] = None; return 'ok'
     if w == 'now': return str(int(time.time() * 1000))
+    if w == 'locked':                    # 1 = 잠김 / 화면 꺼짐
+        o = sim('spawn', UDID, 'notifyutil', '-g', 'com.apple.springboard.lockstate', '-g', 'com.apple.springboard.hasBlankedScreen')[1]
+        return ' '.join(x.split('springboard.')[-1] for x in o.splitlines())
     if w == 'listen':
         p = int(q['p']); threading.Thread(target=ThreadingHTTPServer(('127.0.0.1', p), H).serve_forever, daemon=True).start(); return 'ok'
     if w == 'play':                      # 맥의 소리 장치로 소리를 낸다(가상 장치가 있으면 시뮬레이터의 마이크로 들어간다)
@@ -138,6 +174,9 @@ class H(BaseHTTPRequestHandler):
             try: return self.out(open(os.path.join(data(), 'Documents/probe.log'), encoding='utf-8').read(), 'text/plain')
             except OSError: return self.out('', 'text/plain')
         if p == '/do': return self.out({'r': do(q.pop('w'), q, body)})
+        if p == '/shot':
+            with open(os.path.join(OUT, os.path.basename(q['n']) + '.png'), 'wb') as f: f.write(base64.b64decode(body))
+            return self.out({})
         if p == '/say': say(body.decode()); return self.out({})
         return self.out({'err': 'none'}, code=404)
     def file(self, f, kind):
@@ -163,4 +202,5 @@ class H(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     ThreadingHTTPServer.daemon_threads = True
     say('server', PORT, UDID)
+    threading.Thread(target=watch, daemon=True).start()
     ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()

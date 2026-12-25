@@ -1,6 +1,7 @@
 /* 설치형 앱(갤럭시·아이폰) 안에서 진짜 수업일지 화면(pt/)으로 수업 하나를 끝까지 돌려 보는 시험의 서버.
  *
  *   node native/e2e/serve.js [포트=8787] [받은 소리를 둘 폴더]
+ *   E2E_MAI=fmt(기본) 첫 엔진이 폰의 녹음 형식을 거절한다 · ok 그대로 받아쓴다
  *   앱이 여는 주소: http://localhost:<포트>/__start      (안드로이드는 adb reverse 로 이 포트를 잇는다. localhost 라야 화면이 https 처럼 동작한다)
  *
  * 화면 파일과 저장 서버 흉내는 tests/pt/e2e/server.js 를 그대로 쓴다. 여기서 더하는 것은 넷뿐이다.
@@ -20,7 +21,7 @@ const fake = require(path.join(ROOT, 'tests/pt/e2e/server.js'));
 const D = require(path.join(ROOT, 'tests/pt/e2e/data.js'));
 
 const PORT = Number(process.argv[2]) || 8787, KEEP = process.argv[3] || '';
-const MID = 'm_app', MIN = Number(process.env.E2E_MIN) || 50;
+const MID = 'm_app', MIN = Number(process.env.E2E_MIN) || 50, MAI = process.env.E2E_MAI || 'fmt';
 
 function config() {   // 공용 열쇠가 들어 있다: 값을 출력하지 않는다
   const box = { window: {} };
@@ -67,7 +68,7 @@ async function main() {
   const hosts = [hostOf(cfg.R2_WORKER_URL), hostOf(cfg.AI_WORKER_URL), hostOf(pub)].filter(Boolean);
   const ai = hostOf(cfg.AI_WORKER_URL);
   const srv = await fake.start({ root: ROOT, aiHost: ai && ai !== hosts[0] ? ai : '' });
-  Object.assign(srv.state.script, { mode: 'scribe', sttDefault: { turns: D.SEG1.turns, dur: D.SEG1.dur }, organize: [{ json: D.LESSON_AI }], plan: [{ json: D.PLAN }] });
+  Object.assign(srv.state.script, { mode: 'scribe', mai: MAI, sttDefault: { turns: D.SEG1.turns, dur: D.SEG1.dur }, organize: [{ json: D.LESSON_AI }], plan: [{ json: D.PLAN }] });
   const inner = new URL(srv.base), st = { boot: 0, last: null, says: [], todo: [], stt: [], t0: Date.now() };
   if (KEEP) fs.mkdirSync(KEEP, { recursive: true });
 
@@ -94,7 +95,7 @@ async function main() {
         return out(res, 200, 'application/json', JSON.stringify({ todo: st.todo.shift() || '' }));
       }
       if (u.pathname === '/__do') { st.todo.push(u.searchParams.get('k') || ''); return out(res, 200, 'application/json', '{"ok":true}'); }
-      if (u.pathname === '/__state') return out(res, 200, 'application/json', JSON.stringify({ now, last: st.last, says: st.says, stt: st.stt, gap: gaps(st.ticks || []), complaints: srv.state.complaints }));
+      if (u.pathname === '/__state') return out(res, 200, 'application/json', JSON.stringify({ now, last: st.last, says: st.says, stt: st.stt, mai: MAI, gap: gaps(st.ticks || []), complaints: srv.state.complaints }));
       if (u.pathname === '/__driver.js') return out(res, 200, 'text/javascript; charset=utf-8', 'window.__E2E=' + JSON.stringify({ hosts, mid: MID }) + ';\n' + fs.readFileSync(path.join(__dirname, 'driver.js'), 'utf8'));
       if (u.pathname === '/pt/' || u.pathname === '/pt/index.html') {
         const h = fs.readFileSync(path.join(ROOT, 'pt/index.html'), 'utf8').replace(/<head>/, '<head>\n<script src="/__driver.js"></script>');
@@ -102,7 +103,7 @@ async function main() {
       }
       if (u.pathname === '/__w/stt') {   // 받은 소리를 적어 둔다: 어느 구간이 언제 왔는가
         const n = st.stt.length + 1, wav = body.slice(0, 4).toString('latin1') === 'RIFF';
-        st.stt.push({ n, t: now, size: body.length, sec: Math.round(secs(body) * 100) / 100, eng: u.searchParams.get('eng') || '', wav });
+        st.stt.push({ n, t: now, size: body.length, sec: Math.round(secs(body) * 100) / 100, eng: u.searchParams.get('eng') || '', wav, refused: MAI === 'fmt' && !wav });
         if (KEEP) fs.writeFileSync(path.join(KEEP, String(n).padStart(3, '0') + (wav ? '.wav' : '.m4a')), body);
       }
       const fwd = http.request({ host: inner.hostname, port: inner.port, path: req.url, method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });

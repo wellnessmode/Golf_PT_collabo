@@ -47,7 +47,7 @@ jobs:
           # iOS 27 용 맥에서는 가장 새 정식 Xcode 를 쓴다
           new=$(ls -d /Applications/Xcode_27.2.app 2>/dev/null || true); if [ -n "$new" ]; then echo "DEVELOPER_DIR=$new" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$new"; fi
           xcodebuild -version; sw_vers -productVersion; sysctl -n hw.ncpu hw.memsize
-          brew install --quiet xcodegen
+          brew install --quiet xcodegen || { curl -fsSL -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip; unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"; echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"; }
           t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground PTLogTests"; m=5
           if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; fi
           if printf '%s' "$MSG" | grep -q '\[long\]'; then t="PTUITests/BackgroundTests"; m=50; fi
@@ -59,8 +59,9 @@ jobs:
       - name: 시험판 만들기(아이폰 앱 · 카드 · 워치 앱)
         run: |
           cd native/ios && xcodegen
+          # 시험판도 출시판처럼 빠르게 돌게 만든다(-O). 그러지 않으면 화면 밖에서 소리 줄이는 셈이 소리보다 느려져 시험이 앱이 아니라 맥의 빠르기를 재게 된다.
           xcodebuild build-for-testing -project PTLog.xcodeproj -scheme PTLog -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build ONLY_ACTIVE_ARCH=YES ARCHS=arm64 > build.log 2>&1 || { grep -nE "error:|fatal|\*\*" build.log | sort -u | head -60; tail -30 build.log; exit 1; }
+            -derivedDataPath build ONLY_ACTIVE_ARCH=YES ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2 > build.log 2>&1 || { grep -nE "error:|fatal|\*\*" build.log | sort -u | head -60; tail -30 build.log; exit 1; }
           grep -E "warning: " build.log | grep -v "appintents\|Metadata extraction" | sort -u | head -30 || true
           grep -E "\*\* TEST BUILD" build.log
       - name: 출시판 만들기(실제 폰·워치용, 서명 없이)
@@ -72,6 +73,7 @@ jobs:
       - name: 시뮬레이터 켜고 앱 넣기
         run: |
           system_profiler SPAudioDataType | sed -n 1,40p
+          sudo mdutil -a -i off > /dev/null 2>&1 || true       # 맥의 찾기 색인은 시험에 필요 없다
           bash native/ios/tools/sim.sh boot a
           bash native/ios/tools/sim.sh ready a native/ios/build/Build/Products 8088
       - name: 시뮬레이터 시험

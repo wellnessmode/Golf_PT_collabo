@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Accelerate)
+import Accelerate
+#endif
 
 /// 소리의 약속(native/README.md): PCM 16비트 리틀엔디언, 16,000Hz, 한 채널. 자리와 길이는 모두 샘플 수.
 public enum Sound {
@@ -89,24 +92,45 @@ public final class Down3 {
         guard n > 0 else { return [] }
         let m = taps.count, keep = m - 1
         var buf = [Float](repeating: 0, count: keep + n)
-        var out = [Float](); out.reserveCapacity(n / 3 + 1)
+        var out = [Float]()
         buf.withUnsafeMutableBufferPointer { b in
             hist.withUnsafeBufferPointer { h in b.baseAddress!.update(from: h.baseAddress!, count: keep) }
             (b.baseAddress! + keep).update(from: x, count: n)
-            taps.withUnsafeBufferPointer { t in
-                var i = 2 - phase                       // 셋째마다 하나
-                while i < n {
-                    var s: Float = 0
-                    let p = b.baseAddress! + i          // p[0...m-1] 이 새 샘플 i 에서 끝나는 창(대칭이라 뒤집지 않는다)
-                    for k in 0..<m { s += p[k] * t[k] }
-                    out.append(s)
-                    i += 3
-                }
+            // 셋째마다 하나. 창은 [i, i+m) 이고 새 샘플 i 에서 끝난다(대칭이라 뒤집지 않는다)
+            let i = 2 - phase, k = i < n ? (n - i + 2) / 3 : 0
+            guard k > 0 else { return }
+            out = [Float](unsafeUninitializedCapacity: k) { o, made in
+                taps.withUnsafeBufferPointer { Down3.pick(b.baseAddress! + i, $0.baseAddress!, m, o.baseAddress!, k) }
+                made = k
             }
+        }
+        buf.withUnsafeBufferPointer { b in
             hist.withUnsafeMutableBufferPointer { h in h.baseAddress!.update(from: b.baseAddress! + n, count: keep) }
         }
         phase = (phase + n) % 3
         return out
+    }
+
+    /// o[j] = 합(x[3j+p] * t[p]). 애플 기기에서는 시스템의 계산 부품으로 한다(전기를 덜 쓴다).
+    private static func pick(_ x: UnsafePointer<Float>, _ t: UnsafePointer<Float>, _ m: Int, _ o: UnsafeMutablePointer<Float>, _ k: Int) {
+        #if canImport(Accelerate)
+        vDSP_desamp(x, 3, t, o, vDSP_Length(k), vDSP_Length(m))
+        #else
+        plain(x, t, m, o, k)
+        #endif
+    }
+    static func plain(_ x: UnsafePointer<Float>, _ t: UnsafePointer<Float>, _ m: Int, _ o: UnsafeMutablePointer<Float>, _ k: Int) {
+        for j in 0..<k {
+            let p = x + 3 * j; var s: Float = 0
+            for i in 0..<m { s += p[i] * t[i] }
+            o[j] = s
+        }
+    }
+    /// 시험: 시스템의 부품이 위의 셈과 같은 답을 내는가(가장 큰 차이)
+    static func differ(_ x: [Float], _ t: [Float]) -> Float {
+        let k = (x.count - t.count) / 3; var a = [Float](repeating: 0, count: k), b = a
+        x.withUnsafeBufferPointer { x in t.withUnsafeBufferPointer { t in pick(x.baseAddress!, t.baseAddress!, t.count, &a, k); plain(x.baseAddress!, t.baseAddress!, t.count, &b, k) } }
+        return zip(a, b).map { abs($0 - $1) }.max() ?? 1
     }
 }
 

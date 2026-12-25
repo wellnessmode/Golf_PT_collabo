@@ -242,12 +242,12 @@
   // 저장 서버가 2.0 판인지(PT 앱의 하루 횟수를 골프 앱과 따로 센다)
   function newServer() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Number(c.stt.v) >= 2); }
   // 업데이트한 폰에 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
-  // 2.0 의 안내를 이미 본 폰에는 그 뒤에 더해진 것(MAI 받아쓰기, 받아쓰기 비교)만, 그것이 되는 서버가 올라온 뒤에 보인다.
+  // 2.0·2.1 의 안내를 이미 본 폰에는 그 뒤에 더해진 것(MAI 받아쓰기, 받아쓰기 비교)만, 그것이 되는 서버가 올라온 뒤에 보인다.
   function cmpReady() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Array.isArray(c.stt.cmp) && c.stt.cmp.length); }
   function maiOn() { return (sttSt().order || [])[0] === 'mai'; }
   V.newsVer = function () { return cmpReady() || maiOn() ? NEWS : '2.0'; };
   function newsCard() {
-    var old = !inL(['2.0', '2.1', NEWS], S.set.news), cmp = cmpReady(), mai = maiOn();
+    var old = !inL(['2.0', '2.1', NEWS], S.set.news), cmp = cmpReady() && S.set.news !== '2.1', mai = maiOn();   // 비교 화면은 2.1 의 안내에 이미 있었다
     if (S.set.news === NEWS || (!old && !cmp && !mai) || !S.members.some(function (m) { return !m.sample; })) return '';
     return '<section class="card news" id="news"><h2>이번 업데이트에서 달라진 점</h2><ol class="help">' + (!old ? '' :
       '<li>수업이 끝나면 AI가 찾은 운동이 나옵니다. 오늘 한 운동이면 “맞음”, 아니면 “아님”을 누르세요. 맞음을 누른 운동만 회원에게 보입니다.</li>' +
