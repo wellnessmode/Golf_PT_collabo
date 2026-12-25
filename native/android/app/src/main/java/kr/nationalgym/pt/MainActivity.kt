@@ -96,7 +96,7 @@ class MainActivity : Activity() {
         Wrist.news = news; Wrist.look(this)
         File(cacheDir, "share").listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
         saved?.getString("saveFile")?.let { val no = saved.getInt("saveNo"); saving = no to it; code = maxOf(code, no + 1) }
-        url = saved?.getString("url") ?: Variant.startUrl(this, intent) ?: Places.HOME       // 폰이 화면 쪽을 꺼 두었다가 다시 열 때는 보던 곳으로
+        url = saved?.getString("url") ?: Variant.startUrl(this, intent) ?: Variant.last(this) ?: Places.HOME       // 폰이 화면 쪽을 꺼 두었다가 다시 열 때는 보던 곳으로
         places = Variant.places(url)
         if (!Places.inside(url, places)) url = Places.HOME
         Variant.note { "screen open saved=${saved != null} at=$url" }
@@ -190,7 +190,7 @@ class MainActivity : Activity() {
             if (u.startsWith("http") && !Places.inside(u, places)) { v.stopLoading(); Outside.open(this@MainActivity, u); if (v.canGoBack()) v.goBack() else v.loadUrl(url) }
         }
 
-        override fun doUpdateVisitedHistory(v: WebView, u: String, again: Boolean) { if (Places.inside(u, places)) url = u }
+        override fun doUpdateVisitedHistory(v: WebView, u: String, again: Boolean) { if (Places.inside(u, places)) { url = u; Variant.went(this@MainActivity, u) } }
 
         override fun onPageFinished(v: WebView, u: String) { if (!failed && u != "about:blank") judge(v, true) }
 

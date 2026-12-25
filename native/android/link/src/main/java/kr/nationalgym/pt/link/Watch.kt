@@ -91,8 +91,11 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
     private fun lostAt() = if (live || heard == lostKey) heard + LOST else maxOf(heard + LOST, hold)
     /** 사람이 화면을 열었다. 폰에 묻고 45초를 기다려 본다 */
     @Synchronized fun open() { hold = mono() + LOST }
-    /** 소식이 없다는 알람이 울렸다. 45초는 이미 지났으므로 폰에 묻고 wait 만 더 기다려 본다. 그 사이에 소식이 와 있으면 false */
-    @Synchronized fun late(wait: Long): Boolean { if (live && mono() < lostAt()) return false; hold = mono() + wait; return true }
+    /**
+     * 소식이 없다는 알람이 울렸다. due 는 그 알람을 건 때, 곧 소식이 45초 없게 되는 때다(알람은 그보다 일찍 울리기도 한다).
+     * 그 사이에 소식이 와 있으면 false 다. 아니면 폰에 묻고, due 까지 그리고 적어도 wait 만큼 기다려 본다
+     */
+    @Synchronized fun late(due: Long, wait: Long): Boolean { val m = mono(); if (live && m < lostAt()) return false; hold = maxOf(due, m + wait); return true }
 
     /** 소식이 끊긴 채로 언제까지 붙들고 있을지. 예정 끝에서 20분(폰이 스스로 끄는 때)이 지나고도 30분 동안 소식이 없으면 끝난 수업이다 */
     private fun over(x: Word) = maxOf(heard + GIVE_UP, if (x.end > 0) x.end - off + 20 * MIN else 0)
@@ -167,6 +170,13 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
     }
 
     companion object {
+        /**
+         * due 에 울리게 하려면 알람을 언제에 걸어야 하는가(지금은 m). 정확한 알람은 사람이 따로 허락해야 해서 쓰지 않는다.
+         * 정확하지 않은 알람은 기다리는 시간의 4분의 3까지 늦춰질 수 있고, 안드로이드 12부터는 거의 늘 그 끝에 울린다. 그래서 그 끝이 due 가 되게 당긴다.
+         * 일찍 울리면 남은 만큼 다시 건다. 10초 안의 것은 시스템이 늦추지 않으므로 그대로 걸고, 1분보다 먼 것은 조금 늦어도 된다
+         */
+        fun ring(m: Long, due: Long): Long { val d = due - m; return if (d in 10_000..MIN) m + d * 4 / 7 else due }
+
         const val MIN = 60_000L
         const val LOST = 45_000L                             // 이만큼 소식이 없으면 '확인 안 됨'
         const val BACK = 8_000L                              // '다시 녹음 중'을 보이는 동안

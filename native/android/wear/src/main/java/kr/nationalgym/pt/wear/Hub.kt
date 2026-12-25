@@ -109,10 +109,10 @@ class Hub(private val c: Context) {
     }
     private fun say(node: String, path: String) = quietly(path) { Wearable.getMessageClient(c).sendMessage(node, path, ByteArray(0)) }
 
-    /** 알람이 울렸다: 소식이 끊긴 것 같다. 폰에 한 번 물어보고 3초 기다린 뒤에 정한다 */
-    fun late(done: () -> Unit) {
+    /** 알람이 울렸다: due 가 되도록 소식이 없으면 끊긴 것이다. 폰에 한 번 물어보고 3초 기다린 뒤에 정한다. 아직 때가 아니면 after 가 남은 만큼 다시 건다 */
+    fun late(due: Long, done: () -> Unit) {
         armed = 0
-        if (!watch.late(3_000)) { after(); done(); return }                   // 그 사이에 소식이 왔다
+        if (!watch.late(due, 3_000)) { after(); done(); return }
         ask(); main.postDelayed({ try { after() } finally { done() } }, 3_000)
     }
 
@@ -136,11 +136,11 @@ class Hub(private val c: Context) {
 
     /** 녹음이 시작되거나 끊기면 화면을 스스로 연다. 시스템이 허락하지 않으면 아무 일도 없고, 시계 화면의 표시(Signs)가 한 번에 여는 길이 된다 */
     @SuppressLint("WearRecents")
-    private fun show() { Log.i(TAG, "open"); quietly("open") { c.startActivity(Intent(c, WatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    private fun show() { Log.i(TAG, "open"); quietly("open") { c.startActivity(Intent(c, WatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WatchActivity.SELF, true)) } }
 
     private fun alarm(at: Long) = quietly("alarm") {
-        val p = PendingIntent.getBroadcast(c, 0, Intent(c, Late::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        c.getSystemService(AlarmManager::class.java).let { if (at == 0L) it.cancel(p) else it.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, p) }
+        val p = PendingIntent.getBroadcast(c, 0, Intent(c, Late::class.java).putExtra(Late.DUE, at), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        c.getSystemService(AlarmManager::class.java).let { if (at == 0L) it.cancel(p) else it.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, Watch.ring(SystemClock.elapsedRealtime(), at), p) }
     }
 
     companion object {
@@ -157,5 +157,6 @@ class Ear : WearableListenerService() {
 
 /** 소식이 끊겼을 때의 알람 */
 class Late : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { val p = goAsync(); c.hub.late { p.finish() } }
+    override fun onReceive(c: Context, i: Intent) { val p = goAsync(); c.hub.late(i.getLongExtra(DUE, 0)) { p.finish() } }
+    companion object { const val DUE = "due" }
 }

@@ -3,6 +3,7 @@ package kr.nationalgym.pt
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import kotlin.math.PI
@@ -19,6 +20,14 @@ object Variant {
         if (!inspect(c)) return null
         return u.takeIf { test(it) != null || Places.inside(it, Places.LIVE) }
     }
+
+    /**
+     * 가상 폰에서만: 마지막에 보던 시험 주소. 시험 도중에 폰이 앱을 껐다가 주소 없이 다시 열면 진짜 주소의 로그인 화면이 열린다.
+     * 시험의 그림과 기록은 누구나 볼 수 있으므로 거기로 가면 안 된다
+     */
+    fun last(c: Context): String? = if (virtual && inspect(c)) c.getSharedPreferences("trial", Context.MODE_PRIVATE).getString("at", null) else null
+    fun went(c: Context, url: String) { if (virtual && test(url) != null) c.getSharedPreferences("trial", Context.MODE_PRIVATE).edit().putString("at", url).apply() }
+    private val virtual = Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish"
 
     fun places(url: String): List<Place> = Places.LIVE + listOfNotNull(test(url))
 

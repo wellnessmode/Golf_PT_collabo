@@ -2,7 +2,7 @@
 #   - native/ios · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 앱스토어나 앱 주소에 아무것도 올리지 않는다.
 #   - 시험은 시뮬레이터에서 가짜 자료로만 한다. 보통은 잠근 채 5분 녹음하기와 앱이 갑자기 꺼졌을 때만 본다(15분 안팎).
-#     커밋 설명에 [full] 이 있으면 모든 시험(출시판 만들기와 진짜 수업일지 화면으로 수업 하나까지), [long] 이 있으면 50분 녹음, [ui:이름,이름] 이 있으면 그 시험만 한다.
+#     커밋 설명에 [full] 이 있으면 모든 시험(출시판 만들기와 진짜 수업일지 화면으로 수업 하나까지), [long] 이 있으면 50분 녹음, 둘 다 있으면 50분 녹음까지 모두, [ui:이름,이름] 이 있으면 그 시험만 한다.
 #     [ios27] 이 있으면 iOS 27 시뮬레이터가 있는 맥에서 한다.
 name: Native iOS (build & test)
 
@@ -35,7 +35,7 @@ jobs:
     name: 만들기와 시뮬레이터 시험
     # 이 계정은 맥을 한 번에 한 대만 빌릴 수 있어 여러 작업으로 나누지 않는다. 시뮬레이터를 켜는 동안 앱을 만들면 둘 다 몇 배로 느려지므로 차례대로 한다.
     runs-on: ${{ contains(github.event.head_commit.message, '[ios27]') && 'xcode-27' || 'macos-latest' }}
-    timeout-minutes: 110
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@v4
       - name: 준비
@@ -50,7 +50,7 @@ jobs:
           brew install --quiet xcodegen || { curl -fsSL -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip; unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"; echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"; }
           t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground"; m=5; f=0
           if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; f=1; fi
-          if printf '%s' "$MSG" | grep -q '\[long\]'; then t="PTUITests/BackgroundTests"; m=50; fi
+          if printf '%s' "$MSG" | grep -q '\[long\]'; then m=50; if [ "$f" = 0 ]; then t="PTUITests/BackgroundTests"; fi; fi
           only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
           if [ -n "$only" ]; then t=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
           echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "NG_FULL=$f" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분"
