@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 시뮬레이터 시험을 맡는다. GitHub Actions 의 맥에서만 쓴다. 이름(a, b …)마다 시뮬레이터 하나와 시험 서버 하나를 쓴다.
-#   sim.sh boot  <이름> [기기]            만들어 켜기 시작한다(기다리지 않는다. 앱을 만드는 동안 켜지게 하려고)
+#   sim.sh boot  <이름> [기기]            만들어 켠다(4분쯤 걸려 앱을 만드는 동안 뒤에서 돌린다)
 #   sim.sh ready <이름> <Products> <포트>  다 켜지기를 기다려 앱을 넣고 시험 서버를 띄운다
 #   sim.sh test  <이름> <Products> <포트> <시험…>   시험을 돌린다
 #   sim.sh show  <이름>                    결과와 그림을 작업 기록에 찍는다
@@ -22,7 +22,7 @@ plistlib.dump({'AppleLanguages': ['ko-KR', 'en-US'], 'AppleLocale': 'ko_KR', 'Ap
 P
   xcrun simctl boot "$id" ;;
 ready)
-  prod="$1/Debug-iphonesimulator"; port="$2"; id="$(cat "$out/udid")"
+  prod="$1/Debug-iphonesimulator"; port="$2"; cat "$out/boot.log"; id="$(cat "$out/udid")"
   xcrun simctl bootstatus "$id" -b | tail -2
   xcrun simctl status_bar "$id" override --time "14:23" --batteryState discharging --batteryLevel 80 --wifiBars 3 --cellularBars 4 || true
   # 막 켠 시뮬레이터는 설치를 거절할 때가 있어 몇 번 더 해 본다
