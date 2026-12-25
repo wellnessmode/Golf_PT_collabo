@@ -131,3 +131,9 @@ now     이 답을 만든 때(ms)
 - 진동: 멈춤은 강하게 두 번, 다시 이어짐은 짧게 한 번, 끝나기 5분 전 짧게 한 번, 소식 없음 한 번.
 
 화면은 `rec`(녹음 중 · 지난 시간 · 소리 막대 · N분 남음), `cut`(녹음 멈춤 · N초째 · 폰에서 앱을 여세요), `back`(다시 녹음 중 · N초 빠짐, 8초 동안), `end`(5분 남음), `dim`(어두운 화면: 초 없이 분만), `lost`(확인 안 됨).
+
+## 시험
+
+- 앱 하나하나의 시험은 각 폴더에 있다(`native/android/tools`, `native/ios/UITests`). 시험용 화면으로 끊김·전화·꺼짐을 하나씩 일으킨다.
+- `native/e2e` 는 설치형 앱 안에서 진짜 수업일지 화면(`pt/`)으로 수업을 시작부터 정리까지 돌린다(화면을 끈 수업, 그 사이에 앱까지 꺼진 수업). GitHub 의 "Native 전체 시험"이 돌리고, 아이폰은 커밋 글에 `[ios]` 를 적은 때만 돈다.
+- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`, `tests/pt/e2e/flow-zj-native.js`, `flow-zja-native-lost.js`, `flow-zjb-native-app.js`.

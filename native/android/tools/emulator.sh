@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GitHub 컴퓨터에서 에뮬레이터를 켜고 emu.py 를 돌린다.
-#   쓰는 법: bash tools/emulator.sh <API> <묶음> [분]
+#   쓰는 법: bash tools/emulator.sh <API> <묶음> [분]      묶음이 app 이면 진짜 수업일지 화면으로 수업을 끝까지 돌린다(native/e2e)
 set -uo pipefail
 api=$1; what=$2; min=${3:-5.4}
 here=$(cd "$(dirname "$0")" && pwd); out=$RUNNER_TEMP/out; mkdir -p "$out"
@@ -17,7 +17,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 # 꾸러미 서버가 답하지 않아 끝없이 기다리던 일이 있어, 멈추면 끊고 다시 한다
 ( for n in 1 2 3; do command -v ffmpeg >/dev/null && break; sudo timeout 60 apt-get update -q >/dev/null 2>&1; sudo timeout 150 apt-get install -y -q --no-install-recommends ffmpeg >/tmp/apt.log 2>&1 || tail -5 /tmp/apt.log; done ) &
 # 에뮬레이터 마이크에 소리를 넣는 데 쓴다(mic.py). 없어도 시험은 돈다
-case $what in keep|old) timeout 120 pip install --break-system-packages -q grpcio grpcio-tools >/tmp/pip.log 2>&1 || tail -5 /tmp/pip.log;; esac &
+case $what in keep|old|app) timeout 120 pip install --break-system-packages -q grpcio grpcio-tools >/tmp/pip.log 2>&1 || tail -5 /tmp/pip.log;; esac &
 wait
 emulator -version 2>/dev/null | head -1; ls -la /dev/kvm; free -g | sed -n 2p; nproc
 echo no | avdmanager create avd -n t -k "$img" -d pixel_6 --force >/tmp/avd.log 2>&1 || cat /tmp/avd.log
@@ -34,7 +34,8 @@ done
 echo "부팅 $(( $(date +%s) - s ))초"; grep -i -E "audio|error" /tmp/emulator.log | head -8
 sleep 8; adb shell input keyevent 82
 
-python3 "$here/emu.py" "$what" --min "$min" --out "$out"; code=$?
+if [ "$what" = app ]; then bash "$here/../../e2e/android.sh" "$out" "$min"; code=$?
+else python3 "$here/emu.py" "$what" --min "$min" --out "$out"; code=$?; fi
 for f in "$out"/*.jpg; do [ -f "$f" ] && bash "$here/../../tools/logfile.sh" "$f" "$api-$what-$(basename "$f")"; done
 adb emu kill >/dev/null 2>&1; sleep 2; kill $epid 2>/dev/null
 exit $code
