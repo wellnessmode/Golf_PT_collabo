@@ -3,6 +3,7 @@
 #   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
 #   - 맨 위 커밋의 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(10~13 · 15 · 16의 뒤 판 · 17) 시험도,
 #     [app] 이 있으면 진짜 수업일지 화면(pt/)으로 수업을 끝까지 돌리는 시험(native/e2e)도 한다. 그 시험은 native-e2e.yml 이 웹 쪽이 바뀔 때 돌리고, 여기서는 앱 쪽이 바뀔 때 돌린다.
+#   - [try 34 page 1 page_offline,page_first,page_bat] 처럼 적으면 다른 시험은 하지 않고 그 토막만 돌린다(여러 번 적어도 된다. 워치는 [try watch 34 android-wear wearos_large_round]). 고치는 동안 빨리 볼 때 쓴다.
 name: Native Android (build & test)
 
 on:
@@ -28,8 +29,16 @@ jobs:
     defaults:
       run:
         working-directory: native/android
+    outputs:
+      tries: ${{ steps.pick.outputs.tries }}
     steps:
       - uses: actions/checkout@v4
+      - name: 커밋 글에 적힌 [try] 표시
+        id: pick
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python3 -c "import json, os, re; print('tries=' + json.dumps(re.findall(r'\[try ((?:\d\d(?:\.\d)?|watch) [\w ,.-]+)\]', os.environ['MSG'])))" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -92,9 +101,32 @@ jobs:
             native/android/wear/build/outputs/apk/debug/wear-debug.apk
           retention-days: 14
 
+  try:
+    name: 한 토막 ${{ matrix.what }}
+    needs: build
+    if: needs.build.outputs.tries != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ${{ fromJSON(needs.build.outputs.tries) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - env:
+          WHAT: ${{ matrix.what }}
+        run: |
+          set -- $WHAT
+          case $1 in watch) shift; bash native/android/tools/watch.sh "$@";; *) bash native/android/tools/emulator.sh "$@";; esac
+
   phone:
     name: 폰 시험 ${{ matrix.api }} ${{ matrix.part }}
     needs: build
+    if: needs.build.outputs.tries == '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -113,6 +145,7 @@ jobs:
   watch:
     name: 워치 시험 ${{ matrix.api }}
     needs: build
+    if: needs.build.outputs.tries == '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -133,6 +166,7 @@ jobs:
   both:
     name: 폰에서 워치까지 ${{ matrix.phone }}
     needs: build
+    if: needs.build.outputs.tries == '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
