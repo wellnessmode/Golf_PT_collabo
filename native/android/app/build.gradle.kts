@@ -85,5 +85,10 @@ androidComponents {
 dependencies {
     implementation("androidx.core:core:1.17.0")            // 알림 · 파일 공유 · 화면 여백을 안드로이드 판마다 같게
     implementation("androidx.webkit:webkit:1.15.0")        // 다리(addWebMessageListener, addDocumentStartJavaScript)
+    implementation(project(":link"))                       // 워치와 주고받는 말
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")       // 워치로 보내는 길
+    implementation("androidx.wear:wear-remote-interactions:1.2.0")               // 녹음을 켤 때 워치의 화면을 연다
+    implementation("com.google.guava:listenablefuture:1.0")                      // 위의 것이 돌려주는 값의 형
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")           // 컴퓨터의 시험에서 폰에 들어 있는 org.json 을 대신한다
 }

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# GitHub 컴퓨터에서 워치 에뮬레이터를 켜고 watch.py 를 돌린다. 폰의 판을 적으면 폰 에뮬레이터도 함께 켜서 둘을 잇는다.
+#   쓰는 법: bash tools/watch.sh <워치 API> <워치 그림 이름> [폰 API]      예: watch.sh 34 android-wear 36
+set -uo pipefail
+api=$1; kind=$2; phone=${3:-}
+here=$(cd "$(dirname "$0")" && pwd); out=$RUNNER_TEMP/out; mkdir -p "$out"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+arch=x86_64; [ "$api" -lt 33 ] && arch=x86
+wimg="system-images;android-$api;$kind;$arch"; pimg="system-images;android-$phone;google_apis;x86_64"
+
+echo "::group::준비"
+echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+sdkmanager --list 2>/dev/null | grep -i "android-wear" | awk '{print $1, $3}' | sort -u | tail -30
+( n=0; until ls "$ANDROID_HOME/${wimg//;//}/system.img" "$ANDROID_HOME/emulator/emulator" >/dev/null 2>&1 || [ $n = 3 ]; do n=$((n+1)); yes 2>/dev/null | sdkmanager --install "emulator" "$wimg" ${phone:+"$pimg"} >/tmp/sdk.log 2>&1; done; ls "$ANDROID_HOME/${wimg//;//}/system.img" || tr '\r' '\n' </tmp/sdk.log | tail -20 ) &
+( for n in 1 2 3; do command -v ffmpeg >/dev/null && break; sudo timeout 60 apt-get update -q >/dev/null 2>&1; sudo timeout 150 apt-get install -y -q --no-install-recommends ffmpeg >/tmp/apt.log 2>&1 || tail -5 /tmp/apt.log; done ) &
+wait
+avdmanager list device -c 2>/dev/null | grep -i wear | tr '\n' ' '; echo
+echo no | avdmanager create avd -n w -k "$wimg" -d wearos_large_round --force >/tmp/avd.log 2>&1 || cat /tmp/avd.log
+[ -n "$phone" ] && { echo no | avdmanager create avd -n p -k "$pimg" -d pixel_6 --force >/tmp/avd.log 2>&1 || cat /tmp/avd.log; }
+grep -E "lcd|round|skin|ramSize" "$ANDROID_AVD_HOME/w.avd/config.ini"
+opts="-no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio"
+[ -n "$phone" ] && { nohup emulator -avd p -port 5554 $opts -memory 3072 -cores 2 >/tmp/p.log 2>&1 & ppid=$!; }
+nohup emulator -avd w -port 5556 $opts -memory 1536 -cores 2 >/tmp/w.log 2>&1 & wpid=$!
+echo "::endgroup::"
+s=$(date +%s)
+for d in 5556 ${phone:+5554}; do
+  while [ "$(timeout 10 adb -s emulator-$d shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; do
+    kill -0 $wpid 2>/dev/null || { echo "에뮬레이터가 꺼짐"; tail -40 /tmp/w.log; exit 1; }
+    [ $(( $(date +%s) - s )) -gt 420 ] && { echo "부팅이 끝나지 않음 $d"; tail -40 /tmp/w.log /tmp/p.log; exit 1; }
+    sleep 2
+  done
+  echo "부팅 $d $(( $(date +%s) - s ))초"
+done
+sleep 8
+python3 "$here/watch.py" --out "$out" ${phone:+--phone}; code=$?
+for f in "$out"/*.jpg; do [ -f "$f" ] && bash "$here/../../tools/logfile.sh" "$f" "w$api-$(basename "$f")"; done
+for d in 5554 5556; do adb -s emulator-$d emu kill >/dev/null 2>&1; done
+sleep 2; kill $wpid ${ppid:-} 2>/dev/null
+exit $code

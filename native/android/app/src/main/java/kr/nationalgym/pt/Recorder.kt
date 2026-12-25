@@ -74,6 +74,7 @@ object Recorder {
             store.purge(System.currentTimeMillis())
             engine = Engine(store, Phone, { mic -> Variant.source(mic) ?: MicSource.open(app, am, h, mic) }, { app.noBackupFilesDir.usableSpace }) { changed(it) }
             engine.recall()
+            val wrist = Wrist(app); watchers.add(wrist); wrist.woke(engine.snap)
             ready.countDown()
         }
         // 마이크를 다시 잡을 만한 일이 생기면 기다리지 않고 바로 해 본다

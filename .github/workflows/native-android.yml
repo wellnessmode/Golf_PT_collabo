@@ -39,13 +39,13 @@ jobs:
           gradle-version: '9.9.4'
           cache-provider: basic
           cache-read-only: false
-      - name: 컴퓨터에서 하는 시험(보관함 · 녹음기 머리 · 알림 때)
+      - name: 컴퓨터에서 하는 시험(보관함 · 녹음기 머리 · 알림 때 · 워치가 보일 것)
         run: |
-          bash tools/gradle.sh :app:testDebugUnitTest
+          bash tools/gradle.sh :app:testDebugUnitTest :link:testDebugUnitTest
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E
           n = 0
-          for f in sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml')):
+          for f in sorted(glob.glob('*/build/test-results/testDebugUnitTest/*.xml')):
               r = E.parse(f).getroot(); n += int(r.get('tests')); print(r.get('name').split('.')[-1], r.get('tests'), '개, 실패', int(r.get('failures')) + int(r.get('errors')), ',', r.get('time'), '초')
           print('모두', n)
           PY
@@ -65,17 +65,22 @@ jobs:
       - name: 만든 파일 뜯어 보기
         run: |
           find . \( -name '*.apk' -o -name '*.aab' \) -exec ls -la {} +
-          python3 tools/apkcheck.py app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/debug/app-debug.apk
+          python3 tools/apkcheck.py {app/build/outputs/apk/release/app-release,app/build/outputs/apk/debug/app-debug,wear/build/outputs/apk/release/wear-release,wear/build/outputs/apk/debug/wear-debug}.apk
       - name: 안드로이드 검사(lint)
         run: |
-          bash tools/gradle.sh :app:lintDebug || { cat app/build/reports/lint-results-debug.txt; exit 1; }
-          cat app/build/reports/lint-results-debug.txt | head -120
-      - run: cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pt-trial.apk"
+          bash tools/gradle.sh :app:lintDebug :wear:lintDebug --continue; r=$?; head -120 */build/reports/lint-results-debug.txt; exit $r
+      - run: cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pt-trial.apk"; cp wear/build/outputs/apk/debug/wear-debug.apk "$RUNNER_TEMP/pt-trial-watch.apk"
       - name: 사람이 폰에 깔아 볼 시험판(올리기.md 1번)
         uses: actions/upload-artifact@v4
         with:
           name: pt-trial-phone
           path: ${{ runner.temp }}/pt-trial.apk
+          retention-days: 14
+      - name: 사람이 워치에 깔아 볼 시험판. 폰의 시험판과 같은 때에 만든 것이어야 서로 말한다(서명이 같아야 한다)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt-trial-watch
+          path: ${{ runner.temp }}/pt-trial-watch.apk
           retention-days: 14
       - name: 시험판을 아래의 폰 시험에 넘기기
         uses: actions/upload-artifact@v4
@@ -104,6 +109,39 @@ jobs:
           name: trial-apk
           path: native/android
       - run: bash native/android/tools/emulator.sh ${{ matrix.api }} ${{ matrix.part }}
+
+  watch:
+    name: 워치 시험 ${{ matrix.api }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 30, kind: android-wear }
+          - { api: 34, kind: android-wear }
+          - { api: 36, kind: android-wear-signed }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/watch.sh ${{ matrix.api }} ${{ matrix.kind }}
+
+  both:
+    name: 폰의 녹음기에서 워치 화면까지
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/watch.sh 34 android-wear 36
 
   long:
     name: 50분 녹음 ${{ matrix.api }}

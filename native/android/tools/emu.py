@@ -39,8 +39,9 @@ def fact(name, detail): results.append((None, name, str(detail))); say('[잰 값
 
 # ---------------------------------------------------------------- 폰
 
+SER = []                                              # 가상 기계가 둘이면 어느 쪽인지(watch.py 가 폰과 워치를 오가며 쓴다)
 def adb(*a, timeout=60, raw=False):
-    p = subprocess.run(['adb', *a], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    p = subprocess.run(['adb', *SER, *a], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     return p.stdout if raw else p.stdout.decode('utf-8', 'replace').strip()
 def sh(c, timeout=60): return adb('shell', c, timeout=timeout)
 def emu(*a): return adb('emu', *a)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 두 앱이 함께 쓰는 것: 색 · 앱 그림(ic_launcher) · 알림 그림(ic_note) · 백업하지 않는 규칙(backup) -->
+<resources>
+    <color name="bg">#0A0A0B</color>
+    <color name="ac">#FF6B00</color>
+</resources>
