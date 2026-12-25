@@ -1,0 +1,420 @@
+import AVFAudio
+import CallKit
+import PTCore
+import UIKit
+
+struct Oops: Error { let code: String; let msg: String }
+
+/// 녹음기. 화면(웹)이 잠들어도, 다시 켜져도 이것은 그대로 돈다.
+///
+/// 줄이 두 개다. core 는 상태와 저장을 맡고 절대 오래 기다리지 않는다. 마이크를 잡고 놓는 일(gear)은 따로 돈다.
+/// 끊김과 이어짐은 "실제로 소리가 들어왔는가"로만 정한다. 시스템이 된다고 했어도 소리가 오지 않으면 끊긴 것이다.
+final class Recorder: NSObject, CXCallObserverDelegate {
+    static let shared = Recorder()
+
+    let core = DispatchQueue(label: "ng.core", qos: .userInitiated)
+    let gear = Gear()
+    let store: RecStore
+    private let logic = RecLogic()
+    private let meter = Meter(), down = Down3()
+    private var mixer = Mixer()
+    private let calls = CXCallObserver()
+    private let card = Card()
+
+    /// 상태가 바뀔 때마다(웹 화면)
+    var tell: ((RecState) -> Void)?
+    /// 바뀔 때와 15초마다(워치). 다음 작업에서 워치 연결이 여기에 붙는다.
+    var watch: (([String: Any]) -> Void)?
+
+    private struct Ask { var rid: String; var plan: Plan; var at: Double; var done: [(Result<RecState, Oops>) -> Void] }
+    private var ask: Ask?                          // 켜는 중(첫 소리를 기다린다)
+    private var mic: Mic?, route = Route(), channels = 1
+    private var opening = false, openedAt = 0.0
+    private var timer: DispatchSourceTimer?, retry: DispatchWorkItem?
+    private var tries = 0
+    private var lastAt = 0.0                       // 마지막으로 받은 소리의 때
+    private var notBefore = 0.0                    // 끊긴 뒤에는 이때보다 나중에 들어온 소리만 "이어짐"으로 친다
+    private var visible = true, full = false
+    private var syncO = 0, syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, zeroTries = 0
+    private var l = [Float](repeating: 0, count: 9600), r = [Float](repeating: 0, count: 9600), m = [Float](repeating: 0, count: 9600)
+    private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
+
+    static let keepMs = 3 * 86_400_000.0           // 동의서에 적은 기간
+    private static let last = "last"               // 앱이 갑자기 꺼졌는지 다음에 켤 때 알아보는 표시
+
+    private override init() {
+        var root = URL.applicationSupportDirectory.appendingPathComponent("rec", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // 잠근 동안에도 쓸 수 있어야 한다(한 번이라도 잠금을 푼 뒤). 백업에는 넣지 않는다.
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
+        var v = URLResourceValues(); v.isExcludedFromBackup = true; try? root.setResourceValues(v)
+        if let s = try? RecStore(root: root) { store = s } else {
+            store = try! RecStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("rec"))   // 여기까지 오는 일은 저장 공간이 하나도 없을 때뿐이다
+        }
+        super.init()
+        if let rid = UserDefaults.standard.string(forKey: Recorder.last) {
+            UserDefaults.standard.removeObject(forKey: Recorder.last)
+            logic.recall(rid: rid, end: "err")
+            Log.note("지난 녹음이 끝나기 전에 앱이 꺼졌음")
+        }
+        let n = store.purge(before: Self.ms() - Recorder.keepMs)
+        if n > 0 { Log.note("오래된 녹음 \(n)개 지움") }
+        let c = NotificationCenter.default
+        c.addObserver(self, selector: #selector(onBreak), name: AVAudioSession.interruptionNotification, object: nil)
+        c.addObserver(self, selector: #selector(onRoute), name: AVAudioSession.routeChangeNotification, object: nil)
+        c.addObserver(self, selector: #selector(onReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        c.addObserver(self, selector: #selector(onHint), name: AVAudioSession.silenceSecondaryAudioHintNotification, object: nil)
+        // iOS 27 부터: 끊은 쪽이 끝났으니 이어도 좋다는 알림(이 판의 도구에는 아직 이름이 없어 글자로 듣는다)
+        c.addObserver(self, selector: #selector(onHint), name: Notification.Name("AVAudioSessionResumptionRecommendationNotification"), object: nil)
+        calls.setDelegate(self, queue: core)
+    }
+
+    static func ms() -> Double { Date().timeIntervalSince1970 * 1000 }
+    private func wall(_ host: UInt64) -> Double { Self.ms() - (NGHostMs(mach_absolute_time()) - NGHostMs(host)) }
+
+    // ---- 웹에서 부르는 것 ----
+
+    func start(rid: String, plan: Plan, mic want: String, _ done: @escaping (Result<RecState, Oops>) -> Void) {
+        guard RecStore.valid(rid) else { done(.failure(Oops(code: "err", msg: "녹음 이름이 올바르지 않습니다"))); return }
+        DispatchQueue.main.async { [self] in
+            guard UIApplication.shared.applicationState != .background else { done(.failure(Oops(code: "back", msg: "앱이 화면에 있을 때만 켤 수 있습니다"))); return }
+            Phone.askMic { ok in
+                guard ok else { done(.failure(Oops(code: "perm", msg: "마이크가 허용되지 않았습니다"))); return }
+                Notes.ask { _ in }                 // 거절해도 녹음은 한다
+                self.core.async { self.start2(rid, plan, want, done) }
+            }
+        }
+    }
+    private func start2(_ rid: String, _ plan: Plan, _ want: String, _ done: @escaping (Result<RecState, Oops>) -> Void) {
+        if logic.on, logic.rid == rid {            // 웹 화면이 다시 켜져 붙는 것
+            act(logic.change(plan, now: Self.ms()))
+            self.want = want
+            gear.rechoose(want) { r, ch in self.core.async { self.rerouted(r, ch) } }
+            if !logic.cut.isEmpty { tries = 0; reopen(0) }
+            done(.success(snap())); return
+        }
+        if ask != nil {
+            if ask!.rid == rid { ask!.plan = plan; ask!.done.append(done) } else { done(.failure(Oops(code: "busy", msg: "다른 녹음을 켜는 중입니다"))) }
+            return
+        }
+        if logic.on { finish("user") }
+        guard room() > 40_000_000 else { done(.failure(Oops(code: "err", msg: "폰에 남은 저장 공간이 모자랍니다"))); return }
+        ask = Ask(rid: rid, plan: plan, at: Self.ms(), done: [done])
+        self.want = want; tries = 0; full = false; zeroTries = 0
+        meter.reset(); run(); open()
+    }
+    private var want = ""
+
+    func plan(rid: String, _ p: Plan, _ done: @escaping (RecState) -> Void) {
+        core.async { [self] in if logic.on, logic.rid == rid { act(logic.change(p, now: Self.ms())) }; done(snap()) }
+    }
+    func state(_ done: @escaping (RecState) -> Void) { core.async { done(self.snap()) } }
+    func stop(rid: String, _ done: @escaping (RecState) -> Void) {
+        core.async { [self] in
+            if let a = ask, a.rid == rid { fail("busy", "켜는 중에 껐습니다") }
+            if logic.on, logic.rid == rid { finish("user") }
+            done(snap())
+        }
+    }
+    func drop(rid: String, _ done: @escaping () -> Void) {
+        core.async { [self] in if logic.on, logic.rid == rid { finish("user") }; store.drop(rid); done() }
+    }
+    func list(_ done: @escaping ([[String: Any]]) -> Void) {
+        core.async { [self] in
+            done(store.list().map { i in
+                ["rid": i.rid, "total": i.total, "kept": i.kept, "marks": i.marks.map { $0.json }, "on": logic.on && logic.rid == i.rid, "t0": Int64(i.t0), "t1": Int64(i.t1)]
+            })
+        }
+    }
+    func mics(_ done: @escaping ([[String: Any]]) -> Void) { core.async { [self] in gear.mics(recording: logic.on || ask != nil, done) } }
+
+    private func snap() -> RecState {
+        var s = RecState(); let rid = logic.rid, i = store.info(rid), ok = logic.on && logic.cut.isEmpty
+        s.on = logic.on; s.rid = rid; s.cut = logic.cut; s.cutAt = logic.cutAt; s.end = logic.end
+        s.total = i?.total ?? 0; s.kept = i?.kept ?? 0; s.marks = i?.marks ?? []
+        s.label = route.label; s.ext = route.ext
+        s.lv = ok ? meter.lv : 0; s.pk = ok ? meter.pk : 0; s.rms = ok ? meter.rms : 0; s.real = meter.real; s.now = Self.ms()
+        return s
+    }
+
+    // ---- 마이크 잡기 ----
+
+    #if DEBUG
+    var holdOff = false        // 시험: 다른 앱이 마이크를 쥔 것처럼 잡기를 막는다
+    #endif
+    private func open() {
+        guard logic.on || ask != nil, !opening else { return }
+        #if DEBUG
+        if holdOff { again(); return }
+        #endif
+        opening = true; retry?.cancel(); retry = nil
+        let old = mic; mic = nil; gear.rest(old)
+        gear.open(want, front: visible) { res in self.core.async { self.opened(res) } }
+    }
+    private func opened(_ res: Result<Gear.Open, Gear.Failed>) {
+        opening = false
+        switch res {
+        case .success(let o):
+            guard logic.on || ask != nil else { gear.close(o.mic); return }     // 잡는 사이에 껐다
+            mic = o.mic; channels = o.channels; openedAt = Self.ms()
+            if o.route != route { route = o.route; if logic.on { act([.tell]) } }
+            #if DEBUG
+            Log.note("마이크 엶 채널 \(o.channels) 바깥 \(o.route.ext)")
+            #endif
+        case .failure(.why(let w)):
+            let why = inCall ? "call" : w
+            if ask != nil { fail("busy", "마이크를 잡지 못했습니다"); return }
+            if logic.cut.isEmpty { cut(why) } else if logic.cut == "err" || why == "call" { act(logic.broke(why, at: lastAt, now: Self.ms())) }
+            again()
+        }
+    }
+    private func reopen(_ after: Double) {
+        retry?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.retry = nil; self?.open() }
+        retry = w; core.asyncAfter(deadline: .now() + after, execute: w)
+    }
+    /// 이어질 때까지 다시 해 본다. 앱이 화면에 있으면 3초마다, 아니면 점점 드물게(다른 앱이 마이크를 쓰는 것을 자꾸 막지 않게).
+    private func again() {
+        let steps = [1.0, 2, 3, 5, 5, 10, 10, 15, 20, 30], d = steps[min(tries, steps.count - 1)]
+        tries += 1
+        reopen(visible ? min(d, 3) : d)
+    }
+    private var inCall: Bool { calls.calls.contains { !$0.hasEnded } }
+
+    private func fail(_ code: String, _ msg: String) {
+        guard let a = ask else { return }
+        ask = nil; quiet()
+        a.done.forEach { $0(.failure(Oops(code: code, msg: msg))) }
+    }
+    /// 듣기를 모두 멈춘다
+    private func quiet() {
+        retry?.cancel(); retry = nil; timer?.cancel(); timer = nil
+        let old = mic; mic = nil; if !opening { gear.close(old) }
+        hold(false)
+    }
+
+    // ---- 소리 받기 ----
+
+    private func run() {
+        guard timer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: core)
+        t.schedule(deadline: .now() + 0.1, repeating: 0.2, leeway: .milliseconds(30))
+        t.setEventHandler { [weak self] in self?.tick() }
+        timer = t; t.resume()
+    }
+
+    private func tick() {
+        drain()
+        let now = Self.ms()
+        if let a = ask, now - a.at > 8000 { fail("busy", "마이크에서 소리가 오지 않습니다"); return }
+        guard logic.on else { return }
+        if logic.cut.isEmpty {
+            // 소리가 2초 동안 오지 않으면 끊긴 것이다. 곧바로 다시 잡아 본다.
+            if now - lastAt > 2000, !opening { Log.note("소리가 2초 동안 오지 않음 오류 \(mic?.error ?? 0)"); cut(route.id.isEmpty ? "route" : "err"); tries = 0; open() }
+            else { careful(now) }
+        } else if mic != nil, !opening, retry == nil, now - openedAt > 2500 { again() }         // 잡았다고 했지만 소리가 오지 않음
+        act(logic.tick(now: now))
+        guard logic.on else { return }
+        if now - newsAt >= 15_000 { act([.watch]) }
+        if now - cardAt >= 20_000 { act([.card]) }
+        if now - syncAt >= 10_000 { syncAt = now; store.sync(logic.rid) }
+        if now - diskAt >= 10_000 {
+            diskAt = now
+            if !full, room() < 15_000_000 { full = true; cut("err") } else if full, room() > 30_000_000 { full = false }
+        }
+    }
+
+    /// 폰 마이크인데 완전한 0 만 10초 넘게 오면 시스템이 막아 둔 것일 수 있어 다시 잡아 본다(점점 드물게)
+    private func careful(_ now: Double) {
+        #if !targetEnvironment(simulator)
+        guard !route.ext, meter.zeros > Sound.rate * 10 else { if meter.zeros == 0 { zeroTries = 0 }; return }
+        let wait = [0.0, 20_000, 60_000][min(zeroTries, 2)]
+        guard now - openedAt > 10_000 + wait, !opening else { return }
+        zeroTries += 1; Log.note("소리가 모두 0, 다시 잡음"); open()
+        #endif
+    }
+
+    private func drain() {
+        guard let q = mic else { return }
+        var host: UInt64 = 0
+        while true {
+            let n = q.read(&l, &r, l.count, &host)
+            if n == 0 { break }
+            take(n, at: wall(host))
+            if mic !== q { break }
+        }
+    }
+
+    /// 이어진 소리 한 조각. at = 첫 샘플이 들어온 때
+    private func take(_ n: Int, at: Double) {
+        let end = at + Double(n) / 48, now = Self.ms()
+        if full || (!logic.cut.isEmpty && at < notBefore) { return }
+        let fresh = ask != nil || !logic.cut.isEmpty
+        if fresh { down.reset(); mixer = Mixer(); meter.reset() }
+        #if DEBUG
+        Probe.shared.paint(&l, &r, n, at)
+        #endif
+        mixer.run(l, r, n, &m)
+        let pcm = down.run(m, n).map { Sound.int16($0) }
+        do {
+            if let a = ask {
+                try store.begin(a.rid); try store.mark(a.rid, t: at, k: "start")
+                ask = nil; lastAt = end; syncO = store.info(a.rid)?.total ?? 0; syncAt = now; diskAt = now
+                UserDefaults.standard.set(a.rid, forKey: Recorder.last)
+                meter.since(now)
+                act(logic.begin(a.rid, a.plan, now: now))
+                try pcm.withUnsafeBufferPointer { try store.append(a.rid, $0); meter.add($0, at: at) }
+                a.done.forEach { $0(.success(snap())) }
+                Log.note("녹음 켬")
+                return
+            }
+            guard logic.on else { return }
+            let rid = logic.rid
+            if !logic.cut.isEmpty {
+                try store.mark(rid, t: at, k: "back"); syncO = store.info(rid)?.total ?? 0
+                let a = logic.back(at: at, now: now); tries = 0; hold(false)
+                Log.note("다시 이어짐, 빠진 시간 \(Int(logic.gap))ms")
+                lastAt = end; act(a)
+            } else if abs(at - lastAt) > 250 {     // 끊겼다고 하기에는 짧지만 소리가 빠졌다
+                try store.mark(rid, t: at, k: at - lastAt > 1000 ? "back" : "sync"); syncO = store.info(rid)?.total ?? 0
+                Log.note("소리가 \(Int(at - lastAt))ms 빠짐")
+            } else if let t = store.info(rid)?.total, t - syncO >= Sound.rate * 600 { try store.mark(rid, t: at, k: "sync"); syncO = t }
+            try pcm.withUnsafeBufferPointer { b in
+                try store.append(rid, b)
+                let was = meter.real; meter.add(b, at: at); lastAt = end
+                act(logic.wrote(real: meter.real > was, now: now))
+            }
+        } catch {
+            Log.note("저장 실패 \(error)")
+            if ask != nil { fail("err", "폰에 저장하지 못했습니다") } else if logic.cut.isEmpty { full = true; diskAt = now; cut("err") }
+        }
+    }
+
+    // ---- 끊김과 끝 ----
+
+    private func cut(_ why: String) {
+        notBefore = Self.ms()
+        hold(true)                                  // 시스템이 앱을 재우기 전에 조금 더 버는 시간
+        act(logic.broke(why, at: lastAt, now: Self.ms()))
+        store.sync(logic.rid)
+        Log.note("끊김 \(why)")
+    }
+
+    private func finish(_ why: String) {
+        drain()
+        guard logic.on else { return }
+        let a = logic.finish(why, now: Self.ms())
+        store.finish(logic.rid)
+        UserDefaults.standard.removeObject(forKey: Recorder.last)
+        quiet(); act(a)
+        Log.note("녹음 끔 \(why)")
+    }
+
+    private func room() -> Int {
+        var s = statfs()
+        guard statfs(store.root, &s) == 0 else { return Int.max }
+        return Int(s.f_bavail) * Int(s.f_bsize)
+    }
+
+    private func act(_ a: [Act]) {
+        for x in a {
+            switch x {
+            case .hush(let ids): Notes.hush(ids)
+            case .say(let id, let s, let n): Notes.say(id, after: s, n)
+            case .tell: tell?(snap())
+            case .watch: newsAt = Self.ms(); newsN += 1; watch?(logic.news(n: newsN, bar: meter.lv, now: newsAt))
+            case .card: cardAt = Self.ms(); card.show(logic.on ? face() : nil)
+            case .finish(let why): finish(why)
+            }
+        }
+    }
+    private func face() -> CardFace {
+        let first = store.info(logic.rid)?.t0 ?? Self.ms(), at = logic.plan.startAt > 0 && logic.plan.startAt <= Self.ms() ? logic.plan.startAt : first
+        return CardFace(at: at, end: logic.plan.endAt, cutAt: logic.cut.isEmpty ? 0 : logic.cutAt, now: Self.ms())
+    }
+
+    /// 끊긴 동안 시스템에 30초쯤 더 달라고 한다. 소리가 다시 들어오면 필요 없다.
+    private func hold(_ on: Bool) {
+        DispatchQueue.main.async { [self] in
+            let a = UIApplication.shared
+            if on, bg == .invalid { bg = a.beginBackgroundTask(withName: "resume") { [self] in a.endBackgroundTask(bg); bg = .invalid } }
+            if !on, bg != .invalid { a.endBackgroundTask(bg); bg = .invalid }
+        }
+    }
+
+    // ---- 바깥에서 일어나는 일 ----
+
+    func front(_ on: Bool) {
+        core.async { [self] in
+            visible = on
+            guard on else { return }
+            // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
+            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { Notes.hush(RecLogic.ids); card.show(nil) }
+            if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) }
+        }
+    }
+
+    /// 사용자가 앱을 밀어서 껐을 때. 여기 있을 수 있는 시간은 몇 초뿐이다.
+    func dying() {
+        let done = DispatchSemaphore(value: 0)
+        core.async { [self] in
+            if logic.on {
+                drain(); store.sync(logic.rid)
+                Notes.hush(["dead"]); Notes.say("cut1", after: 1, .cut("err"))
+                card.show(CardFace(at: face().at, end: logic.plan.endAt, cutAt: Self.ms(), now: Self.ms()))
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
+        if card.busy { Thread.sleep(forTimeInterval: 0.5) }
+    }
+
+    @objc private func onBreak(_ n: Notification) {
+        let u = n.userInfo ?? [:]
+        guard let t = (u[AVAudioSessionInterruptionTypeKey] as? NSNumber).flatMap({ AVAudioSession.InterruptionType(rawValue: $0.uintValue) }) else { return }
+        core.async { [self] in
+            guard logic.on || ask != nil else { return }
+            if t == .began {
+                Log.note("시스템이 끊음 까닭 \((u[AVAudioSessionInterruptionReasonKey] as? NSNumber)?.intValue ?? -1)")
+                drain()
+                if ask != nil { return }            // 켜는 중이면 8초 안에 소리가 오는지로 정한다
+                if logic.cut.isEmpty { cut(inCall ? "call" : "busy") }
+                let old = mic; mic = nil; gear.rest(old)
+                tries = 0; reopen(2)
+            } else {
+                Log.note("끊은 쪽이 끝남 옵션 \((u[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.intValue ?? 0)")
+                tries = 0; reopen(0.1)              // shouldResume 이 없어도 해 본다
+            }
+        }
+    }
+    @objc private func onRoute(_ n: Notification) {
+        core.async { [self] in
+            guard logic.on || ask != nil else { return }
+            gear.rechoose(nil) { r, ch in self.core.async { self.rerouted(r, ch) } }
+        }
+    }
+    private func rerouted(_ r: Route, _ ch: Int) {
+        guard logic.on || ask != nil else { return }
+        let changed = r.id != route.id
+        if r != route { route = r; Log.note("마이크 바뀜 바깥 \(r.ext) 채널 \(ch)"); act([.tell]) }
+        guard changed, logic.cut.isEmpty, !opening, mic != nil else { if changed, !logic.cut.isEmpty { tries = 0; reopen(0.2) }; return }
+        // 채널 수가 달라졌으면 새로 잡아야 두 채널이 모두 들린다. 같으면 저절로 이어지는지 잠깐 보고, 소리가 없으면 다시 잡는다.
+        if ch != channels { open(); return }
+        let was = lastAt
+        core.asyncAfter(deadline: .now() + 0.7) { [self] in drain(); if logic.on, logic.cut.isEmpty, lastAt == was, !opening { open() } }
+    }
+    @objc private func onReset(_ n: Notification) {
+        core.async { [self] in
+            guard logic.on || ask != nil else { return }
+            Log.note("시스템의 소리 기능이 다시 시작됨")
+            mic = nil; opening = false; tries = 0; reopen(0.2)
+        }
+    }
+    @objc private func onHint(_ n: Notification) {
+        core.async { [self] in if logic.on, !logic.cut.isEmpty, !opening { tries = 0; reopen(0.3) } }
+    }
+    func callObserver(_ o: CXCallObserver, callChanged call: CXCall) {
+        guard logic.on, !logic.cut.isEmpty else { return }
+        if call.hasEnded { if !inCall { tries = 0; reopen(0.5) } } else if logic.cut != "call" { act(logic.broke("call", at: lastAt, now: Self.ms())) }
+    }
+}

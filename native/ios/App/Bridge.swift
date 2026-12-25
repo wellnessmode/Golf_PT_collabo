@@ -1,0 +1,163 @@
+import PTCore
+import UIKit
+import WebKit
+
+/// 웹 화면과 주고받는 다리(약속은 native/README.md, 웹 쪽은 native/shared/bridge.js).
+/// 받는 것은 허락한 두 곳의 맨 위 문서뿐이다.
+final class Bridge: NSObject, WKScriptMessageHandler {
+    static let name = "NGNativeHost"
+    let site: Site
+    weak var web: WKWebView?
+    weak var screen: UIViewController?
+    private var doc = 0                 // 문서가 바뀔 때마다 는다. 앞 문서가 물은 것의 답이 새 문서로 가지 않게 한다.
+    private let rec = Recorder.shared
+    private let io = DispatchQueue(label: "ng.io", qos: .userInitiated)
+    private typealias A = [String: Any]
+    private typealias Reply = (Result<Any, Oops>) -> Void
+
+    init(site: Site) {
+        self.site = site
+        super.init()
+        rec.tell = { [weak self] s in self?.emit("state", s.json) }
+    }
+
+    func newPage() { doc += 1 }
+
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        let f = m.frameInfo, o = f.securityOrigin
+        guard m.name == Bridge.name, f.isMainFrame, m.webView === web, site.trusted(scheme: o.protocol, host: o.host, port: o.port, url: web?.url) else { return }
+        guard let d = m.body as? A, let id = d["id"] as? NSNumber, let name = d["m"] as? String else { return }
+        let now = doc
+        call(name, d["a"] as? A ?? [:]) { [weak self] r in
+            let out: A
+            switch r {
+            case .success(let v): out = ["id": id, "r": v]
+            case .failure(let e): out = ["id": id, "err": e.code, "msg": e.msg]
+            }
+            let text = Bridge.json(out)
+            DispatchQueue.main.async { if let s = self, s.doc == now { s.push(text) } }
+        }
+    }
+
+    func emit(_ ev: String, _ d: [String: Any]) {
+        let text = Bridge.json(["ev": ev, "d": d])
+        DispatchQueue.main.async { self.push(text) }
+    }
+    private static func json(_ v: A) -> String {
+        (try? JSONSerialization.data(withJSONObject: v, options: [.withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+    private func push(_ text: String) {
+        guard let w = web, let u = w.url, site.inside(u) else { return }
+        w.callAsyncJavaScript("if (window.NGNative) NGNative._in(m)", arguments: ["m": text], in: nil, in: .page, completionHandler: nil)
+    }
+
+    // ---- 부를 수 있는 것 ----
+
+    private func num(_ a: A, _ k: String) -> Double { let d = (a[k] as? NSNumber)?.doubleValue ?? 0; return d.isFinite ? d : 0 }
+    private func str(_ a: A, _ k: String) -> String { a[k] as? String ?? "" }
+    private func at(_ a: A, _ k: String) -> Int { let d = num(a, k); return d >= 0 && d < 1e12 ? Int(d) : -1 }
+    private func plan(_ a: A) -> Plan { Plan(startAt: num(a, "startAt"), endAt: num(a, "endAt"), until: num(a, "until")) }
+
+    private func call(_ name: String, _ a: A, _ done: @escaping Reply) {
+        let rid = str(a, "rid")
+        switch name {
+        case "info": Phone.info { done(.success($0)) }
+        case "ask":
+            switch str(a, "what") {
+            case "mic": Phone.askMic { done(.success(["state": $0 ? "ok" : "no"])) }
+            case "notif": Notes.ask { done(.success(["state": $0 ? "ok" : "no"])) }
+            default: done(.failure(Oops(code: "err", msg: "무엇을 물을지 알 수 없습니다")))
+            }
+        case "settings":
+            let to = str(a, "what") == "notif" ? UIApplication.openNotificationSettingsURLString : UIApplication.openSettingsURLString
+            if let u = URL(string: to) { UIApplication.shared.open(u) }
+            done(.success([:] as A))
+        case "mics": rec.mics { done(.success($0)) }
+        case "start": rec.start(rid: rid, plan: plan(a), mic: str(a, "mic")) { done($0.map { $0.json }) }
+        case "plan": rec.plan(rid: rid, plan(a)) { done(.success($0.json)) }
+        case "state": rec.state { done(.success($0.json)) }
+        case "stop": rec.stop(rid: rid) { done(.success($0.json)) }
+        case "list": rec.list { done(.success($0)) }
+        case "drop": rec.drop(rid: rid) { done(.success([:] as A)) }
+        case "read", "pack", "free": io.async { self.sound(name, rid, off: self.at(a, "off"), len: self.at(a, "len"), done) }
+        case "awake":
+            UIApplication.shared.isIdleTimerDisabled = (a["on"] as? NSNumber)?.boolValue ?? false
+            done(.success([:] as A))
+        case "share":
+            var items = [Any]()
+            let text = [str(a, "text"), str(a, "title")].first { !$0.isEmpty }
+            if let t = text { items.append(t) }
+            if let u = URL(string: str(a, "url")), u.scheme != nil { items.append(u) }
+            sheet(items, done)
+        case "save":
+            guard let d = Data(base64Encoded: str(a, "b64")), !d.isEmpty else { done(.failure(Oops(code: "err", msg: "저장할 내용이 없습니다"))); return }
+            io.async {
+                do { let f = try Files.temp(self.str(a, "name")); try d.write(to: f); DispatchQueue.main.async { self.sheet([f], done) } }
+                catch { done(.failure(Oops(code: "err", msg: "파일을 만들지 못했습니다"))) }
+            }
+        case "open":
+            guard let u = URL(string: str(a, "url")), site.go(u, fresh: true) == .outside else { done(.failure(Oops(code: "err", msg: "열 수 없는 주소입니다"))); return }
+            UIApplication.shared.open(u) { ok in done(ok ? .success([:] as A) : .failure(Oops(code: "err", msg: "열지 못했습니다"))) }
+        default: done(.failure(Oops(code: "err", msg: "모르는 이름입니다: " + name.prefix(20))))
+        }
+    }
+
+    private func sound(_ name: String, _ rid: String, off: Int, len: Int, _ done: @escaping Reply) {
+        let s = rec.store
+        do {
+            guard off >= 0 else { throw RecStore.Fail.bad }
+            switch name {
+            case "free": done(.success(["kept": try s.free(rid, off: off)]))
+            case "read":
+                guard len >= 0, len <= 480_000 else { throw RecStore.Fail.bad }
+                let d = try s.read(rid, off: off, len: len)
+                done(.success(["off": off, "len": d.count / 2, "b64": d.base64EncodedString()] as A))
+            default:
+                guard len > 0, len <= Pack.maxLen else { throw RecStore.Fail.bad }
+                _ = try s.read(rid, off: off, len: 0)                      // 이미 지운 자리면 gone
+                let n = max(0, min(len, (s.info(rid)?.total ?? 0) - off))
+                guard n > 0 else { throw RecStore.Fail.bad }
+                let d = try Pack.m4a(len: n) { try s.read(rid, off: off + $0, len: $1) }
+                done(.success(["off": off, "len": n, "type": "audio/mp4", "b64": d.base64EncodedString()] as A))
+            }
+        } catch RecStore.Fail.gone { done(.failure(Oops(code: "gone", msg: "이미 지운 자리입니다"))) }
+        catch RecStore.Fail.bad { done(.failure(Oops(code: "err", msg: "자리나 길이가 올바르지 않습니다"))) }
+        catch let e as Oops { done(.failure(e)) }
+        catch { done(.failure(Oops(code: "err", msg: "읽지 못했습니다"))) }
+    }
+
+    /// 공유·저장 창. 그만두면 cancel
+    private func sheet(_ items: [Any], _ done: @escaping Reply) {
+        guard !items.isEmpty, let top = screen?.top else { done(.failure(Oops(code: "err", msg: "보낼 것이 없습니다"))); return }
+        let v = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        v.completionWithItemsHandler = { _, ok, _, _ in
+            Files.sweep(items)
+            done(ok ? .success([:] as [String: Any]) : .failure(Oops(code: "cancel", msg: "그만두었습니다")))
+        }
+        top.present(v, animated: true)
+    }
+}
+
+extension UIViewController {
+    /// 지금 맨 위에 떠 있는 화면
+    var top: UIViewController { var v = self; while let p = v.presentedViewController, !p.isBeingDismissed { v = p }; return v }
+}
+
+/// 내보낼 파일을 잠깐 두는 곳
+enum Files {
+    private static var root: URL { FileManager.default.temporaryDirectory.appendingPathComponent("out", isDirectory: true) }
+    static func temp(_ name: String) throws -> URL {
+        let d = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let bad = CharacterSet(charactersIn: "/\\:\0").union(.controlCharacters)
+        var n = name.components(separatedBy: bad).joined(separator: "_").trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        if n.isEmpty { n = "file" }
+        return d.appendingPathComponent(String(n.suffix(120)))
+    }
+    /// 보내고 나면 지운다(받는 앱이 다 읽을 때까지 잠깐 둔다)
+    static func sweep(_ items: [Any]) {
+        let d = items.compactMap { ($0 as? URL)?.deletingLastPathComponent() }.filter { $0.path.hasPrefix(root.path) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60) { d.forEach { try? FileManager.default.removeItem(at: $0) } }
+    }
+    static func sweepAll() { try? FileManager.default.removeItem(at: root) }
+}

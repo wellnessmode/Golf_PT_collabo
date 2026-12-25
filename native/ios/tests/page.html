@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PT 앱 시험 화면</title>
+<style>
+  body { margin: 0; background: #0a0a0b; color: #f4f4f1; font: 17px/1.5 -apple-system, sans-serif; padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 16px); }
+  h1 { font-size: 24px; margin: 0 0 6px; } .big { font-size: 52px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+  p { margin: 4px 0; color: #b4b4ae; } b { color: #ff6b00; } a, button, input { font-size: 17px; color: #f4f4f1; }
+  .bar { height: 10px; background: #26262a; border-radius: 5px; margin: 12px 0; } .bar i { display: block; height: 10px; width: 0; border-radius: 5px; background: #ff6b00; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; } button, .row a { background: #151517; border: 1px solid #3a3a40; border-radius: 10px; padding: 10px 14px; text-decoration: none; }
+  video { width: 100%; max-height: 150px; background: #151517; border-radius: 10px; }
+</style>
+</head>
+<body>
+<!-- 시뮬레이터 시험에만 쓰는 화면. 가짜 자료만 쓴다. 시험 서버(server.py)가 시키는 일을 하고 답을 돌려준다. -->
+<h1>PT 앱 시험 화면</h1>
+<p id="st">준비 중</p>
+<div class="big" id="clock">0:00</div>
+<div class="bar"><i id="lv"></i></div>
+<p id="mk"></p>
+<div class="row">
+  <a id="out" href="https://example.com/">바깥 링크</a>
+  <a id="blank" href="https://example.com/new" target="_blank">새 창</a>
+  <a id="tel" href="tel:0200000000">전화</a>
+  <button id="down">파일 받기</button>
+  <button id="ask">묻기</button>
+  <input id="file" type="file" accept="application/json,.json">
+  <input id="txt" type="text" placeholder="글 쓰는 칸">
+</div>
+<video id="v" playsinline></video>
+<script>
+(function () {
+  'use strict';
+  var N = window.NGNative, T = window.T = { ticks: [], ev: [], S: null, start: Date.now(), max: 0 };
+  function $(i) { return document.getElementById(i); }
+  function post(u, b) { return fetch(u, { method: 'POST', body: typeof b === 'string' ? b : JSON.stringify(b) }).then(function (r) { return r.text(); }); }
+  T.post = post; T.call = function (n, a) { return N.call(n, a); };
+  T.wait = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+  T.until = async function (f, ms) { var t = Date.now(), v; while (Date.now() - t < ms) { v = await f(); if (v) return v; await T.wait(100); } return null; };
+
+  // 화면의 시계가 얼마나 멎어 있었나: 0.25초마다 도는 일이 1초 넘게 비면 적어 둔다
+  var last = Date.now();
+  T.gaps = [];
+  setInterval(function () {
+    var n = Date.now(), d = n - last;
+    if (d > 1000) T.gaps.push([last - T.start, n - T.start, document.visibilityState]);
+    last = n;
+  }, 250);
+  setInterval(function () { post('/tick', String(Date.now()) + ' ' + document.visibilityState).catch(function () { }); }, 1000);
+  document.addEventListener('visibilitychange', function () { T.ev.push([Date.now() - T.start, 'vis', document.visibilityState]); });
+
+  function show(S) {
+    T.S = S; if (!S) return;
+    var s = Math.floor(S.total / 16000);
+    $('st').innerHTML = !S.on ? '꺼짐 ' + S.end : S.cut ? '<b>녹음 멈춤</b> ' + S.cut : '<b>녹음 중</b> ' + (S.label || '');
+    $('clock').textContent = Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);
+    $('lv').style.width = Math.round(S.lv * 100) + '%';
+    $('mk').textContent = S.marks.map(function (m) { return m.k + ' ' + (m.o / 16000).toFixed(1) + '초'; }).join(' · ');
+  }
+  if (N) {
+    N.on(function (ev, d) { T.ev.push([Date.now() - T.start, ev, ev === 'state' ? { on: d.on, cut: d.cut, end: d.end, total: d.total } : d]); if (ev === 'state') show(d); });
+    setInterval(function () { N.call('state').then(show, function () { }); }, 250);
+  } else $('st').textContent = '다리가 없음';
+
+  $('down').onclick = function () {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['{"test":1}'], { type: 'application/json' })); a.download = '시험-백업.json';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  $('ask').onclick = function () { T.ans = [confirm('지울까요?'), prompt('이름을 쓰세요', '회원A')]; alert('답을 받았습니다'); };
+  $('file').onchange = function () { T.picked = $('file').files.length; };
+
+  // 두 녹음 자리를 읽어 짧은 정수 배열로
+  T.pcm = async function (rid, off, len) {
+    var r = await N.call('read', { rid: rid, off: off, len: len }), b = atob(r.b64), u = new Uint8Array(b.length), i;
+    for (i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    return new Int16Array(u.buffer);
+  };
+
+  // 서버가 시키는 일
+  (async function loop() {
+    for (;;) {
+      try {
+        var r = await fetch('/next'), j = await r.json();
+        if (j.n) {
+          var out;
+          try { out = { n: j.n, r: await (new Function('T', 'N', 'return (async function () { ' + j.js + ' })()'))(T, N) }; }
+          catch (e) { out = { n: j.n, err: e.code || 'js', msg: String(e.message || e) }; }
+          if (out.r === undefined) out.r = null;
+          await post('/done', out);
+        }
+      } catch (e) { await T.wait(300); }
+    }
+  })();
+})();
+</script>
+</body>
+</html>
