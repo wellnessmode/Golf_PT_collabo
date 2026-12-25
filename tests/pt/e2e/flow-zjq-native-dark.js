@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ZJQ) 설치형 앱: 꺼진 화면 뒤에서는 수업을 끝내지도, 묻는 창의 남은 때를 세지도 않는다.
- *      잠깐 보고 다시 넣은 폰 · 화면이 꺼진 채 예정 시각을 넘긴 수업 · 조용한 동작을 하는 사이에 켠 화면 */
+ *      잠깐 보고 다시 넣은 폰 · 화면이 꺼진 채 예정 시각을 넘긴 수업 · 조용한 동작을 하는 사이에 켠 화면 · 화면 뒤에서 스스로 꺼진 녹음기 */
 'use strict';
 require('./lib').flow('zjq-native-dark', '설치형 앱: 꺼진 화면에서 예정 시각을 넘긴 수업', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, X = await require('./end-lib')(t), { phone, MIN, said, ended, end, sentTo, done, begin, ask } = X;
@@ -22,5 +22,9 @@ require('./lib').flow('zjq-native-dark', '설치형 앱: 꺼진 화면에서 예
   step('예정 시각을 넘겨 하는 수업에서 51분 20초부터 말없이 운동한다. 53분 50초에 켠다: 바로 끝내지 않고 10초를 세며 묻는다');
   sid = await begin('m_a', [[51.33, 'quiet'], [54.2, 'talk']]); await phone.sleep(53.83 * MIN); await t.wait(() => /수업 시간이 끝났습니다/.test((document.querySelector('#sheet-root') || {}).textContent), null, 9000, '10초를 세는 창'); ok((await count()) >= 7, '10초를 센다', await count()); await t.sleep(900);
   await page.locator('#sheet-root [data-act="extend"]').click(); await t.sleep(700); eq([(await live(sid))[0], await sheet()], ['live', ''], '5분 연장'); s = await stop(sid); eq(s.sttLost || 0, 0, '잃은 구간이 없다');
+
+  step('50분에 끝났고 58분부터 다음 회원과 말한다. 화면이 꺼진 채 70분에 폰의 녹음기가 스스로 꺼졌다: 보는 사람이 없는 동안에는 묻지도 세지도 않는다');
+  sid = await begin('m_b', [[50.2, 'quiet'], [58, 'talk']]); await phone.hide(true); await phone.jump(70.2 * MIN); await t.until(async () => !(await live(sid))[2], 9000, '녹음기가 꺼졌다'); await t.sleep(5000); eq([(await live(sid))[0], await sheet()], ['live', ''], '묻는 창을 띄우지 않는다');
+  await phone.hide(false); await ask(''); ok((await count()) >= 27, '켜면 그때부터 30초를 센다', await count()); await ask('endNow'); s = await ended(sid, 9000); ok(end(s) >= 50 && end(s) <= 51.1, '말이 끊긴 때까지 담는다', end(s)); await done(sid); ok((await sentTo(sid)) <= 51.3, '다음 회원의 말은 보내지 않는다', await sentTo(sid)); await said();
   eq([await phone.gum(), await phone.bug()], [0, ''], '화면은 마이크를 열지 않았고, 폰 흉내의 오류가 없다');
 });

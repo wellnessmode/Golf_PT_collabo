@@ -25,7 +25,8 @@ require('./lib').flow('zjr-native-gap', '설치형 앱: 끝 무렵의 통화와 
   sid = await begin('m_b', []); await died(48, 52); await deadAsk(); await click('endNow'); s = await ended(sid, 9000); x = await said(); ok(/\d\d:\d\d에 폰의 녹음이 꺼져 그 뒤의 말소리는 없습니다/.test(x), '언제부터 소리가 없는지 말한다', x); eq([end(s), s.endedBy], [50, 'auto']); await done(sid); ok((await sentTo(sid)) >= 47.9, '꺼지기 전까지의 소리를 보냈다', await sentTo(sid)); ok(/\d\d:\d\d에 폰의 녹음이 꺼져 그 뒤의 말소리는 없음/.test(await X.look(sid)), '검토 화면에도 적는다');
 
   step('45분에 일찍 끝냈고 49분부터 다음 회원과 말한다. 54분에 연다: 세지 않고 묻고, 앞의 것만 담는다');
-  sid = await begin('m_a', [[45, 'quiet'], [49, 'talk']]); await phone.sleep(54 * MIN); x = await ask(''); ok(!/초 뒤/.test(x) && !(await page.$('#auto-count')), '이 수업의 끝부분일 수도 있어 저절로 자르지 않는다', x); await t.shot('early');
+  sid = await begin('m_a', [[45, 'quiet'], [49, 'talk']]); await page.evaluate(() => { const r = document.getElementById('sheet-root'), o = new MutationObserver(() => { const b = r.querySelector('[data-act="endNow"]'); if (b) { o.disconnect(); b.click(); window.__early = 1; } }); o.observe(r, { childList: true, subtree: true }); });   // 다른 것을 누르려던 손가락이 막 뜬 창에 닿는다
+  await phone.sleep(54 * MIN); x = await ask(''); await t.sleep(500); eq([await page.evaluate(() => window.__early), (await t.s(sid)).status], [1, 'live'], '막 뜬 창은 0.7초 동안 눌리지 않는다'); ok(!/초 뒤/.test(x) && !(await page.$('#auto-count')), '이 수업의 끝부분일 수도 있어 저절로 자르지 않는다', x); await t.shot('early');
   await pass(16.2 * MIN); await t.until(async () => !(await on()), 9000, '폰이 스스로 끈다'); eq(await last(await t.s(sid)), 70, '답이 없는 동안 녹음을 더 미루지 않는다'); await ask('endNow'); s = await ended(sid, 9000);
   ok(end(s) >= 45 && end(s) <= 46.1, '말이 끊긴 때에 끝났다', end(s)); eq([s.extraMin || 0, s.autoExt || 0, !!s.recMore], [0, 0, true], '저절로 늘린 시간은 되돌린다'); await done(sid); ok((await sentTo(sid)) <= 45.3, '다음 회원의 말은 보내지 않는다', await sentTo(sid)); await said();
 
