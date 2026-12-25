@@ -729,7 +729,7 @@
   function natOff(s, i) {
     if (!s || !i || i.o == null) return;
     var n = s.recN, off = i.o + i.len, end = i.at + i.ms;
-    if (n && (n.t0 === i.t0 ? n.off >= off : n.end >= end)) return;
+    if (n && (n.done || (n.t0 === i.t0 ? n.off >= off : n.end >= end))) return;
     s.recN = { off: off, end: end, t0: i.t0, from: i.from }; M.touchSession(s);
   }
   function queued(it) { return Q.cur === it || Q.items.indexOf(it) >= 0 || Q.chk.indexOf(it) >= 0 || Q.txt.indexOf(it) >= 0; }
@@ -1034,7 +1034,9 @@
   function dropQueue(sid) {
     Q.items = Q.items.filter(function (x) { if (x.sessionId !== sid) return true; kept(x, false); DB.del('audio', x.id).catch(function () { }); return false; });
     Q.chk = Q.chk.filter(function (x) { if (x.sessionId !== sid) return true; kept(x, false); DB.del('audio', x.id).catch(function () { }); return false; });
-    if (Nat) Nat.drop(sid);   // 폰의 녹음기에 남은 소리도 바로 지운다
+    if (!Nat) return;
+    var s = M.session(sid); if (s && s.recN && !s.recN.done) { delete s.recN; M.touchSession(s); }
+    Nat.drop(sid);   // 폰의 녹음기에 남은 소리도 바로 지운다
   }
   function waitPending(sid, ms) {
     var until = Date.now() + ms;
@@ -1135,7 +1137,7 @@
     if (!now || now.status !== 'live') { if (ok) { try { await Rec.stop(); } catch (e2) { } } return false; }
     if (ok) {
       if (Nat && !Rec.isOn()) { onRecState(); return true; }   // 예정 시각이 한참 지난 수업: 새로 켜지 않고 폰에 남은 소리만 받는다(곧 정리된다)
-      if (Nat) s.recN = Nat.pos() || s.recN;   // 공백은 폰이 적어 둔 시각으로 센다(Rec.gapMs)
+      if (Nat) s.recN = Nat.pos() || s.recN || {};   // 폰에 이 수업의 녹음이 있다는 표시이기도 하다(natSeen). 공백은 폰이 적어 둔 시각으로 센다(Rec.gapMs)
       else {
         if (s.rec) foldGap(s, Date.now());   // 켜 둔 채 끊겼던 녹음을 잇는 경우
         s.recAt = Date.now();
@@ -1334,7 +1336,18 @@
     if (Nat) natMic();
     if (Nat) Nat.host({ job: natJob, put: enqueue, tick: tick,
       lose: function (rid, i) { var s = M.session(rid); if (!s) return; natOff(s, i); s.sttLost = (s.sttLost || 0) + 1; M.touchSession(s); onRecState(); },   // 폰에서 끝내 받지 못한 구간
-      done: function () { autoSweep(); onRecState(); } });
+      gap: function (rid, ms) { var s = M.session(rid); if (!s) return; s.gapMs = (s.gapMs || 0) + ms; M.touchSession(s); onRecState(); },
+      seen: natSeen,
+      done: function (rid) { var s = M.session(rid); if (s && s.recN) { s.recN.done = 1; M.touchSession(s); } autoSweep(); onRecState(); } });
+  }
+  // 앱을 켰을 때 폰에 있는 녹음들(l). 받다 만 녹음이 거기 없으면 폰이 지운 것이다(3일이 지났다): 받아쓰지 못한 구간으로 센다
+  function natSeen(l) {
+    S.sessions.forEach(function (s) {
+      var n = s.recN; if (!n || n.done || l[s.id]) return;
+      if (s.status === 'live') delete s.recN; else n.done = 1;
+      if (s.rec !== false && (s.endAt || Math.min(Date.now(), M.plannedEnd(s))) - (n.end || s.startAt) > 10000) s.sttLost = (s.sttLost || 0) + 1;
+      M.touchSession(s);
+    });
   }
   // 마이크 사용이 꺼져 있다. 폰 설정에서 켜고 돌아오면 저절로 다시 켠다(natBack)
   function natPerm() {

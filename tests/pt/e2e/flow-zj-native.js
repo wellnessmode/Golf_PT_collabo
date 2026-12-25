@@ -16,7 +16,7 @@ require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수�
 
   step('수업을 시작하면 폰의 녹음기가 켜지고, 화면은 마이크를 열지 않는다');
   const sid = await t.startLesson('m_a'); let s = await t.s(sid), c = (await phone.calls('start'))[0].a;
-  eq([await page.evaluate(() => window.NG.Rec.native), await phone.gum(), c.rid, c.mic], [true, 0, sid, 'usb7'], '폰의 녹음기에 이 수업의 번호로 맡기고, 꽂혀 있는 무선 마이크를 쓴다');
+  eq([await page.evaluate(() => window.NG.Rec.native), await phone.gum(), c.rid, c.mic], [true, 0, sid, ''], '폰의 녹음기에 이 수업의 번호로 맡기고, 고르지 않은 마이크는 폰이 정하게 둔다');
   eq([c.startAt - s.startAt, c.endAt - s.startAt, c.until - s.startAt], [0, 50 * 60000, 70 * 60000], '예정 종료와, 폰이 스스로 끌 때(예정 종료 20분 뒤)를 함께 알린다');
   await t.wait(() => /말소리가 들어오고 있습니다/.test(document.querySelector('#recbar').textContent) && parseFloat(document.querySelector('#rec-lv').style.width) > 20, null, 8000, '소리 막대가 움직임');
   ok(/REC/.test(await bar()) && /화면을 꺼도 녹음이 이어집니다\./.test(await bar()) && /입력: 무선 마이크 RX/.test(await bar()), '녹음 줄: REC · 마이크 이름 · 화면을 꺼도 된다는 안내', await bar());

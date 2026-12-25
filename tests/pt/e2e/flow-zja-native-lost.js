@@ -99,4 +99,17 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   l = await phone.sent('s_old'); s = await t.s('s_old'); ok(joined(l) && l.length === 2 && s.tx.length === 3 && s.tx[0].t === '앞서 받아쓴 글입니다.', '끝난 수업의 남은 소리가 그 수업의 글로 들어갔다', [l, s.tx]);
   eq([(await phone.sent('s_no')).filter((x) => x.rid).length, (await phone.sent('s_gone')).filter((x) => x.rid).length], [0, 0], '받지 않을 녹음은 보내지 않았다');
   eq([await phone.gum(), await phone.bug()], [0, ''], '화면은 마이크를 열지 않았다');
+
+  step('통화 중에 수업을 시작했다: 첫 소리까지의 시간이 공백으로 남는다');
+  await phone.cut('call', 0, 0); const s4 = await t.startLesson('m_a'); await phone.jump(60000); await barHas(/통화 중이라 녹음이 멈췄습니다/); await t.until(async () => /녹음 공백 01:0\d/.test(await bar()), 5000, '공백 1분');
+  await phone.back(); await barHas(/REC/); await t.wait((id) => window.NG.M.session(id).gapMs > 55000, s4, 5000, '수업에 적힌 공백'); const g4 = (await t.s(s4)).gapMs;
+  ok(g4 < 70000 && await page.evaluate(() => window.NG.Rec.gapMs()) === 0 && /녹음 공백 01:0\d/.test(await bar()), '한 번만 센다', [g4, await bar()]);
+
+  step('3일 넘게 앱을 열지 않아 폰이 녹음을 통째로 지웠다: 받아쓰지 못한 것으로 세고, 첫 화면에서 알린다');
+  await phone.jump(40000); await phone.drain(s4); eq((await t.s(s4)).tx.length, 1, '첫 구간만 받아썼다');
+  await phone.reopen(73 * 3600000, () => page.evaluate((id) => { const d = window.__phone.d; delete d.recs[id]; d.cur = ''; window.__phone.save(); }, s4));
+  await t.wait((id) => window.NG.M.session(id).status !== 'live', s4, 20000, '지난 수업을 정리함'); s = await t.s(s4);
+  eq([s.sttLost, s.endAt - s.startAt, s.tx.length, s.gapMs], [1, 50 * 60000, 1, g4], '받아쓰지 못한 구간 하나, 예정 시각에 끝난 수업');
+  await t.go('#/'); ok(/녹음 일부가 지워진 수업 1개/.test(await t.text('#q-wait')) && /말로 정리하기/.test(await t.text('#q-wait')), '첫 화면이 직접 적으라고 알린다', await t.text('#q-wait')); await t.shot('4-lost');
+  await phone.reopen(1000); eq((await t.s(s4)).sttLost, 1, '다시 열어도 또 세지 않는다'); eq(await phone.bug(), '', '폰 쪽 오류 없음');
 });

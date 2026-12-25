@@ -61,8 +61,8 @@ function open(o) {
   X = { Rec: G.NG.Rec, web, alerts: [], states: 0 };
   return X;
 }
-// app.js 흉내: 수업(ss), 저장소에 들어간 구간(rows), 잃었다고 센 것(lost). save 로 저장이 되고 안 되고를 정한다
-const mkApp = () => ({ ss: {}, rows: [], lost: [], calls: 0, save: 'ok', room: true, wait: [],
+// app.js 흉내: 수업(ss), 저장소에 들어간 구간(rows), 잃었다고 센 것(lost), 켠 뒤 첫 소리까지 비어 있던 시간(gaps), 다 받아 지운 수업(dones). save 로 저장이 되고 안 되고를 정한다
+const mkApp = () => ({ ss: {}, rows: [], lost: [], gaps: [], dones: [], calls: 0, save: 'ok', room: true, wait: [],
   add(id, p) { return (this.ss[id] = Object.assign({ id, status: 'live', startAt: clock.now, planMin: 50, ok: true, rec: true }, p)); },
   end(s) { return s.startAt + s.planMin * 60000; },
   job(rid) { const s = this.ss[rid]; if (this.blind) return undefined; if (!s || !s.ok) return null; const live = s.status === 'live' && !s.endAt; return { live, want: s.rec !== false, pos: s.recN || null, end: (live ? (s.autoEnd === false ? 0 : this.end(s)) : s.endAt) + (live && s.autoEnd === false ? 0 : 60000), segSec: 180, firstSec: 30, room: this.room }; },
@@ -72,7 +72,7 @@ const mkApp = () => ({ ss: {}, rows: [], lost: [], calls: 0, save: 'ok', room: t
     if (this.save === 'ok') return Promise.resolve(done()); if (this.save === 'no') return Promise.resolve(false);
     return new Promise((r) => { this.wait.push(() => r(done())); });   // 'hang': 저장이 될 때까지 기다린다
   },
-  host() { return { job: (r) => this.job(r), put: (r, b, i) => this.put(r, b, i), lose: (r, x) => { this.lost.push(x); const s = this.ss[r]; if (s) s.recN = { off: x.o + x.len, end: x.at + x.ms, t0: x.t0, from: x.from }; } }; } });
+  host() { return { job: (r) => this.job(r), put: (r, b, i) => this.put(r, b, i), gap: (r, ms) => { this.gaps.push(ms); }, done: (r) => { this.dones.push(r); }, seen: (l) => { this.seen = l; }, lose: (r, x) => { this.lost.push(x); const s = this.ss[r]; if (s) s.recN = { off: x.o + x.len, end: x.at + x.ms, t0: x.t0, from: x.from }; } }; } });
 const startOpt = (app, id, p) => { const s = app.ss[id], x = X; return Object.assign({ rid: id, segSec: 180, firstSec: 30, startAt: s.startAt, endAt: app.end(s), until: app.end(s) + 1200000, cont: false, over: false, onBlob: (b, i) => app.put(id, b, i), onState: () => { x.states++; }, onAlert: (k) => { x.alerts.push(k); } }, p); };
 function fresh(o) { for (const k in store) delete store[k]; clock.now = T0; sound = null; const app = mkApp(); open(o); return app; }
 async function begin(o, p) { const app = fresh(o); app.add('a1', p); await run(X.Rec.host(app.host())); assert.strictEqual(await run(X.Rec.start(startOpt(app, 'a1'))), true); return app; }
@@ -218,8 +218,8 @@ test('폰의 녹음이 새로 만들어졌으면(앱을 다시 깔았다) 적어
   open(); await run(X.Rec.host(app.host())); await run(X.Rec.start(startOpt(app, 'a1', { cont: true }))); await adv(40000); assert.ok(app.rows.length > n); assert.strictEqual(app.rows[n].i.o, 0); assert.ok(app.rows[n].i.at > T0 + 100000);
 });
 test('40분 잠들었다 깨어나기: 밀린 구간을 차례대로 다 받고 나서야 수업 시계가 정한다', async () => {
-  const app = await begin(), R = X.Rec; await adv(35000); assert.strictEqual(R.syncing('a1'), false); await asleep(40 * 60000);
-  assert.strictEqual(R.syncing('a1'), true, '낡은 상태로 정하지 않는다'); assert.strictEqual(gum, 0); await adv(300); assert.strictEqual(R.syncing('a1'), true); assert.ok(R.left('a1') >= 4, '남은 구간 수가 보인다 ' + R.left('a1'));
+  const app = await begin(), R = X.Rec; await adv(35000); assert.deepStrictEqual([R.syncing('a1'), R.syncing()], [false, false]); await asleep(40 * 60000);
+  assert.strictEqual(R.syncing('a1'), true, '낡은 상태로 정하지 않는다'); assert.strictEqual(R.syncing(), true, '수업 번호를 주지 않으면 지금 수업이다'); assert.strictEqual(gum, 0); await adv(300); assert.strictEqual(R.syncing('a1'), true); assert.ok(R.left('a1') >= 4, '남은 구간 수가 보인다 ' + R.left('a1'));
   await adv(20000); assert.strictEqual(R.syncing('a1'), false); assert.strictEqual(R.left('a1'), 0); assert.deepStrictEqual(secs(app), [30].concat(Array(13).fill(180))); joined(app, 'a1', 0); app.rows.reduce((a, r) => { assert.ok(r.i.at > a); return r.i.at; }, 0);
   near(clock.now - R.heard(), 5000, 5000, '방금까지 말소리가 있었다'); assert.strictEqual(R.gapMs(), 0);
 });
@@ -273,6 +273,26 @@ test('폰이 먼저 지운 소리(3일)는 잃은 것으로 세고 남은 데부
   open(); await run(X.Rec.host(b.host())); await adv(4000); assert.deepStrictEqual(b.lost.map((x) => [x.o, x.len]), [[480000, 9600000 - 480000]]); assert.strictEqual(b.rows.filter((x) => x.i.o >= 480000)[0].i.o, 9600000); assert.strictEqual(P.rec('a1'), null);
   const c = await begin(); await adv(35000); c.save = 'hang'; await adv(180000); assert.strictEqual(c.calls, 2); P.d.recs.a1.kept = 480000 + 5 * 16000; P.save(); c.save = 'ok'; c.wait.splice(0).forEach((f) => f()); await adv(3000); assert.strictEqual(c.lost.length, 0, '짧은 토막은 세지 않는다');
 });
+test('폰이 통째로 지운 녹음(3일): 받지 못한 소리가 남아 있었으면 잃은 것으로 한 번만 센다', async () => {
+  const app = await begin(), wipe = (r) => { delete P.d.recs[r]; if (P.d.cur === r) P.d.cur = ''; P.save(); }, end = async (r) => { const s = app.ss[r]; s.endAt = clock.now; const p = X.Rec.stop(s); s.status = 'draft'; await run(p); await adv(2000); };
+  await adv(35000); app.room = false; await adv(200000); await end('a1'); const top = P.rec('a1').total; assert.deepStrictEqual(secs(app), [30]);
+  // 다음 수업을 하는 동안 지난 수업의 것이 지워졌다 → 5분마다 살필 때 안다
+  app.add('b2'); await run(X.Rec.start(startOpt(app, 'b2'))); await adv(20000); wipe('a1'); await adv(300000); assert.deepStrictEqual(app.lost.map((x) => [x.o, x.o + x.len]), [[480000, top]]); assert.deepStrictEqual(app.dones, ['a1']); assert.strictEqual(X.Rec.left('a1'), 0);
+  // 마지막 수업의 것은 받으려 할 때 안다
+  await end('b2'); wipe('b2'); app.room = true; await adv(20000); assert.strictEqual(app.lost.length, 2); assert.strictEqual(app.lost[1].o, 0); assert.deepStrictEqual(app.dones, ['a1', 'b2']); await adv(700000); assert.strictEqual(app.lost.length, 2);
+  // 앱을 켜면 폰에 무엇이 남아 있는지 한 번 알려 준다. 동의를 철회한 수업의 것은 세지 않는다
+  app.add('c3'); await run(X.Rec.start(startOpt(app, 'c3'))); await adv(20000); open(); app.seen = null; await run(X.Rec.host(app.host())); assert.deepStrictEqual(app.seen, { c3: 1 }); app.seen = null; await adv(301000); assert.strictEqual(app.seen, null);
+  app.room = false; await adv(100000); await end('c3'); app.ss.c3.ok = false; app.add('d4'); await run(X.Rec.start(startOpt(app, 'd4'))); wipe('c3'); await run(X.Rec.sweep()); assert.strictEqual(app.lost.length, 2);
+});
+test('통화 중에 녹음을 켰다: 첫 소리까지 비어 있던 시간을 공백으로 한 번만 센다', async () => {
+  let app = fresh(), R = X.Rec; app.add('a1'); await run(R.host(app.host())); P.cut('call'); assert.strictEqual(await run(R.start(startOpt(app, 'a1'))), true);
+  await adv(1000); assert.strictEqual(R.gapMs(), 0, '막 켠 참'); await adv(59000); near(R.gapMs(), 60000, 1000); assert.deepStrictEqual(app.gaps, []); assert.ok(/통화 중/.test(R.cutText())); assert.ok(R.startedAt() > 0);
+  P.back(); await adv(1500); assert.strictEqual(R.gapMs(), 0); assert.strictEqual(app.gaps.length, 1); near(app.gaps[0], 60000, 1000); await adv(40000); assert.strictEqual(app.gaps.length, 1); assert.deepStrictEqual(secs(app), [30]); assert.strictEqual(app.rows[0].i.o, 0); near(R.startedAt(), T0 + 60000, 1000);
+  // 껐다가 통화 중에 다시 켰다: 꺼 둔 동안은 공백이 아니고, 켠 뒤부터 센다
+  const s = app.ss.a1; await run(R.stop(s)); await adv(30000); P.cut('call'); assert.strictEqual(await run(R.start(startOpt(app, 'a1'))), true); await adv(20000); near(R.gapMs(), 20000, 1000); P.back(); await adv(1500); assert.strictEqual(R.gapMs(), 0); near(app.gaps[1], 20000, 1000); await adv(35000); joined(app, 'a1', 0);
+  // 소리가 한 번도 들어오지 않은 채 끝냈다
+  app = fresh(); R = X.Rec; app.add('a1'); await run(R.host(app.host())); P.cut('call'); await run(R.start(startOpt(app, 'a1'))); await adv(90000); app.ss.a1.endAt = clock.now; const p = R.stop(app.ss.a1); app.ss.a1.status = 'draft'; await run(p); near(R.gapMs(), 90000, 1000); await adv(3000); assert.deepStrictEqual([app.gaps.length, app.rows.length, app.lost.length, P.rec('a1')], [0, 0, 0, null]);
+});
 test('일부러 껐다 켜면 공백이 아니고, 죽었다 살아나면 공백이다', async () => {
   const app = await begin(), R = X.Rec, s = app.ss.a1; await adv(50000); s.rec = false; await run(R.stop(s)); assert.strictEqual(R.gapMs(), 0); await adv(60000); assert.deepStrictEqual(secs(app), [30, 20]);
   s.rec = true; assert.strictEqual(await run(R.start(startOpt(app, 'a1'))), true); await adv(40000); assert.strictEqual(R.gapMs(), 0); assert.deepStrictEqual(secs(app), [30, 20, 30], '다시 켜면 첫 구간은 30초다'); near(R.startedAt(), clock.now - 40000, 400); joined(app, 'a1', 0);
@@ -304,12 +324,21 @@ test('다른 수업의 녹음이 돌고 있으면 그것을 끄고 새로 켠다
 });
 test('마이크: 바깥 마이크를 먼저 쓰고, 고른 마이크를 넘기고, 없으면 알린다', async () => {
   const phone = { id: 'in', label: '폰 마이크', ext: false }, usb = { id: 'u7', label: 'Wireless Mic RX', ext: true }, bt = { id: 'b1', label: '귀에 거는 마이크', ext: true };
-  let app = await begin({ phone: { mics: [phone, usb] } }); assert.strictEqual(P.calls('start')[0].a.mic, 'u7'); await adv(1500); assert.strictEqual(X.Rec.label(), 'Wireless Mic RX'); assert.deepStrictEqual((await run(X.Rec.devices())).map((d) => [d.id, d.label]), [['n:in', '폰 마이크'], ['n:u7', 'Wireless Mic RX']]);
+  let app = await begin({ phone: { mics: [phone, usb] } }); assert.strictEqual(P.calls('start')[0].a.mic, '', '고르지 않았으면 폰이 정한다(꽂힌 무선 마이크 먼저)'); await adv(1500); assert.strictEqual(X.Rec.label(), 'Wireless Mic RX'); assert.deepStrictEqual((await run(X.Rec.devices())).map((d) => [d.id, d.label]), [['n:in', '폰 마이크'], ['n:u7', 'Wireless Mic RX']]);
   P.plug([phone]); await adv(2500); assert.ok(X.alerts.includes('changed')); assert.strictEqual(X.Rec.label(), '폰 마이크'); P.plug([phone, usb]); await adv(2500); assert.ok(X.alerts.includes('extmic'));
   await run(X.Rec.setPref({ id: 'n:in', label: '폰 마이크' })); await adv(3000); assert.strictEqual(X.Rec.label(), '폰 마이크'); assert.strictEqual(X.Rec.fellBack(), false); assert.strictEqual(P.calls('start').length, 2); assert.strictEqual(P.rec('a1').marks.filter((m) => m.k === 'back').length, 1); assert.ok(!X.alerts.includes('fell'));
   // 고른 마이크가 빠져 있다 → 폰 마이크로 녹음하고 알린다 → 다시 꽂으면(번호가 바뀌어도 이름으로 찾아) 돌아간다
   app = fresh({ phone: { mics: [phone] } }); app.add('a1'); await X.Rec.setPref({ id: 'n:b1', label: bt.label }); await run(X.Rec.host(app.host())); await run(X.Rec.start(startOpt(app, 'a1'))); await adv(500); assert.strictEqual(X.Rec.fellBack(), true); assert.ok(X.alerts.includes('fell'));
-  P.plug([phone, usb, Object.assign({}, bt, { id: 'b9' })]); await adv(15000); assert.strictEqual(X.Rec.fellBack(), false); assert.strictEqual(X.Rec.label(), bt.label); assert.ok(X.alerts.includes('micback'));
+  P.plug([phone, usb, Object.assign({}, bt, { id: 'b9' })]); await adv(15000); assert.strictEqual(X.Rec.fellBack(), false); assert.strictEqual(X.Rec.label(), bt.label); assert.ok(X.alerts.includes('micback')); assert.strictEqual(P.calls('start').pop().a.mic, 'b9');
+  // 고른 마이크가 녹음 중에 빠진 채로 끊겨 있으면: 없는 번호를 부탁하지 않고 폰이 정하게 둔다
+  P.plug([phone, usb]); P.cut('route', 0, 30000); await adv(20000); assert.strictEqual(P.calls('start').pop().a.mic, ''); await adv(15000); assert.strictEqual(X.Rec.label(), usb.label); assert.strictEqual(X.Rec.fellBack(), false);
+  // 블루투스 이어폰은 골랐을 때만 쓴다
+  await begin({ phone: { mics: [phone, Object.assign({ bt: true }, bt)] } }); await adv(1500); assert.strictEqual(X.Rec.label(), '폰 마이크'); await run(X.Rec.setPref({ id: 'n:b1', label: bt.label })); await adv(1500); assert.strictEqual(X.Rec.label(), bt.label); assert.strictEqual(P.calls('start').pop().a.mic, 'b1');
+  await run(X.Rec.setPref({ id: '', label: '' })); await adv(1500); assert.strictEqual(P.calls('start').pop().a.mic, ''); assert.strictEqual(X.Rec.label(), '폰 마이크');
+});
+test('끊긴 마이크를 다시 잡으려는 참에 끄면 다시 켜지지 않는다', async () => {
+  const app = await begin(); await adv(20000); P.cut('busy', 0, 600000); await adv(4000); P.silence('mics', 1); X.Rec.heal(true); await adv(500); app.ss.a1.endAt = clock.now; const n = P.calls('start').length; await run(X.Rec.stop(app.ss.a1)); app.ss.a1.status = 'draft';
+  await adv(20000); assert.strictEqual(P.calls('start').length, n); assert.strictEqual(X.Rec.isOn(), false); const r = P.rec('a1'); assert.ok(!r || !r.on); assert.strictEqual(P.calls('mics').length > 2, true);
 });
 test('소리 상태 알림: 문턱과 시간이 rec.js 와 같고, 화면이 보일 때만 낸다', async () => {
   let app = await begin({ phone: { scene: 'dead' } }); await adv(9000); assert.strictEqual(X.Rec.levelInfo().dead, false); await adv(4000); assert.strictEqual(X.Rec.levelInfo().dead, true); assert.ok(X.alerts.includes('dead')); P.scene('talk'); await adv(3000); assert.strictEqual(X.Rec.levelInfo().dead, false); assert.strictEqual(X.Rec.levelInfo().speech, true); assert.ok(X.alerts.includes('sound') && X.alerts.includes('speech'));
@@ -353,10 +382,11 @@ test('아무 일이 어떤 순서로 겹쳐도: 소리는 빠짐없이 한 번�
   const [from, to] = (process.env.SEEDS || '1-8').split('-').map(Number), M = 60000;
   for (let seed = from; seed <= to; seed++) {
     let x = seed * 7919 + 13; const rnd = () => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x / 0x7fffffff; }, int = (a, b) => Math.floor(a + rnd() * (b - a)), pick = (l) => l[int(0, l.length)], did = [];
-    const app = fresh({ phone: { os: pick(['android', 'ios']) } }), s = app.add('a1', { planMin: pick([20, 30, 50]) }), say = (m) => 'SEEDS=' + seed + '-' + seed + ' (' + did.join(' ') + ') ' + m; let last, again = 0;
+    const app = fresh({ phone: { os: pick(['android', 'ios']) } }), s = app.add('a1', { planMin: pick([20, 30, 50]) }), say = (m) => 'SEEDS=' + seed + '-' + seed + ' (' + did.join(' ') + ') ' + m; let last, again = 0, on = null;   // on: 마지막으로 일부러 켠 때(lost: 첫 소리가 들어오기 전에 페이지가 다시 열려 그때를 잊었다)
     const snap = () => { if (P.d.recs.a1) { P.state(); last = JSON.parse(JSON.stringify(P.d.recs.a1)); } };   // 폰이 정말 녹음한 것
-    const rec = async (cont) => { assert.ok(await run(X.Rec.start(startOpt(app, 'a1', { cont, over: cont && clock.now > app.end(s) + M }))), say('켜기')); if (X.Rec.isOn()) { s.recN = X.Rec.pos() || s.recN; s.rec = true; } };
-    const reopen = async () => { app.wait = []; open(); await run(X.Rec.host(app.host())); await rec(true); };
+    const rec = async (cont) => { if (!cont) { on = { at: clock.now }; app.gaps = []; } assert.ok(await run(X.Rec.start(startOpt(app, 'a1', { cont, over: cont && clock.now > app.end(s) + M }))), say('켜기')); if (X.Rec.isOn()) { s.recN = X.Rec.pos() || s.recN; s.rec = true; } };
+    const heard = () => last && last.segs.find((q) => q.o >= again && q.t >= on.at);   // 그 뒤의 첫 소리
+    const reopen = async () => { snap(); if (!heard()) on.lost = true; app.wait = []; open(); await run(X.Rec.host(app.host())); await rec(true); };
     await run(X.Rec.host(app.host())); await rec(false);
     for (let i = int(4, 14); i > 0 && clock.now < app.end(s) + 30 * M; i--) {
       const k = pick(['adv', 'adv', 'adv', 'sleep', 'sleep', 'cut', 'cut', 'reload', 'reload', 'kill', 'save', 'fail', 'off', 'drowsy', 'plan']); did.push(k);
@@ -367,7 +397,7 @@ test('아무 일이 어떤 순서로 겹쳐도: 소리는 빠짐없이 한 번�
       else if (k === 'kill') { P.kill(); clock.now += int(1000, 3 * M); await reopen(); }
       else if (k === 'save') { app.save = pick(['no', 'hang']); await adv(int(1000, 3 * M)); app.save = 'ok'; app.wait.splice(0).forEach((f) => f()); }
       else if (k === 'fail') { P.fail(pick(['pack', 'read', 'free', 'state', 'list', 'mics']), 'err', int(1, 5)); await adv(int(1000, M)); }
-      else if (k === 'off' && X.Rec.isOn()) { await run(X.Rec.stop(s)); s.rec = false; await adv(int(100, M)); snap(); s.rec = undefined; again = Math.floor(last.total); await rec(false); }
+      else if (k === 'off' && X.Rec.isOn()) { await run(X.Rec.stop(s)); s.rec = false; await adv(int(100, M)); snap(); s.rec = undefined; again = Math.floor(last.total); if (rnd() < 0.4) P.cut('call', 0, int(1000, M)); await rec(false); }
       else if (k === 'drowsy') { await drowsy(int(1, 6)); hid = false; fire('visibilitychange'); await flush(); }
       else if (k === 'plan') s.planMin += 5;
       snap(); if (!X.Rec.isOn()) await rec(true);
@@ -383,7 +413,9 @@ test('아무 일이 어떤 순서로 겹쳐도: 소리는 빠짐없이 한 번�
     });
     assert.ok(lim - at <= 24000 && at - lim < 32000, say('끝 ' + at + ' / ' + lim)); assert.strictEqual(app.lost.length, 0, say('잃은 구간')); assert.strictEqual(P.rec('a1'), null, say('폰에 남은 녹음'));
     for (let i = 1; i < g.length; i++) if (g[i].o > again) real += Math.max(0, Math.min(s.endAt, g[i].t) - Math.min(s.endAt, g[i - 1].t + (g[i].o - g[i - 1].o) / 16));
-    near(gap, real + (s.endAt - end > 2000 ? s.endAt - end : 0), 2200, say('공백'));
+    const f = heard(), w = (f ? f.t : s.endAt) - on.at, all = gap + app.gaps.reduce((a, b) => a + b, 0), want = real + (f && s.endAt - end > 2000 ? s.endAt - end : 0);   // w: 켠 뒤 첫 소리까지
+    const may = [want + (w >= 3000 ? w : 0)].concat(on.lost ? [want, real + s.endAt - end] : []);   // 켠 때를 잊었으면 그 시간은 빠지거나, 소리가 끝내 없었을 때는 마지막 소리부터 센다
+    assert.ok(may.some((v) => Math.abs(all - v) <= 2200), say('공백 ' + all + ' ≉ ' + may));
   }
 });
 test('물러나기(다른 창이 이어받음): 폰의 녹음은 그대로 둔다', async () => {

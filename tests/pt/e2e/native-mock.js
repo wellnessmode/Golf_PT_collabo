@@ -101,7 +101,7 @@ function fakePhone(g, opt) {
   }
   function sync() { var r = cur(); if (r) run(r, now()); save(); }
   P.sync = sync;
-  function mic() { var l = D.mics, i; for (i = 0; i < l.length; i++) if (l[i].id === D.want) return l[i]; for (i = 0; i < l.length; i++) if (l[i].ext) return l[i]; return l[0] || { id: '', label: '', ext: false }; }
+  function mic() { var l = D.mics, i; for (i = 0; i < l.length; i++) if (l[i].id === D.want) return l[i]; for (i = 0; i < l.length; i++) if (l[i].ext && !l[i].bt) return l[i]; return l[0] || { id: '', label: '', ext: false }; }
   function real1(r) {   // 진짜 소리가 마지막으로 들어온 때
     var i, s, end = r.cut ? r.cutAt : r.at, t = end, k;
     if (!r.total) return 0;
