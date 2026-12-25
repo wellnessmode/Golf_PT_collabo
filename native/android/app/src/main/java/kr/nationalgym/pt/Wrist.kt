@@ -68,6 +68,7 @@ class Wrist(private val c: Context) : (Snap, Boolean) -> Unit {
         }
         Wearable.getCapabilityClient(c).getCapability(Link.WATCH, CapabilityClient.FILTER_REACHABLE).addOnCompleteListener(run) { t ->
             if (!t.isSuccessful) { failed("찾기", t); return@addOnCompleteListener }
+            if (t.result.nodes.isEmpty()) Variant.note { "wrist 닿는 워치 없음" }
             for (n in t.result.nodes) {
                 say(n.id, Link.NOW, w.bytes())
                 if (on && !was && n.isNearby) open(n.id)
