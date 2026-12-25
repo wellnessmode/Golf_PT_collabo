@@ -11,6 +11,8 @@ out="$PWD/out/$name"; mkdir -p "$out"
 # 처음 켠 시뮬레이터는 시험과 상관없는 시스템 일꾼(푸시 연결, 사진 분석, 단축어, 건강, 뉴스 …)이 맥의 처리기 세 개를 10분 넘게 모두 차지한다.
 # 특히 푸시 연결(apsd)은 이 맥에서 이어지지 않아 끝없이 다시 시도하며 1초에 2천 줄씩 기록을 쏟는다. 시험이 앱이 아니라 맥의 빠르기를 재게 되므로 이 시뮬레이터 안에서만 꺼 둔다.
 idle="apsd suggestd mediaanalysisd photoanalysisd amsengagementd siriactionsd fitnessintelligenced fitnesscoachingd healthd newsd weatherd modelcatalogd intelligenceplatformd siriinferenced siriknowledged triald"
+# iOS 27 에서 더 바쁜 것(추천, 시스템 업데이트, 메일·연락처·워치 맞추기)
+idle="$idle duetexpertd mobile.softwareupdated ecosystemanalyticsd icloudmailagent dataaccess.dataaccessd spotlightknowledged spotlightknowledged.updater addressbooksyncd companionappd NPKCompanionAgent"
 calm() { printf '%s\n' $idle | xargs -P 4 -n 1 sh -c 'for x in disable bootout; do xcrun simctl spawn "$0" launchctl $x "system/com.apple.$1"; done' "$1" > /dev/null 2>&1 || true; }
 
 case "$what" in
