@@ -38,9 +38,11 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   await t.act('recHeal').click(); await barHas(ONAIR); ok(!(await page.locator('#recbar [data-act="recHeal"]').count()), '이어졌다');
 
   step('마이크 사용이 꺼졌다: 폰 설정으로 보낸다. 켜고 돌아오면 이어진다');
-  await phone.cut('perm', 0, 0); await phone.jump(4000); await barHas(/눌러서 폰 설정 열기/); await t.shot('2-perm');
+  await phone.set('perm', 'no'); await phone.cut('perm', 0, 0); await phone.jump(4000); await barHas(/눌러서 폰 설정 열기/); await t.shot('2-perm');
   await t.act('recHeal').click(); await t.until(async () => (await phone.out()).some((x) => x.m === 'settings' && x.what === 'app'), 3000, '폰 설정');
-  await phone.hide(true); await page.evaluate(() => { const c = window.__phone.d.cuts; c[c.length - 1].heal = true; }); await phone.jump(6000); await phone.hide(false); await barHas(ONAIR); await phone.drain(sid);
+  await phone.hide(true); await phone.set('perm', 'ok'); await page.evaluate(() => { const c = window.__phone.d.cuts; c[c.length - 1].heal = true; }); await phone.jump(6000); await phone.hide(false); await barHas(ONAIR); await phone.drain(sid);
+  // 이 앱의 허용은 켜져 있는데 막혔다: 폰 전체의 마이크 스위치다(이 앱의 설정으로 보내지 않는다)
+  await phone.cut('perm', 0, 0); await phone.jump(4000); await barHas(/폰 전체의 마이크가 꺼져 있어 녹음이 멈췄습니다/); await t.shot('2-switch'); await phone.back(); await barHas(ONAIR);
 
   step('저장소에 넣지 못한다: 폰의 소리를 지우지 않는다');
   const f0 = await freed(sid); let n0 = (await t.s(sid)).tx.length;

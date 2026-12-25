@@ -29,7 +29,7 @@ require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수�
   ok((await phone.calls('awake')).every((x) => !x.a.on), '수업 중에 화면을 켜 두지 않는다', await phone.calls('awake'));
 
   step('수업 내내 화면이 꺼져 있었다. 끝나고 10분 뒤에 연다');
-  await t.go('#/lesson/' + sid); await phone.scene('quiet', 51.5 * 60000);
+  await t.go('#/lesson/' + sid); await phone.scene('quiet', 50.3 * 60000);   // 마무리 인사까지
   await phone.sleep(60 * 60000);
   await t.wait(() => /^#\/review\//.test(location.hash), null, 30000, '밀린 소리를 다 받은 뒤 검토 화면');
   s = await t.s(sid);
