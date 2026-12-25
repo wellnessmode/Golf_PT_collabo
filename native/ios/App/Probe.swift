@@ -40,7 +40,7 @@ final class Probe {
     func begin() {
         line("앱 시작 " + UIDevice.current.systemVersion)
         if UserDefaults.standard.bool(forKey: "ngBeat") { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in Probe.shared.line("박동") } }
-        for name in ["began", "ended", "endedno", "reset", "route", "js", "killweb", "stats", "live"] {
+        for name in ["began", "ended", "endedno", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
             let c = CFNotificationCenterGetDarwinNotifyCenter()
             CFNotificationCenterAddObserver(c, nil, { _, _, n, _, _ in if let n { Probe.shared.told(String((n.rawValue as String).dropFirst(3))) } }, "ng.\(name)" as CFString, nil, .deliverImmediately)
         }
@@ -58,7 +58,10 @@ final class Probe {
             Recorder.shared.holdOff = false
             c.post(name: AVAudioSession.interruptionNotification, object: s, userInfo: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.ended.rawValue), AVAudioSessionInterruptionOptionKey: NSNumber(value: what == "ended" ? 1 : 0)])
         case "reset": c.post(name: AVAudioSession.mediaServicesWereResetNotification, object: s)
-        case "route": c.post(name: AVAudioSession.routeChangeNotification, object: s, userInfo: [AVAudioSessionRouteChangeReasonKey: NSNumber(value: AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue)])
+        case "route", "plug", "unplug":
+            if what != "route" { Recorder.shared.gear.fake = what == "plug" ? Route(id: "test-usb", label: "시험 수신기", ext: true) : nil }
+            c.post(name: AVAudioSession.routeChangeNotification, object: s, userInfo: [AVAudioSessionRouteChangeReasonKey: NSNumber(value: AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue)])
+        case "full", "roomy": Recorder.shared.noRoom = what == "full"
         case "js":
             DispatchQueue.main.async {
                 let t = Date()

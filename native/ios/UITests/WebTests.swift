@@ -94,7 +94,11 @@ final class WebTests: Base {
         // 웹 화면이 통째로 꺼져도(기억이 모자랄 때) 녹음은 이어지고, 화면은 저절로 다시 뜬다
         let born = try js("return T.start") as? Double, x = disk("w1"); signal("killweb"); rest(4)
         try ready(); let s = try state(); XCTAssertNotEqual(try js("return T.start") as? Double, born); XCTAssertEqual(s["on"] as? Bool, true); XCTAssertEqual(s["rid"] as? String, "w1")
-        pace("웹 화면이 꺼졌다 뜨는 동안", x, disk("w1")); try js("return N.call('stop', { rid: 'w1' })")
+        pace("웹 화면이 꺼졌다 뜨는 동안", x, disk("w1"))
+        // 화면 밖에서 꺼지면 앱을 다시 열 때 뜬다
+        let next = try js("return T.start") as? Double, y = disk("w1"); home(); rest(2); signal("killweb"); rest(6); front(); try ready()
+        XCTAssertNotEqual(try js("return T.start") as? Double, next); XCTAssertEqual(try state()["on"] as? Bool, true)
+        pace("화면 밖에서 웹 화면이 꺼짐", y, disk("w1")); try js("return N.call('stop', { rid: 'w1' })")
         // 녹음하지 않을 때의 화면 마이크(시험 녹음)도 된다
         say("녹음을 끈 뒤 화면의 마이크 \(try js("var s = await navigator.mediaDevices.getUserMedia({ audio: true }); await T.wait(1500); var t = s.getAudioTracks()[0], o = [t.readyState, t.muted]; t.stop(); return o"))".replacingOccurrences(of: "\n", with: ""))
     }
@@ -105,6 +109,11 @@ final class WebTests: Base {
         app.buttons["다시 시도"].tap(); rest(2); XCTAssertTrue(app.staticTexts["인터넷 연결을 확인하세요"].exists)
         mac("listen", ["p": "8099"]); app.buttons["다시 시도"].tap()
         XCTAssertTrue(app.webViews.staticTexts["PT 앱 시험 화면"].waitForExistence(timeout: 15)); XCTAssertFalse(app.staticTexts["인터넷 연결을 확인하세요"].exists)
+        // 한 번이라도 열어 본 뒤에는 인터넷이 없어도 서비스 워커가 저장해 둔 화면으로 열린다
+        XCTAssertEqual(try js("await navigator.serviceWorker.register('/t/sw.js'); var g = await navigator.serviceWorker.ready; await T.wait(800); return g.active.state") as? String, "activated")
+        rest(2); app.terminate(); mac("unlisten", ["p": "8099"]); app.launch()
+        let kept = app.webViews.staticTexts["PT 앱 시험 화면"].waitForExistence(timeout: 20); say("인터넷 없이 다시 켬: 저장해 둔 화면이 \(kept ? "뜸" : "안 뜸")"); shot("offline-kept")
+        XCTAssertTrue(kept); XCTAssertFalse(app.staticTexts["인터넷 연결을 확인하세요"].exists)
     }
 
     /// 실제 주소를 열어 본다. 화면 그림은 남기지 않고, 되는지 안 되는지만 적는다.

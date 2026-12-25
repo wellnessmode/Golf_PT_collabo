@@ -64,7 +64,12 @@ class Base: XCTestCase {
     }
     /// 사람이 누른 것처럼 켠다. XCUITest 가 켠 앱은 시험 도구가 붙들고 있어 화면 밖에서도 잠들지 않으므로, "화면을 떠나도 돈다"는 시험은 모두 이것으로 켠다.
     func open(_ args: [String] = [], page: String = "/t/page.html") throws {
-        let r = mac("launch", ["fresh": "1", "args": (["-ngURL", Base.host + page] + args).joined(separator: " ")])
+        var r = ""
+        for i in 1...3 {                                    // 맥이 멎어 있으면 켜라는 말이 1분 안에 끝나지 않는 때가 있다
+            r = mac("launch", ["fresh": "1", "args": (["-ngURL", Base.host + page] + args).joined(separator: " ")], wait: 70)
+            if r.hasPrefix("kr.nationalgym.pt") { break }
+            say("앱을 켜지 못함 \(i)번째 " + r); rest(10)
+        }
         XCTAssertTrue(r.hasPrefix("kr.nationalgym.pt"), r); try ready()
     }
     /// 켜 둔 앱을 다시 화면으로
@@ -73,8 +78,9 @@ class Base: XCTestCase {
     func ready(file: StaticString = #filePath, line: UInt = #line) throws {
         let t = Date(); var last = [String: Any]()
         while Date().timeIntervalSince(t) < 90 {
-            last = json("/run?wait=6", "return N ? N.os : 'none'", wait: 15)
+            last = json("/run?wait=6", "return document.hidden ? 'hidden' : N ? N.os : 'none'", wait: 15)
             if last["r"] as? String == "ios" { let s = Date().timeIntervalSince(t); if s > 8 { say(String(format: "화면이 뜨는 데 %.0f초", s)) }; return }
+            if last["r"] as? String == "hidden" { rest(1); if Date().timeIntervalSince(t) > 6 { front() } }
         }
         shot("not-ready"); XCTFail("화면이 답하지 않음 \(last)", file: file, line: line); throw XCTSkip("화면이 답하지 않음")
     }

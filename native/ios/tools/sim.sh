@@ -35,7 +35,7 @@ ready)
   xcrun simctl status_bar "$id" override --time "14:23" --batteryState discharging --batteryLevel 80 --wifiBars 3 --cellularBars 4 || true
   # 막 켠 시뮬레이터는 설치를 거절할 때가 있어 몇 번 더 해 본다
   put() { for i in 1 2 3 4 5 6 7 8; do xcrun simctl install "$id" "$1" && return 0; echo "설치 다시 $i"; sleep 10; done; return 1; }
-  put "$prod/PTLog.app"; put "$prod/PTNoise.app"
+  put "$prod/PTLog.app"; put "$prod/PTNoise.app"; echo "$PWD/$prod/PTLog.app" > "$out/app"
   for app in kr.nationalgym.pt kr.nationalgym.pt.noise; do xcrun simctl privacy "$id" grant microphone "$app"; done
   xcrun simctl privacy "$id" grant camera kr.nationalgym.pt
   python3 - "$out/tone.wav" <<'P'
@@ -50,16 +50,27 @@ P
 test)
   prod="$1"; port="$2"; shift 2; id="$(cat "$out/udid")"; ok=0
   only=(); for t in "$@"; do only+=("-only-testing:$t"); done
-  run="$(ls "$prod"/PTLog*.xctestrun | head -1)"; mine="$prod/$name.xctestrun"; cp "$run" "$mine"
+  run="$(ls "$prod"/PTLog*.xctestrun | head -1)"; mine="$prod/$name.xctestrun"
+  # 시험 도구가 시험 내내 화면을 영상으로 찍지 않게 한다(맥의 힘을 많이 쓴다). 그림은 시험이 스스로 찍는다.
+  python3 - "$run" "$mine" <<'P'
+import plistlib, sys
+d = plistlib.load(open(sys.argv[1], 'rb')); n = [0]
+def walk(x):
+    if isinstance(x, dict):
+        if 'TestBundlePath' in x: x['PreferredScreenCaptureFormat'] = 'screenshots'; x['SystemAttachmentLifetime'] = 'keepNever'; n[0] += 1
+        for v in list(x.values()): walk(v)
+    elif isinstance(x, list): [walk(v) for v in x]
+walk(d); plistlib.dump(d, open(sys.argv[2], 'wb')); print('시험 묶음', n[0])
+P
   TEST_RUNNER_NG_PORT="$port" TEST_RUNNER_NG_MINUTES="${NG_MINUTES:-5}" TEST_RUNNER_NG_FULL="${NG_FULL:-0}" xcodebuild test-without-building -xctestrun "$mine" -destination "id=$id" \
-    -resultBundlePath "$out/result.xcresult" "${only[@]}" > "$out/test.log" 2>&1 || ok=$?
+    -resultBundlePath "$out/result.xcresult" -collect-test-diagnostics never "${only[@]}" > "$out/test.log" 2>&1 || ok=$?
   echo "$ok" > "$out/code"; exit "$ok" ;;
 show)
   id="$(cat "$out/udid")"
-  echo "=== [$name] 시험"; grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" "$out/test.log" | awk '!seen[$0]++' | cut -c1-400 | head -80 || true
+  echo "=== [$name] 시험"; grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" "$out/test.log" | awk '!seen[$0]++' | cut -c1-400 | sed -n 1,80p || true
   echo "=== [$name] 잰 값"; cut -c1-1500 "$out/say.log" || true
-  echo "=== [$name] 맥이 바빴던 정도"; cut -c1-260 "$out/load.log" | head -150 || true
-  for f in "$out"/board-*.log; do [ -f "$f" ] || continue; echo "=== [$name] 시스템의 기록"; cut -c1-300 "$f" | head -70; done
+  echo "=== [$name] 맥이 바빴던 정도"; cut -c1-330 "$out/load.log" | sed -n 1,150p || true
+  for f in "$out"/board-*.log; do [ -f "$f" ] || continue; echo "=== [$name] 시스템의 기록"; cut -c1-300 "$f" | sed -n 1,70p; done
   echo "=== [$name] 앱의 기록(끝부분)"; grep -v "박동$" "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/probe.log" | tail -30 || true
   cp "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/cards.png" "$out/" 2>/dev/null || true
   for f in "$out"/*.png; do

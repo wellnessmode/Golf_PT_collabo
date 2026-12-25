@@ -3,12 +3,12 @@ import XCTest
 /// 끊김과 이어짐. 시뮬레이터에서는 전화를 걸 수 없으므로 시스템이 보내는 것과 같은 알림을 앱에 넣어 흉내 낸다(끊긴 동안 마이크를 다시 잡지 못하게 막는다).
 final class BreakTests: Base {
     /// 시험 신호를 보내고 그것이 앱의 상태로 나타날 때까지 기다린다
-    private func waitCut(_ want: String) throws -> [String: Any] {
-        try js("return T.until(async function () { var s = await N.call('state'); return s.cut === '\(want)' ? s : null; }, 6000)") as? [String: Any] ?? [:]
+    private func waitCut(_ want: String, _ ms: Int = 6000) throws -> [String: Any] {
+        try js("return T.until(async function () { var s = await N.call('state'); return s.cut === '\(want)' ? s : null; }, \(ms))") as? [String: Any] ?? [:]
     }
 
     func testInFront() throws {
-        launch(["-ngSynth", "1"]); try ready()
+        try open(["-ngSynth", "1"])
         try record("br1"); rest(4)
         try js("T.ev.length = 0; return 1")
         signal("began")
@@ -30,6 +30,19 @@ final class BreakTests: Base {
         let a = disk("br1"); signal("reset"); rest(4); signal("route"); rest(3)
         pace("소리 기능 다시 시작 뒤", a, disk("br1"), slack: 2.5)
         XCTAssertEqual(try state()["cut"] as? String, "")
+        // 채널이 둘인 무선 수신기를 꽂았다 뺌(흉내: 시스템의 알림과 마이크 이름만 바꾼다. 앱은 마이크를 새로 잡는다)
+        let p = disk("br1"); signal("plug")
+        s = try js("return T.until(async function () { var s = await N.call('state'); return s.ext ? s : null; }, 6000)") as? [String: Any] ?? [:]
+        XCTAssertEqual(s["label"] as? String, "시험 수신기"); XCTAssertEqual(s["cut"] as? String, ""); rest(4)
+        signal("unplug"); s = try js("return T.until(async function () { var s = await N.call('state'); return s.ext ? null : s; }, 6000)") as? [String: Any] ?? [:]
+        XCTAssertNotEqual(s["label"] as? String ?? "시험 수신기", "시험 수신기"); rest(3)
+        pace("수신기를 꽂았다 뺌(흉내)", p, disk("br1"), slack: 1.5); XCTAssertEqual(try state()["cut"] as? String, "")
+        // 폰의 저장 공간이 다 참(흉내) → 멈췄다고 알리고, 자리가 생기면 저절로 이어진다
+        signal("full"); s = try waitCut("err", 15_000); XCTAssertEqual(s["cut"] as? String, "err"); XCTAssertEqual(s["on"] as? Bool, true)
+        let stuck = disk("br1").total; rest(2); XCTAssertEqual(disk("br1").total, stuck)
+        signal("roomy"); s = try waitCut("", 15_000); rest(2)
+        let kinds = (try state()["marks"] as? [[String: Any]] ?? []).map { $0["k"] as? String ?? "" }; say("저장 공간이 찼다 풀린 뒤 표시 \(kinds)")
+        XCTAssertEqual(kinds.last, "back"); XCTAssertGreaterThan(disk("br1").total, stuck)
         // 같은 이름으로 다시 켜면 이어 붙인다. 화면이 새로 떠도 그대로 이어진다.
         let before = disk("br1").total
         let again = try record("br1", end: 5000)
