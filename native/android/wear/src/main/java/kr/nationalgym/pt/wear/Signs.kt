@@ -40,7 +40,8 @@ class Signs(private val c: Context) {
     }
 
     private fun tap() = PendingIntent.getActivity(c, 0, Intent(c, WatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    private fun base(channel: String, title: String, text: String) = NotificationCompat.Builder(c, channel).setSmallIcon(kr.nationalgym.pt.link.R.drawable.ic_note).setColor(0xFFFF6B00.toInt())
+    // 묶음을 저마다 달리 둔다. 그대로 두면 시스템이 둘을 한 장으로 묶고 묶음 머리를 하나 더 만든다
+    private fun base(id: Int, channel: String, title: String, text: String) = NotificationCompat.Builder(c, channel).setSmallIcon(kr.nationalgym.pt.link.R.drawable.ic_note).setColor(0xFFFF6B00.toInt()).setGroup("$channel$id")
         .setContentTitle(title).setContentText(text).setContentIntent(tap()).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setLocalOnly(true)
 
     fun again() { shown = "" }
@@ -58,7 +59,7 @@ class Signs(private val c: Context) {
         if (f != Face.CUT) nm.cancel(CUT_ID)
         if (f != Face.LOST) nm.cancel(LOST_ID)
         Hub.quietly("sign") {
-            val b = base(SIGN, title, text).setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            val b = base(SIGN_ID, SIGN, title, text).setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             val s = Status.Builder().addPart("s", Status.TextPart(title))
             // 확인되지 않은 동안에는 녹음 시간을 세어 보이지 않는다
             if (f == Face.LOST) s.addTemplate("#s#")
@@ -74,7 +75,7 @@ class Signs(private val c: Context) {
         Hub.quietly("buzz") { shake(b) }
         if (near) return
         fun post(id: Int, title: String, text: String, ms: Long = 0) = Hub.quietly("alert") {
-            nm.notify(id, base(ALERT, title, text).setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER).setAutoCancel(true).setWhen(System.currentTimeMillis()).setShowWhen(true).apply { if (ms > 0) setTimeoutAfter(ms) }.build())
+            nm.notify(id, base(id, ALERT, title, text).setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER).setAutoCancel(true).setWhen(System.currentTimeMillis()).setShowWhen(true).apply { if (ms > 0) setTimeoutAfter(ms) }.build())
         }
         when (b) {
             Buzz.CUT -> post(CUT_ID, "녹음이 멈췄습니다", "폰에서 앱을 여세요.")

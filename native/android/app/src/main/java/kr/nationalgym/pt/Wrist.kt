@@ -24,7 +24,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * 워치로 보내는 쪽(:rec 프로세스). 보내는 말은 native/README.md 의 '워치로 보내는 것'.
@@ -101,23 +104,36 @@ class Wrist(private val c: Context) : (Snap, Boolean) -> Unit {
 
         private fun able(c: Context) = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(c) == ConnectionResult.SUCCESS
 
-        private var last: JSONObject? = null
+        private val pool = Executors.newSingleThreadExecutor()
+        private var asking: Future<*>? = null; private var askedAt = 0L
+        @Volatile private var known = false; @Volatile private var last: JSONObject? = null
+
+        /** 워치가 있는지 알아본다. 워치가 없는 폰에서는 답이 1초쯤 늦어서, 앱이 켜질 때 미리 한 번 물어 둔다 */
+        @Synchronized fun look(c: Context): Future<*> {
+            val m = SystemClock.elapsedRealtime()
+            asking?.let { if (!it.isDone || m - askedAt < 3_000) return it }
+            askedAt = m; return pool.submit { last = find(c.applicationContext); known = true; Variant.note { "watch $last" } }.also { asking = it }
+        }
 
         /**
          * info().watch: 워치가 이어져 있는가(pair), 워치 앱이 깔려 있는가(app), 워치 앱이 마지막으로 답한 때(seen).
-         * 워치와 말하는 길이 없는 폰이면 null. 길어야 1.5초 기다리고, 답이 늦으면 앞에 알던 것을 말한다. 화면 실에서 부르지 않는다.
+         * 워치와 말하는 길이 없는 폰이면 null. 웹 앱은 녹음을 켜기 바로 전에도 이것을 기다린다. 그래서 아는 것이 있으면 0.3초까지만 새 답을 기다리고
+         * 앞에 알던 것을 말한다. 화면 실에서 부르지 않는다.
          */
-        @Synchronized fun info(c: Context): JSONObject? {
-            val till = SystemClock.elapsedRealtime() + 1_500
-            fun <T> wait(t: Task<T>): T = Tasks.await(t, (till - SystemClock.elapsedRealtime()).coerceAtLeast(1), TimeUnit.MILLISECONDS)
-            try {
+        fun info(c: Context): JSONObject? {
+            try { look(c).get(if (known) 300 else 1_500, TimeUnit.MILLISECONDS) } catch (e: Exception) { if (e !is TimeoutException) Log.w(TAG, "watch?", e) }
+            return last?.let { JSONObject(it.toString()).put("seen", seen(c).lastModified()) }
+        }
+
+        private fun find(c: Context): JSONObject? {
+            fun <T> wait(t: Task<T>): T = Tasks.await(t, 5, TimeUnit.SECONDS)
+            return try {
                 if (!able(c)) return null
                 val near = Wearable.getNodeClient(c).connectedNodes
                 val have = Wearable.getCapabilityClient(c).getCapability(Link.WATCH, CapabilityClient.FILTER_ALL)
                 val app = wait(have).nodes.isNotEmpty()
-                last = JSONObject().put("pair", app || wait(near).isNotEmpty()).put("app", app)
-            } catch (e: Throwable) { Variant.note { "watch? ${e.cause ?: e}" }; if (e !is java.util.concurrent.TimeoutException) last = null }
-            return last?.let { JSONObject(it.toString()).put("seen", seen(c).lastModified()) }
+                JSONObject().put("pair", app || wait(near).isNotEmpty()).put("app", app)
+            } catch (e: Throwable) { Variant.note { "watch? ${e.cause ?: e}" }; if (e is TimeoutException) last else null }
         }
     }
 }

@@ -126,6 +126,10 @@ class LinkTest {
         phoneSkew = -30_000; go(61_000); right("뒤로 돌리면 네 번 안에")
     }
 
+    @Test fun `앞 수업 뒤에 폰의 시계를 고쳤어도 새 녹음의 시간은 처음부터 맞다`() {
+        phoneSkew = 189_000; rec(50); go(60_000); off(); go(1_100); phoneSkew = 0; go(10 * 60_000L); rec(50); go(1_100); assertEquals(Face.REC, face()); right("첫 말부터")
+    }
+
     @Test fun `나중에 연 워치 앱은 놓아 둔 상태를 바로 보이고, 폰이 답하지 않으면 확인 안 됨`() {
         rec(50); go(12 * 60_000L); val w = Watch({ watchMono }, { watchWall }); w.open(); assertTrue(w.kept(Word.parse(item)!!, false)); assertEquals("12분 앞에 놓아 둔 것이어도", "12:00", w.look().big)
         watchSkew = -20 * 60_000L; val back = Watch({ watchMono }, { watchWall }); back.open(); back.kept(Word.parse(item)!!, false); assertEquals("워치 시계가 폰보다 늦으면 적은 때부터라도", "0:01", back.look().big); watchSkew = 0
@@ -167,6 +171,10 @@ class LinkTest {
         rec(); go(10_000); cut(); go(2_000); back(2_000); go(1_100); assertEquals(Face.BACK, face()); assertTrue("3초 안에 이어지면 떨리지 않는다", felt.isEmpty()); go(10_000)
         back(300); go(1_100); assertEquals("마이크를 바꿔 잡은 것은 보이지 않는다", Face.REC, face())
         linked = false; go(1_000); cut(); go(100_000); linked = true; felt.clear(); go(16_000); assertEquals("늦게 알았으면 밀린 것까지 한 번", listOf(Buzz.CUT), felt.map { it.second }); go(90_000); assertEquals(2, felt.size)
+    }
+
+    @Test fun `이어지자마자 끄고 새로 켜면 앞 수업의 빠진 시간을 보이지 않는다`() {
+        rec(); go(20_000); cut(); go(9_000); back(9_000); go(1_100); assertEquals(Face.BACK, face()); off(); go(1_100); assertEquals(Face.NONE, face()); rec(); go(1_100); assertEquals(Face.REC, face()); assertEquals("0:01", look().big)
     }
 
     @Test fun `끝나기 4분 앞에서야 켜면 새삼 떨리지 않고, 연장하면 다시 떨린다`() {

@@ -18,12 +18,13 @@ enum class Buzz { CUT, BACK, END, LOST }
  * 시계: 폰과 워치의 시계는 서로 다를 수 있고, 어느 쪽이든 갑자기 바뀔 수 있다. 그래서 워치의 벽시계로 폰의 때를 재지 않는다.
  * 말이 닿을 때마다 (폰이 보낸 때 − 워치가 켜진 뒤로 흐른 시간)을 적어 두고, 가까운 네 번 가운데 가장 큰 것을 쓴다.
  * 오는 데 걸린 시간만큼 작아질 뿐 커지는 일은 없어서, 가장 큰 것이 참에 가장 가깝다. 폰의 시계를 뒤로 돌려도 네 번(1분)이면 따라간다.
+ * 2분보다 오래된 것은 쓰지 않는다. 앞 수업 뒤에 폰의 시계를 고쳤으면 그 어긋남이 새 수업에 남기 때문이다.
  */
 class Watch(private val mono: () -> Long, private val wall: () -> Long) {
     private var w: Word? = null
     private var live = false                                 // 지금 켜진 뒤로 폰의 말을 직접 들었는가
     private var heard = 0L                                   // 마지막 소식을 들은 때(mono)
-    private val offs = ArrayDeque<Long>()
+    private val offs = ArrayDeque<Pair<Long, Long>>()        // 들은 때(mono), 폰의 시각 − mono
     private var off = 0L                                     // 폰의 시각 − mono
     private var backTill = 0L
     private val due = ArrayDeque<Buzz>()
@@ -38,8 +39,8 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
         if (live && old != null && x.n <= old.n && old.n - x.n < 1_000) return false
         if (!live) offs.clear()
         live = true
-        offs.addLast(x.t - m); while (offs.size > 4) offs.removeFirst()
-        off = offs.max()
+        offs.addLast(m to x.t - m); while (offs.size > 4 || m - offs.first().first > 2 * MIN) offs.removeFirst()
+        off = offs.maxOf { it.second }
         take(x, m)
         return true
     }
@@ -58,13 +59,13 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
         val old = w; val m = mono()
         w = x; heard = news
         if (news > lostKey) lostKey = 0
+        if (x.s != "rec" || x.gap < 1_000) backTill = 0
         if (x.s == "off") { due.clear(); return }
         // 이어졌다는 소식이 조금 늦게 닿아도 그때부터 8초를 보인다. 1초도 안 빠진 것(마이크를 바꿔 잡은 때)은 보이지 않는다
         if (x.s == "rec" && x.gap >= 1_000 && x.backAt > 0 && x.backAt != old?.backAt && now() - x.backAt < (if (old == null) BACK else 30_000)) {
             backTill = m + BACK
             if (cutBuzz > 0) due.addLast(Buzz.BACK)          // 멈췄다고 떨린 적이 있을 때만. 잠깐 끊긴 것은 화면으로만 알린다
         }
-        if (x.s == "cut") backTill = 0
         if (x.s == "rec") cutBuzz = 0
         tick()
     }

@@ -119,29 +119,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 30, kind: android-wear }
-          - { api: 34, kind: android-wear }
-          - { api: 36, kind: android-wear-signed }
+          - { api: 30, kind: android-wear, shape: wearos_small_round }
+          - { api: 34, kind: android-wear, shape: wearos_large_round }
+          - { api: 36, kind: android-wear-signed, shape: wearos_large_round }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: trial-apk
           path: native/android
-      - run: bash native/android/tools/watch.sh ${{ matrix.api }} ${{ matrix.kind }}
+      - run: bash native/android/tools/watch.sh ${{ matrix.api }} ${{ matrix.kind }} ${{ matrix.shape }}
 
   both:
-    name: 폰의 녹음기에서 워치 화면까지
+    name: 폰에서 워치까지 ${{ matrix.phone }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        phone: ['36', wear]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: trial-apk
           path: native/android
-      - run: bash native/android/tools/watch.sh 34 android-wear 36
+      - run: bash native/android/tools/watch.sh 34 android-wear wearos_large_round ${{ matrix.phone }}
 
   long:
     name: 50분 녹음 ${{ matrix.api }}
