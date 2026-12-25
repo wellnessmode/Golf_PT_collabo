@@ -20,9 +20,11 @@ void NGMicFree(NGMic * _Nonnull m);
 
 // 쌓인 소리를 이어진 데까지만 꺼낸다. host = 첫 샘플이 들어온 때(mach 시각). 한 채널이면 r 에도 같은 소리를 넣는다.
 int NGMicRead(NGMic * _Nonnull m, float * _Nonnull l, float * _Nonnull r, int max, uint64_t * _Nonnull host);
-// 고리가 넘쳐 버린 샘플 수, 마지막 오류
+// 소리가 한 번이라도 들어왔는가, 고리가 넘쳐 버린 샘플 수, 마지막 오류, 시스템이 한 번에 주는 조각의 크기
+int NGMicReady(NGMic * _Nonnull m);
 uint64_t NGMicLost(NGMic * _Nonnull m);
 OSStatus NGMicError(NGMic * _Nonnull m);
+int NGMicPiece(NGMic * _Nonnull m);
 
 // mach 시각을 ms 로
 double NGHostMs(uint64_t ticks);

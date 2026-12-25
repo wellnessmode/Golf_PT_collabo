@@ -12,6 +12,9 @@ final class MicTests: Base {
         lock(); rest(1); home(); rest(1); front()
         let s = try js("return N.call('stop', { rid: 'm1' })") as? [String: Any] ?? [:]
         say("끝 total=\(s["total"] ?? "") cut='\(s["cut"] ?? "")' 표시 \((s["marks"] as? [Any])?.count ?? 0)개")
-        say("물결 검사 \(json("/wave?rid=m1", wait: 120))".replacingOccurrences(of: "\n", with: ""))
+        let w = json("/wave?rid=m1", wait: 120), n = { (k: String) in (w[k] as? NSNumber)?.intValue ?? 0 }; say("물결 검사 \(w)".replacingOccurrences(of: "\n", with: ""))
+        // GitHub 의 맥에서는 되돌린 소리가 마이크로 들어오지 않아 여기까지다(녹음이 끊기지 않는다는 것만 확인)
+        if n("peak") == 0 { throw XCTSkip("이 맥의 마이크는 조용함") }
+        XCTAssertGreaterThan(n("known"), n("checked") - 60, "틀어 준 소리가 끝까지 들려야 한다"); XCTAssertEqual(n("breaks"), 0)
     }
 }

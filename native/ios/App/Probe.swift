@@ -8,6 +8,7 @@ import WebKit
 
 /// 시험판에만 들어가는 도구. 앱스토어에 올리는 판(Release)에는 이 파일의 내용이 하나도 들어가지 않는다.
 ///   -ngURL http://localhost:8088/…   여는 주소를 시험 화면으로 바꾼다
+///   -ngStrict 1                      화면 밖에서 새로 켜기를 아이폰처럼 거절한다(Gear)
 ///   -ngSynth 1 | 2                   마이크가 준 소리의 내용만 정해진 소리(1) · 아무 소리 없음(2)으로 바꾼다. 들어온 때와 수는 마이크의 것 그대로다.
 /// 바깥(맥)에서 xcrun simctl spawn … notifyutil -p ng.… 로 끊김 따위를 흉내 낸다.
 final class Probe {
@@ -42,7 +43,7 @@ final class Probe {
         line("앱 시작 " + UIDevice.current.systemVersion + (ProcessInfo.processInfo.environment["ActivePrewarm"] == "1" ? " 미리 데움" : ""))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if UIApplication.shared.applicationState == .background { Probe.shared.line("화면 밖에서 켜짐") } }
         if UserDefaults.standard.bool(forKey: "ngBeat") { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in Probe.shared.line("박동") } }
-        for name in ["began", "ended", "endedno", "call", "hangup", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
+        for name in ["began", "ended", "endedno", "call", "hangup", "over", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
             let c = CFNotificationCenterGetDarwinNotifyCenter()
             CFNotificationCenterAddObserver(c, nil, { _, _, n, _, _ in if let n { Probe.shared.told(String((n.rawValue as String).dropFirst(3))) } }, "ng.\(name)" as CFString, nil, .deliverImmediately)
         }
@@ -57,9 +58,10 @@ final class Probe {
             Recorder.shared.onPhone = what == "call"
             c.post(name: AVAudioSession.interruptionNotification, object: s, userInfo: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.began.rawValue)])
             Recorder.shared.holdOff = true
-        case "ended", "endedno", "hangup":
-            // hangup = 통화가 끝났다고 하는데 마이크는 아직 잡히지 않는다
-            Recorder.shared.onPhone = false; Recorder.shared.holdOff = what == "hangup"
+        case "ended", "endedno", "hangup", "over":
+            // hangup = 통화가 끝났다고 하는데 마이크는 아직 잡히지 않는다. over = 진짜 전화처럼, "끊은 쪽이 끝남"에 이어 통화 기능의 소식이 한 번 더 온다
+            Recorder.shared.onPhone = false; Recorder.shared.holdOff = what == "hangup"; Recorder.shared.gear.permit = true
+            if what == "over" { Recorder.shared.core.asyncAfter(deadline: .now() + 0.2) { Recorder.shared.phone(over: true) } }
             c.post(name: AVAudioSession.interruptionNotification, object: s, userInfo: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.ended.rawValue), AVAudioSessionInterruptionOptionKey: NSNumber(value: what == "ended" ? 1 : 0)])
         case "reset": c.post(name: AVAudioSession.mediaServicesWereResetNotification, object: s)
         case "route", "plug", "unplug":
