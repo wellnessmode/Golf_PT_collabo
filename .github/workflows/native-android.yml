@@ -41,7 +41,7 @@ jobs:
           cache-read-only: false
       - name: 컴퓨터에서 하는 시험(보관함 · 녹음기 머리 · 알림 때)
         run: |
-          gradle :app:testDebugUnitTest --console=plain
+          bash tools/gradle.sh :app:testDebugUnitTest
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E
           n = 0
@@ -50,7 +50,7 @@ jobs:
           print('모두', n)
           PY
       - name: 시험판 · 워치 · 시험용 녹음 앱 만들기
-        run: gradle :app:assembleDebug :wear:assembleDebug :rival:assembleDebug --console=plain
+        run: bash tools/gradle.sh :app:assembleDebug :wear:assembleDebug :rival:assembleDebug
       - name: 정식판 만들기(이번에만 쓰고 버리는 열쇠로 서명해 본다)
         env:
           NGPT_KEYSTORE: ${{ runner.temp }}/throwaway.p12
@@ -68,7 +68,7 @@ jobs:
           python3 tools/apkcheck.py app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/debug/app-debug.apk
       - name: 안드로이드 검사(lint)
         run: |
-          gradle :app:lintDebug --console=plain || { cat app/build/reports/lint-results-debug.txt; exit 1; }
+          bash tools/gradle.sh :app:lintDebug || { cat app/build/reports/lint-results-debug.txt; exit 1; }
           cat app/build/reports/lint-results-debug.txt | head -120
       - run: cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pt-trial.apk"
       - name: 사람이 폰에 깔아 볼 시험판(올리기.md 1번)

@@ -53,7 +53,6 @@ jobs:
           if printf '%s' "$MSG" | grep -q '\[long\]'; then t="PTUITests/BackgroundTests"; m=50; fi
           only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
           if [ -n "$only" ]; then t=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
-          if printf '%s' "$MSG" | grep -q '\[look\]'; then echo "NG_LOOK=1" >> "$GITHUB_ENV"; fi
           echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "NG_FULL=$f" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분"
       - name: 계산 꾸러미 시험(저장, 끊김, 알림 글, 주소)
         run: swift test --package-path native/ios/Core 2>&1 | grep -E "error|warning|NG |Executed|failed" | head -60
@@ -78,9 +77,6 @@ jobs:
           sudo mdutil -a -i off > /dev/null 2>&1 || true       # 맥의 찾기 색인은 시험에 필요 없다
           bash native/ios/tools/sim.sh boot a
           bash native/ios/tools/sim.sh ready a native/ios/build/Build/Products 8088
-      - name: 맥이 왜 바쁜지
-        if: env.NG_LOOK == '1'
-        run: bash native/ios/tools/look.sh
       - name: 시뮬레이터 시험
         run: bash native/ios/tools/sim.sh test a native/ios/build/Build/Products 8088 $TESTS
       - name: 진짜 수업일지 화면으로 수업 하나(흉내 서버)
@@ -92,6 +88,7 @@ jobs:
           xcrun simctl spawn "$SIM" defaults write kr.nationalgym.pt ngSynth 1       # 시뮬레이터의 마이크는 조용하므로 정해진 소리를 넣는다
           node native/e2e/run.js ios 90 out/e2e || code=$?
           xcrun simctl spawn "$SIM" defaults delete kr.nationalgym.pt ngSynth || true
+          curl -s -m 200 -X POST --data '' 'http://localhost:8088/do?w=board&n=e2e&secs=240' || true; echo      # 그동안 시스템이 화면(웹) 프로세스를 재웠는지
           for f in out/e2e/*.png; do [ -f "$f" ] || continue
             sips -s format jpeg -s formatOptions 60 --resampleHeight 1100 "$f" --out "${f%.png}.jpg" > /dev/null; bash native/tools/logfile.sh "${f%.png}.jpg" "e2e-$(basename "${f%.png}").jpg"; done
           exit $code

@@ -201,9 +201,39 @@ class EngineTest {
 
     @Test fun `저장 공간이 모자라면 멈췄다가 자리가 나면 잇는다`() {
         start(); run(10_000); room = 10_000_000; run(30_000)
-        assertEquals("err", eng.snap.cut); assertEquals("disk", eng.snap.note); assertTrue(eng.snap.total <= 16_000L * 16)
-        room = 1_000_000_000; run(20_000); assertEquals("", eng.snap.cut); assertEquals("", eng.snap.note)
-        eng.stop("user"); room = 1_000; try { start(); fail() } catch (e: SourceError) { assertEquals("err", e.why) }
+        assertEquals("disk", eng.snap.cut); assertTrue(eng.snap.total <= 16_000L * 16); assertEquals("다시 잡으라고 하지 않는다", 1, mics.size)
+        start(); eng.kick(true); run(1_000); assertEquals("눌러도 자리가 없으면 그대로다", "disk", eng.snap.cut); assertEquals(1, mics.size)
+        room = 1_000_000_000; run(20_000); assertEquals("", eng.snap.cut); assertEquals(listOf("on", "cut:disk", "on"), ev.distinctRuns()); assertEquals(listOf("start", "back"), eng.snap.marks.map { it.k })
+        eng.stop("user"); room = 1_000; try { start(); fail() } catch (e: SourceError) { assertEquals("disk", e.why) }
+    }
+    private fun List<String>.distinctRuns() = filterIndexed { i, x -> i == 0 || this[i - 1] != x }
+
+    @Test fun `끊겨 있는 사이에 저장 공간이 모자라지면 까닭도 바뀐다`() {
+        start(); run(5_000); mics[0].fail = true; next = { throw SourceError("busy", "") }; run(5_000); assertEquals("busy", eng.snap.cut); val at = eng.snap.cutAt
+        room = 1_000_000; run(20_000); assertEquals("disk", eng.snap.cut); assertEquals("끊긴 때는 그대로", at, eng.snap.cutAt)
+        room = 1_000_000_000; run(20_000); assertEquals("busy", eng.snap.cut); next = { Mic(time) }; run(20_000); assertEquals("", eng.snap.cut)
+    }
+
+    @Test fun `쓰다가 실패하면 저장 공간 때문인지 가려서 말한다`() {
+        // 조각이 놓일 자리에 폴더를 만들어 두면 파일을 열지 못한다: 저장 공간은 넉넉한데 디스크가 말을 듣지 않는 때다
+        val s2 = Store(File(tmp.root, "x"), 16_000); val e2 = Engine(s2, time, { Mic(time) }, { room }) { }
+        e2.start("a", t0, t0 + 3_000_000L, time.w + 3_600_000L, ""); val d = File(tmp.root, "x/a/000000016000.pcm"); assertTrue(d.mkdirs())
+        repeat(30) { time.go(100); e2.step() }; assertEquals("err", e2.snap.cut); d.delete(); repeat(300) { time.go(100); e2.step() }; assertEquals("", e2.snap.cut)
+        assertTrue(Store.full(java.io.IOException("write failed: ENOSPC (No space left on device)"))); assertTrue(Store.full(java.io.IOException("x", java.io.IOException("write failed: EDQUOT (Quota exceeded)")))); assertFalse(Store.full(java.io.IOException("write failed: EIO (I/O error)")))
+    }
+
+    @Test fun `다시 잡으라고 하면 끊기지 않았어도 마이크를 새로 연다`() {
+        next = { Mic(time).apply { quiet = true } }; start(); run(20_000); assertEquals("", eng.snap.cut); next = { Mic(time) }
+        start(); run(1_000); assertEquals("그냥 다시 켜면 그대로", 1, mics.size)
+        eng.start("a", t0, t0 + 3_000_000L, time.w + 3_600_000L, "", true); run(1_000)
+        assertEquals(2, mics.size); assertTrue(mics[0].closed); assertEquals("", eng.snap.cut); assertTrue(eng.snap.pk > 0.1); assertEquals(listOf("start", "back"), eng.snap.marks.map { it.k }); assertTrue("빠진 시간 ${eng.snap.gap}", eng.snap.gap <= 300)
+        val b = eng.snap.marks[1]; assertEquals("시각이 맞는다", time.w, b.t + (eng.snap.total - b.o) / 16)
+        mics[1].mute("busy"); mics[1].flag = "busy"; run(3_000); assertEquals("busy", eng.snap.cut); eng.start("a", t0, t0 + 3_000_000L, time.w + 3_600_000L, "", true); run(1_000); assertEquals("끊겨 있을 때도 되찾는다", "", eng.snap.cut); assertEquals(3, mics.size)
+    }
+
+    @Test fun `저장 공간이 없어도 수업 시간을 바꿀 수 있다`() {
+        start(until = 30_000); run(1_000); File(tmp.root, "rec/a/log").delete(); assertTrue(File(tmp.root, "rec/a/log").mkdirs())         // 적을 수 없는 자리
+        eng.plan(t0, t0 + 50_000, t0 + 60_000); run(40_000); assertTrue(eng.snap.on); assertEquals(t0 + 60_000, eng.snap.until)
     }
 
     @Test fun `10분마다 시각을 맞춘다`() {

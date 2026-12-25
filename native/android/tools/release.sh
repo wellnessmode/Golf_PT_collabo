@@ -10,7 +10,7 @@ for k in NGPT_KEYSTORE NGPT_KEYSTORE_PASSWORD NGPT_BUILD; do [ -n "${!k:-}" ] ||
 [ -s "$NGPT_KEYSTORE" ] || { echo "열쇠 파일이 없습니다."; exit 1; }
 export NGPT_KEY_ALIAS=${NGPT_KEY_ALIAS:-upload}
 
-gradle :app:bundleRelease :app:assembleRelease --console=plain
+bash tools/gradle.sh :app:bundleRelease :app:assembleRelease
 aab=app/build/outputs/bundle/release/app-release.aab; apk=app/build/outputs/apk/release/app-release.apk
 tools=$(ls -d "$ANDROID_HOME"/build-tools/36.*.* | sort -V | tail -1)
 jarsigner -verify "$aab" | grep -q '^jar verified' || { echo "AAB 의 서명이 맞지 않습니다."; exit 1; }

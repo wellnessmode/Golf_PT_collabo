@@ -66,7 +66,7 @@ class RecProvider : ContentProvider() {
             val a = if (arg == null) JSONObject() else JSONObject(arg)
             val rid = a.optString("rid")
             val r: Any = when (method) {
-                "start" -> Recorder.json(Recorder.start(rid, a.optLong("startAt"), a.optLong("endAt"), a.optLong("until"), a.optString("mic")))
+                "start" -> Recorder.json(Recorder.start(rid, a.optLong("startAt"), a.optLong("endAt"), a.optLong("until"), a.optString("mic"), a.optBoolean("again")))
                 "plan" -> Recorder.json(Recorder.plan(rid, a.optLong("startAt"), a.optLong("endAt"), a.optLong("until")))
                 "state" -> Recorder.json(Recorder.state())
                 "stop" -> Recorder.json(Recorder.stop(rid))
