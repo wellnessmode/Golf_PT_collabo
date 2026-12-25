@@ -51,7 +51,9 @@ P
   nohup python3 "$here/tests/server.py" "$id" "$out" "$port" > "$out/server.log" 2>&1 &
   echo $! > "$out/server.pid"
   for i in $(seq 1 40); do curl -fs -m 5 -X POST --data '' "http://localhost:$port/do?w=now" > /dev/null && break; sleep 1; done
-  curl -fsS -m 5 -X POST --data '' "http://localhost:$port/do?w=now" || { cat "$out/server.log"; exit 1; }; echo " 서버 $port 준비됨($i)" ;;
+  curl -fsS -m 5 -X POST --data '' "http://localhost:$port/do?w=now" || { cat "$out/server.log"; exit 1; }; echo " 서버 $port 준비됨($i)"
+  # 인텔 맥은 더 느리다. 갓 켠 시뮬레이터가 제 일(위젯 그리기 따위)을 마치고 조용해지기를 기다린다
+  if [ "$(uname -m)" = x86_64 ]; then for i in $(seq 1 24); do l=$(sysctl -n vm.loadavg | awk '{ print int($2) }'); echo "맥의 짐 $l"; [ "$l" -lt 15 ] && break; sleep 15; done; fi ;;
 test)
   prod="$1"; port="$2"; shift 2; id="$(cat "$out/udid")"; ok=0
   only=(); for t in "$@"; do only+=("-only-testing:$t"); done

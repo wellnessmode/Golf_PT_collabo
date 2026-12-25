@@ -194,10 +194,12 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 }
 
 extension UIApplication {
-    /// 주소를 폰에 맡긴다. 다른 앱에서 막 돌아왔을 때는 시스템이 거절하는 일이 있어 잠깐 뒤에 한 번 더 해 본다.
-    static func hand(_ u: URL, _ done: @escaping (Bool) -> Void) {
+    /// 주소를 폰에 맡긴다. 다른 앱에서 막 돌아와 화면이 아직 다 뜨지 않았을 때는 시스템이 거절하는 일이 있어 0.7초 뒤에 다시 해 본다.
+    /// 웹 주소는 언제나 열 수 있는 것이라 몇 번 더 하고, 그 밖의 것은 열 앱이 없는 것일 수 있어 한 번만 더 한다.
+    static func hand(_ u: URL, _ done: @escaping (Bool) -> Void) { hand(u, u.scheme?.lowercased().hasPrefix("http") == true ? 5 : 1, done) }
+    private static func hand(_ u: URL, _ more: Int, _ done: @escaping (Bool) -> Void) {
         shared.open(u) { ok in
-            if ok { done(true) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { shared.open(u, completionHandler: done) } }
+            if ok || more == 0 { done(ok) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { hand(u, more - 1, done) } }
         }
     }
 }
