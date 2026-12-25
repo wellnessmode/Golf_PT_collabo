@@ -29,107 +29,62 @@ env:
   HOMEBREW_NO_ENV_HINTS: '1'
 
 jobs:
-  build:
-    name: 만들기 · 계산 시험
+  # 이 계정은 맥을 한 번에 한 대만 빌릴 수 있어, 여러 작업으로 나누지 않고 한 대에서 시뮬레이터 두 대를 나란히 돌린다.
+  ios:
+    name: 만들기와 시뮬레이터 시험
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
-      - name: 설정 파일 확인
-        run: python3 native/ios/tools/check.py
-      - name: 도구 준비
+      - name: 준비(시뮬레이터 켜기, 도구)
+        env:
+          MSG: ${{ github.event.head_commit.message }}
         run: |
-          xcodebuild -version
+          python3 native/ios/tools/check.py
+          xcodebuild -version; sysctl -n hw.ncpu hw.memsize
+          bash native/ios/tools/sim.sh boot a & bash native/ios/tools/sim.sh boot b & wait
           brew install --quiet xcodegen
+          # 커밋 설명에 [long] 이 있으면 50분 녹음, [ui:이름,이름] 이 있으면 그 시험만
+          case "$MSG" in *'[long]'*) echo "NG_MINUTES=50" >> "$GITHUB_ENV";; *) echo "NG_MINUTES=5" >> "$GITHUB_ENV";; esac
+          a="PTUITests/BackgroundTests PTUITests/WebTests/testSleepsWithoutRecording PTUITests/MicTests PTLogTests"; b="PTUITests/BreakTests PTUITests/KillTests PTUITests/WebTests"
+          only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
+          if [ -n "$only" ]; then a=""; b=$(for t in ${only//,/ }; do case "$t" in PTLogTests*) printf '%s ' "$t";; *) printf 'PTUITests/%s ' "$t";; esac; done); fi
+          echo "TESTS_A=$a" >> "$GITHUB_ENV"; echo "TESTS_B=$b" >> "$GITHUB_ENV"
       - name: 계산 꾸러미 시험(저장, 끊김, 알림 글, 주소)
         run: swift test --package-path native/ios/Core 2>&1 | grep -E "error|warning|NG |Executed|failed" | head -60
-      - name: 프로젝트 만들기
-        run: cd native/ios && xcodegen
       - name: 시험판 만들기(아이폰 앱 · 카드 · 워치 앱)
         run: |
-          cd native/ios
-          xcodebuild build-for-testing -project PTLog.xcodeproj -scheme PTLog -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ONLY_ACTIVE_ARCH=YES ARCHS=arm64 \
-            > build.log 2>&1 || { grep -nE "error:|fatal|\*\*" build.log | sort -u | head -60; tail -30 build.log; exit 1; }
+          cd native/ios && xcodegen
+          xcodebuild build-for-testing -project PTLog.xcodeproj -scheme PTLog -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ONLY_ACTIVE_ARCH=YES ARCHS=arm64 > build.log 2>&1 || { grep -nE "error:|fatal|\*\*" build.log | sort -u | head -60; tail -30 build.log; exit 1; }
           grep -E "warning: " build.log | grep -v "appintents\|Metadata extraction" | sort -u | head -30 || true
           grep -E "\*\* TEST BUILD" build.log
-          ls build/Build/Products build/Build/Products/Debug-iphonesimulator/PTLog.app
-      - name: 시험판 넘기기
-        run: tar -C native/ios/build/Build -czf products.tgz Products
-      - uses: actions/upload-artifact@v4
-        with: { name: products, path: products.tgz, retention-days: 3, compression-level: 0 }
-
-  release:
-    name: 출시판 만들기(서명 없이)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install --quiet xcodegen
-      - name: 실제 폰·워치용으로 만들어지는지
+      - name: 출시판 만들기(실제 폰·워치용, 서명 없이)
         run: |
-          cd native/ios && xcodegen
-          xcodebuild build -project PTLog.xcodeproj -scheme PTLog -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            > build.log 2>&1 || { grep -nE "error:|fatal|\*\*" build.log | sort -u | head -60; tail -30 build.log; exit 1; }
-          grep -E "\*\* BUILD" build.log
-          app=build/Build/Products/Release-iphoneos/PTLog.app
-          find "$app" -maxdepth 3 | sed "s|$app||" | sort | head -60
-          du -sh "$app"
-          # 시험 도구와 시험용 주소가 출시판에 없어야 한다
+          cd native/ios
+          xcodebuild archive -project PTLog.xcodeproj -scheme PTLog -configuration Release -destination 'generic/platform=iOS' -archivePath out/PTLog.xcarchive \
+            -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO > release.log 2>&1 || { grep -nE "error:|fatal|\*\*" release.log | sort -u | head -60; tail -30 release.log; exit 1; }
+          bash tools/seal.sh out/PTLog.xcarchive
+          app=out/PTLog.xcarchive/Products/Applications/PTLog.app
+          (cd "$app" && find . -type f | sort | head -40; du -sh .)
+          for f in PTLog PlugIns/PTLive.appex/PTLive Watch/PTWatch.app/PTWatch; do echo "$f $(lipo -archs "$app/$f")"; done
           plutil -extract WKAppBoundDomains json -o - "$app/Info.plist"; echo
+          # 시험 도구와 시험용 주소가 출시판에 없어야 한다
           ! grep -rqa "ngSynth\|localhost" "$app" || { echo "출시판에 시험 도구가 들어 있음"; exit 1; }
-          lipo -archs "$app/PTLog" "$app/Watch/PTWatch.app/PTWatch"
-      - name: 올리는 도구의 설명(올리는 작업이 쓰는 말이 맞는지 본다)
-        run: xcodebuild -help 2>&1 | grep -v "^$" | tail -190
-
-  sim:
-    name: 시뮬레이터 · ${{ matrix.what }}
-    needs: build
-    runs-on: macos-latest
-    timeout-minutes: 100
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { key: bg, what: 화면을 떠나도 이어지는가, tests: PTUITests/BackgroundTests }
-          - { key: break, what: 끊김과 이어짐, tests: PTUITests/BreakTests }
-          - { key: kill, what: 앱이 꺼졌을 때, tests: PTUITests/KillTests PTLogTests }
-          - { key: web, what: 웹 화면, tests: PTUITests/WebTests }
-          - { key: mic, what: 진짜 소리, tests: PTUITests/MicTests }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: products }
-      - name: 맥의 소리를 마이크로 되돌리는 가상 장치
-        if: matrix.key == 'mic'
+      - name: 시뮬레이터 준비
         run: |
-          brew install --quiet switchaudio-osx && brew install --quiet --cask blackhole-2ch || true
-          sudo killall coreaudiod || true; sleep 4
-          for t in input output system; do SwitchAudioSource -t $t -s "BlackHole 2ch" || true; done
-          osascript -e "set volume output volume 100" || true
-      - name: 시뮬레이터와 시험 서버
-        run: |
-          tar xzf products.tgz
           system_profiler SPAudioDataType | sed -n 1,40p
-          bash native/ios/tools/sim.sh Products out
-      - name: 시험
-        env:
-          MINUTES: ${{ contains(github.event.head_commit.message, '[long]') && '50' || '5' }}
+          p=native/ios/build/Build/Products
+          bash native/ios/tools/sim.sh ready a $p 8088 & x=$!; bash native/ios/tools/sim.sh ready b $p 8089 & y=$!; wait $x; wait $y
+      - name: 시뮬레이터 시험
         run: |
-          run=$(ls Products/*.xctestrun | head -1)
-          TEST_RUNNER_NG_MINUTES="$MINUTES" xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -resultBundlePath out/result.xcresult \
-            $(printf -- '-only-testing:%s ' ${{ matrix.tests }}) > out/test.log 2>&1 && ok=1 || ok=0
-          grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" out/test.log | sort -u | head -40
-          [ "$ok" = 1 ]
+          p=native/ios/build/Build/Products; x=0; y=0
+          run() { [ -n "$3" ] || return 0; bash native/ios/tools/sim.sh test "$1" $p "$2" $3; }
+          run a 8088 "$TESTS_A" & i=$!; run b 8089 "$TESTS_B" & j=$!
+          wait $i || x=$?; wait $j || y=$?; echo "a=$x b=$y"; [ "$x$y" = 00 ]
       - name: 결과
         if: always()
-        run: |
-          cat out/say.log || true
-          echo "=== 앱의 기록"; tail -120 "$(xcrun simctl get_app_container "$UDID" kr.nationalgym.pt data)/Documents/probe.log" || true
-          echo "=== 멈춤 기록"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head
-          for f in out/*.png; do
-            [ -f "$f" ] || continue
-            sips -s format jpeg -s formatOptions 60 --resampleHeight 1100 "$f" --out "${f%.png}.jpg" > /dev/null
-            bash native/tools/logfile.sh "${f%.png}.jpg" "${{ matrix.key }}-$(basename "${f%.png}").jpg"
-          done
-          kill "$(cat out/server.pid)" 2>/dev/null || true
+        run: for n in a b; do [ ! -f out/$n/test.log ] || bash native/ios/tools/sim.sh show $n; done; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head
+      - name: 올리는 도구의 설명
+        if: always()
+        run: xcodebuild -help 2>&1 | grep -v "^$" | tail -190
