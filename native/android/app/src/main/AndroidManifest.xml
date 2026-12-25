@@ -79,5 +79,8 @@
 
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="true" />
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <!-- 라이브러리가 따라 넣는 것 가운데 쓰지 않는 것은 뺀다. ProfileInstallReceiver 는 밖에 열려 있기까지 하다 -->
+        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" tools:node="remove" tools:ignore="MissingClass" />
+        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" tools:ignore="MissingClass" />
     </application>
 </manifest>
