@@ -205,15 +205,18 @@
     // 이 녹음에서 어디까지 받았는지 정한다. 수업에 적어 둔 자리(pos)가 이 녹음의 것이면(첫 소리가 들어온 때가 같으면) 그 자리부터 받고,
     // 폰의 녹음이 새로 만들어진 것이면(앱을 지웠다 다시 깔았을 때 등) 적어 둔 시각 뒤의 소리부터 받는다
     function seat(j) {
-      if (j.off != null) { if (j.off < j.kept) j.off = j.kept; if (j.sent < j.off) j.sent = j.off; return; }
+      if (j.off != null) { if (j.off < j.kept) { aged(j, j.off); j.off = j.kept; } if (j.sent < j.off) j.sent = j.off; return; }
       if (!j.marks.length) return;
-      var h = job(j.rid), p = h && h.pos, t0 = j.marks[0].t, off = j.kept, from = j.marks[0].o;
+      var h = job(j.rid), p = h && h.pos, t0 = j.marks[0].t, off = j.marks[0].o, from = off;
       if (!h) return;
       if (p && Math.abs(num(p.t0) - t0) < 1000) { off = Math.min(num(p.off), j.total); from = num(p.from); }
       else if (p && num(p.end)) off = Math.min(oOf(j.marks, num(p.end)), j.total);
       j.t0 = t0; j.off = j.sent = Math.max(j.kept, off);
       if (!j.from) j.from = from;
+      aged(j, off);
     }
+    // 받기 전에 폰이 먼저 지운 소리(3일이 지났다)는 잃은 구간으로 센다. 넘기지 않은 짧은 토막도 적어 둔 자리보다 앞서 지워지므로 10초까지는 보지 않는다
+    function aged(j, off) { if (j.kept - off > 10000 * RATE) lost(j, { o: off, end: j.kept }); }
     // 이 녹음에서 다음 구간을 고를 때 쓰는 값
     function ask4(j, h) {
       var own = st.o && st.rid === j.rid ? st.o : null, seg = Math.max(10000, Math.min(300000, (Number((own && own.segSec) || h.segSec) || 180) * 1000)), fs = own && own.firstSec != null ? own.firstSec : h.firstSec;
@@ -448,8 +451,7 @@
       catch (e) {
         if (j.dead) return true;
         if (e && e.code === 'gone') {   // 폰에 그 소리가 없다(3일이 지나 폰이 지웠다). 남아 있는 데부터 받는다
-          var was = j.off; await look1(j); if (jobs[j.rid] !== j) return true;
-          if (j.off > was) { lost(j, { o: was, end: j.off }); return true; }
+          var was = j.off; await look1(j); if (jobs[j.rid] !== j || j.off > was) return true;
         }
         // 폰이 아예 답하지 않는 것(wait)은 이 구간 탓이 아니다: 몇 번이 되어도 건너뛰지 않는다
         if (!hidden() && !(e && e.code === 'wait')) j.fails++;

@@ -1315,7 +1315,7 @@
   function natStart(s, o) {
     if (!Nat) return o;
     var p = natPlan(s); o.rid = s.id; o.startAt = p.startAt; o.endAt = p.endAt; o.until = p.until;
-    o.cont = !!s.rec; o.over = s.autoEnd !== false && Date.now() > p.endAt + 60000;
+    o.cont = !!s.rec; o.over = o.cont && s.autoEnd !== false && Date.now() > p.endAt + 60000;
     return o;
   }
   // 폰에 남아 있는 녹음 하나를 어떻게 할지 알려 준다. undefined 아직 모른다 · null 지운다(없는 수업, 동의를 철회한 회원)

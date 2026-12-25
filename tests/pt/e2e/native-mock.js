@@ -88,7 +88,7 @@ function fakePhone(g, opt) {
   // 녹음 r 을 시각 t 까지 돌린다. 바뀔 때마다 그때의 상태를 알릴 것에 쌓는다(페이지가 잠들어 있으면 깨어난 뒤에 한꺼번에 들어온다)
   function run(r, t) {
     while (r && r.on && r.at < t) {
-      var c = cutAt(r.at), to = Math.min(t, edge(r.at), inf(r.until), c ? Infinity : r.sync + 600000);
+      var c = cutAt(r.at), to = Math.min(t, edge(r.at), inf(r.until), c ? Infinity : Math.max(r.at, (r.fresh || r.gap ? r.at : r.sync) + 600000));   // 끊긴 사이에 10분 표시 때가 지났으면 이어진 표시가 그것을 대신한다
       if (c) { if (!r.cut && c.k) { r.cut = c.k; r.cutAt = Math.max(c.a, r.t0); note(r); } r.gap = 1; }
       else {
         if (r.fresh || r.gap) { mark(r, r.at, r.fresh ? 'start' : 'back'); var was = r.cut; r.cut = ''; r.cutAt = 0; if (was || r.fresh) { r.fresh = r.gap = 0; note(r); } r.fresh = r.gap = 0; }

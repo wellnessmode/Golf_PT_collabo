@@ -267,7 +267,11 @@ test('폰이 답하지 않으면 기다리고 건너뛰지 않는다. 한 구간
 });
 test('폰이 먼저 지운 소리(3일)는 잃은 것으로 세고 남은 데부터 받는다', async () => {
   const app = await begin(); app.room = false; await adv(400000); assert.strictEqual(app.rows.length, 0, '대기열이 찼으면 폰에 둔다'); assert.strictEqual(X.Rec.syncing('a1'), false, '그렇다고 수업을 붙잡지는 않는다'); P.d.recs.a1.kept = 1920000; P.save(); app.room = true; await adv(40000);
-  assert.strictEqual(app.lost.length, 0, '폰이 알려 준 자리부터 받으면 된다'); assert.strictEqual(app.rows[0].i.o, 1920000);
+  assert.deepStrictEqual(app.lost.map((x) => [x.o, x.len]), [[0, 1920000]]); assert.strictEqual(app.rows[0].i.o, 1920000);
+  // 앱을 켤 때 폰이 지웠다: 수업에 적어 둔 자리와 남아 있는 첫 소리 사이를 잃은 것으로 센다. 받던 중에 지워진 것을 알았을 때(gone)도 한 번만 센다
+  const b = await begin(); await adv(35000); await asleep(20 * 60000); clock.map.clear(); const r = P.d.recs.a1; b.add('b2'); P.handle({ id: 9e9, m: 'stop', a: { rid: 'a1' } }); r.kept = 9600000; P.save(); b.ss.a1.endAt = clock.now; b.ss.a1.status = 'draft';
+  open(); await run(X.Rec.host(b.host())); await adv(4000); assert.deepStrictEqual(b.lost.map((x) => [x.o, x.len]), [[480000, 9600000 - 480000]]); assert.strictEqual(b.rows.filter((x) => x.i.o >= 480000)[0].i.o, 9600000); assert.strictEqual(P.rec('a1'), null);
+  const c = await begin(); await adv(35000); c.save = 'hang'; await adv(180000); assert.strictEqual(c.calls, 2); P.d.recs.a1.kept = 480000 + 5 * 16000; P.save(); c.save = 'ok'; c.wait.splice(0).forEach((f) => f()); await adv(3000); assert.strictEqual(c.lost.length, 0, '짧은 토막은 세지 않는다');
 });
 test('일부러 껐다 켜면 공백이 아니고, 죽었다 살아나면 공백이다', async () => {
   const app = await begin(), R = X.Rec, s = app.ss.a1; await adv(50000); s.rec = false; await run(R.stop(s)); assert.strictEqual(R.gapMs(), 0); await adv(60000); assert.deepStrictEqual(secs(app), [30, 20]);
@@ -318,7 +322,7 @@ test('상태 묻기: 막대가 보이면 1초에 네 번, 아니면 1초, 숨으
   near(await rate(20000), 1, 0.1); near(await rate(20000, () => X.Rec.level()), 4, 0.4); hid = true; fire('visibilitychange'); near(await rate(60000), 0.1, 0.05);
 });
 test('말로 기록: 수업 녹음 중에는 폰의 그 시간 소리를 쓰고, 마이크를 또 열지 않는다', async () => {
-  const app = await begin(), R = X.Rec; await adv(20000); assert.strictEqual(await run(R.clipStart({ maxMs: 120000 })), true); assert.strictEqual(R.clipOn(), true); assert.ok(R.clip); const t = clock.now; await adv(14000); assert.strictEqual(app.rows.length, 1); assert.ok(P.rec('a1').freed || 0 <= 20000 * 16, '말로 기록이 쓰는 소리는 지우지 않는다');
+  const app = await begin(), R = X.Rec; await adv(20000); assert.strictEqual(await run(R.clipStart({ maxMs: 120000 })), true); assert.strictEqual(R.clipOn(), true); assert.ok(R.clip); const t = clock.now; await adv(14000); assert.strictEqual(app.rows.length, 1); assert.ok((P.rec('a1').freed || 0) <= 20000 * 16, '말로 기록이 쓰는 소리는 지우지 않는다');
   const b = await run(R.clipStop()); assert.strictEqual(b.type, 'audio/mp4'); assert.strictEqual(R.clipOn(), false); assert.strictEqual(gum, 0); const c = P.calls('pack').filter((x) => x.a.len !== 480000).pop().a; near(c.off / 16, t - 300 - P.rec('a1').marks[0].t, 60); near(c.len / 16, 14500, 700); await adv(3000); assert.strictEqual(P.rec('a1').freed, 480000, '그 뒤에는 지운다');
   assert.strictEqual(await run(R.clipStop()), null);
   // 정한 길이가 되면 저절로 멈추고, 멈춘 녹음을 돌려준다
@@ -343,6 +347,44 @@ test('공유 · 저장 · 화면 켜 두기: 그만두면 false, 같은 말은 �
 });
 test('아이폰 폰(다른 길 · 소리 없는 녹음은 목록에 없다)에서도 같다', async () => {
   const app = await begin({ phone: { os: 'ios' } }); assert.strictEqual(X.Rec.os, 'ios'); await adv(250000); assert.deepStrictEqual(secs(app), [30, 180]); assert.strictEqual(P.rec('a1').kept, 210 * 16000); const s = app.ss.a1; s.endAt = clock.now; const p = X.Rec.stop(s); s.status = 'draft'; await run(p); await adv(3000); joined(app, 'a1', 0); assert.strictEqual(P.rec('a1'), null);
+});
+// 아무 순서로나 끊고 · 재우고 · 다시 열고 · 저장을 막고 · 껐다 켠다. 씨앗이 같으면 같은 순서다(SEEDS=1-300 으로 더 돌려 볼 수 있다)
+test('아무 일이 어떤 순서로 겹쳐도: 소리는 빠짐없이 한 번씩만, 맞는 시각으로 넘어가고 공백이 맞다', async () => {
+  const [from, to] = (process.env.SEEDS || '1-8').split('-').map(Number), M = 60000;
+  for (let seed = from; seed <= to; seed++) {
+    let x = seed * 7919 + 13; const rnd = () => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x / 0x7fffffff; }, int = (a, b) => Math.floor(a + rnd() * (b - a)), pick = (l) => l[int(0, l.length)], did = [];
+    const app = fresh({ phone: { os: pick(['android', 'ios']) } }), s = app.add('a1', { planMin: pick([20, 30, 50]) }), say = (m) => 'SEEDS=' + seed + '-' + seed + ' (' + did.join(' ') + ') ' + m; let last, again = 0;
+    const snap = () => { if (P.d.recs.a1) { P.state(); last = JSON.parse(JSON.stringify(P.d.recs.a1)); } };   // 폰이 정말 녹음한 것
+    const rec = async (cont) => { assert.ok(await run(X.Rec.start(startOpt(app, 'a1', { cont, over: cont && clock.now > app.end(s) + M }))), say('켜기')); if (X.Rec.isOn()) { s.recN = X.Rec.pos() || s.recN; s.rec = true; } };
+    const reopen = async () => { app.wait = []; open(); await run(X.Rec.host(app.host())); await rec(true); };
+    await run(X.Rec.host(app.host())); await rec(false);
+    for (let i = int(4, 14); i > 0 && clock.now < app.end(s) + 30 * M; i--) {
+      const k = pick(['adv', 'adv', 'adv', 'sleep', 'sleep', 'cut', 'cut', 'reload', 'reload', 'kill', 'save', 'fail', 'off', 'drowsy', 'plan']); did.push(k);
+      if (k === 'adv') await adv(int(1000, 4 * M));
+      else if (k === 'sleep') await asleep(int(1000, 15 * M));
+      else if (k === 'cut') { P.cut(pick(['call', 'busy', 'route']), int(0, 5000), int(200, M)); await adv(int(500, 70000)); }
+      else if (k === 'reload') { clock.now += pick([0, int(0, 7 * M)]); P.tick(); await reopen(); }
+      else if (k === 'kill') { P.kill(); clock.now += int(1000, 3 * M); await reopen(); }
+      else if (k === 'save') { app.save = pick(['no', 'hang']); await adv(int(1000, 3 * M)); app.save = 'ok'; app.wait.splice(0).forEach((f) => f()); }
+      else if (k === 'fail') { P.fail(pick(['pack', 'read', 'free', 'state', 'list', 'mics']), 'err', int(1, 5)); await adv(int(1000, M)); }
+      else if (k === 'off' && X.Rec.isOn()) { await run(X.Rec.stop(s)); s.rec = false; await adv(int(100, M)); snap(); s.rec = undefined; again = Math.floor(last.total); await rec(false); }
+      else if (k === 'drowsy') { await drowsy(int(1, 6)); hid = false; fire('visibilitychange'); await flush(); }
+      else if (k === 'plan') s.planMin += 5;
+      snap(); if (!X.Rec.isOn()) await rec(true);
+    }
+    ['pack', 'read', 'free', 'state', 'list', 'mics'].forEach((m) => P.fail(m, ''));
+    // 끝낸다: 직접, 또는 예정 종료 1분 뒤에 저절로(밀린 소리를 다 받은 뒤)
+    const auto = rnd() < 0.3 || clock.now > app.end(s) + M; if (auto) { await adv(Math.max(0, app.end(s) + 61000 - clock.now)); for (let i = 0; i < 90 && X.Rec.syncing('a1'); i++) await adv(1000); }
+    s.endAt = auto ? app.end(s) : clock.now; snap(); await run(X.Rec.stop(s)); snap(); s.status = 'draft'; const gap = X.Rec.gapMs(); await adv(M);
+    const marks = NT().marksOf(last.marks), lim = Math.min(last.total, NT().oOf(marks, s.endAt + M)), g = last.segs, end = g[g.length - 1].t + (last.total - g[g.length - 1].o) / 16; let at = 0, real = 0;
+    app.rows.forEach((r) => {
+      assert.ok(r.i.o >= at && r.i.o - at <= 24000, say('겹치거나 빠진 소리 ' + at + ' → ' + r.i.o)); at = r.i.o + r.i.len; near(r.i.at, NT().tOf(marks, r.i.o), 1100, say('구간의 시각'));
+      const l = NT().gapsOf(marks, r.i.o).filter((m) => m.o > r.i.o && m.o < at); assert.ok(l.every((m) => m.ms < 3000), say('길게 끊긴 자리를 넘은 구간')); near(l.reduce((a, m) => a + m.ms, 0), r.i.mutedMs, 2, say('mutedMs'));
+    });
+    assert.ok(lim - at <= 24000 && at - lim < 32000, say('끝 ' + at + ' / ' + lim)); assert.strictEqual(app.lost.length, 0, say('잃은 구간')); assert.strictEqual(P.rec('a1'), null, say('폰에 남은 녹음'));
+    for (let i = 1; i < g.length; i++) if (g[i].o > again) real += Math.max(0, Math.min(s.endAt, g[i].t) - Math.min(s.endAt, g[i - 1].t + (g[i].o - g[i - 1].o) / 16));
+    near(gap, real + (s.endAt - end > 2000 ? s.endAt - end : 0), 2200, say('공백'));
+  }
 });
 test('물러나기(다른 창이 이어받음): 폰의 녹음은 그대로 둔다', async () => {
   const app = await begin(); await adv(20000); X.Rec.detach(); const n = P.log.length; await adv(60000); assert.strictEqual(X.Rec.isOn(), false); assert.strictEqual(P.log.length, n); assert.strictEqual(P.rec('a1').on, true); assert.strictEqual(app.rows.length, 0);

@@ -11,8 +11,8 @@ require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수�
   const joined = (l) => l.every((x, i) => i === 0 ? x.off === 0 : x.off === l[i - 1].off + l[i - 1].len);
   t.secrets.texts = D.words(D.SEG1).concat(D.words(D.SEG2));
   t.script.stt = [D.SEG1, D.SEG2].concat(Array.from({ length: 16 }, (_, i) => ({ text: (i + 3) + '번째 구간입니다. 숨 고르고 이어서 가겠습니다.' })));
-  t.script.organize = [{ json: D.LESSON_AI }, { json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }, { json: D.PLAN }];
-  await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at)] });
+  t.script.organize = [{ json: D.LESSON_AI }, { json: D.LESSON_AI }, { json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }, { json: D.PLAN }, { json: D.PLAN }];
+  await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) }), D.member17('m_c', '박회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at), D.added('m_c', 20, at)] });
 
   step('수업을 시작하면 폰의 녹음기가 켜지고, 화면은 마이크를 열지 않는다');
   const sid = await t.startLesson('m_a'); let s = await t.s(sid), c = (await phone.calls('start'))[0].a;
@@ -76,5 +76,12 @@ require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수�
   const end = await page.evaluate(() => Date.now()); await t.endLesson(); await phone.drain(s2); s = await t.waitAi(s2, 'ok', 20000); l = await phone.sent(s2);
   ok(joined(l) && Math.abs(sum(l) / SEC - (end - s.startAt) / 1000) < 4 && s.tx.length === l.length, '처음부터 끝까지 한 번씩만 보냈다', [sum(l) / SEC, (end - s.startAt) / 1000, s.tx.length, l.length]);
   await t.until(async () => !(await phone.rec(s2)), 5000, '폰의 녹음을 지움');
+
+  step('수업을 시작한 뒤 화면 쪽이 통째로 꺼졌다(녹음기는 그대로 돈다). 끝나고 한 시간 넘어 연다');
+  const s3 = await t.startLesson('m_c'); await phone.reopen(125 * 60000);
+  await t.wait(() => /^#\/review\//.test(location.hash), null, 30000, '밀린 소리를 다 받은 뒤 검토 화면'); await phone.drain(s3); s = await t.waitAi(s3, 'ok', 20000); l = await phone.sent(s3);
+  eq([s.endedBy, s.endAt - s.startAt, s.gapMs || 0, (await phone.calls('start')).length], ['auto', 50 * 60000, 0, 0], '예정 시각에 끝난 것으로 정리하고, 녹음을 새로 켜지 않는다');
+  ok(joined(l) && l.length === 18 && Math.abs(sum(l) / SEC - 51 * 60) < 2 && s.tx.length === 18, '수업 전체를 한 번씩만 보냈다', [l.length, sum(l) / SEC, s.tx.length]);
+  await t.until(async () => !(await phone.rec(s3)), 5000, '폰의 녹음을 지움');
   eq([await phone.gum(), await phone.bug()], [0, ''], '처음부터 끝까지 화면은 마이크를 열지 않았다');
 });
