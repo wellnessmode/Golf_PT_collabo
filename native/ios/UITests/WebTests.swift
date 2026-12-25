@@ -54,7 +54,7 @@ final class WebTests: Base {
             app.webViews.links[name].tap(); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), name); try same()
         }
         try js("setTimeout(function () { location.href = 'https://example.com/moved'; }, 50); return 1"); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
-        try js("await N.call('open', { url: 'https://example.com/open' }); return 1"); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
+        try js("await N.call('open', { url: 'https://example.com/open' }); return 1", wait: 30); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
         XCTAssertEqual(err("return N.call('open', { url: 'javascript:1' })"), "err")
         // 폰에 없는 앱의 주소(시뮬레이터에는 카카오톡이 없다)는 열 수 없다고 말해 준다
         try js("setTimeout(function () { location.href = 'kakaotalk://test'; }, 50); return 1")

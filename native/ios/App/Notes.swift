@@ -7,6 +7,7 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
     private static var c: UNUserNotificationCenter { .current() }
     /// 알림 서비스가 느릴 때 소리를 저장하는 줄이 기다리지 않게 따로 둔다. 차례는 그대로 지켜진다.
     private static let q = DispatchQueue(label: "ng.notes", qos: .userInitiated)
+    private static var bad = ""                    // 마지막으로 적은 실패(q 에서만)
 
     static func setup() { c.delegate = shared }
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([]) }
@@ -35,7 +36,11 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
             k.interruptionLevel = .timeSensitive; k.relevanceScore = 1
             k.threadIdentifier = "rec"
             let left = when.timeIntervalSinceNow, t = after > 0 && left > 0.1 ? UNTimeIntervalNotificationTrigger(timeInterval: left, repeats: false) : nil
-            c.add(UNNotificationRequest(identifier: id, content: k, trigger: t)) { e in if let e { state { Log.note("알림 예약 실패 \((e as NSError).code) 허용 \($0)") } }; done?(e == nil) }
+            c.add(UNNotificationRequest(identifier: id, content: k, trigger: t)) { e in
+                // 허용하지 않은 동안에는 15초마다 거절된다. 까닭이 달라질 때만 적는다
+                if let e { state { s in let t = "알림 예약 실패 \((e as NSError).code) 허용 \(s)"; q.async { if t != bad { bad = t; Log.note(t) } } } } else { q.async { bad = "" } }
+                done?(e == nil)
+            }
         }
     }
     static func hush(_ ids: [String]) {
