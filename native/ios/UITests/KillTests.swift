@@ -3,9 +3,9 @@ import XCTest
 /// 앱이 갑자기 없어졌을 때: 마지막 1초까지 남는가, 알림이 뜨는가, 이어 붙일 수 있는가
 final class KillTests: Base {
     func testKilledInBackground() throws {
-        launch(["-ngSynth", "1"]); try ready()
+        try open(["-ngSynth", "1"])
         try record("k1", start: -60); rest(2); home(); rest(35)
-        let r = mac("kill"), at = macNow
+        let r = mac("kill"), at = Double(r.split(separator: " ").dropFirst().first ?? "") ?? macNow
         say("시스템이 없앤 것처럼: " + r); XCTAssertTrue(r.hasPrefix("killed"))
         let d = disk("k1"), t0 = (d.marks.first?["t"] as? NSNumber)?.doubleValue ?? 0
         let secs = (at - t0) / 1000, got = Double(d.total) / 16000
@@ -15,8 +15,8 @@ final class KillTests: Base {
         say(String(format: "꺼진 지 %.0f초 뒤 알림이 뜸", (macNow - at) / 1000)); shot("dead-banner")
         lock(); rest(1); lock(); rest(2); shot("dead-lock")
         home(); rest(1)
-        launch(["-ngSynth", "1"]); try ready()
-        let s = try state(), l = (try js("return N.call('list')") as? [[String: Any]] ?? []).first ?? [:]
+        try open(["-ngSynth", "1"])
+        let s = try state(), l = (try js("return N.call('list')") as? [[String: Any]] ?? []).first { $0["rid"] as? String == "k1" } ?? [:]
         say("다시 켠 뒤 on=\(s["on"] ?? "") end=\(s["end"] ?? "") rid=\(s["rid"] ?? "") total=\(s["total"] ?? "") / list total=\(l["total"] ?? "") kept=\(l["kept"] ?? "")")
         XCTAssertEqual(s["on"] as? Bool, false); XCTAssertEqual(s["end"] as? String, "err"); XCTAssertEqual(s["rid"] as? String, "k1"); XCTAssertEqual(l["total"] as? Int, d.total)
         XCTAssertEqual((try js("return T.pcm('k1', 0, 16000)") as? [String: Any])?.count ?? 16000, 16000)
@@ -31,10 +31,15 @@ final class KillTests: Base {
 
     /// 사용자가 앱 전환 화면에서 밀어 껐을 때
     func testSwipedAway() throws {
-        launch(["-ngSynth", "1"]); try ready(); try record("k2"); rest(5)
+        try open(["-ngSynth", "1"]); try record("k2"); rest(5)
         let bottom = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999)), mid = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
         bottom.press(forDuration: 0.05, thenDragTo: mid, withVelocity: .slow, thenHoldForDuration: 1.2); rest(1.5); shot("switcher")
-        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.03, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)), withVelocity: .fast, thenHoldForDuration: 0)
+        // 앱 전환 화면의 우리 카드를 찾아 위로 민다. 이름으로 찾지 못하면 오른쪽 끝(가장 나중에 쓴 앱)을 민다.
+        let card = board.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'card:kr.nationalgym.pt:'")).firstMatch
+        if card.waitForExistence(timeout: 3) { say("카드를 찾음 \(card.identifier.prefix(40)) \(card.frame)"); card.swipeUp(velocity: .fast) } else {
+            say("카드를 이름으로 찾지 못함"); board.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).press(forDuration: 0.03, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.02)), withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        rest(1.5); shot("swiped")
         let at = macNow, ok = banner("녹음이 멈췄습니다", 75)
         say(String(format: "[밀어서 끔] 알림 %@, %.0f초 뒤, 앱 상태 %d", ok ? "뜸" : "안 뜸", (macNow - at) / 1000, app.state.rawValue)); shot("swiped-banner")
         XCTAssertTrue(ok)

@@ -19,7 +19,7 @@ final class WebTests: Base {
         return [g.active && g.active.state, await (await fetch('/t/kept.txt')).text(), !!navigator.serviceWorker.controller, await navigator.storage.persisted ? await navigator.storage.persisted() : null]
         """)
         say("서비스 워커 \(r)".replacingOccurrences(of: "\n", with: "")); XCTAssertEqual((r as? [Any])?[1] as? String, "남아 있음")
-        app.terminate(); launch(); try ready()
+        rest(4); app.terminate(); launch(); try ready()       // localStorage 는 웹 엔진이 조금 뒤에 디스크에 쓴다(쓰자마자 앱을 없애면 사라진다)
         let z = try js("""
         var c = !!(navigator.serviceWorker && navigator.serviceWorker.controller), t = await (await fetch('/t/kept.txt')).text();
         var b = await new Promise(function (ok) { var o = indexedDB.open('t', 1); o.onsuccess = function () { var q = o.result.transaction('s').objectStore('s').get('b'); q.onsuccess = function () { ok(q.result ? q.result.size : 0); }; }; });
@@ -61,7 +61,8 @@ final class WebTests: Base {
         func sheet(_ n: String) { XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10), n); rest(1); shot(n) }
         func close() {
             let b = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label IN {'닫기', 'Close'}")).firstMatch
-            if b.waitForExistence(timeout: 3) { b.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }; rest(1)
+            if b.waitForExistence(timeout: 2) { say("닫기 단추"); b.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap() }; rest(1.5)
+            XCTAssertFalse(app.otherElements["ActivityListView"].exists, "창이 닫혀야 한다")
         }
         app.webViews.buttons["파일 받기"].tap(); sheet("download"); close()
         try js("T.saved = ''; N.call('save', { name: '시험 기록.csv', type: 'text/csv', b64: btoa('a,b') }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("save"); close()
@@ -117,7 +118,7 @@ final class WebTests: Base {
 
     /// 견주기: 녹음하지 않을 때는 앱이 보통처럼 잠드는가(그래야 위의 결과가 녹음 덕분이라고 말할 수 있다)
     func testSleepsWithoutRecording() throws {
-        launch(["-ngBeat", "1"]); try ready(); let t0 = macNow; rest(3); home(); rest(50); app.activate(); rest(3)
+        try open(["-ngBeat", "1"]); let t0 = macNow; rest(3); home(); rest(50); front(); rest(2)
         let b = probe().filter { $0.contains("박동") }.compactMap { Double($0.split(separator: " ")[0]) }.filter { $0 >= t0 }
         let gaps = zip(b, b.dropFirst()).map { ($1 - $0) / 1000 }.filter { $0 > 2.5 }
         say("녹음하지 않고 50초 동안 화면 밖: 앱의 1초 박동이 멎은 시간 \(gaps.map { String(format: "%.1f초", $0) }), 화면 소식 " + String(decoding: http("/ticks?since=\(Int(t0))"), as: UTF8.self))

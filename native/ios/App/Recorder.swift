@@ -36,7 +36,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var notBefore = 0.0                    // 끊긴 뒤에는 이때보다 나중에 들어온 소리만 "이어짐"으로 친다
     private var visible = true, outAt = 0.0, full = false
     private let slow = DispatchQueue(label: "ng.sync", qos: .utility)      // 디스크까지 밀어 넣는 일. 오래 걸려도 녹음을 막지 않는다.
-    private var tickAt = 0.0, syncing = false
+    private var tickAt = 0.0, syncing = false, chasing = false
     private var syncO = 0, syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, zeroTries = 0
     private var l = [Float](repeating: 0, count: 9600), r = [Float](repeating: 0, count: 9600), m = [Float](repeating: 0, count: 9600)
     private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
@@ -211,13 +211,15 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         let began = Self.ms()
         if tickAt > 0, began - tickAt > 1500 { Log.note("저장하는 줄이 \(Int(began - tickAt))ms 멈췄음") }
         tickAt = began
-        drain()
+        // 폰이 느려 소리가 밀렸으면 3초씩 나눠 저장한다. 그사이에 끊김·끄기·웹의 물음이 끼어들 수 있어야 한다.
+        let dry = drain(Sound.micRate * 3)
+        if !dry, !chasing { chasing = true; core.async { [self] in chasing = false; tick() } }
         let now = Self.ms()
         if let a = ask, now - a.at > 8000 { fail("busy", "마이크에서 소리가 오지 않습니다"); return }
         guard logic.on else { return }
         if logic.cut.isEmpty {
-            // 소리가 2초 동안 오지 않으면 끊긴 것이다. 곧바로 다시 잡아 본다.
-            if now - lastAt > 2000, !opening { Log.note("소리가 2초 동안 오지 않음 오류 \(mic?.error ?? 0)"); cut(route.id.isEmpty ? "route" : "err"); tries = 0; open() }
+            // 소리가 2초 동안 오지 않으면 끊긴 것이다(밀린 것을 저장하는 중이면 아직 모른다). 곧바로 다시 잡아 본다.
+            if dry, now - lastAt > 2000, !opening { Log.note("소리가 2초 동안 오지 않음 오류 \(mic?.error ?? 0)"); cut(route.id.isEmpty ? "route" : "err"); tries = 0; open() }
             else { careful(now) }
         } else if mic != nil, !opening, retry == nil, now - openedAt > 2500 { again() }         // 잡았다고 했지만 소리가 오지 않음
         act(logic.tick(now: now))
@@ -251,15 +253,17 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         #endif
     }
 
-    private func drain() {
-        guard let q = mic else { return }
-        var host: UInt64 = 0
-        while true {
+    /// 들어와 있는 소리를 꺼내 저장한다. most = 한 번에 꺼낼 만큼. 돌려주는 값: 다 꺼냈나
+    @discardableResult private func drain(_ most: Int = .max) -> Bool {
+        guard let q = mic else { return true }
+        var host: UInt64 = 0, left = most
+        while left > 0 {
             let n = q.read(&l, &r, l.count, &host)
-            if n == 0 { break }
-            take(n, at: wall(host))
-            if mic !== q { break }
+            if n == 0 { return true }
+            take(n, at: wall(host)); left -= n
+            if mic !== q { return true }
         }
+        return false
     }
 
     /// 이어진 소리 한 조각. at = 첫 샘플이 들어온 때
@@ -386,6 +390,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             done.signal()
         }
         _ = done.wait(timeout: .now() + 2)
+        Notes.settle()
         if card.busy { Thread.sleep(forTimeInterval: 0.5) }
     }
 

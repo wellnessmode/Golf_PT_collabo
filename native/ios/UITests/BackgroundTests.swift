@@ -4,29 +4,37 @@ import XCTest
 final class BackgroundTests: Base {
     func testKeepsRecording() throws {
         let mins = Double(Base.env["NG_MINUTES"] ?? "") ?? 5
-        launch(["-ngSynth", "1"]); try ready()
+        try open(["-ngSynth", "1"])
         let t0 = macNow
         try record("bg1", end: mins * 60 + 600, until: mins * 60 + 1500)
         rest(3); shot("app-rec")
         let a = disk("bg1")
         home(); rest(4); shot("island")
-        rest(40); let b = disk("bg1"); pace("홈 화면", a, b)
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.036)).press(forDuration: 1); rest(1.5); shot("island-big")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        rest(36); let b = disk("bg1"); pace("홈 화면", a, b)
         signal("js"); rest(2)
         let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences"); other.launch()
         rest(45); let c = disk("bg1"); pace("다른 앱(설정)", b, c)
         lock(); rest(3)
         let l0 = disk("bg1")
-        lock(); rest(2); shot("lock-rec"); rest(1)             // 잠금 화면을 켜서 카드를 본다
-        signal("js")
+        lock(); rest(2); shot("lock-ask")                       // 잠금 화면을 켜서 카드를 본다. 처음에는 카드에 "실시간 현황을 허용하겠습니까"가 붙는다
+        allow(); rest(1.5); shot("lock-rec"); lock(); rest(2)
+        say("잠금 상태 " + mac("locked")); signal("js"); signal("stats")
         var last = l0, worst = 0.0
-        while macNow - t0 < mins * 60_000 { rest(min(60, max(1, (mins * 60_000 - (macNow - t0)) / 1000))); let n = disk("bg1"); worst = max(worst, abs(pace("잠금", last, n))); last = n }
-        pace("잠금 전체", l0, last)
-        signal("js"); rest(2)
-        lock(); rest(2); shot("lock-rec-late")
+        while last.now - l0.now < mins * 60_000 {
+            rest(min(60, max(1, (mins * 60_000 - (macNow - l0.now)) / 1000 + 0.2)))
+            let n = disk("bg1"), d = Double(n.total - last.total) / 16 - (n.now - last.now)
+            if abs(d) > 600 { pace("잠근 지 \(Int((n.now - l0.now) / 60_000))분", last, n) }
+            worst = max(worst, abs(d)); last = n
+        }
+        pace("잠금 전체", l0, last); say(String(format: "1분마다 잰 어긋남 가운데 가장 큰 것 %.0fms", worst))
+        say("잠금 상태 " + mac("locked")); signal("js"); signal("stats"); rest(2)
+        shot("lock-late"); lock(); rest(2); shot("lock-late2")    // 화면이 꺼져 있을 때와 켰을 때
         let end = disk("bg1")
         pace("처음부터 끝까지", a, end)
         // 돌아와서 화면(웹)이 보는 값
-        home(); rest(1); app.activate(); rest(2)
+        home(); rest(1); front()
         let s = try state()
         XCTAssertEqual(s["cut"] as? String, ""); XCTAssertEqual(s["on"] as? Bool, true)
         let marks = s["marks"] as? [[String: Any]] ?? []
@@ -44,7 +52,7 @@ final class BackgroundTests: Base {
         try packAndRead("bg1")
         let z = try js("return N.call('stop', { rid: 'bg1' })") as? [String: Any]
         XCTAssertEqual(z?["on"] as? Bool, false); XCTAssertEqual(z?["end"] as? String, "user")
-        rest(1); home(); rest(2); shot("after-stop")
+        rest(1); home(); rest(2); shot("after-stop"); front()
         let w = json("/wave?rid=bg1", wait: 300)
         say("물결 검사 \(w)".replacingOccurrences(of: "\n", with: ""))
         XCTAssertEqual(w["breaks"] as? Int, 0); XCTAssertGreaterThan(w["known"] as? Int ?? 0, 100)
