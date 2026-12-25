@@ -458,6 +458,8 @@ test('작게 녹음되는 수업: 이어지는 말소리를 그 크기로 듣고
   await begin({ phone: { scene: 'soft' } }); await adv(10 * M1); await asleep(37 * M1); await adv(4 * M1); near(clock.now - X.Rec.heard(), 5000, 5000, '방금도 말했다');
   // 켜고 18초 만에 화면을 껐다: 가장 작은 말소리의 크기는 돌아보는 사이에 받은 구간에서 처음 나온다
   await begin({ phone: { scene: 'far' } }); await adv(18000); scenes([62, 'quiet']); await asleep(80 * M1 - 18000); await decided(); const v = X.Rec.over('a1'); near(v.at, T0 + 62 * M1, 3000);
+  // 45분에 끝났고 그 뒤로는 옆 사람의 말만 훨씬 작게 들린다. 받아쓰기가 밀려 받은 구간이 하나도 없다. 예정 종료 무렵의 소리만으로 크기를 어림하면 그 말이 이 수업의 말이 되어 묻지도 않고 이어 간다
+  const q = await begin({ phone: { scene: 'talk' } }); q.room = false; await adv(10000); scenes([45, 'talk:0.2']); await asleep(65 * M1 - 10000); await decided(); const o = X.Rec.over('a1'); assert.ok(o, '옆 사람의 말로 수업이 이어진 것으로 보았다'); assert.deepStrictEqual([o.at, o.more, o.low], [T0 + 50 * M1, true, true]);
 });
 test('노래의 후렴은 다음 회원의 말이 아니다: 수업이 끝난 뒤의 음악을 말로 듣지 않는다', async () => {
   const song = []; for (let m = 50; m < 60; m += 1) song.push([m, 'verse'], [m + 0.5, 'chorus']);
