@@ -42,7 +42,7 @@ final class Probe {
         line("앱 시작 " + UIDevice.current.systemVersion + (ProcessInfo.processInfo.environment["ActivePrewarm"] == "1" ? " 미리 데움" : ""))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if UIApplication.shared.applicationState == .background { Probe.shared.line("화면 밖에서 켜짐") } }
         if UserDefaults.standard.bool(forKey: "ngBeat") { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in Probe.shared.line("박동") } }
-        for name in ["began", "ended", "endedno", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
+        for name in ["began", "ended", "endedno", "call", "hangup", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
             let c = CFNotificationCenterGetDarwinNotifyCenter()
             CFNotificationCenterAddObserver(c, nil, { _, _, n, _, _ in if let n { Probe.shared.told(String((n.rawValue as String).dropFirst(3))) } }, "ng.\(name)" as CFString, nil, .deliverImmediately)
         }
@@ -52,12 +52,14 @@ final class Probe {
         line("시험 신호 " + what)
         let c = NotificationCenter.default, s = AVAudioSession.sharedInstance()
         switch what {
-        case "began":
+        case "began", "call":
             // 시스템이 끊은 것과 같은 알림. 실제로 끊길 때처럼 마이크도 멈춘다(gear.rest).
+            Recorder.shared.onPhone = what == "call"
             c.post(name: AVAudioSession.interruptionNotification, object: s, userInfo: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.began.rawValue)])
             Recorder.shared.holdOff = true
-        case "ended", "endedno":
-            Recorder.shared.holdOff = false
+        case "ended", "endedno", "hangup":
+            // hangup = 통화가 끝났다고 하는데 마이크는 아직 잡히지 않는다
+            Recorder.shared.onPhone = false; Recorder.shared.holdOff = what == "hangup"
             c.post(name: AVAudioSession.interruptionNotification, object: s, userInfo: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.ended.rawValue), AVAudioSessionInterruptionOptionKey: NSNumber(value: what == "ended" ? 1 : 0)])
         case "reset": c.post(name: AVAudioSession.mediaServicesWereResetNotification, object: s)
         case "route", "plug", "unplug":

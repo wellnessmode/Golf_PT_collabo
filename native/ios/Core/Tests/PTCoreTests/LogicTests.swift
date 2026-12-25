@@ -47,6 +47,24 @@ final class LogicTests: XCTestCase {
         _ = l.finish("until", now: t0 + 1000); XCTAssertEqual([l.rid, l.end], ["c", "until"]); l.forget("c"); XCTAssertEqual([l.rid, l.end], ["", ""])
     }
 
+    /// 통화가 길어 세 번을 다 알린 뒤에 통화가 끝났는데도 이어지지 않으면, 그리고 끊긴 채로 화면을 떠나면 처음부터 다시 센다
+    func testRemindAndAway() {
+        let l = RecLogic(); _ = l.begin("r", Plan(), now: t0)
+        XCTAssertEqual(l.remind("err", now: t0 + 1_000), []); XCTAssertEqual(l.away(now: t0 + 1_000), [])       // 끊기지 않았으면 할 말이 없다
+        _ = l.broke("call", at: t0 + 10_000, now: t0 + 10_000)
+        var a = l.remind("err", now: t0 + 610_000)
+        XCTAssertEqual(says(a), ["cut1": 3, "cut2": 63, "cut3": 183]); XCTAssertEqual(note(a, "cut1"), .cut("err")); XCTAssertTrue(a.contains(.tell))
+        XCTAssertEqual(l.cut, "err"); XCTAssertEqual(l.cutAt, t0 + 10_000)                                       // 끊긴 때는 그대로다
+        a = l.broke("busy", at: t0 + 612_000, now: t0 + 612_000)                                                 // 까닭이 밝혀지면 남은 것의 글만 바꾼다
+        XCTAssertEqual(says(a), ["cut1": 1, "cut2": 61, "cut3": 181]); XCTAssertEqual(l.cutAt, t0 + 10_000)
+        a = l.away(now: t0 + 700_000)
+        XCTAssertEqual(says(a), ["cut1": 3, "cut2": 63, "cut3": 183]); XCTAssertEqual(note(a, "cut3"), .cut("busy")); XCTAssertFalse(a.contains(.tell))
+        XCTAssertTrue(hushed(l.back(at: t0 + 800_000, now: t0 + 800_000)).isSuperset(of: RecLogic.cuts)); XCTAssertEqual(l.gap, 790_000)
+        _ = l.wrote(real: false, now: t0 + 860_000); XCTAssertTrue(l.mute)
+        XCTAssertEqual(says(l.away(now: t0 + 900_000)), ["mute": 3, "mute2": 63, "mute3": 183])                  // 소리 없음도 같다
+        XCTAssertEqual(hushed(l.wrote(real: true, now: t0 + 901_000)), Set(RecLogic.mutes)); XCTAssertEqual(l.away(now: t0 + 902_000), [])
+    }
+
     func testMute() {
         let l = RecLogic(); _ = l.begin("r", Plan(), now: t0)
         XCTAssertEqual(says(l.wrote(real: false, now: t0 + 59_000)), ["dead": 60])
