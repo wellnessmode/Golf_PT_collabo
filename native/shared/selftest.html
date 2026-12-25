@@ -44,7 +44,7 @@
   'use strict';
   var N = g.NGNative, $ = function (id) { return document.getElementById(id); };
   var q = new URLSearchParams(location.search), rid = q.get('rid') || 'selftest';
-  var T = g.T = { born: Date.now(), id: Math.random().toString(36).slice(2, 8), ev: [], tick1: [], tick4: [], last: null };
+  var T = g.T = { born: Date.now(), id: Math.random().toString(36).slice(2, 8), ev: [], tick1: [], tick4: [], life: [], last: null };
 
   function log(t) { var p = $('log'); p.textContent = new Date().toTimeString().slice(0, 8) + ' ' + t + '\n' + p.textContent.slice(0, 6000); }
   /** 다리를 부른다. 실패해도 던지지 않고 {err, msg} 로 준다 */
@@ -54,6 +54,8 @@
   /* 이 화면의 시계가 얼마나 자주 도는지 잰다. 화면이 꺼지거나 앱이 뒤로 가면 드물어진다 */
   setInterval(function () { T.tick1.push(Date.now()); if (T.tick1.length > 8000) T.tick1.shift(); }, 1000);
   setInterval(function () { T.tick4.push(Date.now()); if (T.tick4.length > 30000) T.tick4.shift(); }, 250);
+  /* 웹뷰가 보이지 않는 화면을 재우고 깨운 때 */
+  ['visibilitychange', 'freeze', 'resume'].forEach(function (n) { document.addEventListener(n, function () { T.life.push([n === 'visibilitychange' ? document.visibilityState : n, Date.now()]); }); });
   /** from~to 사이에 시계가 몇 번 돌았고 가장 길게 쉰 것이 몇 ms 인가 */
   T.beat = function (from, to) {
     function f(a) { var x = [from].concat(a.filter(function (t) { return t >= from && t <= to; }), [to]), d = []; for (var i = 1; i < x.length; i++) d.push(x[i] - x[i - 1]); d.sort(function (p, r) { return p - r; }); return { n: x.length - 2, mid: d[d.length >> 1], max: d[d.length - 1] }; }
@@ -75,9 +77,9 @@
   T.pack = async function (id, off, len, name) {
     var t = performance.now(), r = await N.call('pack', { rid: id, off: off, len: len }), ms = Math.round(performance.now() - t), u = b64(r.b64);
     if (name) await fetch('/blob?name=' + encodeURIComponent(name), { method: 'POST', body: u });
-    var C = g.OfflineAudioContext || g.webkitOfflineAudioContext, c = new C(1, 16000, 16000), d = await c.decodeAudioData(u.buffer.slice(0)), x = d.getChannelData(0), pk = 0;
-    for (var i = 0; i < x.length; i++) if (Math.abs(x[i]) > pk) pk = Math.abs(x[i]);
-    return { off: r.off, len: r.len, type: r.type, bytes: u.length, ms: ms, back: x.length, rate: d.sampleRate, pk: +pk.toFixed(3) };
+    var C = g.OfflineAudioContext || g.webkitOfflineAudioContext, c = new C(1, 16000, 16000), d = await c.decodeAudioData(u.buffer.slice(0)), x = d.getChannelData(0), pk = 0, a = -1, z = -1;
+    for (var i = 0; i < x.length; i++) { var v = Math.abs(x[i]); if (v > pk) pk = v; if (v > 0.05) { if (a < 0) a = i; z = i; } }      // a, z: 크기 0.05 를 넘는 첫 자리와 끝자리
+    return { off: r.off, len: r.len, type: r.type, bytes: u.length, ms: ms, back: x.length, rate: d.sampleRate, pk: +pk.toFixed(3), a: a, z: z };
   };
 
   function hhmm(ms) { var s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }

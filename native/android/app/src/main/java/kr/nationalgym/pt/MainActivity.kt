@@ -147,7 +147,8 @@ class MainActivity : Activity() {
             userAgentString = "$userAgentString NGPT/${BuildConfig.VERSION_NAME}"
         }
         if (Variant.inspect(this)) WebView.setWebContentsDebuggingEnabled(true)
-        // 화면에 보이지 않아도 웹 화면을 앱만큼 중요하게 둔다. 수업 중 받아쓰기를 계속 보낼 수 있게.
+        // 화면에 보이지 않아도 웹 화면의 프로세스를 앱만큼 중요하게 둔다. 돌아왔을 때 처음부터 다시 열리지 않게.
+        // (보이지 않는 동안 웹 화면의 시계는 웹뷰가 따로 재운다. 녹음은 그것과 상관없이 이어진다)
         w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         w.webViewClient = client
         w.webChromeClient = chrome
