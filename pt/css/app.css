@@ -201,6 +201,8 @@ input::placeholder, textarea::placeholder { color: var(--ph); }
 .ob-brand { padding: 4px 4px 16px; }
 .ob-brand h1 { margin: 4px 0 8px; font-size: 30px; }
 .boot { padding: 48px 20px; color: var(--tx-2); }
+.boot .slow { visibility: hidden; margin-top: 14px; font-size: 14px; animation: boot-slow 0s 10s forwards; }   /* 저장소가 답하지 않으면 '여는 중'이 1분 넘게 간다: 10초가 지나면 할 일을 알린다 */
+@keyframes boot-slow { to { visibility: visible; } }
 
 /* ---------- 오늘 ---------- */
 .eyebrow { font-size: 13px; font-weight: 700; color: var(--tx-2); margin: 0 !important; }
