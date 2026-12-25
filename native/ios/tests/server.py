@@ -6,7 +6,7 @@
 시험:  POST /run?wait=초   화면에서 돌릴 글    GET /disk?rid=           밖에서 본 녹음 파일의 길이
        GET /wave?rid=      정해진 소리(500Hz)가 한 샘플도 빠지지 않았는지    GET /ticks  화면이 멎은 때    GET /probe  앱의 기록
        POST /do?w=…        맥에서 할 일(시뮬레이터 다루기)                   POST /say   작업 기록에 한 줄"""
-import array, base64, glob, json, math, operator, os, queue, re, select, shutil, socket, subprocess, sys, threading, time, urllib.parse
+import array, base64, glob, json, math, operator, os, plistlib, queue, re, select, shutil, socket, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -125,6 +125,22 @@ def board(name, secs):
     with open(os.path.join(OUT, 'board-%d.log' % len(glob.glob(os.path.join(OUT, 'board-*.log')))), 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')
     return '\n   '.join(x[:900] for x in out) + (' 오류 ' + p.stderr.strip()[:200] if p.returncode else '')
 
+def slept(secs):
+    """지난 secs 초 가운데 시스템(RunningBoard)이 화면(웹) 프로세스를 재우기로 한 동안(초). 시뮬레이터는 실제로 재우지는 않지만 정한 것은 기록에 남는다."""
+    now = time.time(); v = []
+    try:
+        p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % (secs + 60), '--info', '--style', 'compact', '--predicate',
+                            'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND eventMessage CONTAINS "WebKit.WebContent" AND eventMessage CONTAINS "Calculated state for"'],
+                           capture_output=True, text=True, timeout=180)
+    except subprocess.TimeoutExpired: return '-1 180초 안에 읽지 못함'
+    for x in p.stdout.splitlines():
+        m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d+).*Calculated state for .*?: ([\w-]+) \(role', x)
+        if m: v.append((time.mktime(time.strptime(m[1], '%Y-%m-%d %H:%M:%S')) + float('0.' + m[2]), 'uspend' in m[3]))
+    a, off = now - secs, 0.0
+    for (t, s), (u, _) in zip(v, v[1:] + [(now, 0)]):
+        if s: off += max(0, min(u, now) - max(t, a))
+    return '%.1f 바뀐 횟수 %d' % (off, sum(1 for t, s in v if t > a)) if v else '-1 기록이 없음'
+
 def who(secs):
     """앱을 켜고 끈 것이 누구인지: 시스템의 기록에서 그 줄만(누가 앱을 다시 켰는지 알 수 없을 때 본다)"""
     app = 'eventMessage CONTAINS "app<%s("' % APP
@@ -185,6 +201,17 @@ def do(w, q, body):
     if w == 'locked':                    # 1 = 잠김 / 화면 꺼짐
         o = sim('spawn', UDID, 'notifyutil', '-g', 'com.apple.springboard.lockstate', '-g', 'com.apple.springboard.hasBlankedScreen')[1]
         return ' '.join(x.split('springboard.')[-1] for x in o.splitlines())
+    if w == 'slept': return slept(int(q.get('secs', 60)))
+    if w == 'place':                     # 폰의 "파일" 앱(나의 iPhone)에 파일을 하나 둔다
+        out = []
+        for g in glob.glob(os.path.expanduser('~/Library/Developer/CoreSimulator/Devices/%s/data/Containers/Shared/AppGroup/*' % UDID)):
+            try: name = plistlib.load(open(g + '/.com.apple.mobile_container_manager.metadata.plist', 'rb')).get('MCMMetadataIdentifier', '')
+            except (OSError, ValueError): continue
+            if name == 'group.com.apple.FileProvider.LocalStorage':
+                os.makedirs(g + '/File Provider Storage', exist_ok=True)
+                with open(g + '/File Provider Storage/' + os.path.basename(q['f']), 'wb') as f: f.write(body)
+                out.append('ok')
+        return ' '.join(out) or '둘 자리를 찾지 못함'
     if w == 'board': return board(q.get('n', ''), int(q.get('secs', 60)))
     if w == 'listen':
         p = int(q['p']); extra[p] = ThreadingHTTPServer(('127.0.0.1', p), H); threading.Thread(target=extra[p].serve_forever, daemon=True).start(); return 'ok'

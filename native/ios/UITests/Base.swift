@@ -34,6 +34,8 @@ class Base: XCTestCase {
     }
     /// 시스템이 앱이나 화면(웹)을 재우려 했는지. 시뮬레이터는 앱을 실제로 재우지 않지만 재우려던 때는 시스템의 기록에 남는다.
     func sleepy(_ n: String, since t: Double) { say("시스템의 기록(\(n)) " + mac("board", ["n": n, "secs": String(Int((macNow - t) / 1000) + 5)], wait: 200)) }
+    /// since 부터 지금까지 시스템이 화면(웹)을 재우기로 한 시간(초). 읽지 못하면 -1
+    func webSlept(since t: Double) -> Double { Double(mac("slept", ["secs": String(Int((macNow - t) / 1000))], wait: 200).split(separator: " ").first ?? "") ?? -1 }
     /// 앱에 시험 신호를 보낸다(다윈 알림은 시뮬레이터 안의 모든 앱에 닿는다)
     func signal(_ n: String) { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("ng.\(n)" as CFString), nil, nil, true) }
     func shot(_ n: String) {
@@ -100,9 +102,11 @@ class Base: XCTestCase {
     func lock() { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) }
     func rest(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
 
-    /// 알림 배너가 뜨기를 기다린다
+    /// 알림 배너가 뜨기를 기다린다(다 내려온 뒤에 그림을 찍도록 잠깐 더 기다린다)
     func banner(_ text: String, _ wait: Double) -> Bool {
-        board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.waitForExistence(timeout: wait)
+        let ok = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.waitForExistence(timeout: wait)
+        if ok { rest(0.7) }
+        return ok
     }
 
     /// 두 때 사이에 저장된 샘플 수를 흐른 시간과 견준다(맥이 파일 크기를 밖에서 잰 값).
