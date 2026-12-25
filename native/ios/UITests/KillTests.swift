@@ -24,7 +24,7 @@ final class KillTests: Base {
         // 같은 이름으로 다시 켜면 뒤에 이어진다
         let b = try record("k1"); XCTAssertGreaterThanOrEqual(b["total"] as? Int ?? 0, d.total); rest(3)
         let m = (try state())["marks"] as? [[String: Any]] ?? []
-        XCTAssertEqual(m.map { $0["k"] as? String ?? "" }, ["start", "start"]); XCTAssertEqual(m.last?["o"] as? Int, d.total)
+        XCTAssertEqual(kinds(m), ["start", "start"]); XCTAssertEqual(m.last { $0["k"] as? String == "start" }?["o"] as? Int, d.total)
         let z = try js("return N.call('stop', { rid: 'k1' })") as? [String: Any]; XCTAssertEqual(z?["end"] as? String, "user")
         // 일부러 끈 뒤에는 알림이 오지 않는다
         if Base.full { home(); XCTAssertFalse(banner("녹음이 멈췄습니다", 65)); say("일부러 끈 뒤 65초 동안 알림 없음") }

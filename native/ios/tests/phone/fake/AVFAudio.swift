@@ -59,7 +59,6 @@ public final class AVAudioSession {
     public var sampleRate: Double { fk.hwRate }
     public func soon(_ f: @escaping () -> Void) { DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { f(); if self.hush { self.settle() } else { self.rerouted() } } }
     public func setPreferredInput(_ p: AVAudioSessionPortDescription?) throws { preferred = p; if held != nil { soon { self.held = nil }; return }; settle() }
-    public var preferredInputNumberOfChannels: Int { asked }
     public func setPreferredInputNumberOfChannels(_ n: Int) throws {
         if lazy, n != asked { soon { self.asked = n }; return }
         asked = n; settle()

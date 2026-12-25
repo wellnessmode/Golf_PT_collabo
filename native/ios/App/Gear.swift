@@ -38,6 +38,7 @@ final class Gear {
     private let s = AVAudioSession.sharedInstance()
     private var want = ""                         // 고른 마이크. 비었으면 스스로 고른다
     private var known = [String: String]()        // 전에 본 무선 헤드셋: id → 이름
+    private var asked = 0                         // 시스템에 부탁해 둔 채널 수. 바뀔 때만 다시 부탁한다(부탁이 "마이크가 바뀌었다"는 말을 부르고, 그 말이 또 부탁을 부르지 않게)
 
     enum Failed: Error { case why(String) }
     struct Open { let mic: Mic; let base: String; let channels: Int; let route: Route; let most: Int; let rate: Double }      // base·channels = 만들 때 꽂혀 있던 마이크와 채널 수, route = 켠 뒤의 마이크, most = 그것이 줄 수 있는 채널 수, rate = 하드웨어의 빠르기
@@ -101,8 +102,7 @@ final class Gear {
         try? s.setPreferredSampleRate(Double(Sound.micRate))
         try? s.setPreferredIOBufferDuration(0.08)
         try s.setActive(true)
-        choose()
-        try? s.setPreferredInputNumberOfChannels(min(2, max(1, s.maximumInputNumberOfChannels)))
+        choose(anew: true)
         // 만들 때의 채널 수만큼만 듣는다. 시스템은 마이크와 채널 수를 조금 뒤에, 켜는 사이에 바꾸기도 한다. 그래서 켜기 전의 것을 적어 둔다: 녹음기가 달라진 것을 알아보고 새로 잡는다(rerouted)
         let base = route().id, n = count, m = try Mic(channels: n)
         #if DEBUG
@@ -141,13 +141,13 @@ final class Gear {
         for t in [AVAudioSession.Port.usbAudio, .lineIn, .headsetMic, .builtInMic] { if let x = a.first(where: { $0.portType == t }) { return x } }
         return a.first
     }
-    private func choose() {
+    private func choose(anew: Bool = false) {
         if let x = pick(s.availableInputs ?? []), s.preferredInput?.uid != x.uid {
             do { try s.setPreferredInput(x) } catch { Log.note("마이크 고르기 실패 \((error as NSError).code)") }
         }
         // 채널은 둘까지 달라고 한다. 마이크가 늦게 바뀌었으면 앞의 마이크에 맞춰 하나만 달라고 해 둔 것이 남아 있다
         let n = min(2, max(1, s.maximumInputNumberOfChannels))
-        if s.preferredInputNumberOfChannels != n { try? s.setPreferredInputNumberOfChannels(n) }
+        if anew || n != asked { asked = n; try? s.setPreferredInputNumberOfChannels(n) }
     }
     private func route() -> Route {
         #if DEBUG

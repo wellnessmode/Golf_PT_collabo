@@ -135,7 +135,9 @@ DispatchQueue.global().async {
         if opt.contains("mid") { expect(start(), "켜져야 한다"); rest(3); say("44.1kHz 로 바뀜"); s.outRate = 44100; s.rerouted() } else { s.outRate = 44100; s.settle(); expect(start(), "켜져야 한다") }
         rest(6); print(stamp(), "  마지막 조각 \(fk.last)"); expect(fk.last > 4096, "흉내가 바르지 않다"); whole()
     case "plug":            // 녹음 중에 두 채널 수신기를 꽂는다
-        s.lazy = opt.contains("lazy"); s.hush = opt.contains("hush"); expect(start(), "켜져야 한다"); rest(2); if bg { lock(); rest(1) }; plug(usb); rest(4)
+        s.lazy = opt.contains("lazy"); s.hush = opt.contains("hush"); expect(start(), "켜져야 한다"); rest(2); if bg { lock(); rest(1) }; if s.hush { rest(4) }
+        if opt.contains("held") { s.held = s.ports[0]; plug(usb); s.soon { s.held = nil } } else if opt.contains("mum") { say("수신기를 꽂음(아무 말 없이)"); s.ports.append(usb); s.settle() } else { plug(usb) }
+        rest(opt.contains("mum") ? 9 : 4)
         if opt.contains("open") { for _ in 0 ..< 4 { s.rerouted(); rest(0.3) }; whole(); unlock(); rest(3) }     // 잠근 동안에는 새것이 모두 거절되고, 앱을 열면 된다
         whole(); both()
     case "plugged":         // 처음부터 꽂고 켠다

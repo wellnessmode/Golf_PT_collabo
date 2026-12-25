@@ -43,13 +43,14 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private let slow = DispatchQueue(label: "ng.sync", qos: .utility)      // 디스크까지 밀어 넣는 일. 오래 걸려도 녹음을 막지 않는다.
     private var tickAt = 0.0, syncing = false, chasing = false
     private var syncO = 0, syncT = 0.0             // 마지막 시각 표시: syncO 번째 샘플이 syncT 에 들어왔다
-    private var syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, zeroTries = 0
+    private var syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, lookAt = 0.0, zeroTries = 0
     private var l = [Float](repeating: 0, count: 9600), r = [Float](repeating: 0, count: 9600), m = [Float](repeating: 0, count: 9600)
     private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
 
     static let keepMs = 3 * 86_400_000.0           // 동의서에 적은 기간
     /// 폰에 남은 공간(바이트): 이만큼은 있어야 켠다 · 이보다 적으면 멈춘다(1분에 2MB 씩 쓴다. 웹 앱이 수업을 마무리할 자리는 남긴다) · 이만큼 생기면 이어 간다
     static let roomStart = 80 << 20, roomLeast = 30 << 20, roomBack = 45 << 20
+    private static let lookEvery = 5_000.0        // 지금 마이크를 견주는 간격(ms)
     private static let last = "last"               // 앱이 갑자기 꺼졌는지 다음에 켤 때 알아보는 표시
 
     private override init() {
@@ -286,6 +287,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         guard logic.on else { return }
         if now - newsAt >= 15_000 { act([.watch]) }
         if now - cardAt >= 20_000 { act([.card]) }
+        if now - lookAt >= Recorder.lookEvery { lookAt = now; compare() }
         if now - syncAt >= 10_000 { syncAt = now; flush() }
         if now - diskAt >= 10_000 {
             diskAt = now; let left = room()
@@ -321,8 +323,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             let n = q.read(&l, &r, l.count, &host)
             if n == 0 { return true }
             if first {
-                first = false; Log.note("한 조각 \(q.piece)")
-                for d in [1.0, 5] { core.asyncAfter(deadline: .now() + d) { [weak self] in self?.look() } }      // 켠 뒤에 마이크나 채널 수가 아무 말 없이 바뀌었을 수 있다
+                first = false; lookAt = Self.ms() - Recorder.lookEvery + 1000; Log.note("한 조각 \(q.piece)")       // 켜는 사이에 바뀌었을 수 있으니 1초 뒤에 견준다
             }
             let from = NGHostMs(host), dup = both > from ? min(n, Int((both - from) * 48)) : 0
             heard = from + Double(n) / 48; left -= n
@@ -509,8 +510,10 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     @objc private func onRoute(_ n: Notification) {
         core.async { self.look() }
     }
-    /// 지금 어떤 마이크인지 시스템에 물어, 듣고 있는 것이 다른 마이크로 켠 것이면 새로 잡는다
-    private func look() { if logic.on || ask != nil { gear.rechoose(nil) { r, ch in self.core.async { self.rerouted(r, ch) } } } }
+    /// 지금 어떤 마이크인지 시스템에 물어, 듣고 있는 것이 다른 마이크로 켠 것이면 새로 잡는다.
+    /// 시스템은 마이크나 채널 수를 조금 늦게, 때로는 말없이 바꾼다. 그래서 1초 뒤에 한 번 더, 그 뒤로는 5초마다 견준다(tick).
+    private func look() { lookAt = Self.ms() - Recorder.lookEvery + 1000; compare() }
+    private func compare() { if logic.on || ask != nil { gear.rechoose(nil) { r, ch in self.core.async { self.rerouted(r, ch) } } } }
     private func rerouted(_ r: Route, _ ch: Int) {
         guard logic.on || ask != nil else { return }
         if r.id.isEmpty, !logic.cut.isEmpty { return }        // 듣는 것이 없는 동안에는 어떤 마이크인지 알려 주지 않기도 한다. 앞의 이름을 그대로 둔다
