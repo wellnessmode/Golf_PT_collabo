@@ -69,8 +69,9 @@ class KeepTest {
         put("a-1", ByteArray(3)); put("a".repeat(32), ByteArray(3)); assertEquals("err", err { k.get("a-1", -1, 1) }); assertEquals("err", err { k.get("a-1", 0, -1) })
         assertEquals("err", err { k.put("big", 0, ByteArray(Keep.PART + 1), true) }); val m = ByteArray(Keep.PART) { (it * 31).toByte() }
         assertEquals(Keep.PART.toLong(), k.put("big", 0, m, true)); assertArrayEquals("달라는 것이 많아도 한 번에 줄 만큼만", m, k.get("big", 0, Int.MAX_VALUE).b)
-        // 다 합쳐 200MB 까지. 자리만 큰 파일로 흉내 낸다
-        java.io.RandomAccessFile(File(dir, "huge"), "rw").use { it.setLength(Keep.ALL - Keep.PART - 40) }; assertEquals("err", err { k.put("z", 0, ByteArray(200), true) }); assertEquals(5, k.put("z", 0, ByteArray(5), true))
+        // 다 합쳐 1GB 까지. 자리만 큰 파일로 흉내 낸다
+        java.io.RandomAccessFile(File(dir, "huge"), "rw").use { it.setLength(1_020L * 1024 * 1024) }; assertEquals(200, k.put("z", 0, ByteArray(200), true)); assertEquals(0, k.put("z", 0, ByteArray(0), true))
+        java.io.RandomAccessFile(File(dir, "huge"), "rw").use { it.setLength(1_024L * 1024 * 1024 - Keep.PART - 40) }; assertEquals("err", err { k.put("z", 0, ByteArray(200), true) }); assertEquals(5, k.put("z", 0, ByteArray(5), true))
     }
 
     @Test fun `저장 공간이 모자라면 disk 이고 앞의 사본은 그대로다`() {

@@ -60,7 +60,7 @@ class Keep(private val dir: File, private val room: () -> Long) {
 
     companion object {
         const val PART = 1_048_576
-        const val ALL = 200L * 1024 * 1024
+        const val ALL = 1_024L * 1024 * 1024                 // 다 합쳐 1GB. 바쁜 트레이너의 1년 반 치가 200MB 쯤이다
         private val NAME = Regex("[a-z0-9-]{1,32}")
         private val LOCK = Any()
         private var made = 0
