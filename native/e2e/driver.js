@@ -1,5 +1,5 @@
 /* 설치형 앱 시험의 운전 글: serve.js 가 수업일지 화면(pt/)의 맨 앞에 넣는다. 사람처럼 단추를 누르고, 1초마다 상태를 서버에 알린다.
- * 할 일은 서버의 /__do?k=<이름> 으로 받는다: start 수업 시작 · end 수업 종료 · sum 지금까지의 내용 · reload 화면 새로 읽기 */
+ * 할 일은 서버의 /__do?k=<이름> 으로 받는다: start 수업 시작 · end 수업 종료 · wipe 웹 저장소가 통째로 지워진 뒤 다시 열기 · sum 지금까지의 내용 · reload 화면 새로 읽기 */
 (function () {
   'use strict';
   var E = window.__E2E || { hosts: [], mid: '' }, real = window.fetch, busy = false, born = Date.now();
@@ -28,7 +28,7 @@
     var o = { k: 'tick', vis: document.visibilityState === 'visible', up: Math.round((Date.now() - born) / 1000), boot: !!NGok() };
     if (!o.boot) return o;
     var s = lesson(), R = NG.Rec;
-    o.page = location.hash.split('/')[1] || ''; o.on = !!R.isOn(); o.native = !!R.native; o.sync = has('syncing') ? !!R.syncing() : false;
+    o.page = location.hash.split('/')[1] || ''; o.on = !!R.isOn(); o.native = !!R.native; o.sync = has('syncing') ? !!R.syncing() : false; o.db = has('levelInfo') ? R.levelInfo().db : null;
     if (s) { o.st = s.status; o.seq = s.seq || 0; o.ok = s.sttOk || 0; o.ai = s.aiState || ''; o.wait = has('isOn') && NG.pendingOf ? NG.pendingOf(s.id) : 0; o.gap = (s.gapMs || 0) + (s.gapLive || 0); }
     o.bar = (q('#recbar') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim().slice(0, 120); o.sheet = sheet(); o.toast = toast();
     return o;
@@ -57,6 +57,17 @@
       } catch (e) { return say({ k: 'fail', what: 'end', msg: String(e.message), sheet: sheet(), toast: toast() }); }
       var r = sum(); r.k = 'done'; return say(r);
     },
+    // 안드로이드는 폰의 빈 공간이 모자라면 웹 화면의 저장소를 통째로 지운다. 그때처럼 비우고 새로 연다(적어 둔 localStorage 는 남는다)
+    wipe: async function () {
+      var k = function () { return (NG.kept && NG.kept().at) || 0; }, s = lesson();
+      try { await until(function () { return k() > (s.endAt || 0); }, k() ? 60000 : 45000, '자료의 사본'); } catch (e) { if (k()) throw e; return say({ k: 'wiped', at: 0 }); }
+      await say({ k: 'wiped', at: k(), members: NG.S.members.length, sessions: NG.S.sessions.length, left: NG.M.pack(E.mid).remain });
+      await new Promise(function (res, rej) {
+        var r = indexedDB.open('ngpt_db'); r.onerror = rej;
+        r.onsuccess = function () { var d = r.result, l = [].slice.call(d.objectStoreNames), t = d.transaction(l, 'readwrite'); l.forEach(function (n) { t.objectStore(n).clear(); }); t.oncomplete = function () { d.close(); res(); }; t.onerror = rej; };
+      });
+      location.href = '/pt/?again=' + Date.now();
+    },
     sum: function () { return say(sum()); },
     reload: function () { return say({ k: 'reload' }).then(function () { location.reload(); }); }
   };
@@ -65,7 +76,7 @@
     if (r && r.todo && DO[r.todo] && !busy) { busy = true; try { await DO[r.todo](); } catch (e) { say({ k: 'fail', what: r.todo, msg: String((e && e.message) || e) }); } busy = false; }
   }
   document.addEventListener('visibilitychange', function () { say({ k: 'vis', v: document.visibilityState }); });
-  document.addEventListener('DOMContentLoaded', function () { until(NGok, 30000, '앱 첫 화면').then(function () { say({ k: 'ready', ver: NG.VER, ua: navigator.userAgent.slice(-90), nat: !!window.NGNative }); }, function (e) { say({ k: 'fail', what: 'boot', msg: String(e.message) }); }); });
+  document.addEventListener('DOMContentLoaded', function () { until(NGok, 30000, '앱 첫 화면').then(function () { var w = NG.kept ? NG.kept().was : null; say({ k: 'ready', ver: NG.VER, ua: navigator.userAgent.slice(-90), nat: !!window.NGNative, members: NG.S.members.length, sessions: NG.S.sessions.length, left: NG.S.members.length ? NG.M.pack(E.mid).remain : null, was: w }); }, function (e) { say({ k: 'fail', what: 'boot', msg: String(e.message) }); }); });
   // 할 일을 하는 동안에도(정리를 기다리는 동안) 상태는 계속 알린다
   setInterval(step, 1000);
 })();

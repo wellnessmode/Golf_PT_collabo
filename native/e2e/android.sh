@@ -6,8 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd); and=$here/../android; out=$1; sec=$(python3
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 adb shell "settings put global hide_error_dialogs 1; svc power stayon false; settings put system screen_off_timeout 1800000; locksettings set-disabled false" >/dev/null
 adb install -r -t "$and/app/build/outputs/apk/debug/app-debug.apk" | tail -1
-echo "웹 화면 엔진: $(adb shell dumpsys webviewupdate | grep -m1 'Current WebView' | tr -d '\r')"
-export E2E_MIC="python3 $and/tools/mic.py 8554"
+# 마이크로 들어가는 소리: 14 까지는 에뮬레이터 마이크에 넣어 준다. 그 뒤 판의 에뮬레이터는 1초쯤 뒤부터 받지 않아, 시험판에 든 시험용 소리를 쓴다
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -le 34 ]; then export E2E_MIC="python3 $here/sound.py 8554"; else export E2E_MICID=n:test; fi
 node "$here/run.js" android "$sec" "$out/a" || code=1
 adb logcat -d -b crash | tail -20
 node "$here/run.js" android 60 "$out/b" close || code=1

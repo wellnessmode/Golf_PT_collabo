@@ -8,6 +8,7 @@ object Variant {
     fun inspect(c: Context) = false
     fun startUrl(c: Context, i: Intent?): String? = null
     fun places(url: String): List<Place> = Places.LIVE
+    inline fun note(f: () -> String) { }
     fun source(mic: String): Source? = null
     fun mics(): List<MicItem> = emptyList()
 }

@@ -373,9 +373,19 @@ def keep(minutes):
 
 # ---------------------------------------------------------------- 마이크를 꽂고 뺌
 
-def jack(on):
-    """에뮬레이터의 이어폰 단자에 마이크 달린 이어폰을 꽂거나 뺀다. 폰이 진짜로 알아차리고 앱에 알린다"""
-    return emu('event', 'send', 'EV_SW:SW_HEADPHONE_INSERT:%d' % on, 'EV_SW:SW_MICROPHONE_INSERT:%d' % on, 'EV_SYN:0:0')
+class Jack:
+    """마이크 달린 이어폰을 꽂고 빼는 단자. 에뮬레이터에는 그런 단자가 없어, 안드로이드에 들어 있는 uinput 명령으로 하나 만든다(root).
+    그다음은 진짜 폰과 같다: 시스템이 알아차려 소리 장치에 잇고 앱에 알린다. 만든 단자는 이 명령이 끝날 때 없어진다"""
+    p = None
+    def tell(self, d): self.p.stdin.write((json.dumps(dict({'id': 1}, **d)) + '\n').encode()); self.p.stdin.flush()
+    def open(self):
+        if not self.p:
+            self.p = subprocess.Popen(['adb', 'shell', 'uinput', '-'], stdin=subprocess.PIPE, stdout=open(os.path.join(OUT, 'uinput.txt'), 'wb'), stderr=subprocess.STDOUT)
+            self.tell({'command': 'register', 'name': 'Test Jack', 'vid': 1, 'pid': 1, 'bus': 'usb', 'configuration': [{'type': 100, 'data': [5]}, {'type': 109, 'data': [2, 4]}]}); time.sleep(3)          # 스위치(EV_SW) 두 개: 이어폰(2) · 마이크(4)
+    def __call__(self, on): self.open(); self.tell({'command': 'inject', 'events': [5, 2, on, 5, 4, on, 0, 0, 0]}); time.sleep(0.2)
+    def close(self):
+        if self.p: self.p.stdin.close(); self.p.wait(20)
+jack = Jack()
 def declare(module):
     """에뮬레이터의 소리 장치 목록에는 유선 마이크가 없다. 목록 파일의 module 에 하나 적은 것을 덮어씌우고(root) 소리 서버를 꺼서 다시 읽게 한다"""
     sh('for i in 1 2 3; do umount /vendor/etc/r_submix_audio_policy_configuration.xml /vendor/etc/primary_audio_policy_configuration.xml; done 2>/dev/null')
@@ -384,25 +394,29 @@ def declare(module):
     if y.count('Plug Mic') == 2:
         p = os.path.join(OUT, 'plug.xml'); open(p, 'w').write(y); adb('push', p, '/data/local/tmp/plug.xml'); say(f, sh('chmod 644 /data/local/tmp/plug.xml; chcon u:object_r:vendor_configs_file:s0 /data/local/tmp/plug.xml; mount -o bind /data/local/tmp/plug.xml %s; grep -c Plug %s' % (f, f)))
     else: say('소리 장치 목록을 고치지 못함', module, f, len(x))
-    p = pid('audioserver'); sh('kill -9 ' + p); until(lambda: pid('audioserver') not in ('', p), 15); return y.count('Plug Mic') == 2 and (until(lambda: 'Plug Mic' in sh('dumpsys media.audio_policy'), 10) or True)
+    p = pid('audioserver'); sh('kill -9 ' + p); q = until(lambda: (lambda x: x if x not in ('', p) else None)(pid('audioserver')), 15)
+    return y.count('Plug Mic') == 2, bool(until(lambda: 'Plug Mic' in sh('dumpsys media.audio_policy'), 10)), p, q
 def plug():
     """유선 마이크를 꽂으면 그것으로, 빼면 폰 마이크로 바꾸어 이어 가는가. 꽂혀 있지만 폰이 열지 못하는 마이크에 붙들리지 않는가.
     그 준비로 소리 서버를 껐다 켜는데, 진짜 폰에서도 가끔 있는 일이라 녹음을 켜 둔 채로 해서 스스로 이어지는지도 본다"""
     rid = 'plug'; r = start(rid); check('켜짐(마이크 꽂기 시험)', 'ok' in r and r['ok']['on'], r.get('err', '')); time.sleep(4)
     off = lambda s: s['marks'][-1]['t'] + (s['total'] - s['marks'][-1]['o']) / 16 - s['now']                      # 마지막 표시부터 센 시각과 지금의 차이(ms)
-    hole = lambda s: (lambda a, b: (b['t'] - a['t'] - (b['o'] - a['o']) / 16) / 1000)(*s['marks'][-2:]) if len(s['marks']) > 1 else 0
-    def moved(name, ext, n, a):
-        """a 때 한 일로 표시가 n 개보다 늘며 ext 인 마이크로 옮겨 가고, 그 뒤로도 시각이 맞는가"""
+    lost = lambda s0, s: (s['now'] - s0['now'] - (s['total'] - s0['total']) / 16) / 1000                           # 두 때 사이에 들어오지 않은 소리(초). 1초가 안 되는 빈틈은 표시에 나오지 않아 시계로 잰다
+    def moved(name, ext, s0, a):
+        """s0 뒤 a 때 한 일로 표시가 늘며 ext 인 마이크로 옮겨 가고, 그 뒤로도 시각이 맞는가"""
+        n = len(s0['marks'])
         s = until(lambda: (lambda x: x if x['cut'] == '' and x['ext'] == ext and len(x['marks']) > n else None)(rec()), 15, 0.1); d = 0
         if s: d = (s['marks'][-1]['t'] - a) / 1000; time.sleep(3)
-        s = rec(); return check(name, s['on'] and s['cut'] == '' and len(s['marks']) > n and s['label'] == ('유선 마이크' if ext else '폰 내장 마이크') and hole(s) < 3 and abs(off(s)) < 1500, '%.1f초 만에 %s, 빠진 시간 %.2f초, 3초 뒤 시각 차이 %.0fms, 켠 길 %s' % (d, s['label'], hole(s), off(s), [l.split(': ', 1)[-1] for t, l in logged(' mic ') if t > a][:4]))
-    def now(): return len(rec()['marks']), phone_ms()
+        s = rec(); return check(name, s['on'] and s['cut'] == '' and len(s['marks']) > n and s['label'] == ('유선 마이크' if ext else '폰 내장 마이크') and lost(s0, s) < 3 and abs(off(s)) < 1500, '%.1f초 만에 %s, 빠진 시간 %.2f초, 3초 뒤 시각 차이 %.0fms, 켠 길 %s' % (d, s['label'], lost(s0, s), off(s), [l.split(': ', 1)[-1] for t, l in logged(' mic ') if t > a][:4]))
+    def now(): return rec(), phone_ms()
     for module in ('r_submix', 'primary'):                          # 앞의 것은 열리는 마이크(빈 소리), 뒤의 것은 폰이 열지 못하는 마이크가 된다
-        a = phone_ms(); have = declare(module); s = until(lambda: (lambda x: x if x['cut'] == '' and x['now'] - a > 5000 and abs(off(x)) < 1500 else None)(rec()), 40, 0.5)
-        check('소리 서버가 꺼졌다 켜져도 스스로 이어짐', s and s['on'] and s['rid'] == rid, '빠진 시간 %.2f초, 표시 %d개' % (hole(s), len(s['marks'])) if s else json.dumps(rec(), ensure_ascii=False)[:300])
-        w = now(); m = have and (jack(1), until(lambda: [x for x in ok('mics') if x['id'] == 'wired'], 12))[1]
+        s0 = rec(); a = phone_ms(); wrote, seen, p, q = declare(module); s = until(lambda: (lambda x: x if x['cut'] == '' and x['now'] - a > 5000 and abs(off(x)) < 1500 else None)(rec()), 40, 0.5)
+        check('소리 서버가 꺼졌다 켜져도 스스로 이어짐', s and s['on'] and s['rid'] == rid and q and s['total'] > s0['total'] > 16000, '소리 서버 %s → %s, 빠진 시간 %.2f초, 표시 %d개' % (p, q, lost(s0, s), len(s['marks'])) if s else json.dumps(rec(), ensure_ascii=False)[:300])
+        if wrote: jack.open()
+        w = now(); m = wrote and (jack(1), until(lambda: [x for x in ok('mics') if x['id'] == 'wired'], 12))[1]
         if not m:
-            fact('마이크를 꽂고 뺌', '이 에뮬레이터에서는 흉내 내지 못함(%s, 목록에 넣음 %s) · %s' % (module, bool(have), sh("getevent -lp 2>/dev/null | grep -A3 SW_ | tr -s ' ' | head -6; logcat -d | grep -iE 'WiredAccessory|setWiredDevice|Plug Mic|checkInputsForDevice' | tail -6"))); jack(0); continue
+            fact('마이크를 꽂고 뺌', '이 에뮬레이터에서는 흉내 내지 못함(%s, 목록 파일을 고침 %s, 소리 서버가 그것을 읽음 %s) · %s' % (module, wrote, seen, open(os.path.join(OUT, 'uinput.txt')).read()[-300:] if jack.p else ''))
+            say(sh("getevent -lp 2>/dev/null | grep -B8 -A3 SW_ | tr -s ' ' | head -40; logcat -d | grep -iE 'uinput|Test Jack|AudioJack|WiredAccessory|WIRED_HEADSET|Plug Mic|InputsForDevice|AudioDeviceInventory' | tail -30; dumpsys media.audio_policy | grep -i -B2 -A4 'plug mic' | head -30")); jack.p and jack(0); continue
         if module == 'r_submix':
             moved('유선 마이크를 꽂으면 그것으로 바꾸어 이어 감', True, *w)
             w = now(); start(rid, mic='phone'); moved('꽂은 채로 폰 마이크를 고르면 폰 마이크로', False, *w)
@@ -411,7 +425,7 @@ def plug():
         else:
             moved('폰이 열지 못하는 마이크를 꽂으면 폰 마이크로 이어 감', False, *w); check('그런 마이크는 목록에서도 고른 것으로 보이지 않음', [x['id'] for x in ok('mics') if x['cur']] == ['phone'], ok('mics'))
             jack(0); time.sleep(4); s = rec(); check('그 마이크를 빼도 이어짐', s['on'] and s['cut'] == '' and not s['ext'] and abs(off(s)) < 1500, '%s, 표시 %d개, 시각 차이 %.0fms' % (s['label'], len(s['marks']), off(s)))
-    s = ok('stop', {'rid': rid}); t, n = disk(rid); check('꽂고 뺀 녹음이 모두 남음', s['total'] == n and s['end'] == 'user', 'total=%d 파일=%d 표시 %s' % (s['total'], n, [x['k'] for x in s['marks']])); ok('drop', {'rid': rid})
+    s = ok('stop', {'rid': rid}); t, n = disk(rid); check('꽂고 뺀 녹음이 모두 남음', s['total'] == n and s['end'] == 'user', 'total=%d 파일=%d 표시 %s' % (s['total'], n, [x['k'] for x in s['marks']])); ok('drop', {'rid': rid}); jack.close()
 
 def whole(rid, s):
     a, n, t = b'', 0, time.time()
@@ -546,11 +560,13 @@ def cut_page():
     rid = 'crash'; start(rid); time.sleep(3); w = pid(PKG); rp = pid(PKG + ':rec'); a, na = disk(rid); sh('kill -9 ' + w); time.sleep(8); b, nb = disk(rid)
     check('화면 쪽이 갑자기 꺼져도 이어짐', pid(PKG + ':rec') == rp and abs((nb - na) / 16 - (b - a)) < 1500, '%.1f초 동안 %.1f초 저장, 녹음기 pid %s' % ((b - a) / 1000, (nb - na) / 16000, rp))
     open_app(); s = state(); check('다시 열어 붙음', s['on'] and s['rid'] == rid and len(s['marks']) == 1, 'total=%d' % s['total'])
-    P.js('location.hash = "#/here"; return 1;'); old = P.cur; home(); time.sleep(3); sh('kill -9 ' + pid(PKG)); time.sleep(3); front(); p = P.fresh(old, 40); h = p and P.js('return location.hash;'); s = state() if p else {}
-    check('뒤에 있는 동안 화면 쪽이 꺼졌으면 보던 곳으로 다시 열리고 녹음은 이어짐', p and h == '#/here' and s['on'] and len(s['marks']) == 1, '화면 %s → %s, 주소 %s' % (old, p, h))
-    old = P.cur; o = sh('ps -A -o PID,NAME | grep -i sandboxed'); say(o)
+    # 폰은 화면이 다 멈추고 볼 것을 맡긴(onSaveInstanceState) 뒤에야 뒤에 있는 앱을 끈다. 느린 에뮬레이터에서는 거기까지 몇 초가 걸려, 맡긴 것을 보고 끈다
+    kept = lambda: any(re.match(r'#\d+: ActivityRecord\{[^}]*%s/' % re.escape(PKG), b) and 'aveState=true' in b for b in re.split(r'Hist +', sh('dumpsys activity activities')))
+    P.js('location.hash = "#/here"; return 1;'); old = P.cur; t = time.time(); home(); k = until(kept, 25); t = time.time() - t; time.sleep(1); sh('kill -9 ' + pid(PKG)); time.sleep(3); front(); p = P.fresh(old, 40); h = p and P.js('return location.hash;'); s = state() if p else {}
+    check('뒤에 있는 동안 화면 쪽이 꺼졌으면 보던 곳으로 다시 열리고 녹음은 이어짐', p and h == '#/here' and s['on'] and len(s['marks']) == 1, '화면 %s → %s, 주소 %s, 홈으로 나가고 %.1f초 뒤에 화면이 멈춤(%s)' % (old, p, h, t, '맡김' if k else '맡긴 것이 보이지 않음')); say(' / '.join(l.split(': ', 1)[-1] for _, l in logged(' screen ')[-5:]))
+    P.js('location.hash = "#/there"; return 1;'); old = P.cur; o = sh('ps -A -o PID,NAME | grep -i sandboxed'); say(o)
     for l in o.splitlines(): sh('kill -9 ' + l.split()[0])
-    p = P.fresh(old, 40); s = state() if p else {}; check('그리는 프로세스가 죽어도 새 화면이 뜨고 녹음은 이어짐', p and s['on'] and len(s['marks']) == 1, 'pid 화면 %s, 화면 %s → %s' % (pid(PKG), old, p))
+    p = P.fresh(old, 40); h = p and P.js('return location.hash;'); s = state() if p else {}; check('그리는 프로세스가 죽어도 보던 곳으로 새 화면이 뜨고 녹음은 이어짐', p and h == '#/there' and s['on'] and len(s['marks']) == 1, 'pid 화면 %s, 화면 %s → %s, 주소 %s' % (pid(PKG), old, p, h)); say(' / '.join(l.split(': ', 1)[-1] for _, l in logged(' screen ')[-3:]))
 
 def cut_kill():
     """녹음기 프로세스가 갑자기 꺼짐: 앱이 뒤에 있을 때"""

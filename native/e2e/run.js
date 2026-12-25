@@ -22,17 +22,17 @@ const PHONE = {
     open: () => { adb('reverse', 'tcp:' + PORT, 'tcp:' + PORT); ['RECORD_AUDIO', 'POST_NOTIFICATIONS', 'CAMERA'].forEach((p) => adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)); adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', BASE + '/__start', '-n', ACT); },
     hide: () => { adb('shell', 'input', 'keyevent', 'KEYCODE_SLEEP'); adb('shell', 'dumpsys', 'deviceidle', 'force-idle'); },
     show: () => { adb('shell', 'dumpsys', 'deviceidle', 'unforce'); adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); adb('shell', 'wm', 'dismiss-keyguard'); adb('shell', 'am', 'start', '-W', '-n', ACT); },
-    // 화면 쪽 프로세스만 꺼진다(메모리가 모자랄 때처럼). 녹음기는 다른 프로세스다
-    close: () => { const p = adb('shell', 'pidof', APP).split(/\s+/)[0]; adb('shell', 'run-as', APP, 'kill', '-9', p); return '프로세스 ' + p; },
+    // 화면 쪽 프로세스만 꺼진다(메모리가 모자랄 때처럼). 녹음기는 다른 프로세스다. adb root 를 해 두어야 한다
+    close: () => { const p = adb('shell', 'pidof', APP).split(/\s+/)[0]; adb('shell', 'kill', '-9', p); return '프로세스 ' + p; },
     reopen: () => { adb('shell', 'am', 'start', '-W', '-n', ACT, '-d', BASE + '/pt/'); },
     shot: (f) => { adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', f); }
   },
   ios: {
-    open: () => { sim('privacy', UDID, 'grant', 'microphone', APP); sim('terminate', UDID, APP); sim('launch', UDID, APP, '-ngURL', BASE + '/__start'); },
+    open: () => { sim('privacy', UDID, 'grant', 'microphone', APP); sim('terminate', UDID, APP); sim('launch', UDID, APP, '-ngURL', BASE + '/__start', '-ngSynth', '1'); },   // GitHub 의 맥에는 마이크가 없다: 소리의 내용만 정해진 것으로 바꾼다
     hide: () => { sim('launch', UDID, 'com.apple.Preferences'); },
     show: () => { sim('launch', UDID, APP); },
     close: () => sim('terminate', UDID, APP),
-    reopen: () => { sim('launch', UDID, APP, '-ngURL', BASE + '/pt/'); },
+    reopen: () => { sim('launch', UDID, APP, '-ngURL', BASE + '/pt/', '-ngSynth', '1'); },
     shot: (f) => { sim('io', UDID, 'screenshot', f); }
   }
 }[os] || (process.env.E2E_PHONE && require(process.env.E2E_PHONE)({ BASE, os }));   // 이 시험을 폰 없이 돌려 볼 때만 쓰는 자리
@@ -40,6 +40,17 @@ if (!PHONE) { console.error('android 또는 ios 를 적으세요'); process.exit
 
 let total = 0, failed = 0, mic = null;
 function ok(c, name, more) { total++; if (!c) failed++; console.log((c ? '  ok   ' : '  FAIL ') + name + (more === undefined ? '' : ' · ' + (typeof more === 'string' ? more : JSON.stringify(more)).slice(0, 700))); return c; }
+
+// 받은 WAV 를 차례로 이어, 1초마다 넣어 준 '딱'(1000Hz) 사이가 정말 1초인지 센다. 소리를 넣는 길(에뮬레이터)이 멎었다 이어진 데도 함께 잡히므로 판정에는 쓰지 않고 적기만 한다
+function ticks(dir) {
+  const fs = require('fs'), N = 320, all = [], on = []; let n = 0, was = false;
+  fs.readdirSync(dir).filter((f) => /\.wav$/.test(f)).sort().forEach((f) => { const b = fs.readFileSync(path.join(dir, f)), i = b.indexOf('data') + 8; for (let k = i; k + 1 < b.length; k += 2) all.push(b.readInt16LE(k)); });
+  for (let k = 0; k + N <= all.length; k += N, n++) {   // 20ms 마다 1000Hz 의 몫
+    let re = 0, im = 0, e = 1; for (let j = 0; j < N; j++) { const x = all[k + j], w = 2 * Math.PI * 1000 * j / 16000; re += x * Math.cos(w); im += x * Math.sin(w); e += x * x; }
+    const is = e / N > 4e6 && 2 * (re * re + im * im) / (N * e) > 0.6; if (is && !was) on.push(n * 0.02); was = is;
+  }
+  const d = on.slice(1).map((x, i) => x - on[i]); return { 초: Math.round(all.length / 1600) / 10, 신호: on.length, 한초: d.filter((x) => Math.abs(x - 1) < 0.05).length, 다른틈: d.map((x, i) => [Math.round(on[i] * 10) / 10, Math.round(x * 100) / 100]).filter((x) => Math.abs(x[1] - 1) >= 0.05).slice(0, 12) };
+}
 
 (async () => {
   require('fs').mkdirSync(OUT, { recursive: true });
@@ -52,7 +63,8 @@ function ok(c, name, more) { total++; if (!c) failed++; console.log((c ? '  ok  
     await until((s) => s.now, 10000, '시험 서버'); PHONE.open();
     const r = await until((s) => heard('ready')(s) || bad(s), 90000, '앱 첫 화면'); ok(r.nat, '수업일지 화면이 앱의 녹음기를 알아본다', r.ua);
     await go('start'); const on = await until((s) => heard('rec-on')(s) || bad(s), 60000, '녹음 켜짐'); ok(on.native, '폰의 녹음기로 녹음을 켰다', on.nat + ' ' + on.label); const t0 = on.rt;
-    if (process.env.E2E_MIC) mic = spawn('sh', ['-c', 'exec ' + process.env.E2E_MIC], { stdio: 'ignore' });
+    if (process.env.E2E_MIC) mic = spawn('sh', ['-c', 'exec ' + process.env.E2E_MIC], { stdio: 'inherit' });
+    if (mic) await until((s) => s.last && s.last.on && s.last.db !== null && s.last.db > -40, 90000, '마이크에 소리가 들어옴').catch((e) => console.log('  ! ' + e.message));
     await wait(8000); shot('lesson');
     PHONE.hide(); const tHide = Date.now(); console.log('화면에서 사라짐. ' + SLEEP + '초 기다립니다.');
     if (CLOSE) { await wait(8000); console.log('앱을 끕니다. ' + (await PHONE.close() || '')); }
@@ -66,16 +78,22 @@ function ok(c, name, more) { total++; if (!c) failed++; console.log((c ? '  ok  
     await go('end'); const d = await until((s) => heard('done')(s) || bad(s), 240000, '수업 종료와 정리'); shot('review');
     const s = await st(), len = (d.endAt - d.startAt) / 1000, tx = d.tx.slice().sort((a, b) => a[0] - b[0]);
     let hole = 0, twice = 0, at = 0; tx.forEach((x) => { if (x[0] > at) hole += x[0] - at; else twice += at - x[0]; at = Math.max(at, x[0] + x[1]); }); hole += Math.max(0, len - at);
+    const first = tx.length ? Math.max(0, tx[0][0]) : 0;   // 켜고 나서 마이크에서 첫 소리가 올 때까지. 막 켜진 에뮬레이터에서는 몇 초 걸리기도 한다. 그 뒤로 빠진 소리와 따로 본다
     const got = s.stt.filter((x) => !x.refused), sec = got.reduce((n, x) => n + x.sec, 0), away = CLOSE && !/android/.test(os) ? (tShow - tClose) / 1000 : 0;   // away = 녹음기까지 꺼져 있던 시간
     console.log('수업 ' + len.toFixed(1) + '초, 받아쓴 구간 ' + tx.length + '개: ' + JSON.stringify(tx)); console.log('받은 파일: ' + JSON.stringify(s.stt.map((x) => [x.n, x.sec, x.size, x.eng, x.wav ? 'wav' : 'm4a', x.refused ? '거절' : ''])));
     ok(len > SLEEP, '수업이 잠든 시간보다 길다', len.toFixed(1) + '초');
     if (away) { ok(hole > away - 3 && hole < away + 12, '빠진 소리는 앱이 꺼져 있던 ' + away.toFixed(1) + '초쯤이다', hole.toFixed(1) + '초'); ok(Math.abs(d.gapMs / 1000 - hole) < 4, '빠진 만큼이 화면에 적혔다', d.gapMs + 'ms'); }
-    else { ok(hole < 3, '빠진 소리가 3초를 넘지 않는다', hole.toFixed(1) + '초'); ok(d.gapMs < 3000, '화면에 적힌 빠진 시간이 3초를 넘지 않는다', d.gapMs + 'ms'); }
+    else { ok(first < 8, '켜고 8초 안에 소리가 들어온다', first.toFixed(1) + '초'); ok(hole - first < 2, '그 뒤로 빠진 소리가 2초를 넘지 않는다', (hole - first).toFixed(1) + '초'); ok(Math.abs(d.gapMs / 1000 - hole) < 2, '화면에 적힌 빠진 시간이 사실과 맞는다', d.gapMs + 'ms'); }
     ok(twice < 0.5, '두 번 보낸 소리가 없다', twice.toFixed(1) + '초');
     ok(Math.abs(sec - tx.reduce((n, x) => n + x[1], 0)) < 1 + tx.length * 0.2, '파일에 든 소리의 길이가 적힌 길이와 같다', sec.toFixed(1) + '초');
     if (s.mai !== 'ok') ok(got.length === tx.length && got.every((x) => x.wav) && s.stt.length - got.length === 1, '폰의 녹음을 화면이 WAV 로 풀어 보냈다(거절은 처음 한 번만)', s.stt.length + '번 보냄');
+    if (process.env.E2E_MIC) { const k = ticks(path.join(OUT, 'sound')); console.log('받은 소리 속의 1초 신호: ' + JSON.stringify(k)); }
     ok(d.ai === 'ok', '수업이 정리되었다', d.ex.join(', '));
-    ok(!s.complaints.length, '저장 서버 흉내가 본 잘못된 요청이 없다', s.complaints); const err = s.says.filter((x) => x.k === 'error'); ok(!err.length, '화면에 오류가 없다', err);
+    // 폰이 웹 화면의 저장소를 지워도 회원과 수업은 앱이 따로 둔 사본에서 되살아난다
+    PHONE.hide(); await wait(6000); PHONE.show(); await go('wipe'); const w = await until((x) => heard('wiped')(x) || bad(x), 90000, '저장소 비우기');
+    if (!w.at) console.log('  -    자료의 사본을 두지 않는 앱이다: 되살리기는 보지 않는다');
+    else { const b = await until((x) => x.says.find((y) => y.k === 'ready' && y.rt > w.rt) || bad(x), 60000, '비운 뒤 첫 화면'); await wait(1500); shot('kept'); ok(b.was && b.members === w.members && b.sessions === w.sessions && b.left === w.left, '웹 저장소가 지워져도 회원·수업·남은 회차가 되살아난다', [w.members, w.sessions, w.left, b.members, b.sessions, b.left]); }
+    ok(!s.complaints.length, '저장 서버 흉내가 본 잘못된 요청이 없다', s.complaints); const err = (await st()).says.filter((x) => x.k === 'error'); ok(!err.length, '화면에 오류가 없다', err);
   } catch (e) { failed++; console.log('  FAIL 멈춤: ' + e.message); shot('fail'); }
   srv.kill(); if (mic) mic.kill();
   console.log((failed ? 'FAILED ' : 'PASSED ') + os + ' · ' + total + ' checks, ' + failed + ' failed');

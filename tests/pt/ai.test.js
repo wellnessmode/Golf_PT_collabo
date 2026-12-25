@@ -331,13 +331,13 @@ test('v5: MAI 가 WAV 도 잇달아 세 번 거절하면 형식 때문이 아니
   try {
     const rec = recOf(60); let ok = false; fresh({ ver: V5(), rec, on: (c) => (ok && isWavBody(c) ? MAI('가나다라') : GROQ('가나다라', [Object.assign({ k: 'mai', st: 400 }, isWavBody(c) ? {} : { fmt: 1 })])) });
     for (let i = 0; i < 3; i++) await AI.stt(blob(), { eng: 'v5' });
-    assert.deepStrictEqual(sent(), ['v5:raw', 'v5:wav', 'v5:wav', 'v5:raw', 'v5:wav'], '두 구간을 잇달아 거절당해 MAI 를 못 쓴다고 적힌 뒤로는 녹음 그대로 먼저'); assert.strictEqual(AI.sttTrouble().w, 'no');
-    await AI.stt(blob(), { eng: 'v5' }); await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([sent().slice(5), rec.n], [['v5:raw', 'v5:raw'], 3], '이제 녹음 그대로 한 번씩만');
-    shift = 25 * 3600000; ok = true; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([sent().slice(7), AI.sttTrouble()], [['v5:raw', 'v5:wav'], null], '하루가 지나면 다시 해 본다');
+    assert.deepStrictEqual([sent(), AI.sttTrouble()], [['v5:raw', 'v5:wav', 'v5:wav', 'v5:wav'], null]);
+    await AI.stt(blob(), { eng: 'v5' }); shift = 11 * 60000; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([sent().slice(4), rec.n, AI.sttTrouble().w], [['v5:raw', 'v5:raw'], 3, 'no'], '이제 녹음 그대로 한 번씩만');
+    shift = 25 * 3600000; ok = true; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([sent().slice(6), AI.sttTrouble()], [['v5:raw', 'v5:wav'], null], '하루가 지나면 다시 해 본다');
     // 잇달아가 아니면 세지 않는다. 다른 까닭(붐빔·잔액·열쇠)도 세지 않는다
     const off = mem().off;
     for (const m of [{ st: 400 }, { st: 400 }, null, { st: 415 }, { st: 422 }, null, { st: 500 }, { st: 429, lim: 'RPM:10' }, { st: 402, q: 1 }, null, { st: 401, w: 'key' }, null, { st: 400, w: 'geo' }]) { ok = !m; G.fetch = ((f) => async (u, i) => { calls.push({ u: String(u), raw: i.body }); return m ? GROQ('가', [Object.assign({ k: 'mai' }, m)]) : MAI('가나다라'); })(G.fetch); await AI.stt(blob(), { eng: 'v5' }); }
-    assert.deepStrictEqual([mem().bad, mem().off, sent().slice(9).map((x) => x.slice(3)).join(' ')], [0, off, 'wav wav wav wav wav wav wav wav wav raw wav raw wav'], '세는 것은 까닭을 밝히지 않은 거절뿐이다');
+    assert.deepStrictEqual([mem().bad, mem().off, sent().slice(8).map((x) => x.slice(3)).join(' ')], [0, off, 'wav wav wav wav wav wav wav wav wav raw wav raw wav'], '세는 것은 까닭을 밝히지 않은 거절뿐이다');
   } finally { Date.now = real; }
 });
 test('v5: 바꾼 큰 파일만 자꾸 가지 못하면 녹음 그대로 보내고, 두 번 그러면 WAV 를 30분, 또 그러면 하루 쉰다', async () => {
@@ -352,11 +352,18 @@ test('v5: 바꾼 큰 파일만 자꾸 가지 못하면 녹음 그대로 보내�
       fresh({ local: { ngpt_stt: wav() }, session: { ngpt_nohint: '1' }, ver: V5(), rec, on: (c) => (isWavBody(c) ? (bad ? how[k]() : MAI('가나다라')) : GROQ('마바사아', FMT)) });
       await thrown(one()); assert.strictEqual((await one()).text, '마바사아', k); assert.deepStrictEqual([sent(), rec.n], [['v5:wav', 'v5:wav', 'v5:raw'], 2], k);
       assert.strictEqual((await one()).text, '마바사아'); assert.deepStrictEqual(sent().slice(3), ['v5:wav', 'v5:raw'], k + ': 다음 구간은 그 자리에서 녹음 그대로까지 보낸다');
-      for (let i = 0; i < 3; i++) await one(); assert.deepStrictEqual([sent().slice(5), rec.n, AI.sttTrouble().w], [['v5:raw', 'v5:raw', 'v5:raw'], 3, 'big'], k + ': 쉬는 동안에는 바꾸지도 않는다');
+      const said = []; AI.onTrouble = (t) => said.push(t && t.w); await one(); await one(); assert.strictEqual(AI.sttTrouble(), null, k); shift = 11 * 60000; await one();
+      assert.deepStrictEqual([sent().slice(5), rec.n, AI.sttTrouble().w], [['v5:raw', 'v5:raw', 'v5:raw'], 3, 'big'], k + ': 쉬는 동안에는 바꾸지도 않는다');
       shift = 31 * 60000; assert.strictEqual((await one()).text, '마바사아'); assert.deepStrictEqual(sent().slice(8), ['v5:raw', 'v5:wav'], k + ': 30분 뒤 한 번 해 본다. 글은 이미 받아 두었다');
-      shift = 23 * 3600000; await one(); assert.deepStrictEqual(sent().slice(10), ['v5:raw'], k + ': 이번에는 하루를 쉰다');
+      shift = 23 * 3600000; await one(); assert.deepStrictEqual([sent().slice(10), said.every((x) => x === 'big')], [['v5:raw'], true], k + ': 이번에는 하루를 쉰다. 그동안 까닭은 한 가지로만 말한다');
       shift = 25 * 3600000; bad = false; assert.strictEqual((await one()).text, '가나다라'); assert.deepStrictEqual([sent().slice(11), mem().wf, mem().wo, AI.sttTrouble()], [['v5:raw', 'v5:wav'], 0, 0, null], k + ': 되면 처음으로 돌아간다');
       bad = true; await thrown(one()); assert.deepStrictEqual(sent().slice(13), ['v5:wav'], k);
+    }
+    // 앞서 두 번 그런 것은 쉼이 끝나고 6시간이 지나면 잊는다: 어제 일로 오늘의 첫 번이 하루짜리 쉼이 되지 않게
+    const h = 3600000, slow = (c) => { if (isWavBody(c)) throw new TypeError('x'); return GROQ('마바사아', FMT); };
+    for (const [ago, wo, off] of [[7, 1, false], [5, 3, true]]) {
+      shift = 0; fresh({ local: { ngpt_stt: JSON.stringify({ wav: real(), wf: 1, wo: 2, wt: real() - (ago + 0.5) * h, off: real() - ago * h }) }, session: { ngpt_nohint: '1' }, ver: V5(), rec: recOf(60), on: slow });
+      await one(); assert.deepStrictEqual([sent(), mem().wo, mem().off > real() + 23 * h], [['v5:wav', 'v5:raw'], wo, off], ago + '시간 전');
     }
     // 끊겼던 인터넷이 마침 그때 돌아온 것이면(한 번) 쉬지 않는다
     let n = 0; shift = 0; fresh({ local: { ngpt_stt: wav() }, session: { ngpt_nohint: '1' }, ver: V5(), rec: recOf(60), on: (c) => { if (++n <= 2) throw new TypeError('x'); return isWavBody(c) ? MAI('가나다라') : GROQ('마바사아', FMT); } });
@@ -391,16 +398,57 @@ test('돈이 드는 엔진에 필요한 로그인 표는 그 표를 아는 새 �
   fresh({ ver: V5(), on: () => js({ v: 2, cmp: 'mai', text: '가나다라', tried: [] }) }); await AI.capsLoad(); await AI.sttCmp(blob(), 'mai'); assert.deepStrictEqual(tok(), ['pt-test-token'], '비교');
   fresh({ ver: V5(), on: () => js({ error: 'stt-login' }, 403) }); await AI.capsLoad(); assert.ok(/로그인이 풀려/.test((await thrown(AI.sttCmp(blob(), 'mai'))).message));
 });
-test('앞 엔진이 까닭 모르게 잇달아 받아쓰지 못하면 알린다: 거절은 세 번, 답이 없는 것은 여섯 번. 한 번 받아쓰면 처음부터 다시 센다', async () => {
-  let ans; const go = async (m) => { ans = m ? GROQ('가나다라', [Object.assign({ k: 'mai' }, m)]) : MAI('가나다라'); await AI.stt(blob(), { eng: 'v5' }); const t = AI.sttTrouble(); return t && t.w; };
-  fresh({ ver: V5(), on: () => ans });
-  assert.deepStrictEqual([await go({ st: 404, w: 'data' }), await go({ st: 404, w: 'data' }), await go({ st: 404, w: 'data' })], [null, null, 'no']); assert.strictEqual(await go(), null, '나으면 지운다');
-  assert.deepStrictEqual([await go({ st: 0 }), await go({ st: 502 }), await go({ st: 429, lim: 'RPM:10' }), await go({ st: 0 }), await go({ st: 0 }), await go({ st: 0 })], [null, null, null, null, null, 'no']); await go();
-  for (let i = 0; i < 12; i++) assert.strictEqual(await go(i % 5 === 4 ? null : { st: 500 }), null, '드문드문한 실패는 말하지 않는다');
-  await go(); assert.strictEqual(await go({ st: 402, q: 1 }), 'q'); assert.strictEqual(await go({ st: 500 }), 'q', '아는 까닭을 모르는 까닭으로 덮지 않는다');
-  // 큰 파일로 바꿔 보내야 하는데 그것이 가지 않아 쉬는 동안이면 그렇게 말한다
-  fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now(), wo: 2, off: Date.now() + 600000 }) }, ver: V5(), rec: recOf(60), on: () => GROQ('가나다라', FMT) });
-  for (let i = 0; i < 3; i++) await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([sent().join(), AI.sttTrouble().w], ['v5:raw,v5:raw,v5:raw', 'big']);
+test('앞 엔진이 까닭 모르게 10분 넘게 잇달아 받아쓰지 못하면 알린다: 거절은 세 번, 답이 없는 것은 여섯 번. 한 번 받아쓰면 처음부터 다시 센다', async () => {
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  let ans; const go = async (m, min) => { shift += (min == null ? 3 : min) * 60000; ans = m ? GROQ('가나다라', [Object.assign({ k: 'mai' }, m)]) : MAI('가나다라'); await AI.stt(blob(), { eng: 'v5' }); const t = AI.sttTrouble(); return t && t.w; };
+  const all = async (list) => { const out = []; for (const m of list) out.push(await go(m)); return out; }, DATA = { st: 404, w: 'data' };
+  try {
+    fresh({ ver: V5(), on: () => ans });   // 구간은 3분마다 하나씩 간다
+    assert.deepStrictEqual(await all([DATA, DATA, DATA, DATA, DATA]), [null, null, null, null, 'no']); assert.strictEqual(await go(), null, '나으면 지운다');
+    assert.deepStrictEqual(await all([{ st: 0 }, { st: 502 }, { st: 429, lim: 'RPM:10' }, { st: 0 }, { st: 0 }, { st: 0 }]), [null, null, null, null, null, 'no']); await go();
+    for (let i = 0; i < 12; i++) assert.strictEqual(await go(i % 5 === 4 ? null : { st: 500 }), null, '드문드문한 실패는 말하지 않는다');
+    // 밀린 구간 여덟을 1분 안에 보내는 동안 MAI 가 잠깐 답하지 않았다: 문제로 적지 않는다. 그 뒤로도 이어지면 적는다
+    await go(); for (let i = 0; i < 8; i++) assert.strictEqual(await go({ st: 502 }, 0.1), null); assert.strictEqual(await go({ st: 502 }, 12), 'no');
+    await go(); assert.strictEqual(await go({ st: 402, q: 1 }), 'q'); assert.strictEqual(await go({ st: 500 }), 'q', '아는 까닭을 모르는 까닭으로 덮지 않는다');
+    // 큰 파일로 바꿔 보내야 하는데 그것이 가지 않아 쉬는 동안이면 그렇게 말한다
+    shift = 0; fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now(), wo: 2, wt: Date.now(), off: Date.now() + 1500000 }) }, ver: V5(), rec: recOf(60), on: () => GROQ('가나다라', FMT) });
+    for (let i = 0; i < 5; i++) { shift = i * 180000; await AI.stt(blob(), { eng: 'v5' }); } assert.deepStrictEqual([sent().join(), AI.sttTrouble().w], ['v5:raw,v5:raw,v5:raw,v5:raw,v5:raw', 'big']);
+  } finally { Date.now = real; }
+});
+test('쓰는 동안 서버를 옛 파일로 되돌리면(로그인 표를 붙인 요청을 브라우저가 막는다) 다음 것을 보내기 전에 서버에 다시 묻고 표 없이 보낸다', async () => {
+  for (const eng of ['v5', '', 'groq']) {
+    let old = false; fresh({ ver: () => (old ? js({ error: 'not found' }, 404) : js(V5())), session: { ngpt_nohint: '1' }, on: (c) => { if (old && c.h['X-PT-Token']) throw new TypeError('Failed to fetch'); return old ? js({ text: '가나다라' }) : GROQ('가나다라'); } });
+    const go = () => AI.stt(blob(), { eng }); await go(); assert.deepStrictEqual([calls[0].h['X-PT-Token'], fresh.ver], ['pt-test-token', 1], eng);
+    old = true; assert.strictEqual((await thrown(go())).net, true); assert.strictEqual((await go()).text, '가나다라', eng); assert.deepStrictEqual(calls.map((c) => c.h['X-PT-Token'] || ''), ['pt-test-token', 'pt-test-token', ''], eng);
+    old = false; await go(); assert.strictEqual(calls[3].h['X-PT-Token'], undefined, eng + ': 10분 안에는 다시 묻지 않는다');
+  }
+  // 열두 시간 켜 둔 앱도 10분이 지난 답은 다시 묻는다(어느 길이든)
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  try { for (const eng of ['', 'groq']) { shift = 0; fresh({ ver: V5(), on: () => GROQ('가') }); await AI.stt(blob(), { eng }); shift = 11 * 60000; await AI.stt(blob(), { eng }); assert.strictEqual(fresh.ver, 2, eng); } } finally { Date.now = real; }
+});
+test('4판 회원의 길에서도 풀린 로그인을 알린다. 다시 로그인하면 바로 지운다', async () => {
+  let ans = null; const seen = [], SCR = () => js({ v: 2, text: '가나다라', engine: 'scribe_v3', turns: [] }), LOST = [{ k: 'scribe', st: 401, w: 'login' }], go = async (eng) => { try { await AI.stt(blob(), { eng }); } catch (e) { } const t = AI.sttTrouble(); return t && [t.k, t.w, t.by, t.or]; };
+  for (const order of [undefined, ['mai', 'large']]) {   // 차례(PT_STT_ORDER)에서 ElevenLabs 를 뺐어도 4판 회원의 수업에는 쓴다
+    fresh({ ver: V5(order, ['scribe', 'groq']), on: () => ans() }); AI.onTrouble = (t) => seen.push(t && t.w); seen.length = 0;
+    ans = SCR; assert.deepStrictEqual([await go(''), seen], [null, []]);
+    ans = () => GROQ('가나다라', LOST); assert.deepStrictEqual(await go(''), ['scribe', 'login', 'whisper-large-v3', false]);
+    ans = () => js({ error: 'stt-upstream', miss: LOST }, 502); assert.deepStrictEqual(await go(''), ['scribe', 'login', '', false]);
+    ans = () => GROQ('가나다라'); assert.deepStrictEqual(await go('groq'), ['scribe', 'login', '', false], '그보다 앞선 동의의 구간은 아무것도 말해 주지 않는다');
+    ans = SCR; assert.strictEqual(await go(''), null); assert.deepStrictEqual(seen, ['login', 'login', null]);
+  }
+  const LOGIN = () => GROQ('가나다라', [{ k: 'mai', st: 401, w: 'login' }]);
+  fresh({ ver: V5(), on: LOGIN }); await AI.stt(blob(), { eng: 'v5' }); assert.strictEqual(AI.sttTrouble().w, 'login'); AI.sttLogged(); assert.deepStrictEqual([AI.sttTrouble(), mem().tr], [null, null]);
+  fresh({ ver: V5(), on: () => GROQ('가나다라', [{ k: 'mai', st: 402, q: 1 }]) }); await AI.stt(blob(), { eng: 'v5' }); AI.sttLogged(); assert.strictEqual(AI.sttTrouble().w, 'q', '다른 문제는 로그인으로 풀리지 않는다');
+});
+test('열쇠에 걸어 둔 한도를 다 쓴 것은 잔액과 나눠 말한다. 비교에서 그 엔진이 답하면 적어 둔 문제를 지운다', async () => {
+  let ans = null; const v5 = async () => { await AI.stt(blob(), { eng: 'v5' }); const t = AI.sttTrouble(); return t && t.w; }, cmp = async (id) => { ans = () => js({ v: 2, cmp: id, text: '가나다라', engine: id, tried: [{ e: id, st: 200, ms: 10 }] }); await AI.sttCmp(blob(), id); const t = AI.sttTrouble(); return t && t.w; };
+  const start = (o) => fresh(Object.assign({ ver: V5(), on: () => ans() }, o)), miss = (o) => { ans = () => GROQ('가나다라', [Object.assign({ k: 'mai' }, o)]); };
+  start(); miss({ st: 403, q: 1, cap: 1 }); assert.strictEqual(await v5(), 'cap'); miss({ st: 402, q: 1 }); assert.strictEqual(await v5(), 'q');
+  assert.deepStrictEqual([await cmp('scribe'), await cmp('mai')], ['q', null], '다른 엔진이 답한 것은 상관없다'); assert.strictEqual(mem().no, 0);
+  start({ local: { ngpt_stt: JSON.stringify({ tr: { k: 'mai', w: 'big', by: 'x', at: 1 } }) } }); await AI.capsLoad(); assert.strictEqual(await cmp('mai'), 'big', '짧은 녹음이 간 것으로 큰 파일까지 간다고 보지는 않는다');
+  const say = async (t) => { ans = () => js({ error: 'stt-cmp-failed', cmp: 'mai', tried: [Object.assign({ e: 'microsoft/mai-transcribe-2.5', ms: 5 }, t)] }, 502); return (await thrown(AI.sttCmp(blob(), 'mai'))).message; };
+  for (const st of [402, 403]) assert.ok(/걸어 둔 한도.*API Keys/.test(await say({ st, q: 1, cap: 1 })), String(st)); assert.ok(/충전한 금액이 없습니다/.test(await say({ st: 402, q: 1 })));
+  assert.ok(/다시 로그인/.test(await say({ st: 409, w: 'login', d: '새 앱(2.2)부터 쓸 수 있습니다' })), '이 앱에서는 로그인 표가 없을 때만 온다'); assert.ok(/1분쯤 뒤/.test(await say({ st: 429 })), '잠깐 막힌 것');
 });
 test('v5: 바꾸는 데 20초가 넘으면 녹음 그대로 보낸다. 폰이 앱을 재운 시간은 세지 않고, 한 번에 하나만 바꾼다', async () => {
   const real = Date.now, si = G.setInterval; let shift = 0, step = 1000; Date.now = () => real() + shift;

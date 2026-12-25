@@ -126,7 +126,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122601, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order() }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
+    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122602, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order() }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
   }
 
   // ---------- POST /stt ----------
@@ -151,7 +151,7 @@ function start(opt) {
     r.sha = crypto.createHash('sha1').update(body).digest('hex'); r.head = body.slice(0, 4).toString('latin1');
     const q = new URL(req.url, 'http://x').searchParams, v2 = S().mode !== 'legacy' && q.get('app') === 'pt';
     r.eng = q.get('eng') || ''; r.login = !!user(req); const login = r.login || S().v5 === false;
-    if (S().mode === 'legacy' && req.headers['x-pt-token']) complain('로그인 표를 모르는 옛 서버의 /stt 로 그 표를 보냈습니다(브라우저가 요청을 막는다)');
+    if (S().mode === 'legacy' && req.headers['x-pt-token']) { r.eng = q.get('eng') || ''; return drop(res, r, 'cors'); }   // 옛 서버는 이 머리말을 허용하지 않아 브라우저가 요청을 막는다
     if (v2 && q.has('cmp') && S().cmp) return !login && paid(q.get('cmp')) ? send(res, r, 403, { error: 'stt-login' }) : cmp(res, r, q.get('cmp'));
     const by5 = v2 && r.eng === 'v5', miss = [];
     if (r.eng === 'v5' && (S().mode === 'legacy' || S().v5 === false)) complain('새 차례(eng=v5)를 모르는 서버로 그 요청을 보냈습니다');

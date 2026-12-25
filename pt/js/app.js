@@ -295,6 +295,7 @@
     if (S.set.onboarded && !S.set.trainer && u) { S.set.trainer = u; await M.saveSet(); }
     if (location.hash && location.hash !== '#/' && !S.set.onboarded) location.hash = '#/'; else render(false);
     if (msg) toast(msg, '', 5000);
+    if (has(AI, 'sttLogged')) AI.sttLogged();   // "로그인이 풀려 예비 엔진으로 받아쓰고 있습니다"는 말을 지운다. 남아 있으면 로그아웃을 되풀이하게 된다
     ibSync();
     al('boot');
   }
@@ -584,7 +585,7 @@
     // 수업 중에 동의를 받았으면 바로 녹음을 시작한다(설정에서 자동 시작을 끈 경우는 빼고)
     if (mine && S.set.recOn !== false && !Rec.isOn()) {
       ui.recTried[live.id] = true;
-      return startRec(live).then(function (ok) { if (ok) toast('녹음을 시작했습니다.'); else recFailSheet(live); });
+      return startRec(live).then(function (ok) { if (ok) recSaid(); else recFailSheet(live); });
     }
   };
 
@@ -703,7 +704,7 @@
     var s = M.live(); closeSheet();
     if (!s) return;
     ui.recTried[s.id] = true;
-    if (await startRec(s)) toast('녹음을 시작했습니다.'); else recFailSheet(s);
+    if (await startRec(s)) recSaid(); else recFailSheet(s);
   };
   A.recSkip = function () {
     var s = M.live(); closeSheet();
@@ -754,7 +755,7 @@
     if (!s || !i || i.o == null) return;
     var n = s.recN, off = i.o + i.len, end = i.at + i.ms;
     if (n && (n.t0 === i.t0 ? n.off >= off : n.end >= end)) return;
-    s.recN = { off: off, end: end, t0: i.t0, from: i.from }; M.touchSession(s);
+    s.recN = { off: off, end: end, t0: i.t0, from: i.from, lv: Math.max((n && n.lv) || 0, i.rms95 || 0) }; M.touchSession(s);   // lv: 말이 가장 많던 구간의 소리 크기(이 수업의 말소리가 얼마나 크게 녹음되는지)
   }
   function queued(it) { return Q.cur === it || Q.items.indexOf(it) >= 0 || Q.chk.indexOf(it) >= 0 || Q.txt.indexOf(it) >= 0; }
   // 녹음 구간을 저장소에 넣는다. sv: 1 저장됨, -1 저장하지 못함(될 때까지 다시 해 본다)
@@ -888,9 +889,11 @@
     var n = 0; Q.items.forEach(function (x) { if (x.sessionId === sid) n++; });
     Q.chk.forEach(function (x) { if (x.sessionId === sid) n++; });
     if (Q.cur && Q.cur.sessionId === sid) n++;
-    if (Nat) n += Nat.left(sid);
+    if (Nat) { n += Nat.left(sid); if (!n && Nat.booting() && natRest(M.session(sid))) n = 1; }   // 앱을 막 켜서 폰에 무엇이 남았는지 아직 듣지 못했다
     return n;
   };
+  // 폰에 이 수업의 녹음이 아직 있다(다 받아서 지웠다는 말을 듣지 못했다)
+  function natRest(s) { return !!(Nat && s && s.recN && !s.recN.done); }
   NG.dedupeTx = has(L, 'dedupeTx') ? L.dedupeTx : function (t) { return String(t || ''); };
   // 녹음 구간의 소리 통계(rec.js 가 넘겨준다)에서 필요한 것만 남긴다
   function slimInfo(info) {
@@ -1269,7 +1272,7 @@
   };
   // 녹음 줄의 경고를 눌렀을 때: 누른 그 순간에 마이크를 다시 잡는다(아이폰은 손으로 누른 때에만 마이크를 다시 열 수 있다)
   A.recHeal = function () {
-    if (Nat && Nat.cutCode() === 'perm') return Nat.settings('app');   // 마이크 사용이 꺼졌다: 폰 설정에서만 켤 수 있다
+    var c = Nat ? Nat.cutCode() : ''; if (c === 'perm' || c === 'bat') return Nat.settings(c === 'bat' ? 'bat' : 'app');   // 마이크 사용이 꺼졌거나 배터리 사용이 제한됐다: 폰 설정에서만 바꿀 수 있다
     try { if (has(Rec, 'heal')) Rec.heal(true); } catch (e) { }
     toast('녹음을 다시 이어가는 중입니다.');
     setTimeout(onRecState, 800);
@@ -1334,13 +1337,19 @@
   A.recToggle = async function () {
     var s = curSession(); if (!s || s.status !== 'live') return;
     if (Rec.isOn()) { await stopRec(s); ui.recSid = null; ui.recWarn = null; s.rec = false; M.touchSession(s); onRecState(); toast('녹음을 껐습니다.'); }
-    else { ui.recTried[s.id] = true; var ok = await startRec(s); if (ok) toast('녹음을 시작했습니다.'); else recFailSheet(s); }
+    else {
+      ui.recTried[s.id] = true;
+      if (Nat && s.autoEnd !== false && Date.now() > M.plannedEnd(s)) autoExtend(s, Date.now());   // 예정 시각이 지났는데 일부러 켠다: 수업이 아직 이어지는 것이다
+      if (await startRec(s)) recSaid(); else recFailSheet(s);
+    }
   };
+  function recSaid() { if (Rec.isOn()) toast('녹음을 시작했습니다.'); }   // 설치형 앱: 예정 시각이 한참 지난 수업이면 새로 켜지 않고 곧 정리한다
 
   // ---------- 설치형 앱(폰의 녹음기) ----------
-  // 폰이 스스로 녹음을 끄는 때: 예정 종료 20분 뒤, 길어도 시작 125분 뒤. 자동 종료를 끈 수업은 125분까지 둔다. 그때도 지난 수업에서 다시 켰으면 20~30분 더
+  // 폰이 스스로 녹음을 끄는 때: 예정 종료 20분 뒤. 자동 종료를 끈 수업은 시작 125분 뒤까지 둔다(예정이 그보다 길면 예정 종료 20분 뒤). 그때도 지난 수업에서 다시 켰으면 20~30분 더
   function natPlan(s) {
-    var end = M.plannedEnd(s), cap = s.startAt + 125 * 60000, till = s.autoEnd === false ? cap : Math.min(end + 20 * 60000, cap), now = Date.now();
+    var end = M.plannedEnd(s), till = end + 20 * 60000, now = Date.now();
+    if (s.autoEnd === false) till = Math.max(till, s.startAt + 125 * 60000);
     return { startAt: s.startAt, endAt: end, until: till > now ? till : Math.ceil((now + 20 * 60000) / 600000) * 600000 };
   }
   // 녹음 켜기에 더 넘기는 것. cont: 켜 둔 녹음을 잇는다 · over: 예정 시각이 지나 곧 정리될 수업이다(꺼져 있으면 켜지 않는다)
@@ -1358,7 +1367,7 @@
     live = s.status === 'live' && !s.endAt;
     Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []).forEach(function (x) { b += bsize(x); });
     return { live: live, want: s.rec !== false, pos: s.recN || null, end: live && s.autoEnd === false ? 0 : (live ? M.plannedEnd(s) : s.endAt || M.plannedEnd(s)) + 60000,
-      segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, room: b < 0.8 * (DB.full ? AUDIO_MAX : Q.max || AUDIO_MAX), keep: !!DB.memOnly };
+      plan: live && s.autoEnd !== false ? M.plannedEnd(s) : 0, segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, room: b < 0.8 * (DB.full ? AUDIO_MAX : Q.max || AUDIO_MAX), keep: !!DB.memOnly };
   }
   // 웹에서 고른 마이크 번호는 이 앱의 것과 다르다(백업으로 넘어온 설정). '자동'으로 되돌린다: 꽂혀 있는 무선 마이크를 먼저 쓴다
   function natMic() { if (S.set.micId && !/^n:/.test(S.set.micId)) { S.set.micId = S.set.micLabel = ''; M.saveSet(); } }
@@ -1368,7 +1377,8 @@
       lose: function (rid, i) { var s = M.session(rid); if (!s) return; natOff(s, i); s.sttLost = (s.sttLost || 0) + 1; M.touchSession(s); onRecState(); },   // 폰에서 끝내 받지 못한 구간
       gap: function (rid, ms) { var s = M.session(rid); if (!s) return; s.gapMs = (s.gapMs || 0) + ms; M.touchSession(s); onRecState(); },
       seen: natSeen,
-      done: function (rid) { var s = M.session(rid); if (s && s.recN) { s.recN.done = 1; M.touchSession(s); } autoSweep(); onRecState(); } });
+      done: function (rid) { var s = M.session(rid); if (natRest(s)) { s.recN.done = 1; M.touchSession(s); } autoSweep(); onRecState(); } }).then(autoSweep);
+    if (Nat) { kpRoom(); setTimeout(kpTick, 15000); setInterval(function () { kpTick(); if (Date.now() - kpFree > 300000) kpRoom(); }, 30000); }
   }
   // 앱을 켰을 때 폰에 있는 녹음들(l). 받다 만 녹음이 거기 없으면 폰이 지운 것이다(3일이 지났다): 받아쓰지 못한 구간으로 센다. 어디까지 받았는지는 그대로 둔다
   function natSeen(l) {
@@ -1379,6 +1389,7 @@
       if (s.rec !== false && Math.min(now, end) - (n.end || s.startAt) > 10000) s.sttLost = (s.sttLost || 0) + 1;
       M.touchSession(s);
     });
+    autoSweep();
   }
   // 마이크 사용이 꺼져 있다. 폰 설정에서 켜고 돌아오면 저절로 다시 켠다(natBack)
   function natPerm() {
@@ -1395,9 +1406,97 @@
   // 앱으로 돌아왔다
   function natBack() {
     if (!Nat) return;
+    kpRoom();
     if (cur.name === 'settings') natCard();
     if (sheetOpen === 'recfail' && Nat.errCode() === 'perm') Nat.info().then(function (x) { if (x.mic === 'ok' && sheetOpen === 'recfail') return A.recRetry(); }, function () { });
   }
+
+  // ---------- 설치형 앱: 자료의 사본 ----------
+  // 안드로이드는 폰의 빈 공간이 2GB 쯤 아래로 내려가면 이 앱의 웹 저장소를 묻지 않고 통째로 지울 수 있다(웹 쪽에서 막을 길이 없다).
+  // 그래서 사본을 그 밖(앱의 자기 파일)에 두고, 저장소가 지워졌으면 사본으로 다시 채운다. 녹음은 담지 않는다.
+  // 지워졌는지는 저장소에 적어 둔 표식(kv 의 kpId)이 없어진 것으로 안다. 줄 수로 짐작하지 않는다: 막 지운 회원을 되살리면 안 된다
+  // 사본 둘: data 모든 자료(바뀐 뒤 수업이 없을 때, 10분에 한 번까지) · live 지금 하는 수업 하나(1분에 한 번까지)
+  // KP(localStorage 의 ngpt_keep) = { id 표식, m·s 회원·수업 수, at data 를 둔 때, b 그 크기, d 그 뒤에 바뀌었나(2: 지운 것이 있다), lv live 를 두었나, was 되살린 일의 안내 }
+  var KP = {}, kpBusy = false, kpHold = false, kpSeen = '', kpLiveAt = 0, kpFree = 0, kpNext = 0, KEEP_MS = 600000;
+  function kpSave() { try { g.localStorage.setItem('ngpt_keep', JSON.stringify(KP)); } catch (e) { } }
+  function kpCount(d) {
+    if (!S.ready || kpHold || !KP.id) return;
+    var m = S.members.length, s = S.sessions.length; d = Math.max(KP.d || 0, d || 0);
+    if (KP.m === m && KP.s === s && (KP.d || 0) === d) return;
+    KP.m = m; KP.s = s; KP.d = d; kpSave();
+  }
+  async function kpRead(name) {
+    var x = await Nat.kept(name), d; if (!x) return null;
+    d = JSON.parse(await x.blob.text()); if (!d || d.app !== 'ngpt' || !d.data) throw new Error('사본이 아닙니다');
+    d.kept = x.at; return d;
+  }
+  // 지워진 저장소를 다시 채운다. 그 뒤에 적은 줄은 사본보다 나중 것이라 그대로 둔다. mine: 앱을 켜 둔 동안 지워졌다
+  async function kpFill(mine) {
+    var out = { members: [], sessions: [], inbody: [], ledger: [], kv: [{ key: 'kpId', val: KP.id }] }, l = null, d = null, put, now, n;
+    function add(x) { Object.keys(out).forEach(function (k) { if (Array.isArray(x[k])) out[k] = out[k].concat(x[k]); }); }
+    try { l = await kpRead('live'); d = await kpRead('data'); } catch (e) { if (!mine) throw e; }
+    if (!mine && !l && !d) return null;
+    // 켜 둔 동안이면 이 창에 있는 것이 전부다: 사본에서는 그 밖의 값(kv)만 가져온다. 방금 지운 회원을 되살리지 않게
+    if (mine) { add(M.current()); out.kv.push({ key: 'settings', val: S.set }); }
+    [l, d].filter(Boolean).sort(function (a, b) { return b.kept - a.kept; }).forEach(function (x) { add(mine ? { kv: x.data.kv } : x.data); add({ kv: x.dev }); });   // 같은 수업이 두 사본에 다 있으면 나중에 둔 것을 쓴다
+    put = await DB.addMissing(out); now = M.current();
+    if (mine) Object.keys(now).forEach(function (k) { put[k].forEach(function (r) { if (!now[k].some(function (x) { return x.id === r.id; })) DB.del(k, r.id).catch(function () { }); }); });   // 채우는 사이에 지운 줄
+    n = d ? d.kept : l ? l.kept : 0; return { at: n, m: put.members.length, s: put.sessions.length };
+  }
+  // 앱을 켤 때, 자료를 읽은 바로 뒤. 저장소가 지워졌는데 사본을 읽지 못했으면 false(빈 자료로 시작하지 않는다)
+  async function kpBoot() {
+    if (!Nat || DB.memOnly) return true;
+    var id = '', had, r = null, m, s;
+    try { KP = JSON.parse(g.localStorage.getItem('ngpt_keep')) || {}; } catch (e) { KP = {}; }
+    had = KP.id; m = KP.m || 0; s = KP.s || 0;
+    try {
+      id = await DB.kvGet('kpId'); KP.id = id || had || U.uid('k');
+      if (!id) {   // 표식이 없다: 저장소가 지워졌거나 처음이다
+        r = await Promise.race([kpFill(false), wait(60000).then(function () { throw new Error('늦음'); })]);
+        if (r) await M.load(); else await DB.kvSet('kpId', KP.id);
+      }
+    } catch (e) { KP = {}; return !!id || !had; }   // 표식이나 사본을 읽지 못했다: 이번에는 사본을 만들지 않고, 다음에 켤 때 다시 본다
+    if (r) KP.was = { at: r.at, m: r.m, s: r.s, lm: Math.max(0, m - S.members.length), ls: Math.max(0, s - S.sessions.length) };
+    else if (!id && (m || s)) KP.was = { at: 0, m: 0, s: 0, lm: m, ls: s };
+    kpSave(); kpCount(r || KP.m !== S.members.length || KP.s !== S.sessions.length ? 2 : 0);   // 수가 다르면 적기 전에 꺼진 것이다: 사본도 새로 둔다
+    DB.onData = function (del) { var d = del ? 2 : 1; kpCount(d); setTimeout(function () { kpCount(d); }, 0); };
+    return true;
+  }
+  // 30초마다, 그리고 앱에서 나갈 때(out): 바뀐 것이 있으면 사본을 새로 둔다
+  async function kpTick(out) {
+    if (!Nat || !KP.id || kpBusy || kpHold || lockLost || DB.memOnly || DB.frozen || !S.ready || Date.now() < kpNext) return;
+    kpBusy = true;
+    var lv = M.live(), n = Date.now(), was = 0, key, x, i;
+    try {
+      if (!DB.failing && (await DB.kvGet('kpId')) !== KP.id) await kpFill(true);   // 앱을 켜 둔 동안 저장소가 지워졌다: 빈 자료로 사본을 덮지 않게 먼저 채운다
+      if (lv) {
+        key = lv.id + ' ' + lv.updatedAt;
+        if (key !== kpSeen && (out || n - kpLiveAt > 55000)) {
+          i = lv.memberId; x = { app: 'ngpt', ver: 1, data: { members: [M.member(i)], sessions: [lv], ledger: M.ledgerOf(i), kv: [{ key: 'settings', val: S.set }] } };
+          await Nat.keep('live', new Blob([JSON.stringify(x)])); kpSeen = key; kpLiveAt = n; KP.lv = 1; kpSave();
+        }
+      } else if (KP.d === 2 || (KP.d && n - (KP.at || 0) >= (out ? 60000 : Math.max(KEEP_MS, (KP.b || 0) * 0.06)))) {   // 자료가 크면 덜 자주(1MB 에 1분)
+        M.flush(); was = KP.d; KP.d = 0;   // 사본을 만드는 동안 바뀐 것은 다음에 담는다
+        x = new Blob([JSON.stringify(await DB.exportAll(true))]);
+        await Nat.keep('data', x); was = 0; KP.at = n; KP.b = x.size;
+        if (KP.lv) { await Nat.keep('live', new Blob([])); KP.lv = 0; }   // 끝난 수업은 data 에 들어 있다
+        kpSave();
+      }
+    } catch (e) { kpNext = Date.now() + KEEP_MS; if (was > (KP.d || 0)) KP.d = was; kpSave(); }   // 되지 않으면 10분 뒤에 다시 한다
+    kpBusy = false;
+  }
+  // 자료를 통째로 바꾸는 동안(백업 가져오기)에는 사본을 만들지 않는다
+  async function kpSwap() { if (!Nat) return; kpHold = true; while (kpBusy) await wait(100); }
+  // 폰의 빈 공간: 모자라면 첫 화면에 알린다(V.natHome)
+  function kpRoom() {
+    kpFree = Date.now();
+    if (Nat) Nat.info(true).then(function (x) { var b = ui.nat && ui.nat.bat; ui.nat = x; natHome(); if (x.bat !== b) onRecState(); }, function () { });
+  }
+  function natHome() { var el = $('nat-home'), h; if (!el || cur.name !== 'home') return; h = V.natHome(); if (h !== el.outerHTML) el.outerHTML = h; }
+  NG.kept = function () { return { was: KP.was || null, at: KP.at || 0 }; };
+  A.keptOk = function () { KP.was = null; kpSave(); natHome(); };
+  // 사본을 읽지 못했는데 그대로 시작한다: 표식을 새로 만들어 다음부터는 빈 자료가 이 폰의 자료다
+  A.keptSkip = function () { confirmSheet('사본 없이 시작', '폰 안에 따로 둔 사본을 쓰지 않고 빈 자료로 시작합니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본 없이 시작', async function () { try { await DB.kvSet('kpId', U.uid('k')); g.localStorage.removeItem('ngpt_keep'); } catch (e) { } location.reload(); }, true); };
 
   // ---------- 타이머·자동 종료 ----------
   function updateTimer(s) {
@@ -1470,7 +1569,7 @@
     var st = M.autoState(s), msg = '', kind = '';
     if (st === 'ok') { M.confirm(s, 'auto'); msg = '받아쓴 기록이 도착해 수업 확인을 자동으로 기록하고 1회 차감했습니다.'; }
     else if (st === 'off') { delete s.autoWait; M.putSession(s); }
-    else if (!NG.pendingOf(sid)) { delete s.autoWait; s.autoMiss = true; M.putSession(s); msg = '받아쓴 기록이 남지 않아 자동으로 확인하지 않았습니다. 검토 화면에서 서명으로 확인해 주세요.'; kind = 'warn'; }
+    else if (!NG.pendingOf(sid) && !natRest(s)) { delete s.autoWait; s.autoMiss = true; M.putSession(s); msg = '받아쓴 기록이 남지 않아 자동으로 확인하지 않았습니다. 검토 화면에서 서명으로 확인해 주세요.'; kind = 'warn'; }
     else return;
     if (msg) toast(msg, kind, 6000);
     if (cur.name === 'review' && cur.id === sid) {
@@ -1506,8 +1605,11 @@
       return;
     }
     if (Nat && Nat.syncing(s.id)) return;   // 화면이 꺼져 있던 동안 폰에 쌓인 소리를 받는 중: 다 받고 나서 정한다
+    // 화면이 꺼진 채 예정 시각을 넘겼다: 그동안 폰에 쌓인 소리에서 말소리가 3분 넘게 끊긴 때가 있으면 수업은 거기서 끝난 것이다(그 뒤에 다시 들린 말소리는 다음 회원이나 다른 사람의 것일 수 있다)
+    var ov = Nat ? Nat.over(s.id) : null;
+    if (ov) { if (ov.at - end > 60000) end = Math.min(now, s.startAt + Math.ceil((ov.at - s.startAt) / 60000) * 60000); }   // 1분 안쪽의 마무리 인사는 늘리지 않아도 담긴다(예정 종료 1분 뒤까지 받아쓴다)
     // 녹음 중이고 최근 2분 안에 말소리가 들어왔으면 수업이 이어지는 것으로 보고 5분씩 늘린다(수업 전체 최대 120분)
-    if (stillTalking(s, now)) {
+    else if (stillTalking(s, now)) {
       autoExtend(s, now);
       if (!ui.longToast[s.id]) { ui.longToast[s.id] = true; toast('수업 시간이 지났지만 말소리가 계속 들려 녹음을 이어갑니다. 끝나면 “수업 종료”를 눌러 주세요.', '', 7000); }
       return;
@@ -1520,10 +1622,10 @@
       if (now - (busy ? Math.max(ui.signWait.at, ui.inpAt || 0) : ui.signWait.at) < 180000) return;
     }
     // 화면이 꺼져 있다가 한참 뒤에 열린 경우: 예정 종료 시각으로 바로 마무리
-    if (!ui.auto && !held && now - end > 60000) { keepMemo(s); finishLesson(s.id, { auto: true, endAt: end }); return; }
-    if (!ui.auto) { ui.auto = { sid: s.id, until: now + 10000 }; buzz(); }   // 폰을 멀리 두고 수업하므로 소리·진동으로도 알린다
+    if (!ui.auto && !held && now - end > 60000) { keepMemo(s); finishLesson(s.id, { auto: true, endAt: end, more: !!(ov && ov.more) }); return; }
+    if (!ui.auto) { ui.auto = { sid: s.id, until: now + 10000, end: end }; buzz(); }   // 폰을 멀리 두고 수업하므로 소리·진동으로도 알린다
     var left = Math.ceil((ui.auto.until - now) / 1000);
-    if (left <= 0) { ui.auto = null; finishLesson(s.id, { auto: true, endAt: end }); return; }
+    if (left <= 0) { ui.auto = null; finishLesson(s.id, { auto: true, endAt: end, more: !!(ov && ov.more) }); return; }
     if (sheetOpen !== 'autoend') {
       keepMemo(s);
       var am = M.member(s.memberId);   // 다른 회원의 일지를 보는 중일 수 있으므로 누구의 수업인지 적는다
@@ -1562,7 +1664,7 @@
     if (cur.name === 'lesson') render(true);
   };
   A.endNow = function () { var s = M.live(); if (ui.auto && ui.auto.until - Date.now() > 9300) return;   // 안내가 막 떴다: 그 자리를 누르려던 손가락이 수업을 끝내지 않게
-    if (s) return finishLesson(s.id, { auto: !!ui.auto, endAt: ui.auto ? M.plannedEnd(s) : null }); };
+    if (s) return finishLesson(s.id, { auto: !!ui.auto, endAt: ui.auto ? ui.auto.end : null }); };
   A.lessonMenu = function () {
     var s = curSession(); if (!s) return;
     openSheet('menu', '수업 메뉴', '<div class="btn-col"><button class="btn tonal" data-act="extend">수업 시간 5분 연장</button>' +
@@ -1656,22 +1758,26 @@
       }
       closeSheet(); ui.auto = null; M.flush();
       s.endAt = opt.endAt || Date.now(); s.endedBy = opt.auto ? 'auto' : 'manual';
+      // 화면이 꺼진 동안 말소리가 예정 시각 뒤로도 이어져 있었다: 화면이 켜져 있었으면 늘렸을 만큼 늘린다. more: 그 뒤에도 말소리가 있었지만 담지 않는다
+      var ext = opt.auto ? Math.ceil((s.endAt - M.plannedEnd(s)) / 60000) : 0, note = '';
+      if (ext > 0) { s.extraMin = (s.extraMin || 0) + ext; s.autoExt = (s.autoExt || 0) + ext; note = '말소리가 이어진 ' + U.hm(s.endAt) + '까지 담았습니다. '; }
+      if (opt.more) { s.recMore = 1; note += U.hm(s.endAt) + ' 뒤에 다시 들린 말소리는 담지 않았습니다. '; }
       await stopRec(ui.recSid === sid || (Nat && s.rec) ? s : null);
       ui.recSid = null; ui.recWarn = null;
       s.status = 'draft';
       // 자동 확인은 받아쓴 기록이 근거로 남아 있을 때만 한다(동의 문구 2판). 아직 받아쓰는 중이면 끝난 뒤에 한다.
       var ast = opt.noDeduct ? 'off' : M.autoState(s);
       if (ast === 'ok') M.confirm(s, 'auto');
-      else if (ast === 'notext') { if (NG.pendingOf(sid)) s.autoWait = true; else s.autoMiss = true; }
+      else if (ast === 'notext') { if (NG.pendingOf(sid) || natRest(s)) s.autoWait = true; else s.autoMiss = true; }
       fallbackDraft(s);
       s.aiState = 'wait'; s.aiTry = 0;
       M.putSession(s);
       syncWake(false);
       go('#/review/' + sid);
-      if (s.confirm) toast('수업 확인을 자동으로 기록하고 1회 차감했습니다.', '', 4000);
-      else if (s.autoWait) toast('수업을 종료했습니다. 받아쓰기가 끝나면 수업 확인을 자동으로 기록합니다.', '', 5000);
-      else if (s.autoMiss) toast('수업을 종료했습니다. 받아쓴 기록이 없어 자동으로 확인하지 않았습니다. 서명으로 확인해 주세요.', 'warn', 7000);
-      else toast('수업을 종료했습니다. 수업 확인을 남겨 주세요.', '', 4000);
+      if (s.confirm) toast(note + '수업 확인을 자동으로 기록하고 1회 차감했습니다.', '', note ? 8000 : 4000);
+      else if (s.autoWait) toast('수업을 종료했습니다. ' + note + '받아쓰기가 끝나면 수업 확인을 자동으로 기록합니다.', '', note ? 8000 : 5000);
+      else if (s.autoMiss) toast('수업을 종료했습니다. ' + note + '받아쓴 기록이 없어 자동으로 확인하지 않았습니다. 서명으로 확인해 주세요.', 'warn', note ? 9000 : 7000);
+      else toast('수업을 종료했습니다. ' + note + '수업 확인을 남겨 주세요.', '', note ? 8000 : 4000);
     } finally { ui.finishing = false; }
     organize(sid);
   }
@@ -4176,11 +4282,11 @@
       if (!dump || dump.app !== 'ngpt' || !dump.data) { toast('이 앱의 백업 파일이 아닙니다.', 'warn', 4000); return; }
       var n = (dump.data.members || []).length, k = (dump.data.sessions || []).length;
       confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.', '가져오기', async function () {
-        M.flush();
+        M.flush(); await kpSwap();
         try { await DB.importAll(dump); }
-        catch (e) { toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
+        catch (e) { kpHold = false; toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
         try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
-        if (Nat) { natMic(); Nat.sweep(); }
+        if (Nat) { kpHold = false; kpCount(2); natMic(); Nat.sweep(); }
         toast('백업을 가져왔습니다.'); render(false);
       }, true);
     };
@@ -4267,7 +4373,7 @@
       if (cur.name === 'settings') capsFresh();
       natBack();
     }
-    else leaveSave();
+    else { leaveSave(); kpTick(true); }
   });
   g.addEventListener('pagehide', leaveSave);
   // 인터넷이 다시 연결되면 통신 실패로 기다리던 것만 바로 다시 보낸다. 서버가 거절해서 기다리는 중(한도 초과·인증 실패 등)이면 그 대기를 지킨다.
@@ -4366,6 +4472,12 @@
         '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button></div></section></main>';
       return;
     }
+    if (!(await kpBoot())) {
+      document.body.className = 'no-tabs';
+      $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>자료의 사본을 읽지 못했습니다</h2><p>폰이 이 앱의 자료를 지웠는데, 폰 안에 따로 둔 사본을 읽지 못했습니다. 폰의 빈 공간을 1GB 넘게 비운 뒤, 앱을 완전히 닫았다가 다시 여세요.</p>' +
+        '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button><button class="btn tonal" data-act="keptSkip">사본 없이 시작</button></div></section></main>';
+      return;
+    }
     ui.inapp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test((g.navigator && navigator.userAgent) || '');
     ui.wakeBad = iosOldStandalone();
     try { await AI.loadBudget(); } catch (e) { }
@@ -4414,7 +4526,7 @@
   NG.boot = boot; NG._flushStale = flushStale;
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
-    prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed };
+    prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed, kpTick: kpTick };
   NG.F = NG.F || {}; NG.F.app = '2.2.0';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);
