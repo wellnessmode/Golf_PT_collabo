@@ -766,7 +766,7 @@
     if (!s || !i || i.o == null) return;
     var n = s.recN, off = i.o + i.len, end = i.at + i.ms;
     if (n && (n.t0 === i.t0 ? n.off >= off : n.end >= end)) return;
-    s.recN = { off: off, end: end, t0: i.t0, from: i.from, lv: Math.max((n && n.lv) || 0, i.rms95 || 0) }; M.touchSession(s);   // lv: 말이 가장 많던 구간의 소리 크기(이 수업의 말소리가 얼마나 크게 녹음되는지)
+    s.recN = NG.RecN.note(n, i); M.touchSession(s);
   }
   function queued(it) { return Q.cur === it || Q.items.indexOf(it) >= 0 || Q.chk.indexOf(it) >= 0 || Q.txt.indexOf(it) >= 0; }
   // 녹음 구간을 저장소에 넣는다. sv: 1 저장됨, -1 저장하지 못함(될 때까지 다시 해 본다)
@@ -907,6 +907,8 @@
   function natRest(s) { return !!(Nat && s && s.recN && !s.recN.done); }
   // 폰이 답하지 않아 예정 시각 뒤에 수업이 이어졌는지 모른다
   function natDim(s) { return !!Nat && (Nat.unsure(s.id) || (natRest(s) && !Nat.has(s.id))); }
+  // 그때 묻는 것(checkAuto). off: 폰은 예정 종료 20분 뒤에 스스로 녹음을 끈다(natPlan). 그 뒤로는 담을 것이 없다
+  function dimOv(s) { var p = M.plannedEnd(s); return { at: p, plan: p, more: true, dim: true, off: p + 20 * 60000 }; }
   NG.dedupeTx = has(L, 'dedupeTx') ? L.dedupeTx : function (t) { return String(t || ''); };
   // 녹음 구간의 소리 통계(rec.js 가 넘겨준다)에서 필요한 것만 남긴다
   function slimInfo(info) {
@@ -1183,7 +1185,7 @@
     if (!now || now.status !== 'live') { if (ok) { try { await Rec.stop(); } catch (e2) { } } return false; }
     if (ok) {
       if (Nat && !Rec.isOn()) { onRecState(); return true; }   // 예정 시각이 한참 지난 수업: 새로 켜지 않고 폰에 남은 소리만 받는다(곧 정리된다)
-      if (Nat) { s.recN = Nat.pos() || s.recN || {}; delete s.recN.done; }   // 폰에 이 수업의 녹음이 있다는 표시이기도 하다(natSeen). 공백은 폰이 적어 둔 시각으로 센다(Rec.gapMs)
+      if (Nat) { s.recN = Object.assign({}, s.recN, Nat.pos()); delete s.recN.done; }   // 폰에 이 수업의 녹음이 있다는 표시이기도 하다(natSeen). 공백은 폰이 적어 둔 시각으로 센다(Rec.gapMs)
       else {
         if (s.rec) foldGap(s, Date.now());   // 켜 둔 채 끊겼던 녹음을 잇는 경우
         s.recAt = Date.now();
@@ -1591,7 +1593,7 @@
   function overEnd(s, ov, now) { var end = M.plannedEnd(s); return ov.at - end > 60000 ? Math.min(now, s.startAt + Math.ceil((ov.at - s.startAt) / 60000) * 60000) : end; }
   function checkAuto(s) {
     if (ui.finishing || ui.ending) return;
-    var end = M.plannedEnd(s), now = Date.now(), ov, dim;
+    var end = M.plannedEnd(s), now = Date.now(), ov, dim, ask;
     if (now < end) { ui.signWait = null; if (ui.auto) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); } return; }
     var a = ui.auto, hand = (a && a.hand) || 0, redo = false;   // hand: “수업 종료”를 누른 때. 끝난 때를 찾았고, 어디까지 담을지 묻고 있다(endLate)
     if (s.autoEnd === false && !hand) {
@@ -1602,19 +1604,23 @@
     // 어디까지 담을지 묻는 창을 띄운 채 폰을 넣어 두었다가 다시 열었다: 그사이 지나간 시간은 읽을 수 있던 시간이 아니다. 창을 새로 그리고 처음부터 다시 센다
     if (a && a.ask && !document.hidden) { if (now - a.seen > 15000) { redo = true; a.at = now; a.until = now + a.len; } a.seen = now; }
     // 화면이 꺼진 채 예정 시각을 넘겼다: 그동안 폰에 쌓인 소리에서 말소리가 3분 넘게 끊긴 때가 있으면 수업은 거기서 끝난 것이다(그 뒤에 다시 들린 말소리는 다음 회원이나 다른 사람의 것일 수 있다)
-    ov = Nat ? Nat.over(s.id) : null; if (!ov && a && a.ask && a.ov && a.ov.plan === end) ov = a.ov;   // 묻는 사이에 다시 돌아보는 중이다: 찾아 둔 끝은 그대로다
-    dim = !ov && natDim(s);
-    // 말소리가 3분 넘게 끊겼다가 다시 들렸고 폰이 아직 녹음하고 있다. 다음 회원의 말일 수도, 잠깐 조용했던 이 수업일 수도 있다: 앱이 혼자 끊지 않고 어디까지 담을지 묻는다
-    var ask = !!(ov && ov.more && (hand || (ui.auto && ui.auto.ask) || (Rec.isOn() && ui.recSid === s.id)));
-    if (ask && ui.auto && !hand && !ui.auto.ask) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); }   // 10초를 세던 중에 화면이 꺼졌다가 한참 뒤에 켜졌다
+    ov = Nat ? Nat.over(s.id) : null; dim = !ov && natDim(s);
+    if (a && a.ask && a.ov && a.ov.plan === end) {
+      if (hand && (a.ov.dim ? !dim : ov && !ov.more)) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); return endPress(s, hand); }   // 묻는 사이에 폰의 소리를 다 들었다: 그것으로 다시 정한다
+      if (!ov && !a.ov.dim) ov = a.ov;   // 묻는 사이에 다시 돌아보는 중이다: 찾아 둔 끝은 그대로다
+    }
+    if (!ov && dim) ov = dimOv(s);
+    // 말소리가 3분 넘게 끊겼다가 다시 들렸거나, 작아진 채로 이어지거나, 폰의 소리를 듣지 못했다. 다음 회원의 말일 수도, 이 수업일 수도 있다: 앱이 혼자 끊지 않고 어디까지 담을지 묻는다
+    ask = !!(ov && ov.more);
+    if (ui.auto && !!ui.auto.ask !== ask) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); }   // 10초를 세던 중에 화면이 꺼졌다가 한참 뒤에 켜졌다 · 묻는 사이에 답을 알았다
     if (ov) end = overEnd(s, ov, hand || now);
     // 녹음 중이고 최근 2분 안에 말소리가 들어왔으면 수업이 이어지는 것으로 보고 5분씩 늘린다(수업 전체 최대 120분)
-    else if (!dim && stillTalking(s, now)) {
+    else if (stillTalking(s, now)) {
       autoExtend(s, now);
       if (!ui.longToast[s.id]) { ui.longToast[s.id] = true; toast('수업 시간이 지났지만 말소리가 계속 들려 녹음을 이어갑니다. 끝나면 “수업 종료”를 눌러 주세요.', '', 7000); }
       return;
     }
-    else if (!dim && Nat && Nat.held(s.id)) end = now;   // 더 늘릴 수 없는데(120분) 돌아본 소리에서는 아직 말하고 있다: 지금까지를 담고, 10초를 세는 동안 연장할 수 있게 묻는다
+    else if (Nat && Nat.held(s.id)) end = now;   // 더 늘릴 수 없는데(120분) 돌아본 소리에서는 아직 말하고 있다: 지금까지를 담고, 10초를 세는 동안 연장할 수 있게 묻는다
     // 회원이 서명하는 중(회원 서명 창·동의서 화면)이면 서명이 끝날 때까지 종료 안내를 미룬다(3분까지). 창에 값을 넣던 중이어도 미룬다(마지막으로 누르거나 친 뒤 3분까지).
     // 그 뒤에 10초를 그대로 세고, 종료 시각은 예정 시각이다
     var held = ui.signWait && ui.signWait.sid === s.id, busy = !ui.auto && sheetBusy();
@@ -1623,23 +1629,41 @@
       if (now - (busy ? Math.max(ui.signWait.at, ui.inpAt || 0) : ui.signWait.at) < 180000) return;
     }
     // 화면이 꺼져 있다가 한참 뒤에 열린 경우: 예정 종료 시각으로 바로 마무리
-    if (!ui.auto && !held && !ask && now - end > 60000) { keepMemo(s); finishLesson(s.id, { auto: true, endAt: end, ov: ov, dim: dim }); return; }
+    if (!ui.auto && !held && !ask && now - end > 60000) { keepMemo(s); finishLesson(s.id, { auto: true, endAt: end, ov: ov }); return; }
     if (!ui.auto) { ui.auto = { sid: s.id, at: now, seen: now, len: ask ? 30000 : 10000, ask: ask }; ui.auto.until = now + ui.auto.len; buzz(); }   // 폰을 멀리 두고 수업하므로 소리·진동으로도 알린다
-    ui.auto.end = end; ui.auto.ov = ov;
-    var left = Math.ceil((ui.auto.until - now) / 1000);
-    if (left <= 0) { ui.auto = null; finishLesson(s.id, { auto: !hand, endAt: end, ov: ov, dim: dim }); return; }
+    a = ui.auto; if (ask && a.end && (U.hm(a.end) !== U.hm(end) || !a.ov.dim !== !ov.dim)) { redo = true; a.at = now; a.until = now + a.len; }   // 다시 들어 보니 끝난 때가 다르다: 창에 적힌 것과 담는 것이 달라지지 않게 창도 새로 그린다
+    a.end = end; a.ov = ov;
+    var left = Math.ceil((a.until - now) / 1000);
+    if (left <= 0) { ui.auto = null; endBy(s, a); return; }
     if (sheetOpen !== 'autoend' || redo) {
       keepMemo(s);
       var am = M.member(s.memberId);   // 다른 회원의 일지를 보는 중일 수 있으므로 누구의 수업인지 적는다
-      if (ask) openSheet('autoend', (am && am.name ? am.name + ' 회원 ' : '') + '수업이 끝났습니까?', '<p class="sub">' + U.hm(ov.at) + '쯤 말소리가 끊겼고, 3분 넘게 조용하다가 다시 들립니다. 다음 회원이나 다른 사람의 말이면 앞의 것만 담으세요.</p>' +
+      if (ask) openSheet('autoend', (am && am.name ? am.name + ' 회원 ' : '') + '수업이 끝났습니까?', '<p class="sub">' + askWhy(ov) + '</p>' +
         '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 ' + U.hm(end) + '까지만 담고 종료합니다.</p>' +
-        '<div class="btn-col"><button class="btn primary" data-act="endNow">' + U.hm(end) + '까지만 담고 종료</button><button class="btn tonal" data-act="endAll">' + (hand && now - hand > 60000 ? '“수업 종료”를 누른 ' + U.hm(hand) + '까지 모두 담고 종료' : '지금까지 모두 담고 종료') + '</button><button class="btn ghost" data-act="extend">계속 수업</button></div>', '', { lock: true });
+        '<div class="btn-col"><button class="btn primary" data-act="endNow">' + U.hm(end) + '까지만 담고 종료</button><button class="btn tonal" data-act="endAll">' + (allAt(a).name || '지금') + '까지 모두 담고 종료</button><button class="btn ghost" data-act="extend">계속 수업</button></div>', '', { lock: true });
       else openSheet('autoend', (am && am.name ? am.name + ' 회원 ' : '') + '수업 시간이 끝났습니다', '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 자동으로 종료합니다.</p><p class="sub">' +
         autoText(autoPlan(s)) + '</p>',
         '<button class="btn tonal" data-act="extend">5분 연장</button><button class="btn primary" data-act="endNow">지금 종료</button>', { lock: true });
     }
     var c = $('auto-count'); if (c) c.textContent = left;
   }
+  // 왜 묻는지. dim 폰에 쌓인 소리를 듣지 못했다 · hole 말소리가 없던 사이에 녹음이 끊겨 있었다 · low 큰 말은 끊기고 작은 말이 남았다 · said 그 전의 마지막 말(예정 종료 3분 전부터 듣는다. 없었으면 0) · next 다시 들린 때
+  function askWhy(ov) {
+    if (ov.dim) return '폰에 쌓인 소리를 듣지 못해 수업이 언제 끝났는지 알 수 없습니다. 예정 시각에 끝났으면 앞의 것만 담으세요.';
+    var t = ' 다음 회원이나 다른 사람의 말이면 앞의 것만 담으세요.';
+    if (ov.hole) return U.hm(ov.hole.t) + '부터 ' + U.hm(ov.hole.t + ov.hole.ms) + '까지 녹음이 끊겨 있었고, 그 뒤에 말소리가 있습니다.' + t;
+    if (ov.low) return (ov.said ? U.hm(ov.said) + '쯤부터' : '예정 종료 무렵부터') + ' 말소리가 작게 들립니다.' + t;
+    return (ov.said ? U.hm(ov.said) + '쯤 말소리가 끊겼다가 ' : '예정 종료 무렵에 말소리가 없다가 ') + U.hm(ov.next) + '쯤 다시 들립니다.' + t;
+  }
+  // “모두 담고 종료”가 담는 끝: 지금, 또는 “수업 종료”를 누른 때, 또는 폰의 녹음이 꺼진 때. 단추를 누를 때까지 1분 넘게 지났으면 그 시각을 이름에 적는다
+  var ENDBY = { press: '“수업 종료”를 누른 ', off: '녹음이 꺼진 ', max: '' };   // max: 폰의 소리를 듣지 못했다. 늦어도 이때는 녹음이 꺼졌다
+  function allAt(a) {
+    var now = Date.now(), at = a.hand || now, o = a.ov || {}, by = a.hand && now - a.hand > 60000 ? 'press' : '';
+    if (o.off && at - o.off > 60000) { at = o.off; by = o.dim ? 'max' : 'off'; }
+    return { at: at, by: by, name: by ? ENDBY[by] + U.hm(at) : '' };
+  }
+  // 안내 창에 적힌 대로 끝낸다
+  function endBy(s, a) { var o = a.ov, dim = !!(o && o.dim); return finishLesson(s.id, { auto: !a.hand, endAt: a.end, ov: dim ? null : o, dim: dim }); }
   var LONG_MAX = 120, TALK_MS = 120000;
   function stillTalking(s, now) {
     if (!Rec.isOn() || ui.recSid !== s.id) return false;
@@ -1670,9 +1694,8 @@
     if (cur.name === 'lesson') render(true);
   };
   function justUp() { return !!ui.auto && Date.now() - ui.auto.at < 700; }   // 안내가 막 떴다: 그 자리를 누르려던 손가락이 수업을 끝내지 않게
-  A.endNow = function () { var s = M.live(); if (justUp()) return;
-    if (s) return finishLesson(s.id, ui.auto ? { auto: !ui.auto.hand, endAt: ui.auto.end, ov: ui.auto.ov } : {}); };
-  A.endAll = function () { var s = M.live(), h = ui.auto && ui.auto.hand; if (s && !justUp()) return finishLesson(s.id, h ? { endAt: h, press: h } : {}); };
+  A.endNow = function () { var s = M.live(); if (s && !justUp()) return ui.auto ? endBy(s, ui.auto) : finishLesson(s.id, {}); };
+  A.endAll = function () { var s = M.live(), x = ui.auto && allAt(ui.auto); if (s && !justUp()) return finishLesson(s.id, x ? { endAt: x.at, by: x.by } : {}); };
   A.lessonMenu = function () {
     var s = curSession(); if (!s) return;
     openSheet('menu', '수업 메뉴', '<div class="btn-col"><button class="btn tonal" data-act="extend">수업 시간 5분 연장</button>' +
@@ -1707,28 +1730,38 @@
         '<button class="btn ghost" data-act="sheetClose">계속 수업</button><button class="btn primary" data-act="endGo" data-v="deduct">지금 종료</button>');
       return;
     }
-    return Nat && s.autoEnd !== false && Date.now() > M.plannedEnd(s) + 60000 ? endLate(s) : finishLesson(s.id, {});
+    return natLate(s) ? endLate(s) : finishLesson(s.id, {});
   };
+  function natLate(s) { return !!Nat && s.autoEnd !== false && Date.now() > M.plannedEnd(s) + 60000; }
   // 설치형 앱: 예정 시각을 넘겨 열고 바로 “수업 종료”를 눌렀다. 수업은 벌써 끝났고 그 뒤의 말소리는 다음 회원의 것일 수 있다: 폰에 쌓인 소리부터 듣고 끝난 때를 정한다
   async function endLate(s) {
     if (ui.ending) return;
-    var at = Date.now(), ov = null, t = setTimeout(function () {
+    var at = Date.now(), off, t = setTimeout(function () {
       if (ui.ending) openSheet('ending', '수업을 종료하는 중', '<p class="sub">화면이 꺼져 있던 동안의 소리를 들어 수업이 끝난 때를 찾고 있습니다.</p>', '<button class="btn tonal" data-act="endSkip">지금 시각으로 종료</button>', { lock: true });
     }, 400);
     keepMemo(s);
     ui.ending = { sid: s.id };
-    try { await Promise.race([Nat.look(s.id), new Promise(function (r) { ui.ending.skip = r; }), awake(90)]); if (!ui.ending.off) ov = Nat.over(s.id); } catch (e) { }
-    clearTimeout(t); ui.ending = null; if (sheetOpen === 'ending') closeSheet();
-    if (M.live() !== s) return;
-    // 수업은 늦어도 “수업 종료”를 누른 때(at)에 끝났다. 누른 뒤 폰을 넣어 두어 한참 뒤에 정하게 되어도 그 뒤의 말소리는 이 수업의 것이 아니다
+    try { await Promise.race([Nat.look(s.id), new Promise(function (r) { ui.ending.skip = r; }), awake(90)]); } catch (e) { }
+    clearTimeout(t); off = ui.ending.off; ui.ending = null; if (sheetOpen === 'ending') closeSheet();
+    if (M.live() === s) return endPress(s, at, off);
+  }
+  // 수업은 늦어도 “수업 종료”를 누른 때(at)에 끝났다. 누른 뒤 폰을 넣어 두어 한참 뒤에 정하게 되어도 그 뒤의 말소리는 이 수업의 것이 아니다. off: “지금 시각으로 종료”를 눌렀다
+  function endPress(s, at, off) {
+    var ov = off ? null : Nat.over(s.id);
     if (ov && ov.at > at) ov = null; else if (ov && ov.more && ov.next > at) ov = { at: ov.at, plan: ov.plan };
+    if (!ov && !off && natDim(s)) ov = dimOv(s);   // 듣지 못했다: 지금까지에 다른 사람의 말이 섞였을 수 있다
     if (ov && ov.more) { ui.auto = { sid: s.id, at: Date.now(), seen: Date.now(), len: 60000, until: Date.now() + 60000, hand: at, ask: true, ov: ov }; checkAuto(s); return; }   // 어디까지 담을지 묻는다
-    return finishLesson(s.id, ov ? { endAt: overEnd(s, ov, at), ov: ov } : { endAt: at, press: at });
+    return finishLesson(s.id, ov ? { endAt: overEnd(s, ov, at), ov: ov } : { endAt: at, by: Date.now() - at > 60000 ? 'press' : '' });
   }
   // 화면이 깨어 있는 n 초를 기다린다. 1초씩 세므로, 듣는 사이에 폰을 넣어 두어 페이지가 잠든 시간은 기다린 시간이 아니다
   async function awake(n) { while (n-- > 0 && ui.ending) await wait(1000); }
   A.endSkip = function () { var e = ui.ending; if (e) { e.off = true; e.skip(); } };
-  A.endGo = function (el) { var s = M.live(); if (s) return finishLesson(s.id, { noDeduct: el.getAttribute('data-v') === 'nodeduct' }); };
+  // 일찍 끝내는지 묻는 창을 띄운 채 폰을 넣어 두었다가 예정 시각을 넘겨 눌렀을 수도 있다: 그때는 지금 시각이 끝난 때가 아니다
+  A.endGo = function (el) {
+    var s = M.live(), no = el.getAttribute('data-v') === 'nodeduct', late = !!s && natLate(s); if (!s) return;
+    if (late && !no) { closeSheet(); return endLate(s); }
+    return finishLesson(s.id, { noDeduct: no, endAt: late ? M.plannedEnd(s) : 0 });
+  };
 
   function feelLabel(f) { return f === 'good' ? '좋음' : f === 'ok' ? '보통' : f === 'tired' ? '피곤' : ''; }
   function ruleSummary(s) {
@@ -1789,9 +1822,9 @@
       var ov = opt.ov, end = M.plannedEnd(s), ext = opt.auto || ov ? Math.ceil((s.endAt - end) / 60000) : 0, note = '';
       if (ext > 0) { s.extraMin = (s.extraMin || 0) + ext; s.autoExt = (s.autoExt || 0) + ext; note = '말소리가 이어진 ' + U.hm(s.endAt) + '까지 담았습니다. '; }
       else if (ov && !opt.auto) note = '예정한 ' + U.hm(s.endAt) + '에 끝난 것으로 적었습니다. ';   // “수업 종료”를 누른 때와 다르다
-      if (opt.press && Date.now() - opt.press > 60000) note = '“수업 종료”를 누른 ' + U.hm(s.endAt) + '까지 담았습니다. ';
-      // more: 3분 넘게 조용하다가 다시 말소리가 있었다. 담지 않고, 이 수업의 마지막 말에서 자른다(natJob) · cut: 말하는 중에 폰의 녹음이 꺼졌다 · dim: 폰에 쌓인 소리를 듣지 못했다
-      if (ov && ov.more) { s.recMore = ov.at > end ? ov.at + 1000 : end; note += U.hm(s.endAt) + ' 뒤에 다시 들린 말소리는 담지 않았습니다. '; }
+      if (opt.by) note = ENDBY[opt.by] + U.hm(s.endAt) + '까지 담았습니다. ';
+      // more: 그 뒤에도 말소리가 있었다. 담지 않고, 이 수업의 마지막 말에서 자른다(natJob) · cut: 말하는 중에 폰의 녹음이 꺼졌다 · dim: 폰에 쌓인 소리를 듣지 못했다
+      if (ov && ov.more) { s.recMore = ov.at > end ? ov.at + 1000 : end; note += U.hm(s.endAt) + ' 뒤에 ' + (ov.low ? '작게' : '다시') + ' 들린 말소리는 담지 않았습니다. '; }
       if (ov && ov.cut) { s.recCut = 1; note += '그때 폰의 녹음이 꺼져 그 뒤의 말소리는 없습니다. '; }
       if (opt.dim) note = '폰에 쌓인 소리를 확인하지 못해 예정 시각까지만 담았습니다. ';
       await stopRec(ui.recSid === sid || (Nat && s.rec) ? s : null);
