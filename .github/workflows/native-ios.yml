@@ -47,7 +47,9 @@ jobs:
           # iOS 27 용 맥에서는 가장 새 정식 Xcode 를 쓴다
           new=$(ls -d /Applications/Xcode_27.2.app 2>/dev/null || true); if [ -n "$new" ]; then echo "DEVELOPER_DIR=$new" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$new"; fi
           xcodebuild -version; sw_vers -productVersion; sysctl -n hw.ncpu hw.memsize
-          brew install --quiet xcodegen || { curl -fsSL -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip; unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"; echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"; }
+          # 만들어져 있는 것을 받는다. brew 는 인텔 맥에서 처음부터 만드느라 10분이 걸린다.
+          if curl -fsSL -m 120 -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          then echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"; else brew install --quiet xcodegen; fi
           t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground"; m=5; f=0
           if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; f=1; fi
           if printf '%s' "$MSG" | grep -q '\[long\]'; then m=50; if [ "$f" = 0 ]; then t="PTUITests/BackgroundTests"; fi; fi

@@ -45,7 +45,10 @@ def disk(rid):
     try: log = [json.loads(x) for x in open(d + '/log', encoding='utf-8') if x.strip()]
     except (OSError, ValueError): pass
     new = max([os.path.getmtime(f) for f in glob.glob(d + '/*.pcm')] or [0])
-    return {'total': total, 'files': files, 'marks': [x for x in log if 'k' in x], 'now': int(time.time() * 1000), 'age': round(time.time() - new, 2) if new else None, 'there': os.path.isdir(d)}
+    # 마이크가 건네지 않은 소리(ms): 앱이 받은 조각마다 붙어 온 시각을 이어 보고 적은 것. 시험하는 맥이 멎으면 시뮬레이터의 소리 장치도 건너뛴다.
+    try: skip = sum(int(x) for x in re.findall(r'소리가 -?\d+ms 빠짐, 모두 (-?\d+)ms', open(os.path.join(data(), 'Documents/probe.log'), encoding='utf-8').read()))
+    except OSError: skip = 0
+    return {'skip': skip, 'total': total, 'files': files, 'marks': [x for x in log if 'k' in x], 'now': int(time.time() * 1000), 'age': round(time.time() - new, 2) if new else None, 'there': os.path.isdir(d)}
 
 def wave(rid):
     """500Hz 물결은 32샘플마다 똑같이 되풀이된다. 조금이라도 빠지거나 겹치면 그 자리에서 물결이 어긋난다."""

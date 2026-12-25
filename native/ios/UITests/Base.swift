@@ -55,8 +55,9 @@ class Base: XCTestCase {
     }
     func err(_ code: String) -> String { json("/run?wait=20", code)["err"] as? String ?? "" }
     func state() throws -> [String: Any] { try js("return N.call('state')") as? [String: Any] ?? [:] }
-    struct Disk { let total: Int, now: Double, marks: [[String: Any]] }
-    func disk(_ rid: String) -> Disk { let d = json("/disk?rid=" + rid); return Disk(total: d["total"] as? Int ?? 0, now: (d["now"] as? NSNumber)?.doubleValue ?? 0, marks: d["marks"] as? [[String: Any]] ?? []) }
+    /// skip = 앱을 켠 뒤로 마이크(시뮬레이터의 소리 장치)가 건네지 않고 건너뛴 소리(ms)
+    struct Disk { let total: Int, now: Double, marks: [[String: Any]], skip: Double }
+    func disk(_ rid: String) -> Disk { let d = json("/disk?rid=" + rid); return Disk(total: d["total"] as? Int ?? 0, now: (d["now"] as? NSNumber)?.doubleValue ?? 0, marks: d["marks"] as? [[String: Any]] ?? [], skip: (d["skip"] as? NSNumber)?.doubleValue ?? 0) }
 
     // ---- 앱 ----
 
@@ -109,14 +110,15 @@ class Base: XCTestCase {
         return ok
     }
 
-    /// 두 때 사이에 저장된 샘플 수를 흐른 시간과 견준다(맥이 파일 크기를 밖에서 잰 값).
-    /// 봐주는 만큼은 0.7초에 1000초마다 1초. 시험하는 맥이 바쁠 때 시뮬레이터의 소리 장치가 몇 조각씩 건너뛰는 일이 있다. 앱이 잠들거나 끊겼다면 이보다 훨씬 크게 어긋난다.
+    /// 두 때 사이에 저장된 샘플 수를 흐른 시간과 견준다(맥이 파일 크기를 밖에서 잰 값). 봐주는 만큼은 0.7초에 1000초마다 1초.
+    /// 시험하는 맥이 바쁘거나 멎으면 시뮬레이터의 소리 장치가 소리를 건너뛴다. 건너뛴 만큼은 앱이 받은 조각에 붙은 시각에 드러나므로 빼고 견준다. 앱이 받아 놓고 버린 것이 있으면 틀린 것이다.
     @discardableResult
     func pace(_ what: String, _ a: Disk, _ b: Disk, slack: Double? = nil, file: StaticString = #filePath, line: UInt = #line) -> Double {
-        let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000, slack = slack ?? 0.7 + secs / 1000
-        say(String(format: "[%@] 흐른 시간 %.1f초, 저장된 소리 %.1f초 (차이 %+.2f초)", what, secs, got, got - secs))
-        if abs(got - secs) > slack { log("어긋남") }
-        XCTAssertEqual(got, secs, accuracy: slack, what, file: file, line: line)
+        let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000, slack = slack ?? 0.7 + secs / 1000, skip = max(0, b.skip - a.skip) / 1000
+        say(String(format: "[%@] 흐른 시간 %.1f초, 저장된 소리 %.1f초 (차이 %+.2f초%@)", what, secs, got, got - secs, skip > 0 ? String(format: ", 소리 장치가 건너뛴 것 %.2f초", skip) : ""))
+        if got - secs > slack || secs - got > slack + skip { log("어긋남") }
+        XCTAssertLessThanOrEqual(got - secs, slack, what, file: file, line: line); XCTAssertLessThanOrEqual(secs - got, slack + skip, what, file: file, line: line)
+        XCTAssertFalse(probe().contains { $0.contains("너무 밀려 버린 소리") }, "앱이 받은 소리를 버리면 안 된다", file: file, line: line)
         return got - secs
     }
 }
