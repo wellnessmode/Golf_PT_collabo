@@ -509,5 +509,6 @@ test('10. 줄 없이 초점만 있는 다음 수업 계획도 보이고, 둘 다
 (async () => {
   for (const run of pending) await run();
   if (process.env.REPORT_SAMPLES) writeSamples(process.env.REPORT_SAMPLES);
-  console.log(process.exitCode ? '실패가 있습니다' : '모두 통과 (' + passed + '건)');
+  console.log(process.exitCode ? '실패가 있습니다' : '모두 통과 (' + passed + '건)'); process.exit(process.exitCode || 0);
 })().catch((e) => { console.error(e); process.exit(1); });
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

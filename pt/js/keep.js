@@ -11,7 +11,7 @@
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
-  var KEY = 'ngpt_keep', TABLES = ['ledger', 'inbody', 'members', 'sessions'], STEP = 100, LATELY = 3 * 86400000;   // 수업은 맨 끝에 넣는다: 되살리다 꺼져도 차감 줄이 없는 수업이 생기지 않는다
+  var KEY = 'ngpt_keep', TABLES = ['inbody', 'members', 'sessions', 'ledger'], STEP = 100, LATELY = 3 * 86400000;   // 차감 줄은 맨 끝에 넣는다: 넣다가 꺼져 차감 줄이 빠진 수업은 앱이 켜질 때 채우지만(M.ledAgain), 확인이 빠진 차감 줄은 그대로 남는다
   var DAY = 86400000;
   var DEL = 2, NOCON = 4, NOPAGE = 8;                      // q 의 값: 1 적었다 · 2 지웠다 · 회원이면 4 동의가 없다, 8 운동일지 주소가 없다
   var OWN = { kpT: 1, kpId: 1, kpQ: 1 }, QUIET = { budget: 1, pubOk: 1, kpT: 1, kpId: 1, kpQ: 1 };   // 이 파일이 적는 값 · 이것만 바뀐 때에는 사본을 새로 두지 않는 값(새로 둘 때는 담는다)
@@ -19,17 +19,18 @@
   var TM = { SOON: 3000, SLOW: 20000, FULL: 600000, PURGE: 60000, FAIL: 30000, FAIL_MAX: 600000 };
 
   // o = { phone: { keep(이름, blob), kept(이름) }, db, ls, mem() 이 창의 자료, set() 설정, load() 저장소에서 다시 읽기, can() 지금 사본을 만들어도 되는가, live() 수업 중인가,
-  //       say(넣은 줄 수, 모두) 되살리는 중, lost(open) 저장소에만 있던 것 챙기기 → { seg 잃은 녹음 구간, ph 잃은 사진 }, show() 안내가 바뀌었다, uid(), now(), tm }
+  //       say(넣은 줄 수, 모두) 되살리는 중, lost(how) 저장소에만 있던 것 챙기기 → { seg 잃은 녹음 구간, ph 잃은 사진 }. how: 'open' 켜 둔 동안 지워졌다 · 'gone' 꺼진 사이에 지워졌다 · 'late' 저장되지 않은 채 꺼졌다,
+  //       show() 안내가 바뀌었다, uid(), now(), tm }
   function make(o) {
     var tm = Object.assign({}, TM, o.tm || {}), now = o.now || function () { return Date.now(); };
     // KP = { id 표식, v 적은 횟수, n 마지막 사본의 번호(늘 커진다. num), dn data 의 번호, dAt 그때, b 그 크기, mb more 의 크기, at 마지막 사본의 때, q data 뒤에 바뀐 줄, purge 지운 줄이 data 에 남아 있다,
     //        full 모두 다시 뜬다(1 뜨는 것이 좋다, 2 떠야 한다: q 를 믿을 수 없다), from 이 번호까지의 사본은 못 쓴다, h 자료를 통째로 바꾸는 중, m·s 회원·수업 수, wipe 지워진 때, was 안내할 것,
     //        f 이 번호까지의 사본에 든 것은 저장소도 모두 받았다, w 아직 어느 사본에도 들지 못한 변화가 처음 생긴 때(없으면 0) }
     var KP = { q: {} }, kv = {}, kvOk = false, on = false, ready = false, hold = false, dirty = false, q1 = null, epoch = 0, line = Promise.resolve();
-    var timer = null, dueAt = 0, lastAt = 0, bad = 0, next = 0, badAll = 0, nextAll = 0, seenAt = 0, noMore = 0, base = null, told = false;   // base = 저장소가 스스로 적어 둔 f(모르면 null)
+    var timer = null, dueAt = 0, lastAt = 0, bad = 0, next = 0, badAll = 0, nextAll = 0, seenAt = 0, noMore = 0, base = null, told = false, why = '';   // base = 저장소가 스스로 적어 둔 f(모르면 null) · why = boot 가 false 인 까닭
 
     // 두 곳에 적는다: 저장소(자료와 같은 차례로 바로 남는다) · localStorage(저장소가 지워져도 남는다. 폰이 앱을 끄면 마지막 얼마 동안의 것은 빠질 수 있다)
-    // f: 저장소의 쓰기는 부탁한 차례대로 남는다. 사본의 번호는 보내기 바로 앞에, 거기 든 것을 모두 부탁한 뒤에 적으므로(send) 저장소에 이 번호가 있으면 그 사본에 든 것도 모두 있다
+    // f: 저장소가 다 받은 사본의 번호. 쓰고 있거나 쓰지 못한 줄이 하나도 없을 때만 올린다(그 줄들보다 뒤에 적히므로, 저장소에 이 번호가 있으면 그 사본에 든 것도 모두 있다)
     function save() {
       KP.v = (KP.v || 0) + 1; if (on && !o.db.unsaved().length) KP.f = KP.n || 0;
       try { o.ls.setItem(KEY, JSON.stringify(KP)); } catch (e) { }
@@ -46,6 +47,12 @@
     function clock() { var t = now(); if (t < seenAt - 1000) dueAt = lastAt = next = nextAll = 0; seenAt = t; return t; }   // 폰의 시계를 되돌렸다: 정해 둔 때를 버린다
     function pause() { return g.document && g.document.visibilityState === 'hidden' ? Promise.resolve() : new Promise(function (r) { setTimeout(r, 0); }); }   // 뒤에 있는 화면의 타이머는 1초에 한 번뿐이라 기다리지 않는다
     function inLine(f) { line = line.then(f).then(null, function () { }); return line; }   // 사본을 만들고 되살리는 일은 한 번에 하나씩
+    // 표식 적기. kvSet 으로 적으면 되지 않았을 때 db.js 가 나중에 다시 적는다: 그 사이에 또 지워졌으면 다 채우지 않은 저장소에 표식만 남는다
+    function mark(k, v) { return o.db.fill('kv', [{ key: k, val: v }]); }
+    // 앱을 막 켠 폰은 바빠서 한두 번 답하지 못할 수 있다: 사본을 읽는 일은 네 번까지 해 본다
+    async function tries(f) {
+      for (var i = 1; ; i++) { try { return await f(); } catch (e) { if (i > 3) throw e; } o.say(0, 0); await new Promise(function (r) { setTimeout(r, i * 1000); }); }
+    }
     function must() { return !KP.dn || KP.full === 2; }
     function flags(m) { return (m && m.consent ? 0 : NOCON) | (m && m.rid ? 0 : NOPAGE); }
 
@@ -216,23 +223,28 @@
       });
       return { put: put, win: win, del: Object.keys(cur).filter(function (id) { return (r.rm[s + ' ' + id] || whole) && !have[id]; }) };
     }
-    // 저장소에 없는 줄만 넣는다: 그 뒤에 적은 줄이 사본보다 새것이다(win 에 든 것은 덮는다). mine: 이 창의 자료다(넣는 사이에 지운 줄은 뺀다)
+    // 저장소에 없는 줄만 넣는다: 그 뒤에 적은 줄이 사본보다 새것이다(win 에 든 것은 덮는다). mine: 이 창의 자료다(넣는 사이에 지웠거나 바뀐 것은 뺀다)
     async function fill(s, rows, mine, did, win) {
       var have = {}, i, l, k = s === 'kv' ? 'key' : 'id';
       (await o.db.keys(s)).forEach(function (x) { have[x] = 1; });
       for (i = 0; i < rows.length; i += STEP) {
-        l = rows.slice(i, i + STEP).filter(function (r) { return r && r[k] != null && (!have[r[k]] || (win && win[r[k]])) && (!mine || o.mem()[s].indexOf(r) >= 0); });
+        l = rows.slice(i, i + STEP).filter(function (r) { return r && r[k] != null && (!have[r[k]] || (win && win[r[k]])) && (!mine || (s === 'kv' ? kv[r.key] === r : o.mem()[s].indexOf(r) >= 0)); });
         if (l.length) await o.db.fill(s, l);
         if (did) did(Math.min(STEP, rows.length - i));
       }
     }
+    async function kvNow() { var x = {}; (await o.db.all('kv')).forEach(function (r) { if (r) x[r.key] = r; }); return x; }
+    // 사본의 kv 가운데 저장소(kv0)에 없거나 더 새것인 것 { 이름: 1 }
+    function newer(r, kv0) { var l = {}; r.kv.forEach(function (x) { var y = kv0[x.key]; if (!y || (x.u || 0) > (y.u || 0)) l[x.key] = 1; }); return l; }
+    // 바뀐 것만 둔 사본(more)까지 읽혀야 한다: 거기에만 있는 것이 있다
+    async function both() { var r = await copies(); if (r && r.bad) throw new Error('사본을 읽지 못했습니다'); return r; }
     // 나누어 넣고 표식은 맨 끝에 적는다(boot): 도중에 앱이 꺼지면 다음에 켤 때 남은 줄부터 이어서 넣는다
     async function restore(r) {
       var all = r.kv.length, n = 0, i, d;
       TABLES.forEach(function (s) { all += r.put[s].length; });
       function did(k) { n += k; o.say(n, all); }
       o.say(0, all);
-      await fill('kv', r.kv, false, did);
+      await fill('kv', r.kv, false, did, newer(r, await kvNow()));
       for (i = 0; i < TABLES.length; i++) {
         d = diff(r, TABLES[i], true); await fill(TABLES[i], r.put[TABLES[i]], false, did, d.win);
         if (d.del.length) { all = {}; all[TABLES[i]] = d.del; await o.db.merge({}, all); }
@@ -241,11 +253,11 @@
     // 저장소가 받지 못한 채 앱이 꺼졌다(쓰기가 되지 않았거나 폰이 갑자기 꺼졌다): 저장소가 다 받은 것보다 나중 사본에 든 줄을 저장소에 얹는다. 한 번에 모두 넣고, 아직도 받지 않으면 db.js 가 들고 있다가 다시 쓴다(화면에는 보인다)
     // → { m, s 회원·수업 수, n 모두 } · 다른 것이 없으면 null
     async function over(r) {
-      var put = {}, del = {}, l = [], n = 0, kv0 = {}, any = 0;
-      (await o.db.all('kv')).forEach(function (x) { if (x) kv0[x.key] = x; });
-      put.kv = r.kv.filter(function (x) { var y = kv0[x.key]; return !y || r.whole || (x.u || 0) > (y.u || 0); }); any = put.kv.length;
+      var put = {}, del = {}, l = [], n = 0, any = newer(r, await kvNow());
+      put.kv = r.kv.filter(function (x) { return r.whole || any[x.key]; }); any = put.kv.length;
       TABLES.forEach(function (s) { var d = diff(r, s); put[s] = d.put; del[s] = d.del; n += d.put.length + d.del.length; });
       if (!n && !any) return null;
+      put.kv.forEach(function (x) { kv[x.key] = x; });   // 이번에도 저장되지 않으면 이 창에만 있다: 다음 사본에 이것을 담는다
       on = false;
       try { await o.db.merge(put, del); }
       catch (e) {
@@ -262,17 +274,17 @@
         x = await copies(); if (x && x.bad && ++noMore < 3) throw new Error('사본을 읽지 못했습니다');
         (x ? x.kv : []).forEach(function (r) { if (!kv[r.key]) kv[r.key] = r; }); kvOk = true;   // 이제 저장이 되지 않아도 사본은 이어서 둔다
       }
-      kv.settings = { key: 'settings', val: o.set() }; k = kvRows();
-      await o.db.kvSet('kpT', 1);
+      kv.settings = Object.assign({}, kv.settings, { key: 'settings', val: o.set() }); k = kvRows();
+      await mark('kpT', 1); await save();   // 채우다 꺼져도 무엇을 지웠는지(q)는 남게. 이 뒤에 바뀌는 것은 그때그때 적힌다
       for (i = 0; i < TABLES.length; i++) await fill(TABLES[i], o.mem()[TABLES[i]].slice(), true);
-      await fill('kv', k); await save(); await o.db.kvSet('kpId', KP.id);   // 표식이 있으면 q 도 있다
+      await fill('kv', k, true); await mark('kpId', KP.id);
       if (!(await marked())) throw new Error('채우는 사이에 또 지워졌습니다');   // 다음에 다시 한다
       KP.wipe = now(); dirty = true;
-      x = await lost(true);
+      x = await lost('open');
       if (x.seg || x.ph) { w = KP.was && KP.was.at != null ? KP.was : Object.assign({ at: 0, open: 1 }, KP.was); KP.was = Object.assign({}, w, { seg: (w.seg || 0) + (x.seg || 0), ph: (w.ph || 0) + (x.ph || 0) }); }
       save(); plan(true); if (o.show) o.show();
     }
-    async function lost(open) { try { return (await o.lost(open)) || {}; } catch (e) { return {}; } }
+    async function lost(how) { try { return (await o.lost(how)) || {}; } catch (e) { return {}; } }
 
     var K = {
       note: note, tick: tick,
@@ -287,7 +299,7 @@
       },
       // 자료를 읽은 바로 뒤(읽는 사이에 지워졌으면 반쪽만 읽혔다: 표식은 꼭 그 뒤에 본다). 저장소가 지워졌으면 되살린다. 지워졌는데 사본을 읽지 못했으면 false(빈 자료로 시작하지 않는다)
       boot: async function () {
-        var had = KP.id, m = KP.m || 0, s = KP.s || 0, h = KP.h, r = null, i, id, x, y, c, w, gone = false;
+        var had = KP.id, m = KP.m || 0, s = KP.s || 0, h = KP.h, r = null, i, id, x, y, c, w, gone = false, no = false;
         // 표식을 읽지 못했으면 이번에는 사본을 만들지 않고 다음에 켤 때 다시 본다(그동안 바뀐 것도 적어는 둔다)
         try { id = await o.db.kvGet('kpId'); gone = !id || !(await o.db.kvGet('kpT')); } catch (e) { KP.full = 2; KP.v = (KP.v || 0) + 1000; save(); return !had || any(); }
         if (KP.h) { KP.h = 0; if (!gone) KP.full = 2; }   // 자료를 통째로 바꾸다 꺼졌다
@@ -296,27 +308,34 @@
           try {
             KP.id = had || o.uid();
             for (i = 0; ; i++) {
-              await o.db.kvSet('kpT', 1); r = await copies();
+              no = true; try { r = await tries(both); } catch (e) { r = await copies(); } no = false;   // more 를 끝내 못 읽으면 data 만으로
+              await mark('kpT', 1);
               if (r) { await restore(r); KP.dn = r.dn; KP.n = Math.max(KP.n || 0, r.n); KP.q = r.q; KP.full = KP.full || 1; r = { at: r.at, m: r.put.members.length, s: r.put.sessions.length, bad: r.bad }; }   // 다시 읽기 전에 사본의 줄들을 놓아준다
-              await save(); await o.db.kvSet('kpId', KP.id);   // 무엇을 넣었는지(q)를 표식보다 먼저 적는다. 여기서 꺼져도 다음에 켤 때 안다
+              await save(); await mark('kpId', KP.id);   // 무엇을 넣었는지(q)를 표식보다 먼저 적는다. 여기서 꺼져도 다음에 켤 때 안다
               if (r) await o.load();
               if (await marked()) break;
               if (i > 1) throw new Error('채우는 사이에 거듭 지워졌습니다');
             }
-          } catch (e) { KP.id = had; return !had && !r; }   // 처음 켠 앱(사본을 모르는 폰의 앱도)이면 사본 없이 쓴다
+          } catch (e) { if (r || no) { KP.id = had; why = r ? 'put' : 'read'; return !had && !r; } }   // 사본을 읽지 못했다(no). 처음 켠 앱(사본을 모르는 폰의 앱도)이면 사본 없이 쓴다
+          // 여기까지 왔는데 표식을 적지 못했으면: 폰이 처음부터 꽉 차 있고 둔 사본도 없다. 이대로 시작해 사본부터 둔다. 자리가 나면 watch 가 저장소에 넣고 표식을 적는다
         } else if (id !== had) { KP = { id: id, v: KP.v, n: KP.n, q: KP.q, full: 2 }; m = s = 0; }   // 적어 둔 것을 잃었다: 무엇이 바뀌었는지 모르니 모두 다시 뜬다
         else if (base != null && !h) {   // 자료를 통째로 바꾸다 꺼졌으면(h) 그 앞의 사본은 보지 않는다
-          x = null;
-          try { y = await read('more'); if (Math.max(y ? y.n : 0, KP.n || 0) > base && (r = await copies())) x = await over(r); } catch (e) { x = null; KP.full = KP.full || 1; }   // 얹지 못했다: 이제 저장소에 있는 것으로 다시 뜬다
-          y = null;
+          x = null; y = KP.n || 0;   // y 는 사본의 가장 나중 번호(아는 만큼)
+          try { r = await tries(function () { return read('more'); }); if (r) y = Math.max(y, r.n); if (y > base && (r = await tries(both))) x = await over(r); }
+          catch (e) {
+            x = null; if (y > Math.max(base, KP.from || 0)) { why = 'late'; return false; }   // 저장소에 없는 것이 사본에만 있다: 이대로 시작하면 그 사본을 덮어 아주 잃는다
+            KP.full = KP.full || 1;   // 저장소에 다 있다: 그것으로 다시 뜬다
+          }
           if (x) {
-            KP.wipe = now(); KP.dn = r.dn; KP.n = Math.max(KP.n || 0, r.n); KP.q = r.q; KP.full = KP.full || 1; if (x.n) KP.was = Object.assign({}, KP.was, { late: { at: r.at, m: x.m, s: x.s } });
-            r = null; try { await o.load(); } catch (e) { return false; }   // 이 창에는 얹기 전의 것이 있다: 그대로 쓰면 다시 덮는다
+            w = (KP.was || {}).late || {}; w = { at: r.at, m: Math.max(w.m || 0, x.m), s: Math.max(w.s || 0, x.s), n: Math.max(w.n || 0, x.n), ph: w.ph || 0 };   // 아직 보지 않은 앞의 안내가 있으면 큰 쪽: 폰이 계속 꽉 차 있으면 켤 때마다 같은 것을 다시 얹는다
+            KP.wipe = now(); KP.dn = r.dn; KP.n = Math.max(KP.n || 0, r.n); KP.q = r.q; KP.full = KP.full || 1;
+            r = null; try { await o.load(); } catch (e) { why = 'late'; return false; }   // 이 창에는 얹기 전의 것이 있다: 그대로 쓰면 다시 덮는다
+            x = await lost('late'); w.ph += x.ph || 0; if (w.n || w.ph) KP.was = Object.assign({}, KP.was, { late: w });
           }
           r = null;
         }
         c = o.mem(); w = KP.was || {};   // w: 아직 보지 않은 앞의 안내. 거기 센 것도 더한다
-        if (r) { x = await lost(false); KP.was = { at: r.at, m: r.m, s: r.s, lm: (w.lm || 0) + Math.max(0, m - c.members.length), ls: (w.ls || 0) + Math.max(0, s - c.sessions.length), seg: (w.seg || 0) + (x.seg || 0), ph: (w.ph || 0) + (x.ph || 0), bad: r.bad || w.bad ? 1 : 0 }; }
+        if (r) { x = await lost('gone'); KP.was = { at: r.at, m: r.m, s: r.s, lm: (w.lm || 0) + Math.max(0, m - c.members.length), ls: (w.ls || 0) + Math.max(0, s - c.sessions.length), seg: (w.seg || 0) + (x.seg || 0), ph: (w.ph || 0) + (x.ph || 0), bad: r.bad || w.bad ? 1 : 0 }; }
         else if (gone && (m > c.members.length || s > c.sessions.length)) KP.was = { at: 0, m: 0, s: 0, lm: (w.lm || 0) + m - c.members.length, ls: (w.ls || 0) + s - c.sessions.length, seg: w.seg || 0, ph: w.ph || 0 };
         if (w.late && KP.was !== w) KP.was.late = w.late;
         if (r || (gone && had)) KP.wipe = now();
@@ -328,7 +347,7 @@
         return true;
       },
       // 30초마다: 앱을 켜 둔 동안 저장소가 지워졌는지 본다
-      watch: function () { return inLine(async function () { if (ready && !hold && o.can() && !(await marked()) && !hold) await refill(); }); },
+      watch: function () { return inLine(async function () { if (!ready || hold || !o.can()) return; if (!(await marked()) && !hold) await refill(); else K.fine(); }); },
       // 자료를 통째로 바꾸거나 합치는 동안에는 사본을 만들지 않는다. 만들던 것이 있으면 끝날 때까지 기다린다
       hold: function () { hold = true; KP.h = 1; save(); return line; },
       // read: 자료를 바꾸고 저장소에서 다시 읽었다. 그 사이에 저장소가 지워졌으면 반쪽만 읽혔을 수 있다 → false: 앱을 다시 열어야 한다(되살린다)
@@ -337,18 +356,20 @@
         if (!ok) return false;
         hold = false; KP.h = 0; counts(); dirty = true; save(); plan(true); return true;
       },
+      // boot 가 false 인 까닭: read 저장소가 비었는데 사본도 읽지 못했다 · put 사본은 온전한데 저장소에 다시 넣지 못했다(폰이 꽉 찼다) · late 저장소는 그대로 있고, 거기 저장되지 못한 마지막 내용이 든 사본을 읽지 못했다
+      why: function () { return why; },
       // 사본을 읽지 못했는데 그대로 시작한다. 그 사이에 읽을 수 있게 됐으면 false(다시 열면 되살아난다)
       skip: async function () {
-        var ok = false; try { ok = !!(await copies()); } catch (e) { } if (ok) return false;
+        var ok = false; try { ok = !!(await (why === 'late' ? both() : copies())); } catch (e) { } if (ok) return false;
         KP = { id: o.uid(), v: KP.v, n: KP.n, q: {}, full: 2, wipe: now() }; jump(); KP.from = KP.n; save();
-        await o.db.kvSet('kpT', 1); await o.db.kvSet('kpId', KP.id);
+        try { await mark('kpT', 1); await mark('kpId', KP.id); } catch (e) { }   // 폰이 꽉 차 적지 못했어도, 사본을 비웠으면 다음에 열린다
         try { await o.phone.keep('data', new Blob([])); await o.phone.keep('more', new Blob([])); } catch (e) { }
         return true;
       },
       // 안내를 보았다. late: 저장하지 못했던 것을 얹었다는 안내만
       seen: function (late) { var w = KP.was || {}; if (late) { delete w.late; KP.was = w.at != null ? w : null; } else KP.was = w.late ? { late: w.late } : null; save(); },
       was: function () { return KP.was || null; }, at: function () { return KP.at || 0; }, stale: function () { return told; },
-      // 저장소가 밀린 것까지 모두 받았다(db.js 의 onWrite)
+      // 저장소가 밀린 것까지 모두 받았다(db.js 의 onWrite). 그때 부르지 못했어도 watch 가 부른다
       fine: function () { if (ready && KP.f !== KP.n) save(); },
       // 저장소가 지워진 지 얼마 안 됐는데 이 수업을 모른다(지운 수업도 아니다): 폰에 남은 그 녹음을 지우면 안 된다
       unsure: function (sid) { return !!KP.wipe && Math.abs(now() - KP.wipe) < LATELY && KP.q['sessions ' + sid] !== DEL; },

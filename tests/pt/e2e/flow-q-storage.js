@@ -33,7 +33,7 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   ok(await page.evaluate(() => { const e = document.getElementById('store-bad').getBoundingClientRect(); return document.elementFromPoint(e.left + 30, e.top + e.height / 2).id === 'store-bad'; }), '창이 열려 있어도 보인다'); await t.shot('line-sheet'); await t.closeSheet();
   await dead('full'); await page.evaluate(() => { window.NG.M.putMember(window.NG.M.member('m_p')); }); await t.wait((s) => (document.getElementById('store-bad') || {}).textContent === s, TXT + ' 저장 공간을 비워 주세요.', 8000, '저장 공간 안내');
   const blobKey = PH('late'); await page.evaluate((k) => { const s = window.NG.M.session('s_b'); s.entries[0].media.push({ k, t: 'p', at: Date.now() }); window.NG.M.putSession(s); window.NG.Media.enqueue(k, new Blob(['abc'], { type: 'image/jpeg' })).catch(() => { }); }, blobKey);
-  await t.sleep(500); eq([await use('s_c'), ups.length], [0, 0], '아직 폰에 없다');
+  await t.sleep(500); eq([await use('s_c'), (await t.db('kv')).some((r) => r.key === 'mq:' + blobKey), ups], [0, false, []], '차감도 사진도 아직 폰에 없다. 이름을 적어 두지 못한 사진은 올리지 않는다: 앱이 닫히면 서버에서 찾아 지울 수 없다');
   await dead(0); await t.wait(() => !document.getElementById('store-bad'), null, 12000, '줄이 사라짐');
   eq([await use('s_c'), (await t.db('sessions')).find((s) => s.id === 's_c').confirm.led], [1, 1], '차감이 폰에 남았다');
   await t.until(() => ups.indexOf(blobKey) >= 0, 8000, '기다리던 사진 올리기');

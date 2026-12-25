@@ -17,6 +17,9 @@
   var END_MIN_MS = 500;       // 녹음을 끈 자리의 마지막 토막이 이보다 짧으면 넘기지 않는다
   var QUIET_MS = 180000;      // 예정 시각이 지난 뒤 말소리가 이만큼 끊겼다가 다시 들리면, 수업은 끊긴 자리에서 끝난 것으로 본다
   var STILL_MS = 120000;      // 예정 시각이 지났고 마지막 말소리가 이보다 오래됐으면 수업은 그때 끝난 것이다(app.js 의 TALK_MS 와 같은 값)
+  var EARLY_MS = 300000;      // 예정 종료를 이만큼 앞둔 때부터는 말소리가 길게 끊겼다가 다시 들리면 다음 회원의 말일 수 있다
+  var LAG_MS = 90000;         // 예정 종료 앞에서 길게 끊겼다가 다시 들린 말소리가 예정 시각을 넘겨 이어지는지는 이만큼 지나서 본다
+  var HOLD_MS = 600000;       // 예정 시각 무렵의 소리를 듣지 못했을 때(통화 · 꺼진 녹음기) 끝내지 않고 기다리거나 묻는 한도: 예정 종료 뒤 이만큼까지
   var FAINT = 0.0015;         // 이보다 작은 소리는 말로 보지 않는다. 폰을 1미터쯤 떨어뜨려 두면 말소리가 0.004 안팎으로 녹음된다
   var PART = 786432;          // 파일과 자료의 사본을 한 번에 이만큼씩 주고받는다(바이트)
 
@@ -154,29 +157,48 @@
     }
     return out;
   }
+  // 수업의 끝을 가리는 데 쓰는 때들(h: app.js 의 natJob). plan 화면에 보이는 예정 종료 · base 선생님이 정한 예정 종료(앱이 저절로 늘린 시간은 뺀다) · mark 이때까지는 이 수업의 말이었다 ·
+  // line 이 뒤로 말소리가 길게 끊겼다가 다시 들리면 다른 사람의 말일 수 있다. 저절로 늘린 때(h.soft)가 있으면 그때까지는 들어 보고 늘린 것이다
+  function whenOf(h) { var p = num(h && h.plan), b = p && num(h.base) || p, s = p && num(h.soft); return { plan: p, base: b, mark: s || b, line: s || b - EARLY_MS }; }
+  // a 부터 b 까지에서 정말로 들은 시간: 녹음이 끊겨 있던 동안(holes)은 조용한 것이 아니라 모르는 것이다
+  function heardIn(holes, a, b) { return holes.reduce(function (n, h) { return n - Math.max(0, Math.min(b, h.t + h.ms) - Math.max(a, h.t)); }, b - a); }
   // 말소리가 있던 때들(t, 차례대로)에서 수업이 끝난 때를 찾는다. from 여기부터 들었다(그 전은 모른다) · plan 예정 종료 · now 지금까지 들었다(off: 녹음이 그때 꺼졌다)
-  // → { last 마지막 말소리(없으면 0), over 수업이 끝난 때(아직 이어지고 있으면 0), more 그 뒤에도 말소리가 있었다(다음 회원 등 다른 사람의 말일 수 있다), said 끊기기 전의 마지막 말소리(없었으면 0), next 그 말소리가 다시 들린 때 }
-  function endOf(t, from, plan, now, off) {
-    var prev = from, i;
-    if (!plan || now < plan) return { last: t.length ? t[t.length - 1] : 0, over: 0, more: false };
-    for (i = 0; i < t.length; i++) { if (t[i] > plan && t[i] - prev > QUIET_MS) return { last: t[t.length - 1], over: Math.max(plan, prev), more: true, said: i ? t[i - 1] : 0, next: t[i] }; prev = Math.max(prev, t[i]); }
-    return { last: t.length ? prev : 0, over: off || now - prev > STILL_MS ? Math.max(plan, prev) : 0, more: false };
+  // x: line 이 뒤로 끊겼다가 다시 들린 말소리를 가린다(없으면 예정 종료 뒤만) · holes 녹음이 끊겨 있던 곳들 [{ t 부터, ms 동안 }]
+  // → { last 마지막 말소리(없으면 0), over 수업이 끝난 때(아직 이어지고 있으면 0), more 그 뒤에도 말소리가 있었다(다음 회원 등 다른 사람의 말일 수 있다), said 끊기기 전의 마지막 말소리(없었으면 0), next 그 말소리가 다시 들린 때,
+  //     early 다시 들린 때가 예정 종료 앞이다(over 도 예정 종료보다 이르다), wait 아직 모른다: 이때까지 더 들어 보고 정한다(녹음이 끊겨 있던 탓에 조용한지 모르거나, 작은 말만 들린다) }
+  function endOf(t, from, plan, now, off, x) {
+    var prev = from, line = (x && x.line) || plan, holes = (x && x.holes) || [], last = t.length ? t[t.length - 1] : 0, i, late, q;
+    if (!plan || now < plan) return { last: last, over: 0, more: false };
+    for (i = 0; i < t.length; i++) {
+      late = t[i] > plan;
+      if (t[i] > line && (late ? t[i] - prev : heardIn(holes, prev, t[i])) > QUIET_MS) {
+        // 예정 종료 앞에서 다시 들린 말은, 예정 시각을 1분 넘겨서까지 말소리가 이어질 때만 묻는다: 조용한 운동을 하고 제때 끝낸 수업은 물을 것이 없다. 아직 그때가 되지 않았으면 기다린다
+        if (!late && last <= plan + 60000 && !off && now < plan + LAG_MS && now - last <= STILL_MS) return { last: last, over: 0, more: false, wait: plan + LAG_MS };
+        if (late || last > plan + 60000) { q = { last: last, over: late ? Math.max(plan, prev) : prev, more: true, said: i ? t[i - 1] : 0, next: t[i] }; if (!late) q.early = true; return q; }
+      }
+      prev = Math.max(prev, t[i]);
+    }
+    last = t.length ? prev : 0; q = heardIn(holes, Math.max(prev, plan - STILL_MS), now);   // 예정 종료 2분 전보다 앞의 조용함은 수업이 끝났다는 뜻이 아니다
+    if (!off && now - prev > STILL_MS && q < STILL_MS && now < plan + HOLD_MS) return { last: last, over: 0, more: false, wait: now + STILL_MS - q };
+    return { last: last, over: off || now - prev > STILL_MS ? Math.max(plan, prev) : 0, more: false };
   }
   // 토막들(w, at(i) 는 i 번째 토막이 끝난 때)에서 수업의 끝을 가린다. lv 이 수업의 말소리 크기 · e 예정 종료 앞 3분의 크기 · top 가장 크던 구간의 크기. 크기를 둘로 나눠 듣는다.
   // 큰 말이 이어지면 수업도 이어진 것이다. 끝 무렵에 작아진 말까지 들어도(작은 말은 lv 와 e 가운데 작은 쪽으로 센다) 같은 데서 끝났으면 거기서 끝난 것이다.
   // 큰 말은 끊겼는데 작은 말이 남아 있으면 이 수업의 말이 작아진 것인지 옆 사람의 말인지 알 수 없다: 정하지 않고 묻게 한다(more, low).
   // 큰 말로 들을 때 쉼 없이 이어지는 소리는 가장 크던 구간만큼 커야 말로 센다: 수업이 끝난 뒤에 남은 큰 음악을 말로 보아 수업을 이어 가지 않게(작은 말로 들을 때는 세어서, 음악에 묻힌 말일 수 있으면 묻는다)
-  function overOf(w, lv, e, pct, at, from, plan, now, off, top) {
-    var lo = Math.max(lv / 4, Math.min(lv, e || lv)), a, b, s, i;
+  function overOf(w, lv, e, pct, at, from, plan, now, off, top, x) {
+    var lo = Math.max(lv / 4, Math.min(lv, e || lv)), a, b, s, i, l;
     function say(th, hi) { return talkOf(w, th, 0.8 * hi).map(at); }
-    a = endOf(say(loudTh(w, lv, pct), Math.max(lv, top || 0)), from, plan, now, off); s = say(softTh(w, lo, pct), lv); b = endOf(s, from, plan, now, off);
+    l = say(loudTh(w, lv, pct), Math.max(lv, top || 0)); a = endOf(l, from, plan, now, off, x); s = say(softTh(w, lo, pct), lv); b = endOf(s, from, plan, now, off, x);
+    if (a.early && !b.early) a = endOf(l, from, plan, now, off, { holes: x.holes });   // 예정 종료 앞에서 큰 말만 끊겼고 작은 말은 이어졌다: 이 수업이 이어진 것이다
     if (!a.over || a.more) { a.last = Math.max(a.last, b.last); return a; }
+    if (x && !off && !b.over && now < plan + STILL_MS) return { last: b.last, over: 0, more: false, wait: plan + STILL_MS };   // 예정 시각인데 작은 말이 방금까지 들린다: 잠깐 작아진 것일 수 있다. 2분 더 들어 보고, 다시 커지지 않으면 그때 묻는다
     if (b.over && !b.more && b.over - a.over <= 60000) return b;
     for (i = 0; i < s.length && s[i] <= a.over; i++) { }
     return i < s.length ? { last: b.last, over: a.over, more: true, low: true, said: a.last, next: s[i] } : a;
   }
 
-  NG.RecN = { note: noteOf, _t: { loudOf: loudOf, loudTh: loudTh, softTh: softTh, talkOf: talkOf, endOf: endOf, overOf: overOf, FAINT: FAINT, RATE: RATE, WIN: WIN, READ: READ, marksOf: marksOf, tOf: tOf, tEnd: tEnd, oOf: oOf, gapsOf: gapsOf, gapSum: gapSum, nextPiece: nextPiece, pieces: pieces, spanOf: spanOf, bytesOf: bytesOf, pcmOf: pcmOf, wavHead: wavHead, gauge: gauge } };
+  NG.RecN = { note: noteOf, _t: { loudOf: loudOf, loudTh: loudTh, softTh: softTh, talkOf: talkOf, whenOf: whenOf, endOf: endOf, overOf: overOf, FAINT: FAINT, RATE: RATE, WIN: WIN, READ: READ, marksOf: marksOf, tOf: tOf, tEnd: tEnd, oOf: oOf, gapsOf: gapsOf, gapSum: gapSum, nextPiece: nextPiece, pieces: pieces, spanOf: spanOf, bytesOf: bytesOf, pcmOf: pcmOf, wavHead: wavHead, gauge: gauge } };
 
   // ---- 설치형 앱 안에서만 ----
   var SHORT = 8000, READ_WAIT = 15000, PACK_WAIT = 60000, START_WAIT = 20000;   // 폰의 답을 기다리는 한도
@@ -218,7 +240,7 @@
     var clip = null, clipLeft = null, packing = null;   // 수업 녹음 중의 말로 기록
     var st = { on: false, rid: '', o: null, S: null, at: 0, lateAt: 0, sAt: 0, err: '', errC: '', startP: null, stopReq: false, bootP: null, askP: null, pt: null, log: [], gapLast: 0,
       pref: { id: '', label: '', raw: true }, mic: '', miss: false, fell: false, lab: '', ext: false, micAt: 0, swapAt: 0,   // miss: 고른 마이크가 아니다 · fell: 그래서 폰 마이크로 녹음한다
-      cut: '', why: '', cutAt: 0, told: false, tap: false, healAt: 0, visAt: Date.now(), backAt: 0,
+      cut: '', why: '', cutAt: 0, told: false, tap: false, healAt: 0, visAt: Date.now(), hidAt: 0, woke: false, backAt: 0,   // hidAt: 화면이 꺼진 때 · woke: 한참 꺼져 있다가 막 다시 켜졌다. 폰의 상태를 듣고 돌아볼 때까지
       lvAt: 0, fastTill: 0, judgeAt: 0, pk: 0, rms: 0, sndAt: 0, spAt: 0, tkAt: 0, th: 0, noSp: 0, noSpOn: false, spWant: false, silent: false, deadFrom: 0, deadOn: false, clipQ: [], clipAt: 0,
       look: 0, lookAt: 0, lookP: null, lookM: false, lookR: '', lookO: null, want: false, wBusy: false, wMore: false, wT: null, wAt: 0, devF: null, front: [], aw: null, plan: '', info: null, infoAt: 0, seen: false };
 
@@ -279,8 +301,13 @@
     }
     // 받기 전에 폰이 먼저 지운 소리(3일이 지났다)는 잃은 구간으로 센다. 넘기지 않은 짧은 토막도 적어 둔 자리보다 앞서 지워지므로 10초까지는 보지 않는다
     function aged(j, off) { if (j.kept - off > 10000 * RATE) lost(j, { o: off, end: j.kept }); }
-    // 이때까지의 소리만 넘긴다. 돌아보는 중이거나 예정 시각 뒤에 다른 사람의 말일 수 있는 소리가 있었으면, 수업을 정리할 때까지 예정 시각을 넘는 구간도 넘기지 않는다
-    function limOf(j, h) { var o = j.over, p = h.live ? num(h.plan) : 0; return p && ((st.lookP && st.lookR === j.rid) || (o && o.plan === p && o.more)) ? p : num(h.end); }
+    // 이때까지의 소리만 넘긴다. 다른 사람의 말일 수 있는 소리가 있었으면 정할 때까지 그 앞의 것만 넘긴다.
+    // 돌아보는 중이거나, 조용한지 몰라 기다리는 중이거나, 화면이 꺼져 있으면 아직 가려 보지 않은 때(line)부터는 폰에 둔다
+    function limOf(j, h) {
+      var o = j.over, q = whenOf(h), end = num(h.end); if (!h.live || !q.plan) return end;
+      if (o && o.plan === q.plan && o.more) return Math.min(q.plan, o.at);
+      return (st.lookP && st.lookR === j.rid) || waiting(j, q.plan) || (st.rid === j.rid && st.woke) || (j.on && hidden() && now() > q.line) ? Math.min(end, q.line) : end;
+    }
     // 이 녹음에서 다음 구간을 고를 때 쓰는 값
     function ask4(j, h) {
       var own = st.o && st.rid === j.rid ? st.o : null, seg = Math.max(10000, Math.min(300000, (Number((own && own.segSec) || h.segSec) || 180) * 1000)), fs = own && own.firstSec != null ? own.firstSec : h.firstSec;
@@ -318,7 +345,8 @@
     function watch(S, j, n, gap) {
       if (S.rid !== st.rid || S.on !== true) { ended(S); return; }
       var cut = S.cut || '', ch = false, vis = !hidden(), lab = String(S.label || ''), tap;
-      if (gap > WAKE_MS && j && due(j)) lookBack(j);   // 자다 깨어났는데 끝날 때가 됐다: 쌓인 소리에서 수업이 언제 끝났는지, 아직 이어지는지 찾는다
+      if ((gap > WAKE_MS || st.woke) && j && due(j)) lookBack(j);   // 자다 깨어났거나 꺼 둔 화면을 다시 켰는데 끝날 때가 됐다: 쌓인 소리에서 수업이 언제 끝났는지, 아직 이어지는지 찾는다
+      st.woke = false;
       if (gap > 12000) { st.sndAt = Math.max(st.sndAt, n); st.judgeAt = 0; st.deadFrom = 0; }   // 듣지 못한 동안은 무음으로 세지 않는다
       if (cut !== st.cut) {
         if (cut) { if (!st.cut) st.cutAt = num(S.cutAt) || n; logAdd('cut', cut); if (clip && !clip.endT) clip.endT = st.cutAt; }
@@ -426,7 +454,7 @@
       return new Promise(function (res) { if (!hidden()) { setTimeout(res, ms); return; } st.front.push(res); });
     }
     async function start1(o) {
-      var rid = String(o.rid || ''), S, j, e1, tries = 0, inf, a, fresh = 0;
+      var rid = String(o.rid || ''), S, j, e1, tries = 0, inf, a, fresh = 0, knew = false;
       st.err = ''; st.errC = '';
       function fail(code) { st.errC = code; st.err = FAIL[code] || FAIL.err; emit(); return false; }
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(rid)) return fail('err');
@@ -437,11 +465,16 @@
       if (S && S.on && S.rid !== rid) {   // 다른 수업의 녹음이 아직 돌고 있다: 끄고 새로 켠다. 그 소리는 남아 있어 이어서 받는다
         try { onS(await call('stop', { rid: S.rid }, SHORT)); } catch (e) { }
       }
+      if (!S && o.over) {   // 한 번 답하지 않았다고 폰의 녹음이 꺼진 것으로 보지 않는다: 돌고 있는 녹음을 두고 수업을 끝내게 된다
+        st.rid = rid; st.o = o; knew = await sure(rid);
+        if (st.stopReq) return false;
+        S = knew ? st.S : null;
+      }
       if (S && S.on && S.rid === rid) { logAdd('attach', ''); st.mic = await pick(); }
       else if (o.over) {
         // 예정 시각이 한참 지났고 폰의 녹음도 이미 꺼져 있다: 새로 켜지 않고 쌓인 소리만 받는다
         st.rid = rid; st.o = o;
-        if (await sure(rid) && jobs[rid] && due(jobs[rid])) lookBack(jobs[rid]);
+        if ((knew || await sure(rid)) && jobs[rid] && due(jobs[rid])) lookBack(jobs[rid]);
         return true;
       } else {
         st.log = []; st.gapLast = 0;
@@ -462,7 +495,7 @@
       st.rid = rid; st.o = o; st.on = true; st.sAt = now(); st.at = 0; st.S = null;
       if (fresh && !o.cont) { j.from = num(S && S.total); j.fresh = fresh; }   // 일부러 새로 켰다: 여기부터가 이번 녹음이다
       st.cut = ''; st.why = ''; st.cutAt = 0; st.told = false; st.tap = false; st.lab = ''; st.silent = false; st.deadOn = false; st.deadFrom = 0; st.noSp = 0; st.noSpOn = false; st.spWant = true; st.clipQ = []; st.clipAt = 0; st.judgeAt = 0;
-      st.miss = false; st.fell = false; st.sndAt = st.sAt; st.spAt = 0; st.tkAt = 0; st.th = 0; st.backAt = 0; st.look = 0; st.lookAt = 0; st.plan = '';
+      st.miss = false; st.fell = false; st.sndAt = st.sAt; st.spAt = 0; st.tkAt = 0; st.th = 0; st.backAt = 0; st.look = 0; st.lookAt = 0; st.plan = ''; st.woke = false;
       logAdd('start', 'mic ' + (st.mic || '-'));
       onS(S);
       if (!st.S) await state();   // 켜는 사이에 잠들어 낡은 답이었다
@@ -554,14 +587,14 @@
       if (j.off != null && j.total - j.off > 10000 * RATE) lost(j, { o: j.off, end: j.total });
       if (!h.live && host.done) { try { host.done(j.rid); } catch (e) { } }
     }
-    // 여기까지 받았다. 폰에는 이 앞을 지워도 된다고 알린다. 돌아보는 중이거나 말로 기록이 쓰는 소리는 그대로 두고, 진행 중인 수업에서 끝난 때를 찾을 때 듣는 소리(예정 종료 3분 전부터)도
+    // 여기까지 받았다. 폰에는 이 앞을 지워도 된다고 알린다. 돌아보는 중이거나 말로 기록이 쓰는 소리는 그대로 두고, 진행 중인 수업에서 끝난 때를 찾을 때 듣는 소리(예정 종료 8분 전부터)도
     // 수업이 끝날 때까지 둔다: 찾은 끝을 묻던 중에 화면이 꺼지거나 앱이 다시 열려 또 돌아봐도 같은 소리를 듣고 같은 답을 낸다
     function move(j, to) { j.off = Math.max(j.off, to); j.sent = j.off; j.fails = 0; j.slow = 0; j.next = 0; j.waitAt = now(); freeTo(j); }
     function freeTo(j) {
-      var o = j.off, h = job(j.rid) || {};
+      var o = j.off, h = job(j.rid) || {}, q = whenOf(h);
       [clip, packing].forEach(function (c) { if (c && c.rid === j.rid) o = Math.min(o, c.o); });
       if (st.lookO != null && st.lookR === j.rid) o = Math.min(o, st.lookO);
-      if (h.live && num(h.plan)) o = Math.min(o, oOf(j.marks, h.plan - QUIET_MS));
+      if (h.live && q.plan) o = Math.min(o, oOf(j.marks, q.line - QUIET_MS));
       if (!(o > j.freed) || j.dead || h.keep) return;   // keep: 이 창의 자료가 폰에 남지 않는다. 소리는 폰에 그대로 둔다
       j.freed = o;
       call('free', { rid: j.rid, off: o }, SHORT).then(function (r) { if (r && num(r.kept) > j.kept) j.kept = num(r.kept); }, function () { j.freed = 0; });   // 닿지 않았으면 다음 구간 때 다시 알린다
@@ -616,9 +649,9 @@
       return (await put(blob, info)) === true;
     }
     // 예정 종료 5분 전부터: 이때 깨어났으면 수업이 이어지는지 소리로 정해야 한다(돌아본 답은 5분 동안 쓴다)
-    function due(j) { var h = job(j.rid); return !!(h && h.live && num(h.end) && now() > h.end - 360000); }
+    function due(j) { var h = job(j.rid), q = whenOf(h); return !!(h && h.live && q.plan && now() > q.base - EARLY_MS); }
     function labOf(j) { return st.S && st.S.rid === j.rid && st.S.label ? String(st.S.label) : st.rid === j.rid ? st.lab : ''; }
-    // 끝날 때가 됐거나 지난 뒤에 깨어났다(또는 돌고 있던 녹음에 막 이어 붙었다): 폰에 쌓인 소리를 예정 종료 3분 전부터(아직 전이면 마지막 3분을) 듣는다.
+    // 끝날 때가 됐거나 지난 뒤에 깨어났다(또는 돌고 있던 녹음에 막 이어 붙었다): 폰에 쌓인 소리를 가려 볼 때(whenOf 의 line)의 3분 앞부터(아직 예정 종료 전이면 마지막 3분을) 듣는다.
     // st.look 말소리가 있던 마지막 때(1 은 없었다는 뜻) · j.over 수업이 끝난 때(endOf). 그 뒤의 소리는 이 수업의 것이 아니라 받아쓰기로 넘기지 않는다
     function lookBack(j) {
       if (st.lookP && st.lookR !== j.rid) return st.lookP.then(function () { return lookBack(j); });
@@ -647,25 +680,39 @@
       return l;
     }
     async function listen(j) {
-      var h = job(j.rid), plan = num(h && h.plan), n0 = now(), from = (plan && plan < n0 ? plan : n0) - QUIET_MS, to = j.total, at = oOf(j.marks, from), a0 = Math.max(j.kept, Math.min(to, at));
+      var h = job(j.rid), q = whenOf(h), plan = q.plan, n0 = now(), past = !!plan && q.base < n0, from = (past ? q.line : n0) - QUIET_MS, to = j.total, at = oOf(j.marks, from), a0 = Math.max(j.kept, Math.min(to, at));
       // seen: 여기까지는 말소리가 있었다고 본다. 이미 받아서 지운 소리는 다시 들을 수 없어, 그때 깨어 있던 이 페이지가 들은 것(tkAt)이나 앞서 돌아본 것(sp)을 쓰고, 그것도 없으면 있었던 것으로 둔다
       var gone = a0 > at, sp = Math.max(st.rid === j.rid ? st.tkAt : 0, num(j.sp)), seen = gone ? Math.max(from, Math.min(sp || n0, tOf(j.marks, a0))) : from;
-      var w = [], a, n, e, l, o, on = j.on, lv, z = tEnd(j.marks, to), was = still(j, plan);
-      st.lookO = a0; st.look = 0; j.over = null; j.dim = 0;   // 다 들을 때까지 이 소리는 지우지 않는다
+      var w = [], a, n, e, l, o, on = j.on, lv, z = tEnd(j.marks, to), was = still(j, plan), slow = !!waiting(j, plan), holes = gapsOf(j.marks, 0);
+      // dead: 선생님이 끄지 않았는데 폰의 녹음이 꺼져 있다(폰이 앱을 끈 때 등. 폰이 스스로 끄는 것은 예정 종료 20분 뒤다)
+      var dead = !on && !!(h && h.want) && n0 < q.base + HOLD_MS;
+      if (j.marks.length && (on || dead) && n0 - z > BORDER_MS) holes.push({ t: z, ms: n0 - z });   // 지금도 끊겨 있다
+      st.lookO = a0; st.look = 0; j.over = j.wait = null; j.dim = 0;   // 다 들을 때까지 이 소리는 지우지 않는다
       try { for (a = a0; a < to && !st.lookM; a += n) { n = Math.min(READ, to - a); loudOf(await readOn(j, a, n), w); await pause(); } }
-      catch (x) { if (st.lookM) return; if (was) j.over = { at: was, plan: plan, more: false }; else j.dim = plan; return; }   // was: 앞서 들었을 때 수업이 이어지고 있던 마지막 때
+      catch (x) {   // was: 앞서 들었을 때 수업이 이어지고 있던 마지막 때. 예정 종료 전이면 아직 정할 것이 없다: 그때 가서 다시 듣는다
+        if (st.lookM) return;
+        if (was && n0 - was < QUIET_MS) j.over = { at: Math.max(q.base, was), plan: plan, more: false, last: was, n: n0 }; else if (past) j.dim = plan;
+        return;
+      }
       if (st.lookM) return;
       l = await levelsOf(j, a0); if (st.lookM) return;
-      e = T.pct(w.slice(0, 4 * QUIET_MS / 1000), 0.95) || 0; lv = T.pct(l, 0.5) || e || 2 * K.SPEECH_RMS;   // e: 예정 종료 앞 3분의 크기 · lv: 구간들의 가운데 값
-      o = overOf(w, lv, e, T.pct, function (i) { return tOf(j.marks, a0 + (i + 1) * WIN - 1); }, seen, plan, on ? n0 : Math.min(n0, Math.max(plan, z)), !on, Math.max.apply(null, l.concat(e)));
+      n = Math.max(0, Math.floor((oOf(j.marks, Math.min(q.mark || n0, n0) - QUIET_MS) - a0) / WIN));
+      e = T.pct(w.slice(n, n + 4 * QUIET_MS / 1000), 0.95) || 0; lv = T.pct(l, 0.5) || e || 2 * K.SPEECH_RMS;   // e: 예정 종료(저절로 늘렸으면 그때) 앞 3분의 크기 · lv: 구간들의 가운데 값
+      o = overOf(w, lv, e, T.pct, function (i) { return tOf(j.marks, a0 + (i + 1) * WIN - 1); }, seen, q.base, on || dead ? n0 : Math.min(n0, Math.max(q.base, z)), !on && !dead, Math.max.apply(null, l.concat(e)), { line: q.line, holes: holes });
       // 너무 작게 녹음돼 말소리를 하나도 가리지 못했다: 조용했다고 하지 않고 모른다고 한다. 그 무렵의 소리가 아예 없으면(일찍 끈 녹음) 물을 것도 없다
-      if (!o.last && w.length && lv < 2 * FAINT && plan && plan < n0) { j.dim = plan; return; }
+      if (!o.last && w.length && lv < 2 * FAINT && past) { j.dim = plan; return; }
+      if (dead && past && !o.over) o = { last: o.last, over: Math.max(q.base, o.last), more: true, dead: true, said: o.last };   // 꺼지기 앞의 소리로는 수업이 끝났다고 할 수 없다: 묻는다
       o.look = o.last || (seen > from ? seen : 1); j.sp = Math.max(num(j.sp), o.look);
       if (st.rid === j.rid) { st.look = o.look; st.lookAt = now(); st.th = loudTh(w, lv, T.pct); }   // look 0 은 모른다는 뜻. 그사이 다음 수업을 켰으면 그 수업의 것이 아니다
-      // cut: 말소리가 이어지는데 녹음이 꺼졌다(예정 종료 20분 뒤에 폰이 스스로 끈다). 그 뒤는 녹음되지 않았다 · off 녹음이 꺼진 때(돌고 있으면 0) · hole 말소리가 없던 사이에 녹음이 끊겨 있던 곳
-      if (o.over || (plan && o.last > plan)) j.over = { at: o.over || o.last, plan: plan, more: o.more, low: !!o.low, said: o.said || 0, next: o.next || 0, still: !o.over, off: on ? 0 : z, cut: !on && !o.more && o.over > plan && z - o.over <= 60000,
-        hole: o.next && gapsOf(j.marks, 0).filter(function (x) { return x.ms > 60000 && x.t < o.next && x.t + x.ms > (o.said || from); })[0] || null };
-      if (o.over) logAdd('over', Math.round((o.over - plan) / 1000) + 's' + (o.low ? '-' : o.more ? '+' : ''));
+      if (o.wait) { j.wait = { plan: plan, at: o.wait, last: o.last, n: n0 }; return; }
+      // still 아직 말하고 있다(at 은 마지막 말소리) · last 마지막 말소리 · n 이때 들었다 · slow 켜 둔 화면에서 더 들어 보다가 정했다 · cut 말소리가 이어지는데 녹음이 꺼졌다(예정 종료 20분 뒤에 폰이 스스로 끈다). 그 뒤는 녹음되지 않았다 ·
+      // off 녹음이 꺼진 때(돌고 있으면 0) · hole 말소리가 없던 사이에 녹음이 끊겨 있던 곳
+      // brief 녹음이 도는데 마지막 말소리 뒤로 3분을 다 듣지 못했다: 잠깐 조용한 것일 수 있다
+      if (past) j.over = { at: o.over || o.last || seen, plan: plan, more: o.more, low: !!o.low, early: !!o.early, dead: !!o.dead, said: o.said || 0, next: o.next || 0, still: !o.over, last: o.last, n: n0, slow: slow,
+        brief: on && heardIn(holes, Math.max(o.last, seen), n0) < QUIET_MS,
+        off: on ? 0 : z, cut: !on && !o.more && o.over > q.base && z - o.over <= 60000,
+        hole: o.next && !o.early && gapsOf(j.marks, 0).filter(function (x) { return x.ms > 60000 && x.t < o.next && x.t + x.ms > (o.said || from); })[0] || null };
+      if (o.over) logAdd('over', Math.round((o.over - q.base) / 1000) + 's' + (o.dead ? '!' : o.low ? '-' : o.more ? '+' : ''));
     }
 
     // ---- 처음 훑기와 되짚기 ----
@@ -846,27 +893,49 @@
     R.syncing = function (rid) { return (st.want = syncing(rid || st.rid)); };
     function stale(rid) { return st.on && st.rid === rid && now() - st.at > (hidden() ? 12000 : 5000); }
     function syncing(rid) {
-      var j = jobs[rid], n = now();
+      var j = jobs[rid], n = now(), q;
       if (st.bootP || st.startP) return true;
       if (stale(rid)) {   // 낡은 상태로 정하지 않는다. 폰이 1분 넘게 답하지 않으면 기다리지 않는다
         if (!st.lateAt) st.lateAt = n;
         state().then(loop);
         return n - st.lateAt < MUTE_MS;
       }
-      if (st.lookP && st.lookR === rid) return true;
-      if (j && still(j, num((job(rid) || {}).plan)) && n - still(j, j.over.plan) > STILL_MS) { lookBack(j); return true; }   // 돌아볼 때는 말하고 있었는데 2분 넘게 조용하다: 끝났는지 말이 작아진 것인지 다시 들어 본다
-      if (j && j.over && num((job(rid) || {}).plan) === j.over.plan) return false;   // 끝난 때를, 또는 아직 이어지는 것을 벌써 안다: 남은 소리를 다 받지 않아도 정할 수 있다
-      return !!(j && j.off != null && left(rid) && (kick(), !j.waitAt || n - j.waitAt < 30000));
+      if ((st.woke && st.on && st.rid === rid) || (st.lookP && st.lookR === rid)) return true;
+      if (!j) return false;
+      q = whenOf(job(rid));
+      if (older(j, q, n)) { lookBack(j); return true; }
+      if (waiting(j, q.plan)) return true;
+      if (q.plan && j.over && j.over.plan === q.plan) return false;   // 끝난 때를, 또는 아직 이어지는 것을 벌써 안다: 남은 소리를 다 받지 않아도 정할 수 있다
+      return !!(j.off != null && left(rid) && (kick(), !j.waitAt || n - j.waitAt < 30000));
+    }
+    // 끝났는지 조용한지 아직 모른다: 더 들어 보고 정한다(endOf 의 wait). 아니면 null
+    function waiting(j, plan) { return plan && j.wait && j.wait.plan === plan ? j.wait : null; }
+    // 앞서 들은 답이 낡아 다시 들어 봐야 하는가
+    function older(j, q, n) {
+      var w = waiting(j, q.plan), o = q.plan && j.over && j.over.plan === q.plan ? j.over : null, spoke = st.on && st.rid === j.rid && n - st.lookAt > 5000 ? st.tkAt : 0;
+      if (w) return n >= q.base + HOLD_MS || (!st.cut && (n >= w.at || spoke > w.n));
+      if (!o) return false;
+      // 돌아볼 때는 말하고 있었는데 2분 넘게 조용하다(끝났는지 말이 작아진 것인지 본다), 또는 돌아본 지 오래다(이 화면이 드문드문 들은 것으로는 그사이 3분 넘게 끊겼다가 다시 들린 말인지 모른다)
+      if (o.still) return n - still(j, q.plan) > STILL_MS || n - o.at > QUIET_MS;
+      return !o.more && spoke > o.n;                         // 끝난 것으로 보고 10초를 세는 사이에 다시 말소리가 들린다
     }
     // 돌아볼 때 말하고 있었으면(j.over.still) 그 말소리가 마지막으로 들린 때. 그 뒤로 이 화면이 들은 것(tkAt)까지 센다. 아니면 0
     function still(j, plan) { var o = j.over; return o && o.still && o.plan === plan ? Math.max(o.at, st.rid === j.rid ? st.tkAt : 0) : 0; }
     // 예정 시각을 넘겨 화면이 꺼져 있던 수업이 언제 끝났는가: { at 끝난 때, more 그 뒤에도 말소리가 있었다(said 끊기기 전의 마지막 말, next 다시 들린 때, low 작은 말이다, hole 그사이 녹음이 끊겨 있던 곳 { t 부터, ms 동안 }), off 녹음이 꺼진 때,
-    // cut 그때 녹음이 꺼져 그 뒤는 모른다 }. 아직 이어지고 있거나 깨어 있던 수업이면 null
-    R.over = function (rid) {
-      var j = jobs[rid], o = j && j.over, h = o ? job(rid) : null, at;
-      if (!h || num(h.plan) !== o.plan) return null;
-      if (!o.still) return o;
-      at = still(j, o.plan); return now() - at > STILL_MS ? { at: at, plan: o.plan, more: false } : null;   // syncing 이 다시 들어 보게 하지만, 폰이 답하지 않으면 여기까지 안다
+    // cut 그때 녹음이 꺼져 그 뒤는 모른다 · early 말소리가 예정 종료 앞에서 다시 들렸다(at 도 예정 종료보다 이르다) · dead 끄지 않은 녹음이 꺼져 있다 }. 아직 이어지고 있거나 깨어 있던 수업이면 null
+    // hand: “수업 종료”를 눌렀다. 끝난 것은 아는 일이라 더 들어 보거나 녹음이 왜 꺼졌는지 묻지 않는다
+    R.over = function (rid, hand) {
+      var j = jobs[rid], q = j ? whenOf(job(rid)) : {}, o = j && j.over, w = q.plan ? waiting(j, q.plan) : null, at, k;
+      if (w) return hand ? { at: Math.max(q.base, w.last), plan: q.plan, more: false, last: w.last } : null;
+      if (!o || !q.plan || q.plan !== o.plan) return null;
+      if (!o.still) { if (!hand || !o.dead) return o; at = {}; for (k in o) at[k] = o[k]; at.more = false; return at; }
+      at = still(j, o.plan); return now() - at > STILL_MS ? { at: Math.max(q.base, at), plan: o.plan, more: false, last: at, brief: true } : null;   // syncing 이 다시 들어 보게 하지만, 폰이 답하지 않으면 여기까지 안다
+    };
+    // 이 화면이 듣기에는 조용하다. 그것만으로 끝내지 않고 폰에 쌓인 소리를 들어 본다(이 화면은 드문드문 듣고, 화면이 꺼져 있거나 말이 작으면 놓친다). 듣기 시작했으면 true, 벌써 알거나 들을 것이 없으면 false
+    R.check = function (rid) {
+      var j = jobs[rid], h = j ? job(rid) : null, q = whenOf(h);
+      if (!h || j.dead || !h.want || !q.plan || now() <= q.base || j.dim === q.plan || waiting(j, q.plan) || (j.over && j.over.plan === q.plan)) return false;
+      lookBack(j); return (st.want = true);
     };
     // 돌아본 소리에서 말소리가 지금까지 이어지고 있다. 아직 글로 바꾸지 않았어도 수업이 이어진다는 근거가 된다
     R.held = function (rid) { var j = jobs[rid], h = j && j.over ? job(rid) : null; return !!h && !!still(j, num(h.plan)) && !R.over(rid); };
@@ -937,12 +1006,15 @@
 
     // 앱이 화면에 다시 나타났다: 기다리던 켜기를 다시 하고, 폰의 상태를 바로 묻는다
     function front() {
-      st.visAt = now(); st.aw = null;
+      if (st.on && st.hidAt && now() - st.hidAt >= WAKE_MS) st.woke = true;
+      st.hidAt = 0; st.visAt = now(); st.aw = null;
       st.front.splice(0).forEach(function (f) { f(); });
       if (st.on) state().then(loop); else kick();
     }
-    try { N.on(function (name, d) { if (name === 'state') onS(d); else if (name === 'front' && d && d.on && !hidden()) front(); }); } catch (e) { }
-    try { g.document.addEventListener('visibilitychange', function () { if (!hidden()) front(); }); } catch (e) { }
+    function away() { if (!st.hidAt) st.hidAt = now(); }
+    if (hidden()) away();
+    try { N.on(function (name, d) { if (name === 'state') onS(d); else if (name === 'front' && d) { if (!d.on) away(); else if (!hidden()) front(); } }); } catch (e) { }
+    try { g.document.addEventListener('visibilitychange', function () { if (hidden()) away(); else front(); }); } catch (e) { }
     R._n = { st: st, jobs: jobs, work: work, scan: scan, state: state };
     return R;
   }

@@ -303,7 +303,9 @@ function start(opt) {
     const key = decodeURIComponent(r.path.slice(1)); r.key = key;
     if (req.method === 'GET') { const o = st.objects.get(key); return o ? send(res, r, 200, o.body, { 'content-type': o.ct }) : send(res, r, 404, { error: 'not found' }); }
     if (!req.headers['x-api-key']) return send(res, r, 401, { error: 'unauthorized' });
-    if (!/^(ptr|pti)\/[A-Za-z0-9_-]{22,64}\.json$/.test(key)) { complain('허용되지 않은 저장 경로: ' + key); return send(res, r, 400, { error: 'key not allowed' }); }
+    const media = /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(jpg|mp4|webm)$/.test(key);   // 동작 사진·영상
+    if (!media && !/^(ptr|pti)\/[A-Za-z0-9_-]{22,64}\.json$/.test(key)) { complain('허용되지 않은 저장 경로: ' + key); return send(res, r, 400, { error: 'key not allowed' }); }
+    if (media && req.method === 'PUT') { const ct = req.headers['content-type']; if (!/^(image\/jpeg|video\/mp4|video\/webm)$/.test(ct) || body.length > 10 * 1024 * 1024) { complain('사진·영상의 형식이나 크기가 올바르지 않습니다: ' + ct + ' ' + body.length); return send(res, r, 400, { error: 'content type not allowed' }); } st.objects.set(key, { ct, body }); return send(res, r, 200, { ok: true, key }); }
     if (req.method === 'PUT') { st.objects.set(key, { ct: req.headers['content-type'], body }); try { r.json = JSON.parse(body.toString('utf8')); } catch (e) { complain('저장한 JSON 을 읽을 수 없습니다'); } return send(res, r, 200, { ok: true, key }); }
     if (req.method === 'DELETE') { st.objects.delete(key); return send(res, r, 200, { ok: true }); }
     return send(res, r, 405, { error: 'method not allowed' });

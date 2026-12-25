@@ -1063,3 +1063,4 @@ test('옛 함수: claude·periodSummary·checkAi·checkStt·putLog·delLog·prob
   console.log(bad ? bad + '건 실패' : '모두 통과 (' + n + ')');
   process.exit(bad ? 1 : 0);
 })();
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });
