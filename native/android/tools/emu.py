@@ -334,7 +334,7 @@ def cpu(p):
 def keep(minutes):
     rid = 'keep'
     th = threading.Thread(target=lambda: (time.sleep(0.7), shot('0-splash'))); th.start(); open_app(); th.join()
-    i = P.js('return T.info;'); fact('폰 정보', json.dumps(i, ensure_ascii=False))
+    i = P.js('for (var k = 0; k < 50 && !T.info; k++) await new Promise(function (r) { setTimeout(r, 100); }); return T.info;'); fact('폰 정보', json.dumps(i, ensure_ascii=False))      # 화면이 막 열린 참이라 아직 답을 받기 전일 수 있다
     shot('1-app')
     a = phone_ms(); r = start(rid); check('켜짐', 'ok' in r and r['ok']['on'] and r['ok']['cut'] == '', json.dumps(r, ensure_ascii=False)[:300]); sound_on(state)
     mark = state()['marks'][0]; t0 = mark['t']; fact('켜 달라고 한 때부터 첫 소리까지', '%.1f초' % ((t0 - a) / 1000))

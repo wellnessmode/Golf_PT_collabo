@@ -93,9 +93,10 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
     @Synchronized fun open() { hold = mono() + LOST }
     /**
      * 소식이 없다는 알람이 울렸다. due 는 그 알람을 건 때, 곧 소식이 45초 없게 되는 때다(알람은 그보다 일찍 울리기도 한다).
-     * 그 사이에 소식이 와 있으면 false 다. 아니면 폰에 묻고, due 까지 그리고 적어도 wait 만큼 기다려 본다
+     * 그 사이에 소식이 와 있거나 아직 멀었으면 false 다. 아니면 폰에 묻고, due 까지 그리고 적어도 wait 만큼 기다려 본다.
+     * wait 안에 due 가 되면 다시 걸지 않는다. 알람은 due 보다 몇 ms 일찍 울리기도 하는데, 시스템이 가까운 알람을 5초 뒤로 미루기 때문이다
      */
-    @Synchronized fun late(due: Long, wait: Long): Boolean { val m = mono(); if (live && m < lostAt()) return false; hold = maxOf(due, m + wait); return true }
+    @Synchronized fun late(due: Long, wait: Long): Boolean { val m = mono(); if (live && m + wait < lostAt()) return false; hold = maxOf(due, m + wait); return true }
 
     /** 소식이 끊긴 채로 언제까지 붙들고 있을지. 예정 끝에서 20분(폰이 스스로 끄는 때)이 지나고도 30분 동안 소식이 없으면 끝난 수업이다 */
     private fun over(x: Word) = maxOf(heard + GIVE_UP, if (x.end > 0) x.end - off + 20 * MIN else 0)

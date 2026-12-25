@@ -153,14 +153,16 @@ class LinkTest {
     }
 
     @Test fun `화면이 꺼져 있어도 45초에 맞춰 안다`() {
-        // 안드로이드 12부터는 정확하지 않은 알람을 기다리는 시간의 4분의 3까지 늦춰 그 끝에 울린다. 그 앞의 판은 제때 울린다. 다른 일로 깨어 있으면 그 사이 아무 때나 울린다
-        for ((name, at) in listOf<Pair<String, (Long, Long) -> Long>>("늘 끝에" to { _, b -> b }, "늘 제때" to { a, _ -> a }, "그 사이에" to { a, b -> (a + b) / 2 }, "처음만 일찍, 그 뒤로는 끝에" to { a, b -> if (b - a > 12_000) a else b })) {
+        // 안드로이드 12부터는 정확하지 않은 알람을 기다리는 시간의 4분의 3까지 늦춰 그 끝에 울린다. 그 앞의 판은 제때 울린다. 다른 일로 깨어 있으면 그 사이 아무 때나 울린다.
+        // 알람을 거는 데 걸린 시간만큼 그 끝이 몇 ms 당겨지기도 한다. 5초보다 가까운 알람은 시스템이 5초 뒤로 미룬다
+        for ((name, at) in listOf<Pair<String, (Long, Long) -> Long>>("늘 끝에" to { _, b -> b }, "늘 제때" to { a, _ -> a }, "그 사이에" to { a, b -> (a + b) / 2 }, "처음만 일찍, 그 뒤로는 끝에" to { a, b -> if (b - a > 12_000) a else b },
+            "끝보다 8ms 일찍" to { a, b -> maxOf(a, b - 8) }, "끝보다 4초 일찍" to { a, b -> maxOf(a, b - 4_000) })) {
             now = 0; way.clear(); beat = Beat(1_000); val w = Watch({ watchMono }, { watchWall }); watch = w; linked = true; rec(50); go(10 * 60_000L); val news = w.news(); linked = false; sending = false; var n = 0
             while (true) {
-                val due = w.next(); val r = Watch.ring(watchMono, due).coerceAtLeast(watchMono); val d = r - watchMono; now += at(r, if (d < 10_000) r else r + d * 3 / 4) - watchMono; n++
+                val due = w.next(); val r = Watch.ring(watchMono, due).coerceAtLeast(watchMono + 5_000); val d = r - watchMono; now += at(r, if (d < 10_000) r else r + d * 3 / 4) - watchMono; n++
                 assertEquals("$name $n", Face.REC, w.look().face.takeIf { watchMono < due } ?: Face.REC); if (w.late(due, 3_000)) { now += 3_000; assertEquals(Face.LOST, w.tick()); break }
             }
-            assertTrue("$name: 소식에서 ${watchMono - news}ms 뒤, $n 번 깨어남", watchMono - news in 48_000..49_500 && n <= 4); sending = true
+            assertTrue("$name: 소식에서 ${watchMono - news}ms 뒤, $n 번 깨어남", watchMono - news in 45_000..50_000 && n <= 4); sending = true
         }
     }
 
