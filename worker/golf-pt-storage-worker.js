@@ -210,6 +210,10 @@ const STT_CMP_CAP = 300;                 //   엔진 하나를 비교에 부를 
 const STT_PT_ENG_MS = 30000;             // 앱이 엔진을 정해 보낸 요청(eng=)에서 엔진 하나에 주는 시간
 const STT_PT_ALL_MS = 65000;             //   그 요청 하나의 시간 합계(앱은 75초를 기다린다)
 const STT_PT_RETRY_S = 120;              // '바쁨' 답에 적는 기본 재시도 간격(초). 엔진이 retry-after 를 주면 그 값
+// 새 동의서(5판)를 받은 회원의 받아쓰기(eng=v5)에 쓰는 엔진과 기본 차례. 그 동의서에 이름이 적힌 회사의 엔진만 있다
+//   → 설정 PT_STT_ORDER 로 차례를 바꾸거나 뺄 수는 있어도, 여기에 없는 엔진을 넣을 수는 없다.
+// 숫자(ms) = 앞 엔진이 답하지 않아도 이 엔진 몫으로 남겨 두는 시간. 3분짜리 소리를 보내고 글을 받기에 넉넉한 값
+const STT_V5 = { mai: 14000, scribe: 12000, large: 10000, turbo: 6000 };
 
 const BAY_SRC = 'bay[A-Za-z0-9_-]{1,29}';
 const ID_SRC = '[A-Za-z0-9][A-Za-z0-9_-]{0,127}';
@@ -798,12 +802,17 @@ async function handleStt(request, env, ctx, L, url) {
 // ③ 모든 엔진 호출에 시간 제한. ④ 실패 이유를 나눠서 알려 줌(503 잠시 뒤 다시 · 422 소리 파일 문제 · 502 그 밖).
 // eng= 로 엔진을 정해 보낼 수 있다: groq = Groq 만, 엔진 이름을 쉼표로 이은 것(예: cf,large) = 적힌 차례대로 그 엔진만.
 //   모르는 이름이나 이 서버에 없는 엔진만 적혀 있으면 Groq 로 받아쓴다(Scribe 로는 보내지 않는다).
+// eng=v5 = 새 동의서(5판)를 받은 회원. 차례는 이 서버가 정한다(sttOrder): Microsoft MAI → ElevenLabs → Groq 가운데 쓸 수 있는 것.
+//   쓸 수 있는 것이 하나도 없으면 eng=groq 와 똑같다.
 // 응답: { v:2, text, engine, dur, turns:[{s,e,sp?,t}], ev:[], kept, dropped, tried:[{e,st,ms}] }
+//   eng=v5 에는 miss(먼저 물었으나 받아쓰지 못한 엔진과 까닭: sttMiss)와 usd(엔진이 알려 준 값, 달러)가 더 붙는다. miss 는 실패 답에도 있다.
 async function handleSttPt(request, env, ctx, L, url) {
+  const t0 = Date.now();
   const cmp = url.searchParams.get('cmp');   // 수업 녹음에는 이 칸이 없다(null)
   if (cmp !== null && !sttOn(env, cmp)) { L.e = 'stt-cmp-off'; return json({ error: 'stt-cmp-off', cmp: sttCmpList(env) }, 501); }
   const engQ = String(url.searchParams.get('eng') || '').toLowerCase();
-  const want = engQ.split(',').filter(function (k, i, a) { return sttOn(env, k) && a.indexOf(k) === i; }).slice(0, 4);
+  const v5 = engQ === 'v5';
+  const want = v5 ? sttOrder(env) : engQ.split(',').filter(function (k, i, a) { return sttOn(env, k) && a.indexOf(k) === i; }).slice(0, 4);
   const useScribe = !!env.ELEVENLABS_API_KEY && (engQ === '' || engQ === 'auto');   // eng=groq = 새 동의서 전 회원 → Scribe 로 보내지 않음
   const useGroq = !!env.GROQ_API_KEY;
   if (cmp === null && !want.length && !useScribe && !useGroq) return json({ error: 'stt-not-configured' }, 501);
@@ -822,7 +831,7 @@ async function handleSttPt(request, env, ctx, L, url) {
   const f = sttSniff(buf, ct);
   const file = new File([buf], f.name, { type: f.type });   // 한 번만 만들어 모든 시도에 같이 씀
   const snd = { file: file, u8: buf };
-  const tried = [];
+  const tried = [], miss = [];
   let r = null;
   if (cmp !== null) {
     r = await STT_ENG[cmp].run(env, snd, STT_CMP_MS, tried, true);
@@ -832,7 +841,8 @@ async function handleSttPt(request, env, ctx, L, url) {
     // at = 이 요청을 처리한 Cloudflare 지점(공항 이름). 홍콩(HKG)이면 구글·OpenAI 가 거절할 수 있다
     return json({ error: 'stt-cmp-failed', cmp: cmp, tried: tried, at: String((request.cf && request.cf.colo) || '') }, 502);
   }
-  if (want.length) {
+  if (v5) r = await sttByOrder(env, snd, want, t0, tried, miss);
+  else if (want.length) {
     const until = Date.now() + STT_PT_ALL_MS;
     for (let i = 0; i < want.length && !r && until - Date.now() > 1000; i++) r = await STT_ENG[want[i]].run(env, snd, Math.min(until - Date.now(), STT_PT_ENG_MS), tried);
   }
@@ -844,7 +854,7 @@ async function handleSttPt(request, env, ctx, L, url) {
   if (!r && !want.length && useGroq && !v3Full) r = await sttGroqPt(env, file, 'whisper-large-v3-turbo', STT_PT_GROQ_TURBO_MS, tried);
   if (r) {
     L.eng = r.engine;
-    return json({ v: 2, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, tried: tried }, 200);
+    return json({ v: 2, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, tried: tried, miss: v5 ? miss : undefined, usd: v5 ? r.usd : undefined }, 200);
   }
   L.eng = tried.map(function (t) { return t.e + ':' + t.st; }).join(',').slice(0, 200);
   // 하나라도 '바쁨'(429·5xx·연결 실패·시간 초과) → 잠시 뒤 다시. 녹음은 앱이 그대로 들고 있다.
@@ -853,17 +863,67 @@ async function handleSttPt(request, env, ctx, L, url) {
     const full = tried.filter(function (t) { return t.st === 429; }).pop();   // 마지막 429 가 알려 준 시간(retry-after)이 있으면 그대로 전달
     const retry = (full && full.ra) || STT_PT_RETRY_S;
     // lim = 업체가 밝힌 한도(예: 'ASPH:1800' = 1시간에 소리 1,800초). 앱이 왜 기다리는지 화면에 적는다
-    return json({ error: 'stt-upstream-busy', retry: retry, lim: (full && full.lim) || '', tried: tried }, 503, { 'Retry-After': String(retry) });
+    return json({ error: 'stt-upstream-busy', retry: retry, lim: (full && full.lim) || '', tried: tried, miss: v5 ? miss : undefined }, 503, { 'Retry-After': String(retry) });
   }
   // 모든 시도에 '이 소리 파일을 못 읽음'이라는 증거(sttNote 의 bad)가 있을 때만 파일 문제로 본다.
   // 계정 제한·요금·까닭 모를 400 은 502 → 앱이 녹음을 그대로 두고 나중에 다시 보낸다.
   // 휴대폰의 녹음 형식을 본래 읽는 엔진(Groq·ElevenLabs)이 못 읽는다고 했을 때만: 그 형식을 모르는 엔진 하나의 말로 녹음을 버리지 않게
   if (tried.length && tried.every(function (t) { return t.bad === 1; }) && tried.some(function (t) { return /^(?:whisper|scribe)/.test(t.e); })) {
     L.e = 'stt-bad-audio';
-    return json({ error: 'stt-bad-audio', tried: tried }, 422);
+    return json({ error: 'stt-bad-audio', tried: tried, miss: v5 ? miss : undefined }, 422);
   }
   L.e = 'stt-upstream';
-  return json({ error: 'stt-upstream', tried: tried }, 502);
+  return json({ error: 'stt-upstream', tried: tried, miss: v5 ? miss : undefined }, 502);
+}
+// eng=v5 의 차례: 설정 PT_STT_ORDER(예: scribe,large,turbo) 또는 기본 차례 가운데, 이 서버에서 쓸 수 있는 엔진만.
+// 모르는 이름은 건너뛴다. 아는 이름이 하나도 없으면 적지 않은 것과 같다
+function sttOrder(env) {
+  const all = Object.keys(STT_V5);
+  const own = String(env.PT_STT_ORDER == null ? '' : env.PT_STT_ORDER).toLowerCase().split(/[^a-z]+/).filter(function (k, i, a) { return all.indexOf(k) !== -1 && a.indexOf(k) === i; });
+  return (own.length ? own : all).filter(function (k) { return sttOn(env, k); });
+}
+// 정해진 차례대로 물어 처음 받아쓴 결과를 돌려준다. 모두 실패하면 null. 실패한 엔진은 miss 에 까닭과 함께 적는다.
+// 빈 글도 받아쓴 것으로 친다. 이 서버는 소리 파일을 풀어 볼 수 없어서(무료 요금제의 처리 시간) 정말 말이 없었는지 알 수 없는데,
+//   음악만 나오거나 조용한 구간은 흔하다. 그때마다 다음 엔진에 또 물으면 값이 두 배가 되고, Whisper 는 그런 소리에 없는 말을 지어낸다.
+//   완전히 무음인 구간은 앱이 보내지 않고, 빈 글이 잇달아 오면 앱이 마이크를 확인하라고 알린다.
+async function sttByOrder(env, snd, order, t0, tried, miss) {
+  // 앱은 보내기 시작한 때부터 75초를 기다린다 → 소리가 올라오는 데 걸린 시간도 넣어 센다(3분짜리 WAV 는 5.8MB).
+  // 올라오는 데 오래 걸렸으면 한 엔진에 물어볼 만큼은 더 준다(그래도 앱이 기다리는 시간 안에서)
+  const until = Math.max(t0 + STT_PT_ALL_MS, Math.min(Date.now() + 15000, t0 + STT_PT_ALL_MS + 7000));
+  let noRouter = false, v3Full = false;
+  for (let i = 0; i < order.length; i++) {
+    const k = order[i], left = until - Date.now(), from = tried.length;
+    if (left <= 1000) break;
+    const router = k === 'mai' || (k === 'scribe' && !env.ELEVENLABS_API_KEY);
+    if (router && noRouter) continue;       // 같은 OpenRouter 열쇠: 잔액이 없거나 열쇠가 틀리다는 답을 방금 받았다
+    if (k === 'turbo' && v3Full) continue;  // large-v3 한도가 찼다고 골프 앱 몫인 turbo 로 넘기지 않는다(위와 같은 규칙). 차례에서 turbo 가 먼저면 여기 걸리지 않는다
+    // 답하지 않는 엔진 하나가 시간을 다 쓰지 않게, 뒤에 남은 엔진들의 몫을 떼어 두고 준다
+    const rest = order.slice(i + 1).reduce(function (a, x) { return a + STT_V5[x]; }, 0);
+    const r = await STT_ENG[k].run(env, snd, Math.min(STT_PT_ENG_MS, left, Math.max(left - rest, STT_V5[k])), tried);
+    if (r) return r;
+    const m = sttMiss(k, tried.slice(from), snd.file.type === 'audio/wav');
+    miss.push(m);
+    if (router && (m.q || m.w === 'key')) noRouter = true;
+    if (k === 'large' && m.st === 429) v3Full = true;
+  }
+  return null;
+}
+// 받아쓰지 못한 엔진 하나의 까닭: { k 이름, st 마지막 답의 상태(0 = 연결 실패·시간 초과),
+//   q:1 미리 넣어 둔 잔액이 없음, w 거절한 까닭(STT_WHY), lim 업체가 밝힌 한도, fmt:1 파일 형식을 거절한 듯함(앱이 WAV 로 바꿔 한 번 더 보낸다) }
+function sttMiss(k, recs, wav) {
+  const z = recs[recs.length - 1] || { st: 0 }, m = { k: k, st: z.st };
+  if (z.q || z.st === 402 || /key limit exceeded/i.test(z.raw || '')) m.q = 1;   // 뒤의 것 = OpenRouter 에서 열쇠에 걸어 둔 금액을 다 씀(403)
+  if (z.w || (z.st === 401 && !m.q)) m.w = z.w || 'key';
+  if (z.lim) m.lim = z.lim;
+  if (!wav && !m.q && !m.w && !m.lim && recs.some(sttFmtNo)) m.fmt = 1;
+  return m;
+}
+// 이 시도가 '이 파일 형식은 받지 않는다'는 뜻으로 보이는가. 업체마다 말이 달라서 까닭 모를 400·415·422 도 그렇게 보되,
+// 바꿔 보내도 나아지지 않을 것은 뺀다: 너무 짧은 소리, 소리·파일 이야기가 없는 모델·설정 문제
+function sttFmtNo(rec) {
+  if (rec.w || rec.q || rec.lim || (rec.st !== 400 && rec.st !== 415 && rec.st !== 422)) return false;
+  const s = String(rec.raw || '').replace(/response_format/gi, '');
+  return !/too[ _]short/i.test(s) && (!rec.cfg || /audio|file|media|format|codec|container|decod|mime/i.test(s));
 }
 // 받아쓰기 엔진 표. 비교 화면(cmp=)과, 앱이 엔진을 정해 보내는 요청(eng=)이 쓴다.
 // on = 이 서버에서 쓸 수 있는가(열쇠나 바인딩이 있는가), run = 그 엔진 하나로만 받아쓰기(실패하면 null, 까닭은 tried)
@@ -932,6 +992,7 @@ const STT_WHY = [
   ['key', /api[_ ]?key[_ ](?:not[_ ]valid|invalid)|invalid[_ ]api[_ ]key/i],
 ];
 function sttNote(rec, r, env) {
+  Object.defineProperty(rec, 'raw', { value: String(r.text || '') });   // 업체의 답 전체. 셈에만 쓰고 앱·로그로는 나가지 않는다(JSON 에 실리지 않는 칸)
   if (r.ra) rec.ra = r.ra;
   const lim = STT_LIM_RE.exec(r.text || ''), why = STT_WHY.filter(function (w) { return w[1].test(r.text || ''); })[0];
   if (lim) rec.lim = lim[1] + ':' + lim[2]; else if (STT_CFDAY_RE.test(r.text || '')) rec.lim = 'CFDAY:10000';
@@ -1250,7 +1311,7 @@ function handleVer(request, env) {
   return json({
     build: BUILD,
     rev: REV,
-    stt: { v: 2, engines: engines, cmp: sttCmpList(env) },
+    stt: { v: 2, engines: engines, cmp: sttCmpList(env), order: sttOrder(env) },   // order = 새 동의서 회원(eng=v5)의 차례
     claude: { v: 2, models: ptModels(env), stream: true },
   }, 200, { 'cache-control': 'no-store' });
 }
