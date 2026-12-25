@@ -34,7 +34,7 @@ assets.map(a => a.slice(3, -1)).filter(Boolean).forEach(a => ok(has(site, a), 's
 walk(path.join(ROOT, 'vendor')).forEach(f => ok(has(site, 'vendor/' + f), 'vendor 파일이 빠짐: ' + f));
 
 // ③ 올라가면 안 되는 것
-['worker', 'tests', 'docs', 'mockups', 'agent/inbody', '.github', '.git'].forEach(d => ok(!fs.existsSync(path.join(site, d)), '올라가면 안 되는 폴더: ' + d));
+['worker', 'tests', 'docs', 'mockups', 'native', 'agent/inbody', '.github', '.git'].forEach(d => ok(!fs.existsSync(path.join(site, d)), '올라가면 안 되는 폴더: ' + d));
 files.filter(f => !f.startsWith('vendor/')).forEach(f => ok(!/\.(md|sql|log)$/i.test(f), '올라가면 안 되는 파일: ' + f));
 ok(!files.some(f => /(^|\/)\.gitignore$/.test(f)), '.gitignore 가 들어감');
 

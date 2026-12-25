@@ -6,7 +6,7 @@
 # 올리는 것 — 앱이 실제로 쓰는 파일: 화면(html·css·js·assets·vendor), 설정(config.js), PT 앱(pt/),
 #             짧은 주소(l/), 타석 PC 가 내려받는 프로그램·스크립트(agent/).
 # 빼는 것   — 앱이 부르지 않는 파일: 서버 쪽 코드(worker/), 시험(tests/), 문서(docs/ · *.md — vendor/ 안의 안내 파일은 둠), 화면 시안(mockups/),
-#             DB 스크립트(*.sql), 인바디 공용 PC 묶음(agent/inbody/ — 설치 파일로 직접 전달).
+#             DB 스크립트(*.sql), 인바디 공용 PC 묶음(agent/inbody/ — 설치 파일로 직접 전달), 설치형 PT 앱의 소스(native/).
 # 빼는 목록 방식이다 — 새 폴더·파일은 기본으로 올라간다(앱에 필요한 파일이 빠져 화면이 깨지는 것을 막으려는 선택).
 # 올리면 안 되는 새 폴더를 만들면 아래 목록에 추가할 것.
 set -euo pipefail
@@ -18,7 +18,7 @@ mkdir -p "$OUT"
 # 저장소에 등록된 파일만 대상으로 한다(작업 중 생긴 임시 파일은 올라가지 않는다).
 while IFS= read -r -d '' f; do
   case "$f" in
-    .github/*|worker/*|tests/*|docs/*|mockups/*|agent/inbody/*) continue ;;
+    .github/*|worker/*|tests/*|docs/*|mockups/*|native/*|agent/inbody/*) continue ;;
     vendor/*) ;;                                   # 가져다 쓰는 라이브러리는 안내 파일까지 그대로 둔다
     *.md|*.sql|*.log|.gitignore|*/.gitignore) continue ;;
   esac
@@ -37,7 +37,7 @@ need=(index.html report.html consent.html manual.html swing_test.html sw.js vers
 for f in "${need[@]}"; do
   if [ ! -s "$OUT/$f" ]; then echo "[build_site] 빠진 파일: $f" >&2; fail=1; fi
 done
-for d in worker tests docs mockups agent/inbody .github .git; do
+for d in worker tests docs mockups native agent/inbody .github .git; do
   if [ -e "$OUT/$d" ]; then echo "[build_site] 올라가면 안 되는 폴더: $d" >&2; fail=1; fi
 done
 if find "$OUT" -path "$OUT/vendor" -prune -o \( -name '*.md' -o -name '*.sql' -o -name '*.log' \) -print | grep -q .; then

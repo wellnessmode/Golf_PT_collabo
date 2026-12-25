@@ -1,0 +1,35 @@
+# 설치형 PT 앱(갤럭시 폰 · 갤럭시워치) 만들기와 시험.
+#   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
+#   - 저장소 내용을 읽기만 한다(contents: read). 스토어나 앱 주소에 아무것도 올리지 않는다.
+name: Native Android (build & test)
+
+on:
+  push:
+    paths:
+      - 'native/android/**'
+      - 'native/shared/**'
+      - '.github/workflows/native-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 결과 파일을 돌려받을 수 있는지 확인
+        run: |
+          mkdir -p out && head -c 300000 /dev/urandom > out/probe.bin && sha256sum out/probe.bin
+          ls "$ANDROID_HOME/platforms" | tr '\n' ' '; echo
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep -E "system-images;android-(33|34|35|36|37)[^ ]*;(google_apis|google_apis_playstore|android-wear[^;]*);x86_64" | awk '{print $1}' | sort -u | head -40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe
+          path: out/probe.bin
+          retention-days: 1

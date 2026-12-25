@@ -1,0 +1,31 @@
+# 설치형 PT 앱(아이폰 · 애플워치) 만들기와 시험.
+#   - native/ios · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
+#   - 저장소 내용을 읽기만 한다(contents: read). 앱스토어나 앱 주소에 아무것도 올리지 않는다.
+name: Native iOS (build & test)
+
+on:
+  push:
+    paths:
+      - 'native/ios/**'
+      - 'native/shared/**'
+      - '.github/workflows/native-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: 도구 확인
+        run: |
+          xcodebuild -version
+          system_profiler SPAudioDataType | head -40 || true
+          brew --version | head -1
+          brew info xcodegen 2>/dev/null | head -3 || true
