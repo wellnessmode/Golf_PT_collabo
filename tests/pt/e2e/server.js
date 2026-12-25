@@ -7,7 +7,11 @@
  *   mode        'scribe' 새 워커 + ElevenLabs 키 · 'groq' 새 워커, Groq 키만 · 'legacy' 지금 배포된 옛 워커
  *               legacy: GET /__ver → 404, /stt 는 주소 뒤의 ?app=pt&v=2 를 무시하고 {text} 만, /claude 는 claude-haiku-4-5 만 받는다
  *   aiHost      'pass' 받은 본문을 Anthropic 에 그대로 넘기는 AI 전용 서버 · 'legacy' 하이쿠만 · 'down' 끊김.   기본: legacy 모드면 'legacy', 아니면 'pass'
- *   stt         [답,…] 순서대로, 다 쓰면 sttDefault.   답 = {turns:[{sp,t}], dur} | {text} | {status, body} | {abort:true}
+ *   stt         [답,…] 순서대로, 다 쓰면 sttDefault.   답 = {turns:[{sp,t}], dur} | {text} | {status, body} | {abort:true}.   mai = MAI 가 받아썼을 때의 글(없으면 같은 글)
+ *   mai         새 동의서(5판) 회원의 차례(eng=v5)에서 첫 엔진인 Microsoft MAI(OpenRouter 열쇠를 넣은 서버). 없으면 그 열쇠가 없는 서버
+ *               'ok' 받아쓴다 · 'fmt' WAV 가 아니면 형식을 거절한다 · 'nowav' WAV 도 까닭 없이 거절한다 · 'q' 잔액이 없다 · 'key' 열쇠가 틀리다 · 'slow' maiMs 동안 답하지 않아 다음 엔진이 받아쓴다
+ *   maiMs       MAI 가 답하는 데 걸리는 시간(ms)
+ *   v5          false: 그 차례를 모르는 앞선 서버(/__ver 에 stt.order 가 없다). 앱이 여기로 eng=v5 를 보내면 실패다
  *   organize    [답,…] 수업 정리, 다 쓰면 마지막 것 되풀이.   plan: 같은 방식(다음 수업 계획)
  *               답 = {json} | {status, body} | {cut:'<이 글자까지 보내고>', clean:bool} | {abort:true} | {stop:'refusal'|…}
  *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
@@ -119,11 +123,22 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: 2026122501, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}), claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
+    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122601, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order() }), claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
   }
 
   // ---------- POST /stt ----------
-  function stt(req, res, r, body) {
+  // eng=v5 의 차례: OpenRouter 열쇠(script.mai)로 MAI 와 ElevenLabs, ElevenLabs 열쇠(mode 'scribe')로 ElevenLabs, 그리고 Groq
+  function order() { return [].concat(S().mai ? ['mai'] : [], S().mai || S().mode === 'scribe' ? ['scribe'] : [], ['large', 'turbo']); }
+  // 진짜 서버처럼: MAI 가 받아쓰지 못하면 까닭을 miss 에 적고 다음 엔진으로 간다. 돌려주는 값 = 받아쓴 엔진
+  async function v5(r, miss) {
+    const m = S().mai, wav = r.head === 'RIFF', el = S().mode === 'scribe' ? 'scribe_v3' : 'elevenlabs/scribe-v3';
+    if (!m) return S().mode === 'scribe' ? el : 'whisper-large-v3';
+    if (S().maiMs) await sleep(S().maiMs);
+    if (m === 'ok' || (m === 'fmt' && wav)) return 'microsoft/mai-transcribe-2.5';
+    miss.push({ fmt: { k: 'mai', st: 400, fmt: 1 }, nowav: wav ? { k: 'mai', st: 400 } : { k: 'mai', st: 400, fmt: 1 }, q: { k: 'mai', st: 402, q: 1 }, key: { k: 'mai', st: 401, w: 'key' }, slow: { k: 'mai', st: 0 } }[m]);
+    return (m === 'q' || m === 'key') && S().mode !== 'scribe' ? 'whisper-large-v3' : el;   // 잔액과 열쇠는 OpenRouter 의 것: 거기를 거치는 ElevenLabs 도 함께 못 쓴다
+  }
+  async function stt(req, res, r, body) {
     if (req.method !== 'POST') return send(res, r, 405, { error: 'use POST' });
     if (!req.headers['x-api-key']) return send(res, r, 401, { error: 'unauthorized' });
     if (!body.length) return send(res, r, 400, { error: 'empty audio' });
@@ -131,16 +146,21 @@ function start(opt) {
     const q = new URL(req.url, 'http://x').searchParams, v2 = S().mode !== 'legacy' && q.get('app') === 'pt';
     r.eng = q.get('eng') || '';
     if (v2 && q.has('cmp') && S().cmp) return cmp(res, r, q.get('cmp'));
-    const it = S().stt.length ? S().stt.shift() : S().sttDefault;
+    const by5 = v2 && r.eng === 'v5', miss = [];
+    if (r.eng === 'v5' && (S().mode === 'legacy' || S().v5 === false)) complain('새 차례(eng=v5)를 모르는 서버로 그 요청을 보냈습니다');
+    const e5 = by5 ? await v5(r, miss) : '', again = miss.some((x) => x.fmt);   // 형식을 거절했으면 앱이 같은 구간을 WAV 로 다시 보낸다 → 그때도 같은 답을 주게 남겨 둔다
+    const it = !S().stt.length ? S().sttDefault : again ? S().stt[0] : S().stt.shift();
     if (it.abort) return drop(res, r, 'abort');
-    if (it.status && it.status !== 200) return send(res, r, it.status, it.body || { error: 'mock' });
-    const turns = (it.turns || (it.text ? [{ t: it.text }] : [])), text = turns.map((x) => x.t).join(' ');
+    if (it.status && it.status !== 200) return send(res, r, it.status, Object.assign({}, it.body || { error: 'mock' }, by5 ? { miss } : {}));
+    const mai = /mai/.test(e5), said = mai && it.mai ? [{ t: it.mai }] : it.turns || (it.text ? [{ t: it.text }] : []);
+    const text = said.map((x) => x.t).join(' '), turns = mai && text ? [{ t: text }] : said;   // MAI 는 말한 사람을 나누지 않는다
     r.reply = text;
     if (!v2) return send(res, r, 200, { text });
-    const scribe = S().mode === 'scribe' && r.eng !== 'groq', dur = it.dur || 10;
-    r.engine = scribe ? 'scribe_v3' : 'whisper-large-v3';
-    return send(res, r, 200, { v: 2, text, engine: r.engine, dur, ev: [], kept: turns.length, dropped: 0, tried: [{ e: r.engine, st: 200, ms: 40 }],
-      turns: turns.map((x, i) => { const o = { s: Math.round(dur * i / turns.length * 10) / 10, e: Math.round(dur * (i + 1) / turns.length * 10) / 10, t: x.t }; if (scribe) o.sp = x.sp || 0; return o; }) });
+    const dur = it.dur || 10;
+    r.engine = e5 || (S().mode === 'scribe' && r.eng !== 'groq' ? 'scribe_v3' : 'whisper-large-v3');
+    const scribe = /scribe/.test(r.engine);
+    return send(res, r, 200, Object.assign({ v: 2, text, engine: r.engine, dur, ev: [], kept: turns.length, dropped: 0, tried: miss.map((x) => ({ e: 'microsoft/mai-transcribe-2.5', st: x.st, ms: 30 })).concat({ e: r.engine, st: 200, ms: 40 }),
+      turns: turns.map((x, i) => { const o = { s: Math.round(dur * i / turns.length * 10) / 10, e: Math.round(dur * (i + 1) / turns.length * 10) / 10, t: x.t }; if (scribe) o.sp = x.sp || 0; return o; }) }, by5 ? { miss } : {}, mai ? { usd: 0.0075 } : {}));
   }
 
   // 받아쓰기 비교: script.cmp = { 엔진: 답 | 답의 차례(배열) }. 답 = { text, ms, wait } 또는 { fail: tried 의 한 줄 }. rd = Groq 의 하루 요청 한도, usd = 이 요청에 든 값

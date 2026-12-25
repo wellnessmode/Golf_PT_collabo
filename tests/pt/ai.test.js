@@ -344,6 +344,12 @@ test('v5: 바꾸는 데 20초가 넘으면 녹음 그대로 보낸다. 폰이 �
   const rec = recOf(60); fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now() }) }, ver: V5(), rec, on: () => MAI('가나다라') });
   await Promise.all([1, 2, 3].map(() => AI.stt(blob(), { eng: 'v5' }))); assert.deepStrictEqual([rec.n, rec.top, sent()], [3, 1, ['v5:wav', 'v5:wav', 'v5:wav']]);
 });
+test('v5: WAV 로 바꾸는 사이에 수업을 지웠거나 동의를 철회했으면 더 보내지 않는다', async () => {
+  let gone = false, left; const rec = { wav: async () => { gone = true; return wavOf(60); } }, opt = { eng: 'v5', stop: () => gone };
+  fresh({ ver: V5(), rec, on: () => GROQ('가나다라', FMT) });
+  assert.strictEqual((await AI.stt(blob(), opt)).text, '가나다라', '이미 받은 글은 돌려준다(남길지는 부르는 쪽이 정한다)'); assert.deepStrictEqual(sent(), ['v5:raw']);
+  gone = false; left = AI.left('stt'); const e = await thrown(AI.stt(blob(), opt)); assert.deepStrictEqual([e.net, e.bad, e.fatal, e.busy, sent().length, left - AI.left('stt')], [undefined, undefined, undefined, undefined, 1, 0], '아는 뒤로는 처음부터 바꾸므로 아무것도 보내지 않고, 오늘 횟수도 쓰지 않는다');
+});
 test('v5: 잔액이 비었거나 열쇠가 맞지 않으면 적어 두고 알린다. MAI 가 다시 받아쓰면 지운다', async () => {
   let ans = null; const seen = []; fresh({ ver: V5(), on: () => ans() });
   AI.onTrouble = (t) => seen.push(t && [t.k, t.w, t.by, t.or]);

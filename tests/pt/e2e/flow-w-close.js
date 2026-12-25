@@ -83,7 +83,7 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   await page.evaluate(() => { const m = window.NG.M.member('m_o'); m.consent.v = 3; return window.NG.M.putMember(m); });
   await t.tapStart('m_o'); await t.sheet(/동의 문구가 바뀌었습니다/); await tap('csStart'); await page.waitForSelector('#sign'); await t.consent('m_o');
   await t.wait(() => /^#\/lesson\//.test(location.hash) && document.querySelector('#recbar') && window.NG.Rec.isOn(), null, 10000, '수업과 녹음이 시작됨');
-  eq([await live(), await page.evaluate(() => window.NG.M.member('m_o').consent.v), await sheet()], ['m_o', 4, ''], '더 누를 것 없이 녹음까지 켜진다'); await t.shot('lesson');
+  eq([await live(), await page.evaluate(() => window.NG.M.member('m_o').consent.v), await sheet()], ['m_o', 5, ''], '더 누를 것 없이 녹음까지 켜진다'); await t.shot('lesson');
 
   step('종료 안내는 적던 창을 기다린다');
   const past = (ms) => page.evaluate((n) => { const N = window.NG, s = N.M.live(); N.Rec.heard = () => 0; N.Rec.needTap = () => true; s.txAt = 0; s.planMin = (Date.now() - s.startAt - n) / 60000 - (s.extraMin || 0); }, ms);

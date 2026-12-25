@@ -659,11 +659,12 @@
     try { AI.onTrouble(AI.sttTrouble()); } catch (e) { }
   }
   // 5판 동의 회원의 소리(와 트레이너의 시험 녹음). 구간은 몇 시간을 기다렸다 가기도 하므로, 서버가 이 차례를 아는지는 보낼 때 본다. 모르면 4판까지의 길로 보낸다
-  async function sttV5(blob, ms) {
+  async function sttV5(blob, ms, stop) {
     await AI.capsLoad();
     var o = v5Order(), r = null, er = null, w, r2;
     if (!o.length) return sttAsk('', blob);
     async function send(b) {
+      if (stop && stop()) throw new Error('보내지 않음');
       var x; try { x = await sttAsk('&eng=v5', b); } catch (e) { sttNote(e.miss || [], ''); throw e; }
       sttNote(x.miss || [], x.engine); return x;
     }
@@ -854,7 +855,7 @@
       catch (e) { return false; }
     },
 
-    // 음성 → 글. opt.eng: 'v5' 서버가 정한 차례(Microsoft MAI 부터. 5판 동의 회원) · '' ElevenLabs, Groq(4판 동의) · 'groq' Groq 로만(그보다 앞선 동의). opt.ms = 들어 있어야 할 소리의 길이(알면)
+    // 음성 → 글. opt.eng: 'v5' 서버가 정한 차례(Microsoft MAI 부터. 5판 동의 회원) · '' ElevenLabs, Groq(4판 동의) · 'groq' Groq 로만(그보다 앞선 동의). opt.ms = 들어 있어야 할 소리의 길이(알면), opt.stop() 이 참이면 더 보내지 않는다(WAV 로 바꾸는 사이에 동의를 철회했을 수 있다)
     // 한 번 부르면 하루 한도 1회를 쓴다(되풀이는 대기열이 간격을 두고 한다. 소리 형식을 바꿔 한 번 더 보내면 2회).
     // 돌려주는 값: { text, turns, engine, dur, v, miss, usd }. 옛 서버면 turns:null, v:0.
     // 던지는 오류의 표시: fatal(설정·한도 문제), cap(서버 하루 한도), busy + retry(초)(받아쓰기 업체가 붐빔), bad(소리로 풀 수 없는 파일), budget(이 기기 한도)
@@ -862,7 +863,7 @@
       // 1.7.3 의 app.js 는 이 칸 없이 부르고, 돌아온 것을 글자 그대로 저장한 뒤 녹음을 지운다. 옛 파일이 섞인 것이므로 보내기 전에 멈춘다(fatal 이면 1.7.3 도 녹음을 남긴다).
       if (!isObj(opt)) { var eo = new Error('새 버전을 다 받지 못했습니다. 앱을 닫았다가 다시 여세요. 녹음은 이 폰에 보관합니다.'); eo.fatal = true; throw eo; }
       if (!cfg().stt) { var e0 = new Error('받아쓰기 서버 설정이 없습니다'); e0.fatal = true; throw e0; }
-      return opt.eng === 'v5' ? sttV5(blob, Number(opt.ms) || 0) : sttAsk(opt.eng === 'groq' ? '&eng=groq' : '', blob);
+      return opt.eng === 'v5' ? sttV5(blob, Number(opt.ms) || 0, opt.stop) : sttAsk(opt.eng === 'groq' ? '&eng=groq' : '', blob);
     },
     // MAI·ElevenLabs 를 잔액이나 열쇠 때문에 쓰지 못하고 있는가(마지막으로 받아쓴 때 기준). 아니면 null
     // k = 그 엔진, w = 'q' 잔액 · 'key' 열쇠, by = 대신 받아쓴 엔진('' = 아무도 못 함), or = OpenRouter 를 거치는가(충전과 열쇠를 거기서 본다), told = 알림 줄로 말한 날

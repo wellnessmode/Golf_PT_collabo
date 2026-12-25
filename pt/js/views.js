@@ -32,11 +32,13 @@
   // 받아쓰기 엔진·AI 모델 이름을 화면에 쓸 짧은 말로
   function engName(id) {
     id = str(id); if (!id) return '';
-    if (/scribe/i.test(id)) return 'Scribe';
+    if (/mai-transcribe/i.test(id)) return 'Microsoft MAI';
+    if (/scribe/i.test(id)) return 'ElevenLabs';
     if (/turbo/i.test(id)) return 'Groq turbo' + (/구/.test(id) ? '(기존 서버)' : '');
     if (/whisper-large-v3/i.test(id)) return 'Groq large-v3';
     return id.slice(0, 30);
   }
+  V.engName = engName;
   function modelName(id) {
     id = str(id); var m = /claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(id);
     if (!m) return id.slice(0, 30);
@@ -50,18 +52,14 @@
     var segs = txSegs(s), chars = 0; segs.forEach(function (x) { chars += str(x.t).replace(/\s/g, '').length; });
     return { segs: segs.length, chars: chars, cpm: 0, empty: s.sttEmpty || 0, lost: s.sttLost || 0 };
   }
-  // 이 회원이 새 받아쓰기(4판 동의)를 쓸 수 있는가. 판단할 함수가 없으면 막지 않는다.
-  function sttOld(m) {
-    if (!m || !m.consent || !m.consent.rec) return false;
-    if (has(M, 'sttNewOk')) return !tryFn(function () { return M.sttNewOk(m); }, true);
-    return has(M, 'consentOld') ? tryFn(function () { return M.consentOld(m); }, false) : false;
-  }
-  // 서버에 새 받아쓰기 엔진(Scribe)이 정말 있는가(마지막으로 확인한 값). 모르면 없는 것으로 본다.
+  // 저장 서버가 알려 준 받아쓰기 상태(마지막으로 확인한 값. 모르면 빈 목록들)
+  function sttSt() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return (c && c.stt) || {}; }
+  function inL(l, k) { return Array.isArray(l) && l.indexOf(k) >= 0; }
+  // 이 회원이 새 동의서에 서명하면 더 정확한 받아쓰기를 쓰게 되는가(서버에 그 엔진이 정말 있을 때만).
   // 새 동의를 받아도 달라지는 것이 없을 때 수업 중에 동의 이야기를 꺼내지 않기 위해 본다.
-  function scribeOn() {
-    var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null, e = c && c.stt && c.stt.engines;
-    return Array.isArray(e) && e.indexOf('scribe') >= 0;
-  }
+  function sttGain(m) { return has(M, 'sttGain') && tryFn(function () { return M.sttGain(m, sttSt()); }, false); }
+  // 동의서에 업체가 적혀 있어야 쓰는 엔진(ElevenLabs, Microsoft MAI)이 서버에 있는가
+  function newSttOn() { var c = sttSt(); return inL(c.engines, 'scribe') || inL(c.order, 'mai') || inL(c.order, 'scribe'); }
 
   function svg(d) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
   var IC = V.IC = {
@@ -233,7 +231,7 @@
       '<li>받아쓴 글이 부족하면 “말로 정리하기”를 누르고 오늘 한 운동을 30초쯤 말하세요. 그 말로 일지를 채웁니다.</li>' +
       '<li>내용이 비었거나 틀리게 나간 지난 일지는 그 수업을 열고 “일지 다시 고치기”를 누르면 고칠 수 있습니다. 회원에게 보낸 주소는 그대로입니다.</li>' +
       '<li>무선 마이크는 수업 전에 설정의 “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
-      (scribeOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
+      (newSttOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
       (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '') +
       '</ol><div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
   }
@@ -311,7 +309,7 @@
     var yn = function (v) { return v ? '<b class="ok">동의</b>' : '<b class="off">미동의</b>'; };
     return '<dl class="kv"><div><dt>수업 녹음과 글 기록</dt><dd>' + yn(c.rec) + '</dd></div><div><dt>건강 관련 내용 기록</dt><dd>' + yn(c.health) + '</dd></div><div><dt>수업 자동 확인</dt><dd>' + yn(c.auto) + '</dd></div>' +
       '<div><dt>동의 일자</dt><dd>' + U.ymd(c.at) + (c.sample ? ' (샘플)' : c.sig ? ' · 서명 보관' : '') + '</dd></div></dl>' +
-      (M.consentOld(m) ? (M.liveLogOk(m) ? '<p class="hint">' + (scribeOn() ? V.OLD_CONSENT4 : V.OLD_CONSENT4B) + '</p>' : '<p class="hint warn-t">' + V.OLD_CONSENT + '</p>') : '') +
+      csOldHint(m) +
       '<button class="link danger" data-act="csOff" data-id="' + esc(m.id) + '">동의 철회</button>';
   }
   // 녹음 동의가 없어 AI로 정리하지 않는 일지인가(동의 전, 또는 철회한 뒤)
@@ -320,8 +318,13 @@
     return !s.imp && !(m && m.consent && m.consent.rec) && (s.status !== 'done' || s.aiState === 'nocs');
   }
   V.OLD_CONSENT = '동의 문구가 바뀌었습니다(회원 전용 운동일지 주소, 받아쓰기 업체 추가). 이 회원은 예전 문구로 서명했으니 새 문구로 다시 받아 주세요. 다시 받기 전까지는 예전 문구대로 동작하고, 운동일지는 수업마다 따로 링크로 보내며, 녹음은 기존 받아쓰기로 기록합니다.';
-  V.OLD_CONSENT4 = '동의 문구가 4판으로 바뀌었습니다(받아쓰기 업체 추가). 새 문구로 다시 받으면 정확도가 높은 새 받아쓰기로 기록합니다. 다시 받기 전까지는 기존 받아쓰기로 기록합니다.';
-  V.OLD_CONSENT4B = '동의 문구가 4판으로 바뀌었습니다(받아쓰기 업체 추가). 편할 때 새 문구로 다시 받아 주세요. 그 전에도 수업과 녹음은 지금처럼 합니다.';
+  // 앞선 판으로 서명한 회원에게 새 문구로 다시 받으라는 안내. 4판 회원은 새 받아쓰기 말고는 달라지는 것이 없으니, 서버에 그 엔진이 있을 때만 말한다
+  function csOldHint(m) {
+    var gain = sttGain(m), t = M.sttNewOk(m) ? (gain ? V.OLD_CONSENT4 : '') : !M.consentOld(m) ? '' : !M.liveLogOk(m) ? V.OLD_CONSENT : gain ? V.OLD_CONSENT4 : V.OLD_CONSENT4B;
+    return t ? '<p class="hint' + (t === V.OLD_CONSENT ? ' warn-t' : '') + '">' + t + '</p>' : '';
+  }
+  V.OLD_CONSENT4 = '동의 문구가 5판으로 바뀌었습니다(받아쓰기 업체 추가). 새 문구로 다시 받으면 정확도가 높은 새 받아쓰기로 기록합니다. 다시 받기 전까지는 기존 받아쓰기로 기록합니다.';
+  V.OLD_CONSENT4B = '동의 문구가 5판으로 바뀌었습니다(받아쓰기 업체 추가). 편할 때 새 문구로 다시 받아 주세요. 그 전에도 수업과 녹음은 지금처럼 합니다.';
   // 올해 날짜는 월/일(요일), 다른 해는 연-월-일
   function dOf(at) { return new Date(at).getFullYear() === new Date().getFullYear() ? U.mdw(at) : U.ymd(at); }
   // 좁은 숫자 칸용: 요일을 뺀 월/일(다른 해는 두 자리 연도까지)
@@ -681,7 +684,7 @@
   }
   V.recBar = function (s) {
     var AI = NG.AI, m = M.member(s.memberId) || {}, on = rc('isOn', false) === true && ui.recSid === s.id, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0;
-    var chars = tryFn(function () { return M.transcript(s).length; }, 0), err = rc('error', ''), old = sttOld(m);
+    var chars = tryFn(function () { return M.transcript(s).length; }, 0), err = rc('error', ''), old = sttGain(m);
     if (!m.consent || !m.consent.rec) {
       return '<div class="rec off"><span class="rec-l"><i class="dot off"></i>녹음 안 함</span><span class="rec-s">' + (m.consent ? '회원이 녹음에 동의하지 않았습니다.' : '녹음 동의를 아직 받지 않았습니다.') + '</span><a class="btn ghost sm" href="#/consent/' + (m.id || '') + '">동의 받기</a></div>';
     }
@@ -722,7 +725,7 @@
       if (sttLeft <= 0) html += '<p class="rec-err">' + esc(capMsg()) + '</p>';
       else if (err) html += '<p class="rec-err">' + esc(err) + '</p>';
     }
-    if (old && scribeOn()) html += '<p class="rec-note">예전 동의 문구라 기존 받아쓰기로 기록' + (on ? ' 중입니다.' : '합니다.') + ' <a class="link" href="#/consent/' + (m.id || '') + '">동의 받기</a></p>';
+    if (old) html += '<p class="rec-note">예전 동의 문구라 기존 받아쓰기로 기록' + (on ? ' 중입니다.' : '합니다.') + ' <a class="link" href="#/consent/' + (m.id || '') + '">동의 받기</a></p>';
     if (!on && s.gapMs > 5000) html += '<p class="rec-err">녹음 공백 ' + mmss(s.gapMs) + ' · 이 시간만큼은 녹음되지 않았습니다.</p>';
     var sbad = tryFn(function () { return NG.storeBad() === true; }, false);
     if (S.sttErr && pend) html += '<p class="rec-err">받아쓰기 대기 중: ' + esc(S.sttErr) + (sbad ? '' : ' 녹음은 이 폰에 보관하고 있다가 다시 보냅니다.') + '</p>';
@@ -883,7 +886,7 @@
     if (s.autoWait) html += '<p class="hint warn-t">받아쓰기가 끝나면 자동으로 확인합니다. 받아쓴 기록이 남지 않으면 아래에서 직접 확인해 주세요.</p>';
     else if (s.autoMiss) html += '<p class="hint warn-t">받아쓴 기록이 남지 않아 자동으로 확인하지 않았습니다. 아래에서 서명으로 확인해 주세요.</p>';
     html += '<div class="btn-col"><button class="btn primary" data-act="confirmSign">회원 서명 받기</button><button class="btn tonal" data-act="confirmPaper">종이 서명으로 기록</button><button class="btn tonal" data-act="confirmTrainer">트레이너 확인으로 기록</button></div>' +
-      '<p class="hint">' + (m.consent && m.consent.auto ? (M.consentOld(m) ? '동의 문구가 바뀌었습니다. 새 문구로 다시 받아 주세요. ' : '') : '회원에게 “수업 자동 확인” 동의를 한 번 받아 두면, 다음부터는 녹음하며 진행한 수업이 끝날 때 자동으로 기록됩니다. ') + '<a href="#/consent/' + m.id + '">동의 받기</a></p>';
+      '<p class="hint">' + (m.consent && m.consent.auto ? (M.sttNewOk(m) ? '' : '동의 문구가 바뀌었습니다. 새 문구로 다시 받아 주세요. ') : '회원에게 “수업 자동 확인” 동의를 한 번 받아 두면, 다음부터는 녹음하며 진행한 수업이 끝날 때 자동으로 기록됩니다. ') + '<a href="#/consent/' + m.id + '">동의 받기</a></p>';
     return html;
   };
   // 녹음·받아쓰기 카드 안쪽(#tx-card): 어떤 입력·엔진으로 얼마나 받아썼는지 한 줄 + 구간별 받아쓴 원문
@@ -996,7 +999,7 @@
       sec('4. 회원 전용 운동일지 주소', '<ul><li>운동일지를 회원님 전용 주소 하나로 한 번 보내 드립니다. 수업이 끝날 때마다 같은 주소의 내용이 새 기록으로 바뀌며, 따로 알림은 가지 않습니다.</li><li>이 주소에는 회원님 이름, 운동 기록, 수업 요약, 다음 수업 계획이 들어가고, 2번 항목의 건강 관련 내용도 들어갈 수 있습니다.</li><li>주소를 아는 사람은 누구나 볼 수 있으니 다른 사람에게 전달하지 마세요. 그만 받으시려면 말씀해 주시면 주소와 내용을 지웁니다.</li></ul>') +
       sec('5. 운동 자세 사진·영상', '<ul><li>수업 중 자세 확인을 위해 운동 동작 사진과 10초 이내의 짧은 영상을 찍어 4번 운동일지에 올립니다. 얼굴이 함께 찍힐 수 있습니다.</li><li>사진·영상은 운동일지 주소를 아는 사람이 볼 수 있습니다. 찍지 않기를 원하시거나 지워 달라고 하시면 지웁니다.</li></ul>') +
       '<details class="cs-more"><summary>국외 처리 업체 안내 (개인정보 보호법 제28조의8)</summary><dl class="kv">' +
-      row('이전받는 자와 국가', 'ElevenLabs, Inc.(미국), Groq, Inc.(미국): 녹음을 글로 바꿉니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리하고, 다음 수업 계획과 기간 리포트의 총평을 만듭니다.<br>Cloudflare, Inc.(미국): 위 업체들로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
+      row('이전받는 자와 국가', 'Microsoft Corporation(미국), OpenRouter, Inc.(미국), ElevenLabs, Inc.(미국), Groq, Inc.(미국): 녹음을 글로 바꿉니다. OpenRouter는 녹음을 Microsoft나 ElevenLabs로 전달합니다.<br>Anthropic, PBC(미국): 받아쓴 글로 수업일지 초안을 정리하고, 다음 수업 계획과 기간 리포트의 총평을 만듭니다.<br>Cloudflare, Inc.(미국): 위 업체들로 가는 전송을 중계하고, 4번 운동일지 내용과 5번 사진·영상을 보관합니다.') +
       row('이전되는 항목', '수업 음성, 받아쓴 글, 운동 기록, 수업 중 메모, 회원 목표·주의사항, 인바디 측정값, 운동 자세 사진·영상. 음성과 글을 정리하는 업체에는 앱이 회원 이름과 연락처를 따로 붙여 보내지 않습니다. 수업 중에 말한 이름은 녹음과 받아쓴 글에 들어갈 수 있습니다. 4번 운동일지에는 회원 이름이 함께 보관됩니다.') +
       row('이전 시기와 방법', '수업 중 녹음 구간(30초~5분)이 끝날 때마다, 사진·영상은 찍은 직후, 수업이 끝나 일지를 정리할 때, 일지를 확정하거나 운동일지를 보낼 때, 기간 리포트의 총평을 만들 때 암호화된 인터넷 통신(HTTPS)으로 보냅니다. 연결이 끊겨 보내지 못한 녹음은 3일 안에 다시 보냅니다.') +
       row('이용 목적과 보유 기간', '받아쓰기, 수업일지 정리, 다음 수업 계획과 총평에만 쓰며, 처리한 뒤 각 업체의 정책에 따라 지웁니다. 4번 운동일지 내용과 5번 사진·영상은 회원님이 지워 달라고 하시거나 주소를 끌 때까지 보관합니다.') +
@@ -1063,12 +1066,33 @@
     var r = ui.conn.stt2, no = r && r.no, c = no ? null : r, caps = !c && has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null;
     if (!c && caps && caps.at > (no || 0) && caps.stt) c = caps.stt;
     var eng = c && Array.isArray(c.engines) ? c.engines : [], cls = c || !no ? 'off' : 'bad', t = no ? '확인하지 못했습니다' : '확인 전';
+    var ord = c && Array.isArray(c.order) ? c.order : [], tr = c ? sttBad() : null;
     if (c) {
-      if (c.v >= 2 && eng.indexOf('scribe') >= 0) { cls = 'good'; t = '새 엔진(Scribe) 준비됨'; }
-      else if (c.v >= 2) t = 'Groq large-v3 (새 키를 넣으면 Scribe)';
+      if (tr) { cls = 'bad'; t = tr.by ? sttCo(tr.by) + ' (예비 엔진)' : '받아쓰지 못함'; }
+      else if (inL(ord, 'mai') || inL(ord, 'scribe')) { cls = 'good'; t = sttOrd(ord).join(' → '); }
+      else if (ord.length) t = 'Groq large-v3 (새 키를 넣으면 Microsoft MAI)';
+      else if (c.v >= 2 && eng.indexOf('scribe') >= 0) { cls = 'good'; t = '새 엔진(ElevenLabs) 준비됨'; }
+      else if (c.v >= 2) t = 'Groq large-v3 (새 키를 넣으면 ElevenLabs)';
       else t = '서버를 아직 올리지 않아 기존 엔진을 씁니다';
     }
-    return '<div class="conn"><span class="conn-l">받아쓰기 엔진</span><span class="conn-v"><i class="dot ' + cls + '"></i>' + t + '</span></div>';
+    return '<div class="conn"><span class="conn-l">받아쓰기 엔진</span><span class="conn-v"><i class="dot ' + cls + '"></i>' + t + '</span></div>' + (c ? sttNotes(c, ord, tr) : '');
+  }
+  // 받아쓰는 차례를 회사 이름으로(large 와 turbo 는 같은 Groq). sttCo 는 받아쓴 엔진의 이름에서 회사만
+  function sttOrd(ord) { return ord.map(function (k) { return k === 'mai' ? 'Microsoft MAI' : k === 'scribe' ? 'ElevenLabs' : 'Groq'; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
+  function sttCo(id) { return /mai-transcribe/i.test(id) ? 'Microsoft MAI' : /scribe/i.test(id) ? 'ElevenLabs' : 'Groq'; }
+  function sttBad() { return has(NG.AI, 'sttTrouble') ? tryFn(function () { return NG.AI.sttTrouble(); }, null) : null; }
+  // 앞 엔진을 잔액이나 열쇠 때문에 쓰지 못할 때의 말(연결 상태 카드와, 관리자에게 뜨는 알림 줄). t = AI.sttTrouble()
+  V.sttTroubleMsg = function (t) {
+    var use = t.by ? ' 예비 엔진(' + sttCo(t.by) + ')으로 받아쓰고 있습니다. ' : ' 받아쓰지 못하고 있습니다. ', co = t.or ? 'OpenRouter' : 'ElevenLabs';
+    return t.w === 'key' ? co + ' 열쇠가 맞지 않아' + use + '서버의 ' + (t.or ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.' : '받아쓰기 잔액이 없어' + use + co + ' 를 충전하세요.';
+  };
+  // 받아쓰기 엔진 줄 아래: 문제가 있으면 그 말, 어느 엔진에 새 동의서가 있어야 하는지, 서버의 차례를 쓰지 않는 까닭
+  function sttNotes(c, ord, tr) {
+    var mai = inL(ord, 'mai'), el = inL(ord, 'scribe') || inL(c.engines, 'scribe'), four = inL(c.engines, 'scribe'), odd = Array.isArray(c.odd) ? c.odd : [];   // four = ElevenLabs 를 직접 부르는 서버: 4판 회원도 쓴다
+    var five = (mai ? ['Microsoft MAI'] : []).concat(el && !four && ord.length ? ['ElevenLabs'] : []);
+    return (tr ? '<p class="hint warn-t">' + esc(V.sttTroubleMsg(tr)) + ' (' + U.mdw(tr.at) + ' ' + U.hm(tr.at) + ' 확인)</p>' : '') +
+      (odd.length ? '<p class="hint warn-t">서버의 받아쓰기 차례(PT_STT_ORDER)에 동의서에 없는 업체(' + esc(odd.map(function (k) { return engOf(k).co || k; }).join(', ')) + ')가 들어 있어 그 차례를 쓰지 않습니다. 서버의 값을 고쳐 주세요.</p>' : '') +
+      (ord.length && (five.length || el) ? '<p class="hint">' + (five.length ? five.join('와 ') + '는 새 동의서(5판)에 서명한 회원의 수업에 씁니다. ' : '') + (el && four ? 'ElevenLabs는 4판부터 서명한 회원의 수업에 씁니다. ' : '') + '그보다 앞선 동의서에 서명한 회원의 수업은 Groq 엔진으로 받아씁니다.</p>' : '');
   }
   // 설정: 마지막 AI 정리를 실제로 해낸 모델과 방식. 앱을 다시 열어도 보이게, 없으면 가장 최근에 정리한 수업에서 읽는다.
   function lastAiRow() {
