@@ -414,6 +414,8 @@ test('묻는 데 쓰는 것들: 끊기기 전의 마지막 말, 그사이 녹음
   await late(10, 52, () => scenes([47.3, 'quiet'], [50.6, 'talk'])); let v = X.Rec.over('a1'); assert.deepStrictEqual([v.at, v.more, v.low, v.hole, v.off], [T0 + 50 * M1, true, false, null, 0]); near(v.said, T0 + 47.3 * M1, 3000); near(v.next, T0 + 50.6 * M1, 3000);
   // 47분부터 51분까지 통화가 마이크를 가져갔다
   await late(10, 55, () => P.cut('call', 37 * M1, 4 * M1)); v = X.Rec.over('a1'); assert.deepStrictEqual([v.at, v.more], [T0 + 50 * M1, true]); near(v.hole.t, T0 + 47 * M1, 1500); near(v.hole.ms, 4 * M1, 2000); near(v.next, T0 + 51 * M1, 8000);
+  // 말이 없던 사이에 20초 끊긴 것은 까닭이 되지 않는다
+  await late(10, 55, () => { scenes([47, 'quiet'], [51, 'talk']); P.cut('busy', 38 * M1, 20000); }); v = X.Rec.over('a1'); assert.deepStrictEqual([v.at, v.more, v.hole], [T0 + 50 * M1, true, null]); assert.ok(X.Rec.gapMs() >= 19000, '끊긴 것은 공백으로 센다');
   // 폰의 녹음이 70분에 스스로 꺼졌다
   await late(10, 90, () => scenes([50, 'quiet'], [58, 'talk'])); v = X.Rec.over('a1'); assert.strictEqual(v.more, true); near(v.off, T0 + 70 * M1, 1500);
 });
