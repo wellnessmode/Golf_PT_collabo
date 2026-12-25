@@ -13,16 +13,24 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     private let rec = Recorder.shared
     private let io = DispatchQueue(label: "ng.io", qos: .userInitiated)
     private let keep = Keep(root: Files.place("keep"), spare: Recorder.roomLeast) { Recorder.shared.room() }      // io 에서만
+    private let parcel = Parcel(spare: Recorder.roomLeast, room: { Recorder.shared.room() }, make: Files.temp)         // io 에서만
     private typealias A = [String: Any]
     private typealias Reply = (Result<Any, Oops>) -> Void
 
     init(site: Site) {
         self.site = site
         super.init()
-        rec.tell = { [weak self] s in self?.emit("state", s.json) }
+        rec.tell = { [weak self] s in
+            self?.emit("state", s.json)
+            DispatchQueue.main.async { self?.stay(s.on) }
+        }
     }
+    deinit { awake?.invalidate() }
 
-    func newPage() { doc += 1 }
+    func newPage() {
+        doc += 1
+        rec.state { [weak self] s in DispatchQueue.main.async { self?.stay(s.on) } }
+    }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         let f = m.frameInfo, o = f.securityOrigin
@@ -50,6 +58,26 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     private func push(_ text: String) {
         guard let w = web, let u = w.url, site.inside(u) else { return }
         w.callAsyncJavaScript("if (window.NGNative) NGNative._in(m)", arguments: ["m": text], in: nil, in: .page, completionHandler: nil)
+    }
+
+    // ---- 녹음하는 동안 웹 화면도 깨워 두기 ----
+
+    // 앱이 화면 밖으로 나가면 녹음은 이어져도 시스템이 웹 화면은 몇 초 만에 재운다. 그러면 수업 중에 글로 옮기는 일이 멈추고, 앱을 다시 열 때 몰아서 하게 된다.
+    // 웹 엔진은 앱이 시킨 글(스크립트)이 끝날 때까지는 웹 화면을 재우지 않는다. 그래서 녹음하는 동안 끝나지 않는 일을 하나 시켜 둔다.
+    // 끊긴 동안(통화 따위) 시스템이 이것을 거둬 갈 수 있어 1분마다 새것으로 바꾼다. 웹 앱은 이것을 믿고 만들지 않는다: 잠들었다 깨어나도 밀린 것을 이어 한다.
+    private var awake: Timer?
+    private func stay(_ on: Bool) {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "ngSleep") { return }        // 시험: 깨워 두지 않으면 어떻게 되는지 견준다
+        #endif
+        if on == (awake != nil) { if on { pin(true) }; return }
+        awake?.invalidate(); awake = on ? Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.pin(true) } : nil
+        pin(on)
+    }
+    /// 앞의 것을 놓고(on 이면) 새것을 시킨다. 웹 앱의 글과 섞이지 않는 따로 떨어진 자리에서 한다.
+    private func pin(_ on: Bool) {
+        web?.callAsyncJavaScript("if (window.ngFree) window.ngFree(); window.ngFree = null; if (on) return new Promise(function (ok) { window.ngFree = ok; })",
+                                 arguments: ["on": on], in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     // ---- 부를 수 있는 것 ----
@@ -91,16 +119,11 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             let text = [str(a, "text"), str(a, "title")].first { !$0.isEmpty }
             if let t = text { items.append(t) }
             if let u = URL(string: str(a, "url")), u.scheme != nil { items.append(u) }
-            sheet(items, done)
-        case "save":
-            guard let d = Data(base64Encoded: str(a, "b64")), !d.isEmpty else { done(.failure(Oops(code: "err", msg: "저장할 내용이 없습니다"))); return }
-            io.async {
-                do { let f = try Files.temp(self.str(a, "name")); try d.write(to: f); DispatchQueue.main.async { self.sheet([f], done) } }
-                catch { done(.failure(Oops(code: "err", msg: "파일을 만들지 못했습니다"))) }
-            }
+            sheet(items, [:], done)
+        case "save": let page = doc; io.async { self.save(a, page, done) }
         case "open":
             guard let u = URL(string: str(a, "url")), site.go(u, fresh: true) == .outside else { done(.failure(Oops(code: "err", msg: "열 수 없는 주소입니다"))); return }
-            UIApplication.shared.open(u) { ok in done(ok ? .success([:] as A) : .failure(Oops(code: "err", msg: "열지 못했습니다"))) }
+            UIApplication.hand(u) { ok in done(ok ? .success([:] as A) : .failure(Oops(code: "err", msg: "열지 못했습니다"))) }
         default: done(.failure(Oops(code: "err", msg: "모르는 이름입니다: " + name.prefix(20))))
         }
     }
@@ -146,15 +169,36 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         catch { Log.note("사본 실패 \(error)"); done(.failure(Oops(code: "err", msg: "사본을 두거나 읽지 못했습니다"))) }
     }
 
+    /// 나누어 온 파일을 모은다. 다 모이면 저장하거나 보내는 창을 띄우고, 창이 끝난 뒤에 답한다. end 가 없으면 한 번에 온 파일 하나다.
+    private func save(_ a: A, _ page: Int, _ done: @escaping Reply) {
+        do {
+            guard let d = Data(base64Encoded: str(a, "b64")) else { throw Parcel.Fail.bad }
+            let r = try parcel.add(str(a, "name"), off: at(a, "off"), d, end: (a["end"] as? NSNumber)?.boolValue ?? true, page: page), size: A = ["size": r.size]
+            guard let f = r.file else { done(.success(size)); return }
+            DispatchQueue.main.async { self.sheet([f], size, done) }
+        } catch Parcel.Fail.full { done(.failure(Oops(code: "disk", msg: "폰에 남은 저장 공간이 모자랍니다"))) }
+        catch Parcel.Fail.bad { done(.failure(Oops(code: "err", msg: "파일의 토막이 이어지지 않습니다"))) }
+        catch { done(.failure(Oops(code: "err", msg: "파일을 만들지 못했습니다"))) }
+    }
+
     /// 공유·저장 창. 그만두면 cancel
-    private func sheet(_ items: [Any], _ done: @escaping Reply) {
+    private func sheet(_ items: [Any], _ answer: A, _ done: @escaping Reply) {
         guard !items.isEmpty, let top = screen?.top else { done(.failure(Oops(code: "err", msg: "보낼 것이 없습니다"))); return }
         let v = UIActivityViewController(activityItems: items, applicationActivities: nil)
         v.completionWithItemsHandler = { _, ok, _, _ in
             Files.sweep(items)
-            done(ok ? .success([:] as [String: Any]) : .failure(Oops(code: "cancel", msg: "그만두었습니다")))
+            done(ok ? .success(answer) : .failure(Oops(code: "cancel", msg: "그만두었습니다")))
         }
         top.present(v, animated: true)
+    }
+}
+
+extension UIApplication {
+    /// 주소를 폰에 맡긴다. 다른 앱에서 막 돌아왔을 때는 시스템이 거절하는 일이 있어 잠깐 뒤에 한 번 더 해 본다.
+    static func hand(_ u: URL, _ done: @escaping (Bool) -> Void) {
+        shared.open(u) { ok in
+            if ok { done(true) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { shared.open(u, completionHandler: done) } }
+        }
     }
 }
 
@@ -182,7 +226,9 @@ enum Files {
         let bad = CharacterSet(charactersIn: "/\\:\0").union(.controlCharacters)
         var n = name.components(separatedBy: bad).joined(separator: "_").trimmingCharacters(in: CharacterSet(charactersIn: " ."))
         if n.isEmpty { n = "file" }
-        return d.appendingPathComponent(String(n.suffix(120)))
+        n = String(n.suffix(120)).precomposedStringWithCanonicalMapping
+        // 주소를 이렇게 만들어야 한글이 자모로 풀리지 않는다. 풀린 이름은 윈도우 컴퓨터에서 "ㅅㅜㅇㅓㅂ"처럼 보인다.
+        return URL(string: d.absoluteString + (n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "file")) ?? d.appendingPathComponent(n)
     }
     /// 보내고 나면 지운다(받는 앱이 다 읽을 때까지 잠깐 둔다)
     static func sweep(_ items: [Any]) {

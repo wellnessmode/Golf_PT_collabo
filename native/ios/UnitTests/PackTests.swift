@@ -44,7 +44,7 @@ final class PackTests: XCTestCase {
         let ex = expectation(description: "info")
         Phone.info { i in
             XCTAssertEqual(i["os"] as? String, "ios"); XCTAssertEqual(i["ver"] as? String, "1.0.0"); XCTAssertNotNil(try? JSONSerialization.data(withJSONObject: i))
-            XCTAssertEqual(Set(i.keys), ["ver", "build", "os", "osVer", "model", "mic", "notif", "bat", "watch"]); ex.fulfill()
+            XCTAssertEqual(Set(i.keys), ["ver", "build", "os", "osVer", "model", "mic", "notif", "bat", "free", "watch"]); ex.fulfill()
         }
         wait(for: [ex], timeout: 10)
         let js = try String(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "bridge", withExtension: "js")), encoding: .utf8)

@@ -1359,10 +1359,11 @@
     o.cont = !!s.rec; o.over = o.cont && s.autoEnd !== false && Date.now() > p.endAt + 60000;
     return o;
   }
-  // 폰에 남아 있는 녹음 하나를 어떻게 할지 알려 준다. undefined 아직 모른다 · null 지운다(없는 수업, 동의를 철회한 회원)
+  // 폰에 남아 있는 녹음 하나를 어떻게 할지 알려 준다. undefined 아직 모른다 · null 지운다(없는 수업, 동의를 철회한 회원) · 0 그 수업을 모르지만 지우지 않는다(폰이 자료를 지운 지 얼마 안 됐다)
   // end: 이때까지의 소리만 받아쓴다(예정 종료 1분 뒤. 자동 종료를 끈 수업은 끝이 없다) · room: 보관 상한이 차 가면 소리를 폰에 두고 기다린다
   function natJob(rid) {
     var s = M.session(rid), live, b = 0; if (!S.ready || lockLost || (!s && DB.memOnly)) return undefined;
+    if (!s && kp && kp.unsure(rid)) return 0;
     if (!s || s.imp || !recOk(M.member(s.memberId))) return null;
     live = s.status === 'live' && !s.endAt;
     Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []).forEach(function (x) { b += bsize(x); });
@@ -1378,7 +1379,7 @@
       gap: function (rid, ms) { var s = M.session(rid); if (!s) return; s.gapMs = (s.gapMs || 0) + ms; M.touchSession(s); onRecState(); },
       seen: natSeen,
       done: function (rid) { var s = M.session(rid); if (natRest(s)) { s.recN.done = 1; M.touchSession(s); } autoSweep(); onRecState(); } }).then(autoSweep);
-    if (Nat) { kpRoom(); setTimeout(kpTick, 15000); setInterval(function () { kpTick(); if (Date.now() - kpFree > 300000) kpRoom(); }, 30000); }
+    if (Nat) { kpRoom(); setInterval(function () { kpTick(); if (Date.now() - kpFree > 300000) kpRoom(); }, 30000); }
   }
   // 앱을 켰을 때 폰에 있는 녹음들(l). 받다 만 녹음이 거기 없으면 폰이 지운 것이다(3일이 지났다): 받아쓰지 못한 구간으로 센다. 어디까지 받았는지는 그대로 둔다
   function natSeen(l) {
@@ -1412,91 +1413,64 @@
   }
 
   // ---------- 설치형 앱: 자료의 사본 ----------
-  // 안드로이드는 폰의 빈 공간이 2GB 쯤 아래로 내려가면 이 앱의 웹 저장소를 묻지 않고 통째로 지울 수 있다(웹 쪽에서 막을 길이 없다).
-  // 그래서 사본을 그 밖(앱의 자기 파일)에 두고, 저장소가 지워졌으면 사본으로 다시 채운다. 녹음은 담지 않는다.
-  // 지워졌는지는 저장소에 적어 둔 표식(kv 의 kpId)이 없어진 것으로 안다. 줄 수로 짐작하지 않는다: 막 지운 회원을 되살리면 안 된다
-  // 사본 둘: data 모든 자료(바뀐 뒤 수업이 없을 때, 10분에 한 번까지) · live 지금 하는 수업 하나(1분에 한 번까지)
-  // KP(localStorage 의 ngpt_keep) = { id 표식, m·s 회원·수업 수, at data 를 둔 때, b 그 크기, d 그 뒤에 바뀌었나(2: 지운 것이 있다), lv live 를 두었나, was 되살린 일의 안내 }
-  var KP = {}, kpBusy = false, kpHold = false, kpSeen = '', kpLiveAt = 0, kpFree = 0, kpNext = 0, KEEP_MS = 600000;
-  function kpSave() { try { g.localStorage.setItem('ngpt_keep', JSON.stringify(KP)); } catch (e) { } }
-  function kpCount(d) {
-    if (!S.ready || kpHold || !KP.id) return;
-    var m = S.members.length, s = S.sessions.length; d = Math.max(KP.d || 0, d || 0);
-    if (KP.m === m && KP.s === s && (KP.d || 0) === d) return;
-    KP.m = m; KP.s = s; KP.d = d; kpSave();
+  // 폰이 이 앱의 웹 저장소를 지웠을 때 되살릴 사본(keep.js). 여기서는 언제 볼지와 화면만 맡는다. 웹에서는 kp 가 없다
+  var kp = null, kpFree = 0;
+  async function kpOpen() {
+    if (!Nat || !NG.Keep) return;
+    kp = NG.Keep.make({ phone: Nat, db: DB, ls: g.localStorage, uid: function () { return U.uid('k'); }, mem: M.current, set: function () { return S.set; }, load: M.load,
+      can: function () { return S.ready && !lockLost && !DB.memOnly && !DB.frozen; }, live: function () { return !!M.live(); }, say: kpSay, lost: kpLost, show: natHome });
+    DB.onData = kp.note; await kp.open();
   }
-  async function kpRead(name) {
-    var x = await Nat.kept(name), d; if (!x) return null;
-    d = JSON.parse(await x.blob.text()); if (!d || d.app !== 'ngpt' || !d.data) throw new Error('사본이 아닙니다');
-    d.kept = x.at; return d;
+  // 저장소가 지워졌는데 사본을 읽지 못했으면 false(빈 자료로 시작하지 않는다)
+  async function kpBoot() { if (kp && DB.memOnly) { kp = DB.onData = null; } return !kp || kp.boot(); }
+  function kpTick() { if (!kp) return Promise.resolve(); kp.watch(); return kp.tick(); }
+  // 되살리는 동안의 화면. 많으면 오래 걸린다. 도중에 꺼져도 다음에 켤 때 이어서 넣는다
+  function kpSay(n, all) {
+    var el = $('kp-n'), t = all ? '모두 ' + all.toLocaleString() + '건 가운데 ' + n.toLocaleString() + '건을 넣었습니다.' : '폰 안에 따로 둔 사본을 읽고 있습니다.';
+    if (el) { el.textContent = t; return; }
+    document.body.className = 'no-tabs';
+    $('app').innerHTML = '<main class="page boot"><p class="brand-en">NATIONAL GYM</p><p>자료를 되살리는 중입니다. 앱을 닫지 마세요.</p><p class="sub" id="kp-n">' + t + '</p></main>';
   }
-  // 지워진 저장소를 다시 채운다. 그 뒤에 적은 줄은 사본보다 나중 것이라 그대로 둔다. mine: 앱을 켜 둔 동안 지워졌다
-  async function kpFill(mine) {
-    var out = { members: [], sessions: [], inbody: [], ledger: [], kv: [{ key: 'kpId', val: KP.id }] }, l = null, d = null, put, now, n;
-    function add(x) { Object.keys(out).forEach(function (k) { if (Array.isArray(x[k])) out[k] = out[k].concat(x[k]); }); }
-    try { l = await kpRead('live'); d = await kpRead('data'); } catch (e) { if (!mine) throw e; }
-    if (!mine && !l && !d) return null;
-    // 켜 둔 동안이면 이 창에 있는 것이 전부다: 사본에서는 그 밖의 값(kv)만 가져온다. 방금 지운 회원을 되살리지 않게
-    if (mine) { add(M.current()); out.kv.push({ key: 'settings', val: S.set }); }
-    [l, d].filter(Boolean).sort(function (a, b) { return b.kept - a.kept; }).forEach(function (x) { add(mine ? { kv: x.data.kv } : x.data); add({ kv: x.dev }); });   // 같은 수업이 두 사본에 다 있으면 나중에 둔 것을 쓴다
-    put = await DB.addMissing(out); now = M.current();
-    if (mine) Object.keys(now).forEach(function (k) { put[k].forEach(function (r) { if (!now[k].some(function (x) { return x.id === r.id; })) DB.del(k, r.id).catch(function () { }); }); });   // 채우는 사이에 지운 줄
-    n = d ? d.kept : l ? l.kept : 0; return { at: n, m: put.members.length, s: put.sessions.length };
-  }
-  // 앱을 켤 때, 자료를 읽은 바로 뒤. 저장소가 지워졌는데 사본을 읽지 못했으면 false(빈 자료로 시작하지 않는다)
-  async function kpBoot() {
-    if (!Nat || DB.memOnly) return true;
-    var id = '', had, r = null, m, s;
-    try { KP = JSON.parse(g.localStorage.getItem('ngpt_keep')) || {}; } catch (e) { KP = {}; }
-    had = KP.id; m = KP.m || 0; s = KP.s || 0;
-    try {
-      id = await DB.kvGet('kpId'); KP.id = id || had || U.uid('k');
-      if (!id) {   // 표식이 없다: 저장소가 지워졌거나 처음이다
-        r = await Promise.race([kpFill(false), wait(60000).then(function () { throw new Error('늦음'); })]);
-        if (r) await M.load(); else await DB.kvSet('kpId', KP.id);
-      }
-    } catch (e) { KP = {}; return !!id || !had; }   // 표식이나 사본을 읽지 못했다: 이번에는 사본을 만들지 않고, 다음에 켤 때 다시 본다
-    if (r) KP.was = { at: r.at, m: r.m, s: r.s, lm: Math.max(0, m - S.members.length), ls: Math.max(0, s - S.sessions.length) };
-    else if (!id && (m || s)) KP.was = { at: 0, m: 0, s: 0, lm: m, ls: s };
-    kpSave(); kpCount(r || KP.m !== S.members.length || KP.s !== S.sessions.length ? 2 : 0);   // 수가 다르면 적기 전에 꺼진 것이다: 사본도 새로 둔다
-    DB.onData = function (del) { var d = del ? 2 : 1; kpCount(d); setTimeout(function () { kpCount(d); }, 0); };
-    return true;
-  }
-  // 30초마다, 그리고 앱에서 나갈 때(out): 바뀐 것이 있으면 사본을 새로 둔다
-  async function kpTick(out) {
-    if (!Nat || !KP.id || kpBusy || kpHold || lockLost || DB.memOnly || DB.frozen || !S.ready || Date.now() < kpNext) return;
-    kpBusy = true;
-    var lv = M.live(), n = Date.now(), was = 0, key, x, i;
-    try {
-      if (!DB.failing && (await DB.kvGet('kpId')) !== KP.id) await kpFill(true);   // 앱을 켜 둔 동안 저장소가 지워졌다: 빈 자료로 사본을 덮지 않게 먼저 채운다
-      if (lv) {
-        key = lv.id + ' ' + lv.updatedAt;
-        if (key !== kpSeen && (out || n - kpLiveAt > 55000)) {
-          i = lv.memberId; x = { app: 'ngpt', ver: 1, data: { members: [M.member(i)], sessions: [lv], ledger: M.ledgerOf(i), kv: [{ key: 'settings', val: S.set }] } };
-          await Nat.keep('live', new Blob([JSON.stringify(x)])); kpSeen = key; kpLiveAt = n; KP.lv = 1; kpSave();
+  // 저장소에만 있다가 함께 지워진 것: 받아쓰기를 기다리던 녹음, 올리지 못한 사진. 되돌릴 수 없으면 잃은 것으로 센다. open: 앱을 켜 둔 동안 지워졌다(이 창이 들고 있는 녹음은 다시 넣는다)
+  async function kpLost(open) {
+    var seg = 0, ph = 0, now = Date.now(), have = {}, l, i, it, b;
+    if (open) {
+      l = Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []);
+      for (i = 0; i < l.length; i++) {
+        it = l[i];
+        // 저장소에서 꺼낸 소리는 저장소와 함께 없어졌을 수 있다: 읽히는 것만 새로 담는다
+        try { b = await new Response(it.blob).arrayBuffer(); if (queued(it)) { it.blob = new Blob([b], { type: it.blob.type }); keepAudio(it); } }
+        catch (e) {
+          if (it === Q.cur || !queued(it)) continue;
+          [Q.items, Q.chk].forEach(function (q) { var k = q.indexOf(it); if (k >= 0) q.splice(k, 1); }); lose(it); seg++;
         }
-      } else if (KP.d === 2 || (KP.d && n - (KP.at || 0) >= (out ? 60000 : Math.max(KEEP_MS, (KP.b || 0) * 0.06)))) {   // 자료가 크면 덜 자주(1MB 에 1분)
-        M.flush(); was = KP.d; KP.d = 0;   // 사본을 만드는 동안 바뀐 것은 다음에 담는다
-        x = new Blob([JSON.stringify(await DB.exportAll(true))]);
-        await Nat.keep('data', x); was = 0; KP.at = n; KP.b = x.size;
-        if (KP.lv) { await Nat.keep('live', new Blob([])); KP.lv = 0; }   // 끝난 수업은 data 에 들어 있다
-        kpSave();
       }
-    } catch (e) { kpNext = Date.now() + KEEP_MS; if (was > (KP.d || 0)) KP.d = was; kpSave(); }   // 되지 않으면 10분 뒤에 다시 한다
-    kpBusy = false;
+    } else {
+      (await DB.all('audio')).forEach(function (r) { have[r.sessionId] = (have[r.sessionId] || 0) + 1; });
+      S.sessions.forEach(function (s) {
+        if (s.imp || now - (s.endAt || s.startAt) > AUDIO_KEEP + 86400000) return;
+        var n = (s.seq || 0) - (s.sttOk || 0) - (s.sttBad || 0) - (s.sttDead || 0) - (s.sttLost || 0) - (have[s.id] || 0);
+        if (n > 0) { s.sttLost = (s.sttLost || 0) + n; seg += n; M.touchSession(s); }
+      });
+    }
+    l = has(NG.Media, 'pendingKeys') ? await NG.Media.pendingKeys() : null;
+    if (l) S.sessions.forEach(function (s) {
+      var n = 0; (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && !x.up && !x.bad && l.indexOf(x.k) < 0) { x.bad = 1; n++; } }); });
+      if (n) { ph += n; M.putSession(s); }
+    });
+    if (seg) onRecState();
+    return { seg: seg, ph: ph };
   }
-  // 자료를 통째로 바꾸는 동안(백업 가져오기)에는 사본을 만들지 않는다
-  async function kpSwap() { if (!Nat) return; kpHold = true; while (kpBusy) await wait(100); }
   // 폰의 빈 공간: 모자라면 첫 화면에 알린다(V.natHome)
   function kpRoom() {
     kpFree = Date.now();
     if (Nat) Nat.info(true).then(function (x) { var b = ui.nat && ui.nat.bat; ui.nat = x; natHome(); if (x.bat !== b) onRecState(); }, function () { });
   }
   function natHome() { var el = $('nat-home'), h; if (!el || cur.name !== 'home') return; h = V.natHome(); if (h !== el.outerHTML) el.outerHTML = h; }
-  NG.kept = function () { return { was: KP.was || null, at: KP.at || 0 }; };
-  A.keptOk = function () { KP.was = null; kpSave(); natHome(); };
-  // 사본을 읽지 못했는데 그대로 시작한다: 표식을 새로 만들어 다음부터는 빈 자료가 이 폰의 자료다
-  A.keptSkip = function () { confirmSheet('사본 없이 시작', '폰 안에 따로 둔 사본을 쓰지 않고 빈 자료로 시작합니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본 없이 시작', async function () { try { await DB.kvSet('kpId', U.uid('k')); g.localStorage.removeItem('ngpt_keep'); } catch (e) { } location.reload(); }, true); };
+  NG.kept = function () { return { was: kp ? kp.was() : null, at: kp ? kp.at() : 0 }; };
+  A.keptOk = function () { if (kp) kp.seen(); natHome(); };
+  // 사본을 읽지 못했는데 그대로 시작한다: 빈 자료가 이 폰의 자료가 되고 사본은 지운다. 그 사이에 읽을 수 있게 됐으면 지우지 않고 되살린다
+  A.keptSkip = function () { confirmSheet('사본 없이 시작', '폰 안에 따로 둔 사본을 지우고 빈 자료로 시작합니다. 지운 사본은 되돌릴 수 없습니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본을 지우고 시작', async function () { try { await kp.skip(); } catch (e) { } location.reload(); }, true); };
 
   // ---------- 타이머·자동 종료 ----------
   function updateTimer(s) {
@@ -4165,11 +4139,12 @@
       openSheet('merge', '백업 파일 합치기', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="mergeGo">합치기</button>');
     });
   }
+  async function mergeIn(res) { if (kp) await kp.hold(); var ok = await M.applyMerge(res); if (kp && !(await kp.free(ok))) location.reload(); return ok; }
   function notMerged() { toast('저장하지 못해 합치지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); }
   A.mergeGo = async function () {
     var res = ui.mergeRes; ui.mergeRes = null; closeSheet();
     if (!res || !noLive()) return;
-    if (!(await M.applyMerge(res))) { notMerged(); return; }
+    if (!(await mergeIn(res))) { notMerged(); return; }
     toast('합쳤습니다.'); render(false);
   };
   A.tableSheet = function () {
@@ -4210,7 +4185,7 @@
   A.tblGo = async function () {
     var res = ui.tbl; ui.tbl = null; closeSheet();
     if (!res || !noLive()) return;
-    if (!(await M.applyMerge(res))) { notMerged(); return; }
+    if (!(await mergeIn(res))) { notMerged(); return; }
     toast('지난 수업 ' + res.put.sessions.length + '건을 들여왔습니다. ‘옮긴 기록’으로 표시됩니다.', '', 4500); render(false);
   };
 
@@ -4282,11 +4257,12 @@
       if (!dump || dump.app !== 'ngpt' || !dump.data) { toast('이 앱의 백업 파일이 아닙니다.', 'warn', 4000); return; }
       var n = (dump.data.members || []).length, k = (dump.data.sessions || []).length;
       confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.', '가져오기', async function () {
-        M.flush(); await kpSwap();
+        M.flush(); if (kp) await kp.hold();
         try { await DB.importAll(dump); }
-        catch (e) { kpHold = false; toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
+        catch (e) { if (kp) kp.free(); toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
         try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
-        if (Nat) { kpHold = false; kpCount(2); natMic(); Nat.sweep(); }
+        if (kp && !(await kp.free(true))) { location.reload(); return; }
+        if (Nat) { natMic(); Nat.sweep(); }
         toast('백업을 가져왔습니다.'); render(false);
       }, true);
     };
@@ -4373,7 +4349,7 @@
       if (cur.name === 'settings') capsFresh();
       natBack();
     }
-    else { leaveSave(); if (!away) kpTick(true); }
+    else { leaveSave(); if (!away && kp) kp.tick(true); }
   });
   // 이 문서를 떠나는 참이다(다른 주소로 가거나 새로 읽는다). 이때 저장소를 읽기 시작하면 사파리 계열에서는 읽던 채로 얼어붙어, 다음에 여는 화면이 저장소를 열지 못한다
   var away = false;
@@ -4468,6 +4444,7 @@
     var mine = await holdLock();
     if (!mine) { lockNotice(false); return; }
     if (g.visualViewport) { try { g.visualViewport.addEventListener('resize', syncKb); g.visualViewport.addEventListener('scroll', syncKb); } catch (e) { } }
+    await kpOpen();
     try { await M.load(); }
     catch (e) {
       document.body.className = 'no-tabs';
@@ -4529,7 +4506,7 @@
   NG.boot = boot; NG._flushStale = flushStale;
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
-    prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed, kpTick: kpTick };
+    prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed, kpTick: kpTick, kp: function () { return kp; } };
   NG.F = NG.F || {}; NG.F.app = '2.2.0';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);

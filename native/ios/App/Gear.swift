@@ -44,12 +44,12 @@ final class Gear {
     }
     private func has(_ id: String) -> Bool { (s.availableInputs ?? []).contains { $0.uid == id } }
 
-    /// 마이크를 잡고 듣기 시작한다. front = 앱이 화면에 있다
-    func open(_ want: String, front: Bool, _ done: @escaping (Result<Open, Failed>) -> Void) {
+    /// 마이크를 잡고 듣기 시작한다
+    func open(_ want: String, _ done: @escaping (Result<Open, Failed>) -> Void) {
         q.async { [self] in
             self.want = want
             do {
-                do { done(.success(try grab(alone: false))) } catch let e as NSError where !front && e.code == AVAudioSession.ErrorCode.cannotStartRecording.rawValue {
+                do { done(.success(try grab(alone: false))) } catch let e as NSError where e.code == AVAudioSession.ErrorCode.cannotStartRecording.rawValue {
                     // 화면 밖에서는 "다른 소리와 함께 쓰는" 녹음을 새로 켜지 못하게 되어 있다. 혼자 쓰는 것으로 한 번 더 해 본다(다른 앱이 소리를 내는 중이면 거절된다).
                     Log.note("함께 쓰기 거절됨, 혼자 쓰기로 다시")
                     done(.success(try grab(alone: true)))
