@@ -28,12 +28,18 @@ class WatchActivity : ComponentActivity(), Screen {
             override fun onUpdateAmbient() = redraw()
             override fun onExitAmbient() { dim = false; redraw() }
         }))
-        if (saved == null && !allowed()) { asked = true; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
+        if (saved == null) ask(intent)
         hub.screen = this
     }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); ask(intent) }
 
-    // 알림 허용(안드로이드 13부터). 묻는 창이 닫히고 허용되었으면 시계 화면의 표시를 바로 띄운다
+    // 알림 허용(안드로이드 13부터). 사람이 손으로 열었을 때만 묻는다. 녹음이 시작되거나 멈춰 스스로 열린 화면에서 물으면 그 물음이 '녹음 중'을 가린다.
+    // 묻는 창이 닫히고 허용되었으면 시계 화면의 표시를 바로 띄운다
     private var asked = false
+    private fun ask(i: Intent) {
+        if (allowed() || i.action == Intent.ACTION_VIEW || i.getBooleanExtra(SELF, false)) return
+        asked = true; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
     private fun allowed() = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     override fun onResume() { super.onResume(); if (asked && allowed()) { asked = false; hub.allowed() } }
 
@@ -57,4 +63,6 @@ class WatchActivity : ComponentActivity(), Screen {
         if (!dim) hub.wait().let { if (it > 0) face.postDelayed(next, it) }
     }
     override fun close() { if (live) finishAndRemoveTask() else redraw() }
+
+    companion object { const val SELF = "self" }             // 앱이 스스로 연 화면이라는 표(Hub.show)
 }

@@ -146,10 +146,27 @@ class LinkTest {
     @Test fun `알람이 되살린 워치 앱은 45초를 더 기다리지 않는다`() {
         rec(50); go(12 * 60_000L); val x = Word.parse(item)!!
         for (first in listOf(true, false)) {                  // 놓아 둔 것을 읽는 일과 알람은 어느 쪽이 먼저일지 모른다
-            val w = Watch({ watchMono }, { watchWall }); if (first) w.kept(x, false); assertTrue(w.late(3_000)); if (!first) w.kept(x, false)
+            val w = Watch({ watchMono }, { watchWall }); if (first) w.kept(x, false); assertTrue(w.late(watchMono, 3_000)); if (!first) w.kept(x, false)
             assertEquals("폰이 답할 때까지만", Face.REC, w.tick()); now += 3_000; assertEquals(Face.LOST, w.tick()); assertEquals(Buzz.LOST, w.buzz()); assertNull(w.buzz())
         }
-        go(1_100); assertFalse("그 사이에 말이 와 있으면 끊긴 것이 아니다", watch.late(3_000)); assertEquals(Face.REC, face())
+        go(1_100); assertFalse("그 사이에 말이 와 있으면 끊긴 것이 아니다", watch.late(watchMono, 3_000)); assertEquals(Face.REC, face())
+    }
+
+    @Test fun `화면이 꺼져 있어도 45초에 맞춰 안다`() {
+        // 안드로이드 12부터는 정확하지 않은 알람을 기다리는 시간의 4분의 3까지 늦춰 그 끝에 울린다. 그 앞의 판은 제때 울린다. 다른 일로 깨어 있으면 그 사이 아무 때나 울린다
+        for ((name, at) in listOf<Pair<String, (Long, Long) -> Long>>("늘 끝에" to { _, b -> b }, "늘 제때" to { a, _ -> a }, "그 사이에" to { a, b -> (a + b) / 2 })) {
+            now = 0; way.clear(); beat = Beat(1_000); val w = Watch({ watchMono }, { watchWall }); watch = w; linked = true; rec(50); go(10 * 60_000L); val news = w.news(); linked = false; sending = false; var n = 0
+            while (true) {
+                val due = w.next(); val r = Watch.ring(watchMono, due).coerceAtLeast(watchMono); val d = r - watchMono; now += at(r, if (d < 10_000) r else r + d * 3 / 4) - watchMono; n++
+                assertEquals("$name $n", Face.REC, w.look().face.takeIf { watchMono < due } ?: Face.REC); if (w.late(due, 3_000)) { now += 3_000; assertEquals(Face.LOST, w.tick()); break }
+            }
+            assertTrue("$name: 소식에서 ${watchMono - news}ms 뒤, $n 번 깨어남", watchMono - news in 48_000..49_500 && n <= 4); sending = true
+        }
+    }
+
+    @Test fun `알람이 일찍 울려 되살린 워치 앱도 45초가 되기 전에는 끊겼다고 하지 않는다`() {
+        rec(50); go(12 * 60_000L); val x = Word.parse(item)!!; val due = watchMono + 45_000; now += 26_000; val w = Watch({ watchMono }, { watchWall }); assertTrue("되살아났으면 폰에 묻는다", w.late(due, 3_000)); w.kept(x, false)
+        now += 3_000; assertEquals(Face.REC, w.tick()); assertEquals("남은 만큼 다시 건다", due, w.next()); now += 16_000; assertTrue(w.late(due, 3_000)); assertEquals(Face.REC, w.tick()); now += 3_000; assertEquals(Face.LOST, w.tick()); assertEquals(Buzz.LOST, w.buzz())
     }
 
     @Test fun `워치 앱이 도중에 꺼졌다 켜져도 같은 일로 두 번 떨리지 않고 화면도 다시 열지 않는다`() {
