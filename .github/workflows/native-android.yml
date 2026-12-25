@@ -2,7 +2,7 @@
 #   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
 #   - 맨 위 커밋의 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(10~13 · 15 · 16의 뒤 판 · 17) 시험도,
-#     [app] 이 있으면 진짜 수업일지 화면(pt/)으로 수업 하나를 끝까지 돌리는 시험(native/e2e)도 한다.
+#     [app] 이 있으면 진짜 수업일지 화면(pt/)으로 수업을 끝까지 돌리는 시험(native/e2e)도 한다. 그 시험은 native-e2e.yml 이 웹 쪽이 바뀔 때 돌리고, 여기서는 앱 쪽이 바뀔 때 돌린다.
 name: Native Android (build & test)
 
 on:
@@ -10,7 +10,6 @@ on:
     paths:
       - 'native/android/**'
       - 'native/shared/**'
-      - 'native/e2e/**'
       - '.github/workflows/native-android.yml'
   workflow_dispatch:
 

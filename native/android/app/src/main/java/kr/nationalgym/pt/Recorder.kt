@@ -239,7 +239,7 @@ object Recorder {
         ready.await(10, TimeUnit.SECONDS)
         h.post {
             val s = engine.snap
-            if (!s.on && s.end == "err" && s.rid != "" && !told) { told = true; Log.w(TAG, "revived rid=${s.rid} total=${s.total}"); if (!visible) notes.alert(Alerts.CUT, 1, s) }
+            if (!s.on && s.end == "err" && s.rid != "" && !told) { told = true; Log.w(TAG, "revived rid=${s.rid} total=${s.total}"); if (!visible) { notes.clearAll(); notes.alert(Alerts.CUT, 1, s) } }
         }
     }
     private var told = false

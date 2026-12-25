@@ -18,9 +18,9 @@ import android.os.SystemClock
 import java.util.concurrent.Executor
 
 /** 폰에 달린 마이크들. 무선·유선 마이크(USB 수신기, 이어폰 단자)가 있으면 그것을 먼저 쓴다 */
-class MicItem(val id: String, val label: String, val ext: Boolean, val dev: AudioDeviceInfo?)
-
 object Mics {
+    val choice = MicPick()
+
     fun list(am: AudioManager): List<MicItem> {
         val out = ArrayList<MicItem>()
         var phone: AudioDeviceInfo? = null
@@ -32,19 +32,19 @@ object Mics {
                 // 블루투스 마이크는 통화용 길로만 소리가 들어와 받아쓰기에 맞지 않아 넣지 않는다(README)
             }
         }
-        out.add(MicItem("phone", "폰 내장 마이크", false, phone))
+        out.add(MicItem("phone", "폰 내장 마이크", false, phone?.id ?: 0))
         return out
     }
 
     private fun add(out: ArrayList<MicItem>, id: String, label: String, d: AudioDeviceInfo) {
-        if (out.none { it.id == id }) out.add(MicItem(id, label, true, d))
+        if (out.none { it.id == id }) out.add(MicItem(id, label, true, d.id))
     }
 
     private fun name(d: AudioDeviceInfo) = d.productName?.toString()?.trim()?.take(40) ?: ""
     private fun tail(d: AudioDeviceInfo): String { val n = name(d); return if (n == "" || n == Build.MODEL) "" else " ($n)" }
 
-    /** 고른 마이크가 있으면 그것, 없으면 바깥 마이크부터 */
-    fun pick(am: AudioManager, want: String): MicItem { val all = list(am); return all.firstOrNull { it.id == want } ?: all[0] }
+    fun pick(am: AudioManager, want: String) = choice.pick(list(am), want)
+    fun device(am: AudioManager, i: MicItem) = am.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id == i.key }
 }
 
 /** 폰의 마이크. 16,000Hz · 한 채널 · 16비트로 받는다 */
@@ -58,6 +58,9 @@ class MicSource private constructor(
     @Volatile private var shifted = false
     private var polled = 0L
     private var mode = AudioManager.MODE_NORMAL
+    private val at = SystemClock.elapsedRealtime()
+    private var any = false                                          // 소리를 한 번이라도 주었는가
+    private var broke = false
     private val effects = ArrayList<AudioEffect>()
 
     private val onRec = object : AudioManager.AudioRecordingCallback() {
@@ -101,7 +104,11 @@ class MicSource private constructor(
         if (item.ext && phone) { label = "폰 내장 마이크"; ext = false } else { label = item.label; ext = item.ext }
     }
 
-    override fun read(buf: ShortArray): Int = rec.read(buf, 0, buf.size, AudioRecord.READ_NON_BLOCKING)
+    override fun read(buf: ShortArray): Int {
+        val n = rec.read(buf, 0, buf.size, AudioRecord.READ_NON_BLOCKING)
+        if (n > 0) any = true else if (n < 0) broke = true
+        return n
+    }
 
     override fun muted(now: Boolean): String {
         val t = SystemClock.elapsedRealtime()
@@ -118,6 +125,8 @@ class MicSource private constructor(
     override fun moved() = shifted
 
     override fun close() {
+        val age = SystemClock.elapsedRealtime() - at
+        if (!any && age > 2_000) Mics.choice.failed(item, true) else if (broke && age < 10_000) Mics.choice.failed(item) else if (age > 10_000) Mics.choice.works(item)
         try { rec.unregisterAudioRecordingCallback(onRec) } catch (e: RuntimeException) { }
         am.unregisterAudioDeviceCallback(onDev)
         for (e in effects) try { e.release() } catch (x: RuntimeException) { }
@@ -139,8 +148,9 @@ class MicSource private constructor(
             return if (Build.VERSION.SDK_INT < 31) "busy" else "?"
         }
 
-        fun open(ctx: Context, am: AudioManager, h: Handler, want: String): Source {
-            val item = Mics.pick(am, want)
+        fun open(ctx: Context, am: AudioManager, h: Handler, want: String): Source = Mics.choice.open({ Mics.list(am) }, want, { Thread.sleep(it) }) { open(ctx, am, h, want, it) }
+
+        private fun open(ctx: Context, am: AudioManager, h: Handler, want: String, item: MicItem): Source {
             val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Store.RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
             val min = AudioRecord.getMinBufferSize(Store.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) throw SourceError("err", "이 폰의 마이크가 16,000Hz 를 받지 않습니다")
@@ -158,7 +168,7 @@ class MicSource private constructor(
                 r.release()
             }
             val r = rec ?: throw SourceError(trouble(ctx, am), "마이크를 잡지 못함")
-            item.dev?.let { r.setPreferredDevice(it) }
+            Mics.device(am, item)?.let { r.setPreferredDevice(it) }
             try { r.startRecording() } catch (e: RuntimeException) { r.release(); throw SourceError(trouble(ctx, am), "마이크를 켜지 못함") }
             if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) { r.release(); throw SourceError(trouble(ctx, am), "마이크를 켜지 못함") }
             return MicSource(ctx, am, h, want, item, r).also { it.begin() }
