@@ -1,6 +1,7 @@
 /* PT 앱 E2E 공통 도구 (Playwright · Chromium).
  *
  *   require('./lib').flow('a', '제목', { mode: 'scribe' }, async (t) => { … });
+ *   (channel 과 ctx 는 브라우저를 다르게 열 때만: 알림을 시험하는 flow-zi)
  *
  * flow 하나 = 서버 하나(빈 포트) + 브라우저 하나. 그래서 여러 flow 를 동시에 돌려도 섞이지 않는다.
  * 화면은 저장소의 파일과 진짜 ../config.js 를 그대로 읽는다. 화면이 워커 주소로 부르는 fetch 만 server.js 의 흉내로 돌린다
@@ -53,8 +54,8 @@ async function open(name, opt, pw) {
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
   const server = await serve.start({ root, aiHost: hosts.ai && hosts.ai !== hosts.store ? hosts.ai : '', real: opt.real });
   Object.assign(server.state.script, { mode: opt.mode || 'scribe', aiHost: opt.aiHost || '' });
-  const browser = await pw.chromium.launch({ headless: process.env.PT_E2E_HEADED !== '1', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--proxy-server=http://127.0.0.1:9'] });   // 9번 포트에는 아무것도 없다: 막지 못한 요청이 있어도 밖으로 못 나간다
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'], serviceWorkers: 'block' });
+  const browser = await pw.chromium.launch({ channel: opt.channel, headless: process.env.PT_E2E_HEADED !== '1', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--proxy-server=http://127.0.0.1:9'] });   // 9번 포트에는 아무것도 없다: 막지 못한 요청이 있어도 밖으로 못 나간다
+  const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'], serviceWorkers: 'block' }, opt.ctx || {}));
   await ctx.addInitScript(shim, { hosts: Object.values(hosts).filter(Boolean) });
   const t = {
     name, root, out, server, browser, ctx, hosts, cfg, base: server.base, app: server.base + '/pt/', script: server.state.script, requests: server.requests,

@@ -118,10 +118,10 @@ function loadAll() {
 }
 const loaded = loadAll(), NG = loaded.NG;
 check('index.html 순서대로 읽어도 멈추지 않는다', loaded.bad);
-const NS = ['V', 'L', 'AI', 'Rec', 'M', 'U', 'DB', 'Auth', 'Live', 'CRM', 'IB', 'Media', 'XI', 'A', 'I'];
+const NS = ['V', 'L', 'AI', 'Rec', 'M', 'U', 'DB', 'Auth', 'Live', 'CRM', 'IB', 'Media', 'Alert', 'XI', 'A', 'I'];
 // 화면이 하나도 없는 가짜 창에서도 만들어지는 이름 + 실행 중에 붙는 이름(소스의 대입문)
 const assigned = {};
-each(/(?<![\w$.])(?:NG\.)?(V|L|AI|Rec|M|U|DB|Auth|Live|CRM|IB|Media|XI|A|I)\.([A-Za-z_$][\w$]*)\s*=(?!=)/, (m) => { (assigned[m[1]] = assigned[m[1]] || {})[m[2]] = 1; });
+each(/(?<![\w$.])(?:NG\.)?(V|L|AI|Rec|M|U|DB|Auth|Live|CRM|IB|Media|Alert|XI|A|I)\.([A-Za-z_$][\w$]*)\s*=(?!=)/, (m) => { (assigned[m[1]] = assigned[m[1]] || {})[m[2]] = 1; });
 function aliasOk(f, ns) {   // 짧은 이름(L, M …)이 그 파일에서 정말 NG.<같은 이름> 인가
   return new RegExp('(?<![\\w$.])' + ns + '\\s*=\\s*(?:g\\.)?NG\\.' + ns + '\\b').test(src[f]);
 }
@@ -134,7 +134,7 @@ function want(ns, name, where, how) {
   if (v === null && assigned[ns] && assigned[ns][name]) return;   // null 로 비워 두고 app.js 가 채우는 알림 함수(onChange 등)
   if (calls[k].length === 1) undef.push('NG.' + k + (v === undefined ? ' 가 없습니다' : ' 는 함수가 아닙니다(' + typeof v + ')') + ' — ' + how + ' ' + where);
 }
-each(/(?<![\w$])(NG\.)?(V|L|AI|Rec|M|U|DB|Auth|Live|CRM|IB|Media|XI|A|I)\.([A-Za-z_$][\w$]*)\s*\(/, (m, f, ln) => {
+each(/(?<![\w$])(NG\.)?(V|L|AI|Rec|M|U|DB|Auth|Live|CRM|IB|Media|Alert|XI|A|I)\.([A-Za-z_$][\w$]*)\s*\(/, (m, f, ln) => {
   const before = src[f][m.index - 1];
   if (before === '.' ) return;
   if (!m[1] && !aliasOk(f, m[2])) return;
@@ -143,11 +143,13 @@ each(/(?<![\w$])(NG\.)?(V|L|AI|Rec|M|U|DB|Auth|Live|CRM|IB|Media|XI|A|I)\.([A-Za
 // has(L, 'x') ? L.x() : … 처럼 '있으면 부른다'고 적은 이름과, views.js 의 rc('x') = NG.Rec.x() 도 실제로 있어야 한다
 each(/(?<![\w$.])has\(\s*(V|L|AI|Rec|M)\s*,\s*'([\w$]+)'\s*\)/, (m, f, ln) => want(m[1], m[2], f + ':' + ln, 'has()'));
 each(/(?<![\w$.])rc\(\s*'([\w$]+)'/, (m, f, ln) => { if (f === 'views.js') want('Rec', m[1], f + ':' + ln, 'rc()'); });
+each(/(?<![\w$.])al\(\s*'([\w$]+)'/, (m, f, ln) => { if (f === 'views.js' || f === 'app.js') want('Alert', m[1], f + ':' + ln, 'al()'); });   // 녹음 끊김 알림. 없는 이름이어도 조용히 지나가므로 여기서 본다
 check('부르는 이름 ' + Object.keys(calls).length + '가지가 모두 만들어져 있다(V·L·AI·Rec·M 등)', undef);
 // 명세가 이름으로 약속한 것들
 const CONTRACT = {
   AI: ['stt', 'sttTrouble', 'sttTold', 'onTrouble', 'organize', 'plan', 'caps', 'capsLoad', 'modelKey', 'setModelKey', 'modelUse', 'modelOk', 'checkStt', 'checkAi', 'checkAi2', 'periodSummary', 'available', 'info', 'loadBudget', 'usage', 'left', 'capMsg', 'putLog', 'delLog', 'probe', 'claude'],
   L: ['cleanStt', 'dedupeTx', 'turnsText', 'evNorm', 'evFind', 'isNameList', 'aiSchema', 'gateAi', 'composeAi', 'performed', 'entryFb', 'reportReady', 'segmentsOf', 'txQuality', 'prevSets', 'memberStats', 'planInput', 'normalizePlan', 'normalizeAi'],
+  Alert: ['can', 'on', 'off', 'test', 'later', 'begin', 'end', 'boot', 'sync', 'homeCard', 'barLine', 'setCard', 'draw'],
   Rec: ['start', 'stop', 'isOn', 'error', 'level', 'levelInfo', 'inputInfo', 'needTap', 'heal', 'gapMs', 'log', 'test', 'testInfo', 'check', 'clipStart', 'clipStop', 'clipOn', 'setPref', 'pref', 'devices', 'onDevices', 'probeStart', 'probeStop'],
   M: ['addTx', 'sttNewOk', 'sttMaiOk', 'sttEng', 'sttGain', 'consentOld', 'reportPayload', 'livePayload'],
   V: ['recBar', 'aiCardHtml', 'aiStateHtml', 'entriesHtml', 'entryCard', 'undoneHtml', 'planEditHtml', 'txCardHtml', 'confirmCardHtml', 'review', 'settings', 'help', 'consent'],

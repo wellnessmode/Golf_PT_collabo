@@ -1,0 +1,413 @@
+/* 내셔널짐 PT 수업일지 — 녹음 끊김 알림(NG.Alert)
+   웹 앱의 마이크는 화면이 보이지 않으면(홈 화면으로 나감, 다른 앱, 화면 꺼짐) 끊긴다. 앱이 막을 수 없으므로 끊긴 것을 폰과 워치가 알리게 한다.
+   · 화면이 사라지는 순간 저장 서버에 알린다(hid). 폰이 앱을 곧 재우므로 앱은 기다릴 수 없고, 서버가 잠깐 기다렸다가 그대로면 이 폰으로 알림을 보낸다.
+   · 화면이 보이는 동안에는 10초마다 녹음 상태를 보낸다(beat). 이 신호가 끊겨도 서버가 알아챈다.
+   · 소리가 실제로 다시 들어온 뒤에만 이어졌다고 알린다(back). 수업을 끝내거나 녹음을 끄면 그만이라고 알린다(end).
+   켜지 않은 폰에서는 요청도 타이머도 없다. 회원 이름이나 수업 내용은 보내지 않는다. 수업 중에 생긴 실패는 조용히 넘기고 설정 화면에만 적는다.
+   설치형 앱(NG.Rec.native)은 화면이 꺼져도 녹음이 이어지고 알림도 스스로 하므로 여기서는 아무것도 하지 않는다. */
+(function (g) {
+  'use strict';
+  var NG = g.NG = g.NG || {}, KEY = 'ngpt_alert';
+  var BEAT = 10000;              // 화면이 보이는 동안 녹음 상태를 보내는 간격
+  var TICK = 1000, FAST = 300;   // 살피는 간격. 끊긴 녹음이 다시 이어지는지 볼 때는 더 자주 본다
+  var FLOW = 500;                // 소리가 이만큼 이어서 들어와야 다시 녹음된다고 본다
+  var BAD = 8000;                // 화면은 보이는데 녹음이 이만큼 멈춰 있으면 알린다(전화, 마이크 빠짐, 화면을 눌러야 이어지는 때)
+  var LOCAL = 5000;              // 안드로이드: 화면이 사라지고 이만큼 지나면 앱이 먼저 띄운다(서버의 알림은 그 뒤에 온다)
+  var LATE = 31000;              // 돌아온 뒤 알림을 한 번 더 치울 때까지. 늦게 온 알림이 있고, 아이폰은 뜬 지 30초가 안 된 알림을 앱이 치우지 못한다
+  var WAIT = 9000;               // 서버의 답을 기다리는 한도(BEAT 보다 짧게: 신호가 겹치지 않는다)
+  // 서버가 보내는 알림과 같은 글(서버: worker/golf-pt-storage-worker.js). 안드로이드가 스스로 띄울 때와 알림을 치울 때 쓴다
+  var CUT = ['녹음이 멈췄습니다', '앱을 열고 “녹음 중” 표시를 확인하세요. 마이크 허용을 물으면 허용을 누르세요.'], LOST = '녹음 신호가 끊겼습니다';
+
+  // ---------- 이 폰의 설정 ----------
+  // { on 켬, dev 이 폰을 가리키는 무작위 번호, no 오늘 화면의 권유를 더 보이지 않음, noi 홈 화면에 추가하라는 안내를 더 보이지 않음,
+  //   run 알리고 있던 녹음(앱이 꺼졌다 켜졌을 때 그만이라고 알리려고), last 서버가 알려 준 마지막 알림의 결과, redo 그 결과를 보고 연결을 새로 만들었던 때 }
+  function read() { try { var o = JSON.parse(g.localStorage.getItem(KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  var st = read();
+  // 바꾸는 칸만 고쳐 쓴다(다른 창이 그사이 적어 둔 칸을 덮지 않게)
+  function put(o) { st = Object.assign({}, st, read(), o); try { g.localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { } }
+  function rnd(n) {
+    var a = new Uint8Array(n), s = '', i;
+    try { g.crypto.getRandomValues(a); } catch (e) { for (i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256); }
+    for (i = 0; i < n; i++) s += (a[i] < 16 ? '0' : '') + a[i].toString(16);
+    return s;
+  }
+  function dev() { if (!/^[A-Za-z0-9_-]{16,64}$/.test(st.dev || '')) put({ dev: rnd(16) }); return st.dev; }
+
+  // ---------- 이 폰에서 켤 수 있는가 ----------
+  function nat() { return !!(NG.Rec && NG.Rec.native); }
+  function perm() { try { return g.Notification ? String(g.Notification.permission || '') : ''; } catch (e) { return ''; } }
+  function ua() { return String((g.navigator && navigator.userAgent) || ''); }
+  function phone() {
+    var u = ua(), touch = Number(g.navigator && navigator.maxTouchPoints) || 0;
+    if (/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && touch > 1)) return 'ios';
+    return /Android/.test(u) || (/Linux/.test(u) && touch > 0) ? 'android' : '';   // 안드로이드 태블릿의 크롬은 컴퓨터(Linux)라고 말하기도 한다
+  }
+  // 홈 화면 아이콘으로 연 앱인가(아이폰은 여기서만 알림을 받을 수 있다)
+  function alone() { try { return navigator.standalone === true || !!(g.matchMedia && g.matchMedia('(display-mode: standalone)').matches); } catch (e) { return false; } }
+  function iosOld() { var m = /Version\/(\d+)\.(\d+)/.exec(ua()) || /OS (\d+)[_.](\d+)/.exec(ua()); return !!m && (+m[1] < 16 || (+m[1] === 16 && +m[2] < 4)); }
+  // 저장 서버에 알림 길이 있는가(1) 없는가(0) 아직 모르는가(-1)
+  function srv() { var AI = NG.AI; try { return AI.pushV() ? 1 : AI.caps().at ? 0 : -1; } catch (e) { return 0; } }
+  // [상태, 까닭]. 상태: ok | install(아이폰: 홈 화면에 추가한 앱에서만) | old(iOS 16.4 전) | denied(알림을 막아 둠) | no. 까닭은 설정 화면의 글에만 쓴다
+  function look() {
+    var os = phone(), s = srv();
+    if (nat()) return ['no', 'native'];
+    if (!os) return ['no', 'pc'];                     // 컴퓨터는 창이 가려져도 마이크가 끊기지 않는다: 켜 두면 녹음이 잘 되고 있는데 멈췄다고 알리게 된다
+    if (s < 1) return ['no', s ? 'ask' : 'server'];
+    if (NG.ui && NG.ui.inapp) return ['no', 'inapp'];
+    if (os === 'ios' && !alone()) return iosOld() ? ['old'] : ['install'];
+    if (!(g.navigator && 'serviceWorker' in navigator) || !g.PushManager || !g.Notification) return os === 'ios' ? ['old'] : ['no', 'browser'];
+    return perm() === 'denied' ? ['denied'] : ['ok'];
+  }
+  function can() { return look()[0]; }
+  // 켜 둔 폰인가. 폰의 허용이 처음 상태로 돌아갔으면(앱을 다시 설치한 때 등) 꺼진 것으로 보고 다시 켜게 한다
+  function set() { return !!st.on && perm() !== 'default'; }
+  // 지금 이 폰에서 알림이 돌고 있는가. 폰이 알림을 막았거나 서버에 이 기능이 없으면 켜 두었어도 아무것도 보내지 않는다
+  function live() { return !!st.on && !nat() && perm() === 'granted' && srv() !== 0; }
+
+  // ---------- 저장 서버와 주고받기 ----------
+  // 본문은 JSON 글이고 머리말을 붙이지 않는다(text/plain). 그래야 화면이 사라지는 순간에도 미리 묻는 일(preflight) 없이 한 번에 나간다
+  function url() { var c = g.APP_CONFIG || {}, b = String(c.R2_WORKER_URL || '').replace(/\/+$/, ''); return /^https:\/\//.test(b) ? b + '/pt-push' : ''; }
+  function tok() { return NG.Auth && NG.Auth.token ? NG.Auth.token() : ''; }
+  function text(op, o) { return JSON.stringify(Object.assign({ op: op, t: tok(), dev: dev() }, o)); }
+  // 답을 기다리는 것. 언제나 { st: 상태 번호(답이 없으면 0), j: 답 } 을 돌려준다
+  async function ask(op, o) {
+    var u = url(), ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, tm, r, j = null;
+    if (!u || !tok()) return { st: 0, j: {} };
+    tm = setTimeout(function () { if (ctl) ctl.abort(); }, WAIT);
+    try {
+      r = await g.fetch(u, { method: 'POST', body: text(op, o), credentials: 'omit', cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+      try { j = await r.json(); } catch (e) { }
+      return { st: r.status, j: j || {} };
+    } catch (e) { return { st: 0, j: {} }; }
+    finally { clearTimeout(tm); }
+  }
+  // 맡겨 두고 떠나는 것: 앱이 바로 멈춰도 브라우저가 이어서 보낸다
+  function say(op, o) {
+    var u = url(), b, sent = false;
+    if (!u || !tok()) return;
+    b = text(op, o);
+    try { sent = navigator.sendBeacon(u, b) === true; } catch (e) { }
+    if (!sent) { try { g.fetch(u, { method: 'POST', body: b, keepalive: true, credentials: 'omit', cache: 'no-store' }).catch(function () { }); } catch (e) { } }
+  }
+
+  // ---------- 서비스 워커와 알림 연결 ----------
+  // 이 앱의 서비스 워커(범위가 이 폴더인 것)만 쓴다. 같은 주소에 피티앤골프 앱의 것이 따로 있어서, 그것이 잡힐 수 있는 navigator.serviceWorker.ready 는 쓰지 않는다
+  function here() { return new URL('./', g.location.href.split('#')[0]).href; }
+  async function mine() {
+    var reg = NG.ui && NG.ui.swReg;
+    if (!reg) { try { reg = await navigator.serviceWorker.getRegistration(here()); } catch (e) { reg = null; } }
+    return reg && reg.scope === here() ? reg : null;
+  }
+  // 알림을 연결하려면 서비스 워커가 다 켜져 있어야 한다. 처음 연 폰에서는 아직 받는 중일 수 있어 기다린다
+  async function worker() {
+    var reg = await mine(), w;
+    if (!reg) reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
+    if (reg.scope !== here()) return null;
+    w = reg.active ? null : reg.installing || reg.waiting;
+    if (w) await new Promise(function (ok) {
+      function see() { if (w.state === 'activated' || w.state === 'redundant') ok(); }
+      w.addEventListener('statechange', see); see(); setTimeout(ok, 20000);
+    });
+    return reg.active ? reg : null;
+  }
+  function bytes(k) {
+    var b = g.atob(String(k).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(b.length), i;
+    for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return a;
+  }
+  function same(a, b) { a = new Uint8Array(a); return a.length === b.length && b.every(function (x, i) { return x === a[i]; }); }
+  // 이 폰의 알림 연결을 돌려준다: { sub, made 방금 만들었는가 }. 없으면 만들고, 서버의 열쇠가 바뀌었거나 anew 면 새로 만든다
+  async function connect(reg, key, anew) {
+    var sub = await reg.pushManager.getSubscription(), old = sub && sub.options && sub.options.applicationServerKey;
+    if (sub && !anew && (!old || same(old, key))) return { sub: sub };
+    if (sub) { try { await sub.unsubscribe(); } catch (e) { } }
+    return { sub: await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), made: true };
+  }
+  // 서버에 이 폰을 적는다. 결과: ok | perm 폰이 막음 | sw·sub 폰에서 연결을 만들지 못함 | net 인터넷 | login 로그인 풀림 | server 서버가 보낼 수 없음
+  function bad(a) { return a.st === 401 ? 'login' : a.st >= 400 && a.st !== 429 && (a.st < 500 || a.st === 501) ? 'server' : 'net'; }
+  async function enrol(k) {
+    var me = tok(), reg = null, c, a, l, i;
+    if (perm() !== 'granted') return 'perm';
+    k = k ? await k : { st: 0 };
+    if (k.st !== 200) k = await ask('key');
+    if (k.st !== 200 || !k.j.key) return bad(k);
+    try { reg = await worker(); } catch (e) { }
+    if (!reg) return 'sw';
+    for (i = 0; i < 2; i++) {
+      try { c = await connect(reg, bytes(k.j.key), i); l = c.sub.toJSON(); } catch (e) { return 'sub'; }
+      a = await ask('sub', { sub: { endpoint: l.endpoint, keys: l.keys }, app: g.location.origin + g.location.pathname, os: phone() });
+      if (a.st !== 200) return bad(a);
+      l = a.j.last || null;
+      // 마지막 알림을 폰 회사의 알림 서버가 거절했다(이 연결은 끝났거나 이 서버의 것이 아니다). 같은 연결을 또 적으면 다음 알림도 오지 않으므로 새로 만들어 적는다. 거절 한 번에 한 번만
+      if (c.made || !l || [401, 403, 404, 410].indexOf(Number(l.st)) < 0 || st.redo === l.at) break;
+      put({ redo: l.at });
+    }
+    put({ last: l }); known = me;
+    return 'ok';
+  }
+  // 앱을 열 때마다, 그리고 서버가 이 폰을 잊었다고 할 때 다시 적는다(브라우저가 알림 연결을 말없이 바꾸거나 지우는 일이 있다)
+  var known = '', health = '', syncP = null, syncAt = 0;   // known = 이 폰을 서버에 적을 때 쓴 로그인
+  function sync() {
+    if (syncP) return syncP;
+    if (nat() || !st.on || !tok() || srv() === 0) return Promise.resolve();
+    syncAt = Date.now();
+    syncP = enrol().catch(function () { return 'sub'; }).then(function (h) { syncP = null; health = h; draw(); });
+    return syncP;
+  }
+
+  // ---------- 녹음 한 번(run) ----------
+  // { id, n 몇 번째 끊김, q 신호 번호, open 아직 이어지지 않은 끊김, hid 화면이 사라짐, ok 지금 소리가 들어옴, good·bad 그렇게 된 때, told 화면이 보이는 채 멈춘 것을 알림, due 이어졌다고 알릴 끊김 … }
+  var run = null;
+  function hidden() { return document.visibilityState === 'hidden'; }
+  // 지금 정말 녹음되고 있는가: 켜져 있고, 화면을 눌러야 이어지는 상태가 아니고, 방금 사이에 녹음 공백이 늘지 않았다.
+  // 공백(Rec.gapMs)은 입력이 꺼지거나 끝났거나 녹음기가 돌지 않는 동안 실제 시간만큼 는다.
+  // 화면이 돌아올 때는 여러 신호가 거의 한꺼번에 와서 잴 사이가 없다: 그때는 앞서 본 대로 둔다
+  function sound(now) {
+    var R = NG.Rec, r = run, on = !!R.isOn(), gap, was = r.ok;
+    if (now - r.at >= 100) { gap = on ? Number(R.gapMs()) || 0 : 0; was = gap - r.gap <= (now - r.at) / 2; r.at = now; r.gap = gap; }
+    return on && !R.needTap() && was;
+  }
+  // 끊겼다고 알린다
+  function cut(why) { var r = run; r.n++; r.open = r.n; r.due = 0; say('hid', { run: r.id, n: r.n, why: why }); }
+  // 화면이 사라졌다. 무엇보다 먼저 알린다: 아이폰은 잠기는 순간부터 몇 초 안에 앱을 재운다
+  function left() {
+    var r = run; if (!r || r.hid) return;
+    r.hid = true; cut('hide');
+    clearTimeout(r.lt); if (phone() === 'android') r.lt = setTimeout(function () { local(r); }, LOCAL);
+  }
+  // 안드로이드는 숨은 화면도 한동안 돈다: 인터넷이 없어도 앱이 스스로 띄운다. 뒤에 오는 서버의 알림은 tag 가 같아 이것을 바꿔 놓기만 한다(sw.js)
+  function local(r) {
+    if (run !== r || !r.hid || !hidden() || !NG.Rec.isOn()) return;
+    mine().then(function (reg) {
+      if (reg && run === r && r.hid) return reg.showNotification(CUT[0], { body: CUT[1], tag: 'rec-' + r.id, renotify: true, requireInteraction: true, lang: 'ko', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { kind: 'cut', local: true, at: Date.now(), url: '#rec' } });
+    }).catch(function () { });
+  }
+  // 이 녹음의 알림을 치운다: 지금, 그리고 늦게 오는 것까지 한 번 더. 시험 알림과 다른 앱의 알림은 두고, 그사이 다시 끊겼으면 치우지 않는다
+  function sweep(id) {
+    function go() {
+      var open = !!(run && run.open); if (open && run.id === id) return;
+      mine().then(function (reg) { return reg ? reg.getNotifications() : []; }).then(function (l) {
+        l.forEach(function (x) { if (x.tag === 'rec-' + id || (!x.tag && !open && (x.title === CUT[0] || x.title === LOST))) x.close(); });
+      }).catch(function () { });
+    }
+    go(); setTimeout(go, LATE);
+  }
+  // 다시 이어졌다고 알린다. 막 돌아온 폰은 인터넷이 아직 붙지 않았을 수 있어 몇 번 더 해 본다(그 뒤로는 10초마다 가는 신호가 같은 것을 알린다)
+  function tellBack(r) {
+    var n = r.due; r.dueAt = Date.now() + WAIT + 1000; r.tries++;
+    ask('back', { run: r.id, n: n }).then(function (a) {
+      if (run !== r || r.due !== n) return;
+      if (a.st !== 200 && bad(a) === 'net' && r.tries < 5) r.dueAt = Date.now() + 3000; else r.due = 0;
+    });
+  }
+  function beat(r, now) {
+    var ok = r.ok && !r.open, n = r.n;
+    if (r.busy) return;
+    r.busy = true; r.beatAt = now; r.q++;
+    ask('beat', { run: r.id, q: r.q, n: n, st: ok ? 'rec' : 'mute' }).then(function (a) {
+      var h = a.st === 200 ? 'ok' : bad(a);
+      r.busy = false;
+      if (run !== r) return;
+      if (h === 'ok' && ok && r.due && r.due <= n) r.due = 0;
+      if (h === 'ok' && a.j.sub === false) { if (Date.now() - syncAt > 60000) sync(); }   // 서버가 이 폰을 잊었다
+      else if (h !== 'net' && h !== health && !/^(perm|sw|sub)$/.test(health)) { health = h; draw(); }
+    });
+  }
+  function step() {
+    var r = run, now = Date.now(); if (!r) return;
+    if (hidden()) { left(); return; }   // 화면이 사라진 것을 알림 없이 놓쳤을 때를 위해
+    if (r.hid) { r.hid = r.told = false; r.good = r.bad = 0; clearTimeout(r.lt); }
+    r.ok = sound(now);
+    if (r.ok) { r.bad = 0; if (!r.good) r.good = now; } else { r.good = 0; if (!r.bad) r.bad = now; }
+    if (r.open && r.ok && now - r.good >= FLOW) { r.due = r.open; r.open = r.dueAt = r.tries = 0; r.told = false; sweep(r.id); }
+    if (!r.ok && !r.told && now - r.bad >= BAD) { r.told = true; cut('mute'); }
+    if (r.due && now >= r.dueAt) tellBack(r);
+    if (now - r.beatAt >= BEAT) beat(r, now);
+  }
+  function tick() { var r = run; if (!r) return; try { step(); } catch (e) { } r.tt = setTimeout(tick, r.open && !r.hid ? FAST : TICK); }
+  function begin() {
+    if (!live()) return;
+    if (run || st.run) end();
+    var now = Date.now();
+    run = { id: rnd(8), n: 0, q: 0, open: 0, hid: false, ok: true, good: 0, bad: 0, told: false, due: 0, dueAt: 0, tries: 0, beatAt: 0, busy: false, at: now, gap: Number(NG.Rec.gapMs()) || 0 };
+    put({ run: run.id });
+    if (known !== tok()) sync();   // 앱을 연 뒤에 로그인했거나, 열 때 인터넷이 없었다
+    tick();
+  }
+  // 녹음을 끝냈거나 껐다. 앱이 꺼졌다 켜져서 이 창에는 녹음이 없어도, 알리고 있던 녹음이 적혀 있으면 그만이라고 알린다
+  function end() {
+    var r = run, id = r ? r.id : st.run;
+    run = null; if (r) { clearTimeout(r.lt); clearTimeout(r.tt); }
+    if (!id) return;
+    if (read().run === id) put({ run: '' });
+    if (nat() || !st.on) return;
+    say('end', { run: id }); sweep(id);
+  }
+
+  // ---------- 켜기·끄기·시험 ----------
+  var MSG = {
+    denied: '폰이 이 앱의 알림을 막고 있습니다. 설정 화면의 “녹음 끊김 알림”에 푸는 방법이 있습니다.', skip: '알림을 허용하지 않아 켜지 않았습니다. 다시 누르면 한 번 더 묻습니다.',
+    net: '저장 서버에 연결하지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요.', login: '로그인이 풀렸습니다. 앱을 닫았다 다시 열어 로그인한 뒤 켜 주세요.', server: '저장 서버가 지금은 알림을 보낼 수 없습니다.',
+    sw: '알림을 켤 준비가 덜 되었습니다. 앱을 닫았다 다시 열고 눌러 주세요.', sub: '이 폰이 알림 연결을 만들지 못했습니다. 앱을 닫았다 다시 열고 눌러 주세요.', cannot: '이 화면에서는 알림을 켤 수 없습니다.',
+    lesson: '수업 중에는 시험하지 않습니다. 수업을 마친 뒤 눌러 주세요.'
+  };
+  function no(k) { return { ok: false, msg: MSG[k] || MSG.cannot }; }
+  function askPerm() {
+    return new Promise(function (ok) {
+      var p = null; try { p = g.Notification.requestPermission(ok); } catch (e) { ok(perm()); }
+      if (p && p.then) p.then(ok, function () { ok(perm()); });
+    });
+  }
+  var busy = null, trial = '', trying = 0;   // trial = 시험 알림이 어떻게 되었는지 설정 화면에 적는 글
+  // 버튼을 누른 그 자리에서 바로 부른다. 묻기 전에 기다리는 일이 있으면 아이폰은 허용을 묻지 않는다. 결과: { ok, msg }
+  function on() {
+    var p, k, c = can();
+    if (busy) return busy;
+    if (c !== 'ok') return Promise.resolve(no(c === 'denied' ? 'denied' : 'cannot'));
+    if (!tok()) return Promise.resolve(no('login'));
+    p = askPerm(); k = ask('key');
+    busy = p.then(function (v) { return v === 'granted' ? enrol(k) : v === 'denied' ? 'denied' : 'skip'; }).catch(function () { return 'sub'; }).then(function (h) {
+      busy = null;
+      if (h === 'ok') { health = h; put({ on: 1, no: 1 }); join(); }
+      draw();
+      return h === 'ok' ? { ok: true, msg: '녹음 끊김 알림을 켰습니다.' + (NG.M.live() ? '' : ' 설정에서 시험 알림을 보내 보세요.') } : no(h);
+    });
+    return busy;
+  }
+  async function off() {
+    end(); trial = health = known = ''; put({ on: 0, no: 1, last: null }); draw();
+    var p = ask('unsub');
+    try { var reg = await mine(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { }
+    await p;
+  }
+  // 10초 뒤에 시험 알림을 하나 보내게 한다(그사이 화면을 꺼서 워치로 오는지 본다). 결과는 돌아와서 설정 화면에 적는다
+  async function test() {
+    if (!live()) return no(perm() === 'denied' ? 'denied' : 'server');
+    if (NG.M.live()) return no('lesson');   // 화면을 끄라고 하면 수업 녹음이 끊긴다
+    if (Date.now() - trying < 14000) return { ok: true, msg: '' };
+    var a, h = '', was;
+    trying = Date.now(); trial = '시험 알림을 준비하고 있습니다. 화면을 그대로 두세요.'; draw();
+    a = await ask('test', { wait: 10 });
+    if (a.st === 200 && a.j.sub === false) {   // 서버가 이 폰을 잊었다(앞의 알림이 거절된 때): 다시 적고 한 번 더 부탁한다
+      await sync(); h = health === 'ok' ? '' : health;
+      if (!h) a = await ask('test', { wait: 10 });
+      if (!h && a.st === 200 && a.j.sub === false) h = 'server';
+    }
+    if (a.st !== 200) h = bad(a);
+    if (h) { trying = 0; trial = ''; draw(); return no(h); }
+    // 서버가 맡은 뒤에야 화면을 끄라고 한다: 먼저 끄면 폰이 앱을 재워 부탁이 나가지 못할 수 있다
+    was = st.last && st.last.at; trying = Date.now(); trial = '10초 뒤에 시험 알림을 보냅니다. 지금 화면을 끄세요.'; draw();
+    setTimeout(function () {
+      if (!st.on) return;
+      sync().then(function () { trial = st.last && st.last.at !== was && !lastBad() ? '시험 알림을 보냈습니다. 폰이나 워치에 오지 않았으면 아래 순서를 확인하세요.' : ''; draw(); });
+    }, 14000);
+    return { ok: true, msg: '' };
+  }
+  function lastBad() { return !!st.last && !(st.last.st >= 200 && st.last.st < 300); }
+  // 수업을 녹음하는 중에 알림을 켰거나 다시 로그인했으면 그 자리에서 지키기 시작한다
+  function join() { if (!run && NG.ui && NG.ui.recSid && NG.Rec.isOn()) begin(); }
+  // 앱을 열었을 때와 로그인했을 때
+  function boot() {
+    if (nat()) return;
+    var lv = NG.M.live();
+    if (st.on && st.run && !run && !(lv && lv.rec)) end();   // 알리던 녹음이 있는데 이어 갈 수업이 없다
+    join(); sync();
+    try { NG.AI.capsLoad(false).then(draw, function () { }); } catch (e) { }   // 서버에 이 기능이 있는지는 답이 와야 안다
+  }
+
+  // ---------- 화면 ----------
+  function esc(s) { return NG.U.esc(s); }
+  function openAll(id) { var l = document.querySelectorAll('#' + id + ' details'), o = [], i; for (i = 0; i < l.length; i++) o.push(l[i].open); return o; }
+  // 떠 있는 화면에서 이 기능의 칸만 다시 그린다(설정 화면을 통째로 그리면 저장 전인 칸이 지워진다). 펼쳐 둔 설명은 그대로 둔다
+  function draw() {
+    [['alert-card', setCard], ['alert-home', homeCard], ['alert-bar', barLine]].forEach(function (x) {
+      var el = document.getElementById(x[0]), o; if (!el) return;
+      o = openAll(x[0]); el.outerHTML = x[1]();
+      o.forEach(function (v, i) { var d = document.querySelectorAll('#' + x[0] + ' details')[i]; if (d) d.open = v; });
+    });
+  }
+  // 삼성 인터넷에는 알림이 오지 않는다는 보고가 있다. 크롬으로 그냥 옮기면 자료가 비어 보이므로 옮기는 방법을 적은 곳으로 보낸다
+  function sams(where) { return phone() === 'android' && /SamsungBrowser/.test(ua()) ? '<p class="hint warn-t">삼성 인터넷에서는 알림이 오지 않을 수 있습니다. ' + where + ' 크롬으로 옮기는 방법이 있습니다.</p>' : ''; }
+  // 오늘 화면: 켜거나 닫기 전까지 한 칸. 수업 중에는 보이지 않는다
+  function homeCard() {
+    var c = nat() || set() || NG.M.live() ? '' : can(), h = '<section class="card"><h2>녹음이 끊기면 알려 드립니다</h2><p class="sub">';
+    if (c === 'ok' && !st.no) h += '수업 중 화면이 꺼지거나 다른 앱으로 넘어가 녹음이 멈추면 이 폰으로 알림을 보내며, 차고 있는 워치에도 뜰 수 있습니다.</p>' + sams('설정의 “녹음 끊김 알림”에') + '<div class="btn-row"><button class="btn tonal" data-act="alertOn">알림 켜기</button><button class="btn ghost" data-act="alertLater">나중에</button></div></section>';
+    else if (c === 'install' && !st.noi) h += '아이폰은 공유 버튼 → “홈 화면에 추가”로 만든 아이콘으로 열어야 알림을 켤 수 있습니다.</p><p class="hint">사파리에서 쓰던 자료는 넘어가지 않습니다. 먼저 설정에서 백업 파일을 내보내 새 앱에서 가져오세요.</p><div class="btn-row"><button class="btn ghost" data-act="alertLater">닫기</button></div></section>';
+    else h = '';
+    return '<div id="alert-home">' + h + '</div>';
+  }
+  function later() { put(can() === 'install' ? { noi: 1 } : { no: 1 }); draw(); }
+  // 수업 화면, 녹음 줄 아래 한 줄
+  function barLine() {
+    var h = '';
+    if (nat()) h = '';
+    else if (set()) h = '끊기면 알림: ' + (live() && !/^(perm|sw|sub|login|server)$/.test(health) ? '켜짐' : '확인 필요 · <a class="link" href="#/settings">설정 보기</a>');
+    else if (can() === 'ok') h = '<button class="link" data-act="alertOn">끊기면 알림 받기</button>';
+    return '<div id="alert-bar">' + (h ? '<p class="rec-note">' + h + '</p>' : '') + '</div>';
+  }
+  // 막아 둔 알림을 푸는 법. 메뉴 이름은 폰마다 달라 찾을 곳만 적는다
+  function unblock() { return (phone() === 'ios' ? '아이폰 설정 → 알림 → PT 수업일지에서 “알림 허용”을 켜고,' : '폰의 알림 설정에서 PT 수업일지(없으면 Chrome)의 알림을 허용하고,') + ' 앱을 닫았다 다시 여세요.'; }
+  // [점, 상태, 덧붙이는 글]
+  function words() {
+    var l = look(), s = l[0], w = l[1];
+    if (set()) {
+      if (perm() !== 'granted') return ['bad', '폰이 막고 있음', unblock()];
+      if (srv() === 0 || health === 'server') return ['bad', '확인 필요', MSG.server];
+      if (health === 'login') return ['bad', '확인 필요', '로그인이 풀렸습니다. 다시 로그인하면 이어집니다.'];
+      if (health === 'sw' || health === 'sub' || health === 'perm') return ['bad', '확인 필요', '이 폰의 알림 연결이 끊어졌습니다. 앱을 닫았다 다시 열고, 그대로면 끄기를 누른 뒤 다시 켜세요.'];
+      return ['good', '켜짐', health === 'net' ? '지금은 저장 서버에 연결하지 못해 확인하지 못했습니다.' : ''];
+    }
+    if (s === 'ok') return ['off', '꺼짐', ''];
+    if (s === 'denied') return ['bad', '폰이 막고 있음', unblock()];
+    if (s === 'install') return ['off', '이 화면에서는 켤 수 없음', '아이폰은 홈 화면에 추가한 앱에서만 켤 수 있습니다. 공유 버튼 → “홈 화면에 추가”로 만든 아이콘으로 여세요. 사파리에서 쓰던 자료는 넘어가지 않으니 먼저 아래에서 백업 파일을 내보내세요.'];
+    if (s === 'old') return ['off', '이 아이폰에서는 쓸 수 없음', 'iOS 16.4 이상에서 켤 수 있습니다. 아이폰을 업데이트한 뒤 홈 화면 아이콘으로 여세요.'];
+    if (w === 'server') return ['off', '아직 쓸 수 없음', '저장 서버를 새 버전으로 바꾼 뒤부터 켤 수 있습니다.'];
+    if (w === 'ask') return ['off', '아직 모름', '저장 서버에 연결되면 켤 수 있는지 알려 드립니다.'];
+    if (w === 'pc') return ['off', '이 기기에서는 쓰지 않음', '수업에 쓰는 휴대폰에서 켜세요.'];
+    return ['off', '이 화면에서는 켤 수 없음', w === 'inapp' ? '카카오톡 같은 다른 앱 안에서 열렸습니다. 크롬(갤럭시)이나 홈 화면 아이콘(아이폰)으로 여세요.' : '갤럭시는 크롬으로, 아이폰은 홈 화면에 추가한 아이콘으로 여세요.'];
+  }
+  function steps(t, l) { return '<details><summary>' + t + '</summary><ol class="help">' + l.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol></details>'; }
+  function setCard() {
+    if (nat()) return '';
+    var w = words(), ip, gx;
+    ip = steps('아이폰과 애플워치', ['홈 화면에 추가한 PT 수업일지 아이콘으로 열어 켭니다. 사파리로 연 화면에는 알림이 오지 않습니다. 추가할 때 “웹 앱으로 열기”(비슷한 이름)가 보이면 켜 둡니다.', '아이폰 설정 → 알림 → PT 수업일지에서 “알림 허용”을 켭니다.',
+      '애플워치에는 아이폰이 잠겨 있고, 워치를 손목에 차고 잠금을 풀어 둔 때만 옵니다. 아이폰 화면이 켜져 있으면 아이폰에 뜹니다.', '아이폰의 Watch 앱 → 알림에서 PT 수업일지를 켭니다. 이 목록에는 시험 알림을 한 번 받은 뒤에 나타납니다.',
+      '집중 모드나 방해 금지 모드에서는 알림이 막힙니다. 수업 중에는 끄거나, 그 모드에서 허용하는 앱에 PT 수업일지를 넣습니다.']);
+    gx = steps('갤럭시와 갤럭시워치', ['크롬으로 열어 설치한 앱을 씁니다. 삼성 인터넷에서 옮길 때는 먼저 이 화면에서 백업 파일을 내보내고, 크롬에서 연 앱에서 가져옵니다. 자료는 브라우저마다 따로 저장되기 때문입니다.',
+      'Galaxy Wearable 앱 → 워치 설정 → 알림에서 “폰 알림을 워치에서 받을 때”를 “두 기기에서 함께 알림 받기”로 바꿉니다. 그래야 폰을 쓰는 중에도 워치가 울립니다.', '같은 알림 화면의 앱 목록에서 PT 수업일지(없으면 Chrome)를 켭니다.', '폰과 워치의 방해 금지를 끕니다.']);
+    return '<section class="card" id="alert-card"><h2>녹음 끊김 알림</h2><p class="sub">수업 중 화면이 꺼지거나 다른 앱으로 넘어가 녹음이 멈추면 이 폰으로 알림을 보냅니다.</p>' +
+      '<div class="conn"><span class="conn-l">상태</span><span class="conn-v"><i class="dot ' + w[0] + '"></i>' + esc(w[1]) + '</span></div>' + (w[2] ? '<p class="hint">' + esc(w[2]) + '</p>' : '') +
+      sams('아래 “갤럭시와 갤럭시워치”에') +
+      (set() && lastBad() ? '<p class="hint warn-t">마지막 알림을 보내지 못했습니다' + (st.last.at ? '(' + esc(NG.U.mdw(st.last.at) + ' ' + NG.U.hm(st.last.at)) + ')' : '') + '. 시험 알림을 보내 확인하세요.</p>' : '') +
+      (set() ? '<div class="btn-row">' + (live() ? '<button class="btn tonal" data-act="alertTest">시험 알림 보내기</button>' : '') + '<button class="btn ghost" data-act="alertOff">끄기</button></div>' +
+        (live() ? '<p class="hint" id="alert-try">' + (trial || '누른 뒤 10초 안에 화면을 끄세요. 워치를 차고 있으면 워치로도 옵니다.') + '</p>' : '')
+        : look()[0] === 'ok' ? '<div class="btn-row"><button class="btn tonal" data-act="alertOn">켜기</button></div>' : '') +
+      (phone() === 'android' ? gx + ip : ip + gx) +
+      '<p class="hint">알림을 받으면 앱을 열어 “녹음 중” 표시를 확인하세요. 알림이 늦거나 오지 않을 수 있으니, 수업 중에는 이 앱 화면을 켜 둡니다.</p></section>';
+  }
+
+  // ---------- 듣는 일 ----------
+  // 창(window)에서 먼저 받는다(capture): 녹음(rec.js)과 저장(app.js)이 문서에서 듣는 같은 일보다 앞서, 화면이 사라진 것을 가장 먼저 알린다
+  try {
+    g.addEventListener('visibilitychange', function () { if (hidden()) left(); else step(); }, true);
+    g.addEventListener('pagehide', left, true);
+    g.addEventListener('freeze', left, true);
+    ['pageshow', 'focus', 'resume'].forEach(function (n) { g.addEventListener(n, function () { if (run && !hidden()) step(); }, true); });
+  } catch (e) { }
+  // 서비스 워커가 묻는 것: 지금 화면이 보이고 녹음이 잘 되고 있는가(그러면 늦게 온 알림을 바로 치운다). 알리는 것: 알림을 눌렀다, 알림 연결이 바뀌었다
+  try {
+    navigator.serviceWorker.addEventListener('message', function (ev) {
+      var d = ev.data || {}, p = ev.ports && ev.ports[0];
+      if (d.ngpt === 'ask' && p) p.postMessage({ run: !!run, fine: !hidden() && (run ? !run.open && run.ok : !read().run) });   // 이 창에 없는 녹음은 다른 창의 것일 수 있다
+      else if (d.ngpt === 'rec') { d = NG.M.live(); if (!d || g.location.hash !== '#/lesson/' + d.id) g.location.hash = '#rec'; }
+      else if (d.ngpt === 'sub') sync();
+    });
+  } catch (e) { }
+
+  NG.Alert = {
+    can: can, on: on, off: off, test: test, later: later, begin: begin, end: end, boot: boot, sync: sync,
+    homeCard: homeCard, barLine: barLine, setCard: setCard, draw: draw,
+    _t: { look: look, run: function () { return run; }, step: step, K: { BEAT: BEAT, TICK: TICK, FAST: FAST, FLOW: FLOW, BAD: BAD, LOCAL: LOCAL, LATE: LATE, WAIT: WAIT } }
+  };
+  NG.F = NG.F || {}; NG.F.alert = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+})(typeof window !== 'undefined' ? window : globalThis);

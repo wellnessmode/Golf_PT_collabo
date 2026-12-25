@@ -11,6 +11,8 @@
   function healthOk(m) { return !!(m && m.consent && m.consent.health); }
   // ---------- 다른 파일의 함수가 없을 때(옛 캐시가 섞였을 때 등)에도 앱이 열리도록 하는 얇은 대체 함수 ----------
   function has(o, k) { return !!(o && typeof o[k] === 'function'); }
+  // 녹음 끊김 알림(alert.js). 어떤 까닭으로든 되지 않아도 수업과 녹음은 그대로 간다
+  function al(k) { try { if (has(NG.Alert, k)) return NG.Alert[k](); } catch (e) { } }
   function setsDone(e) { return L.filledSets(e).some(function (x) { return x.done; }); }
   // 실제로 한 운동인가: 확인을 기다리는 AI 제안이 아니고, 완료한 세트가 있거나 숫자 없이 '함'으로 확인한 운동
   function perf(e) { return has(L, 'performed') ? !!L.performed(e) : !!(e && !e.need && (e.did === true || setsDone(e))); }
@@ -144,6 +146,13 @@
     return { name: p[0] || 'home', id: p[1] ? dec(p[1]) : '', sub: p.length > 2 ? dec(p.slice(2).join('/')) : '' };
   }
   function go(hash) { if (location.hash === hash) render(false); else location.hash = hash; }
+  // 녹음 끊김 알림을 누르면 #rec 로 열린다: 진행 중인 수업으로, 없으면 오늘 화면으로 바꾼다. 이미 그 수업 화면이면 true(열어 둔 창과 치던 글을 그대로 둔다)
+  function recHash() {
+    if (location.hash !== '#rec' || !S.ready) return false;
+    var lv = M.live();
+    try { g.history.replaceState(null, '', lv ? '#/lesson/' + lv.id : '#/'); } catch (e) { return false; }
+    return !!lv && cur.name === 'lesson' && cur.id === lv.id;
+  }
   // 치던 칸에서 손을 뗀다. 화면을 바꾸면 치던 칸이 사라지면서 뒤늦게 change 가 오는데, 그때 cur 가 이미 다음 수업이면 그 글이 다른 회원의 일지에 들어간다. 그래서 cur 를 바꾸기 전에 부른다
   function blurOut() { var a = document.activeElement; if (a && a !== document.body && a.blur) { try { a.blur(); } catch (e) { } } }
   function render(keep) {
@@ -286,6 +295,7 @@
     if (location.hash && location.hash !== '#/' && !S.set.onboarded) location.hash = '#/'; else render(false);
     if (msg) toast(msg, '', 5000);
     ibSync();
+    al('boot');
   }
   // 로그인한 폰끼리 인바디 지점 연결 코드를 맞춘다
   function ibSync() {
@@ -294,6 +304,7 @@
   }
   A.logout = function () {
     confirmSheet('로그아웃', '이 폰의 회원·수업 자료는 그대로 남습니다. 다시 쓰려면 비밀번호로 로그인합니다.', '로그아웃', function () {
+      al('end');   // 로그인이 살아 있을 때 알린다
       NG.Auth.logout(); ui.lg = { u: '', must: false, busy: false, err: '' }; render(false);
     });
   };
@@ -697,6 +708,7 @@
     if (!s) return;
     ui.recTried[s.id] = true;
     if (s.rec) { s.rec = false; M.touchSession(s); }
+    al('end');
     onRecState();
   };
 
@@ -1127,6 +1139,7 @@
       ui.recSid = sid; ui.recWarn = null; s.rec = true; noteMic(s); M.touchSession(s);
       // 오늘 횟수를 이미 다 쓴 날에도 녹음은 한다(이 폰에 두었다가 내일 받아쓴다)
       if (AI.left('stt') <= 0) sttOff();
+      al('begin');
     }
     onRecState();
     return ok;
@@ -1151,6 +1164,7 @@
   // 녹음을 끈다. 아직 켜지는 중이면 켜지 않게 한다(Rec.stop 은 돌고 있지 않을 때 불러도 된다).
   // 입력 설정은 끄기 전에, 공백과 기록은 마지막 구간까지 다 들어간 뒤에 남긴다. s 를 주지 않으면 아무것도 남기지 않는다.
   async function stopRec(s) {
+    al('end');
     var on = Rec.isOn(); if (on) noteRec(s);
     try { await Rec.stop(); } catch (e) { }
     if (!on || !s) return;
@@ -3991,6 +4005,14 @@
     toast('지난 수업 ' + res.put.sessions.length + '건을 들여왔습니다. ‘옮긴 기록’으로 표시됩니다.', '', 4500); render(false);
   };
 
+  // ---------- 녹음 끊김 알림 켜기·끄기 ----------
+  // 켜기는 누른 그 자리에서 바로 폰에 허용을 물어야 하므로 앞에 기다리는 일을 두지 않는다
+  function alSay(r) { if (r && r.msg) toast(r.msg, r.ok ? '' : 'warn', r.ok ? 3500 : 6000); }
+  A.alertOn = function () { return NG.Alert.on().then(alSay); };
+  A.alertOff = function () { return NG.Alert.off().then(function () { toast('녹음 끊김 알림을 껐습니다.'); }); };
+  A.alertTest = function () { return NG.Alert.test().then(alSay); };
+  A.alertLater = function () { NG.Alert.later(); };
+
   // ---------- 기록·설정 ----------
   A.logf = function (el) { ui.logf = el.getAttribute('data-v'); render(false); };
   I.set = function (el) {
@@ -4118,7 +4140,7 @@
   document.addEventListener('input', onInp);
   document.addEventListener('change', onInp);
   document.addEventListener('focusout', function () { if (ui.staleReview) setTimeout(flushStale, 200); });
-  g.addEventListener('hashchange', function () { blurOut(); M.flush(); closeSheet(); ui.staleReview = false; render(false); });
+  g.addEventListener('hashchange', function () { if (recHash()) return; blurOut(); M.flush(); closeSheet(); ui.staleReview = false; render(false); });
   // 화면을 떠날 때: 열어 둔 "말로 정리하기" 창에 적던 글까지 담고 저장한다(뒤에 있는 앱은 아무 말 없이 꺼질 수 있다)
   function leaveSave() {
     if (lockLost) return;
@@ -4154,7 +4176,7 @@
   // 같은 기기에서 창 두 개(브라우저 탭 + 홈 화면 앱)가 같은 자료를 동시에 고치면 차감이 두 번 되거나 기록이 덮일 수 있다.
   var lockLost = false, tickT = null, lvT = null;
   function lockNotice(taken) {
-    lockLost = true;
+    lockLost = true; al('end');
     try { if (tickT) clearInterval(tickT); if (lvT) clearInterval(lvT); } catch (e) { }
     try { Rec.stop(); } catch (e) { }
     try { syncWake(false); } catch (e) { }
@@ -4249,6 +4271,7 @@
     if (lv && lv.rec) { foldGap(lv, Math.min(Date.now(), M.plannedEnd(lv))); M.touchSession(lv); }
     NG.Auth.load();
     ui.obBranch = NG.Auth.user() === '이상렬' ? '피티앤골프 스튜디오' : ui.obBranch;
+    recHash();
     render(false);
     if (lv && !(cur.name === 'lesson' && cur.id === lv.id)) go('#/lesson/' + lv.id);
     // 로그인 확인: 토큰을 하루 한 번 새로 받고, 비밀번호가 바뀌었으면 로그인 화면으로, 서버가 준비됐으면 비밀번호 로그인으로
@@ -4257,6 +4280,7 @@
     tickT = setInterval(tick, 1000); tick();
     lvT = setInterval(meterTick, 250);
     registerSW();
+    al('boot');
     if (S.set.onboarded) persist();
     // 올리기가 끝나도 글을 치는 중이면 화면을 다시 그리지 않는다(치던 칸이 사라지고 키보드가 닫힌다). 검토 화면은 입력이 끝난 뒤에 그린다.
     NG.Live.onChange = function () { if (cur.name === 'review' && (sheetOpen || typing())) ui.staleReview = true; else if ((cur.name === 'member' || cur.name === 'review') && !typing()) render(true); };
