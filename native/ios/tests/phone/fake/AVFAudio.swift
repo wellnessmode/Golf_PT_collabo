@@ -52,7 +52,8 @@ public final class AVAudioSession {
     private var now: AVAudioSessionPortDescription? { held ?? ports.first { $0.uid == preferred?.uid } ?? ports.last }
     public var preferredInput: AVAudioSessionPortDescription? { preferred }
     public var availableInputs: [AVAudioSessionPortDescription]? { ports }
-    public var currentRoute: AVAudioSessionRouteDescription { AVAudioSessionRouteDescription(inputs: now.map { [$0] } ?? []) }
+    public var blank = false               // 듣기 시작하기 전에는 어떤 마이크인지 알려 주지 않는다
+    public var currentRoute: AVAudioSessionRouteDescription { AVAudioSessionRouteDescription(inputs: blank && fk.running == 0 ? [] : now.map { [$0] } ?? []) }
     public var maximumInputNumberOfChannels: Int { now?.most ?? 0 }
     public var inputNumberOfChannels: Int { Int(fk.inCh) }
     public var sampleRate: Double { fk.hwRate }

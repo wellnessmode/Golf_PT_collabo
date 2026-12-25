@@ -77,6 +77,7 @@ struct Dice { var x: UInt64; mutating func roll(_ n: Int) -> Int { x &+= 0x9E37_
 func chaos(_ seed: UInt64) {
     var d = Dice(x: seed), busy = "", out = false; if d.roll(2) == 0 { setenv("HARD", "1", 1) }; if seed % 5 == 2 { setenv("START", "0.3", 1) }
     s.hush = [1, 4].contains(seed % 7); let late = [2, 4].contains(seed % 7)       // 채널 수나 마이크가 늦게, 때로는 아무 말 없이 바뀌는 폰
+    s.blank = seed % 7 == 5; if s.blank { s.hush = false }
     s.strict = d.roll(3) > 0; s.lazy = d.roll(2) == 0; if d.roll(2) == 0 { s.ports.append(usb) }
     expect(start(), "켜져야 한다"); let end = Date().addingTimeInterval(45)
     while Date() < end {
@@ -104,7 +105,7 @@ func chaos(_ seed: UInt64) {
     stop(); rest(1); expect(fk.running == 0 && fk.active == 0, "끄면 마이크를 놓아야 한다(\(fk.running), \(fk.active))")
 }
 
-s.strict = opt.contains("strict"); s.otherPlaying = opt.contains("music"); let bg = opt.contains("bg")
+s.strict = opt.contains("strict"); s.blank = opt.contains("blank"); s.otherPlaying = opt.contains("music"); let bg = opt.contains("bg")
 Sleep.watch()
 DispatchQueue.global().async {
     rec.front(true)
@@ -121,7 +122,7 @@ DispatchQueue.global().async {
         s.ports.append(opt.contains("two") ? usb : one); expect(start(), "켜져야 한다"); rest(3); lock(); rest(2); let n = fkMark(); pull(); rest(0.75); say("시스템이 앞의 유닛을 끔"); fkKill(n); rest(7)
         if env["HARD"] == nil { whole(0.6, nil) } else { print(stamp(), "  [지금]", line(state()), "울린 알림 \(Box.out)"); expect(Box.out.contains("cut1"), "새로 켜는 것을 iOS 가 모두 거절하면 알리기라도 해야 한다") }
     case "call":            // 잠근 채 통화가 끝난다
-        expect(start(), "켜져야 한다"); rest(3); lock(); rest(1); ring(); rest(6); hangUp(num("DELTA", 0.2)); rest(5); whole(8, ["start", "back"])
+        expect(start(), "켜져야 한다"); rest(3); lock(); rest(1); ring(); rest(6); expect(state()?.label == "아이폰 마이크", "끊긴 동안 마이크 이름이 사라졌다"); hangUp(num("DELTA", 0.2)); rest(5); whole(8, ["start", "back"])
     case "longcall":        // 통화가 길어 앱이 잠들었다가, 끝나면 시스템이 깨운다
         expect(start(), "켜져야 한다"); rest(3); lock(); rest(2); ring(); rest(40); expect(Sleep.on, "통화하는 동안 앱이 잠들어야 한다"); print("  울린 알림 \(Box.out), 예약한 알림 \(Box.pending)")
         expect(Box.out == ["cut1"] && Box.pending == ["cut2", "cut3", "cut4", "over"], "잠들기 전에 모두 예약해 두어야 한다"); hangUp(0.3); rest(8); whole(43, ["start", "back"]); expect(!Box.pending.contains { $0.hasPrefix("cut") }, "이어지면 거둔다")
@@ -138,7 +139,9 @@ DispatchQueue.global().async {
         if opt.contains("open") { for _ in 0 ..< 4 { s.rerouted(); rest(0.3) }; whole(); unlock(); rest(3) }     // 잠근 동안에는 새것이 모두 거절되고, 앱을 열면 된다
         whole(); both()
     case "plugged":         // 처음부터 꽂고 켠다
-        s.lazy = opt.contains("lazy"); s.hush = opt.contains("hush"); if opt.contains("held") { s.held = s.ports[0] }; s.ports.append(usb); expect(start(), "켜져야 한다"); rest(5); whole(); both()
+        s.lazy = opt.contains("lazy"); s.hush = opt.contains("hush"); if opt.contains("held") { s.held = s.ports[0] }
+        if !opt.contains("none") { s.ports.append(usb) }; expect(start(), "켜져야 한다"); rest(7); whole(); if !opt.contains("none") { both() }
+        print("  켠 유닛 \(fkMark())개"); expect(fkMark() <= (s.lazy || opt.contains("held") ? 3 : 1), "까닭 없이 마이크를 새로 잡았다")
     case "flap":            // 꽂는 자리가 헐거워 짧게 여러 번 바뀐다
         expect(start(), "켜져야 한다"); rest(2); if bg { lock(); rest(1) }
         for _ in 0 ..< 5 { plug(usb); rest(0.12); pull(); rest(0.09) }

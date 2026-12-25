@@ -51,10 +51,10 @@ for tag, env in (('', {}), ('-hard', {'HARD': '1'})):
     add('앞의것이꺼짐' + tag, 'dies', 'strict', **env); add('앞의것이꺼짐-두채널' + tag, 'dies', 'two', 'strict', **env)
     for d in ('0', '0.1', '0.2', '0.35', '0.5'): add(f'통화끝-{d}' + tag, 'call', 'strict', SLOW='0.35', DELTA=d, **env)
     add('바꿔듣기' + tag, 'swap', 'bg', 'strict', **env); add('새것이조용' + tag, 'newdead', 'strict', **env)
-add('수신기빠짐-40초', 'unplug', 'strict', 'long'); add('긴통화', 'longcall', 'strict'); add('긴통화-음악', 'longcall', 'music')
+add('수신기빠짐-40초', 'unplug', 'strict', 'long'); add('긴통화', 'longcall', 'strict'); add('통화-이름모름', 'call', 'strict', 'blank'); add('수신기빠짐-이름모름', 'dies', 'two', 'strict', 'blank'); add('긴통화-음악', 'longcall', 'music')
 add('켜는중끊김', 'startcut'); add('소리기능다시시작', 'reset'); add('44100-켜기', 'rate'); add('44100-도중', 'rate', 'mid')
 for b in ((), ('bg', 'strict')): add('꽂음' + '-잠금' * bool(b), 'plug', *b); add('늦게두채널' + '-잠금' * bool(b), 'plug', 'lazy', *b); add('헐거운자리' + '-잠금' * bool(b), 'flap', *b)
-add('꽂음-잠금-열기', 'plug', 'bg', 'strict', 'open', HARD='1'); add('처음부터꽂음', 'plugged'); add('처음부터꽂음-늦게두채널', 'plugged', 'lazy');
+add('꽂음-잠금-열기', 'plug', 'bg', 'strict', 'open', HARD='1'); add('폰마이크', 'plugged', 'none'); add('폰마이크-늦게아는이름', 'plugged', 'none', 'blank'); add('처음부터꽂음', 'plugged'); add('처음부터꽂음-늦게아는이름', 'plugged', 'blank'); add('처음부터꽂음-늦게두채널', 'plugged', 'lazy');
 for k in ('0.2', '0.4'): add(f'켜는데{k}초', 'plugged', 'lazy', START=k); add(f'켜는데{k}초-도중', 'plug', 'lazy', START=k); add(f'켜는데{k}초-잠금', 'plug', 'lazy', 'bg', 'strict', START=k)
 for k in ('0', '0.2', '0.4'): add(f'마이크늦게바뀜-{k}', 'plugged', 'held', START=k); add(f'마이크늦게바뀜-조용히-{k}', 'plugged', 'held', 'hush', START=k); add(f'채널늦게-조용히-{k}', 'plugged', 'lazy', 'hush', START=k); add(f'채널늦게-조용히-도중-{k}', 'plug', 'lazy', 'hush', START=k)
 add('바꿔듣기-화면', 'swap'); add('새것이조용-화면', 'newdead', 'fg')

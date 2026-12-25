@@ -213,7 +213,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         next = nil; opening = false
         if let old = mic { drain(); both = heard; mic = nil; gear.rest(old) }
         guard logic.on || ask != nil else { gear.close(o.mic); return }      // 꺼내다가 저장하지 못해 그만두었다
-        mic = o.mic; base = o.base; channels = o.channels; openedAt = Self.ms(); lost = 0; first = true
+        mic = o.mic; base = o.base.isEmpty ? o.route.id : o.base; channels = o.channels; openedAt = Self.ms(); lost = 0; first = true
         if o.route != route { route = o.route; if logic.on { act([.tell]) } }
     }
     /// 새 마이크에서 첫 소리가 왔는지 본다. 2초가 지나도 오지 않으면 앞의 것으로 계속 듣는다.
@@ -513,6 +513,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private func look() { if logic.on || ask != nil { gear.rechoose(nil) { r, ch in self.core.async { self.rerouted(r, ch) } } } }
     private func rerouted(_ r: Route, _ ch: Int) {
         guard logic.on || ask != nil else { return }
+        if r.id.isEmpty, !logic.cut.isEmpty { return }        // 듣는 것이 없는 동안에는 어떤 마이크인지 알려 주지 않기도 한다. 앞의 이름을 그대로 둔다
         let new = r.id != route.id
         if new { turns = 0 }
         if r != route { route = r; Log.note("마이크 바뀜 바깥 \(r.ext) 채널 \(ch)"); act([.tell]) }
