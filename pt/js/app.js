@@ -47,8 +47,8 @@
   }
   // 혼자 말한 녹음(말로 기록·말로 정리·마이크 점검)에는 말한 사람 표시가 필요 없다
   function plainTx(t) { return String(t || '').replace(/(^|\s)[A-Z]:\s/g, '$1').trim(); }
-  // 그 회원의 동의로 쓸 수 있는 받아쓰기 길: 'v5' 서버가 정한 차례(5판) · '' ElevenLabs, Groq(4판) · 'groq' Groq 로만(그보다 앞선 판)
-  function sttEng(m) { return has(M, 'sttEng') ? M.sttEng(m) : 'groq'; }
+  // 그 회원의 동의로 쓸 수 있는 받아쓰기 길: 'v5' 서버가 정한 차례(5판) · '' ElevenLabs, Groq(4판) · 'groq' Groq 로만(그보다 앞선 판). at = 녹음을 시작한 때
+  function sttEng(m, at) { return has(M, 'sttEng') ? M.sttEng(m, at) : 'groq'; }
   // 새 문구로 서명하면 더 정확한 받아쓰기를 쓰게 되는 회원인가. 저장 서버에 그 엔진이 정말 있을 때만 그렇다(마지막으로 안 값. 모르면 아니라고 본다)
   function sttGain(m) { try { return has(M, 'sttGain') && has(AI, 'caps') && M.sttGain(m, AI.caps().stt); } catch (e) { return false; } }
   // 녹음에 동의한 회원인가. 아니면 이 회원의 것은 받아쓰기·AI 업체로 아무것도 보내지 않는다(트레이너 본인 목소리로 하는 마이크 점검은 빼고).
@@ -560,8 +560,7 @@
     if (!ui.csEnd) { csCheck(); if (!ui.csEnd) { toast('동의 글을 끝까지 내려 읽어 주세요.', 'warn', 3500); return; } }
     if (!c || !c._ink) { toast('회원 서명이 필요합니다. 서명 칸에 서명해 주세요.', 'warn', 3500); return; }
     var sig = ''; try { sig = c.toDataURL('image/png'); } catch (e) { }
-    (ui.csWas = ui.csWas || {})[m.id] = { at: Date.now(), consent: m.consent };   // 서명하기 전에 녹음을 시작한 구간은 앞선 동의를 따른다(enqueue)
-    m.consent = { v: L.CONSENT_VER, rec: true, health: true, auto: true, media: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };
+    m.consent = { v: L.CONSENT_VER, was: M.consentVer(m), rec: true, health: true, auto: true, media: true, at: Date.now(), sig: sig, by: S.set.trainer || '' };   // was = 앞선 판(없었으면 0): 서명하기 전에 녹음을 시작한 구간은 그 판을 따른다(M.sttEng)
     if (m.consentWas) delete m.consentWas.page;   // 철회할 때 남겨 둔 주소 내용은 이제 쓰지 않는다
     var live = M.live(), mine = !!(live && live.memberId === m.id), start = !live && ui.csStart === m.id;
     M.putMember(m); ui.csEnd = false; ui.csStart = null;
@@ -881,9 +880,8 @@
     M.touchSession(s);
     if (document.visibilityState === 'hidden') M.flush();   // 화면이 꺼지며 넘어온 구간: 0.5초를 기다리지 않고 바로 저장한다
     info = slimInfo(info);
-    // 어느 업체로 보낼 수 있는지는 녹음한 때의 동의로 정해 구간에 적어 둔다. 녹음하는 사이에 새 문구로 서명했으면 그 구간은 앞선 동의를 따른다
-    var cw = ui.csWas && ui.csWas[s.memberId], who = cw && !(info && info.at >= cw.at) ? cw : M.member(s.memberId);
-    var it = { id: U.uid('a'), sessionId: sid, seq: s.seq, blob: blob, at: Date.now(), tries: 0, net: 0, eng: sttEng(who), info: info };
+    // 어느 업체로 보낼 수 있는지는 녹음한 때의 동의로 정해 구간에 적어 둔다. 녹음하는 사이에 새 문구로 서명했으면 그 구간은 앞선 동의를 따른다(시작한 때를 모르면 10분 전으로 본다)
+    var it = { id: U.uid('a'), sessionId: sid, seq: s.seq, blob: blob, at: Date.now(), tries: 0, net: 0, eng: sttEng(M.member(s.memberId), (info && info.at) || Date.now() - 600000), info: info };
     keepAudio(it);
     // 소리 크기 막대가 '소리가 전혀 없었다'고 한 구간: 녹음된 파일을 직접 풀어 보고 정말 무음일 때만 보내지 않는다.
     // 풀지 못했거나 조금이라도 애매하면 평소처럼 보낸다(막대가 고장 나서 실제 녹음을 버리는 일이 없게).

@@ -268,6 +268,29 @@ test('v5: MAI 가 녹음 형식을 받지 않으면 같은 구간을 WAV 로 한
   // 이미 WAV 인 소리는 바꾸지 않는다
   const rec3 = recOf(60); fresh({ local: { ngpt_stt: day(1) }, ver: V5(), rec: rec3, on: () => GROQ('가나다라', FMT) }); await AI.stt(wavOf(3), { eng: 'v5' }); assert.deepStrictEqual([sent(), rec3.n], [['v5:wav'], 0]);
 });
+test('v5: MAI 가 거절하지 않고 긴 구간을 거의 못 읽었으면 WAV 로 하루에 한 번 견주어 본다', async () => {
+  const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+  const LONG = '스쿼트 이십 킬로 열두 개 네 세트 하겠습니다', SHORT = '한 세트 더요', opt = { eng: 'v5', ms: 180000 }, mai = (t, dur) => MAI(t, { dur });
+  try {
+    // 녹음 그대로는 빈 글, WAV 는 제대로: 그 글을 쓰고 다음 구간은 처음부터 WAV
+    fresh({ ver: V5(), rec: recOf(180), on: (c) => (isWavBody(c) ? mai(LONG, 180) : mai('', 180)) });
+    assert.deepStrictEqual([(await AI.stt(blob(), opt)).text, (await AI.stt(blob(), opt)).text, sent()], [LONG, LONG, ['v5:raw', 'v5:wav', 'v5:wav']]);
+    // 앞부분 40초만 읽었다: 그럴듯한 글이 있어도 견주어 본다
+    fresh({ ver: V5(), rec: recOf(180), on: (c) => (isWavBody(c) ? mai(LONG + ' ' + LONG, 180) : mai(LONG, 40)) });
+    assert.deepStrictEqual([(await AI.stt(blob(), opt)).text, sent()], [LONG + ' ' + LONG, ['v5:raw', 'v5:wav']]);
+    // 그냥 조용한 구간: WAV 도 같다 → 먼저 받은 답을 쓰고, 오늘은 더 견주지 않는다. 내일 한 번 더
+    let quiet = true; const rec = recOf(180); fresh({ ver: V5(), rec, on: () => mai(quiet ? SHORT : LONG, 180) });
+    for (let i = 0; i < 3; i++) assert.strictEqual((await AI.stt(blob(), opt)).text, SHORT); assert.deepStrictEqual(sent(), ['v5:raw', 'v5:wav', 'v5:raw', 'v5:raw']); assert.strictEqual(mem().wav, undefined);
+    shift = 25 * 3600000; await AI.stt(blob(), opt); assert.deepStrictEqual(sent().slice(4), ['v5:raw', 'v5:wav']);
+    // 녹음 그대로도 잘 읽는 것을 보았으면 조용한 구간을 의심하지 않는다. 앞부분만 읽은 것은 그래도 견준다
+    quiet = false; await AI.stt(blob(), opt); quiet = true; shift = 72 * 3600000; await AI.stt(blob(), opt); assert.deepStrictEqual(sent().slice(6), ['v5:raw', 'v5:raw']);
+    G.fetch = ((f) => async (u, i) => { calls.push({ u: String(u), raw: i.body }); return mai(SHORT, 30); })(G.fetch); await AI.stt(blob(), opt); assert.deepStrictEqual(sent().slice(8), ['v5:raw', 'v5:wav']);
+    // 견주다 실패해도 먼저 받은 답은 그대로다
+    fresh({ ver: V5(), rec: recOf(180), on: (c) => { if (isWavBody(c)) throw new TypeError('x'); return mai(SHORT, 180); } }); assert.deepStrictEqual([(await AI.stt(blob(), opt)).text, mem().wav], [SHORT, undefined]);
+    // 음성 메모와 점검 녹음(길이를 넘기지 않거나 짧다), MAI 가 아닌 엔진의 짧은 글은 견주지 않는다
+    for (const [o, a] of [[{ eng: 'v5' }, () => mai(SHORT, 3)], [{ eng: 'v5', ms: 20000 }, () => mai('', 20)], [opt, () => GROQ(SHORT, [{ k: 'mai', st: 500 }])]]) { fresh({ ver: V5(), rec: recOf(180), on: a }); await AI.stt(blob(), o); assert.deepStrictEqual(sent(), ['v5:raw']); }
+  } finally { Date.now = real; }
+});
 test('v5: WAV 로 다시 보낸 것이 잘못돼도 먼저 받은 글을 잃지 않는다', async () => {
   const first = '스쿼트 이십 킬로 열두 개', two = async (second, rec) => {
     fresh({ ver: V5(), rec: rec || recOf(60), on: (c) => (isWavBody(c) ? second(c) : GROQ(first, FMT)) });

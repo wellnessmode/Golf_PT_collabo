@@ -13,8 +13,9 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
   const { page, ok, eq, step } = t;
   t.secrets.texts = [SAID, HEARD]; t.script.mai = 'ok'; t.script.stt = []; t.script.sttDefault = { text: SAID, mai: HEARD };
   t.script.organize = [{ json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }];
-  const at = Date.now() - 30 * D.DAY;
-  await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at)] });
+  const now = Date.now(), at = now - 30 * D.DAY, old = D.session17('s_old', 'm_c', 0, { status: 'draft', aiState: '', entries: [], tx: [], seq: 3 }), left = (q, eng) => Object.assign({ id: 'a_' + q, sessionId: 's_old', seq: q, at: now - 3600000 + q, bytes: 5000, info: null }, eng === undefined ? {} : { eng });
+  await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) }), D.member17('m_c', '이회원', { consent: D.consent(5, at) })],
+    sessions: [old], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at), D.added('m_c', 20, at)], audio: [left(1, 'v5'), left(2, ''), left(3)] });
 
   const sent = () => t.requests('stt').filter((r) => r.size);
   const caps = () => page.evaluate(async () => { const s = (await window.NG.AI.capsLoad(true)).stt; return [s.v, s.order]; });
@@ -32,17 +33,20 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
     return page.evaluate(() => (document.querySelector('#sheet-root [data-act="startOld"]') ? 'sheet' : 'lesson'));
   };
   // 이미 시작한 수업에서 조금 녹음하고 끝낸다. 보낸 것마다 [길, WAV 인가], 저장된 글과 엔진
-  const lesson = async (wait) => {
+  const lesson = async (o) => {   // during = 녹음하는 사이에 할 일, hold = 받아쓰기를 기다리지 않는다
     await t.wait(() => window.NG.Rec.isOn(), null, 10000, '녹음 켜짐');
     const sid = await page.evaluate(() => window.NG.M.live().id), n = sent().length;
     const note = await page.evaluate(() => /예전 동의 문구라 기존 받아쓰기로/.test(document.querySelector('#recbar').textContent));
-    await t.segAge(2200); await t.endLesson();
-    if (wait === false) return { sid, n };
-    await t.until(() => sent().length > n, 15000, '녹음 보내기');
+    await t.segAge(2200); if (o && o.during) await o.during(); await t.endLesson();
+    await t.until(() => sent().length > n, 15000, '녹음 보내기'); if (o && o.hold) return { sid };
     await t.wait((id) => !window.NG.pendingOf(id), sid, 20000, '받아쓰기 끝');
     return { sid, note, req: sent().slice(n).map((r) => [r.eng, r.head === 'RIFF']), tx: (await t.s(sid)).tx.map((x) => [x.t.replace(/^[AB]: /, ''), x.eng]) };
   };
   const mem = () => page.evaluate(() => JSON.parse(localStorage.getItem('ngpt_stt') || '{}'));
+
+  step('지난번에 보내지 못한 녹음: 구간마다 녹음할 때 적어 둔 길로');
+  await t.wait(() => !window.NG.pendingOf('s_old'), null, 15000, '밀린 구간 셋');
+  eq([sent().map((x) => x.eng), (await t.s('s_old')).tx.map((x) => x.eng)], [['v5', '', ''], [MAI, L3, L3]], '적어 둔 것이 없는 구간(예전 앱)은 5판 회원이어도 새 차례로 보내지 않는다');
 
   step('연결 상태: 받아쓰는 차례와, 새 동의가 있어야 하는 엔진');
   eq(await caps(), [2, ['mai', 'scribe', 'large', 'turbo']], '서버가 알린 차례'); await t.fastSegments();
@@ -57,14 +61,21 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
   let r = await lesson(); eq([r.note, r.req, r.tx], [true, [['', false]], [[SAID, L3]]], '“기존 받아쓰기로 시작”: 새 차례로 보내지 않고 지금까지처럼 받아쓴다');
   eq(await tap('m_a'), 'lesson', '같은 날 다시 묻지 않는다');
 
-  step('그 수업에서 보내지 못한 녹음은, 나중에 5판에 서명해도 녹음한 때의 동의를 따른다');
+  step('수업 중에 새 문구로 서명해도, 그 전에 녹음을 시작한 구간은 앞선 동의를 따른다(보내지 못해 앱을 다시 열어도)');
   t.okNet.push(['/stt', 'net']); t.script.sttDefault = { abort: true };
-  r = await lesson(false); await t.until(() => sent().length > r.n, 15000, '보내기(실패)');
-  await t.go('#/member/m_a'); await t.consent('m_a');
-  eq([await page.evaluate(() => window.NG.M.member('m_a').consent.v), (await t.db('audio')).map((x) => [x.sessionId === r.sid, x.eng])], [5, [[true, '']]], '5판에 서명했고, 저장된 구간에는 앞선 동의의 길이 적혀 있다');
+  r = await lesson({ hold: true, during: async () => {
+    await page.locator('#recbar a[href^="#/consent/"]').click(); await page.waitForSelector('#sign'); await t.consent('m_a');
+    await t.wait(() => /^#\/lesson\//.test(location.hash) && !!document.querySelector('#recbar'), null, 8000, '서명한 뒤 수업 화면');
+    eq(await page.evaluate(() => { const c = window.NG.M.member('m_a').consent; return [c.v, c.was, window.NG.Rec.isOn(), /예전 동의 문구/.test(document.querySelector('#recbar').textContent)]; }), [5, 4, true, false], '앞선 판을 함께 적어 둔다. 녹음은 이어지고, 녹음 줄의 안내는 없어진다');
+    await t.sleep(500);   // 바로 앞에 누른 “동의하고 시작”과 같은 자리의 “수업 종료”를 곧바로 누르면 앱이 두 번 톡톡 누른 것으로 보고 무시한다
+  } });
+  eq((await t.db('audio')).map((x) => [x.sessionId === r.sid, x.eng]), [[true, '']], '저장된 구간에 앞선 동의의 길이 적혀 있다');
   t.script.sttDefault = { text: SAID, mai: HEARD }; let n = sent().length; await t.reload(); await t.fastSegments();
   await t.until(() => sent().length > n, 20000, '앱을 다시 열면 이어서 보낸다'); await t.wait((id) => !window.NG.pendingOf(id), r.sid, 10000, '받아쓰기 끝');
   eq([sent().slice(n).map((x) => x.eng), (await t.s(r.sid)).tx.map((x) => x.eng)], [[''], [L3]], '새 업체로 보내지 않았다');
+  n = sent().length; await page.evaluate(async (sid) => { for (const d of [-1000, 1000]) await window.NG._t.enqueue(sid, new Blob([new Uint8Array(5000)], { type: 'audio/webm' }), { at: window.NG.M.member('m_a').consent.at + d, ms: 3000 }); }, r.sid);
+  await t.until(() => sent().length >= n + 2, 15000, '늦게 넘어온 두 구간');
+  eq(sent().slice(n).map((x) => x.eng), ['', 'v5'], '앱을 다시 연 뒤에야 넘어온 구간도 녹음한 때의 동의를 따른다: 서명 앞의 것은 앞선 길, 뒤의 것은 새 차례');
 
   step('5판 회원: 서버가 정한 차례로 보내 MAI 가 받아쓴다');
   eq(await tap('m_a'), 'lesson', '더 묻지 않는다');

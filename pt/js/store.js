@@ -181,7 +181,12 @@
   // Microsoft MAI(OpenRouter 를 거쳐 감)로 보내도 되는지: 그 업체들이 적힌 5판 문구로 서명한 회원만
   M.sttMaiOk = function (m) { return M.consentVer(m) >= 5; };
   // 녹음 구간에 적어 두는 받아쓰기 길. 녹음할 때의 동의로 정하고 나중에 바꾸지 않는다: 'v5' 서버가 정한 차례(MAI 부터) · '' 4판까지의 길(ElevenLabs, Groq) · 'groq' Groq 로만
-  M.sttEng = function (m) { return M.sttMaiOk(m) ? 'v5' : M.sttNewOk(m) ? '' : 'groq'; };
+  // at = 녹음을 시작한 때. 지금 동의서에 서명하기 전에 시작한 녹음은 그때의 판(consent.was)을 따른다: 앱이 다시 열린 뒤에야 앞선 녹음이 넘어올 수도 있어서 동의에 함께 적어 둔다
+  M.sttEng = function (m, at) {
+    var c = m && m.consent, v = M.consentVer(m);
+    if (c && at < c.at && c.was >= 0) v = Math.min(v, c.was);
+    return v >= 5 ? 'v5' : v >= 4 ? '' : 'groq';
+  };
   // 새 문구로 다시 서명하면 더 정확한 받아쓰기를 쓰게 되는 회원인가. st = 저장 서버가 알려 준 받아쓰기 상태(AI.caps().stt): 그 엔진이 서버에 정말 있을 때만 다시 서명을 권한다
   M.sttGain = function (m, st) {
     function on(l, k) { return Array.isArray(l) && l.indexOf(k) >= 0; }

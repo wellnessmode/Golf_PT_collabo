@@ -185,6 +185,9 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     // 녹음 구간에 적어 두는 값: 그 회원이 서명한 문구에 적힌 업체까지만
     assert.deepStrictEqual(vs.map((v) => M.sttEng(cs(v))), ['groq', 'groq', 'groq', '', 'v5', 'v5']);
     assert.deepStrictEqual([M.sttEng(null), M.sttEng({ consent: null })], ['groq', 'groq']);
+    // 서명하기 전에 녹음을 시작한 소리는, 앱을 다시 연 뒤에 넘어와도 그때의 판(was)을 따른다. 앞선 판을 적어 두지 않은 예전 동의는 지금 판
+    const re = (v, was) => cs(v, { was: was }), old = T0 - 1;
+    assert.deepStrictEqual([[re(5, 4), old], [re(5, 3), old], [re(5, 0), old], [re(5, 5), old], [re(5, 4), T0], [re(5, 4)], [cs(4), old], [re(3, 5), old]].map((x) => M.sttEng(x[0], x[1])), ['', 'groq', 'groq', 'v5', 'v5', 'v5', '', 'groq']);
     // 4판으로 하던 것은 5판이 나와도 하나도 멈추지 않는다
     assert.deepStrictEqual([M.sttNewOk(cs(4)), M.liveLogOk(cs(4)), M.recOk(cs(4)), M.consentTimeRule(cs(4)), M.consentOld(cs(4)), M.consentOld(cs(5))], [true, true, true, false, true, false]);
     ok('sttMaiOk·sttEng: 5판 동의만 새 차례(v5)로, 4판은 지금 엔진(빈 값), 그 앞은 Groq 로만');

@@ -599,7 +599,7 @@
 
   // ---------- 새 차례(eng=v5): Microsoft MAI → ElevenLabs → Groq ----------
   // 이 기기가 받아쓰기에 대해 기억하는 것(회원에 관한 것은 없다):
-  //  wav = MAI 가 폰의 녹음 형식을 받지 않는 것을 안 때(그 뒤 7일은 WAV 로 바꿔 보낸다), bad = 바꾼 것도 잇달아 거절된 횟수, off = 그래서 바꾸기를 쉬는 때까지, tr = MAI 를 못 쓰는 까닭(잔액·열쇠)
+  //  wav = MAI 가 폰의 녹음 형식을 받지 않는 것을 안 때(그 뒤 7일은 WAV 로 바꿔 보낸다), raw = 반대로 녹음 그대로도 잘 읽는 것을 본 때, cmp = 두 가지를 견주어 본 때, bad = 바꾼 것도 잇달아 거절된 횟수, off = 그래서 바꾸기를 쉬는 때까지, tr = MAI 를 못 쓰는 까닭(잔액·열쇠)
   var own = {}, WAV_KEEP = 7 * 86400000, WAV_OFF = 86400000, WAV_MS = 20000, WAV_MAX = 20 * 1024 * 1024, SLOW_MS = 1800000;
   try { own = JSON.parse(g.localStorage.getItem('ngpt_stt') || '{}'); } catch (e) { }
   if (!isObj(own)) own = {};
@@ -611,7 +611,7 @@
   // 아이폰은 MP4, 안드로이드는 WebM 으로 녹음한다. MAI 가 그것을 받는지는 보내 보아야 안다. 그래서 녹음 그대로 먼저 보내고, 서버가 형식 때문에 거절된 것 같다고 하면(miss 의 fmt) 그때부터 이 기기는 WAV 로 바꿔 보낸다.
   // WAV 는 3분에 6MB 쯤이라 녹음 그대로보다 여러 배 크다. 바꾸기나 올리기가 잘 안 되면 언제든 녹음 그대로 보낸다(다음 엔진이 받아쓴다): 글이 늦어지거나 사라지는 것보다 낫다.
   var wavBusy = null, wavRest = 0, slowN = 0, slowTill = 0;   // wavBusy = 지금 풀고 있는 것, wavRest = 매달린 것이 있어 새로 풀지 않는 때까지
-  function wavKnown() { return Math.abs(Date.now() - (Number(own.wav) || 0)) < WAV_KEEP; }
+  function since(k, ms) { return Math.abs(Date.now() - (Number(own[k]) || 0)) < ms; }
   function wavCan(blob) { return !/wav/i.test(blob.type) && !!NG.Rec && typeof NG.Rec.wav === 'function' && Date.now() >= slowTill && !(own.off > Date.now() && own.off < Date.now() + 2 * WAV_OFF); }
   // 바꾼 파일을 보내도 되는가: 너무 크지 않고, 녹음한 시간(ms)에 견주어 뭉텅 잘리지 않았는가(앞부분만 풀렸는데 그것을 보내면 뒤의 말이 소리 없이 사라진다)
   async function wavFit(w, ms) {
@@ -651,6 +651,15 @@
     if (own.bad >= 3) { own.bad = 0; own.off = Date.now() + WAV_OFF; }
     if (own.bad !== was) saveOwn();
   }
+  // MAI 가 폰의 녹음을 제대로 읽지 못하고도 거절하지 않을 수 있다(빈 글, 앞부분만 읽은 글). 1분이 넘는 구간인데 읽은 길이가 녹음의 절반도 안 되거나 글이 거의 없으면 WAV 로 한 번 견주어 본다.
+  // 글이 거의 없는 것은 그냥 조용한 구간일 때가 많다: 이 기기의 녹음을 잘 읽는 것을 7일 안에 보았으면 견주지 않고, 견주더라도 하루에 한 번만 한다
+  function rawDoubt(r, ms) {
+    if (!isMai(r.engine) || !(ms >= 60000)) return false;
+    var part = r.dur > 0 && r.dur * 1000 < ms * 0.5, few = r.text.length < 15;
+    if (!part && !few) { if (!since('raw', 86400000)) { own.raw = Date.now(); saveOwn(); } return false; }
+    if ((!part && since('raw', WAV_KEEP)) || since('cmp', 86400000)) return false;
+    own.cmp = Date.now(); saveOwn(); return true;
+  }
   // MAI·ElevenLabs 를 잔액이나 열쇠 때문에 건너뛰었으면 적어 둔다. 그 엔진이나 차례에서 더 앞인 엔진이 다시 받아쓰면 지운다
   function sttNote(miss, engine) {
     var o = v5Order(), was = isObj(own.tr) ? own.tr : null, i = o.indexOf(engKey(engine));
@@ -682,7 +691,7 @@
       slowN = 0; wavSaid(x.miss || [], x.engine); return x;
     }
     if (o.indexOf('mai') < 0 || !wavCan(blob)) return send(blob);
-    if (wavKnown()) {
+    if (since('wav', WAV_KEEP)) {
       w = await toWav(blob, ms);
       if (!w) return send(blob);
       try { return await sendWav(w); }
@@ -693,13 +702,19 @@
       }
     }
     try { r = await send(blob); } catch (e2) { er = e2; }
-    if (!((r || er).miss || []).some(function (x) { return x.k === 'mai' && x.fmt; })) { if (er) throw er; return r; }
-    own.wav = Date.now(); saveOwn();
+    var no = ((r || er).miss || []).some(function (x) { return x.k === 'mai' && x.fmt; });
+    if (no) { own.wav = Date.now(); saveOwn(); }
+    else if (er) throw er;
+    else if (!rawDoubt(r, ms)) return r;
     w = await toWav(blob, ms);
     if (w) {
-      // 글을 넘기기 전에 WAV 로 한 번 더. MAI 가 받아썼을 때만 그 글을 쓰고, 아니면 먼저 받은 글을 쓴다
-      try { r2 = await sendWav(w); if (!r || (isMai(r2.engine) && (r2.text || !r.text))) return r2; }
-      catch (e3) { if (er && !e3.bad) er = e3; }   // 둘 다 실패했으면 나중 것을 말한다. 다만 '못 쓰는 파일'이라는 말은 둘 다 그럴 때만 믿는다(대기열이 녹음을 지운다)
+      // 글을 넘기기 전에 WAV 로 한 번 더. MAI 가 받아썼을 때만 그 글을 쓰고, 아니면 먼저 받은 글을 쓴다.
+      // 견주어 본 것이면(거절한 것은 아니다) 글이 뚜렷이 늘었을 때만 바꾸고, 그때부터 이 기기는 WAV 로 보낸다
+      try {
+        r2 = await sendWav(w);
+        if (!r || (isMai(r2.engine) && no && (r2.text || !r.text))) return r2;
+        if (isMai(r2.engine) && !no && r2.text.length >= r.text.length + 15) { own.wav = Date.now(); saveOwn(); return r2; }
+      } catch (e3) { if (er && !e3.bad) er = e3; }   // 둘 다 실패했으면 나중 것을 말한다. 다만 '못 쓰는 파일'이라는 말은 둘 다 그럴 때만 믿는다(대기열이 녹음을 지운다)
     }
     if (er) throw er;
     return r;
