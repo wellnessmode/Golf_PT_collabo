@@ -29,6 +29,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
     private var page: JavaScriptReplyProxy? = null
     private val files = Executors.newSingleThreadExecutor()
     private val packs = Executors.newSingleThreadExecutor()
+    private val asks = Executors.newSingleThreadExecutor()
     private val keep = Keep(File(a.filesDir, "keep")) { a.filesDir.usableSpace }
     private var closed = false
 
@@ -45,7 +46,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
         WebViewCompat.addDocumentStartJavaScript(web, js, origins)
     }
 
-    fun close() { closed = true; page = null; files.shutdown(); packs.shutdown() }
+    fun close() { closed = true; page = null; files.shutdown(); packs.shutdown(); asks.shutdown() }
 
     /** 앱이 먼저 알리는 것. d 는 JSON 글 */
     fun tell(ev: String, d: String) = post(page, "{\"ev\":${JSONObject.quote(ev)},\"d\":$d}")
@@ -77,7 +78,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
     private fun go(m: String, x: JSONObject, q: Ask) {
         when (m) {
             "hello" -> {}
-            "info" -> q.run { info().toString() }
+            "info" -> asks.execute { val w = Wrist.info(a); a.runOnUiThread { q.run { info(w).toString() } } }      // 워치를 묻는 일은 늦을 수 있어 화면 실 밖에서 한다
             "ask" -> when (x.optString("what")) {
                 "mic" -> a.allow(Manifest.permission.RECORD_AUDIO) { q.ok(JSONObject().put("state", if (it) "ok" else "no")) }
                 "notif" -> if (Build.VERSION.SDK_INT < 33) q.ok(JSONObject().put("state", if (notif() == "ok") "ok" else "no"))
@@ -131,7 +132,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
         return if (on) "ok" else if (Build.VERSION.SDK_INT >= 33 && a.askable(Manifest.permission.POST_NOTIFICATIONS)) "ask" else "no"
     }
 
-    private fun info(): JSONObject = JSONObject()
+    private fun info(watch: JSONObject?): JSONObject = JSONObject()
         .put("ver", BuildConfig.VERSION_NAME).put("build", BuildConfig.VERSION_CODE).put("os", "android").put("osVer", Build.VERSION.RELEASE).put("model", Build.MODEL)
         .put("mic", if (a.has(Manifest.permission.RECORD_AUDIO)) "ok" else if (a.askable(Manifest.permission.RECORD_AUDIO)) "ask" else "no")
         .put("notif", notif())
@@ -139,7 +140,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
         .put("bat", if (a.getSystemService(ActivityManager::class.java).isBackgroundRestricted) "limited" else "ok")
         .put("free", a.filesDir.usableSpace.takeIf { it > 0 })                     // 폰에 남은 저장 공간(바이트). 재지 못하면(0) 넣지 않는다
         .put("batFree", a.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(a.packageName))
-        .put("watch", JSONObject.NULL)
+        .put("watch", watch ?: JSONObject.NULL)
         .put("sdk", Build.VERSION.SDK_INT).put("web", WebViewCompat.getCurrentWebViewPackage(a)?.versionName ?: "")
 
     private fun page(what: String): Intent = when (what) {

@@ -10,12 +10,14 @@ for k in NGPT_KEYSTORE NGPT_KEYSTORE_PASSWORD NGPT_BUILD; do [ -n "${!k:-}" ] ||
 [ -s "$NGPT_KEYSTORE" ] || { echo "열쇠 파일이 없습니다."; exit 1; }
 export NGPT_KEY_ALIAS=${NGPT_KEY_ALIAS:-upload}
 
-bash tools/gradle.sh :app:bundleRelease :app:assembleRelease
-aab=app/build/outputs/bundle/release/app-release.aab; apk=app/build/outputs/apk/release/app-release.apk
+bash tools/gradle.sh :app:bundleRelease :app:assembleRelease :wear:bundleRelease :wear:assembleRelease
 tools=$(ls -d "$ANDROID_HOME"/build-tools/36.*.* | sort -V | tail -1)
-jarsigner -verify "$aab" | grep -q '^jar verified' || { echo "AAB 의 서명이 맞지 않습니다."; exit 1; }
-"$tools/apksigner" verify "$apk" || { echo "APK 의 서명이 맞지 않습니다."; exit 1; }
-"$tools/aapt2" dump badging "$apk" | sed -n 1p | cut -d' ' -f1-4
-echo "올릴 파일: native/android/$aab ($(stat -c %s "$aab") 바이트)"
-echo "업로드 열쇠의 지문(Play Console 의 '업로드 키 인증서'와 같아야 한다):"
-keytool -printcert -jarfile "$aab" 2>/dev/null | grep -m1 'SHA256:' | tr -d ' \t'
+for m in app:폰 wear:워치; do
+  n=${m%%:*}; aab=$n/build/outputs/bundle/release/$n-release.aab; apk=$n/build/outputs/apk/release/$n-release.apk
+  jarsigner -verify "$aab" | grep -q '^jar verified' || { echo "$aab 의 서명이 맞지 않습니다."; exit 1; }
+  "$tools/apksigner" verify "$apk" || { echo "$apk 의 서명이 맞지 않습니다."; exit 1; }
+  echo "${m#*:}: 올릴 파일 native/android/$aab ($(stat -c %s "$aab") 바이트)"
+  "$tools/aapt2" dump badging "$apk" | sed -n 1p | cut -d' ' -f1-4
+done
+echo "업로드 열쇠의 지문(Play Console 의 '업로드 키 인증서'와 같아야 한다. 폰과 워치가 같아야 서로 말할 수 있다):"
+for n in app wear; do keytool -printcert -jarfile $n/build/outputs/bundle/release/$n-release.aab 2>/dev/null | grep -m1 'SHA256:' | tr -d ' \t'; done

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PT 수업일지</string>
+    <!-- 화면이 뜨기 전부터 검게. 꺼진 점이 많을수록 워치의 배터리가 덜 닳는다 -->
+    <style name="App" parent="android:Theme.DeviceDefault">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">@color/ac</item>
+    </style>
+</resources>
