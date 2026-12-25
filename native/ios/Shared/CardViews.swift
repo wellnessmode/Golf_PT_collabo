@@ -50,7 +50,7 @@ struct WatchCard: View {
                 CardRing(s: c.s, size: 44)
             } else {
                 CardLead(c: c, size: 34)
-                CardWords(c: c, big: 23, small: 15.5, watch: true)
+                CardWords(c: c, big: 21, small: 15.5, watch: true)
                 Spacer(minLength: 0)
             }
         }
@@ -68,9 +68,10 @@ struct CardWords: View {
             case .rec:
                 Text("PT 수업 녹음 중").font(.system(size: big * 0.85, weight: .semibold)).foregroundStyle(CardColor.white)
             case .cut:
+                // 진짜 카드 안의 시계는 남는 폭을 모두 차지하려 든다. 폭을 정해 두지 않으면 "녹음 멈춤"이 밀려 보이지 않는다(그림으로 뽑을 때는 드러나지 않는다).
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("녹음 멈춤").font(.system(size: big, weight: .bold)).foregroundStyle(CardColor.white)
-                    CardClock(from: c.s.cutAt ?? c.s.at, size: big * 0.66).foregroundStyle(CardColor.orange).layoutPriority(1)
+                    Text("녹음 멈춤").font(.system(size: big, weight: .bold)).foregroundStyle(CardColor.white).layoutPriority(1)
+                    CardClock(from: c.s.cutAt ?? c.s.at, size: big * 0.66).foregroundStyle(CardColor.orange).frame(width: big * 1.9, alignment: .leading)
                 }
                 Text(watch ? "폰에서 앱을 여세요" : "앱을 여세요").font(.system(size: small)).foregroundStyle(CardColor.gray)
             case .lost:

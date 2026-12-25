@@ -37,7 +37,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var visible = true, outAt = 0.0, full = false
     private let slow = DispatchQueue(label: "ng.sync", qos: .utility)      // 디스크까지 밀어 넣는 일. 오래 걸려도 녹음을 막지 않는다.
     private var tickAt = 0.0, syncing = false, chasing = false
-    private var syncO = 0, syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, zeroTries = 0
+    private var syncO = 0, syncT = 0.0             // 마지막 시각 표시: syncO 번째 샘플이 syncT 에 들어왔다
+    private var syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, zeroTries = 0
     private var l = [Float](repeating: 0, count: 9600), r = [Float](repeating: 0, count: 9600), m = [Float](repeating: 0, count: 9600)
     private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
 
@@ -282,7 +283,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
                 try store.begin(a.rid); try store.mark(a.rid, t: at, k: "start")
                 let from = store.info(a.rid)?.total ?? 0
                 try pcm.withUnsafeBufferPointer { try store.append(a.rid, $0) }
-                ask = nil; lastAt = end; syncO = from; syncAt = now; diskAt = now
+                ask = nil; lastAt = end; syncO = from; syncT = at; syncAt = now; diskAt = now
                 UserDefaults.standard.set(a.rid, forKey: Recorder.last)
                 meter.since(now); pcm.withUnsafeBufferPointer { meter.add($0, at: at) }
                 act(logic.begin(a.rid, a.plan, now: now))
@@ -293,14 +294,18 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             guard logic.on else { return }
             let rid = logic.rid
             if !logic.cut.isEmpty {
-                try store.mark(rid, t: at, k: "back"); syncO = store.info(rid)?.total ?? 0
+                try sync(rid, at, "back")
                 let a = logic.back(at: at, now: now); tries = 0; hold(false)
                 Log.note("다시 이어짐, 빠진 시간 \(Int(logic.gap))ms")
                 lastAt = end; act(a)
-            } else if abs(at - lastAt) > 250 {     // 끊겼다고 하기에는 짧지만 소리가 빠졌다
-                try store.mark(rid, t: at, k: at - lastAt > 1000 ? "back" : "sync"); syncO = store.info(rid)?.total ?? 0
-                Log.note("소리가 \(Int(at - lastAt))ms 빠짐")
-            } else if let t = store.info(rid)?.total, t - syncO >= Sound.rate * 600 { try store.mark(rid, t: at, k: "sync"); syncO = t }
+            } else {
+                // 끊겼다고 하기에는 짧지만 소리가 빠졌거나, 조금씩 빠진 것(마이크의 시계가 폰과 조금 다른 것도)이 쌓였으면 시각을 다시 적는다. 그 밖에는 10분마다.
+                let n = (store.info(rid)?.total ?? 0) - syncO, off = at - syncT - Double(n) * 1000 / Double(Sound.rate)
+                if abs(at - lastAt) > 250 || abs(off) > 250 {
+                    try sync(rid, at, at - lastAt > 1000 ? "back" : "sync")
+                    Log.note("소리가 \(Int(at - lastAt))ms 빠짐, 모두 \(Int(off))ms")
+                } else if n >= Sound.rate * 600 { try sync(rid, at, "sync") }
+            }
             try pcm.withUnsafeBufferPointer { b in
                 try store.append(rid, b)
                 let was = meter.real; meter.add(b, at: at); lastAt = end
@@ -310,6 +315,10 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             Log.note("저장 실패 \(error)")
             if let a = ask { store.finish(a.rid); fail("err", "폰에 저장하지 못했습니다") } else if logic.cut.isEmpty { full = true; diskAt = now; cut("err") }
         }
+    }
+
+    private func sync(_ rid: String, _ at: Double, _ k: String) throws {
+        try store.mark(rid, t: at, k: k); syncO = store.info(rid)?.total ?? 0; syncT = at
     }
 
     // ---- 끊김과 끝 ----
