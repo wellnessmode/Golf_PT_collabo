@@ -149,8 +149,8 @@ check('부르는 이름 ' + Object.keys(calls).length + '가지가 모두 만들
 const CONTRACT = {
   AI: ['stt', 'organize', 'plan', 'caps', 'capsLoad', 'modelKey', 'setModelKey', 'modelUse', 'modelOk', 'checkStt', 'checkAi', 'checkAi2', 'periodSummary', 'available', 'info', 'loadBudget', 'usage', 'left', 'capMsg', 'putLog', 'delLog', 'probe', 'claude'],
   L: ['cleanStt', 'dedupeTx', 'turnsText', 'evNorm', 'evFind', 'isNameList', 'aiSchema', 'gateAi', 'composeAi', 'performed', 'entryFb', 'reportReady', 'segmentsOf', 'txQuality', 'prevSets', 'memberStats', 'planInput', 'normalizePlan', 'normalizeAi'],
-  Rec: ['start', 'stop', 'isOn', 'error', 'level', 'levelInfo', 'inputInfo', 'needTap', 'heal', 'gapMs', 'log', 'test', 'testInfo', 'check', 'clipStart', 'clipStop', 'clipOn', 'setPref', 'pref', 'devices', 'onDevices', 'probeStart', 'probeStop'],
   Alert: ['can', 'on', 'off', 'test', 'later', 'begin', 'end', 'boot', 'sync', 'homeCard', 'barLine', 'setCard', 'draw'],
+  Rec: ['start', 'stop', 'isOn', 'error', 'level', 'levelInfo', 'inputInfo', 'needTap', 'heal', 'gapMs', 'log', 'test', 'testInfo', 'check', 'clipStart', 'clipStop', 'clipOn', 'setPref', 'pref', 'devices', 'onDevices', 'probeStart', 'probeStop'],
   M: ['addTx', 'sttNewOk', 'consentOld', 'reportPayload', 'livePayload'],
   V: ['recBar', 'aiCardHtml', 'aiStateHtml', 'entriesHtml', 'entryCard', 'undoneHtml', 'planEditHtml', 'txCardHtml', 'confirmCardHtml', 'review', 'settings', 'help', 'consent'],
   A: ['aiOk', 'aiNo', 'aiOkAll', 'susAdd', 'susDrop', 'recap', 'reopen', 'planAi', 'aiModel', 'recHeal', 'txSheet', 'micCheck', 'finalize', 'share', 'preview'], I: ['efb', 'sfield']

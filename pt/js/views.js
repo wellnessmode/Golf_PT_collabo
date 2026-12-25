@@ -14,9 +14,9 @@
   function has(o, k) { return !!o && typeof o[k] === 'function'; }
   function tryFn(f, d) { try { var r = f(); return r == null ? d : r; } catch (e) { return d; } }
   function rc(k, d) { var R = NG.Rec; return has(R, k) ? tryFn(function () { return R[k](); }, d) : d; }
-  function al(k) { return has(NG.Alert, k) ? tryFn(function () { return NG.Alert[k](); }, '') : ''; }   // 녹음 끊김 알림(alert.js)의 칸
   function str(v) { return typeof v === 'string' ? v : v == null ? '' : String(v); }
   function filled(e) { return tryFn(function () { return L.filledSets(e); }, []); }
+  function al(k) { return has(NG.Alert, k) ? tryFn(function () { return NG.Alert[k](); }, '') : ''; }   // 녹음 끊김 알림(alert.js)의 칸
   // 실제로 한 운동인가. 확인 전(need)인 AI 제안은 한 운동이 아니다.
   function performed(e) {
     if (!e || e.need) return false;
@@ -694,7 +694,7 @@
       var sg = rc('segment', null), now = Date.now(), t0 = rc('startedAt', 0), ll = levelLine(), gap = (Number(rc('gapMs', 0)) || 0) + (Number(s.gapMs) || 0);
       var okN = s.sttOk || 0, lost = s.sttLost || 0, sent = okN + lost;
       var raw = info ? (info.raw !== false ? '소리 그대로' : '폰 처리') : '';
-      var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap');   // 멈춘 동안에는 “녹음 중”으로 보이지 않게
+      var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap');   // 멈춘 동안에는 REC 로 보이지 않게
       html = '<div class="rec on rec-live">' + recWarnHtml() +
         '<div class="rec-top">' + (halt ? '<span class="rec-badge halt">녹음 멈춤</span>' : '<span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span>') + '<b class="rec-clock' + (halt ? ' halt' : '') + '" id="rec-clock">' + (t0 ? mmss(now - t0) : '00:00') + '</b>' +
         '<button class="btn ghost sm" data-act="recToggle">녹음 끄기</button></div>' +
@@ -1244,8 +1244,8 @@
       '<div class="btn-col"><button class="btn tonal" data-act="cmpSheet">받아쓰기 비교 (무료·유료 엔진)</button></div>' +
       '<div class="tog"><span>녹음이 끊기거나 소리가 안 들어오면 알림<small>소리와 진동으로 알립니다. 진동은 안드로이드만 됩니다.</small></span><button class="switch' + (st.beep !== false ? ' on' : '') + '" data-act="setToggle" data-k="beep" role="switch" aria-checked="' + (st.beep !== false) + '"><i></i></button></div>' +
       '<p class="hint">무선 마이크를 쓸 때: 수신기를 폰에 꽂고 “고르기·시험”에서 “녹음 품질 점검(8초)”으로 소리 크기와 받아쓴 결과를 확인하세요. “폰 소음 제거 쓰기”는 꺼 둡니다. 수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다. 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름이 나옵니다.</p></section>' +
-      al('setCard') +
       connCard() +
+      al('setCard') +
       crmCard() + ibCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에만 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button>' +

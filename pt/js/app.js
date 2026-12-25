@@ -1286,14 +1286,6 @@
     else { ui.recTried[s.id] = true; var ok = await startRec(s); if (ok) toast('녹음을 시작했습니다.'); else recFailSheet(s); }
   };
 
-  // ---------- 녹음 끊김 알림 켜기·끄기 ----------
-  // 켜기는 누른 그 자리에서 바로 폰에 허용을 물어야 하므로 앞에 기다리는 일을 두지 않는다
-  function alSay(r) { if (r && r.msg) toast(r.msg, r.ok ? '' : 'warn', r.ok ? 3500 : 6000); }
-  A.alertOn = function () { return NG.Alert.on().then(alSay); };
-  A.alertOff = function () { return NG.Alert.off().then(function () { toast('녹음 끊김 알림을 껐습니다.'); }); };
-  A.alertTest = function () { return NG.Alert.test().then(alSay); };
-  A.alertLater = function () { NG.Alert.later(); };
-
   // ---------- 타이머·자동 종료 ----------
   function updateTimer(s) {
     var el = $('tm-el'); if (!el) return;
@@ -3999,6 +3991,14 @@
     toast('지난 수업 ' + res.put.sessions.length + '건을 들여왔습니다. ‘옮긴 기록’으로 표시됩니다.', '', 4500); render(false);
   };
 
+  // ---------- 녹음 끊김 알림 켜기·끄기 ----------
+  // 켜기는 누른 그 자리에서 바로 폰에 허용을 물어야 하므로 앞에 기다리는 일을 두지 않는다
+  function alSay(r) { if (r && r.msg) toast(r.msg, r.ok ? '' : 'warn', r.ok ? 3500 : 6000); }
+  A.alertOn = function () { return NG.Alert.on().then(alSay); };
+  A.alertOff = function () { return NG.Alert.off().then(function () { toast('녹음 끊김 알림을 껐습니다.'); }); };
+  A.alertTest = function () { return NG.Alert.test().then(alSay); };
+  A.alertLater = function () { NG.Alert.later(); };
+
   // ---------- 기록·설정 ----------
   A.logf = function (el) { ui.logf = el.getAttribute('data-v'); render(false); };
   I.set = function (el) {
@@ -4162,9 +4162,8 @@
   // 같은 기기에서 창 두 개(브라우저 탭 + 홈 화면 앱)가 같은 자료를 동시에 고치면 차감이 두 번 되거나 기록이 덮일 수 있다.
   var lockLost = false, tickT = null, lvT = null;
   function lockNotice(taken) {
-    lockLost = true;
+    lockLost = true; al('end');
     try { if (tickT) clearInterval(tickT); if (lvT) clearInterval(lvT); } catch (e) { }
-    al('end');
     try { Rec.stop(); } catch (e) { }
     try { syncWake(false); } catch (e) { }
     try { DB.freeze(); } catch (e) { }
