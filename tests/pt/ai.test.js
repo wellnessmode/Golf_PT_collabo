@@ -340,18 +340,57 @@ test('v5: MAI 가 WAV 도 잇달아 세 번 거절하면 형식 때문이 아니
     assert.deepStrictEqual([mem().bad, mem().off, sent().slice(7).every((x) => x === 'v5:wav')], [0, off, true], '세는 것은 까닭을 밝히지 않은 거절뿐이다');
   } finally { Date.now = real; }
 });
-test('v5: WAV 를 올리는 데 두 번 시간이 넘으면 한동안 녹음 그대로 보낸다', async () => {
+test('v5: 바꾼 큰 파일만 자꾸 가지 못하면 두 번째에 녹음 그대로 보내고, 그것이 되면 WAV 를 30분, 또 그러면 하루 쉰다', async () => {
   const real = Date.now, st = G.setTimeout; let shift = 0; Date.now = () => real() + shift;
   G.setTimeout = (f, ms, ...a) => st(f, ms === 75000 ? 5 : ms, ...a);   // 75초 한도를 바로 넘긴다
+  const wav = () => JSON.stringify({ wav: real() }), one = () => AI.stt(blob(), { eng: 'v5' });
   try {
-    let hang = true; const rec = recOf(180); fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now() }) }, ver: V5(), rec, on: (c) => (isWavBody(c) && hang ? new Promise(() => { }) : isWavBody(c) ? MAI('가나다라') : GROQ('가나다라', FMT)) });
-    const e = await thrown(AI.stt(blob(), { eng: 'v5' })); assert.deepStrictEqual([e.net, e.total], [true, true]); await thrown(AI.stt(blob(), { eng: 'v5' }));
-    assert.strictEqual((await AI.stt(blob(), { eng: 'v5' })).text, '가나다라'); assert.deepStrictEqual([sent(), rec.n], [['v5:wav', 'v5:wav', 'v5:raw'], 2], '세 번째는 작은 파일(녹음 그대로)');
-    hang = false; shift = 31 * 60000; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual(sent().slice(3), ['v5:wav'], '30분 뒤에는 다시 WAV 로');
-    // 바로 끊긴 것(인터넷 없음)은 느린 것이 아니다
-    fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now() }) }, ver: V5(), rec: recOf(60), on: (c) => { if (calls.length < 5) throw new TypeError('x'); return MAI('가나다라'); } });
-    for (let i = 0; i < 2; i++) await thrown(AI.stt(blob(), { eng: 'v5' })); await AI.stt(blob(), { eng: 'v5' }); assert.ok(sent().every((x) => x === 'v5:wav'), sent().join());
+    // 느린 인터넷 · 처리 시간을 넘긴 서버(Cloudflare 의 1102 는 답을 읽을 수 없는 실패로 보인다) · 까닭 모를 서버 오류
+    const how = { slow: () => new Promise(() => { }), cut: () => { throw new TypeError('Failed to fetch'); }, e500: () => js({ error: 'internal' }, 500), e503: () => new Response('<html>', { status: 503 }), e413: () => js({ error: 'audio too large' }, 413) };
+    for (const k in how) {
+      shift = 0; let bad = true; const rec = recOf(180);
+      fresh({ local: { ngpt_stt: wav() }, session: { ngpt_nohint: '1' }, ver: V5(), rec, on: (c) => (isWavBody(c) ? (bad ? how[k]() : MAI('가나다라')) : GROQ('마바사아', FMT)) });
+      await thrown(one()); assert.strictEqual((await one()).text, '마바사아', k); assert.deepStrictEqual([sent(), rec.n], [['v5:wav', 'v5:wav', 'v5:raw'], 2], k);
+      for (let i = 0; i < 3; i++) await one(); assert.deepStrictEqual([sent().slice(3), rec.n], [['v5:raw', 'v5:raw', 'v5:raw'], 2], k + ': 쉬는 동안에는 바꾸지도 않는다');
+      shift = 31 * 60000; assert.strictEqual((await one()).text, '마바사아'); assert.deepStrictEqual(sent().slice(6), ['v5:wav', 'v5:raw'], k + ': 30분 뒤 한 번 해 보고, 안 되면 그 자리에서 녹음 그대로');
+      shift = 23 * 3600000; await one(); assert.deepStrictEqual(sent().slice(8), ['v5:raw'], k + ': 이번에는 하루를 쉰다');
+      shift = 25 * 3600000; bad = false; assert.strictEqual((await one()).text, '가나다라'); assert.deepStrictEqual([sent().slice(9), mem().wf], [['v5:wav'], 0], k + ': 되면 처음으로 돌아간다');
+      bad = true; await thrown(one()); assert.deepStrictEqual(sent().slice(10), ['v5:wav'], k);
+    }
+    // 녹음 그대로도 가지 않으면 크기 탓이 아니다(인터넷이 없음): 쉬지 않고, 인터넷이 돌아오면 WAV 로 간다
+    let down = true; shift = 0; fresh({ local: { ngpt_stt: wav() }, session: { ngpt_nohint: '1' }, ver: V5(), rec: recOf(60), on: () => { if (down) throw new TypeError('x'); return MAI('가나다라'); } });
+    await AI.capsLoad(); for (let i = 0; i < 3; i++) await thrown(one()); down = false; await one(); assert.deepStrictEqual([sent().pop(), mem().off], ['v5:wav', undefined]);
+    // 엔진이 모두 붐비거나, 오늘 한도를 다 썼거나, 그만 보내기로 한 것은 세지 않는다
+    for (const r of [() => js({ error: 'stt-upstream-busy', retry: 120 }, 503), () => js({ error: 'daily-cap' }, 429), () => js({ error: 'unauthorized' }, 401)]) {
+      fresh({ local: { ngpt_stt: wav() }, token: '', ver: V5(), rec: recOf(60), on: r }); for (let i = 0; i < 4; i++) await thrown(one()); assert.deepStrictEqual([sent().every((x) => x === 'v5:wav'), mem().wf], [true, undefined]);
+    }
   } finally { Date.now = real; G.setTimeout = st; }
+});
+test('WAV 로 바꿔 보내는 것은 서버가 MAI 를 가장 먼저 부를 때만이다', async () => {
+  for (const [order, want] of [[['mai', 'large'], ['v5:wav']], [['large', 'mai'], ['v5:raw']], [['scribe', 'mai', 'large'], ['v5:raw']]]) {
+    const rec = recOf(60); fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now() }) }, ver: V5(order), rec, on: () => GROQ('가나다라') });
+    await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual(sent(), want, order.join());
+  }
+});
+test('돈이 드는 엔진에 필요한 로그인 표는 그 표를 아는 새 서버로만 간다', async () => {
+  const tok = () => calls.map((c) => c.h['X-PT-Token'] || '');
+  fresh({ ver: V5(), on: () => MAI('가나다라') }); await AI.stt(blob(), { eng: 'v5' }); await AI.stt(blob(), { eng: '' }); assert.deepStrictEqual(tok(), ['pt-test-token', 'pt-test-token']);
+  fresh({ on: () => GROQ('가나다라') }); await AI.stt(blob(), { eng: '' }); assert.deepStrictEqual([tok(), fresh.ver], [['pt-test-token'], 1], '서버의 답을 아직 듣지 못했으면 먼저 묻는다');
+  fresh({ ver: null, on: () => js({ text: '가나다라' }) }); await AI.stt(blob(), { eng: 'v5' }); await AI.stt(blob(), { eng: '' }); await AI.stt(blob(), { eng: 'groq' }); assert.deepStrictEqual(tok(), ['', '', ''], '옛 서버(모르는 머리말이 붙으면 브라우저가 막는다)');
+  fresh({ token: '', ver: V5(), on: () => GROQ('가나다라', [{ k: 'mai', st: 401, w: 'login' }]) }); await AI.stt(blob(), { eng: 'v5' }); const t = AI.sttTrouble(); assert.deepStrictEqual([tok(), t.k, t.w, t.by], [[''], 'mai', 'login', 'whisper-large-v3']);
+  fresh({ ver: V5(), on: () => js({ v: 2, cmp: 'mai', text: '가나다라', tried: [] }) }); await AI.capsLoad(); await AI.sttCmp(blob(), 'mai'); assert.deepStrictEqual(tok(), ['pt-test-token'], '비교');
+  fresh({ ver: V5(), on: () => js({ error: 'stt-login' }, 403) }); await AI.capsLoad(); assert.ok(/로그인이 풀려/.test((await thrown(AI.sttCmp(blob(), 'mai'))).message));
+});
+test('앞 엔진이 까닭 모르게 잇달아 받아쓰지 못하면 알린다: 거절은 세 번, 답이 없는 것은 여섯 번. 한 번 받아쓰면 처음부터 다시 센다', async () => {
+  let ans; const go = async (m) => { ans = m ? GROQ('가나다라', [Object.assign({ k: 'mai' }, m)]) : MAI('가나다라'); await AI.stt(blob(), { eng: 'v5' }); const t = AI.sttTrouble(); return t && t.w; };
+  fresh({ ver: V5(), on: () => ans });
+  assert.deepStrictEqual([await go({ st: 404, w: 'data' }), await go({ st: 404, w: 'data' }), await go({ st: 404, w: 'data' })], [null, null, 'no']); assert.strictEqual(await go(), null, '나으면 지운다');
+  assert.deepStrictEqual([await go({ st: 0 }), await go({ st: 502 }), await go({ st: 429, lim: 'RPM:10' }), await go({ st: 0 }), await go({ st: 0 }), await go({ st: 0 })], [null, null, null, null, null, 'no']); await go();
+  for (let i = 0; i < 12; i++) assert.strictEqual(await go(i % 5 === 4 ? null : { st: 500 }), null, '드문드문한 실패는 말하지 않는다');
+  await go(); assert.strictEqual(await go({ st: 402, q: 1 }), 'q'); assert.strictEqual(await go({ st: 500 }), 'q', '아는 까닭을 모르는 까닭으로 덮지 않는다');
+  // 큰 파일로 바꿔 보내야 하는데 그것이 가지 않아 쉬는 동안이면 그렇게 말한다
+  fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now(), wf: 2, off: Date.now() + 600000 }) }, ver: V5(), rec: recOf(60), on: () => GROQ('가나다라', FMT) });
+  for (let i = 0; i < 3; i++) await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([sent().join(), AI.sttTrouble().w], ['v5:raw,v5:raw,v5:raw', 'big']);
 });
 test('v5: 바꾸는 데 20초가 넘으면 녹음 그대로 보낸다. 폰이 앱을 재운 시간은 세지 않고, 한 번에 하나만 바꾼다', async () => {
   const real = Date.now, si = G.setInterval; let shift = 0, step = 1000; Date.now = () => real() + shift;

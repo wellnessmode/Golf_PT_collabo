@@ -276,14 +276,23 @@ const scribeOk = () => ({
 });
 const groqPtOk = () => ({ text: '런지 열두 개 하겠습니다 천천히 내려가세요', duration: 30.04, segments: [seg(' 런지 열두 개 하겠습니다', 0.01, -0.2, 1.2, 0.0, 3.26), seg(' 천천히 내려가세요', 0.02, -0.3, 1.0, 3.3, 6.0)] });
 const elUrl = 'api.elevenlabs.io', groqUrl = 'api.groq.com';
+// 가짜 시계로 시간 제한을 볼 때. spin = 밀린 일을 몇 바퀴 돌려 줌, until = 조건이 될 때까지 돌림(진짜 시간으로 20초까지: 로그인 확인 같은 진짜 일이 끼어 있다)
+const spin = async (n) => { for (let i = 0; i < (n || 30); i++) await new Promise((r) => setImmediate(r)); };
+const until = async (cond, what) => { for (const end = performance.now() + 20000; performance.now() < end;) { if (cond()) return; await new Promise((r) => setImmediate(r)); } throw new Error('기다리다 끝남: ' + what); };
+const PT_TOK = new Map();   // 저장소마다 한 번만 로그인한다
+// 시계를 속이기 전에 로그인까지 마쳐 둔 서버(로그인에는 진짜 시간이 든다)
+const ready = async (more) => { const worker = await loadNew(), envObj = { ...baseEnv(), ...more }; return { worker, envObj, login: await mintPtToken(worker, envObj, firstPtUser(newSource())) }; };
 async function ptStt(o) {
   const worker = o.worker || await loadNew();
   const env = o.envObj || { ...baseEnv(), ...(o.env || {}) };
+  // 유료 엔진은 로그인한 PT 앱만 쓴다 → 따로 말하지 않으면(login: false, 또는 값) 로그인한 트레이너로 보낸다
+  if (o.login === undefined && !PT_TOK.has(env.BUCKET)) PT_TOK.set(env.BUCKET, await mintPtToken(worker, env, firstPtUser(newSource())));
+  const tok = o.login === undefined ? PT_TOK.get(env.BUCKET) : o.login || '';
   const m = mockFetch(o.handlers || []);
   let r;
   try {
     r = await call(worker, env, o.method || 'POST', o.path || '/stt?app=pt&v=2', {
-      headers: o.headers || { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'X-STT-Prompt': encodeURIComponent('퍼스널 트레이닝 수업입니다. 랫풀다운, 스쿼트') },
+      headers: Object.assign({}, o.headers || { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'X-STT-Prompt': encodeURIComponent('퍼스널 트레이닝 수업입니다. 랫풀다운, 스쿼트') }, tok ? { 'X-PT-Token': tok } : {}),
       body: o.body === undefined ? M4A() : o.body, cf: o.cf,
     });
   } finally { m.restore(); }
@@ -379,7 +388,7 @@ async function ptSttTests() {
   await t('PT 받아쓰기 비교(cmp): 모르는 이름·열쇠 없는 엔진은 501(업체를 부르지 않고 횟수도 세지 않는다), 횟수는 수업 받아쓰기와 따로, 엔진마다 센다', async () => {
     for (const [id, env] of [['nope', {}], ['', {}], ['constructor', {}], ['__proto__', {}], ['scribe', {}], ['large', { GROQ_API_KEY: undefined }]]) {
       const x = await ptStt({ path: '/stt?app=pt&v=2&cmp=' + encodeURIComponent(id), env });
-      assert.deepEqual([x.r.status, x.r.json.error, x.calls.length, x.env.BUCKET.keys('__meta/').length], [501, 'stt-cmp-off', 0, 0], id);
+      assert.deepEqual([x.r.status, x.r.json.error, x.calls.length, x.env.BUCKET.keys('__meta/stt').length], [501, 'stt-cmp-off', 0, 0], id);
     }
     const env = { ...baseEnv(), PT_STT_DAILY_CAP: '2' }, worker = await loadNew(), one = (p) => ptStt({ worker, envObj: env, path: p, handlers: [{ match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
     assert.deepEqual([(await one('/stt?app=pt&v=2&cmp=turbo')).r.status, (await one('/stt?app=pt&v=2')).r.status, (await one('/stt?app=pt&v=2&cmp=large')).r.status, (await one('/stt?app=pt&v=2&cmp=large')).r.status, (await one('/stt?app=pt&v=2')).r.status, (await one('/stt?app=pt&v=2')).r.status], [200, 200, 200, 200, 200, 429], '비교가 수업의 하루 횟수를 줄이지 않는다');
@@ -478,16 +487,17 @@ async function ptSttTests() {
     assert.equal((await run('gpt', () => { throw new TypeError('fetch failed'); })).r.json.tried[0].err, 'network');
   });
   await t('PT 받아쓰기 비교: 답이 없는 엔진은 45초에 끊는다', async () => {
-    for (const [id, env] of [['cf', { AI: { run: () => new Promise(() => { }) } }], ['gemini', { GEMINI_API_KEY: GEM }], ['mai', { OPENROUTER_API_KEY: OR }]]) {
-      const clock = fakeTimers();
+    let n = 0; const stuck = (rec) => { n++; return hang(rec); };
+    for (const [id, env] of [['cf', { AI: { run: () => { n++; return new Promise(() => { }); } } }], ['gemini', { GEMINI_API_KEY: GEM }], ['mai', { OPENROUTER_API_KEY: OR }]]) {
+      const on = await ready(env), clock = fakeTimers();
       try {
-        let done = null;
-        ptStt({ path: '/stt?app=pt&v=2&cmp=' + id, env, handlers: [{ match: gemUrl, reply: hang }, { match: orUrl, reply: hang }] }).then((x) => { done = x; });
-        for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
-        clock.tick(44000); for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
+        let done = null; n = 0;
+        ptStt({ ...on, path: '/stt?app=pt&v=2&cmp=' + id, handlers: [{ match: gemUrl, reply: stuck }, { match: orUrl, reply: stuck }] }).then((x) => { done = x; });
+        await until(() => n === 1, id + ' 호출');
+        clock.tick(44000); await spin(60);
         assert.equal(done, null, id + ' 아직 기다림');
-        clock.tick(1500); for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
-        assert.deepEqual([done && done.r.status, done && done.r.json.tried.map((a) => [a.st, a.err])], [502, [[0, 'timeout']]], id);
+        clock.tick(1500); await until(() => done, id + ' 끝');
+        assert.deepEqual([done.r.status, done.r.json.tried.map((a) => [a.st, a.err])], [502, [[0, 'timeout']]], id);
       } finally { clock.restore(); }
     }
   });
@@ -549,14 +559,11 @@ async function ptSttTests() {
     assert.equal('numbers_format' in y.el[0].form, false);
     assert.equal(y.r.json.engine, 'whisper-large-v3');
   });
-  // 가짜 시계로 시간 제한을 본다. spin = 밀린 일을 몇 바퀴 돌려 줌, until = 조건이 될 때까지 돌림
-  const spin = async (n) => { for (let i = 0; i < (n || 30); i++) await new Promise((r) => setImmediate(r)); };
-  const until = async (cond, what) => { for (let i = 0; i < 2000; i++) { if (cond()) return; await new Promise((r) => setImmediate(r)); } throw new Error('기다리다 끝남: ' + what); };
   await t('PT stt: Scribe 시간 초과(30초) → Groq', async () => {
-    const clock = fakeTimers();
+    const on = await ready({ ELEVENLABS_API_KEY: EL }), clock = fakeTimers();
     try {
       let done = null, elN = 0;
-      const p = ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec) => { elN++; return hang(rec); } }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] }).then((x) => { done = x; });
+      const p = ptStt({ ...on, handlers: [{ match: elUrl, reply: (rec) => { elN++; return hang(rec); } }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] }).then((x) => { done = x; });
       await until(() => elN === 1, 'Scribe 호출');
       clock.tick(29000); await spin();
       assert.equal(done, null, '29초에는 아직 기다림');
@@ -569,10 +576,10 @@ async function ptSttTests() {
     } finally { clock.restore(); }
   });
   await t('PT stt: 모든 엔진이 답하지 않음 → 30초·20초·15초 뒤 차례로 포기 → 503', async () => {
-    const clock = fakeTimers();
+    const on = await ready({ ELEVENLABS_API_KEY: EL }), clock = fakeTimers();
     try {
       let done = null, elN = 0, gN = 0;
-      const p = ptStt({ env: { ELEVENLABS_API_KEY: EL }, handlers: [{ match: elUrl, reply: (rec) => { elN++; return hang(rec); } }, { match: groqUrl, reply: (rec) => { gN++; return hang(rec); } }] }).then((x) => { done = x; });
+      const p = ptStt({ ...on, handlers: [{ match: elUrl, reply: (rec) => { elN++; return hang(rec); } }, { match: groqUrl, reply: (rec) => { gN++; return hang(rec); } }] }).then((x) => { done = x; });
       await until(() => elN === 1, 'Scribe 호출');
       clock.tick(30001);
       await until(() => gN === 1, 'Groq large-v3 호출');
@@ -730,7 +737,7 @@ async function ptSttTests() {
     assert.equal(none.r.status, 501); assert.deepEqual(none.r.json, { error: 'stt-not-configured' });
     const empty = await ptStt({ env: { PT_STT_DAILY_CAP: '0' }, body: new Uint8Array(0) });
     assert.equal(empty.r.status, 400, '빈 본문은 하루 상한보다 먼저 400'); assert.deepEqual(empty.r.json, { error: 'empty audio' });
-    assert.equal(empty.env.BUCKET.keys('__meta/').length, 0);
+    assert.equal(empty.env.BUCKET.keys('__meta/stt').length, 0);
     const onlyEl = await ptStt({ env: { GROQ_API_KEY: undefined, ELEVENLABS_API_KEY: EL }, body: new Uint8Array(0) });
     assert.equal(onlyEl.r.status, 400, 'ElevenLabs 열쇠만 있어도 준비됨');
     const big = await ptStt({ headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/mp4', 'Content-Length': String(25 * 1024 * 1024) }, body: audio(10) });
@@ -798,7 +805,7 @@ async function v5Tests() {
   const err = (message, st) => () => jsonRes({ error: { message, code: st } }, st);
   // or = OpenRouter 가 할 답(MAI, 그리고 ElevenLabs 열쇠가 없을 때의 Scribe), el = ElevenLabs, gq = Groq. 정하지 않은 곳은 받아쓴다
   const go = (o = {}) => ptStt({
-    path: '/stt?app=pt&v=2&eng=' + (o.eng || 'v5'), body: o.body, worker: o.worker, envObj: o.envObj, headers: o.headers,
+    path: '/stt?app=pt&v=2&eng=' + (o.eng || 'v5'), body: o.body, worker: o.worker, envObj: o.envObj, headers: o.headers, login: o.login,
     env: { OPENROUTER_API_KEY: OR, ELEVENLABS_API_KEY: EL, ...(o.env || {}) },
     handlers: [{ match: orUrl, reply: o.or || maiOk }, { match: elUrl, reply: o.el || (() => jsonRes(scribeOk())) }, { match: groqUrl, reply: o.gq || (() => jsonRes(groqPtOk())) }],
   });
@@ -922,6 +929,24 @@ async function v5Tests() {
     assert.deepEqual([none.r.status, none.r.json, none.calls.length], [501, { error: 'stt-not-configured' }, 0]);
     const orOnly = await go({ env: { ...noEl, GROQ_API_KEY: undefined } }); assert.deepEqual([orOnly.r.status, orOnly.r.json.engine], [200, MAI], 'OpenRouter 열쇠만 있어도 된다');
   });
+  await t('유료 엔진은 로그인한 PT 앱만: 앱 열쇠만으로 온 수업 녹음은 Groq 로 받아쓰고 까닭(login)을 알린다. 비교는 거절한다', async () => {
+    const env = { GEMINI_API_KEY: 'test-gemini-key' }, noneOf = (x) => x.calls.every((c) => c.url.indexOf(groqUrl) !== -1);
+    const worker = await loadNew(), envObj = { ...baseEnv(), OPENROUTER_API_KEY: OR, ELEVENLABS_API_KEY: EL, ...env }, tok = await mintPtToken(worker, envObj, firstPtUser(newSource()));
+    const cut = tok.slice(0, -3) + (tok.slice(-3) === 'AAA' ? 'BBB' : 'AAA');
+    const send = (path, login, more) => ptStt({ worker, envObj: { ...envObj, ...more }, login, path: '/stt?app=pt&v=2' + path, handlers: [{ match: orUrl, reply: maiOk }, { match: elUrl, reply: () => jsonRes(scribeOk()) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
+    for (const login of [false, 'ptk1.x.y', cut]) {
+      for (const [eng, miss] of [['&eng=v5', [{ k: 'mai', st: 401, w: 'login' }]], ['&eng=mai', undefined], ['&eng=gpt', undefined], ['&eng=gemini,mai,scribe', undefined], ['&eng=scribe,large', undefined], ['', undefined], ['&eng=auto', undefined]]) {
+        const x = await send(eng, login); assert.deepEqual([x.r.status, x.r.json.engine, x.r.json.miss, noneOf(x)], [200, L3, miss, true], eng + ' ' + String(login).slice(0, 6));
+      }
+      const own = await send('&eng=v5', login, { PT_STT_ORDER: 'large,mai' }); assert.deepEqual([own.r.json.engine, own.r.json.miss, noneOf(own)], [L3, [], true], 'Groq 가 먼저인 차례면 알릴 것이 없다');
+      for (const id of ['mai', 'scribe', 'gpt', 'gemini']) { const x = await send('&cmp=' + id, login); assert.deepEqual([x.r.status, x.r.json.error, x.calls.length], [403, 'stt-login', 0], id); }
+      const free = await send('&cmp=turbo', login); assert.deepEqual([free.r.status, noneOf(free)], [200, true], 'Groq 는 비교할 수 있다');
+    }
+    const all = await send('&eng=v5', false, { GROQ_API_KEY: undefined }); assert.deepEqual([all.r.status, all.calls.length], [501, 0], 'Groq 열쇠가 없으면 부를 곳이 없다');
+    const yes = await send('&eng=v5', tok); assert.deepEqual([yes.r.json.engine, yes.r.json.miss, yes.r.logs[0].u], [MAI, [], firstPtUser(newSource())], '로그인하면 그대로 쓰고, 누가 썼는지 기록에 남는다');
+    const busy = { ...envObj, BUCKET: { ...envObj.BUCKET, get: () => Promise.reject(new Error('r2 down')) } }, w2 = await loadNew();   // 로그인을 확인할 수 없는 때(저장소 장애): 유료 엔진을 부르지 않는다
+    const z = await ptStt({ worker: w2, envObj: busy, login: tok, path: '/stt?app=pt&v=2&cmp=mai', handlers: [{ match: orUrl, reply: maiOk }] }); assert.deepEqual([z.r.status >= 400, z.calls.length], [true, 0]);
+  });
   await t('eng=v5: 예전 앱이 보내는 요청(eng 없음·auto·groq·쉼표 목록)은 그대로다 — 새 칸(miss·usd)도 없고 PT_STT_ORDER 도 듣지 않는다', async () => {
     for (const [eng, want] of [['', 'scribe_v3'], ['auto', 'scribe_v3'], ['groq', L3], ['mai', MAI], ['large,mai', L3], ['v5,large', L3], ['v6', L3], ['v5,', L3]]) {
       const x = await ptStt({ path: '/stt?app=pt&v=2&eng=' + eng, env: { OPENROUTER_API_KEY: OR, ELEVENLABS_API_KEY: EL, PT_STT_ORDER: 'turbo' }, handlers: [{ match: orUrl, reply: maiOk }, { match: elUrl, reply: () => jsonRes(scribeOk()) }, { match: groqUrl, reply: () => jsonRes(groqPtOk()) }] });
@@ -931,13 +956,13 @@ async function v5Tests() {
   });
   // 시간: setTimeout 과 Date.now 를 함께 속여, 답하지 않는 엔진에 실제로 준 시간을 잰다. up = 소리를 올리는 데 걸린 시간(ms)
   const slow = async (o) => {
-    const clock = fakeClock(), t0 = clock.now(), at = [];
+    const on = await ready({ OPENROUTER_API_KEY: OR, ELEVENLABS_API_KEY: EL, ...(o.env || {}) }), clock = fakeClock(), t0 = clock.now(), at = [];
     const stuck = (rec) => { at.push([model(rec), (clock.now() - t0) / 1000]); return hang(rec); };
     const snd = WAV(), was = Request.prototype.arrayBuffer;
     try {
       if (o.up) Request.prototype.arrayBuffer = function () { return new Promise((r) => setTimeout(r, o.up)).then(() => was.call(this)); };
       let done = null, end = 0;
-      go({ env: o.env, or: stuck, el: stuck, gq: stuck, ...(o.reply ? o.reply(at, clock, t0, model) : {}), body: snd, headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/wav', 'Content-Length': String(snd.length) } }).then((x) => { done = x; end = (clock.now() - t0) / 1000; });
+      go({ ...on, or: stuck, el: stuck, gq: stuck, ...(o.reply ? o.reply(at, clock, t0, model) : {}), body: snd, headers: { 'X-API-Key': KEY, 'Content-Type': 'audio/wav', 'Content-Length': String(snd.length) } }).then((x) => { done = x; end = (clock.now() - t0) / 1000; });
       for (let i = 0; i < 400 && !done; i++) await clock.run(250);
       return { at: at.map(([m, s]) => [m, Math.round(s * 10) / 10]), end: Math.round(end * 10) / 10, x: done };
     } finally { Request.prototype.arrayBuffer = was; clock.restore(); }

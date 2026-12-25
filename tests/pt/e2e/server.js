@@ -132,8 +132,11 @@ function start(opt) {
   // ---------- POST /stt ----------
   // eng=v5 의 차례: OpenRouter 열쇠(script.mai)로 MAI 와 ElevenLabs, ElevenLabs 열쇠(mode 'scribe')로 ElevenLabs, 그리고 Groq
   function order() { return [].concat(S().mai ? ['mai'] : [], S().mai || S().mode === 'scribe' ? ['scribe'] : [], ['large', 'turbo']); }
+  // 돈이 드는 엔진은 로그인한 PT 앱만 쓴다(진짜 서버의 규칙). 앞선 서버(v5: false)에는 그 규칙이 없다
+  const paid = (k) => k !== 'large' && k !== 'turbo';
   // 진짜 서버처럼: MAI 가 받아쓰지 못하면 까닭을 miss 에 적고 다음 엔진으로 간다. 돌려주는 값 = 받아쓴 엔진
-  async function v5(r, miss) {
+  async function v5(r, miss, login) {
+    if (!login && paid(order()[0])) { miss.push({ k: order()[0], st: 401, w: 'login' }); return 'whisper-large-v3'; }
     const m = S().mai, wav = r.head === 'RIFF', el = S().mode === 'scribe' ? 'scribe_v3' : 'elevenlabs/scribe-v3';
     if (!m) return S().mode === 'scribe' ? el : 'whisper-large-v3';
     if (S().maiMs) await sleep(S().maiMs);
@@ -147,11 +150,12 @@ function start(opt) {
     if (!body.length) return send(res, r, 400, { error: 'empty audio' });
     r.sha = crypto.createHash('sha1').update(body).digest('hex'); r.head = body.slice(0, 4).toString('latin1');
     const q = new URL(req.url, 'http://x').searchParams, v2 = S().mode !== 'legacy' && q.get('app') === 'pt';
-    r.eng = q.get('eng') || '';
-    if (v2 && q.has('cmp') && S().cmp) return cmp(res, r, q.get('cmp'));
+    r.eng = q.get('eng') || ''; r.login = !!user(req); const login = r.login || S().v5 === false;
+    if (S().mode === 'legacy' && req.headers['x-pt-token']) complain('로그인 표를 모르는 옛 서버의 /stt 로 그 표를 보냈습니다(브라우저가 요청을 막는다)');
+    if (v2 && q.has('cmp') && S().cmp) return !login && paid(q.get('cmp')) ? send(res, r, 403, { error: 'stt-login' }) : cmp(res, r, q.get('cmp'));
     const by5 = v2 && r.eng === 'v5', miss = [];
     if (r.eng === 'v5' && (S().mode === 'legacy' || S().v5 === false)) complain('새 차례(eng=v5)를 모르는 서버로 그 요청을 보냈습니다');
-    const e5 = by5 ? await v5(r, miss) : '', again = miss.some((x) => x.fmt);   // 형식을 거절했으면 앱이 같은 구간을 WAV 로 다시 보낸다 → 그때도 같은 답을 주게 남겨 둔다
+    const e5 = by5 ? await v5(r, miss, login) : '', again = miss.some((x) => x.fmt);   // 형식을 거절했으면 앱이 같은 구간을 WAV 로 다시 보낸다 → 그때도 같은 답을 주게 남겨 둔다
     const it = !S().stt.length ? S().sttDefault : again ? S().stt[0] : S().stt.shift();
     if (it.abort) return drop(res, r, 'abort');
     if (it.status && it.status !== 200) return send(res, r, it.status, Object.assign({}, it.body || { error: 'mock' }, by5 ? { miss } : {}));
@@ -160,7 +164,7 @@ function start(opt) {
     r.reply = text;
     if (!v2) return send(res, r, 200, { text });
     const dur = it.dur || 10;
-    r.engine = e5 || (S().mode === 'scribe' && r.eng !== 'groq' ? 'scribe_v3' : 'whisper-large-v3');
+    r.engine = e5 || (S().mode === 'scribe' && r.eng !== 'groq' && login ? 'scribe_v3' : 'whisper-large-v3');
     const scribe = /scribe/.test(r.engine);
     return send(res, r, 200, Object.assign({ v: 2, text, engine: r.engine, dur, ev: [], kept: turns.length, dropped: 0, tried: miss.map((x) => ({ e: 'microsoft/mai-transcribe-2.5', st: x.st, ms: 30 })).concat({ e: r.engine, st: 200, ms: 40 }),
       turns: turns.map((x, i) => { const o = { s: Math.round(dur * i / turns.length * 10) / 10, e: Math.round(dur * (i + 1) / turns.length * 10) / 10, t: x.t }; if (scribe) o.sp = x.sp || 0; return o; }) }, by5 ? { miss } : {}, mai ? { usd: 0.0075 } : {}));

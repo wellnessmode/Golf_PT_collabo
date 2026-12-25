@@ -14,13 +14,14 @@
   var BAD = 8000;                // 화면은 보이는데 녹음이 이만큼 멈춰 있으면 알린다(전화, 마이크 빠짐, 화면을 눌러야 이어지는 때)
   var LOCAL = 5000;              // 안드로이드: 화면이 사라지고 이만큼 지나면 앱이 먼저 띄운다(서버의 알림은 그 뒤에 온다)
   var LATE = 31000;              // 돌아온 뒤 알림을 한 번 더 치울 때까지. 늦게 온 알림이 있고, 아이폰은 뜬 지 30초가 안 된 알림을 앱이 치우지 못한다
+  var FIN = 4000;                // 녹음이 끝났다고 알린 뒤, 서버가 들었는지 확인할 때까지
   var WAIT = 9000;               // 서버의 답을 기다리는 한도(BEAT 보다 짧게: 신호가 겹치지 않는다)
   // 서버가 보내는 알림과 같은 글(서버: worker/golf-pt-storage-worker.js). 안드로이드가 스스로 띄울 때와 알림을 치울 때 쓴다
   var CUT = ['녹음이 멈췄습니다', '앱을 열고 “녹음 중” 표시를 확인하세요. 마이크 허용을 물으면 허용을 누르세요.'], LOST = '녹음 신호가 끊겼습니다';
 
   // ---------- 이 폰의 설정 ----------
   // { on 켬, dev 이 폰을 가리키는 무작위 번호, no 오늘 화면의 권유를 더 보이지 않음, noi 홈 화면에 추가하라는 안내를 더 보이지 않음,
-  //   run 알리고 있던 녹음(앱이 꺼졌다 켜졌을 때 그만이라고 알리려고), last 서버가 알려 준 마지막 알림의 결과, redo 그 결과를 보고 연결을 새로 만들었던 때 }
+  //   run 알리고 있던 녹음(앱이 꺼졌다 켜졌을 때 그만이라고 알리려고), fin 끝났다고 알렸지만 서버의 답을 아직 듣지 못한 녹음, last 서버가 알려 준 마지막 알림의 결과, redo 그 결과를 보고 연결을 새로 만들었던 때 }
   function read() { try { var o = JSON.parse(g.localStorage.getItem(KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
   var st = read();
   // 바꾸는 칸만 고쳐 쓴다(다른 창이 그사이 적어 둔 칸을 덮지 않게)
@@ -241,7 +242,15 @@
     if (!id) return;
     if (read().run === id) put({ run: '' });
     if (nat() || !st.on) return;
-    say('end', { run: id }); sweep(id);
+    put({ fin: id }); say('end', { run: id }); sweep(id); setTimeout(tellEnd, FIN);
+  }
+  // 끝났다는 말이 서버에 닿았는지 확인한다: 인터넷이 잠깐 없을 때 마친 수업을 서버가 모르면 “녹음 신호가 끊겼습니다”라고 알린다.
+  // 답을 듣지 못했으면 인터넷이 돌아왔을 때, 화면이 다시 보일 때, 앱을 다시 열었을 때 또 말한다
+  var telling = false;
+  function tellEnd() {
+    var id = st.fin; if (!id || telling || !live()) return;
+    telling = true;
+    ask('end', { run: id }).then(function (a) { telling = false; if (st.fin === id && (a.st === 200 || bad(a) !== 'net')) put({ fin: '' }); });
   }
 
   // ---------- 켜기·끄기·시험 ----------
@@ -275,7 +284,7 @@
     return busy;
   }
   async function off() {
-    end(); trial = health = known = ''; put({ on: 0, no: 1, last: null }); draw();
+    end(); trial = health = known = ''; put({ on: 0, no: 1, last: null, fin: '' }); draw();
     var p = ask('unsub');
     try { var reg = await mine(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { }
     await p;
@@ -311,6 +320,7 @@
     if (nat()) return;
     var lv = NG.M.live();
     if (st.on && st.run && !run && !(lv && lv.rec)) end();   // 알리던 녹음이 있는데 이어 갈 수업이 없다
+    else tellEnd();
     join(); sync();
     try { NG.AI.capsLoad(false).then(draw, function () { }); } catch (e) { }   // 서버에 이 기능이 있는지는 답이 와야 안다
   }
@@ -374,7 +384,7 @@
       '애플워치에는 아이폰이 잠겨 있고, 워치를 손목에 차고 잠금을 풀어 둔 때만 옵니다. 아이폰 화면이 켜져 있으면 아이폰에 뜹니다.', '아이폰의 Watch 앱 → 알림에서 PT 수업일지를 켭니다. 이 목록에는 시험 알림을 한 번 받은 뒤에 나타납니다.',
       '집중 모드나 방해 금지 모드에서는 알림이 막힙니다. 수업 중에는 끄거나, 그 모드에서 허용하는 앱에 PT 수업일지를 넣습니다.']);
     gx = steps('갤럭시와 갤럭시워치', ['크롬으로 열어 설치한 앱을 씁니다. 삼성 인터넷에서 옮길 때는 먼저 이 화면에서 백업 파일을 내보내고, 크롬에서 연 앱에서 가져옵니다. 자료는 브라우저마다 따로 저장되기 때문입니다.',
-      'Galaxy Wearable 앱 → 워치 설정 → 알림에서 “폰 알림을 워치에서 받을 때”를 “두 기기에서 함께 알림 받기”로 바꿉니다. 그래야 폰을 쓰는 중에도 워치가 울립니다.', '같은 알림 화면의 앱 목록에서 PT 수업일지(없으면 Chrome)를 켭니다.', '폰과 워치의 방해 금지를 끕니다.']);
+      'Galaxy Wearable 앱 → 워치 설정 → 알림에서 “폰 알림을 워치에서 받을 때”를 “두 기기에서 함께 알림 받기”로 바꿉니다. 그래야 폰을 쓰는 중에도 워치가 울립니다.', '같은 알림 화면의 앱 목록에서 PT 수업일지(없으면 Chrome)를 켭니다.', '폰과 워치의 방해 금지를 끕니다.', '크롬의 다른 탭을 볼 때는 녹음이 이어지고 있어도 알림이 올 수 있습니다.']);
     return '<section class="card" id="alert-card"><h2>녹음 끊김 알림</h2><p class="sub">수업 중 화면이 꺼지거나 다른 앱으로 넘어가 녹음이 멈추면 이 폰으로 알림을 보냅니다.</p>' +
       '<div class="conn"><span class="conn-l">상태</span><span class="conn-v"><i class="dot ' + w[0] + '"></i>' + esc(w[1]) + '</span></div>' + (w[2] ? '<p class="hint">' + esc(w[2]) + '</p>' : '') +
       sams('아래 “갤럭시와 갤럭시워치”에') +
@@ -389,7 +399,8 @@
   // ---------- 듣는 일 ----------
   // 창(window)에서 먼저 받는다(capture): 녹음(rec.js)과 저장(app.js)이 문서에서 듣는 같은 일보다 앞서, 화면이 사라진 것을 가장 먼저 알린다
   try {
-    g.addEventListener('visibilitychange', function () { if (hidden()) left(); else step(); }, true);
+    g.addEventListener('visibilitychange', function () { if (hidden()) left(); else { step(); tellEnd(); } }, true);
+    g.addEventListener('online', tellEnd);
     g.addEventListener('pagehide', left, true);
     g.addEventListener('freeze', left, true);
     ['pageshow', 'focus', 'resume'].forEach(function (n) { g.addEventListener(n, function () { if (run && !hidden()) step(); }, true); });
@@ -407,7 +418,7 @@
   NG.Alert = {
     can: can, on: on, off: off, test: test, later: later, begin: begin, end: end, boot: boot, sync: sync,
     homeCard: homeCard, barLine: barLine, setCard: setCard, draw: draw,
-    _t: { look: look, run: function () { return run; }, step: step, K: { BEAT: BEAT, TICK: TICK, FAST: FAST, FLOW: FLOW, BAD: BAD, LOCAL: LOCAL, LATE: LATE, WAIT: WAIT } }
+    _t: { look: look, run: function () { return run; }, step: step, K: { BEAT: BEAT, TICK: TICK, FAST: FAST, FLOW: FLOW, BAD: BAD, LOCAL: LOCAL, LATE: LATE, FIN: FIN, WAIT: WAIT } }
   };
   NG.F = NG.F || {}; NG.F.alert = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

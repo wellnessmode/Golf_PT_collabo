@@ -228,9 +228,22 @@ async function lesson(o) {
   {
     const S = await lesson(); await S.adv(5000); S.sent = []; await S.stop();
     assert.deepStrictEqual(S.sent.map((x) => [x.via, x.op, x.run]), [['beacon', 'end', S.boot[2].run]]); assert.strictEqual(S.st().run, '');
-    await S.adv(60000); S.hide(); await S.adv(10000); S.show(); await S.adv(10000); S.A.end(); assert.strictEqual(S.sent.length, 1); assert.strictEqual(S.timers.length, 0);
+    assert.strictEqual(S.st().fin, S.boot[2].run); await S.adv(4000); assert.deepStrictEqual([S.sent.slice(1).map((x) => [x.via, x.op, x.run]), S.st().fin], [[['fetch', 'end', S.boot[2].run]], ''], '맡겨 둔 말은 답을 볼 수 없으니 한 번 더 물어 확인한다');
+    await S.adv(60000); S.hide(); await S.adv(10000); S.show(); await S.adv(10000); S.fire('online', true); S.A.end(); assert.strictEqual(S.sent.length, 2); assert.strictEqual(S.timers.length, 0);
     await S.lesson(); await S.adv(0); assert.notStrictEqual(S.ops('beat')[0].run, S.boot[2].run, '녹음을 다시 켜면 새 번호로'); assert.strictEqual(S.ops('beat')[0].n, 0);
-    ok('녹음을 끄거나 수업을 끝내면 end 를 한 번 보내고 조용해진다. 다시 켜면 새 녹음으로 센다');
+    ok('녹음을 끄거나 수업을 끝내면 end 를 보내고, 서버가 들었는지 확인한 뒤 조용해진다. 다시 켜면 새 녹음으로 센다');
+  }
+  {
+    // 인터넷이 없을 때 끝낸 수업: 서버가 듣기 전까지, 인터넷이 돌아왔을 때 · 화면이 보일 때 · 앱을 다시 열었을 때 또 말한다
+    for (const [name, again] of [['인터넷이 돌아옴', (S) => S.fire('online', true)], ['화면이 보임', (S) => S.fire('visibilitychange')], ['앱을 다시 엶', null]]) {
+      let S = await lesson(); const id = S.boot[2].run; S.net = 'down'; S.beacon = false; await S.stop(); await S.adv(40000);
+      assert.deepStrictEqual([S.st().fin, S.st().run, S.timers.length], [id, '', 0], name + ': 스스로 되풀이하지는 않는다'); S.fire('online', true); await S.adv(10); assert.strictEqual(S.st().fin, id);
+      if (again) { S.net = 'ok'; S.sent = []; again(S); again(S); } else { S = phone({ store: S.st() }); S.A.boot(); }
+      await S.adv(10); assert.deepStrictEqual([S.ops('end').map((x) => [x.via, x.run]), S.st().fin], [[['fetch', id]], ''], name); S.sent = []; S.fire('online', true); await S.adv(5000); assert.strictEqual(S.ops('end').length, 0, name);
+    }
+    const T = await lesson(); T.replies.end = { status: 404, j: {} }; await T.stop(); await T.adv(5000); assert.strictEqual(T.st().fin, '', '서버가 모르는 말이라고 하면 되풀이하지 않는다');
+    const U = await lesson(); U.net = 'down'; await U.stop(); U.sent = []; await U.A.off(); await U.adv(100); U.net = 'ok'; U.sent = []; U.fire('online', true); await U.adv(5000); assert.strictEqual(U.sent.length, 0, '끈 뒤에는 말하지 않는다');
+    ok('인터넷이 없을 때 끝낸 수업은 서버가 들을 때까지 다시 알린다(끊겼다는 헛알림을 막는다)');
   }
   {
     // 숨은 채 앱이 꺼졌다가 다시 열림

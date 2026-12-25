@@ -59,8 +59,8 @@
   // 이 회원이 새 동의서에 서명하면 더 정확한 받아쓰기를 쓰게 되는가(서버에 그 엔진이 정말 있을 때만).
   // 새 동의를 받아도 달라지는 것이 없을 때 수업 중에 동의 이야기를 꺼내지 않기 위해 본다.
   function sttGain(m) { return has(M, 'sttGain') && tryFn(function () { return M.sttGain(m, sttSt()); }, false); }
-  // 동의서에 업체가 적혀 있어야 쓰는 엔진(ElevenLabs, Microsoft MAI)이 서버에 있는가
-  function newSttOn() { var c = sttSt(); return inL(c.engines, 'scribe') || inL(c.order, 'mai') || inL(c.order, 'scribe'); }
+  // 동의서에 업체가 적혀 있어야 쓰는 엔진(ElevenLabs, Microsoft MAI)을 서버가 가장 먼저 부르는가
+  function newSttOn() { var c = sttSt(), o = c.order || []; return o.length ? o[0] === 'mai' || o[0] === 'scribe' : inL(c.engines, 'scribe'); }
 
   function svg(d) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
   var IC = V.IC = {
@@ -223,7 +223,7 @@
   // 업데이트한 폰에 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
   // 2.0 의 안내를 이미 본 폰에는 그 뒤에 더해진 것(MAI 받아쓰기, 받아쓰기 비교)만, 그것이 되는 서버가 올라온 뒤에 보인다.
   function cmpReady() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Array.isArray(c.stt.cmp) && c.stt.cmp.length); }
-  function maiOn() { return inL(sttSt().order, 'mai'); }
+  function maiOn() { return (sttSt().order || [])[0] === 'mai'; }
   V.newsVer = function () { return cmpReady() || maiOn() ? NEWS : '2.0'; };
   function newsCard() {
     var old = !inL(['2.0', '2.1', NEWS], S.set.news), cmp = cmpReady(), mai = maiOn();
@@ -1075,7 +1075,7 @@
     if (c) {
       if (tr) { cls = 'bad'; t = tr.by ? sttCo(tr.by) + ' (예비 엔진)' : '받아쓰지 못함'; }
       else if (inL(ord, 'mai') || inL(ord, 'scribe')) { cls = 'good'; t = sttOrd(ord).join(' → '); }
-      else if (ord.length) t = 'Groq large-v3 (새 키를 넣으면 Microsoft MAI)';
+      else if (ord.length) t = inL(c.cmp, 'mai') || inL(c.cmp, 'scribe') ? 'Groq (서버에 정해 둔 차례)' : 'Groq large-v3 (새 키를 넣으면 Microsoft MAI)';
       else if (c.v >= 2 && eng.indexOf('scribe') >= 0) { cls = 'good'; t = '새 엔진(ElevenLabs) 준비됨'; }
       else if (c.v >= 2) t = 'Groq large-v3 (새 키를 넣으면 ElevenLabs)';
       else t = '서버를 아직 올리지 않아 기존 엔진을 씁니다';
@@ -1086,9 +1086,13 @@
   function sttOrd(ord) { return ord.map(function (k) { return k === 'mai' ? 'Microsoft MAI' : k === 'scribe' ? 'ElevenLabs' : 'Groq'; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
   function sttCo(id) { return /mai-transcribe/i.test(id) ? 'Microsoft MAI' : /scribe/i.test(id) ? 'ElevenLabs' : 'Groq'; }
   function sttBad() { return has(NG.AI, 'sttTrouble') ? tryFn(function () { return NG.AI.sttTrouble(); }, null) : null; }
-  // 앞 엔진을 잔액이나 열쇠 때문에 쓰지 못할 때의 말(연결 상태 카드와, 관리자에게 뜨는 알림 줄). t = AI.sttTrouble()
+  // 앞 엔진을 쓰지 못할 때의 말(연결 상태 카드와, 관리자에게 뜨는 알림 줄). t = AI.sttTrouble()
   V.sttTroubleMsg = function (t) {
     var use = t.by ? ' 예비 엔진(' + sttCo(t.by) + ')으로 받아쓰고 있습니다. ' : ' 받아쓰지 못하고 있습니다. ', co = t.or ? 'OpenRouter' : 'ElevenLabs';
+    var who = t.k === 'scribe' ? 'ElevenLabs' : 'Microsoft MAI';
+    if (t.w === 'login') return '로그인이 풀려' + use + '로그아웃했다가 다시 로그인하세요.';
+    if (t.w === 'no') return who + '가 받아쓰지 못해' + use + '설정의 받아쓰기 비교에서 까닭을 볼 수 있습니다.';
+    if (t.w === 'big') return who + '에 보낼 큰 파일이 저장 서버를 지나지 못해' + use + '앱이 때를 두고 다시 해 봅니다.';
     return t.w === 'key' ? co + ' 열쇠가 맞지 않아' + use + '서버의 ' + (t.or ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.' : '받아쓰기 잔액이 없어' + use + co + ' 를 충전하세요.';
   };
   // 받아쓰기 엔진 줄 아래: 문제가 있으면 그 말, 어느 엔진에 새 동의서가 있어야 하는지, 서버의 차례를 쓰지 않는 까닭

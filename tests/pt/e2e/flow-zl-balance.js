@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /* ZL) 앞 엔진(Microsoft MAI)을 잔액이나 열쇠 때문에 쓰지 못할 때. 글은 예비 엔진으로 그대로 들어오고, 설정의 연결 상태 카드에 한 줄로 적는다.
- * 알림 줄은 대표 계정에만 뜬다: 잔액은 하루 한 번, 열쇠는 한 번. 앞 엔진이 다시 받아쓰면 저절로 지워진다. 마이크 점검은 수업에서 실제로 쓰는 차례로 받아쓴다. */
+ * 알림 줄은 대표 계정에만 뜬다: 잔액은 하루 한 번, 열쇠는 한 번. 로그인이 풀린 폰에는 그 폰에서 말한다(돈이 드는 엔진은 로그인한 앱만 쓴다). 앞 엔진이 다시 받아쓰면 저절로 지워진다. 마이크 점검은 수업에서 실제로 쓰는 차례로 받아쓴다. */
 'use strict';
 const D = require('./data');
 const MAI = 'microsoft/mai-transcribe-2.5', L3 = 'whisper-large-v3', SAID = '오늘은 하체부터 할게요 스쿼트 이십 킬로로 열 번씩 네 세트 갑니다';
-const LOW = '받아쓰기 잔액이 없어 예비 엔진(Groq)으로 받아쓰고 있습니다. OpenRouter 를 충전하세요.', KEY = 'OpenRouter 열쇠가 맞지 않아 예비 엔진(Groq)으로 받아쓰고 있습니다. 서버의 OPENROUTER_API_KEY 값을 확인하세요.';
+const LOW = '받아쓰기 잔액이 없어 예비 엔진(Groq)으로 받아쓰고 있습니다. OpenRouter 를 충전하세요.', KEY = 'OpenRouter 열쇠가 맞지 않아 예비 엔진(Groq)으로 받아쓰고 있습니다. 서버의 OPENROUTER_API_KEY 값을 확인하세요.', OUT = '로그인이 풀려 예비 엔진(Groq)으로 받아쓰고 있습니다. 로그아웃했다가 다시 로그인하세요.';
 
 require('./lib').flow('zl-balance', '받아쓰기 잔액 없음 · 틀린 열쇠 · 알림 줄은 대표 계정에만', { mode: 'groq' }, async (t) => {
   const { page, ok, eq, step } = t;
@@ -18,7 +18,7 @@ require('./lib').flow('zl-balance', '받아쓰기 잔액 없음 · 틀린 열쇠
       const r = document.querySelector('#toast-root'); window.__said = []; new MutationObserver(() => { const x = r.textContent.trim(); if (x) window.__said.push(x); }).observe(r, { childList: true });   // 지금부터 뜨는 알림 줄을 모은다
     });
   };
-  const said = () => page.evaluate(() => window.__said.filter((x) => /받아쓰기 잔액|열쇠가 맞지/.test(x))), clear = () => page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; });
+  const said = () => page.evaluate(() => window.__said.filter((x) => /받아쓰기 잔액|열쇠가 맞지|로그인이 풀려/.test(x))), clear = () => page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; });
   // 설정의 마이크 점검. 보낸 것마다 [길, 받아쓴 엔진]. 새 알림 줄이 뜰 만큼 기다린다
   const check = async () => {
     const n = sent().length; await clear(); await page.evaluate(() => window.NG.A.micCheck());
@@ -46,10 +46,14 @@ require('./lib').flow('zl-balance', '받아쓰기 잔액 없음 · 틀린 열쇠
   await check(); eq((await said()).length, 2, '열쇠 이야기는 한 번만');
 
   step('다른 선생님 계정: 알림 줄 없이 연결 상태에만');
-  t.script.mai = 'q'; await page.evaluate((a) => localStorage.setItem('ngpt_auth', JSON.stringify({ u: a.u, token: a.tok.token, exp: a.tok.exp, at: Date.now() })), { u: other, tok: t.server.issue(other) });
-  await t.reload(); await ready(); await check(); eq([await said(), await card()], [[], ['Groq (예비 엔진)', 'dot bad', LOW + ' (시각)', 2]], '알림 줄이 없다');
+  const login = () => page.evaluate((a) => localStorage.setItem('ngpt_auth', JSON.stringify({ u: a.u, token: a.tok.token, exp: a.tok.exp, at: Date.now() })), { u: other, tok: t.server.issue(other) });
+  t.script.mai = 'q'; await login(); await t.reload(); await ready(); await check(); eq([await said(), await card()], [[], ['Groq (예비 엔진)', 'dot bad', LOW + ' (시각)', 2]], '알림 줄이 없다');
 
-  step('충전한 뒤 한 번 받아쓰면 저절로 지워진다');
-  t.script.mai = 'ok'; eq(await check(), [['v5', MAI]], '마이크 점검도 새 차례로 받아쓴다'); const c = await card();
+  step('이 폰의 로그인이 풀렸을 때: 글은 Groq 로 들어오고, 누구의 폰이든 그 폰에서 말한다');
+  t.script.mai = 'ok'; t.server.state.tokens.clear(); eq([await check(), await said(), await card()], [[['v5', L3]], [OUT], ['Groq (예비 엔진)', 'dot bad', OUT + ' (시각)', 2]], '유료 엔진을 쓰지 못한 까닭과 할 일'); await t.shot('3-login');
+  await login(); await t.reload(); await ready();
+
+  step('충전하고 다시 로그인한 뒤 한 번 받아쓰면 저절로 지워진다');
+   eq(await check(), [['v5', MAI]], '마이크 점검도 새 차례로 받아쓴다'); const c = await card();
   eq([c[0], c[1], c[3], (await mem()).tr], ['Microsoft MAI → ElevenLabs → Groq', 'dot good', 1, null], '줄이 없어지고 차례가 다시 보인다');
 });

@@ -821,10 +821,18 @@ async function handleSttPt(request, env, ctx, L, url) {
   const t0 = Date.now();
   const cmp = url.searchParams.get('cmp');   // 수업 녹음에는 이 칸이 없다(null)
   if (cmp !== null && !sttOn(env, cmp)) { L.e = 'stt-cmp-off'; return json({ error: 'stt-cmp-off', cmp: sttCmpList(env) }, 501); }
+  // Groq 말고는 로그인한 PT 앱만 쓴다. 공용 열쇠는 누구나 받아 볼 수 있는 앱 파일에 들어 있어서, 그것만 보고 받으면 모르는 사람이 충전해 둔 돈을 쓸 수 있다.
+  // 로그인 표가 없거나 풀린 수업 녹음은 거절하지 않고 Groq 로 받아쓴다(글이 되지 못하는 녹음이 없게). eng=v5 에는 miss 로 알린다(w = 'login')
+  let who = '', whoErr = false;
+  try { const c = await ptVerify(env, request.headers.get('X-PT-Token')); who = c ? c.u : ''; } catch (e) { whoErr = true; }
+  const may = function (k) { return !!who || k === 'large' || k === 'turbo'; };
+  if (who) L.u = who;
+  if (cmp !== null && !may(cmp)) { L.e = 'stt-login'; return whoErr ? capBusy(L) : json({ error: 'stt-login' }, 403); }
   const engQ = String(url.searchParams.get('eng') || '').toLowerCase();
   const v5 = engQ === 'v5';
-  const want = v5 ? sttOrder(env) : engQ.split(',').filter(function (k, i, a) { return sttOn(env, k) && a.indexOf(k) === i; }).slice(0, 4);
-  const useScribe = !!env.ELEVENLABS_API_KEY && (engQ === '' || engQ === 'auto');   // eng=groq = 새 동의서 전 회원 → Scribe 로 보내지 않음
+  const list = v5 ? sttOrder(env) : engQ.split(',').filter(function (k, i, a) { return sttOn(env, k) && a.indexOf(k) === i; }).slice(0, 4);
+  const want = list.filter(may);
+  const useScribe = !!env.ELEVENLABS_API_KEY && (engQ === '' || engQ === 'auto') && may('scribe');   // eng=groq = 새 동의서 전 회원 → Scribe 로 보내지 않음
   const useGroq = !!env.GROQ_API_KEY;
   if (cmp === null && !want.length && !useScribe && !useGroq) return json({ error: 'stt-not-configured' }, 501);
   const ct = request.headers.get('content-type') || 'audio/mp4';
@@ -843,6 +851,7 @@ async function handleSttPt(request, env, ctx, L, url) {
   const file = new File([buf], f.name, { type: f.type });   // 한 번만 만들어 모든 시도에 같이 씀
   const snd = { file: file, u8: buf };
   const tried = [], miss = [];
+  if (v5 && list.length && !may(list[0])) miss.push(whoErr ? { k: list[0], st: 0 } : { k: list[0], st: 401, w: 'login' });
   let r = null;
   if (cmp !== null) {
     r = await STT_ENG[cmp].run(env, snd, STT_CMP_MS, tried, true);

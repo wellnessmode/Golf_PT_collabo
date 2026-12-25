@@ -81,7 +81,7 @@ require('./lib').flow('zi-alert', '녹음 끊김 알림', phone.opt(), async (t)
   ok(await sw().evaluate(() => self.__post) === 0 && push().length > 15, '서버로 보낸 것이 하나도 서비스 워커를 거치지 않았다', await sw().evaluate(() => self.__post));
 
   step('수업을 끝내면 조용해진다');
-  await t.endLesson(); await t.until(() => push('end').some((r) => r.push.run === run2), 5000, '끝'); const n1 = push().length; await page.evaluate(() => { window.__hide(true); window.__hide(false); }); await t.sleep(1500); eq(push().length, n1, '그 뒤로는 아무것도 나가지 않는다');
+  await t.endLesson(); await t.until(() => push('end').filter((r) => r.push.run === run2).length === 2, 9000, '끝났다고 알리고, 서버가 들었는지 한 번 더 확인한다'); await t.sleep(300); const n1 = push().length; await page.evaluate(() => { window.__hide(true); window.__hide(false); }); await t.sleep(1500); eq(push().length, n1, '그 뒤로는 아무것도 나가지 않는다');
   await t.go('#rec'); eq([await page.evaluate(() => location.hash), !!(await page.$('#alert-home'))], ['#/', true], '진행 중인 수업이 없을 때 #rec 는 오늘 화면'); eq(await t.text('#alert-home'), '', '켠 폰에는 권하지 않는다');
 
   step('마지막 알림이 실패했으면 설정에 적는다 · 끈다');

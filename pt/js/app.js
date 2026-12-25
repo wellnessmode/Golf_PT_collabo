@@ -205,14 +205,14 @@
   function capsFresh() {
     if (!has(AI, 'capsLoad') || !has(AI, 'caps')) return;
     var was = AI.caps().at;
-    try { AI.capsLoad(false).then(function () { if (AI.caps().at !== was) connDraw(); }, function () { }); } catch (e) { }
+    try { AI.capsLoad(false).then(function () { if (AI.caps().at !== was) { connDraw(); al('draw'); } }, function () { }); } catch (e) { }
   }
-  // MAI 를 잔액이나 열쇠 때문에 쓰지 못하고 있다(또는 나았다): 그 카드를 고쳐 그리고, 대표 계정에만 알림 줄로 말한다(잔액은 하루 한 번, 열쇠는 한 번)
+  // MAI 를 쓰지 못하고 있다(또는 나았다): 그 카드를 고쳐 그리고, 대표 계정에만 알림 줄로 말한다(열쇠는 한 번, 나머지는 하루 한 번). 풀린 로그인은 그 폰의 사람에게 말한다
   var trbT = null;
   AI.onTrouble = function (t) {
     connDraw(); clearTimeout(trbT);
     var day = U.ymd(Date.now());
-    if (!t || !has(V, 'sttTroubleMsg') || !(NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin()) || (t.w === 'key' ? t.told : t.told === day)) return;
+    if (!t || !has(V, 'sttTroubleMsg') || !(t.w === 'login' || (NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin())) || (t.w === 'key' ? t.told : t.told === day)) return;
     // 알림 줄은 자리가 하나다: 받아쓴 글을 저장하며 뜨는 다른 알림이 사라지고 화면이 켜져 있을 때 말한다(묻히면 그날은 다시 말하지 않으므로)
     trbT = setTimeout(function say() {
       var r = $('toast-root'); if ((r && r.firstChild) || document.visibilityState === 'hidden') { trbT = setTimeout(say, 1000); return; }
@@ -4033,7 +4033,7 @@
     try { if (has(AI, 'capsLoad')) { var c = await AI.capsLoad(true); stt2 = c.now ? c.stt : { no: Date.now() }; } } catch (e) { stt2 = null; }   // no = 이번에는 답을 듣지 못한 때
     try { if (has(AI, 'checkAi2')) ai2 = await AI.checkAi2(); } catch (e) { ai2 = { ok: false, msg: (e && e.message) || '확인하지 못했습니다.' }; }
     ui.conn = { stt: stt, ai: ai, stt2: stt2, ai2: ai2, busy: false };
-    connDraw();
+    connDraw(); al('draw');   // 녹음 끊김 알림도 서버를 새로 올린 뒤에야 켤 수 있다: 그 카드까지 새로 들은 답으로
   };
   // AI 정리 모델 고르기(opus 가장 정확 · sonnet 빠르고 저렴). 저장 서버가 허용하지 않는 모델은 고르지 않는다(칸도 눌리지 않게 그려진다).
   A.aiModel = function (el) {
@@ -4176,7 +4176,7 @@
   // 같은 기기에서 창 두 개(브라우저 탭 + 홈 화면 앱)가 같은 자료를 동시에 고치면 차감이 두 번 되거나 기록이 덮일 수 있다.
   var lockLost = false, tickT = null, lvT = null;
   function lockNotice(taken) {
-    lockLost = true; al('end');
+    lockLost = true; if (taken) al('end');   // 처음부터 열리지 못한 창은 다른 창이 녹음하고 있는 것이다: 그 녹음이 끝났다고 말하지 않는다
     try { if (tickT) clearInterval(tickT); if (lvT) clearInterval(lvT); } catch (e) { }
     try { Rec.stop(); } catch (e) { }
     try { syncWake(false); } catch (e) { }

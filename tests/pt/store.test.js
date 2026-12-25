@@ -201,6 +201,9 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     assert.strictEqual(gain({ engines: E, order: ['mai', 'scribe', 'large', 'turbo'] }), '111100');
     assert.strictEqual(gain({ engines: N, order: ['mai', 'large'] }), '111100');
     assert.strictEqual(gain({ engines: N, order: ['scribe', 'large'] }), '111100');                       // ElevenLabs 를 OpenRouter 로만 부르는 서버: 4판 회원은 Groq 로만 받아쓰고 있다
+    // 대표가 Groq 를 맨 앞에 두었으면 서명해도 달라지는 것이 없다(MAI·ElevenLabs 가 뒤에 있거나 열쇠만 있어도)
+    [['large', 'mai', 'scribe'], ['large', 'turbo'], ['turbo', 'mai']].forEach((order) => assert.deepStrictEqual([gain({ engines: N, order }), gain({ engines: E, order })], ['000000', '000000'], order.join()));
+    assert.deepStrictEqual([gain({ engines: E, order: ['scribe', 'mai'] }), gain({ engines: N, order: ['scribe', 'mai'] })], ['111000', '111100']);
     assert.deepStrictEqual([null, { consent: null }, cs(3, { rec: false })].map((m) => M.sttGain(m, { engines: E, order: ['mai'] })), [false, false, false]);
     ok('sttGain: 새 문구가 실제로 쓸모 있는 회원에게만 다시 서명을 권한다');
   })();

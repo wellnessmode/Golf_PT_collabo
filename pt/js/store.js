@@ -189,10 +189,10 @@
   };
   // 새 문구로 다시 서명하면 더 정확한 받아쓰기를 쓰게 되는 회원인가. st = 저장 서버가 알려 준 받아쓰기 상태(AI.caps().stt): 그 엔진이 서버에 정말 있을 때만 다시 서명을 권한다
   M.sttGain = function (m, st) {
-    function on(l, k) { return Array.isArray(l) && l.indexOf(k) >= 0; }
     if (!st || !M.recOk(m) || M.sttMaiOk(m)) return false;
-    var el = on(st.engines, 'scribe'), or = on(st.order, 'scribe');   // el = ElevenLabs 를 직접 부르는 서버(4판 회원도 이미 쓴다), or 만 있으면 OpenRouter 로만 부르는 서버
-    return on(st.order, 'mai') || (M.sttNewOk(m) ? or && !el : or || el);
+    // 서버가 가장 먼저 부르는 엔진으로 본다: 대표가 Groq 를 맨 앞에 두었으면 서명해도 달라지는 것이 없다. 차례를 알리지 않는 서버에서는 ElevenLabs 열쇠가 있는지만 본다
+    var o = Array.isArray(st.order) ? st.order : [], el = Array.isArray(st.engines) && st.engines.indexOf('scribe') >= 0;   // el = ElevenLabs 를 직접 부르는 서버(4판 회원도 이미 쓴다)
+    return o.length ? o[0] === 'mai' || (o[0] === 'scribe' && !(el && M.sttNewOk(m))) : el && !M.sttNewOk(m);
   };
   M.consentOld = function (m) { return !!(m && m.consent && M.consentVer(m) < L.CONSENT_VER); };
   // 녹음에 동의한 회원인가(판은 상관없다). 아니면 이 회원에 관한 것은 받아쓰기·AI 업체로 아무것도 보내지 않는다.

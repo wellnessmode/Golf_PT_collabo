@@ -3294,8 +3294,8 @@
   // co = 소리가 가는 회사, usd = 소리 1시간 값, mo = 한 달에 50분 수업 500개일 때의 값(충전 수수료와 요금제 값을 더함), day = 무료로 하루에 받아쓸 수 있는 50분 수업 수
   // free = 무료로 쓸 수 있는 만큼, on = 켜는 방법(서버 안내 문서의 말과 같게), wav = 폰의 녹음 형식을 받지 않아 WAV 로 바꿔 보내야 하는 엔진
   L.STT_ENG = [
-    { id: 'turbo', n: 'Groq turbo', co: 'Groq', d: '지금까지 쓰던 엔진', usd: 0.04, mo: 17, day: 2, free: '무료로 하루 2수업쯤(골프 앱과 나눠 씀)', on: 'GROQ_API_KEY' },
-    { id: 'large', n: 'Groq large-v3', co: 'Groq', d: '새 서버의 기본 엔진', usd: 0.111, mo: 46, day: 2, free: '무료로 하루 2수업쯤', on: 'GROQ_API_KEY' },
+    { id: 'turbo', n: 'Groq turbo', co: 'Groq', d: 'Groq 의 두 엔진 가운데 빠르고 싼 쪽', usd: 0.04, mo: 17, day: 2, free: '무료로 하루 2수업쯤(골프 앱과 나눠 씀)', on: 'GROQ_API_KEY' },
+    { id: 'large', n: 'Groq large-v3', co: 'Groq', d: 'Groq 의 두 엔진 가운데 더 정확한 쪽', usd: 0.111, mo: 46, day: 2, free: '무료로 하루 2수업쯤', on: 'GROQ_API_KEY' },
     { id: 'cf', n: 'Cloudflare Whisper', co: 'Cloudflare', d: '말이 없는 구간을 잘라 내고 받아쓰는 엔진', usd: 0.031, mo: 18, day: 4, free: '무료로 하루 4수업쯤', on: 'AI 연결(가입과 열쇠 없음)' },
     { id: 'gemini', n: 'Google Gemini', co: 'Google', d: '구글의 받아쓰기 엔진', usd: 0.19, mo: 79, day: 0, free: '시험은 무료지만 받은 소리를 구글이 제품 개선에 쓸 수 있음', on: 'GEMINI_API_KEY(무료로 만듦)' },
     { id: 'mai', n: 'Microsoft MAI 2.5', co: 'Microsoft', d: '한국어 대화 시험에서 틀린 글자가 가장 적었던 엔진', usd: 0.1, mo: 44, day: 0, free: '', till: '2026년 12월 31일까지의 행사 값이고, 그 뒤의 값은 아직 발표되지 않았습니다', on: 'OPENROUTER_API_KEY(5달러 충전)', wav: true },
