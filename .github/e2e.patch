@@ -1,0 +1,186 @@
+diff --git a/native/e2e/android.sh b/native/e2e/android.sh
+index c7a5c68..277e2af 100644
+--- a/native/e2e/android.sh
++++ b/native/e2e/android.sh
+@@ -6,8 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd); and=$here/../android; out=$1; sec=$(python3
+ adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
+ adb shell "settings put global hide_error_dialogs 1; svc power stayon false; settings put system screen_off_timeout 1800000; locksettings set-disabled false" >/dev/null
+ adb install -r -t "$and/app/build/outputs/apk/debug/app-debug.apk" | tail -1
+-echo "웹 화면 엔진: $(adb shell dumpsys webviewupdate | grep -m1 'Current WebView' | tr -d '\r')"
+-export E2E_MIC="python3 $and/tools/mic.py 8554"
++# 마이크로 들어가는 소리: 14 까지는 에뮬레이터 마이크에 넣어 준다. 그 뒤 판의 에뮬레이터는 1초쯤 뒤부터 받지 않아, 시험판에 든 시험용 소리를 쓴다
++if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -le 34 ]; then export E2E_MIC="python3 $here/sound.py 8554"; else export E2E_MICID=n:test; fi
+ node "$here/run.js" android "$sec" "$out/a" || code=1
+ adb logcat -d -b crash | tail -20
+ node "$here/run.js" android 60 "$out/b" close || code=1
+diff --git a/native/e2e/driver.js b/native/e2e/driver.js
+index 608a269..22a78de 100644
+--- a/native/e2e/driver.js
++++ b/native/e2e/driver.js
+@@ -28,7 +28,7 @@
+     var o = { k: 'tick', vis: document.visibilityState === 'visible', up: Math.round((Date.now() - born) / 1000), boot: !!NGok() };
+     if (!o.boot) return o;
+     var s = lesson(), R = NG.Rec;
+-    o.page = location.hash.split('/')[1] || ''; o.on = !!R.isOn(); o.native = !!R.native; o.sync = has('syncing') ? !!R.syncing() : false;
++    o.page = location.hash.split('/')[1] || ''; o.on = !!R.isOn(); o.native = !!R.native; o.sync = has('syncing') ? !!R.syncing() : false; o.db = has('levelInfo') ? R.levelInfo().db : null;
+     if (s) { o.st = s.status; o.seq = s.seq || 0; o.ok = s.sttOk || 0; o.ai = s.aiState || ''; o.wait = has('isOn') && NG.pendingOf ? NG.pendingOf(s.id) : 0; o.gap = (s.gapMs || 0) + (s.gapLive || 0); }
+     o.bar = (q('#recbar') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim().slice(0, 120); o.sheet = sheet(); o.toast = toast();
+     return o;
+diff --git a/native/e2e/run.js b/native/e2e/run.js
+index ad3216f..b2ed6a0 100644
+--- a/native/e2e/run.js
++++ b/native/e2e/run.js
+@@ -22,17 +22,17 @@ const PHONE = {
+     open: () => { adb('reverse', 'tcp:' + PORT, 'tcp:' + PORT); ['RECORD_AUDIO', 'POST_NOTIFICATIONS', 'CAMERA'].forEach((p) => adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)); adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', BASE + '/__start', '-n', ACT); },
+     hide: () => { adb('shell', 'input', 'keyevent', 'KEYCODE_SLEEP'); adb('shell', 'dumpsys', 'deviceidle', 'force-idle'); },
+     show: () => { adb('shell', 'dumpsys', 'deviceidle', 'unforce'); adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); adb('shell', 'wm', 'dismiss-keyguard'); adb('shell', 'am', 'start', '-W', '-n', ACT); },
+-    // 화면 쪽 프로세스만 꺼진다(메모리가 모자랄 때처럼). 녹음기는 다른 프로세스다
+-    close: () => { const p = adb('shell', 'pidof', APP).split(/\s+/)[0]; adb('shell', 'run-as', APP, 'kill', '-9', p); return '프로세스 ' + p; },
++    // 화면 쪽 프로세스만 꺼진다(메모리가 모자랄 때처럼). 녹음기는 다른 프로세스다. adb root 를 해 두어야 한다
++    close: () => { const p = adb('shell', 'pidof', APP).split(/\s+/)[0]; adb('shell', 'kill', '-9', p); return '프로세스 ' + p; },
+     reopen: () => { adb('shell', 'am', 'start', '-W', '-n', ACT, '-d', BASE + '/pt/'); },
+     shot: (f) => { adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', f); }
+   },
+   ios: {
+-    open: () => { sim('privacy', UDID, 'grant', 'microphone', APP); sim('terminate', UDID, APP); sim('launch', UDID, APP, '-ngURL', BASE + '/__start'); },
++    open: () => { sim('privacy', UDID, 'grant', 'microphone', APP); sim('terminate', UDID, APP); sim('launch', UDID, APP, '-ngURL', BASE + '/__start', '-ngSynth', '1'); },   // GitHub 의 맥에는 마이크가 없다: 소리의 내용만 정해진 것으로 바꾼다
+     hide: () => { sim('launch', UDID, 'com.apple.Preferences'); },
+     show: () => { sim('launch', UDID, APP); },
+     close: () => sim('terminate', UDID, APP),
+-    reopen: () => { sim('launch', UDID, APP, '-ngURL', BASE + '/pt/'); },
++    reopen: () => { sim('launch', UDID, APP, '-ngURL', BASE + '/pt/', '-ngSynth', '1'); },
+     shot: (f) => { sim('io', UDID, 'screenshot', f); }
+   }
+ }[os] || (process.env.E2E_PHONE && require(process.env.E2E_PHONE)({ BASE, os }));   // 이 시험을 폰 없이 돌려 볼 때만 쓰는 자리
+@@ -41,6 +41,17 @@ if (!PHONE) { console.error('android 또는 ios 를 적으세요'); process.exit
+ let total = 0, failed = 0, mic = null;
+ function ok(c, name, more) { total++; if (!c) failed++; console.log((c ? '  ok   ' : '  FAIL ') + name + (more === undefined ? '' : ' · ' + (typeof more === 'string' ? more : JSON.stringify(more)).slice(0, 700))); return c; }
+ 
++// 받은 WAV 를 차례로 이어, 1초마다 넣어 준 '딱'(1000Hz) 사이가 정말 1초인지 센다. 소리를 넣는 길(에뮬레이터)이 멎었다 이어진 데도 함께 잡히므로 판정에는 쓰지 않고 적기만 한다
++function ticks(dir) {
++  const fs = require('fs'), N = 320, all = [], on = []; let n = 0, was = false;
++  fs.readdirSync(dir).filter((f) => /\.wav$/.test(f)).sort().forEach((f) => { const b = fs.readFileSync(path.join(dir, f)), i = b.indexOf('data') + 8; for (let k = i; k + 1 < b.length; k += 2) all.push(b.readInt16LE(k)); });
++  for (let k = 0; k + N <= all.length; k += N, n++) {   // 20ms 마다 1000Hz 의 몫
++    let re = 0, im = 0, e = 1; for (let j = 0; j < N; j++) { const x = all[k + j], w = 2 * Math.PI * 1000 * j / 16000; re += x * Math.cos(w); im += x * Math.sin(w); e += x * x; }
++    const is = e / N > 4e6 && 2 * (re * re + im * im) / (N * e) > 0.6; if (is && !was) on.push(n * 0.02); was = is;
++  }
++  const d = on.slice(1).map((x, i) => x - on[i]); return { 초: Math.round(all.length / 1600) / 10, 신호: on.length, 한초: d.filter((x) => Math.abs(x - 1) < 0.05).length, 다른틈: d.map((x, i) => [Math.round(on[i] * 10) / 10, Math.round(x * 100) / 100]).filter((x) => Math.abs(x[1] - 1) >= 0.05).slice(0, 12) };
++}
++
+ (async () => {
+   require('fs').mkdirSync(OUT, { recursive: true });
+   const srv = spawn('node', [path.join(__dirname, 'serve.js'), String(PORT), path.join(OUT, 'sound')], { stdio: ['ignore', 'inherit', 'inherit'] });
+@@ -52,7 +63,8 @@ function ok(c, name, more) { total++; if (!c) failed++; console.log((c ? '  ok
+     await until((s) => s.now, 10000, '시험 서버'); PHONE.open();
+     const r = await until((s) => heard('ready')(s) || bad(s), 90000, '앱 첫 화면'); ok(r.nat, '수업일지 화면이 앱의 녹음기를 알아본다', r.ua);
+     await go('start'); const on = await until((s) => heard('rec-on')(s) || bad(s), 60000, '녹음 켜짐'); ok(on.native, '폰의 녹음기로 녹음을 켰다', on.nat + ' ' + on.label); const t0 = on.rt;
+-    if (process.env.E2E_MIC) mic = spawn('sh', ['-c', 'exec ' + process.env.E2E_MIC], { stdio: 'ignore' });
++    if (process.env.E2E_MIC) mic = spawn('sh', ['-c', 'exec ' + process.env.E2E_MIC], { stdio: 'inherit' });
++    if (mic) await until((s) => s.last && s.last.on && s.last.db !== null && s.last.db > -40, 90000, '마이크에 소리가 들어옴').catch((e) => console.log('  ! ' + e.message));
+     await wait(8000); shot('lesson');
+     PHONE.hide(); const tHide = Date.now(); console.log('화면에서 사라짐. ' + SLEEP + '초 기다립니다.');
+     if (CLOSE) { await wait(8000); console.log('앱을 끕니다. ' + (await PHONE.close() || '')); }
+@@ -74,6 +86,7 @@ function ok(c, name, more) { total++; if (!c) failed++; console.log((c ? '  ok
+     ok(twice < 0.5, '두 번 보낸 소리가 없다', twice.toFixed(1) + '초');
+     ok(Math.abs(sec - tx.reduce((n, x) => n + x[1], 0)) < 1 + tx.length * 0.2, '파일에 든 소리의 길이가 적힌 길이와 같다', sec.toFixed(1) + '초');
+     if (s.mai !== 'ok') ok(got.length === tx.length && got.every((x) => x.wav) && s.stt.length - got.length === 1, '폰의 녹음을 화면이 WAV 로 풀어 보냈다(거절은 처음 한 번만)', s.stt.length + '번 보냄');
++    if (process.env.E2E_MIC) { const k = ticks(path.join(OUT, 'sound')); console.log('받은 소리 속의 1초 신호: ' + JSON.stringify(k)); }
+     ok(d.ai === 'ok', '수업이 정리되었다', d.ex.join(', '));
+     ok(!s.complaints.length, '저장 서버 흉내가 본 잘못된 요청이 없다', s.complaints); const err = s.says.filter((x) => x.k === 'error'); ok(!err.length, '화면에 오류가 없다', err);
+   } catch (e) { failed++; console.log('  FAIL 멈춤: ' + e.message); shot('fail'); }
+diff --git a/native/e2e/serve.js b/native/e2e/serve.js
+index f94f81b..fab3cc3 100644
+--- a/native/e2e/serve.js
++++ b/native/e2e/serve.js
+@@ -1,6 +1,7 @@
+ /* 설치형 앱(갤럭시·아이폰) 안에서 진짜 수업일지 화면(pt/)으로 수업 하나를 끝까지 돌려 보는 시험의 서버.
+  *
+  *   node native/e2e/serve.js [포트=8787] [받은 소리를 둘 폴더]
++ *   E2E_MICID=n:test 갤럭시 시험판에 든 시험용 소리로 녹음한다(에뮬레이터가 넣어 준 소리를 받지 않는 판에서)
+  *   E2E_MAI=fmt(기본) 첫 엔진이 폰의 녹음 형식을 거절한다 · ok 그대로 받아쓴다
+  *   앱이 여는 주소: http://localhost:<포트>/__start      (안드로이드는 adb reverse 로 이 포트를 잇는다. localhost 라야 화면이 https 처럼 동작한다)
+  *
+@@ -80,9 +81,13 @@ async function main() {
+     req.on('data', (c) => parts.push(c)); req.on('error', () => { }); res.on('error', () => { });
+     req.on('end', () => {
+       const body = Buffer.concat(parts), now = Date.now();
++      if (/^kr\.nationalgym\.pt/.test(req.headers['x-requested-with'] || '')) delete req.headers['x-requested-with'];   // 안드로이드 웹 화면이 모든 요청에 스스로 붙인다. 브라우저의 허용 머리말 검사와는 상관없다
++      if (u.pathname === '/favicon.ico') return out(res, 204, 'image/x-icon', '');
+       if (u.pathname === '/__start') {
++        // 준비는 한 번만 한다: 잠든 사이에 폰이 앱을 껐다면, 다시 열 때 폰이 처음 연 주소를 또 연다. 그때 지우고 새로 넣으면 하던 수업이 사라진다
++        if (st.seeded) { res.writeHead(302, { location: '/pt/' }); return res.end(); } st.seeded = true;
+         const at = now - 30 * D.DAY, rows = {
+-          settings: Object.assign({}, D.SETTINGS17, { lessonMin: MIN, trainer: '박트레이너' }),
++          settings: Object.assign({}, D.SETTINGS17, { lessonMin: MIN, trainer: '박트레이너' }, process.env.E2E_MICID ? { micId: process.env.E2E_MICID, micLabel: '시험용 소리' } : {}),
+           members: [D.member17(MID, '김회원', { consent: D.consent(ver, at) })], sessions: [], inbody: [], ledger: [D.added(MID, 20, at)]
+         };
+         return out(res, 200, 'text/html; charset=utf-8', page('<p>준비하는 중입니다.</p><script>(' + seed.toString() + ')(' + JSON.stringify({ u: srv.users[0], tok: srv.issue(srv.users[0]), rows, mid: MID }).replace(/</g, '\\u003c') + ')</script>'));
+diff --git a/native/e2e/sound.py b/native/e2e/sound.py
+new file mode 100644
+index 0000000..d96b589
+--- /dev/null
++++ b/native/e2e/sound.py
+@@ -0,0 +1,63 @@
++#!/usr/bin/env python3
++"""에뮬레이터 마이크에 사람 말 비슷한 소리를 끝까지 들려준다. 1초마다 '딱'(1000Hz, 0.1초)을 얹어, 서버가 받은 파일에서 빠진 데를 셀 수 있게 한다.
++쓰는 법: python3 sound.py [포트=8554]     녹음이 켜진 뒤에 부른다(run.js 의 E2E_MIC). 에뮬레이터는 -grpc <포트> 로 켜고 adb root 를 해 둔다. pip: grpcio grpcio-tools
++에뮬레이터가 넣어 준 소리를 어느 틈에 받지 않게 되는 일이 있어, 폰에 저장된 녹음의 끝을 5초마다 보고 비어 있으면 다시 넣는다."""
++import array, math, os, signal, struct, subprocess, sys, tempfile, time
++
++PORT = sys.argv[1] if len(sys.argv) > 1 else '8554'; RATE = 16000; STEP = RATE // 50
++REC = '/data/data/kr.nationalgym.pt.trial/no_backup/rec'
++
++def voice():
++    """8초짜리: 낱말처럼 1초에 네댓 번 커졌다 작아지고, 문장 사이에 쉰다"""
++    out = array.array('h'); ph = 0.0
++    for i in range(8 * RATE):
++        t = i / RATE; f0 = 145 + 22 * math.sin(2 * math.pi * 0.7 * t) + 9 * math.sin(2 * math.pi * 2.3 * t); ph += 2 * math.pi * f0 / RATE
++        env = 0.0 if t % 4 > 3.3 else max(0.0, math.sin(2 * math.pi * 2.2 * t)) ** 0.6
++        f1 = 520 + 260 * math.sin(2 * math.pi * 1.1 * t); f2 = 1500 + 600 * math.sin(2 * math.pi * 0.9 * t + 1)
++        x = sum(math.sin(k * ph) * (math.exp(-((k * f0 - f1) / 160) ** 2) + 0.6 * math.exp(-((k * f0 - f2) / 240) ** 2) + 0.03) for k in range(1, 19))
++        if i % RATE < RATE // 10: v = 13000 * math.sin(2 * math.pi * 1000 * i / RATE)
++        else: v = 5200 * env * x + 120 * math.sin(2 * math.pi * 220 * t)
++        out.append(int(max(-30000, min(30000, v))))
++    return out.tobytes()
++
++def feed():
++    import grpc, grpc_tools
++    from grpc_tools import protoc
++    lib = os.path.join(os.environ['ANDROID_HOME'], 'emulator', 'lib'); std = os.path.join(os.path.dirname(grpc_tools.__file__), '_proto'); out = tempfile.mkdtemp()
++    if protoc.main(['', '-I' + lib, '-I' + std, '--python_out=' + out, '--grpc_python_out=' + out, os.path.join(lib, 'emulator_controller.proto')]): sys.exit('proto 를 읽지 못함')
++    sys.path.insert(0, out)
++    import emulator_controller_pb2 as pb, emulator_controller_pb2_grpc as rpc
++    snd = voice(); fmt = pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16); at = [0]
++    def packets():
++        while True:
++            a = at[0] % len(snd); at[0] += STEP * 2
++            yield pb.AudioPacket(format=fmt, timestamp=int(time.time() * 1e6), audio=snd[a:a + STEP * 2])
++    stub = rpc.EmulatorControllerStub(grpc.insecure_channel('localhost:' + PORT))
++    while True:
++        try: stub.injectAudio(packets()); w = '끝남'
++        except grpc.RpcError as e: w = '%s %s' % (e.code(), e.details())
++        print('마이크에 넣는 길이 끊김: ' + w, flush=True); time.sleep(1)
++
++def loud():
++    """폰에 저장된 녹음의 끝 1초에서 가장 큰 값. 녹음이 없으면 None"""
++    try: b = subprocess.run(['adb', 'exec-out', 'f=$(ls -t %s/*/*.pcm 2>/dev/null | head -1); [ -n "$f" ] && tail -c 32000 "$f"' % REC], capture_output=True, timeout=20).stdout
++    except subprocess.TimeoutExpired: return None
++    x = array.array('h', b[:len(b) // 2 * 2]); return max(max(x), -min(x)) if len(x) > 8000 else None
++
++def main():
++    t0 = time.time(); kid = None; quiet = 0; first = True; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
++    def go(): return subprocess.Popen([sys.executable, os.path.abspath(__file__), PORT, 'feed'])
++    try:
++        kid = go()
++        while True:
++            time.sleep(3 if first else 5); v = loud()
++            if v is None: quiet = 0; continue
++            if v > 1000:
++                if first: first = False; print('마이크에 소리가 들어감: %.0f초 만에, 크기 %d' % (time.time() - t0, v), flush=True)
++                quiet = 0; continue
++            quiet += 1
++            if quiet >= (4 if first else 2): quiet = 0; print('소리가 멎어 다시 넣음 (%.0f초째, 크기 %d)' % (time.time() - t0, v), flush=True); kid.kill(); kid.wait(); time.sleep(1); kid = go()
++    finally:
++        if kid: kid.kill()
++
++if __name__ == '__main__': feed() if sys.argv[2:] == ['feed'] else main()
