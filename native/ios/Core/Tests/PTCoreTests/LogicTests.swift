@@ -11,9 +11,11 @@ final class LogicTests: XCTestCase {
     func testTextsMatchContract() throws {
         let f = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../README.md").standardizedFileURL
         let doc = try String(contentsOf: f, encoding: .utf8)
-        for n in [Note.cut("call"), .cut("busy"), .cut("disk"), .cut("route"), .mute, .over, .off] {
+        for n in [Note.cut("call"), .cut("busy"), .cut("disk"), .cut("route"), .mute, .late, .off] {
             XCTAssertTrue(doc.contains("| \(n.title) | \(n.body) |"), n.title + " / " + n.body)
         }
+        let o = Note.over(cut: false); XCTAssertTrue(doc.contains("| \(o.title) | \(o.body) (끊겨 있으면 뒤 문장을 뺀다) |"))
+        XCTAssertEqual(o.body, Note.over(cut: true).body + " 녹음은 아직 켜져 있습니다."); XCTAssertEqual(o.title, Note.over(cut: true).title)
         XCTAssertEqual(Note.cut("err").body, Note.cut("route").body); XCTAssertEqual(Note.cut("perm").body, Note.cut("route").body)
     }
 
@@ -24,16 +26,16 @@ final class LogicTests: XCTestCase {
         // 15초마다 뒤로 미룬다
         XCTAssertEqual(l.wrote(real: true, now: t0 + 14_000), [])
         XCTAssertEqual(says(l.wrote(real: true, now: t0 + 15_000)), ["dead": 60])
-        // 끊김: 마지막 소리가 난 때에서 3초, 1분 3초, 3분 3초
+        // 끊김: 마지막 소리가 난 때에서 3초, 1분 3초, 3분 3초. 끝날 시각의 알림도 미리 예약한다
         a = l.broke("busy", at: t0 + 20_000, now: t0 + 21_000)
-        XCTAssertEqual(says(a), ["cut1": 2, "cut2": 62, "cut3": 182]); XCTAssertTrue(hushed(a).contains("dead"))
+        XCTAssertEqual(says(a), ["cut1": 2, "cut2": 62, "cut3": 182, "over": 2979]); XCTAssertTrue(hushed(a).contains("dead"))
         XCTAssertEqual(l.cutAt, t0 + 20_000)
         XCTAssertEqual(l.broke("busy", at: t0 + 30_000, now: t0 + 30_000), [])                       // 같은 까닭은 다시 알리지 않는다
         a = l.broke("call", at: t0 + 90_000, now: t0 + 90_000)                                        // 까닭이 밝혀짐: 남은 것의 글만 바꾼다
         XCTAssertEqual(says(a), ["cut3": 113]); XCTAssertEqual(note(a, "cut3"), .cut("call")); XCTAssertEqual(l.cutAt, t0 + 20_000)
         XCTAssertEqual(l.wrote(real: true, now: t0 + 95_000), [])                                     // 끊긴 동안에는 아무것도 하지 않는다
         a = l.back(at: t0 + 92_000, now: t0 + 92_300)
-        XCTAssertEqual(hushed(a), Set(RecLogic.cuts)); XCTAssertEqual(says(a), ["dead": 60])
+        XCTAssertEqual(hushed(a), Set(RecLogic.cuts + ["over"])); XCTAssertEqual(says(a), ["dead": 60])
         XCTAssertEqual(l.gap, 72_000); XCTAssertEqual(l.cut, ""); XCTAssertEqual(l.cutAt, 0); XCTAssertEqual(l.back(at: 0, now: 0), [])
     }
 
@@ -47,33 +49,51 @@ final class LogicTests: XCTestCase {
 
     func testMute() {
         let l = RecLogic(); _ = l.begin("r", Plan(), now: t0)
-        XCTAssertNil(says(l.wrote(real: false, now: t0 + 59_000))["mute"])
-        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 60_000))["mute"], 0)
-        XCTAssertNil(says(l.wrote(real: false, now: t0 + 120_000))["mute"])                           // 한 번만
-        XCTAssertTrue(hushed(l.wrote(real: true, now: t0 + 121_000)).contains("mute"))
+        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 59_000)), ["dead": 60])
+        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 60_000)), ["mute": 0, "mute2": 60, "mute3": 180])       // 처음, 1분 뒤, 3분 뒤
+        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 120_000)), ["dead": 60])                                 // 더 예약하지 않는다
+        XCTAssertEqual(hushed(l.wrote(real: true, now: t0 + 121_000)), Set(RecLogic.mutes))                          // 소리가 나면 남은 것까지 거둔다
         XCTAssertNil(says(l.wrote(real: false, now: t0 + 180_000))["mute"])
-        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 181_000))["mute"], 0)                      // 다시 60초가 지나면 또 알린다
+        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 181_000))["mute"], 0)                                     // 다시 60초가 지나면 또 알린다
+        XCTAssertTrue(hushed(l.broke("busy", at: t0 + 182_000, now: t0 + 182_000)).isSuperset(of: RecLogic.mutes))   // 끊기면 끊김만 알린다
+        XCTAssertTrue(Set(RecLogic.ids).isSuperset(of: RecLogic.mutes + RecLogic.cuts + ["dead", "late", "over", "off"]))
     }
 
     func testEndAndUntil() {
         let l = RecLogic(); _ = l.begin("r", Plan(startAt: t0, endAt: t0 + 100_000, until: t0 + 200_000), now: t0)
-        XCTAssertNil(says(l.wrote(real: true, now: t0 + 99_000))["over"])
-        XCTAssertEqual(note(l.wrote(real: true, now: t0 + 100_000), "over"), .over)
-        XCTAssertNil(says(l.wrote(real: true, now: t0 + 101_000))["over"])
-        XCTAssertEqual(l.tick(now: t0 + 199_000), []); 
+        XCTAssertEqual(l.tick(now: t0 + 99_999), [])
+        XCTAssertEqual(l.tick(now: t0 + 100_000), [.say("over", after: 0, .over(cut: false))])
+        XCTAssertEqual(l.tick(now: t0 + 101_000), []); XCTAssertEqual(l.tick(now: t0 + 199_000), [])
         XCTAssertTrue(hushed(l.change(Plan(startAt: t0, endAt: t0 + 150_000, until: t0 + 250_000), now: t0 + 110_000)).contains("over"))  // 연장
         XCTAssertEqual(l.change(Plan(startAt: t0, endAt: t0 + 150_000, until: t0 + 250_000), now: t0 + 111_000), [])
-        XCTAssertEqual(note(l.wrote(real: true, now: t0 + 150_000), "over"), .over)
-        _ = l.broke("call", at: t0 + 160_000, now: t0 + 160_000)
+        XCTAssertEqual(note(l.tick(now: t0 + 150_000), "over"), .over(cut: false))
+        XCTAssertNil(says(l.broke("call", at: t0 + 160_000, now: t0 + 160_000))["over"])                                                 // 이미 알렸다
         XCTAssertEqual(l.tick(now: t0 + 249_999), []); XCTAssertEqual(l.tick(now: t0 + 250_000), [.finish("until")])                     // 끊겨 있어도 끈다
         let a = l.finish("until", now: t0 + 250_000)
         XCTAssertEqual(note(a, "off"), .off); XCTAssertEqual(hushed(a), Set(RecLogic.ids)); XCTAssertEqual(l.end, "until"); XCTAssertFalse(l.on)
         XCTAssertEqual(l.finish("user", now: 0), []); XCTAssertEqual(l.end, "until"); XCTAssertEqual(l.tick(now: t0 * 2), [])
         // 이미 지난 끝 시각으로 다시 켜면(앱이 꺼졌다 켜짐) 끝났다는 알림을 또 내지 않는다
         _ = l.begin("r", Plan(startAt: t0, endAt: t0 + 100, until: t0 + 9e6), now: t0 + 300_000)
-        XCTAssertNil(says(l.wrote(real: true, now: t0 + 301_000))["over"])
+        XCTAssertEqual(l.tick(now: t0 + 301_000), []); XCTAssertNil(says(l.broke("busy", at: t0 + 301_500, now: t0 + 301_500))["over"])
         XCTAssertEqual(says(l.finish("user", now: t0 + 302_000)), [:])
         _ = l.begin("r", Plan(), now: t0); XCTAssertEqual(note(l.finish("perm", now: t0), "cut1"), .cut("perm"))
+    }
+
+    /// 끊겨 있는 동안 끝날 시각이 될 때. 앱이 잠들었어도 알림이 가고, 두 번 가지 않는다
+    func testEndWhileCut() {
+        let p = Plan(startAt: t0, endAt: t0 + 100_000, until: t0 + 900_000)
+        func cut() -> RecLogic { let l = RecLogic(); _ = l.begin("r", p, now: t0); XCTAssertEqual(note(l.broke("call", at: t0 + 40_000, now: t0 + 40_000), "over"), .over(cut: true)); return l }
+        // 끝나기 전에 이어지면 예약을 거두고 제때 보통 글로 알린다
+        var l = cut(); XCTAssertTrue(hushed(l.back(at: t0 + 60_000, now: t0 + 60_000)).contains("over")); XCTAssertEqual(l.tick(now: t0 + 100_000), [.say("over", after: 0, .over(cut: false))])
+        // 끊긴 채로 끝날 시각이 지남: 예약한 것이 나갔으므로 또 내지 않고, 떠 있는 것도 지우지 않는다
+        l = cut(); XCTAssertEqual(l.tick(now: t0 + 100_000), []); XCTAssertFalse(hushed(l.back(at: t0 + 120_000, now: t0 + 120_000)).contains("over")); XCTAssertEqual(l.tick(now: t0 + 121_000), [])
+        // 앱이 잠들어 있다가 끝날 시각이 지난 뒤에 깨어 바로 이어짐
+        l = cut(); XCTAssertFalse(hushed(l.back(at: t0 + 120_000, now: t0 + 120_000)).contains("over")); XCTAssertEqual(l.tick(now: t0 + 121_000), [])
+        // 끊긴 동안 연장: 새 시각으로 다시 예약한다
+        l = cut(); let a = l.change(Plan(startAt: t0, endAt: t0 + 200_000, until: t0 + 900_000), now: t0 + 50_000)
+        XCTAssertTrue(hushed(a).contains("over")); XCTAssertEqual(says(a), ["over": 150])
+        // 끝날 시각이 된 바로 그 순간에 끊김
+        l = RecLogic(); _ = l.begin("r", p, now: t0); XCTAssertEqual(says(l.broke("busy", at: t0 + 99_900, now: t0 + 100_100))["over"], 0); XCTAssertEqual(l.tick(now: t0 + 100_200), [])
     }
 
     func testWatchNews() throws {

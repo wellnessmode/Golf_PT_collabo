@@ -10,13 +10,15 @@ public struct Plan: Equatable {
 public enum Note: Equatable {
     case cut(String)     // 끊김: call · busy · disk · 그 밖
     case mute            // 60초 동안 진짜 소리가 없음
-    case over            // 끝날 시각이 됨
+    case late            // 켜자마자 폰을 잠가 마이크를 잡지 못함
+    case over(cut: Bool) // 끝날 시각이 됨. 끊겨 있으면 녹음이 켜져 있다고 말하지 않는다
     case off             // 정한 시각이 되어 녹음을 껐음
 
     public var title: String {
         switch self {
         case .cut: return "녹음이 멈췄습니다"
         case .mute: return "소리가 들어오지 않습니다"
+        case .late: return "녹음이 켜지지 않았습니다"
         case .over: return "수업 시간이 끝났습니다"
         case .off: return "녹음을 껐습니다"
         }
@@ -28,6 +30,8 @@ public enum Note: Equatable {
         case .cut("disk"): return "폰의 저장 공간이 모자랍니다. 사진이나 동영상을 지우면 이어집니다."
         case .cut: return "앱을 열고 녹음 표시를 확인하세요."
         case .mute: return "마이크 전원과 연결을 확인하세요."
+        case .late: return "앱을 여세요. 열면 녹음을 시작합니다."
+        case .over(cut: true): return "앱을 열어 수업을 종료하세요."
         case .over: return "앱을 열어 수업을 종료하세요. 녹음은 아직 켜져 있습니다."
         case .off: return "수업이 끝난 지 오래되어 녹음을 껐습니다. 앱을 열어 마무리하세요."
         }
@@ -46,9 +50,9 @@ public enum Act: Equatable {
 
 /// 녹음 상태. 마이크·화면은 모르고 시각과 일어난 일만 받아 무엇을 할지 돌려준다.
 public final class RecLogic {
-    public static let cuts = ["cut1", "cut2", "cut3"], ids = ["dead", "mute", "over", "off"] + cuts
-    /// 끊김 알림: 3초 넘게 이어질 때, 1분 뒤, 3분 뒤(모두 세 번까지)
-    public static let cutAfter: [Double] = [3, 63, 183]
+    public static let cuts = ["cut1", "cut2", "cut3"], mutes = ["mute", "mute2", "mute3"], ids = ["dead", "late", "over", "off"] + cuts + mutes
+    /// 끊김 알림: 3초 넘게 이어질 때, 1분 뒤, 3분 뒤(모두 세 번까지). 소리 없음도 처음 알린 뒤 1분, 3분에 한 번씩 더
+    public static let cutAfter: [Double] = [3, 63, 183], again: [Double] = [0, 60, 180]
     /// 앱이 갑자기 꺼졌을 때의 알림. 소리가 저장되는 동안 15초마다 60초 뒤로 미룬다.
     public static let deadAfter = 60.0, deadEvery = 15_000.0
     public static let muteAfter = 60_000.0
@@ -79,8 +83,10 @@ public final class RecLogic {
         let moved = p.endAt != plan.endAt
         plan = p
         if moved { over = p.endAt > 0 && now >= p.endAt }
-        return (moved && !over ? [.hush(["over"])] : []) + [.card, .watch]
+        return (moved && !over ? [.hush(["over"])] + soon(now) : []) + [.card, .watch]
     }
+    /// 끝날 시각의 알림은 그때가 되면 낸다(tick). 끊긴 동안에는 앱이 잠들어 그때를 모를 수 있어 미리 예약해 둔다.
+    private func soon(_ now: Double) -> [Act] { cut.isEmpty || over || plan.endAt <= 0 ? [] : [.say("over", after: max(0, plan.endAt - now) / 1000, .over(cut: true))] }
 
     /// 소리가 디스크에 저장됐다. real = 그 안에 진짜 소리가 있었다
     public func wrote(real: Bool, now: Double) -> [Act] {
@@ -89,9 +95,8 @@ public final class RecLogic {
         if now - deadAt >= RecLogic.deadEvery || now < deadAt { deadAt = now; a.append(.say("dead", after: RecLogic.deadAfter, .cut("err"))) }
         if real {
             soundAt = now
-            if mute { mute = false; a += [.hush(["mute"]), .watch] }
-        } else if !mute, now - soundAt >= RecLogic.muteAfter { mute = true; a += [.say("mute", after: 0, .mute), .watch] }
-        if plan.endAt > 0, now >= plan.endAt, !over { over = true; a.append(.say("over", after: 0, .over)) }
+            if mute { mute = false; a += [.hush(RecLogic.mutes), .watch] }
+        } else if !mute, now - soundAt >= RecLogic.muteAfter { mute = true; a += zip(RecLogic.mutes, RecLogic.again).map { .say($0, after: $1, .mute) } + [.watch] }
         return a
     }
 
@@ -101,7 +106,7 @@ public final class RecLogic {
         let first = cut.isEmpty
         cut = why
         if first { cutAt = min(at, now); mute = false }
-        var a: [Act] = first ? [.hush(["dead", "mute"] + RecLogic.cuts)] : []
+        var a: [Act] = first ? [.hush(["dead"] + RecLogic.mutes + RecLogic.cuts)] + soon(now) : []
         for (i, s) in RecLogic.cutAfter.enumerated() {
             let left = s - (now - cutAt) / 1000
             if first || left > 0 { a.append(.say(RecLogic.cuts[i], after: max(0, left), .cut(why))) }
@@ -114,11 +119,19 @@ public final class RecLogic {
         guard on, !cut.isEmpty else { return [] }
         gap = max(0, at - cutAt); backAt = at
         cut = ""; cutAt = 0; mute = false; soundAt = now; deadAt = now
-        return [.hush(RecLogic.cuts), .say("dead", after: RecLogic.deadAfter, .cut("err")), .card, .tell, .watch]
+        let past = plan.endAt > 0 && now >= plan.endAt          // 끊긴 동안 끝날 시각이 지났으면 그 알림은 이미 나갔다
+        if past { over = true }
+        return [.hush(RecLogic.cuts + (past ? [] : ["over"])), .say("dead", after: RecLogic.deadAfter, .cut("err")), .card, .tell, .watch]
     }
 
-    /// 1초마다. 끊겨 있는 동안에도 정한 시각이 되면 끈다.
-    public func tick(now: Double) -> [Act] { on && plan.until > 0 && now >= plan.until ? [.finish("until")] : [] }
+    /// 자주 부른다. 끝날 시각이 되면 알리고, 정한 시각이 되면 끈다. 끊겨 있는 동안에도 한다.
+    public func tick(now: Double) -> [Act] {
+        guard on else { return [] }
+        if plan.until > 0, now >= plan.until { return [.finish("until")] }
+        guard plan.endAt > 0, now >= plan.endAt, !over else { return [] }
+        over = true
+        return cut.isEmpty ? [.say("over", after: 0, .over(cut: false))] : []          // 끊긴 동안의 것은 미리 예약해 두었다
+    }
 
     public func finish(_ why: String, now: Double) -> [Act] {
         guard on else { return [] }

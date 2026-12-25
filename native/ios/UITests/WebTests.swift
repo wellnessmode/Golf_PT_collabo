@@ -89,6 +89,12 @@ final class WebTests: Base {
         app.webViews.buttons["파일 받기"].tap(); sheet("download"); close()
         try js("T.saved = ''; N.call('save', { name: '시험 기록.csv', type: 'text/csv', b64: btoa('a,b') }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("save"); close()
         XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
+        // 큰 파일은 웹이 나누어 넘긴다. 창은 끝 토막에서 한 번만 뜨고, 모인 파일은 넘긴 것과 똑같아야 한다
+        let big = "시험 묶음.json"; try js("T.saved = ''; T.save('\(big)', 'application/json', T.fill(2000000, 5)).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("save-big")
+        let made = mac("out", ["n": big]), sum = (try js("return T.sum(T.fill(2000000, 5))") as? NSNumber)?.int64Value ?? 0
+        say("나누어 넘긴 파일 \(made)"); XCTAssertEqual(made, "\(big) 2000000 \(sum)"); XCTAssertEqual(try js("return T.sizes") as? [Int], [786_432, 1_572_864]); close()
+        XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
+        XCTAssertEqual(err("return N.call('save', { name: 'a', type: 'text/csv', off: 5, b64: 'AAAA', end: true })"), "err")
         try js("T.saved = ''; N.call('share', { title: '리포트', text: '운동 리포트', url: 'https://pt.nationalgym.kr/r' }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("share"); close()
         XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
         try js("await N.call('awake', { on: true }); await N.call('awake', { on: false }); return 1")

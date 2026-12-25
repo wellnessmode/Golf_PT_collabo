@@ -34,7 +34,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var tries = 0
     private var lastAt = 0.0                       // 마지막으로 받은 소리의 때
     private var notBefore = 0.0                    // 끊긴 뒤에는 이때보다 나중에 들어온 소리만 "이어짐"으로 친다
-    private var visible = true, outAt = 0.0, full = false, leaving = false      // leaving = 앱이 꺼지는 중(dying)
+    private var visible = false, outAt = 0.0, full = false, leaving = false      // leaving = 앱이 꺼지는 중(dying)
+    private var told = false                       // 켜지 못했다고 알렸다(앱을 다시 열 때까지 한 번만)
     private let slow = DispatchQueue(label: "ng.sync", qos: .utility)      // 디스크까지 밀어 넣는 일. 오래 걸려도 녹음을 막지 않는다.
     private var tickAt = 0.0, syncing = false, chasing = false
     private var syncO = 0, syncT = 0.0             // 마지막 시각 표시: syncO 번째 샘플이 syncT 에 들어왔다
@@ -57,8 +58,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             logic.recall(rid: rid, end: "err")
             Log.note("지난 녹음이 끝나기 전에 앱이 꺼졌음")
         }
-        let n = store.purge(before: Self.ms() - Recorder.keepMs)
-        if n > 0 { Log.note("오래된 녹음 \(n)개 지움") }
+        tidy()
         let c = NotificationCenter.default
         c.addObserver(self, selector: #selector(onBreak), name: AVAudioSession.interruptionNotification, object: nil)
         c.addObserver(self, selector: #selector(onRoute), name: AVAudioSession.routeChangeNotification, object: nil)
@@ -67,6 +67,18 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         // iOS 27 부터: 끊은 쪽이 끝났으니 이어도 좋다는 알림(이 판의 도구에는 아직 이름이 없어 글자로 듣는다)
         c.addObserver(self, selector: #selector(onHint), name: Notification.Name("AVAudioSessionResumptionRecommendationNotification"), object: nil)
         calls.setDelegate(self, queue: core)
+    }
+
+    /// 기간이 지난 녹음을 지운다. 앱을 켤 때, 며칠씩 꺼지지 않고 남아 있던 앱을 다시 열 때, 그리고 시스템이 그때쯤 깨워 준 때(wake)
+    private func tidy() {
+        let n = store.purge(before: Self.ms() - Recorder.keepMs, except: logic.on ? logic.rid : nil)
+        if n > 0 { Log.note("오래된 녹음 \(n)개 지움") }
+    }
+    func tidy(_ done: @escaping () -> Void) { core.async { self.tidy(); self.wake(); done() } }
+    /// 앱을 다시 열지 않아도 제때 지우도록, 가장 오래된 녹음의 기간이 끝날 때쯤 깨워 달라고 맡긴다
+    private func wake() {
+        let at = store.list().map { $0.t1 + Recorder.keepMs }.min()
+        slow.async { Waker.plan(at) }
     }
 
     static func ms() -> Double { Date().timeIntervalSince1970 * 1000 }
@@ -78,14 +90,17 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     func start(rid: String, plan: Plan, mic want: String, again: Bool, _ done: @escaping (Result<RecState, Oops>) -> Void) {
         guard RecStore.valid(rid) else { done(.failure(Oops(code: "err", msg: "녹음 이름이 올바르지 않습니다"))); return }
         DispatchQueue.main.async { [self] in
-            guard UIApplication.shared.applicationState != .background else { done(.failure(Oops(code: "back", msg: "앱이 화면에 있을 때만 켤 수 있습니다"))); return }
+            // 켜자마자 폰을 잠그면 이 부탁이 화면을 떠난 뒤에 올 수 있다. 그래도 한 번은 잡아 본다. 시스템이 거절하면 back 이다.
+            let out = UIApplication.shared.applicationState == .background
+            if out, Phone.mic == "ask" { core.async { self.late(); done(.failure(Recorder.back)) }; return }
             Phone.askMic { ok in
                 guard ok else { done(.failure(Oops(code: "perm", msg: "마이크가 허용되지 않았습니다"))); return }
-                Notes.ask { _ in }                 // 거절해도 녹음은 한다
+                if !out { Notes.ask { _ in } }     // 거절해도 녹음은 한다
                 self.core.async { self.start2(rid, plan, want, again, done) }
             }
         }
     }
+    private static let back = Oops(code: "back", msg: "앱이 화면에 없어 켤 수 없습니다")
     private func start2(_ rid: String, _ plan: Plan, _ want: String, _ again: Bool, _ done: @escaping (Result<RecState, Oops>) -> Void) {
         if logic.on, logic.rid == rid {            // 웹 화면이 다시 켜져 붙는 것
             act(logic.change(plan, now: Self.ms()))
@@ -98,12 +113,20 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             if ask!.rid == rid { ask!.plan = plan; ask!.done.append(done) } else { done(.failure(Oops(code: "busy", msg: "다른 녹음을 켜는 중입니다"))) }
             return
         }
+        if logic.on, !visible { done(.failure(Recorder.back)); return }       // 새것을 켜지 못할 수 있으니 돌고 있는 다른 녹음을 끄지 않는다
         if logic.on { finish("user") }
         guard room() > Recorder.roomStart else { done(.failure(Oops(code: "disk", msg: "폰에 남은 저장 공간이 모자랍니다"))); return }
         ask = Ask(rid: rid, plan: plan, at: Self.ms(), done: [done])
         self.want = want; tries = 0; full = false; zeroTries = 0
+        hold(true)                                 // 잡는 사이에 폰을 잠가도 첫 소리가 들어올 때까지는 시스템이 앱을 재우지 않게
         meter.reset(); run(); open()
     }
+    /// 마이크를 잡지 못해 켜지 못함. 그사이 화면을 떠났으면 back 이다: 웹 화면은 앱이 다시 보일 때 또 켠다. 그때까지 녹음이 없다는 것을 사람에게 알린다.
+    private func refuse(_ msg: String) {
+        if visible { fail("busy", msg) } else { late(); fail("back", Recorder.back.msg) }
+    }
+    /// 방금 화면을 떠났을 때만 알린다(켜자마자 폰을 잠근 것). 시스템이 앱을 저 혼자 깨운 동안의 일은 알리지 않는다.
+    private func late() { if !told, Self.ms() - outAt < 60_000 { told = true; Log.note("화면을 떠나 켜지 못함"); Notes.say("late", after: 0, .late) } }
     private var want = ""
 
     func plan(rid: String, _ p: Plan, _ done: @escaping (RecState) -> Void) {
@@ -157,7 +180,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         #endif
         opening = true; retry?.cancel(); retry = nil
         let old = mic; mic = nil; if anew { gear.close(old) } else { gear.rest(old) }
-        gear.open(want, front: visible) { res in self.core.async { self.opened(res) } }
+        gear.open(want) { res in self.core.async { self.opened(res) } }
     }
     private func opened(_ res: Result<Gear.Open, Gear.Failed>) {
         opening = false
@@ -171,7 +194,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             #endif
         case .failure(.why(let w)):
             let why = inCall ? "call" : w
-            if ask != nil { fail("busy", "마이크를 잡지 못했습니다"); return }
+            if ask != nil { refuse("마이크를 잡지 못했습니다"); return }
             if logic.cut.isEmpty { cut(why) } else if logic.cut == "err" || why == "call" { act(logic.broke(why, at: lastAt, now: Self.ms())) }
             again()
         }
@@ -220,7 +243,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         let dry = drain(Sound.micRate * 3)
         if !dry, !chasing { chasing = true; core.async { [self] in chasing = false; tick() } }
         let now = Self.ms()
-        if let a = ask, now - a.at > 8000 { fail("busy", "마이크에서 소리가 오지 않습니다"); return }
+        if let a = ask, now - a.at > 8000 { refuse("마이크에서 소리가 오지 않습니다"); return }
         guard logic.on else { return }
         if logic.cut.isEmpty {
             // 소리가 2초 동안 오지 않으면 끊긴 것이다(밀린 것을 저장하는 중이면 아직 모른다). 곧바로 다시 잡아 본다.
@@ -290,7 +313,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
                 ask = nil; lastAt = end; syncO = from; syncT = at; syncAt = now; diskAt = now
                 UserDefaults.standard.set(a.rid, forKey: Recorder.last)
                 meter.since(now); pcm.withUnsafeBufferPointer { meter.add($0, at: at) }
-                act(logic.begin(a.rid, a.plan, now: now))
+                act(logic.begin(a.rid, a.plan, now: now)); hold(false)
                 a.done.forEach { $0(.success(snap())) }
                 Log.note("녹음 켬")
                 return
@@ -343,7 +366,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         let a = logic.finish(why, now: Self.ms())
         store.finish(logic.rid)
         UserDefaults.standard.removeObject(forKey: Recorder.last)
-        quiet(); act(a)
+        quiet(); act(a); if !visible { wake() }
         Log.note("녹음 끔 \(why)")
     }
 
@@ -391,9 +414,10 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     func front(_ on: Bool) {
         core.async { [self] in
             visible = on
-            guard on else { outAt = Self.ms(); return }
+            guard on else { outAt = Self.ms(); wake(); return }
+            told = false
             // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
-            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil) }
+            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil); tidy() }
             if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) }
         }
     }
@@ -402,7 +426,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     func dying() {
         let done = DispatchSemaphore(value: 0)
         core.async { [self] in
-            leaving = true
+            leaving = true; Notes.hush(RecLogic.mutes)
             guard logic.on else { done.signal(); return }
             Log.note("녹음 중에 앱이 꺼짐")
             drain(); store.sync(logic.rid)

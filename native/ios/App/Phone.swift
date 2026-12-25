@@ -24,15 +24,27 @@ enum Phone {
         let n = Recorder.shared.room(); return n == Int.max ? nil : Int64(n)
     }
 
+    private static let q = DispatchQueue(label: "ng.info", qos: .userInitiated)
+    private static var notif = "ask", room: Int64?                       // 마지막으로 안 것. q 에서만
+
+    /// 알림 허용과 남은 공간은 시스템에 물어야 하고 오래 걸릴 때가 있다. 웹 화면은 녹음을 켜기 직전에 이것을 부르므로,
+    /// 기다리는 사이에 폰을 잠그면 수업이 녹음되지 않는다. 그래서 0.3초가 지나면 전에 알던 것으로 답한다. 워치도 묻지 않고 아는 것만 말한다.
     static func info(_ done: @escaping ([String: Any]) -> Void) {
         let ios = UIDevice.current.systemVersion
-        Notes.state { n in
-            DispatchQueue.global(qos: .userInitiated).async {           // 남은 공간을 묻는 일은 오래 걸릴 때가 있다
+        q.async {
+            var left = 2, over = false
+            func answer() {
+                if over { return }
+                over = true
                 var i: [String: Any] = ["ver": ver, "build": build, "os": "ios", "osVer": ios, "model": model,
-                                        "mic": mic, "notif": n, "bat": "", "watch": watch() ?? NSNull()]
-                if let f = free { i["free"] = f }
+                                        "mic": mic, "notif": notif, "bat": "", "watch": watch() ?? NSNull()]
+                if let f = room { i["free"] = f }
                 done(i)
             }
+            func got() { left -= 1; if left == 0 { answer() } }
+            Notes.state { n in q.async { notif = n; got() } }
+            DispatchQueue.global(qos: .userInitiated).async { let f = free; q.async { room = f; got() } }
+            q.asyncAfter(deadline: .now() + 0.3) { answer() }
         }
     }
 }
