@@ -91,9 +91,16 @@ final class Gear {
         q.async { [self] in
             if let w = want, w != self.want { self.want = w; if !w.isEmpty, !has(w) { try? category(blue: true) } }
             choose()
-            done(route(), min(2, max(1, s.inputNumberOfChannels)))
+            var ch = min(2, max(1, s.inputNumberOfChannels))
+            #if DEBUG
+            if fake != nil { ch = 2 }
+            #endif
+            done(route(), ch)
         }
     }
+    #if DEBUG
+    var fake: Route?           // 시험: 채널이 둘인 무선 수신기를 꽂은 것처럼
+    #endif
 
     private func pick(_ a: [AVAudioSessionPortDescription]) -> AVAudioSessionPortDescription? {
         if !want.isEmpty, let x = a.first(where: { $0.uid == want }) { return x }
@@ -105,6 +112,9 @@ final class Gear {
         do { try s.setPreferredInput(x) } catch { Log.note("마이크 고르기 실패 \((error as NSError).code)") }
     }
     private func route() -> Route {
+        #if DEBUG
+        if let f = fake { return f }
+        #endif
         guard let i = s.currentRoute.inputs.first else { return Route() }
         return Route(id: i.uid, label: i.portName, ext: i.portType != .builtInMic)
     }

@@ -6,7 +6,7 @@
 시험:  POST /run?wait=초   화면에서 돌릴 글    GET /disk?rid=           밖에서 본 녹음 파일의 길이
        GET /wave?rid=      정해진 소리(500Hz)가 한 샘플도 빠지지 않았는지    GET /ticks  화면이 멎은 때    GET /probe  앱의 기록
        POST /do?w=…        맥에서 할 일(시뮬레이터 다루기)                   POST /say   작업 기록에 한 줄"""
-import array, base64, glob, json, math, operator, os, queue, re, select, socket, subprocess, sys, threading, time, urllib.parse
+import array, base64, glob, json, math, operator, os, queue, re, select, shutil, socket, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,7 +15,7 @@ PORT = int(sys.argv[3]) if len(sys.argv) > 3 else 8088
 APP = 'kr.nationalgym.pt'
 os.makedirs(OUT, exist_ok=True)
 jobs, results, seq, lock, ticks = queue.Queue(), {}, [0], threading.Lock(), []
-home = [None]
+home, extra = [None], {}
 COS, SIN = [math.cos(2 * math.pi * k / 32) for k in range(320)], [math.sin(2 * math.pi * k / 32) for k in range(320)]
 
 def say(*a):
@@ -70,17 +70,19 @@ def quiet(since):
         if b[0] - a[0] > 2.5: out.append([round(a[0] - since, 1), round(b[0] - since, 1), a[2]])
     return {'n': len(t), 'gaps': out, 'last': round(time.time() - t[-1][0], 1) if t else None, 'span': round(time.time() - since, 1)}
 
+def used():
+    """프로세스마다 지금까지 쓴 처리 시간(초), 이름, 차지한 기억(MB)"""
+    d = {}
+    for x in subprocess.run(['ps', '-Ao', 'pid=,rss=,time=,comm='], capture_output=True, text=True).stdout.splitlines():
+        pid, m, t, name = (x.split(None, 3) + [''])[:4]; v = 0.0
+        for y in t.replace('-', ':').split(':'): v = v * 60 + float(y)
+        d[pid] = (v, os.path.basename(name), int(m) // 1024)
+    return d
+
 def watch():
     """맥이 얼마나 바쁜가: 30초마다 처리 시간을 많이 쓴 것과 남은 기억, 맥 자체가 멎은 때(load.log)"""
     def note(s):
         with open(os.path.join(OUT, 'load.log'), 'a', encoding='utf-8') as f: f.write(time.strftime('%H:%M:%S ') + s + '\n')
-    def used():
-        d = {}
-        for x in subprocess.run(['ps', '-Ao', 'pid=,time=,comm='], capture_output=True, text=True).stdout.splitlines():
-            pid, t, name = (x.split(None, 2) + [''])[:3]; v = 0.0
-            for y in t.replace('-', ':').split(':'): v = v * 60 + float(y)
-            d[pid] = (v, os.path.basename(name))
-        return d
     def beat():
         while True:
             t = time.time(); time.sleep(0.5)
@@ -91,11 +93,12 @@ def watch():
         time.sleep(30)
         try:
             b, u, by = used(), time.time(), {}
-            for k, (v, n) in b.items(): by[n] = by.get(n, 0) + max(0, v - a.get(k, (0, n))[0])
+            for k, (v, n, m) in b.items(): by[n] = by.get(n, 0) + max(0, v - a.get(k, (0, n))[0])
             top = sorted(by.items(), key=lambda x: -x[1])[:7]
             swap = subprocess.run(['sysctl', '-n', 'vm.swapusage', 'vm.loadavg'], capture_output=True, text=True).stdout.split()
             free = subprocess.run(['memory_pressure', '-Q'], capture_output=True, text=True).stdout.strip().split()[-1:]
-            note('쓴 처리기 %d%% (%s) 짐 %s 스왑 %s 남은 기억 %s' % (100 * sum(by.values()) / (u - t), ' '.join('%s %d' % (n[:24], 100 * v / (u - t)) for n, v in top), swap[-4] if len(swap) > 4 else '', swap[5] if len(swap) > 5 else '', ''.join(free)))
+            big = ' '.join('%s %d' % (n[:20], m) for v, n, m in sorted(b.values(), key=lambda x: -x[2])[:3])
+            note('쓴 처리기 %d%% (%s) 짐 %s 스왑 %s 남은 기억 %s 큰 것(MB) %s' % (100 * sum(by.values()) / (u - t), ' '.join('%s %d' % (n[:24], 100 * v / (u - t)) for n, v in top), swap[-4] if len(swap) > 4 else '', swap[5] if len(swap) > 5 else '', ''.join(free), big))
             a, t = b, u
         except Exception as e: note('재지 못함 %s' % e)
 
@@ -118,9 +121,25 @@ def board(name, secs):
     hit = [k for k in kinds if re.search(r'suspen|Ignoring', k, re.I)]
     return '%d줄, %d가지, 재우기에 관한 것 %d가지 %s' % (n, len(kinds), len(hit), ' | '.join('%s~%s %d번 %s' % (kinds[k][1], kinds[k][2], kinds[k][0], k[:150]) for k in hit[:6])) + (' 오류 ' + p.stderr.strip()[:200] if p.returncode else '')
 
+def who(secs):
+    """앱을 켜고 끈 것이 누구인지: 시스템의 기록에서 그 줄만(누가 앱을 다시 켰는지 알 수 없을 때 본다)"""
+    app = 'eventMessage CONTAINS "app<%s("' % APP
+    try:
+        p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % secs, '--info', '--style', 'compact', '--predicate',
+                            '(process == "runningboardd" AND %s AND (eventMessage CONTAINS "launch request" OR eventMessage CONTAINS "erminat" OR eventMessage CONTAINS "xited")) OR '
+                            '(process == "SpringBoard" AND %s AND (eventMessage CONTAINS "ootstrap" OR eventMessage CONTAINS "erminat" OR eventMessage CONTAINS "xited"))' % (app, app)],
+                           capture_output=True, text=True, timeout=180)
+    except subprocess.TimeoutExpired: return '180초 안에 읽지 못함'
+    out = []
+    for x in p.stdout.splitlines():
+        m = re.match(r'\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d\.\d)\S* +\S+ +(\w+)\S* *(.*)', x)
+        if m: out.append('%s %s %s' % (m[1], m[2], re.sub(r'\b[0-9A-F]{8}-[0-9A-F-]{27}\b|0x[0-9a-fA-F]+', '#', m[3])[:420]))
+    return '%d줄\n   ' % len(out) + '\n   '.join(out[-24:])
+
 def do(w, q, body):
     if w == 'launch':                    # 사람이 누른 것처럼 켜기. fresh 가 없으면 켜 둔 것을 앞으로 부른다
-        return sim('launch', *(['--terminate-running-process'] if q.get('fresh') else []), UDID, APP, *q.get('args', '').split())[1]
+        return sim('launch', *(['--terminate-running-process'] if q.get('fresh') else []), UDID, q.get('app', APP), *q.get('args', '').split())[1]
+    if w == 'who': return who(int(q.get('secs', 60)))
     if w == 'terminate': return sim('terminate', UDID, q.get('app', APP))[1] or 'ok'
     if w == 'kill':                      # 시스템이 앱을 갑자기 없앤 것처럼(뒷정리할 틈이 없다)
         c, o = sim('spawn', UDID, 'launchctl', 'list')
@@ -134,14 +153,23 @@ def do(w, q, body):
         except subprocess.TimeoutExpired: return '20초 안에 찍지 못함'
         return 'ok' if c == 0 else o
     if w == 'crash': return json.dumps(sorted(os.path.basename(x) for x in glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/PTL*'))))
-    if w == 'forget': home[0] = None; return 'ok'
+    if w == 'fresh':                     # 앱을 지웠다 다시 넣는다(허용을 하나도 하지 않은 처음 상태)
+        try: shutil.copy(os.path.join(data(), 'Documents/cards.png'), OUT)
+        except OSError: pass
+        sim('uninstall', UDID, APP); home[0] = None
+        c, o = sim('install', UDID, open(os.path.join(OUT, 'app'), encoding='utf-8').read().strip(), timeout=150)
+        sim('privacy', UDID, 'reset', 'all', APP); return 'ok' if c == 0 else o
+    if w == 'grant': return sim('privacy', UDID, 'grant', q['what'], APP)[1] or 'ok'
+    if w == 'cpu':                       # 앱이 지금까지 쓴 처리 시간(초)
+        return '%.2f' % sum(v for v, n, m in used().values() if n == 'PTLog')
     if w == 'now': return str(int(time.time() * 1000))
     if w == 'locked':                    # 1 = 잠김 / 화면 꺼짐
         o = sim('spawn', UDID, 'notifyutil', '-g', 'com.apple.springboard.lockstate', '-g', 'com.apple.springboard.hasBlankedScreen')[1]
         return ' '.join(x.split('springboard.')[-1] for x in o.splitlines())
     if w == 'board': return board(q.get('n', ''), int(q.get('secs', 60)))
     if w == 'listen':
-        p = int(q['p']); threading.Thread(target=ThreadingHTTPServer(('127.0.0.1', p), H).serve_forever, daemon=True).start(); return 'ok'
+        p = int(q['p']); extra[p] = ThreadingHTTPServer(('127.0.0.1', p), H); threading.Thread(target=extra[p].serve_forever, daemon=True).start(); return 'ok'
+    if w == 'unlisten': s = extra.pop(int(q['p'])); s.shutdown(); s.server_close(); return 'ok'
     if w == 'play':                      # 맥의 소리 장치로 소리를 낸다(가상 장치가 있으면 시뮬레이터의 마이크로 들어간다)
         subprocess.Popen(['afplay', os.path.join(OUT, os.path.basename(q['f']))]); return 'ok'
     return '?'

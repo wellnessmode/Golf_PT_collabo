@@ -14,21 +14,21 @@ final class BackgroundTests: Base {
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         rest(Base.full ? 36 : 12); let b = disk("bg1"); pace("홈 화면", a, b)
         signal("js"); rest(2)
-        let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences"); other.launch()
-        rest(Base.full ? 45 : 15); let c = disk("bg1"); pace("다른 앱(설정)", b, c)
+        mac("launch", ["app": "com.apple.Preferences"]); let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences").wait(for: .runningForeground, timeout: 30)
+        rest(Base.full ? 45 : 15); let c = disk("bg1"); pace("다른 앱(설정 \(other ? "앞에 있음" : "앞에 없음"))", b, c); XCTAssertTrue(other)
         lock(); rest(3)
         let l0 = disk("bg1")
         lock(); rest(2); shot("lock-ask")                       // 잠금 화면을 켜서 카드를 본다. 처음에는 카드에 "실시간 현황을 허용하겠습니까"가 붙는다
         allow(); rest(1.5); shot("lock-rec"); lock(); rest(2)
         say("잠금 상태 " + mac("locked")); signal("js"); signal("stats")
-        var last = l0, worst = 0.0
+        var last = l0, worst = 0.0; let c0 = Double(mac("cpu")) ?? 0
         while last.now - l0.now < mins * 60_000 {
             rest(min(60, max(1, (mins * 60_000 - (macNow - l0.now)) / 1000 + 0.2)))
             let n = disk("bg1"), d = Double(n.total - last.total) / 16 - (n.now - last.now)
             if abs(d) > 500 { pace("잠근 지 \(Int((n.now - l0.now) / 60_000))분", last, n) }
             worst = max(worst, abs(d)); last = n
         }
-        pace("잠금 전체", l0, last); say(String(format: "1분마다 잰 어긋남 가운데 가장 큰 것 %.0fms", worst))
+        pace("잠금 전체", l0, last); say(String(format: "1분마다 잰 어긋남 가운데 가장 큰 것 %.0fms, 그동안 앱이 쓴 처리 시간 %.1f초", worst, (Double(mac("cpu")) ?? 0) - c0))
         say("잠금 상태 " + mac("locked")); signal("js"); signal("stats"); rest(2)
         shot("lock-late"); lock(); rest(2); shot("lock-late2")    // 화면이 꺼져 있을 때와 켰을 때
         let end = disk("bg1")

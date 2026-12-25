@@ -40,8 +40,11 @@ final class KillTests: Base {
             say("카드를 이름으로 찾지 못함"); board.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).press(forDuration: 0.03, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.02)), withVelocity: .fast, thenHoldForDuration: 0)
         }
         rest(1.5); shot("swiped")
-        let at = macNow, ok = banner("녹음이 멈췄습니다", 75)
-        say(String(format: "[밀어서 끔] 알림 %@, %.0f초 뒤, 앱 상태 %d", ok ? "뜸" : "안 뜸", (macNow - at) / 1000, app.state.rawValue)); shot("swiped-banner")
+        // 배너를 못 보고 지나쳤으면 잠금 화면에서 찾는다(거기에는 남아 있다)
+        let at = macNow; var ok = banner("녹음이 멈췄습니다", 10), spot = "배너"; shot("swiped-banner")
+        if !ok { lock(); rest(2); lock(); rest(2); spot = "잠금 화면"; ok = banner("녹음이 멈췄습니다", 75); shot("swiped-lock") }
+        say(String(format: "[밀어서 끔] 알림 %@(%@), %.0f초 뒤, 앱 상태 %d", ok ? "뜸" : "안 뜸", spot, (macNow - at) / 1000, app.state.rawValue))
+        say("앱을 켜고 끈 것 " + mac("who", ["secs": String(Int((macNow - at) / 1000) + 30)], wait: 200))
         XCTAssertTrue(ok)
     }
 }

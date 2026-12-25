@@ -23,8 +23,8 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// after 초 뒤에 알린다. 같은 이름으로 또 부르면 앞의 예약을 대신한다.
-    static func say(_ id: String, after: Double, _ n: Note) {
+    /// after 초 뒤에 알린다. 같은 이름으로 또 부르면 앞의 예약을 대신한다. done = 시스템이 받아들였는가
+    static func say(_ id: String, after: Double, _ n: Note, _ done: ((Bool) -> Void)? = nil) {
         let when = Date().addingTimeInterval(after)
         q.async {
             let k = UNMutableNotificationContent()
@@ -32,7 +32,7 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
             k.interruptionLevel = .timeSensitive; k.relevanceScore = 1
             k.threadIdentifier = "rec"
             let left = when.timeIntervalSinceNow, t = after > 0 && left > 0.1 ? UNTimeIntervalNotificationTrigger(timeInterval: left, repeats: false) : nil
-            c.add(UNNotificationRequest(identifier: id, content: k, trigger: t)) { e in if let e { Log.note("알림 예약 실패 \((e as NSError).code)") } }
+            c.add(UNNotificationRequest(identifier: id, content: k, trigger: t)) { e in if let e { Log.note("알림 예약 실패 \((e as NSError).code)") }; done?(e == nil) }
         }
     }
     static func hush(_ ids: [String]) {
@@ -42,6 +42,12 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
         }
     }
     static func clear() { q.async { c.removeAllDeliveredNotifications() } }
-    /// 앱이 꺼지기 직전: 넣어 둔 것이 시스템에 건네질 때까지(길어야 1초)
-    static func settle() { let s = DispatchSemaphore(value: 0); q.async { s.signal() }; _ = s.wait(timeout: .now() + 1) }
+    /// 앱이 꺼지기 직전: 새 알림(id)이 받아들여진 것을 본 뒤에야 앞서 예약한 것(old)을 치운다. 폰이 느려 새것이 제때 전해지지 못하면 앞의 것이 남아 조금 늦게라도 뜬다.
+    static func swap(_ old: String, for id: String, _ n: Note, _ done: @escaping () -> Void) {
+        say(id, after: 1, n) { ok in
+            guard ok else { done(); return }
+            c.removePendingNotificationRequests(withIdentifiers: [old])
+            c.getPendingNotificationRequests { _ in done() }       // 치우라는 말이 건네졌는지
+        }
+    }
 }

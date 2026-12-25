@@ -34,7 +34,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var tries = 0
     private var lastAt = 0.0                       // 마지막으로 받은 소리의 때
     private var notBefore = 0.0                    // 끊긴 뒤에는 이때보다 나중에 들어온 소리만 "이어짐"으로 친다
-    private var visible = true, outAt = 0.0, full = false
+    private var visible = true, outAt = 0.0, full = false, leaving = false      // leaving = 앱이 꺼지는 중(dying)
     private let slow = DispatchQueue(label: "ng.sync", qos: .utility)      // 디스크까지 밀어 넣는 일. 오래 걸려도 녹음을 막지 않는다.
     private var tickAt = 0.0, syncing = false, chasing = false
     private var syncO = 0, syncT = 0.0             // 마지막 시각 표시: syncO 번째 샘플이 syncT 에 들어왔다
@@ -56,8 +56,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         }
         super.init()
         store.later = { [slow] in slow.async(execute: $0) }
-        if let rid = UserDefaults.standard.string(forKey: Recorder.last) {
-            UserDefaults.standard.removeObject(forKey: Recorder.last)
+        if let rid = UserDefaults.standard.string(forKey: Recorder.last) {      // 이 표시는 앱을 열 때 지운다(front). 시스템이 앱을 화면 밖에서 잠깐 켰다 끄는 일도 있다.
             logic.recall(rid: rid, end: "err")
             Log.note("지난 녹음이 끝나기 전에 앱이 꺼졌음")
         }
@@ -145,6 +144,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
 
     #if DEBUG
     var holdOff = false        // 시험: 다른 앱이 마이크를 쥔 것처럼 잡기를 막는다
+    var noRoom = false         // 시험: 폰의 저장 공간이 다 찬 것처럼
     #endif
     private func open() {
         guard logic.on || ask != nil, !opening else { return }
@@ -342,12 +342,16 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     }
 
     private func room() -> Int {
+        #if DEBUG
+        if noRoom { return 0 }
+        #endif
         var s = statfs()
         guard statfs(store.root, &s) == 0 else { return Int.max }
         return Int(s.f_bavail) * Int(s.f_bsize)
     }
 
     private func act(_ a: [Act]) {
+        if leaving { return }                       // 꺼지는 중에 낸 마지막 알림과 카드를 덮어쓰지 않게
         for x in a {
             switch x {
             case .hush(let ids): Notes.hush(ids)
@@ -382,7 +386,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             visible = on
             guard on else { outAt = Self.ms(); return }
             // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
-            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { Notes.hush(RecLogic.ids); card.show(nil) }
+            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil) }
             if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) }
         }
     }
@@ -391,15 +395,14 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     func dying() {
         let done = DispatchSemaphore(value: 0)
         core.async { [self] in
-            if logic.on {
-                drain(); store.sync(logic.rid)
-                Notes.hush(["dead"]); Notes.say("cut1", after: 1, .cut("err"))
-                var f = face(); f.cutAt = f.now; f.until = f.now + 3 * 3_600_000; card.show(f)
-            }
-            done.signal()
+            leaving = true
+            guard logic.on else { done.signal(); return }
+            Log.note("녹음 중에 앱이 꺼짐")
+            drain(); store.sync(logic.rid)
+            var f = face(); f.cutAt = f.now; f.until = f.now + 3 * 3_600_000; card.show(f)
+            Notes.swap("dead", for: "cut1", .cut("err")) { done.signal() }
         }
-        _ = done.wait(timeout: .now() + 2)
-        Notes.settle()
+        _ = done.wait(timeout: .now() + 3)
         if card.busy { Thread.sleep(forTimeInterval: 0.5) }
     }
 
