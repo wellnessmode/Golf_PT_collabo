@@ -80,8 +80,9 @@ require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수�
   step('수업을 시작한 뒤 화면 쪽이 통째로 꺼졌다(녹음기는 그대로 돈다). 끝나고 한 시간 넘어 연다');
   const s3 = await t.startLesson('m_c'); await phone.reopen(125 * 60000);
   await t.wait(() => /^#\/review\//.test(location.hash), null, 30000, '밀린 소리를 다 받은 뒤 검토 화면'); await phone.drain(s3); s = await t.waitAi(s3, 'ok', 20000); l = await phone.sent(s3);
-  eq([s.endedBy, s.endAt - s.startAt, s.gapMs || 0, (await phone.calls('start')).length], ['auto', 50 * 60000, 0, 0], '예정 시각에 끝난 것으로 정리하고, 녹음을 새로 켜지 않는다');
-  ok(joined(l) && l.length === 18 && Math.abs(sum(l) / SEC - 51 * 60) < 2 && s.tx.length === 18, '수업 전체를 한 번씩만 보냈다', [l.length, sum(l) / SEC, s.tx.length]);
+  // 그때까지 말하고 있었고 폰은 70분(예정 시각 + 20분)에 스스로 껐다: 소리가 있는 데까지가 수업이다
+  eq([s.endedBy, s.endAt - s.startAt, s.gapMs || 0, (await phone.calls('start')).length], ['auto', 70 * 60000, 0, 0], '폰에 남은 소리가 끝나는 때로 정리하고, 녹음을 새로 켜지 않는다');
+  ok(joined(l) && l.length === 25 && Math.abs(sum(l) / SEC - 70 * 60) < 2 && s.tx.length === 25, '남은 소리를 모두 한 번씩만 보냈다', [l.length, sum(l) / SEC, s.tx.length]);
   await t.until(async () => !(await phone.rec(s3)), 5000, '폰의 녹음을 지움');
   eq([await phone.gum(), await phone.bug()], [0, ''], '처음부터 끝까지 화면은 마이크를 열지 않았다');
 });

@@ -46,10 +46,11 @@ function fakePhone(g, opt) {
       if (k === 'dead') x = 0;
       else if (k === 'quiet') x = r * 0.002;                                                    // 조용한 방: 소리 문턱(0.003) 아래, 진짜 소리(0.0005) 위
       else if (k === 'noise') x = 0.012 * Math.sin(i * 0.05) + r * 0.004;                       // 음악 · 잡음: 말소리 크기(0.0178)에는 못 미친다
+      else if (k === 'verse' || k === 'chorus') x = (k === 'verse' ? 0.0424 : 0.0849) * Math.sin(i * 0.05) + r * 0.004;   // 노래의 절과, 그보다 6dB 큰 후렴
       else if (k === 'clip') x = Math.sin(i * 0.07) * 1.3;                                      // 깨진 소리
       else {                                                                                    // 말소리: 음절(0.2~0.4초)마다 크기가 다르고, 4초쯤 말하고 1초쯤 쉰다
         sy = Math.floor(i / 4800); env = Math.sin(Math.PI * (i % 4800) / 4800); amp = i % 80000 < 64000 ? 0.12 + 0.2 * ((sy * 37) % 10) / 10 : 0;
-        x = (k === 'soft' ? 0.13 : 1) * amp * env * (0.6 * Math.sin(i * 0.06) + 0.3 * Math.sin(i * 0.17) + 0.1 * r) + r * 0.0012;   // soft: 멀리서 작게 녹음되는 말소리
+        x = (k === 'soft' ? 0.13 : k === 'far' ? 0.08 : 1) * amp * env * (0.6 * Math.sin(i * 0.06) + 0.3 * Math.sin(i * 0.17) + 0.1 * r) + r * 0.0012;   // soft: 작게 녹음되는 말소리 · far: 더 작게
       }
       a[i] = Math.max(-32768, Math.min(32767, Math.round(x * 32767)));
     }
@@ -231,7 +232,7 @@ function fakePhone(g, opt) {
       ans.r = H[m.m](a) || {};
     } catch (e) { ans.err = e.code || 'err'; ans.msg = String(e.message || e); if (!e.code) P.bug = String(e.stack || e); }
     save();
-    g.setTimeout(function () { P.reply(ans); }, P.delay);
+    g.setTimeout(function () { P.reply(ans); }, (D.late && D.late[m.m]) || P.delay);   // late: 그 답만 늦게(워치에 물어보느라 늦는 info 같은 것)
     push();
   };
   function push() { while (queue.length) P.reply({ ev: 'state', d: queue.shift() }); }
