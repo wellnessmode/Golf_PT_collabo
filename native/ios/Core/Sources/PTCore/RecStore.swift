@@ -46,6 +46,8 @@ public final class RecStore {
     let piece: Int                    // 한 파일의 샘플 수
     private let lock = NSRecursiveLock()
     private var recs = [String: Rec]()
+    /// 디스크까지 밀어 넣는 일(fsync)은 폰이 바쁘면 몇 초씩 걸린다. 앱은 이것을 다른 줄에서 하게 바꿔 소리를 받아 적는 일이 기다리지 않게 한다.
+    public var later: (@escaping () -> Void) -> Void = { $0() }
 
     /// piece 는 시험에서만 바꾼다
     public init(root: URL, piece: Int = Sound.rate * 60) throws {
@@ -253,7 +255,7 @@ public final class RecStore {
 
     /// 새 조각 파일
     private func turn(_ r: Rec) throws {
-        if r.fd >= 0 { fsync(r.fd); close(r.fd); r.fd = -1 }
+        if r.fd >= 0 { let old = r.fd; r.fd = -1; later { fsync(old); close(old) } }
         let o = r.total
         let fd = open(r.dir + "/" + RecStore.name(o), O_WRONLY | O_CREAT | O_TRUNC, 0o600)
         if fd < 0 { throw Fail.io(errno) }
@@ -277,8 +279,8 @@ public final class RecStore {
         _ = try? free(rid, off: r.kept)           // 쓰는 중이라 남겨 두었던 파일
     }
     private func shut(_ r: Rec) {
-        if r.fd >= 0 { fsync(r.fd); close(r.fd); r.fd = -1 }
-        if r.jfd >= 0 { fsync(r.jfd); close(r.jfd); r.jfd = -1 }
+        for old in [r.fd, r.jfd] where old >= 0 { later { fsync(old); close(old) } }
+        r.fd = -1; r.jfd = -1
     }
 
     private func note(_ r: Rec, _ j: [String: Any]) throws {

@@ -37,7 +37,6 @@ final class KillTests: Base {
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.03, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)), withVelocity: .fast, thenHoldForDuration: 0)
         let at = macNow, ok = banner("녹음이 멈췄습니다", 75)
         say(String(format: "[밀어서 끔] 알림 %@, %.0f초 뒤, 앱 상태 %d", ok ? "뜸" : "안 뜸", (macNow - at) / 1000, app.state.rawValue)); shot("swiped-banner")
-        for x in probe().suffix(6) { say("앱 기록: " + x) }
         XCTAssertTrue(ok)
     }
 }
