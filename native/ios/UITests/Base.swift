@@ -33,9 +33,9 @@ class Base: XCTestCase {
         return json(c.string!, "", wait: wait)["r"] as? String ?? ""
     }
     /// 시스템이 앱이나 화면(웹)을 재우려 했는지. 시뮬레이터는 앱을 실제로 재우지 않지만 재우려던 때는 시스템의 기록에 남는다.
-    func sleepy(_ n: String, since t: Double) { say("시스템의 기록(\(n)) " + mac("board", ["n": n, "secs": String(Int((macNow - t) / 1000) + 5)], wait: 200)) }
+    func sleepy(_ n: String, since t: Double) { let s = (macNow - t) / 1000; say("시스템의 기록(\(n)) " + mac("board", ["n": n, "secs": String(Int(s) + 5)], wait: 200 + s / 8)) }
     /// since 부터 지금까지 시스템이 화면(웹)을 재우기로 한 시간(초). 읽지 못하면 -1
-    func webSlept(since t: Double) -> Double { Double(mac("slept", ["secs": String(Int((macNow - t) / 1000))], wait: 200).split(separator: " ").first ?? "") ?? -1 }
+    func webSlept(since t: Double) -> Double { let s = (macNow - t) / 1000; return Double(mac("slept", ["secs": String(Int(s))], wait: 200 + s / 4).split(separator: " ").first ?? "") ?? -1 }
     /// 앱에 시험 신호를 보낸다(다윈 알림은 시뮬레이터 안의 모든 앱에 닿는다)
     func signal(_ n: String) { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("ng.\(n)" as CFString), nil, nil, true) }
     func shot(_ n: String) {
