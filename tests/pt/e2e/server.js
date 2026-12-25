@@ -13,6 +13,9 @@
  *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
  *   v2Fail      {status, body}: 있는 동안 새 모델 요청은 어느 서버로 가든, 무엇을 묻든 모두 이 답이다(Anthropic 이 거절하거나 붐비는 때). only:'opus' 면 그 모델만
  *   models      저장 서버가 허용하는 새 모델(서버 변수 PT_AI_MODELS 흉내). 없으면 전부. /__ver 가 이 목록을 알리고 저장 서버의 /claude 가 그 밖의 모델을 400 으로 거절한다(AI 전용 서버는 그대로 전부 받는다)
+ *   push        false 면 녹음 끊김 알림 길이 없는 옛 저장 서버(/__ver 에 push 가 없고 /pt-push 는 404)
+ *   pushFail    { op: 상태 } 그 요청에 이 상태로 답한다(0 이면 연결을 끊는다).   pushLast: sub 답의 last(마지막 알림의 결과)
+ *               /pt-push 로 온 것은 requests('pt-push') 에 r.op 와 r.push(토큰을 뺀 본문)로 남는다. 알림은 보내지 않는다(flow-zi 가 브라우저에 직접 넣는다)
  */
 'use strict';
 const http = require('http');
@@ -88,7 +91,7 @@ function start(opt) {
   const ACC = accounts(root), cors = corsList(root, 'worker/golf-pt-storage-worker.js'), corsAi = corsList(root, 'worker/golf-pt-ai-worker.js');
   const t0 = Date.now();
   const st = {
-    requests: [], statics: [], complaints: [], objects: new Map(), tokens: new Map(), pw: {}, n: 0,
+    requests: [], statics: [], complaints: [], objects: new Map(), tokens: new Map(), push: new Map(), pw: {}, n: 0,
     script: { mode: 'scribe', aiHost: '', stt: [], sttDefault: { text: '' }, organize: [], plan: [], cutAll: false }
   };
   const S = () => st.script;
@@ -119,7 +122,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: 2026122501, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}), claude: { v: 2, stream: true, models: S().models || V2_MODELS } });
+    return send(res, r, 200, { build: 'repo', rev: 2026122501, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
   }
 
   // ---------- POST /stt ----------
@@ -231,6 +234,41 @@ function start(opt) {
     if (b.op === 'change' && !own && String(b.n || '').length >= 6) { st.pw[u] = b.n; return send(res, r, 200, Object.assign({ ok: true, u, must: false }, issue(u))); }
     return send(res, r, 400, { error: 'bad op' });
   }
+  // ---------- POST /pt-push (녹음 끊김 알림) ----------
+  // 화면이 약속대로 보내는지 본다. 답은 진짜 서버와 같은 모양이다
+  const vapid = crypto.createECDH('prime256v1').generateKeys().toString('base64url');
+  const PUSH_HOST = /^(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.apple\.com|updates\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)$/;
+  function push(req, res, r, body) {
+    if (S().mode === 'legacy' || S().push === false) { complain('알림 길이 없는 서버로 /pt-push 를 보냈습니다'); return send(res, r, 404, { error: 'not found' }); }
+    if (req.method !== 'POST') return send(res, r, 405, { error: 'use POST' });
+    const wrong = (s) => { complain('/pt-push ' + (r.op || '') + ': ' + s); return send(res, r, 400, { error: 'bad-request' }); };
+    // 화면이 사라지는 순간에 나가는 요청이라 미리 묻는 요청(preflight)이 생기면 안 된다
+    const extra = Object.keys(req.headers).filter((k) => !BROWSER.has(k) && k.indexOf('sec-') !== 0 && k !== 'content-type' && k !== 'x-mock-host');
+    if (!/^text\/plain\b/.test(req.headers['content-type'] || '') || extra.length) complain('/pt-push 에 미리 묻는 요청이 생깁니다: ' + req.headers['content-type'] + ' ' + extra.join(','));
+    let b; try { b = JSON.parse(body.toString('utf8')); } catch (e) { return wrong('JSON 이 아닙니다'); }
+    r.op = b.op; r.push = Object.assign({}, b); delete r.push.t;   // 로그인 토큰은 남기지 않는다
+    if (body.length > 6144) return wrong('6KB 를 넘습니다: ' + body.length);
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(b.dev || '')) return wrong('dev 가 올바르지 않습니다');
+    const c = st.tokens.get(b.t || ''), fail = (S().pushFail || {})[b.op];
+    if (!c || c.exp <= Date.now()) return send(res, r, 401, { error: 'unauthorized' });
+    if (fail === 0) return drop(res, r, 'abort');
+    if (fail) return send(res, r, fail, { error: 'mock' });
+    if (/^(hid|back|beat|end)$/.test(b.op) && !/^[A-Za-z0-9_-]{8,28}$/.test(b.run || '')) return wrong('run 이 올바르지 않습니다: ' + b.run);
+    if ((b.op === 'hid' || b.op === 'back') && !(Number.isInteger(b.n) && b.n > 0)) return wrong('n 이 올바르지 않습니다: ' + b.n);
+    const known = st.push.get(b.dev);
+    if (b.op === 'key') return send(res, r, 200, { ok: 1, key: vapid });
+    if (b.op === 'sub') {
+      const u = b.sub || {}, k = u.keys || {}, len = (x) => Buffer.from(String(x || ''), 'base64url').length;
+      if (!/^https:/.test(u.endpoint || '') || !PUSH_HOST.test(new URL(u.endpoint).hostname) || len(k.p256dh) !== 65 || len(k.auth) !== 16) return wrong('sub 이 올바르지 않습니다');
+      st.push.set(b.dev, { u: c.u, last: known ? known.last : null });
+      return send(res, r, 200, { ok: 1, last: S().pushLast || st.push.get(b.dev).last });
+    }
+    if (b.op === 'unsub') { st.push.delete(b.dev); return send(res, r, 200, { ok: 1 }); }
+    if (b.op === 'test') { if (!(b.wait >= 0 && b.wait <= 15)) return wrong('wait 가 올바르지 않습니다'); if (known) known.last = { st: 201, at: Date.now(), kind: 'test' }; return send(res, r, 200, b.wait ? { ok: 1 } : { ok: 1, st: 201 }); }
+    if (b.op === 'hid') return /^(hide|mute)$/.test(b.why) ? send(res, r, 200, { ok: 1 }) : wrong('why 가 올바르지 않습니다: ' + b.why);
+    if (b.op === 'beat') return /^(rec|mute)$/.test(b.st) && b.q > 0 && b.n >= 0 ? send(res, r, 200, { ok: 1, sub: !!known }) : wrong('beat 가 올바르지 않습니다');
+    return b.op === 'back' || b.op === 'end' ? send(res, r, 200, { ok: 1 }) : wrong('모르는 op');
+  }
   function object(req, res, r, body) {
     const key = decodeURIComponent(r.path.slice(1)); r.key = key;
     if (req.method === 'GET') { const o = st.objects.get(key); return o ? send(res, r, 200, o.body, { 'content-type': o.ct }) : send(res, r, 404, { error: 'not found' }); }
@@ -243,7 +281,7 @@ function start(opt) {
 
   async function mock(req, res, u, body) {
     const p = u.pathname.slice(4) || '/', name = p.split('/')[1];
-    const route = { __ver: 'ver', stt: 'stt', claude: 'claude', 'pt-auth': 'pt-auth', 'pt-ib': 'pt-ib', 'pt-usage': 'pt-usage', __ok: 'ok' }[name] || 'object';
+    const route = { __ver: 'ver', stt: 'stt', claude: 'claude', 'pt-auth': 'pt-auth', 'pt-ib': 'pt-ib', 'pt-usage': 'pt-usage', 'pt-push': 'pt-push', __ok: 'ok' }[name] || 'object';
     const r = rec(req, route, p, body);
     // 브라우저는 여기서 같은 주소로 부르므로 CORS 검사를 하지 않는다 → 서버의 허용 목록과 직접 견준다(어기면 진짜처럼 연결이 끊긴다)
     const allow = storageOf(r) ? cors : corsAi;
@@ -258,6 +296,7 @@ function start(opt) {
     if (route === 'stt') return stt(req, res, r, body);
     if (route === 'claude') return claude(req, res, r, body);
     if (route === 'pt-auth') return auth(req, res, r, body);
+    if (route === 'pt-push') return push(req, res, r, body);
     if (route === 'pt-ib') return user(req) ? send(res, r, 200, { ok: true, codes: [] }) : send(res, r, 401, { error: 'unauthorized' });
     if (route === 'pt-usage') return send(res, r, 200, { ok: true, since: '2026-12-01', days: [] });
     if (route === 'ok') return send(res, r, 404, { error: 'not found' });   // pt.nationalgym.kr 은 아직 연결 전
