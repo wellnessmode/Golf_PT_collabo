@@ -481,6 +481,13 @@ test('저장소: 폰이 연결을 닫으면 다시 맺어 이어서 저장한다
   await F.run(Promise.all([F.DB.put('audio', { id: 'a3' }), F.DB.put('sessions', { id: 's1' })])); assert.deepStrictEqual((await F.run(F.DB.all('audio'))).map((x) => x.id), ['a1', 'a2', 'a3']); assert.strictEqual(F.opens, 3, '여럿이 불러도 연결은 하나만 새로 맺는다');
   F.abort = 'UnknownError'; await F.run(F.DB.put('audio', { id: 'a4' })); assert.ok(F.data.audio.has('a4'), '쓰는 도중 끊겨도 한 번 더'); assert.strictEqual(F.DB.failing, false); assert.strictEqual(F.DB.memOnly, false);
 });
+test('저장소: 설치형 앱에서만 줄마다 커지는 번호(u)를 적고, 아직 저장하지 못한 줄을 알려 준다(자료의 사본이 쓴다)', async () => {
+  const F = idb(), m = { id: 'm1' }, seen = [], no = (p) => assert.rejects(F.run(p)); await F.run(F.DB.put('members', m)); assert.strictEqual('u' in m, false, '웹에서 쓰는 앱의 줄은 그대로다');
+  F.DB.onData = (l) => l.forEach((x) => seen.push([x[0], x[1], x[2], x[3] && x[3].u])); await F.run(F.DB.put('members', m)); const a = m.u; assert.ok(a >= T0); assert.deepStrictEqual([F.data.members.get('m1').u, seen], [a, [['members', 'm1', false, a]]], '알리기 전에 적는다');
+  await F.run(F.DB.kvSet('k', 1)); const k = F.data.kv.get('k').u; clock.now -= 3600000; await F.run(F.DB.put('members', m)); await F.run(F.DB.kvSet('k', 2)); assert.ok(k >= T0); assert.deepStrictEqual([m.u, F.data.kv.get('k').u], [a + 1, k + 1], '폰의 시계를 되돌려도 커진다'); clock.now += 3600000;
+  const x = { id: 'm2', u: 5 }; await F.run(F.DB.merge({ members: [x] })); assert.ok(x.u >= T0 && F.data.members.get('m2').u === x.u, '합친 줄은 방금 고친 것이다'); const y = { id: 'm3', u: 5 }; await F.run(F.DB.fill('members', [y])); assert.strictEqual(F.data.members.get('m3').u, 5, '사본으로 다시 채울 때는 그대로 넣는다');
+  F.putFail = 'QuotaExceededError'; await no(F.DB.put('sessions', { id: 's1' })); await no(F.DB.kvSet('k', 3)); await no(F.DB.put('audio', { id: 'a1' })); assert.deepStrictEqual(F.DB.unsaved(), [['sessions', 's1', false]], '설정과 녹음은 빼고'); F.putFail = ''; await adv(6000); assert.deepStrictEqual(F.DB.unsaved(), []);
+});
 test('저장소: 다시 맺지 못해도 임시 저장으로 넘어가지 않고, 실패를 알리고, 되살아나면 그대로 이어 쓴다', async () => {
   const F = idb(), seen = []; F.DB.onWrite = (b) => seen.push(b); await F.run(F.DB.put('audio', { id: 'a1' }));
   F.conns[0].closed = true; F.openFail = true; await assert.rejects(F.run(F.DB.put('audio', { id: 'a2' }))); assert.strictEqual(F.DB.failing, true); await assert.rejects(F.run(F.DB.all('audio')));

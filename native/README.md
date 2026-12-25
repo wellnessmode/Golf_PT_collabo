@@ -49,10 +49,12 @@ NGNative.on(fn) / off(fn)       fn(이름, 내용) 앱이 먼저 알리는 것
 안드로이드 WebView 는 폰의 빈 공간이 2GB 쯤 아래로 내려가면 이 앱의 웹 저장소(IndexedDB)를 묻지 않고 통째로 지울 수 있다. 막을 길이 없어(`navigator.storage.persist()` 는 늘 거절) 웹 앱이 회원·수업 자료의 사본을 웹 뷰 밖에 둔다(`keep`). 지워진 것을 알면 그 사본으로 다시 채운다(`kept`).
 
 - 앱만 볼 수 있는 자리에 둔다: 안드로이드 `filesDir/keep/`, 아이폰 `Application Support/keep/`(iCloud 백업에서 뺀다). 녹음의 3일 정리와 상관없이 그대로 둔다.
-- 자리와 길이는 **바이트**다. 이름은 `[a-z0-9-]{1,32}`, 한 번에 1,048,576바이트까지, 다 합쳐 200MB 까지.
+- 자리와 길이는 **바이트**다. 이름은 `[a-z0-9-]{1,32}`, 한 번에 1,048,576바이트까지, 다 합쳐 1GB 까지.
 - 다 쓴 뒤에 앞의 사본과 한 번에 바꾼다. 쓰는 도중에 앱이 꺼지면 앞의 사본이 그대로 남는다.
 - 웹 앱은 두 개를 둔다. 두 앱은 속을 볼 일이 없다. `data`: 모든 자료. `more`: `data` 를 만든 뒤에 바뀐 줄과 지운 줄, 그리고 설정·연결 값. 바뀐 것은 3초(받아쓴 글은 20초) 안에 `more` 에 담고, 10분마다(지운 것이 있으면 1분 안에) `data` 를 새로 만든다. 화면이 꺼질 때도 바로 담는다.
-- 모양: `{app:'ngpt', ver:2, n:차례, at:만든 때, kv:[…], put:{members,sessions,ledger,inbody}, del:{…}}`. 규칙과 시험은 `pt/js/keep.js` 와 `tests/pt/keep.test.js`(지우기·꺼짐·꽉 참·읽지 못함을 아무 때나 섞어 수천 번 돌린다).
+- 저장소가 지워지지는 않았는데 쓰기만 되지 않다가 앱이 꺼지는 때도 있다. 사본이 저장소가 다 받은 것보다 나중 것이면, 다시 켤 때 저장소가 받지 못한 줄과 더 새것인 줄(줄마다 적을 때마다 커지는 번호 `u` 로 안다)을 사본에서 얹는다.
+- 하루 넘게 사본을 두지 못하면 웹 앱이 첫 화면에서 말하고, 백업 파일을 저장하게 한다.
+- 모양: `{app:'ngpt', ver:2, n:차례, at:만든 때, kv:[…], put:{members,sessions,ledger,inbody}, del:{지운 줄의 번호}}`. `data` 에는 `from`(이 번호까지의 사본은 백업을 가져오기 전의 것이라 못 쓴다)도 있다. 규칙과 시험은 `pt/js/keep.js` 와 `tests/pt/keep.test.js`(지우기·꺼짐·꽉 참·읽지 못함·저장되지 않음을 아무 때나 섞어 수천 번 돌린다).
 
 상태 `S`:
 
@@ -152,4 +154,4 @@ now     이 답을 만든 때(ms). 안드로이드는 녹음기가 꺼져 있으
 
 - 앱 하나하나의 시험은 각 폴더에 있다(`native/android/tools`, `native/ios/UITests`). 시험용 화면으로 끊김·전화·꺼짐을 하나씩 일으킨다.
 - `native/e2e` 는 설치형 앱 안에서 진짜 수업일지 화면(`pt/`)으로 수업을 시작부터 정리까지 돌린다(화면을 끈 수업, 그 사이에 앱까지 꺼진 수업). GitHub 의 "Native 전체 시험"이 돌리고, 아이폰은 커밋 글에 `[ios]` 를 적은 때만 돈다.
-- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`(녹음을 잇고 끝을 찾는 규칙), `tests/pt/e2e/flow-zj-native.js`(수업 하나), `flow-zja-native-lost.js`(끊김·꺼짐), `flow-zjb-native-app.js`(첫 화면·설정·백업), `flow-zjc-native-late.js`(늦게 연 앱과 수업의 끝), `flow-zjf-native-end.js`(끝을 찾는 일이 다른 일과 겹칠 때), `flow-zjk-native-off.js`(폰의 녹음이 멈춰 있던 수업), `flow-zjg-native-long.js`(긴 수업의 끝), `flow-zjh-native-ask.js`(말소리가 끊겼다가 다시 들릴 때 어디까지 담을지 묻기), `flow-zji-native-put.js`(끝을 찾거나 묻는 사이에 폰을 넣어 두었다가 다시 열기), `flow-zjd-native-keep.js`(지워진 자료 되살리기)와 `flow-zje-native-wipe.js`(그 일이 다른 일과 겹칠 때), `tests/pt/keep.test.js`(사본의 규칙).
+- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`(녹음을 잇고 끝을 찾는 규칙), `tests/pt/e2e/flow-zj-native.js`(수업 하나), `flow-zja-native-lost.js`(끊김·꺼짐), `flow-zjb-native-app.js`(첫 화면·설정·백업), `flow-zjc-native-late.js`(늦게 연 앱과 수업의 끝), `flow-zjf-native-end.js`(끝을 찾는 일이 다른 일과 겹칠 때), `flow-zjk-native-off.js`(폰의 녹음이 멈춰 있던 수업), `flow-zjg-native-long.js`(긴 수업의 끝), `flow-zjh-native-ask.js`(말소리가 끊겼다가 다시 들릴 때 어디까지 담을지 묻기), `flow-zji-native-put.js`(끝을 찾거나 묻는 사이에 폰을 넣어 두었다가 다시 열기), `flow-zjl-native-voice.js`(말소리 크기가 달라지는 수업), `flow-zjm-native-unsure.js`(묻는 말이 사실인가), `flow-zjn-native-deaf.js`(폰의 소리를 듣지 못한 때), `flow-zjd-native-keep.js`(지워진 자료 되살리기)와 `flow-zje-native-wipe.js`(그 일이 다른 일과 겹칠 때), `flow-zjo-native-unsaved.js`(저장되지 않은 채 꺼졌을 때와 사본을 두지 못할 때), `tests/pt/keep.test.js`(사본의 규칙).

@@ -62,11 +62,7 @@
       var k = function () { return (NG.kept && NG.kept().at) || 0; }, s = lesson();
       try { await until(function () { return k() > (s.endAt || 0); }, k() ? 60000 : 45000, '자료의 사본'); } catch (e) { if (k()) throw e; return say({ k: 'wiped', at: 0 }); }
       await say({ k: 'wiped', at: k(), members: NG.S.members.length, sessions: NG.S.sessions.length, left: NG.M.pack(E.mid).remain });
-      await new Promise(function (res, rej) {
-        var r = indexedDB.open('ngpt_db'); r.onerror = rej;
-        r.onsuccess = function () { var d = r.result, l = [].slice.call(d.objectStoreNames), t = d.transaction(l, 'readwrite'); l.forEach(function (n) { t.objectStore(n).clear(); }); t.oncomplete = function () { d.close(); res(); }; t.onerror = rej; };
-      });
-      location.href = '/pt/?again=' + Date.now();
+      location.href = '/__wipe';
     },
     sum: function () { return say(sum()); },
     reload: function () { return say({ k: 'reload' }).then(function () { location.reload(); }); }
