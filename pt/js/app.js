@@ -729,7 +729,7 @@
   function natOff(s, i) {
     if (!s || !i || i.o == null) return;
     var n = s.recN, off = i.o + i.len, end = i.at + i.ms;
-    if (n && (n.done || (n.t0 === i.t0 ? n.off >= off : n.end >= end))) return;
+    if (n && (n.t0 === i.t0 ? n.off >= off : n.end >= end)) return;
     s.recN = { off: off, end: end, t0: i.t0, from: i.from }; M.touchSession(s);
   }
   function queued(it) { return Q.cur === it || Q.items.indexOf(it) >= 0 || Q.chk.indexOf(it) >= 0 || Q.txt.indexOf(it) >= 0; }
@@ -1138,12 +1138,13 @@
     if (!now || now.status !== 'live') { if (ok) { try { await Rec.stop(); } catch (e2) { } } return false; }
     if (ok) {
       if (Nat && !Rec.isOn()) { onRecState(); return true; }   // 예정 시각이 한참 지난 수업: 새로 켜지 않고 폰에 남은 소리만 받는다(곧 정리된다)
-      if (Nat) s.recN = Nat.pos() || s.recN || {};   // 폰에 이 수업의 녹음이 있다는 표시이기도 하다(natSeen). 공백은 폰이 적어 둔 시각으로 센다(Rec.gapMs)
+      if (Nat) { s.recN = Nat.pos() || s.recN || {}; delete s.recN.done; }   // 폰에 이 수업의 녹음이 있다는 표시이기도 하다(natSeen). 공백은 폰이 적어 둔 시각으로 센다(Rec.gapMs)
       else {
         if (s.rec) foldGap(s, Date.now());   // 켜 둔 채 끊겼던 녹음을 잇는 경우
         s.recAt = Date.now();
       }
       ui.recSid = sid; ui.recWarn = null; s.rec = true; noteMic(s); M.touchSession(s);
+      if (Nat) M.flush();   // 시작하자마자 화면을 끄기도 한다: 0.5초를 기다리지 않고 바로 저장한다. 저장되지 않으면 다시 열렸을 때 꺼 둔 녹음으로 보고 폰의 녹음을 끈다
       // 오늘 횟수를 이미 다 쓴 날에도 녹음은 한다(이 폰에 두었다가 내일 받아쓴다)
       if (AI.left('stt') <= 0) sttOff();
     }
@@ -1341,12 +1342,13 @@
       seen: natSeen,
       done: function (rid) { var s = M.session(rid); if (s && s.recN) { s.recN.done = 1; M.touchSession(s); } autoSweep(); onRecState(); } });
   }
-  // 앱을 켰을 때 폰에 있는 녹음들(l). 받다 만 녹음이 거기 없으면 폰이 지운 것이다(3일이 지났다): 받아쓰지 못한 구간으로 센다
+  // 앱을 켰을 때 폰에 있는 녹음들(l). 받다 만 녹음이 거기 없으면 폰이 지운 것이다(3일이 지났다): 받아쓰지 못한 구간으로 센다. 어디까지 받았는지는 그대로 둔다
   function natSeen(l) {
     S.sessions.forEach(function (s) {
-      var n = s.recN; if (!n || n.done || l[s.id]) return;
-      if (s.status === 'live') delete s.recN; else n.done = 1;
-      if (s.rec !== false && (s.endAt || Math.min(Date.now(), M.plannedEnd(s))) - (n.end || s.startAt) > 10000) s.sttLost = (s.sttLost || 0) + 1;
+      var n = s.recN, now = Date.now(), end; if (!n || n.done || l[s.id]) return;
+      end = s.endAt || M.plannedEnd(s); if (!n.end && now < end) return;   // 아직 하는 수업이고 받은 소리도 없다: 막 켜서 폰에도 아직 소리가 없는 것이다
+      n.done = 1;
+      if (s.rec !== false && Math.min(now, end) - (n.end || s.startAt) > 10000) s.sttLost = (s.sttLost || 0) + 1;
       M.touchSession(s);
     });
   }
