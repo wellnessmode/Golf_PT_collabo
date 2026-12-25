@@ -112,7 +112,7 @@ class Hub(private val c: Context) {
     /** 알람이 울렸다: 소식이 끊긴 것 같다. 폰에 한 번 물어보고 3초 기다린 뒤에 정한다 */
     fun late(done: () -> Unit) {
         armed = 0
-        if (watch.next() > SystemClock.elapsedRealtime()) { after(); done(); return }                   // 그 사이에 소식이 왔다
+        if (!watch.late(3_000)) { after(); done(); return }                   // 그 사이에 소식이 왔다
         ask(); main.postDelayed({ try { after() } finally { done() } }, 3_000)
     }
 

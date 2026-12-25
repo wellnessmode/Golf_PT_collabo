@@ -50,7 +50,7 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
         val old = w; val m = mono()
         if (old != null && x.n <= old.n) return false
         // 놓아 둔 지 얼마나 된 것인지 모른다. 폰의 말을 직접 듣기 전까지는 두 시계가 같다고 본다. 다만 적은 때보다 앞일 수는 없다
-        if (!live) off = maxOf(wall() - m, x.t - m)
+        if (!live) { off = maxOf(wall() - m, x.t - m); if (hold == 0L) hold = m + LOST }
         take(x, if (fresh) m else maxOf(minOf(m, x.t - off), lostKey))
         return true
     }
@@ -77,7 +77,7 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
         val x = w ?: return Face.NONE; val m = mono()
         return when {
             x.s == "off" || m >= over(x) -> Face.NONE
-            m - since() >= LOST -> Face.LOST
+            m >= lostAt() -> Face.LOST
             x.s == "cut" -> Face.CUT
             m < backTill -> Face.BACK
             x.end > 0 && left(x) <= END -> Face.END
@@ -85,10 +85,14 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
         }
     }
 
-    // 앱을 켜며 읽은 것은 묵었어도 먼저 보인다. 켠 때부터 45초를 기다려 본다. 이미 끊긴 줄 알고 있으면 기다리지 않는다
-    private var openAt = 0L
-    private fun since() = if (live || heard == lostKey) heard else maxOf(heard, openAt)
-    @Synchronized fun open() { openAt = mono() }
+    // 앱이 막 켜져 놓아 둔 것부터 읽었으면, 묵었어도 먼저 보이고 '확인 안 됨'은 이때(mono)까지 미룬다. 앱을 켠 것이 폰의 말이면 그 말이 곧 닿으므로,
+    // 묵은 것만 보고 소식이 끊겼다고 떨리면 틀린 말이 된다. 이미 끊긴 줄 알고 있으면 미루지 않는다
+    private var hold = 0L
+    private fun lostAt() = if (live || heard == lostKey) heard + LOST else maxOf(heard + LOST, hold)
+    /** 사람이 화면을 열었다. 폰에 묻고 45초를 기다려 본다 */
+    @Synchronized fun open() { hold = mono() + LOST }
+    /** 소식이 없다는 알람이 울렸다. 45초는 이미 지났으므로 폰에 묻고 wait 만 더 기다려 본다. 그 사이에 소식이 와 있으면 false */
+    @Synchronized fun late(wait: Long): Boolean { if (live && mono() < lostAt()) return false; hold = mono() + wait; return true }
 
     /** 소식이 끊긴 채로 언제까지 붙들고 있을지. 예정 끝에서 20분(폰이 스스로 끄는 때)이 지나고도 30분 동안 소식이 없으면 끝난 수업이다 */
     private fun over(x: Word) = maxOf(heard + GIVE_UP, if (x.end > 0) x.end - off + 20 * MIN else 0)
@@ -127,7 +131,7 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
     }
 
     /** 폰의 말이 없어도 스스로 달라져야 하는 때(mono). 알람을 여기에 건다. 없으면 0 */
-    @Synchronized fun next(): Long { val x = w ?: return 0; return when (face()) { Face.NONE -> 0; Face.LOST -> over(x); else -> since() + LOST } }
+    @Synchronized fun next(): Long { val x = w ?: return 0; return when (face()) { Face.NONE -> 0; Face.LOST -> over(x); else -> lostAt() } }
 
     /** 화면의 글이 다음에 바뀔 때까지(ms). 화면이 보이는 동안 이만큼 쉬고 다시 그린다. 저절로 바뀔 것이 없으면 0 */
     @Synchronized fun wait(): Long {

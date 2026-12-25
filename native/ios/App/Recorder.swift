@@ -171,6 +171,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     #if DEBUG
     var holdOff = false        // 시험: 다른 앱이 마이크를 쥔 것처럼 잡기를 막는다
     var noRoom = false         // 시험: 폰의 저장 공간이 다 찬 것처럼
+    var onPhone = false        // 시험: 통화 중인 것처럼
     #endif
     /// anew = 소리 기능까지 놓았다가 새로 잡는다. 앱이 화면에 있을 때만 쓴다(화면 밖에서 놓으면 다시 잡지 못할 수 있다).
     private func open(anew: Bool = false) {
@@ -210,7 +211,12 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         tries += 1
         reopen(visible ? min(d, 3) : d)
     }
-    private var inCall: Bool { calls.calls.contains { !$0.hasEnded } }
+    private var inCall: Bool {
+        #if DEBUG
+        if onPhone { return true }
+        #endif
+        return calls.calls.contains { !$0.hasEnded }
+    }
 
     private func fail(_ code: String, _ msg: String) {
         guard let a = ask else { return }
@@ -414,7 +420,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     func front(_ on: Bool) {
         core.async { [self] in
             visible = on
-            guard on else { outAt = Self.ms(); wake(); return }
+            guard on else { outAt = Self.ms(); act(logic.away(now: outAt)); wake(); return }
             told = false
             // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
             if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil); tidy() }
@@ -451,9 +457,15 @@ final class Recorder: NSObject, CXCallObserverDelegate {
                 tries = 0; reopen(2)
             } else {
                 Log.note("끊은 쪽이 끝남 옵션 \((u[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.intValue ?? 0)")
-                tries = 0; reopen(0.1)              // shouldResume 이 없어도 해 본다
+                if ask != nil { tries = 0; reopen(0.1) } else { resume(0.1) }      // shouldResume 이 없어도 해 본다
             }
         }
+    }
+    /// 끊은 쪽이 끝났으니 곧바로 다시 잡아 본다. 잠든 앱을 시스템이 잠깐 깨운 것일 수 있어 시간을 더 달라고 하고, 그래도 이어지지 않으면 지금부터 다시 알린다.
+    private func resume(_ after: Double) {
+        guard logic.on, !logic.cut.isEmpty else { return }
+        hold(true); act(logic.remind(logic.cut == "call" && !inCall ? "err" : logic.cut, now: Self.ms()))
+        tries = 0; reopen(after)
     }
     @objc private func onRoute(_ n: Notification) {
         core.async { [self] in
@@ -479,10 +491,10 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         }
     }
     @objc private func onHint(_ n: Notification) {
-        core.async { [self] in if logic.on, !logic.cut.isEmpty, !opening { tries = 0; reopen(0.3) } }
+        core.async { [self] in if logic.on, !logic.cut.isEmpty, !opening { hold(true); tries = 0; reopen(0.3) } }
     }
     func callObserver(_ o: CXCallObserver, callChanged call: CXCall) {
         guard logic.on, !logic.cut.isEmpty else { return }
-        if call.hasEnded { if !inCall { tries = 0; reopen(0.5) } } else if logic.cut != "call" { act(logic.broke("call", at: lastAt, now: Self.ms())) }
+        if call.hasEnded { if !inCall { resume(0.5) } } else if logic.cut != "call" { act(logic.broke("call", at: lastAt, now: Self.ms())) }
     }
 }

@@ -174,7 +174,7 @@ final class WebTests: Base {
             off.append(webSlept(since: t)); say(String(format: "[웹 화면을 깨워 %@] 화면 밖 40초 가운데 시스템이 재우기로 한 시간 %.1f초", sleep == "1" ? "두지 않음" : "둠", off.last!))
             sleepy("깨워 두기 " + sleep, since: t); front(); try js("return N.call('stop', { rid: 's\(sleep)' })")
         }
-        XCTAssertGreaterThan(off[0], 15); XCTAssertLessThan(off[1], 3)
+        XCTAssertGreaterThan(off[0], 15); XCTAssertTrue((0 ..< 3).contains(off[1]))
     }
 
     /// 견주기: 녹음하지 않을 때 앱은 화면 밖에서 어떻게 되는가. 재기만 한다. 시뮬레이터는 녹음하지 않는 앱도 실제로는 재우지 않으므로

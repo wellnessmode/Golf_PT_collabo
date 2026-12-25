@@ -50,9 +50,10 @@ public enum Act: Equatable {
 
 /// 녹음 상태. 마이크·화면은 모르고 시각과 일어난 일만 받아 무엇을 할지 돌려준다.
 public final class RecLogic {
-    public static let cuts = ["cut1", "cut2", "cut3"], mutes = ["mute", "mute2", "mute3"], ids = ["dead", "late", "over", "off"] + cuts + mutes
-    /// 끊김 알림: 3초 넘게 이어질 때, 1분 뒤, 3분 뒤(모두 세 번까지). 소리 없음도 처음 알린 뒤 1분, 3분에 한 번씩 더
-    public static let cutAfter: [Double] = [3, 63, 183], again: [Double] = [0, 60, 180]
+    public static let cuts = ["cut1", "cut2", "cut3", "cut4"], mutes = ["mute", "mute2", "mute3"], ids = ["dead", "late", "over", "off"] + cuts + mutes
+    /// 끊김 알림: 3초 넘게 이어질 때, 1분 뒤, 3분 뒤. 10분 뒤에 한 번 더: 긴 통화가 끝나도 시스템이 앱을 깨우지 않으면 앱은 새로 알릴 수 없다.
+    /// 소리 없음은 처음 알린 뒤 1분, 3분에 한 번씩 더
+    public static let cutAfter: [Double] = [3, 63, 183, 603], again: [Double] = [0, 60, 180]
     /// 앱이 갑자기 꺼졌을 때의 알림. 소리가 저장되는 동안 15초마다 60초 뒤로 미룬다.
     public static let deadAfter = 60.0, deadEvery = 15_000.0
     public static let muteAfter = 60_000.0
@@ -61,7 +62,7 @@ public final class RecLogic {
     public private(set) var plan = Plan()
     public private(set) var gap = 0.0, backAt = 0.0         // 마지막으로 빠진 시간, 다시 이어진 때
     public private(set) var mute = false                    // 소리 없음
-    private var over = false, deadAt = 0.0, soundAt = 0.0
+    private var over = false, deadAt = 0.0, soundAt = 0.0, from = 0.0       // from = 끊김 알림을 세기 시작한 때
 
     public init() {}
 
@@ -105,13 +106,28 @@ public final class RecLogic {
         guard on, why != cut else { return [] }
         let first = cut.isEmpty
         cut = why
-        if first { cutAt = min(at, now); mute = false }
+        if first { cutAt = min(at, now); from = cutAt; mute = false }
         var a: [Act] = first ? [.hush(["dead"] + RecLogic.mutes + RecLogic.cuts)] + soon(now) : []
         for (i, s) in RecLogic.cutAfter.enumerated() {
-            let left = s - (now - cutAt) / 1000
+            let left = s - (now - from) / 1000
             if first || left > 0 { a.append(.say(RecLogic.cuts[i], after: max(0, left), .cut(why))) }
         }
         return a + [.card, .tell, .watch]
+    }
+
+    /// 끊은 쪽(통화)이 끝났는데 아직 이어지지 않는다. 알림을 지금부터 다시 센다.
+    /// 통화가 길면 앞의 세 번은 통화하는 동안 다 지나간다. 다시 세지 않으면 정작 녹음이 이어지지 않을 때 아무 말도 하지 않게 된다.
+    public func remind(_ why: String, now: Double) -> [Act] {
+        guard on, !cut.isEmpty else { return [] }
+        let new = why != cut
+        cut = why; from = now
+        return zip(RecLogic.cuts, RecLogic.cutAfter).map { .say($0, after: $1, .cut(why)) } + (new ? [.card, .tell, .watch] : [])
+    }
+
+    /// 앱이 화면을 떠난다. 앱이 보이는 동안에는 알림을 내지 않으므로, 끊겼거나 소리가 없는 채로 떠나면 지금부터 다시 센다.
+    public func away(now: Double) -> [Act] {
+        guard on, !cut.isEmpty || mute else { return [] }
+        return !cut.isEmpty ? remind(cut, now: now) : zip(RecLogic.mutes, RecLogic.cutAfter).map { .say($0, after: $1, .mute) }
     }
 
     /// 다시 소리가 저장된다. at = 다시 들어온 첫 샘플의 시각

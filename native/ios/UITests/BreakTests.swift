@@ -125,6 +125,18 @@ final class BreakTests: Base {
         return s.components(separatedBy: " / ").first ?? ""
     }
 
+    /// 통화가 끝났는데도 이어지지 않으면 그때부터 다시 알린다. 끊긴 채로 앱을 열었다가 나가도 그렇다.
+    func testNotBackAfterCall() throws {
+        try open(["-ngSynth", "1"]); try record("br10"); rest(2); home(); rest(2)
+        signal("call"); XCTAssertTrue(banner("통화가 끝나면 이어서 녹음합니다", 25)); shot("call-banner"); rest(8)
+        let first = try alarms(); XCTAssertFalse(first.contains("cut1")); XCTAssertTrue(first.contains("\"cut2\", \"cut3\""))
+        signal("hangup"); XCTAssertTrue(banner("앱을 열고 녹음 표시를 확인하세요", 25), "통화가 끝났는데 이어지지 않으면 다른 글로 다시 알린다"); shot("call-over-banner"); rest(8)
+        front(); let s = try state(); XCTAssertEqual(s["cut"] as? String, "err"); XCTAssertEqual(s["on"] as? Bool, true)
+        home(); rest(1); _ = try alarms(); XCTAssertTrue(probe().last { $0.contains("예약한 알림") }?.contains("cut1") ?? false, "끊긴 채로 떠나면 처음부터 다시 센다(예약했거나 막 떴다)")
+        signal("endedno"); rest(4); XCTAssertFalse(try alarms().contains("cut"))
+        let a = disk("br10"); rest(5); pace("통화 뒤에 이어짐", a, disk("br10")); front(); XCTAssertEqual(try state()["cut"] as? String, ""); try js("return N.call('stop', { rid: 'br10' })")
+    }
+
     /// 켜자마자 폰을 잠가(또는 다른 앱으로 가) 켜라는 부탁이 화면을 떠난 뒤에 왔을 때
     func testStartAfterLeaving() throws {
         try open(["-ngSynth", "1"]); home(); rest(2)
@@ -138,7 +150,7 @@ final class BreakTests: Base {
         } else { say("화면을 떠난 뒤에 켜지 못함 \(r)"); XCTAssertEqual(r["err"] as? String, "back") }
         // 잡지 못하면 back 이고, 녹음이 켜지지 않았다고 알린다. 앱을 열면 알림은 사라지고 다시 켤 수 있다
         signal("began"); rest(1)
-        XCTAssertEqual(start("br9")["err"] as? String, "back"); XCTAssertTrue(banner("녹음이 켜지지 않았습니다", 10)); shot("late-banner")
+        XCTAssertEqual(start("br9")["err"] as? String, "back"); XCTAssertTrue(banner("녹음이 켜지지 않았습니다", 25)); shot("late-banner")
         signal("endedno"); front(); rest(1); signal("stats"); rest(1)
         XCTAssertFalse(probe().last { $0.contains("떠 있는 알림") }?.contains("late") ?? true)
         try record("br9"); try js("return N.call('stop', { rid: 'br9' })")
