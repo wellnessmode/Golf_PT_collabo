@@ -28,7 +28,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
 
     private struct Ask { var rid: String; var plan: Plan; var at: Double; var done: [(Result<RecState, Oops>) -> Void] }
     private var ask: Ask?                          // 켜는 중(첫 소리를 기다린다)
-    private var mic: Mic?, route = Route(), channels = 1
+    private var mic: Mic?, route = Route(), channels = 1, lost: UInt64 = 0
     private var opening = false, openedAt = 0.0
     private var timer: DispatchSourceTimer?, retry: DispatchWorkItem?
     private var tries = 0
@@ -188,7 +188,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         switch res {
         case .success(let o):
             guard logic.on || ask != nil else { gear.close(o.mic); return }     // 잡는 사이에 껐다
-            mic = o.mic; channels = o.channels; openedAt = Self.ms()
+            mic = o.mic; channels = o.channels; openedAt = Self.ms(); lost = 0
             if o.route != route { route = o.route; if logic.on { act([.tell]) } }
             #if DEBUG
             Log.note("마이크 엶 채널 \(o.channels) 바깥 \(o.route.ext)")
@@ -247,6 +247,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         tickAt = began
         // 폰이 느려 소리가 밀렸으면 3초씩 나눠 저장한다. 그사이에 끊김·끄기·웹의 물음이 끼어들 수 있어야 한다.
         let dry = drain(Sound.micRate * 3)
+        if let n = mic?.lost, n > lost { Log.note("너무 밀려 버린 소리 \((n - lost) / 48)ms"); lost = n }       // 20초 넘게 꺼내지 못했을 때뿐이다
         if !dry, !chasing { chasing = true; core.async { [self] in chasing = false; tick() } }
         let now = Self.ms()
         if let a = ask, now - a.at > 8000 { refuse("마이크에서 소리가 오지 않습니다"); return }
@@ -322,6 +323,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
                 act(logic.begin(a.rid, a.plan, now: now)); hold(false)
                 a.done.forEach { $0(.success(snap())) }
                 Log.note("녹음 켬")
+                wake()                              // 수업 중에 폰이 꺼지고 앱을 다시 열지 않아도 제때 지우도록 지금 맡겨 둔다
                 return
             }
             guard logic.on else { return }

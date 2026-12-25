@@ -132,7 +132,8 @@ final class BreakTests: Base {
         let first = try alarms(); XCTAssertFalse(first.contains("cut1")); XCTAssertTrue(first.contains("\"cut2\", \"cut3\""))
         signal("hangup"); XCTAssertTrue(banner("앱을 열고 녹음 표시를 확인하세요", 25), "통화가 끝났는데 이어지지 않으면 다른 글로 다시 알린다"); shot("call-over-banner"); rest(8)
         front(); let s = try state(); XCTAssertEqual(s["cut"] as? String, "err"); XCTAssertEqual(s["on"] as? Bool, true)
-        home(); rest(1); _ = try alarms(); XCTAssertTrue(probe().last { $0.contains("예약한 알림") }?.contains("cut1") ?? false, "끊긴 채로 떠나면 처음부터 다시 센다(예약했거나 막 떴다)")
+        home(); var again = false; for _ in 0 ..< 6 where !again { rest(1); _ = try alarms(); again = probe().last { $0.contains("예약한 알림") }?.contains("cut1") ?? false }       // 앱이 화면을 떠났다는 것을 아는 데 몇 초 걸릴 때가 있다
+        XCTAssertTrue(again, "끊긴 채로 떠나면 처음부터 다시 센다(예약했거나 막 떴다)")
         signal("endedno"); rest(4); XCTAssertFalse(try alarms().contains("cut"))
         let a = disk("br10"); rest(5); pace("통화 뒤에 이어짐", a, disk("br10")); front(); XCTAssertEqual(try state()["cut"] as? String, ""); try js("return N.call('stop', { rid: 'br10' })")
     }

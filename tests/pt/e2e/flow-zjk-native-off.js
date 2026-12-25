@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ZJK) 설치형 앱: 화면이 꺼진 사이에 폰의 녹음이 멈춰 있던 수업.
- *      폰이 스스로 끈 녹음 · 그 뒤 “녹음 켜기” · 끝나지 않은 전화 · 배터리 사용 제한 · 소리를 건네지 않는 폰 */
+ *      폰이 스스로 끈 녹음 · 그 뒤 “녹음 켜기” · 끝나지 않은 전화 · 배터리 사용 제한 (소리를 건네지 않는 폰은 ZJN) */
 'use strict';
 require('./lib').flow('zjk-native-off', '설치형 앱: 폰의 녹음이 멈춰 있던 수업', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, X = await require('./end-lib')(t), { phone, MIN, said, ended, end, sentTo, done, begin } = X;
@@ -26,9 +26,5 @@ require('./lib').flow('zjk-native-off', '설치형 앱: 폰의 녹음이 멈춰 
   await page.locator('#nat-bat [data-act="natSet"]').click(); await t.until(async () => (await phone.out()).some((x) => x.m === 'settings' && x.what === 'bat'), 3000, '배터리 설정');
   sid = await t.startLesson('m_a'); await t.wait(() => /화면을 끄면 녹음이 멈춥니다/.test((document.querySelector('#recbar') || {}).textContent), null, 5000, '녹음 줄의 경고'); ok(!/화면을 꺼도 녹음이 이어집니다/.test(await t.text('#recbar')), '이어진다고 말하지 않는다'); await t.shot('3-battery-bar');
   await phone.set('bat', 'ok'); await phone.hide(true); await phone.hide(false); await t.wait(() => /화면을 꺼도 녹음이 이어집니다/.test((document.querySelector('#recbar') || {}).textContent), null, 6000, '바꾸고 돌아오면 사라진다'); await t.endLesson(); await phone.drain(sid, 30000);
-
-  step('폰이 쌓인 소리를 끝내 건네지 않는다: 예정 시각에 끝내고, 확인하지 못했다고 말한다');
-  sid = await begin('m_a', [[62, 'quiet']]); await phone.fail('read', 'err'); await phone.sleep(80 * MIN); s = await ended(sid, 45000); talk = await said(); eq([end(s), s.extraMin || 0], [50, 0], '예정 시각에 끝났다'); ok(/폰에 쌓인 소리를 확인하지 못해 예정 시각까지만 담았습니다/.test(talk), '화면에 말한다', talk);
-  await phone.fail('read', ''); s = await done(sid); const to = await sentTo(sid); ok(to >= 50 && to <= 51.1 && !(s.sttLost > 0), '되살아나면 예정 시각까지의 소리는 모두 글이 된다', [to, s.sttLost]);
   eq([await phone.gum(), await phone.bug()], [0, ''], '화면은 마이크를 열지 않았고, 폰 흉내의 오류가 없다');
 });

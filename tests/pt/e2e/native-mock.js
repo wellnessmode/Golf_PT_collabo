@@ -50,7 +50,7 @@ function fakePhone(g, opt) {
       else if (k === 'clip') x = Math.sin(i * 0.07) * 1.3;                                      // 깨진 소리
       else {                                                                                    // 말소리: 음절(0.2~0.4초)마다 크기가 다르고, 4초쯤 말하고 1초쯤 쉰다
         sy = Math.floor(i / 4800); env = Math.sin(Math.PI * (i % 4800) / 4800); amp = i % 80000 < 64000 ? 0.12 + 0.2 * ((sy * 37) % 10) / 10 : 0;
-        x = (k === 'soft' ? 0.13 : k === 'far' ? 0.08 : 1) * amp * env * (0.6 * Math.sin(i * 0.06) + 0.3 * Math.sin(i * 0.17) + 0.1 * r) + r * 0.0012;   // soft: 작게 녹음되는 말소리 · far: 더 작게
+        x = (k === 'soft' ? 0.13 : k === 'far' ? 0.08 : Number(k.split(':')[1]) || 1) * amp * env * (0.6 * Math.sin(i * 0.06) + 0.3 * Math.sin(i * 0.17) + 0.1 * r) + r * (0.0012);   // soft: 작게 녹음되는 말소리 · far: 더 작게 · 'talk:0.3': 보통 말소리의 0.3배
       }
       a[i] = Math.max(-32768, Math.min(32767, Math.round(x * 32767)));
     }
