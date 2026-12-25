@@ -98,11 +98,18 @@
   }
   // 자료가 바뀔 때마다 바뀐 줄을 알린다(설치형 앱의 사본, keep.js). l = [[저장소, 번호, 지웠나, 줄]…], 통째로 바꿨으면 null
   function tellData(l) { if (DB.onData) { try { DB.onData(l); } catch (e) { } } }
+  // 설치형 앱에서만: 사본(keep.js)과 저장소 가운데 어느 줄이 더 새것인지 알 수 있게, 적을 때마다 커지는 번호(u)를 줄에 둔다
+  var kvU = {};
+  function stamp(s, o) {
+    if (!DB.onData || !o || s === 'audio') return;
+    o.u = Math.max(Date.now(), ((s === 'kv' ? kvU[o.key] : o.u) || 0) + 1); if (s === 'kv') kvU[o.key] = o.u;
+  }
   function doIt(e) { return function (st) { return e.del ? st.delete(e.k) : st.put(e.o); }; }
   function write(e) {
     var id = e.s + ' ' + e.k;
     e.n = newest[id] = ++seq;
     if (todo[id]) { e.busy = true; e.full = todo[id].full; todo[id] = e; }
+    if (!e.del) stamp(e.s, e.o);
     tellData([[e.s, e.k, !!e.del, e.o]]);
     return tx(e.s, 'readwrite', doIt(e)).then(function (r) { settle(id, e, null); return r; }, function (err) { settle(id, e, err); throw err; });
   }
@@ -175,7 +182,7 @@
       });
       return;
     }
-    var d = await open();
+    var d = await open(); if (del) names.forEach(function (n) { data[n].forEach(function (o) { stamp(n, o); }); });
     try { await swapOn(d, names, data, del); }
     catch (e) { if (!e || !e._again) throw e; drop(d); await swapOn(await open(), names, data, del); }
     tellData(del ? [].concat.apply([], names.map(function (n) { return (del[n] || []).map(function (k) { return [n, k, true]; }).concat(data[n].map(function (o) { return [n, keyOf(n, o), false, o]; })); })) : null);
@@ -225,6 +232,8 @@
     kvGet: function (key) { return DB.get('kv', key).then(function (r) { return r ? r.val : undefined; }); },
     kvSet: function (key, val) { return DB.put('kv', { key: key, val: val }); },
     // 사본으로 다시 채울 때(keep.js): 있는 줄의 번호들 · 여러 줄을 한 번에 넣기(onData 를 부르지 않는다)
+    // 폰이 받지 못해 다시 쓰려고 들고 있는 줄들(kv·녹음은 뺀다) [[저장소, 번호, 지우기인가]…]
+    unsaved: function () { return Object.keys(todo).map(function (k) { return [todo[k].s, todo[k].k, !!todo[k].del]; }).filter(function (x) { return x[0] !== 'kv' && x[0] !== 'audio'; }); },
     keys: function (s) { return tx(s, 'readonly', function (st) { return st.getAllKeys(); }, LIST_MS).then(function (r) { return r || []; }); },
     fill: function (s, rows) { if (frozen) return Promise.resolve(); return tx(s, 'readwrite', function (st) { rows.forEach(function (o) { st.put(o); }); }, ALL_MS); },
     exportAll: async function () {
