@@ -78,10 +78,10 @@ final class WebTests: Base {
     func testPageMediaWhileRecording() throws {
         launch(["-ngSynth", "1"]); try ready(); try record("w1"); rest(2); let a = disk("w1")
         func check(_ what: String, _ code: String) throws {
-            let x = disk("w1"), n0 = probe().count, r = try js(code, wait: 40); rest(1)
+            let x = disk("w1"), r = try js(code, wait: 40); rest(1)
             let s = try state(), y = disk("w1")
             say("[녹음 중 \(what)] 결과 \(r) · cut='\(s["cut"] ?? "")' 표시 \((s["marks"] as? [Any])?.count ?? 0)개".replacingOccurrences(of: "\n", with: ""))
-            for p in probe().dropFirst(n0) { say("앱 기록: " + p) }
+            log(what)
             pace(what, x, y); XCTAssertEqual(s["cut"] as? String, "", what)
         }
         try check("소리 있는 영상", "var v = document.getElementById('v'); v.src = '/t/tone.wav'; v.loop = true; await v.play(); await T.wait(6000); var t = v.currentTime; v.pause(); return [v.muted, +t.toFixed(1)]")

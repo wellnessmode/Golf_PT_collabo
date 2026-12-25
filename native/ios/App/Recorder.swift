@@ -35,6 +35,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var lastAt = 0.0                       // 마지막으로 받은 소리의 때
     private var notBefore = 0.0                    // 끊긴 뒤에는 이때보다 나중에 들어온 소리만 "이어짐"으로 친다
     private var visible = true, outAt = 0.0, full = false
+    private let slow = DispatchQueue(label: "ng.sync", qos: .utility)      // 디스크까지 밀어 넣는 일. 오래 걸려도 녹음을 막지 않는다.
+    private var tickAt = 0.0, syncing = false
     private var syncO = 0, syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, zeroTries = 0
     private var l = [Float](repeating: 0, count: 9600), r = [Float](repeating: 0, count: 9600), m = [Float](repeating: 0, count: 9600)
     private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
@@ -52,6 +54,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             store = try! RecStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("rec"))   // 여기까지 오는 일은 저장 공간이 하나도 없을 때뿐이다
         }
         super.init()
+        store.later = { [slow] in slow.async(execute: $0) }
         if let rid = UserDefaults.standard.string(forKey: Recorder.last) {
             UserDefaults.standard.removeObject(forKey: Recorder.last)
             logic.recall(rid: rid, end: "err")
@@ -197,6 +200,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
 
     private func run() {
         guard timer == nil else { return }
+        tickAt = 0
         let t = DispatchSource.makeTimerSource(queue: core)
         t.schedule(deadline: .now() + 0.1, repeating: 0.2, leeway: .milliseconds(30))
         t.setEventHandler { [weak self] in self?.tick() }
@@ -204,6 +208,9 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     }
 
     private func tick() {
+        let began = Self.ms()
+        if tickAt > 0, began - tickAt > 1500 { Log.note("저장하는 줄이 \(Int(began - tickAt))ms 멈췄음") }
+        tickAt = began
         drain()
         let now = Self.ms()
         if let a = ask, now - a.at > 8000 { fail("busy", "마이크에서 소리가 오지 않습니다"); return }
@@ -217,10 +224,20 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         guard logic.on else { return }
         if now - newsAt >= 15_000 { act([.watch]) }
         if now - cardAt >= 20_000 { act([.card]) }
-        if now - syncAt >= 10_000 { syncAt = now; store.sync(logic.rid) }
+        if now - syncAt >= 10_000 { syncAt = now; flush() }
         if now - diskAt >= 10_000 {
             diskAt = now
             if !full, room() < 15_000_000 { full = true; cut("err") } else if full, room() > 30_000_000 { full = false }
+        }
+    }
+
+    private func flush() {
+        guard !syncing else { return }
+        syncing = true; let rid = logic.rid
+        slow.async { [self] in
+            let t = Self.ms(); store.sync(rid); let d = Self.ms() - t
+            if d > 1000 { Log.note("디스크가 느림 \(Int(d))ms") }
+            core.async { self.syncing = false }
         }
     }
 
@@ -297,7 +314,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         notBefore = Self.ms()
         hold(true)                                  // 시스템이 앱을 재우기 전에 조금 더 버는 시간
         act(logic.broke(why, at: lastAt, now: Self.ms()))
-        store.sync(logic.rid)
+        flush()
         Log.note("끊김 \(why)")
     }
 

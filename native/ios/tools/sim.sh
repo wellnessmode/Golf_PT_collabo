@@ -57,8 +57,8 @@ test)
 show)
   id="$(cat "$out/udid")"
   echo "=== [$name] 시험"; grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" "$out/test.log" | awk '!seen[$0]++' | cut -c1-400 | head -80 || true
-  echo "=== [$name] 잰 값"; cut -c1-900 "$out/say.log" || true
-  echo "=== [$name] 앱의 기록(끝부분)"; tail -60 "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/probe.log" || true
+  echo "=== [$name] 잰 값"; cut -c1-1500 "$out/say.log" || true
+  echo "=== [$name] 앱의 기록(끝부분)"; grep -v "박동$" "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/probe.log" | tail -30 || true
   cp "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/cards.png" "$out/" 2>/dev/null || true
   for f in "$out"/*.png; do
     [ -f "$f" ] || continue

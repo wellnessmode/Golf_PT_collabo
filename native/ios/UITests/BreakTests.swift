@@ -60,7 +60,6 @@ final class BreakTests: Base {
         signal("stats"); rest(1); shot("back-lock")
         let a = disk("br3"); rest(15); pace("이어진 뒤(잠금)", a, disk("br3"))
         XCTAssertEqual(a.marks.map { $0["k"] as? String ?? "" }, ["start", "back"])
-        for x in probe().suffix(40) where x.contains("알림") || x.contains("끊김") || x.contains("이어짐") { say("앱 기록: " + x) }
         XCTAssertFalse(probe().last { $0.contains("떠 있는 알림") }?.contains("cut") ?? true, "이어지면 알림을 지운다")
         home(); rest(1); app.activate(); rest(1)
         XCTAssertEqual(try state()["cut"] as? String, ""); try js("return N.call('stop', { rid: 'br3' })")
@@ -89,13 +88,13 @@ final class BreakTests: Base {
         launch(["-ngSynth", "1"]); try ready(); try record("br6"); rest(3)
         let noise = XCUIApplication(bundleIdentifier: "kr.nationalgym.pt.noise")
         for mode in ["play", "rec", "mix"] {
-            let a = disk("br6"), n0 = probe().count
+            let a = disk("br6")
             noise.launchArguments = ["-mode", mode, "-secs", "12"]; noise.launch()
             rest(6); let during = disk("br6"), label = noise.staticTexts.firstMatch.label
             rest(12); let b = disk("br6")
             let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000
             say(String(format: "[다른 앱 %@ → '%@'] 흐른 시간 %.1f초, 저장 %.1f초, 그동안 %.1f초/%.1f초", mode, label, secs, got, Double(during.total - a.total) / 16000, (during.now - a.now) / 1000))
-            for x in probe().dropFirst(n0) { say("앱 기록: " + x) }
+            log("다른 앱 " + mode)
             noise.terminate()
         }
         app.activate(); rest(4)

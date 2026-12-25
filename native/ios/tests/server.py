@@ -6,7 +6,7 @@
 시험:  POST /run?wait=초   화면에서 돌릴 글    GET /disk?rid=           밖에서 본 녹음 파일의 길이
        GET /wave?rid=      정해진 소리(500Hz)가 한 샘플도 빠지지 않았는지    GET /ticks  화면이 멎은 때    GET /probe  앱의 기록
        POST /do?w=…        맥에서 할 일(시뮬레이터 다루기)                   POST /say   작업 기록에 한 줄"""
-import array, glob, json, math, operator, os, queue, subprocess, sys, threading, time, urllib.parse
+import array, glob, json, math, operator, os, queue, select, socket, subprocess, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -98,17 +98,28 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Type', kind + ('; charset=utf-8' if 'text' in kind or 'json' in kind or 'javascript' in kind else ''))
         self.send_header('Content-Length', str(len(b))); self.send_header('Cache-Control', 'no-store'); self.end_headers()
         self.wfile.write(b)
+    def gone(self):
+        """상대가 연결을 끊었나"""
+        try: return bool(select.select([self.connection], [], [], 0)[0]) and self.connection.recv(1, socket.MSG_PEEK) == b''
+        except OSError: return True
     def both(self, body):
         u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query)); p = u.path
         if p.startswith('/t/'):
             f = os.path.join(HERE, os.path.basename(p)); f = f if os.path.exists(f) else os.path.join(OUT, os.path.basename(p))
             if not os.path.isfile(f): return self.out({'err': 'none'}, code=404)
+            if p.endswith('page.html'): say('화면을 내줌')
             kind = {'html': 'text/html', 'js': 'text/javascript', 'wav': 'audio/wav', 'mp4': 'video/mp4', 'm4a': 'audio/mp4'}.get(f.rsplit('.', 1)[-1], 'application/octet-stream')
             return self.file(f, kind)
         if p == '/next':
-            try: n, js = jobs.get(timeout=20)
-            except queue.Empty: return self.out({})
-            return self.out({'n': n, 'js': js})
+            # 앱이 꺼지거나 화면이 새로 떠도 앞 화면이 기다리던 자리가 한동안 남는다. 그 자리가 일을 가져가 버리지 않게 한다.
+            until = time.time() + 20
+            while time.time() < until and not self.gone():
+                try: n, js = jobs.get(timeout=0.2)
+                except queue.Empty: continue
+                if n not in results: continue                     # 기다리다 그만둔 일
+                if self.gone(): jobs.put((n, js)); break
+                return self.out({'n': n, 'js': js})
+            return self.out({})
         if p == '/done':
             j = json.loads(body); e = results.get(j['n'])
             if e: e[1] = j; e[0].set()
