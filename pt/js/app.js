@@ -2,6 +2,7 @@
 (function (g) {
   'use strict';
   var NG = g.NG, U = NG.U, L = NG.L, S = NG.S, M = NG.M, V = NG.V, ui = NG.ui, DB = NG.DB, AI = NG.AI, Rec = NG.Rec;
+  var Nat = Rec && Rec.native ? Rec : null;   // 설치형 앱 안의 녹음(recnative.js). 웹에서는 늘 null 이라 Nat 이 붙은 줄은 아무 일도 하지 않는다
   var esc = U.esc;
   var $ = function (id) { return document.getElementById(id); };
   var cur = { name: '', id: '' };
@@ -177,7 +178,7 @@
         m = M.member(r.id); html = m && r.sub ? V.exDetail(m, r.sub) : V.notFound(); break;
       case 'consent': m = M.member(r.id);
         html = m ? V.consent(m) : V.notFound(); break;
-      case 'settings': html = V.settings(); if (!same) capsFresh(); break;
+      case 'settings': html = V.settings(); if (!same) { capsFresh(); natCard(); } break;
       case 'help': html = V.help(); break;
       default: r = { name: 'home', id: '', sub: '' }; html = V.home();
     }
@@ -453,7 +454,7 @@
     if (live && live.memberId === id) { toast('이 회원의 수업이 진행 중입니다. 먼저 종료하세요.', 'warn'); return; }
     confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다.' + (m.rid || M.sessionsOf(id).some(function (s) { return NG.Live.mediaKeys(s).length; }) ? ' 저장 서버에 올린 운동일지와 사진·영상도 지웁니다.' : '') + ' 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다.' : ''), '삭제', function () {
       if (NG.IB) NG.IB.dropMember(m);
-      return M.deleteMember(id).then(function () { deleted(); go('#/members'); });
+      return M.deleteMember(id).then(function () { if (Nat) Nat.sweep(); deleted(); go('#/members'); });
     }, true);
   };
 
@@ -625,7 +626,7 @@
       if (ui.recapBlob && ids[ui.recapBlob.sid]) ui.recapBlob = null;
       Object.keys(ids).forEach(dropQueue);
       // 지금 보내고 있는 구간: 수업에서 떼어 내서 돌아온 글도 쓰지 않고, 실패해도 다시 보내지 않는다
-      if (Q.cur && ids[Q.cur.sessionId]) { DB.del('audio', Q.cur.id).catch(function () { }); Q.cur.sessionId = ''; }
+      if (Q.cur && ids[Q.cur.sessionId]) { DB.del('audio', Q.cur.id).catch(function () { }); kept(Q.cur, false); Q.cur.sessionId = ''; }
       var rows = []; try { rows = await DB.all('audio'); } catch (e) { }
       rows.forEach(function (r) { if (r && ids[r.sessionId]) DB.del('audio', r.id).catch(function () { }); });
     } finally { Q.hold = hold; }
@@ -681,7 +682,7 @@
     if (!(await startRec(s))) recFailSheet(s);
   }
   // 녹음이 시작되지 않았을 때: 지나가는 알림 줄이 아니라, 고를 때까지 남아 있는 창으로 알린다
-  function recFailMsg() { return Rec.error() || '녹음을 시작하지 못했습니다. 마이크 연결과 브라우저의 마이크 허용을 확인하세요.'; }
+  function recFailMsg() { return Rec.error() || (Nat ? '녹음을 시작하지 못했습니다. 다시 시도하세요.' : '녹음을 시작하지 못했습니다. 마이크 연결과 브라우저의 마이크 허용을 확인하세요.'); }
   function recFailSheet(s, why, n) {
     if (!s) return;
     var m = M.member(s.memberId) || {}, cs = why === 'consent', at = parse();
@@ -691,6 +692,7 @@
     if (s.status === 'live' && at.name === 'lesson' && at.id === s.id && (cur.name !== 'lesson' || cur.id !== s.id) && (n || 0) < 40) { setTimeout(function () { recFailSheet(s, why, (n || 0) + 1); }, 50); return; }
     // 그 수업 화면이 아니거나, 닫으면 안 되는 다른 창(자동 종료 안내 등)이 떠 있으면 알림 줄로 대신한다
     if (s.status !== 'live' || cur.name !== 'lesson' || cur.id !== s.id || sheetOpen === 'autoend' || sheetOpen === 'cam' || Rec.isOn()) { if (!Rec.isOn()) toast('녹음이 시작되지 않았습니다: ' + msg, 'warn', 7000); return; }
+    if (Nat && !cs && Nat.errCode() === 'perm') { natPerm(); return; }
     openSheet('recfail', '녹음이 시작되지 않았습니다', '<div class="gate"><p class="sub">' + esc(msg) + '</p>' +
       '<p class="hint">녹음 없이 진행하면 이 수업은 받아쓴 글이 남지 않습니다. 운동은 손으로 입력' + (cs ? '해 주세요.' : '하거나, 수업 뒤 검토 화면의 “말로 정리하기”로 남길 수 있습니다.') + '</p><div class="btn-col">' +
       (cs ? '<a class="btn primary" href="#/consent/' + esc(encodeURIComponent(m.id || '')) + '">동의 받기</a>' : '<button class="btn primary" data-act="recRetry">다시 시도</button>') +
@@ -740,12 +742,25 @@
     if (n) { onRecState(); autoSweep(); }
   }
   // ---- 이 폰에 저장하기 ----
-  function unkeep(it) { DB.del('audio', it.id).catch(function () { }); }
+  function unkeep(it) { kept(it, true); DB.del('audio', it.id).catch(function () { }); }
+  // 설치형 앱: 폰에서 받은 구간이 저장됐거나(ok) 더 볼 일이 없어졌다고 recnative.js 에 알린다. 그 뒤에야 폰의 소리를 지운다. 웹의 구간에는 kept 가 없어 아무 일도 없다
+  function kept(it, ok) {
+    var f = it.kept; if (!f) return;
+    delete it.kept; if (ok) natOff(M.session(it.sessionId), it.info);
+    f(ok);
+  }
+  // 폰의 소리를 어디까지 받았는지 수업에 적는다(o + len 샘플). 앱이 꺼졌다 다시 열려도 같은 소리를 두 번 받아쓰지 않게 한다
+  function natOff(s, i) {
+    if (!s || !i || i.o == null) return;
+    var n = s.recN, off = i.o + i.len, end = i.at + i.ms;
+    if (n && (n.t0 === i.t0 ? n.off >= off : n.end >= end)) return;
+    s.recN = { off: off, end: end, t0: i.t0, from: i.from }; M.touchSession(s);
+  }
   function queued(it) { return Q.cur === it || Q.items.indexOf(it) >= 0 || Q.chk.indexOf(it) >= 0 || Q.txt.indexOf(it) >= 0; }
   // 녹음 구간을 저장소에 넣는다. sv: 1 저장됨, -1 저장하지 못함(될 때까지 다시 해 본다)
   function keepAudio(it) {
     return DB.put('audio', { id: it.id, sessionId: it.sessionId, seq: it.seq, blob: it.blob, at: it.at, eng: it.eng, info: it.info }).then(function () {
-      it.sv = 1;
+      it.sv = 1; kept(it, true);
       if (!queued(it)) unkeep(it);   // 저장이 늦어지는 사이에 이미 받아썼거나 지운 구간
       onRecState();
     }, function () { it.sv = -1; saveLater(); onRecState(); });
@@ -855,6 +870,10 @@
       var s = M.session(x.sessionId); if (!s || s.status === 'live' || now - (s.endAt || x.at) < 600000) return;
       o.n++; if (!ids[s.id]) { ids[s.id] = 1; o.les++; }
     });
+    if (Nat) S.sessions.forEach(function (s) {   // 아직 폰의 녹음기에서 받지 못한 구간
+      var n = s.status === 'live' || now - (s.endAt || now) < 600000 ? 0 : Nat.left(s.id); if (!n) return;
+      o.n += n; if (!ids[s.id]) { ids[s.id] = 1; o.les++; }
+    });
     return o;
   };
   // 이 기기의 오늘 받아쓰기 횟수를 다 썼을 때: 녹음은 계속하고 보관한 구간도 그대로 둔다. 날짜(한국 시간)가 바뀌어 횟수가 돌아오면 이어서 보낸다.
@@ -869,6 +888,7 @@
     var n = 0; Q.items.forEach(function (x) { if (x.sessionId === sid) n++; });
     Q.chk.forEach(function (x) { if (x.sessionId === sid) n++; });
     if (Q.cur && Q.cur.sessionId === sid) n++;
+    if (Nat) n += Nat.left(sid);
     return n;
   };
   NG.dedupeTx = has(L, 'dedupeTx') ? L.dedupeTx : function (t) { return String(t || ''); };
@@ -876,16 +896,17 @@
   function slimInfo(info) {
     if (!info || typeof info !== 'object') return null;
     var o = {};
-    ['at', 'ms', 'n', 'peak', 'rms95', 'rms50', 'floor', 'clip', 'act', 'mutedMs', 'hiddenMs', 'label', 'raw', 'metered'].forEach(function (k) { if (info[k] != null && typeof info[k] !== 'object') o[k] = info[k]; });
+    ['at', 'ms', 'n', 'peak', 'rms95', 'rms50', 'floor', 'clip', 'act', 'mutedMs', 'hiddenMs', 'label', 'raw', 'metered', 'o', 'len', 't0', 'from'].forEach(function (k) { if (info[k] != null && typeof info[k] !== 'object') o[k] = info[k]; });   // o·len·t0·from: 설치형 앱에서 받은 구간의 자리
     return o;
   }
+  // 설치형 앱에서 받은 구간이면(info.o 가 있다) 저장소에 들어간 뒤 true, 지운 수업이면 false 를 돌려준다. 웹에서는 돌려주는 값이 없다
   async function enqueue(sid, blob, info) {
-    var s = M.session(sid); if (!s || !blob) return;
+    var s = M.session(sid), nat = !!info && info.o != null, saved; if (!s || !blob) return;
     // 수업을 끝낸 뒤에 마지막 구간이 늦게 들어오면 자동 확인을 다시 기다린다
     if (s.status !== 'live' && s.autoMiss && !s.confirm) { delete s.autoMiss; s.autoWait = true; }
     s.seq = (s.seq || 0) + 1;
     // 앱이 꺼졌다 다시 열렸을 때 녹음이 비어 있던 시간을 알 수 있게, 어디까지 저장했는지 남긴다
-    if (info && info.at && s.status === 'live' && ui.recSid === sid) {
+    if (info && info.at && !nat && s.status === 'live' && ui.recSid === sid) {
       s.recAt = info.at + (info.ms || 0);
       if (has(Rec, 'gapMs')) s.gapLive = Number(Rec.gapMs()) || 0;
     }
@@ -893,7 +914,8 @@
     if (document.visibilityState === 'hidden') M.flush();   // 화면이 꺼지며 넘어온 구간: 0.5초를 기다리지 않고 바로 저장한다
     info = slimInfo(info);
     // 어느 업체로 보낼 수 있는지는 녹음한 때의 동의로 정해 구간에 적어 둔다. 녹음하는 사이에 새 문구로 서명했으면 그 구간은 앞선 동의를 따른다(시작한 때를 모르면 10분 전으로 본다)
-    var it = { id: U.uid('a'), sessionId: sid, seq: s.seq, blob: blob, at: Date.now(), tries: 0, net: 0, eng: sttEng(M.member(s.memberId), (info && info.at) || Date.now() - 600000), info: info };
+    var it = { id: U.uid('a'), sessionId: sid, seq: s.seq, blob: blob, at: nat ? info.at + info.ms : Date.now(), tries: 0, net: 0, eng: sttEng(M.member(s.memberId), (info && info.at) || Date.now() - 600000), info: info };
+    if (nat) saved = new Promise(function (r) { it.kept = r; });
     keepAudio(it);
     // 소리 크기 막대가 '소리가 전혀 없었다'고 한 구간: 녹음된 파일을 직접 풀어 보고 정말 무음일 때만 보내지 않는다.
     // 풀지 못했거나 조금이라도 애매하면 평소처럼 보낸다(막대가 고장 나서 실제 녹음을 버리는 일이 없게).
@@ -902,19 +924,20 @@
       var dead = false;
       try { var c = await Rec.check(blob, info.ms); dead = !!(c && c.peakDb != null && c.peakDb < -70); } catch (e) { dead = false; }
       var ci = Q.chk.indexOf(it);
-      if (ci < 0) return;   // 확인하는 사이에 그 수업의 대기열을 비웠다(수업 취소·삭제)
+      if (ci < 0) return saved;   // 확인하는 사이에 그 수업의 대기열을 비웠다(수업 취소·삭제)
       Q.chk.splice(ci, 1);
       if (dead) {
         unkeep(it);
         s = M.session(sid);
         if (s) { s.sttDead = (s.sttDead || 0) + 1; M.touchSession(s); }
         onRecState(); autoSweep();
-        return;
+        return saved;
       }
     }
     Q.items.push(it);
     roomCheck().then(trimQueue);
     pump(); onRecState();
+    return saved;
   }
   function later(ms) { clearTimeout(Q.timer); Q.timer = setTimeout(pump, ms); }
   // 받아쓴 글과 함께 남기는 것: 수업 시작부터 그 구간까지의 시간, 구간 길이(ms), 엔진, 말한 사람별 조각
@@ -928,7 +951,7 @@
   // 그 구간에 들어 있어야 할 소리의 길이(ms). 마이크가 꺼졌거나 앱이 가려져 있던 시간은 뺀다
   function sndMs(i) { return i ? Math.max(0, (i.ms || 0) - (i.mutedMs || 0) - (i.hiddenMs || 0)) : 0; }
   // 지운 수업의 녹음과, 녹음 동의가 없는(철회한) 회원의 녹음은 보내지 않고 지운다
-  function gone(it) { var gs = M.session(it.sessionId); if (gs && recOk(M.member(gs.memberId))) return false; DB.del('audio', it.id).catch(function () { }); return true; }
+  function gone(it) { var gs = M.session(it.sessionId); if (gs && recOk(M.member(gs.memberId))) return false; kept(it, false); DB.del('audio', it.id).catch(function () { }); return true; }
   async function pump() {
     if (lockLost) return;
     expire();
@@ -956,7 +979,8 @@
       S.sttErr = ''; Q.net = 0; Q.srv = false; Q.full = 0;
       var text = r.text, ss = M.session(it.sessionId);
       if (ss) {
-        var first = !ss.sttOk, lng = text.length >= 15;
+        natOff(ss, it.info);   // 글과 함께 저장되게
+        var first = !ss.sttOk, lng = text.length >= 15, late = !!(it.info && it.info.o != null);   // late: 설치형 앱에서 받은 구간. 한참 전의 소리일 수 있다
         if (text) {
           var meta = txMeta(ss, it, r);
           M.addTx(it.sessionId, it.seq, text, meta);
@@ -966,10 +990,10 @@
           ui.lastTx = { sid: it.sessionId, t: text, eng: r.engine || '', at: Date.now() };
         }
         ss.sttOk = (ss.sttOk || 0) + 1; ss.sttAt = Date.now();
-        if (lng) ss.txAt = ss.sttAt;
+        if (lng) ss.txAt = late ? Math.max(ss.txAt || 0, Math.min(ss.sttAt, it.at)) : ss.sttAt;
         ss.emptyRun = lng ? 0 : (ss.emptyRun || 0) + 1;
         if (!text) ss.sttEmpty = (ss.sttEmpty || 0) + 1;
-        var liveRec = ss.status === 'live' && ui.recSid === ss.id && Rec.isOn();
+        var liveRec = ss.status === 'live' && ui.recSid === ss.id && Rec.isOn() && !(late && ss.sttAt - it.at > 300000);
         if (ss.emptyRun === 2 && liveRec) { if (has(Rec, 'reset')) Rec.reset(); recAlert('empty'); }
         // 수업의 첫 받아쓰기가 비어 돌아왔는데 그 구간에 소리는 들어와 있었다: 마이크 위치나 음악 소리 문제일 수 있다
         else if (first && !text && liveRec && it.info && it.info.act > 0.2) recAlert('firstempty');
@@ -1019,6 +1043,7 @@
       if (have[r.id]) return;
       var rs = M.session(r.sessionId);
       if (!r.blob || !rs) { DB.del('audio', r.id).catch(function () { }); return; }
+      natOff(rs, r.info);   // 구간은 저장됐는데 어디까지 받았는지 적기 전에 꺼졌을 수 있다
       // 글은 저장됐는데 녹음을 지우기 전에 앱이 꺼진 구간: 다시 받아쓰면 같은 글이 두 번 들어간다
       var rat = r.info && r.info.at && rs.startAt ? Math.max(0, r.info.at - rs.startAt) : null;
       if ((rs.tx || []).some(function (x) { return x && x.q === r.seq && rat != null && x.at === rat; })) { DB.del('audio', r.id).catch(function () { }); return; }
@@ -1033,8 +1058,12 @@
     if (late) onRecState();
   }
   function dropQueue(sid) {
-    Q.items = Q.items.filter(function (x) { if (x.sessionId !== sid) return true; DB.del('audio', x.id).catch(function () { }); return false; });
-    Q.chk = Q.chk.filter(function (x) { if (x.sessionId !== sid) return true; DB.del('audio', x.id).catch(function () { }); return false; });
+    Q.items = Q.items.filter(function (x) { if (x.sessionId !== sid) return true; kept(x, false); DB.del('audio', x.id).catch(function () { }); return false; });
+    Q.chk = Q.chk.filter(function (x) { if (x.sessionId !== sid) return true; kept(x, false); DB.del('audio', x.id).catch(function () { }); return false; });
+    if (Nat) {   // 폰의 녹음기에 남은 소리도 바로 지운다
+      var s = M.session(sid); if (s && s.recN && !s.recN.done) { delete s.recN; M.touchSession(s); }
+      Nat.drop(sid);
+    }
   }
   function waitPending(sid, ms) {
     var until = Date.now() + ms;
@@ -1128,15 +1157,20 @@
     try { await Rec.setPref(micPref()); } catch (e) { }
     var ok = false;
     try {
-      ok = !!(await Rec.start({ segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, onBlob: function (b, info) { enqueue(sid, b, info).catch(function () { }); }, onState: onRecState, onAlert: recAlert }));
+      ok = !!(await Rec.start(natStart(s, { segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, onBlob: function (b, info) { return enqueue(sid, b, info).catch(function () { }); }, onState: onRecState, onAlert: recAlert })));
     } catch (e) { ok = false; }
     // 마이크를 여는 사이에 수업을 끝냈거나 취소했으면 녹음하지 않는다
     var now = M.session(sid);
     if (!now || now.status !== 'live') { if (ok) { try { await Rec.stop(); } catch (e2) { } } return false; }
     if (ok) {
-      if (s.rec) foldGap(s, Date.now());   // 켜 둔 채 끊겼던 녹음을 잇는 경우
-      s.recAt = Date.now();
+      if (Nat && !Rec.isOn()) { onRecState(); return true; }   // 예정 시각이 한참 지난 수업: 새로 켜지 않고 폰에 남은 소리만 받는다(곧 정리된다)
+      if (Nat) { s.recN = Nat.pos() || s.recN || {}; delete s.recN.done; }   // 폰에 이 수업의 녹음이 있다는 표시이기도 하다(natSeen). 공백은 폰이 적어 둔 시각으로 센다(Rec.gapMs)
+      else {
+        if (s.rec) foldGap(s, Date.now());   // 켜 둔 채 끊겼던 녹음을 잇는 경우
+        s.recAt = Date.now();
+      }
       ui.recSid = sid; ui.recWarn = null; s.rec = true; noteMic(s); M.touchSession(s);
+      if (Nat) M.flush();   // 시작하자마자 화면을 끄기도 한다: 0.5초를 기다리지 않고 바로 저장한다. 저장되지 않으면 다시 열렸을 때 꺼 둔 녹음으로 보고 폰의 녹음을 끈다
       // 오늘 횟수를 이미 다 쓴 날에도 녹음은 한다(이 폰에 두었다가 내일 받아쓴다)
       if (AI.left('stt') <= 0) sttOff();
       al('begin');
@@ -1166,7 +1200,8 @@
   async function stopRec(s) {
     al('end');
     var on = Rec.isOn(); if (on) noteRec(s);
-    try { await Rec.stop(); } catch (e) { }
+    if (Nat && s && s.rec && Nat.has(s.id)) on = true;   // 폰의 녹음기가 먼저 꺼져 있어도 남은 소리와 공백은 이 수업의 것이다
+    try { await Rec.stop(s); } catch (e) { }
     if (!on || !s) return;
     try {
       if (has(Rec, 'gapMs')) s.gapMs = (s.gapMs || 0) + (Number(Rec.gapMs()) || 0);
@@ -1202,8 +1237,8 @@
       if (!$('recbar') || sheetOpen) msg = kind === 'needtap' ? '녹음이 멈췄습니다. 수업 화면에서 녹음 줄을 눌러 이어가세요.' : REC_WARN[kind];
       if (kind === 'needtap') needTapLoop();
     }
-    else if (kind === 'speech' || kind === 'micback') {
-      alarm = false;
+    else if (kind === 'speech' || kind === 'micback' || kind === 'back') {   // back: 설치형 앱에서 끊겼던 녹음이 이어졌다
+      alarm = false; if (kind === 'back') msg = '녹음이 다시 이어집니다.';
       if (kind === 'micback') msg = ui.recWarn || !S.set.micLabel ? '녹음이 다시 이어집니다.' : '고른 마이크로 다시 녹음합니다.';
       ui.recWarn = null;
     }
@@ -1215,6 +1250,7 @@
     else if (kind === 'silent') msg = '3분 넘게 소리가 들어오지 않습니다. 마이크 전원과 음소거를 확인하세요.';
     else if (kind === 'empty') msg = '받아쓴 글이 두 구간 연달아 거의 비었습니다. ' + (has(Rec, 'reset') ? '마이크를 다시 잡았습니다. ' : '') + '말할 때 막대가 움직이지 않으면 녹음 끄기→켜기, 그래도 안 되면 앱을 닫았다 다시 여세요.';
     else if (kind === 'meter') msg = '소리 크기를 잴 수 없는 상태입니다(통화 뒤 등). 화면을 한 번 눌러 주세요. 막대가 계속 비어 있으면 녹음 끄기→켜기를 누르세요.';
+    else if (kind === 'lost' && Nat) { if (!$('recbar') || sheetOpen) msg = Nat.cutText(); }   // 녹음 줄이 보이면 그 줄이 까닭을 말한다
     else if (kind !== 'lost') alarm = false;   // 'lost'는 녹음 상태 줄이 알림 글을 띄운다
     if (msg) toast(msg, alarm ? 'warn' : '', alarm ? 9000 : 3500);
     if (alarm) buzz();
@@ -1233,7 +1269,8 @@
   };
   // 녹음 줄의 경고를 눌렀을 때: 누른 그 순간에 마이크를 다시 잡는다(아이폰은 손으로 누른 때에만 마이크를 다시 열 수 있다)
   A.recHeal = function () {
-    try { if (has(Rec, 'heal')) Rec.heal(); } catch (e) { }
+    if (Nat && Nat.cutCode() === 'perm') return Nat.settings('app');   // 마이크 사용이 꺼졌다: 폰 설정에서만 켤 수 있다
+    try { if (has(Rec, 'heal')) Rec.heal(true); } catch (e) { }
     toast('녹음을 다시 이어가는 중입니다.');
     setTimeout(onRecState, 800);
   };
@@ -1300,6 +1337,68 @@
     else { ui.recTried[s.id] = true; var ok = await startRec(s); if (ok) toast('녹음을 시작했습니다.'); else recFailSheet(s); }
   };
 
+  // ---------- 설치형 앱(폰의 녹음기) ----------
+  // 폰이 스스로 녹음을 끄는 때: 예정 종료 20분 뒤, 길어도 시작 125분 뒤. 자동 종료를 끈 수업은 125분까지 둔다. 그때도 지난 수업에서 다시 켰으면 20~30분 더
+  function natPlan(s) {
+    var end = M.plannedEnd(s), cap = s.startAt + 125 * 60000, till = s.autoEnd === false ? cap : Math.min(end + 20 * 60000, cap), now = Date.now();
+    return { startAt: s.startAt, endAt: end, until: till > now ? till : Math.ceil((now + 20 * 60000) / 600000) * 600000 };
+  }
+  // 녹음 켜기에 더 넘기는 것. cont: 켜 둔 녹음을 잇는다 · over: 예정 시각이 지나 곧 정리될 수업이다(꺼져 있으면 켜지 않는다)
+  function natStart(s, o) {
+    if (!Nat) return o;
+    var p = natPlan(s); o.rid = s.id; o.startAt = p.startAt; o.endAt = p.endAt; o.until = p.until;
+    o.cont = !!s.rec; o.over = o.cont && s.autoEnd !== false && Date.now() > p.endAt + 60000;
+    return o;
+  }
+  // 폰에 남아 있는 녹음 하나를 어떻게 할지 알려 준다. undefined 아직 모른다 · null 지운다(없는 수업, 동의를 철회한 회원)
+  // end: 이때까지의 소리만 받아쓴다(예정 종료 1분 뒤. 자동 종료를 끈 수업은 끝이 없다) · room: 보관 상한이 차 가면 소리를 폰에 두고 기다린다
+  function natJob(rid) {
+    var s = M.session(rid), live, b = 0; if (!S.ready || lockLost || (!s && DB.memOnly)) return undefined;
+    if (!s || s.imp || !recOk(M.member(s.memberId))) return null;
+    live = s.status === 'live' && !s.endAt;
+    Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []).forEach(function (x) { b += bsize(x); });
+    return { live: live, want: s.rec !== false, pos: s.recN || null, end: live && s.autoEnd === false ? 0 : (live ? M.plannedEnd(s) : s.endAt || M.plannedEnd(s)) + 60000,
+      segSec: Math.max(180, Number(S.set.segSec) || 180), firstSec: 30, room: b < 0.8 * (DB.full ? AUDIO_MAX : Q.max || AUDIO_MAX), keep: !!DB.memOnly };
+  }
+  // 웹에서 고른 마이크 번호는 이 앱의 것과 다르다(백업으로 넘어온 설정). '자동'으로 되돌린다: 꽂혀 있는 무선 마이크를 먼저 쓴다
+  function natMic() { if (S.set.micId && !/^n:/.test(S.set.micId)) { S.set.micId = S.set.micLabel = ''; M.saveSet(); } }
+  function natHost() {
+    if (Nat) natMic();
+    if (Nat) Nat.host({ job: natJob, put: enqueue, tick: tick,
+      lose: function (rid, i) { var s = M.session(rid); if (!s) return; natOff(s, i); s.sttLost = (s.sttLost || 0) + 1; M.touchSession(s); onRecState(); },   // 폰에서 끝내 받지 못한 구간
+      gap: function (rid, ms) { var s = M.session(rid); if (!s) return; s.gapMs = (s.gapMs || 0) + ms; M.touchSession(s); onRecState(); },
+      seen: natSeen,
+      done: function (rid) { var s = M.session(rid); if (s && s.recN) { s.recN.done = 1; M.touchSession(s); } autoSweep(); onRecState(); } });
+  }
+  // 앱을 켰을 때 폰에 있는 녹음들(l). 받다 만 녹음이 거기 없으면 폰이 지운 것이다(3일이 지났다): 받아쓰지 못한 구간으로 센다. 어디까지 받았는지는 그대로 둔다
+  function natSeen(l) {
+    S.sessions.forEach(function (s) {
+      var n = s.recN, now = Date.now(), end; if (!n || n.done || l[s.id]) return;
+      end = s.endAt || M.plannedEnd(s); if (!n.end && now < end) return;   // 아직 하는 수업이고 받은 소리도 없다: 막 켜서 폰에도 아직 소리가 없는 것이다
+      n.done = 1;
+      if (s.rec !== false && Math.min(now, end) - (n.end || s.startAt) > 10000) s.sttLost = (s.sttLost || 0) + 1;
+      M.touchSession(s);
+    });
+  }
+  // 마이크 사용이 꺼져 있다. 폰 설정에서 켜고 돌아오면 저절로 다시 켠다(natBack)
+  function natPerm() {
+    openSheet('recfail', 'PT 앱의 마이크 사용이 꺼져 있습니다', '<div class="gate"><p class="sub">폰 설정에서 이 앱의 마이크를 켠 뒤 이 화면으로 돌아오세요.</p>' +
+      '<p class="hint">녹음 없이 진행하면 이 수업은 받아쓴 글이 남지 않습니다.</p><div class="btn-col"><button class="btn primary" data-act="natSet" data-v="app">폰 설정 열기</button>' +
+      '<button class="btn tonal" data-act="recRetry">다시 시도</button><button class="btn ghost" data-act="recSkip">녹음 없이 진행</button></div></div>', '', { lock: true });
+    buzz();
+  }
+  A.natSet = function (el) { var v = el.getAttribute('data-v'); return Nat && (v === 'ask' ? Nat.ask('notif').then(natCard) : Nat.settings(v)); };
+  // 설정 화면의 설치형 앱 줄: 화면에 들어올 때와 폰 설정에서 돌아올 때 폰에 다시 묻는다
+  function natCard() {
+    if (Nat) Nat.info().then(function (x) { var c = $('nat-card'); ui.nat = x; if (c && cur.name === 'settings') c.outerHTML = V.natCard(x); }, function () { });
+  }
+  // 앱으로 돌아왔다
+  function natBack() {
+    if (!Nat) return;
+    if (cur.name === 'settings') natCard();
+    if (sheetOpen === 'recfail' && Nat.errCode() === 'perm') Nat.info().then(function (x) { if (x.mic === 'ok' && sheetOpen === 'recfail') return A.recRetry(); }, function () { });
+  }
+
   // ---------- 타이머·자동 종료 ----------
   function updateTimer(s) {
     var el = $('tm-el'); if (!el) return;
@@ -1312,6 +1411,7 @@
   }
   var wake = null;
   function syncWake(want) {
+    if (Nat) { Nat.awake(!!want && document.visibilityState === 'visible'); return; }
     if (!want) { if (wake) { try { wake.release(); } catch (e) { } wake = null; } return; }
     if (wake || ui.wakeBusy || document.visibilityState !== 'visible') return;
     if (ui.wakeBad) ui.noWake = true;   // 아이폰 홈 화면 앱은 iOS 18.4 전까지 화면 꺼짐 방지가 듣지 않는다
@@ -1330,8 +1430,9 @@
     if (!live) { syncWake(reviewBusy() || clipOn()); return; }   // 검토 화면에서 AI 정리를 기다리거나 말로 정리하기·받아쓰기 비교를 녹음하는 동안에도 화면을 켜 둔다(꺼지면 녹음이 멈춘다)
     var le = $('live-el'); if (le) le.textContent = U.clock((Date.now() - live.startAt) / 1000);
     if (cur.name === 'lesson' && cur.id === live.id) updateTimer(live);
-    syncWake(true);
+    syncWake(!Nat || clipOn());   // 설치형 앱은 화면이 꺼져도 폰이 녹음하므로 켜 두지 않는다
     checkAuto(live);
+    if (Nat) Nat.plan(natPlan(live));   // 연장했거나 저절로 늘어난 시각을 폰에도 알린다(그대로면 보내지 않는다)
   }
   function reviewBusy() {
     if (cur.name !== 'review') return false;
@@ -1404,6 +1505,7 @@
       if (!ui.overToast[s.id]) { ui.overToast[s.id] = true; toast('수업 시간이 끝났습니다. “수업 종료”를 눌러 주세요.', 'warn', 6000); }
       return;
     }
+    if (Nat && Nat.syncing(s.id)) return;   // 화면이 꺼져 있던 동안 폰에 쌓인 소리를 받는 중: 다 받고 나서 정한다
     // 녹음 중이고 최근 2분 안에 말소리가 들어왔으면 수업이 이어지는 것으로 보고 5분씩 늘린다(수업 전체 최대 120분)
     if (stillTalking(s, now)) {
       autoExtend(s, now);
@@ -1554,7 +1656,7 @@
       }
       closeSheet(); ui.auto = null; M.flush();
       s.endAt = opt.endAt || Date.now(); s.endedBy = opt.auto ? 'auto' : 'manual';
-      await stopRec(ui.recSid === sid ? s : null);
+      await stopRec(ui.recSid === sid || (Nat && s.rec) ? s : null);
       ui.recSid = null; ui.recWarn = null;
       s.status = 'draft';
       // 자동 확인은 받아쓴 기록이 근거로 남아 있을 때만 한다(동의 문구 2판). 아직 받아쓰는 중이면 끝난 뒤에 한다.
@@ -1824,7 +1926,7 @@
     try {
       if (noAi(s)) return;
       s.aiState = 'wait'; onRecState();
-      await waitPending(sid, 60000);
+      await waitPending(sid, Nat ? 300000 : 60000);   // 설치형 앱은 수업 전체가 한꺼번에 밀려 있을 수 있다
       s = M.session(sid); if (!s || s.status !== 'draft' || ui.orgBusy[sid] !== tk) return;
       if (noAi(s)) return;   // 기다리는 사이에 동의를 철회했다
       var input = organizeInput(s);
@@ -2451,7 +2553,7 @@
       (kind === 'v' ? '<p class="hint">영상은 10초가 되면 저절로 멈춥니다. 동작 한두 번만 짧게 찍어 주세요.</p>' : ''),
       '<button class="btn ghost" data-act="camClose">닫기</button><button class="btn tonal" data-act="camFlip">전환</button><button class="btn primary" id="cam-go" data-act="camShoot">' + (kind === 'v' ? '녹화 시작' : '찍기') + '</button>', { full: true, lock: true });
     Media.startCam($('cam-v')).catch(function (err) {
-      closeCam(); toast(err && err.name === 'NotAllowedError' ? '카메라 사용이 막혀 있습니다. 브라우저 설정에서 카메라를 허용해 주세요.' : '카메라를 열지 못했습니다.', 'warn', 6000);
+      closeCam(); toast(err && err.name === 'NotAllowedError' ? '카메라 사용이 막혀 있습니다. ' + (Nat ? '폰 설정에서 이 앱의 카메라를 켜 주세요.' : '브라우저 설정에서 카메라를 허용해 주세요.') : '카메라를 열지 못했습니다.', 'warn', 6000);
     });
   };
   A.camOkSave = function () {
@@ -2639,12 +2741,12 @@
       v.phase = 'stt'; voiceRefresh();
       var blob = await Rec.clipStop();
       if (ui.voice !== v) return;
-      if (!blob) { v.phase = 'idle'; v.err = (cut ? '마이크가 바뀌면서 녹음이 끊겼습니다.' : '소리가 녹음되지 않았습니다.') + ' 다시 눌러 말해 주세요.'; voiceRefresh(); return; }
+      if (!blob) { v.phase = 'idle'; v.err = (cut ? (Nat ? '' : '마이크가 바뀌면서 ') + '녹음이 끊겼습니다.' : '소리가 녹음되지 않았습니다.') + ' 다시 눌러 말해 주세요.'; voiceRefresh(); return; }
       try {
         var vs = curSession(), t = plainTx(sttRes(await AI.stt(blob, { eng: vs ? sttEng(M.member(vs.memberId)) : 'groq' })).text);
         if (ui.voice !== v) return;
         if (!t) { v.phase = 'idle'; v.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
-        else { v.text = t; v.items = L.parseVoice(t); v.phase = 'result'; v.err = cut || end ? (cut ? '마이크가 바뀌면서 녹음이 끊겨' : '한 번에 말할 수 있는 ' + VOICE_MAX / 1000 + '초가 지나') + ' 여기까지만 받아썼습니다. 빠진 운동은 추가한 뒤 다시 말해 주세요.' : ''; }
+        else { v.text = t; v.items = L.parseVoice(t); v.phase = 'result'; v.err = cut || end ? (cut ? (Nat ? '' : '마이크가 바뀌면서 ') + '녹음이 끊겨' : '한 번에 말할 수 있는 ' + VOICE_MAX / 1000 + '초가 지나') + ' 여기까지만 받아썼습니다. 빠진 운동은 추가한 뒤 다시 말해 주세요.' : ''; }
       } catch (e) { if (ui.voice !== v) return; v.phase = 'idle'; v.err = '받아쓰기 실패: ' + ((e && e.message) || e) + ' 아래 칸에 글로 입력할 수 있습니다.'; }
       voiceRefresh();
       return;
@@ -3386,6 +3488,7 @@
       try { await navigator.share({ title: title || '내셔널짐 PT 운동일지', text: text, url: url }); return true; }
       catch (e) { if (e && e.name === 'AbortError') return false; }
     }
+    if (Nat) { try { return await Nat.share({ title: title || '내셔널짐 PT 운동일지', text: text, url: url }); } catch (e) { } }   // 안드로이드 웹 뷰에는 공유 창이 없다
     try { await navigator.clipboard.writeText(text + '\n' + url); toast('링크를 복사했습니다. 카카오톡 대화창에 붙여 넣으세요.', '', 4500); return true; } catch (e) { }
     openSheet('link', '운동일지 링크', '<p class="sub">아래 글을 길게 눌러 모두 복사한 뒤 카카오톡에 붙여 넣으세요.</p><textarea readonly rows="6" id="link-ta">' + esc(text + '\n' + url) + '</textarea>');
     var ta = $('link-ta'); if (ta) { try { ta.focus(); ta.select(); } catch (e) { } }
@@ -3634,8 +3737,8 @@
       '<div class="btn-col"><button class="btn tonal" data-act="micCheck"' + (on ? ' disabled' : '') + '>녹음 품질 점검(8초)</button>' +
       '<button class="btn ghost" data-act="micTest"' + (on ? ' disabled' : '') + '>3초 녹음해서 듣기</button></div>' +
       '<p class="hint">' + (on ? '수업 녹음 중에는 시험 녹음을 할 수 없습니다. 위 막대로 소리가 들어오는지만 확인하세요.' : '품질 점검은 수업 녹음과 같은 방식으로 8초 녹음해 받아쓰기까지 해 봅니다(오늘 받아쓰기 횟수 1회 사용). 새 마이크를 쓰기 전에 한 번 해 보세요.') + '</p>' +
-      '<div id="mic-out">' + (ui.micOut || '') + '</div>' +
-      '<div class="tog"><span>폰 소음 제거 쓰기<small>무선 마이크는 꺼 두는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.</small></span><button class="switch' + (S.set.micProc === true ? ' on' : '') + '" data-act="micProc" role="switch" aria-checked="' + (S.set.micProc === true) + '"><i></i></button></div>';
+      '<div id="mic-out">' + (ui.micOut || '') + '</div>' + (Nat ? '' :
+      '<div class="tog"><span>폰 소음 제거 쓰기<small>무선 마이크는 꺼 두는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.</small></span><button class="switch' + (S.set.micProc === true ? ' on' : '') + '" data-act="micProc" role="switch" aria-checked="' + (S.set.micProc === true) + '"><i></i></button></div>');
   }
   async function micList() {
     var list = [];
@@ -4049,8 +4152,14 @@
     M.flush();
     var dump = await DB.exportAll();
     var blob = new Blob([JSON.stringify(dump)], { type: 'application/json' });
+    var name = 'pt-수업일지-백업-' + U.ymd(Date.now()) + '.json';
+    if (Nat) {   // 웹 뷰는 파일을 내려받지 못한다: 폰의 저장 창에 넘긴다
+      var put = null; try { put = await Nat.save(name, blob); } catch (e) { }
+      if (put !== false) toast(put ? '백업 파일을 저장했습니다. 서명과 회원 자료가 들어 있으니 안전한 곳에 보관하세요.' : '백업 파일을 저장하지 못했습니다. 다시 시도하세요.', put ? '' : 'warn', 5000);
+      return;
+    }
     var a = document.createElement('a'), url = URL.createObjectURL(blob);
-    a.href = url; a.download = 'pt-수업일지-백업-' + U.ymd(Date.now()) + '.json';
+    a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
     toast('백업 파일을 내려받았습니다. 서명과 회원 자료가 들어 있으니 안전한 곳에 보관하세요.', '', 5000);
@@ -4071,6 +4180,7 @@
         try { await DB.importAll(dump); }
         catch (e) { toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
         try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
+        if (Nat) { natMic(); Nat.sweep(); }
         toast('백업을 가져왔습니다.'); render(false);
       }, true);
     };
@@ -4155,6 +4265,7 @@
       var lv = M.live(); if (lv) resumeRec(lv);
       recoverAi();
       if (cur.name === 'settings') capsFresh();
+      natBack();
     }
     else leaveSave();
   });
@@ -4178,7 +4289,7 @@
   function lockNotice(taken) {
     lockLost = true; if (taken) al('end');   // 처음부터 열리지 못한 창은 다른 창이 녹음하고 있는 것이다: 그 녹음이 끝났다고 말하지 않는다
     try { if (tickT) clearInterval(tickT); if (lvT) clearInterval(lvT); } catch (e) { }
-    try { Rec.stop(); } catch (e) { }
+    try { if (Nat) Nat.detach(); else Rec.stop(); } catch (e) { }   // 설치형 앱의 녹음은 이어받은 창이 잇는다
     try { syncWake(false); } catch (e) { }
     try { DB.freeze(); } catch (e) { }
     sheetOpen = null; try { $('sheet-root').innerHTML = ''; } catch (e) { }
@@ -4265,10 +4376,11 @@
     try { Rec.setPref(micPref()).catch(function () { }); } catch (e) { }
     NG.DB.onWrite = onStore; if (DB.failing) onStore(true);
     await loadQueue();
+    natHost();   // 저장된 구간을 다 읽은 뒤에: 폰에 남은 소리를 이어서 받는다
     autoSweep();
     // 수업 중에 앱이 꺼졌다 다시 열렸다: 못 녹음한 시간을 남기고, 아래에서 수업 화면을 열어 녹음을 잇는다
     var lv = M.live();
-    if (lv && lv.rec) { foldGap(lv, Math.min(Date.now(), M.plannedEnd(lv))); M.touchSession(lv); }
+    if (lv && lv.rec && !Nat) { foldGap(lv, Math.min(Date.now(), M.plannedEnd(lv))); M.touchSession(lv); }
     NG.Auth.load();
     ui.obBranch = NG.Auth.user() === '이상렬' ? '피티앤골프 스튜디오' : ui.obBranch;
     recHash();
