@@ -55,5 +55,5 @@ require('./lib').flow('hb-real5', '진짜 워커 코드와 새 받아쓰기 차�
   eq([r.ans[0].miss, r.ans[0].engine, r.ans[1].miss, r.ans[1].usd], [[{ k: 'mai', st: 400, fmt: 1 }], 'elevenlabs/scribe-v3', [], 0.000125], '워커의 답');
   r = await lesson(); eq(r.req, [['v5', true, 200]], '다음 구간은 처음부터 WAV');
   step('잔액 없음'); mode = 'q'; r = await lesson(); eq([r.req, r.tx, r.ans[0].miss], [[['v5', true, 200]], [[SAID, 'whisper-large-v3']], [{ k: 'mai', st: 402, q: 1 }]], 'Groq 의 글이 들어온다');
-  await t.go('#/settings'); await page.waitForSelector('#conn-card .conn'); ok(/받아쓰기 잔액이 없어 예비 엔진\(Groq\)으로 받아쓰고 있습니다\. OpenRouter 를 충전하세요\./.test(await t.text('#conn-card')), '연결 상태에 한 줄');
+  await t.go('#/settings'); await page.waitForSelector('#conn-card .conn'); ok(/받아쓰기 잔액이 없어 예비 엔진\(Groq\)으로 받아쓰고 있습니다\. 대표에게 알려 주세요\./.test(await t.text('#conn-card')), '연결 상태에 한 줄');
 });

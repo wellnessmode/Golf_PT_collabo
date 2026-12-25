@@ -5,9 +5,10 @@
  *   E2E_MAI=fmt(기본) 첫 엔진이 폰의 녹음 형식을 거절한다 · ok 그대로 받아쓴다
  *   앱이 여는 주소: http://localhost:<포트>/__start      (안드로이드는 adb reverse 로 이 포트를 잇는다. localhost 라야 화면이 https 처럼 동작한다)
  *
- * 화면 파일과 저장 서버 흉내는 tests/pt/e2e/server.js 를 그대로 쓴다. 여기서 더하는 것은 넷뿐이다.
+ * 화면 파일과 저장 서버 흉내는 tests/pt/e2e/server.js 를 그대로 쓴다. 여기서 더하는 것은 다섯뿐이다.
  *   /__start          지어낸 회원 하나와 로그인 표를 넣고 그 회원 화면으로 간다
  *   /pt/              화면에 운전 글(driver.js)을 넣어 준다. 운전 글은 사람처럼 단추를 누른다
+ *   /__wipe           웹 저장소의 자료만 비우고 앱을 새로 연다
  *   /__say            운전 글이 지금 상태를 알린다(1초마다). 답으로 다음에 할 일을 준다
  *   /__state /__do    밖(시험 스크립트)에서 상태를 읽고 할 일을 준다
  * 바깥으로는 아무것도 나가지 않는다. 이름·수업·글은 모두 지어낸 것이다. 실제 계정 이름은 출력하지 않는다.
@@ -62,6 +63,17 @@ async function seed(a) {
   } catch (e) { document.body.textContent = '준비하지 못했습니다: ' + e; fetch('/__say', { method: 'POST', body: JSON.stringify({ k: 'error', msg: 'seed: ' + e }) }); }
 }
 
+// 앱 화면을 떠난 뒤에 비운다: 떠 있는 채로 비우면 앱이 그것을 알아채고 제 자료로 곧바로 다시 채울 때가 있다(그것대로 맞다). 여기서 보려는 것은 앱이 꺼진 사이에 지워진 때다. localStorage 는 남긴다
+async function wipe() {
+  try {
+    const db = await new Promise((ok, no) => { const q = indexedDB.open('ngpt_db'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+    const names = [...db.objectStoreNames], tx = db.transaction(names, 'readwrite'); names.forEach((n) => tx.objectStore(n).clear());
+    await new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = () => no(tx.error); });
+    db.close();
+    location.replace('/pt/?again=' + Date.now());
+  } catch (e) { fetch('/__say', { method: 'POST', body: JSON.stringify({ k: 'error', msg: 'wipe: ' + e }) }); }
+}
+
 async function main() {
   const cfg = config();
   const pub = (/L\.PUBLIC_BASE\s*=\s*'([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'pt/js/logic.js'), 'utf8')) || [])[1] || '';
@@ -92,6 +104,7 @@ async function main() {
         };
         return out(res, 200, 'text/html; charset=utf-8', page('<p>준비하는 중입니다.</p><script>(' + seed.toString() + ')(' + JSON.stringify({ u: srv.users[0], tok: srv.issue(srv.users[0]), rows, mid: MID }).replace(/</g, '\\u003c') + ')</script>'));
       }
+      if (u.pathname === '/__wipe') return out(res, 200, 'text/html; charset=utf-8', page('<p>저장소를 비우는 중입니다.</p><script>(' + wipe.toString() + ')()</script>'));
       if (u.pathname === '/__say') {
         let m = {}; try { m = JSON.parse(body.toString('utf8')); } catch (e) { }
         m.rt = now;

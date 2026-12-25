@@ -815,6 +815,7 @@
     storeLine(bad && !lockLost);
     if (lockLost) return;
     if (!bad) {   // 모두 저장됐다: 기다리던 사진과 운동일지 올리기를 잇는다
+      if (kp) kp.fine();
       if (Q.saveT) { clearTimeout(Q.saveT); saveAgain(); }
       try { NG.Media.flush(); NG.Live.resume(); NG.Live.sweep().catch(function () { }); } catch (e) { }
     }
@@ -958,12 +959,12 @@
     return saved;
   }
   function later(ms) { clearTimeout(Q.timer); Q.timer = setTimeout(pump, ms); }
-  // 받아쓴 글과 함께 남기는 것: 수업 시작부터 그 구간까지의 시간, 구간 길이(ms), 엔진, 말한 사람별 조각
+  // 받아쓴 글과 함께 남기는 것: 수업 시작부터 그 구간까지의 시간, 구간 길이(ms), 엔진, 말한 사람별 조각(하나뿐이면 글과 같은 것이라 두 번 적지 않는다)
   function txMeta(ss, it, r) {
     var inf = it.info || null, meta = { eng: r.engine || '' };
     if (inf && inf.at && ss.startAt) meta.at = Math.max(0, inf.at - ss.startAt);
     if (inf && inf.ms) meta.dur = inf.ms; else if (r.dur) meta.dur = Math.round(r.dur * 1000);
-    if (r.turns && r.turns.length) meta.turns = r.turns;
+    if (r.turns && r.turns.length > 1) meta.turns = r.turns;
     return meta;
   }
   // 그 구간에 들어 있어야 할 소리의 길이(ms). 마이크가 꺼졌거나 앱이 가려져 있던 시간은 뺀다
@@ -1486,8 +1487,8 @@
     if (Nat) Nat.info(true).then(function (x) { var b = ui.nat && ui.nat.bat; ui.nat = x; natHome(); if (x.bat !== b) onRecState(); }, function () { });
   }
   function natHome() { var el = $('nat-home'), h; if (!el || cur.name !== 'home') return; h = V.natHome(); if (h !== el.outerHTML) el.outerHTML = h; }
-  NG.kept = function () { return { was: kp ? kp.was() : null, at: kp ? kp.at() : 0 }; };
-  A.keptOk = function () { if (kp) kp.seen(); natHome(); };
+  NG.kept = function () { return { was: kp ? kp.was() : null, at: kp ? kp.at() : 0, stale: !!kp && kp.stale() }; };
+  A.keptOk = function (el) { if (kp) kp.seen(el.getAttribute('data-v') === 'late'); natHome(); };
   // 사본을 읽지 못했는데 그대로 시작한다: 빈 자료가 이 폰의 자료가 되고 사본은 지운다. 그 사이에 읽을 수 있게 됐으면 지우지 않고 되살린다
   A.keptSkip = function () { confirmSheet('사본 없이 시작', '폰 안에 따로 둔 사본을 지우고 빈 자료로 시작합니다. 지운 사본은 되돌릴 수 없습니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본을 지우고 시작', async function () { try { await kp.skip(); } catch (e) { } location.reload(); }, true); };
 
@@ -4257,7 +4258,9 @@
       openSheet('merge', '백업 파일 합치기', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="mergeGo">합치기</button>');
     });
   }
-  async function mergeIn(res) { if (kp) await kp.hold(); var ok = await M.applyMerge(res); if (kp && !(await kp.free(ok))) location.reload(); return ok; }
+  // 자료를 통째로 바꾸거나 합치기 전에: 켜 둔 동안 폰이 저장소를 지웠으면 먼저 다시 채우고, 사본 만들기를 멈춘다
+  async function kpHold() { if (kp) { await kp.watch(); await kp.hold(); } }
+  async function mergeIn(res) { await kpHold(); var ok = await M.applyMerge(res); if (kp && !(await kp.free(ok))) location.reload(); return ok; }
   function notMerged() { toast('저장하지 못해 합치지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); }
   A.mergeGo = async function () {
     var res = ui.mergeRes; ui.mergeRes = null; closeSheet();
@@ -4350,6 +4353,9 @@
   A.exportData = async function () {
     M.flush();
     var dump = await DB.exportAll();
+    // 그사이 폰이 저장소를 지웠으면 거기서 읽은 것은 비어 있다. 이 창에는 있으니 빠진 줄을 채워 내보낸다
+    ['members', 'sessions', 'inbody', 'ledger'].forEach(function (n) { var in_ = {}; dump.data[n].forEach(function (r) { in_[r.id] = 1; }); S[n].forEach(function (r) { if (!in_[r.id]) dump.data[n].push(r); }); });
+    if (!dump.data.kv.some(function (r) { return r.key === 'settings'; })) dump.data.kv.push({ key: 'settings', val: S.set });
     var blob = new Blob([JSON.stringify(dump)], { type: 'application/json' });
     var name = 'pt-수업일지-백업-' + U.ymd(Date.now()) + '.json';
     if (Nat) {   // 웹 뷰는 파일을 내려받지 못한다: 폰의 저장 창에 넘긴다
@@ -4378,7 +4384,7 @@
       var back = mine.length ? ms.filter(function (r) { return !r.sample && !M.member(r.id); }).length : 0;
       confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.' +
         (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 다시 지워 주세요.' : ''), '가져오기', async function () {
-        M.flush(); if (kp) await kp.hold();
+        M.flush(); await kpHold();
         M.carryOver(ms, Date.parse(dump.at) || 0);
         try { await DB.importAll(dump); }
         catch (e) { if (kp) kp.free(); toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
@@ -4575,12 +4581,14 @@
         '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button></div></section></main>';
       return;
     }
+    if (kp) S.ready = false;   // 되살리기 전이다: 그사이 인터넷이 이어져도, 빈 저장소를 읽은 채로 올리거나 지우지 않게
     if (!(await kpBoot())) {
       document.body.className = 'no-tabs';
       $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>자료의 사본을 읽지 못했습니다</h2><p>폰이 이 앱의 자료를 지웠는데, 폰 안에 따로 둔 사본을 읽지 못했습니다. 폰의 빈 공간을 1GB 넘게 비운 뒤, 앱을 완전히 닫았다가 다시 여세요.</p>' +
         '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button><button class="btn tonal" data-act="keptSkip">사본 없이 시작</button></div></section></main>';
       return;
     }
+    S.ready = true;
     ui.inapp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test((g.navigator && navigator.userAgent) || '');
     ui.wakeBad = iosOldStandalone();
     try { await AI.loadBudget(); } catch (e) { }

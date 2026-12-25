@@ -202,7 +202,7 @@ def flow():
 def lost():
     """화면이 꺼져 있고 앱이 보이지 않을 때: 알람 하나가 소식이 끊긴 것을 알아낸다"""
     quiet_home(); t = now(); at = t - 10 * MIN; feed(word('rec', at=at, end=at + 50 * MIN, lv=2, t=t)); time.sleep(1); emu.key('KEYCODE_SLEEP')
-    say('걸어 둔 알람', alarms()); z = until(lambda: buzzes(t), 110, 2); check('소식이 끊기면 알람이 깨워 한 번 떨리고 알림', z and z[0][1] == 'LOST' and 45000 <= z[0][0] - t < 60000 and z[0][2], '%s · 마지막 소식에서 %.1f초 뒤' % (z, (z[0][0] - t) / 1000 if z else 0))
+    say('걸어 둔 알람', alarms()); z = until(lambda: buzzes(t), 110, 2); check('소식이 끊기면 알람이 깨워 한 번 떨리고 알림', z and z[0][1] == 'LOST' and 45000 <= z[0][0] - t < 52000 and z[0][2], '%s · 마지막 소식에서 %.1f초 뒤' % (z, (z[0][0] - t) / 1000 if z else 0))
     f = lambda s: 3 in s and s[3]['title'] == '폰 소식이 없습니다' and s[1]['title'] == '확인 안 됨' and s[1]['text'] == '폰을 확인하세요'; s = until(lambda: (lambda x: x if f(x) else None)(signs()), 6) or signs(); check('확인 안 됨으로 바뀜', f(s), {k: (v['title'], v['text']) for k, v in s.items()}); time.sleep(8); check('한 번만', len(buzzes(t)) == 1, buzzes(t))
     k = slay(); emu.key('KEYCODE_WAKEUP'); sh('am start -W -n %s' % ACT); time.sleep(2); l = look(); check("끊긴 줄 알면서 '녹음 중'이라고 하지 않음(앱이 꺼졌다 켜져도)", k and l['face'] in ('LOST', 'NONE'), '꺼짐 %s %s' % (k, l))
     a = now(); feed(word('rec', at=at, end=at + 50 * MIN, lv=2, t=a)); time.sleep(1.5); s = signs(); l = look(); check('소식이 돌아오면 바로 녹음 중, 떨리지 않음', l['face'] == 'REC' and 3 not in s and not buzzes(a), '%s %s %s' % (l['face'], list(s), buzzes(a)))

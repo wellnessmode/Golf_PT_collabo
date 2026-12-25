@@ -24,7 +24,10 @@ module.exports = async (t, set) => {
   // 말소리가 끊겼다가 다시 들렸을 때 어디까지 담을지 묻는 창. act 를 주면 그 단추를 누른다(endNow 앞의 것만 · endAll 모두 · extend 계속). 창의 글을 돌려준다
   X.ask = async (act, ms) => {
     await t.wait(() => /쯤 다시 들립니다/.test((document.querySelector('#sheet-root') || {}).textContent), null, ms || 15000, '어디까지 담을지 묻는다');
-    const text = await t.text('#sheet-root'); if (act) { await t.sleep(900); await page.locator('#sheet-root [data-act="' + act + '"]').click({ timeout: 4000 }); } return text;
+    const text = await t.text('#sheet-root'), b = page.locator('#sheet-root [data-act="' + act + '"]'); if (!act) return text;
+    await t.sleep(900); await b.click({ timeout: 4000 }); await t.sleep(400);
+    if (await b.count()) { await t.sleep(700); if (await b.count()) await b.click({ timeout: 4000 }); }   // 바로 그때 다시 들어 본 답이 와서 창을 새로 그렸으면, 막 뜬 창의 단추는 0.7초 동안 듣지 않는다. 사람처럼 한 번 더 누른다
+    return text;
   };
   X.look = async (sid) => { await t.go('#/review/' + sid); return t.text('#app'); };
   return X;
