@@ -26,13 +26,13 @@ final class LogicTests: XCTestCase {
         // 15초마다 뒤로 미룬다
         XCTAssertEqual(l.wrote(real: true, now: t0 + 14_000), [])
         XCTAssertEqual(says(l.wrote(real: true, now: t0 + 15_000)), ["dead": 60])
-        // 끊김: 마지막 소리가 난 때에서 3초, 1분 3초, 3분 3초. 끝날 시각의 알림도 미리 예약한다
+        // 끊김: 마지막 소리가 난 때에서 3초, 1분 3초, 3분 3초, 10분 3초. 끝날 시각의 알림도 미리 예약한다
         a = l.broke("busy", at: t0 + 20_000, now: t0 + 21_000)
-        XCTAssertEqual(says(a), ["cut1": 2, "cut2": 62, "cut3": 182, "over": 2979]); XCTAssertTrue(hushed(a).contains("dead"))
+        XCTAssertEqual(says(a), ["cut1": 2, "cut2": 62, "cut3": 182, "cut4": 602, "over": 2979]); XCTAssertTrue(hushed(a).contains("dead"))
         XCTAssertEqual(l.cutAt, t0 + 20_000)
         XCTAssertEqual(l.broke("busy", at: t0 + 30_000, now: t0 + 30_000), [])                       // 같은 까닭은 다시 알리지 않는다
         a = l.broke("call", at: t0 + 90_000, now: t0 + 90_000)                                        // 까닭이 밝혀짐: 남은 것의 글만 바꾼다
-        XCTAssertEqual(says(a), ["cut3": 113]); XCTAssertEqual(note(a, "cut3"), .cut("call")); XCTAssertEqual(l.cutAt, t0 + 20_000)
+        XCTAssertEqual(says(a), ["cut3": 113, "cut4": 533]); XCTAssertEqual(note(a, "cut3"), .cut("call")); XCTAssertEqual(l.cutAt, t0 + 20_000)
         XCTAssertEqual(l.wrote(real: true, now: t0 + 95_000), [])                                     // 끊긴 동안에는 아무것도 하지 않는다
         a = l.back(at: t0 + 92_000, now: t0 + 92_300)
         XCTAssertEqual(hushed(a), Set(RecLogic.cuts + ["over"])); XCTAssertEqual(says(a), ["dead": 60])
@@ -53,12 +53,12 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(l.remind("err", now: t0 + 1_000), []); XCTAssertEqual(l.away(now: t0 + 1_000), [])       // 끊기지 않았으면 할 말이 없다
         _ = l.broke("call", at: t0 + 10_000, now: t0 + 10_000)
         var a = l.remind("err", now: t0 + 610_000)
-        XCTAssertEqual(says(a), ["cut1": 3, "cut2": 63, "cut3": 183]); XCTAssertEqual(note(a, "cut1"), .cut("err")); XCTAssertTrue(a.contains(.tell))
+        XCTAssertEqual(says(a), ["cut1": 3, "cut2": 63, "cut3": 183, "cut4": 603]); XCTAssertEqual(note(a, "cut1"), .cut("err")); XCTAssertTrue(a.contains(.tell))
         XCTAssertEqual(l.cut, "err"); XCTAssertEqual(l.cutAt, t0 + 10_000)                                       // 끊긴 때는 그대로다
         a = l.broke("busy", at: t0 + 612_000, now: t0 + 612_000)                                                 // 까닭이 밝혀지면 남은 것의 글만 바꾼다
-        XCTAssertEqual(says(a), ["cut1": 1, "cut2": 61, "cut3": 181]); XCTAssertEqual(l.cutAt, t0 + 10_000)
+        XCTAssertEqual(says(a), ["cut1": 1, "cut2": 61, "cut3": 181, "cut4": 601]); XCTAssertEqual(l.cutAt, t0 + 10_000)
         a = l.away(now: t0 + 700_000)
-        XCTAssertEqual(says(a), ["cut1": 3, "cut2": 63, "cut3": 183]); XCTAssertEqual(note(a, "cut3"), .cut("busy")); XCTAssertFalse(a.contains(.tell))
+        XCTAssertEqual(says(a), ["cut1": 3, "cut2": 63, "cut3": 183, "cut4": 603]); XCTAssertEqual(note(a, "cut3"), .cut("busy")); XCTAssertFalse(a.contains(.tell))
         XCTAssertTrue(hushed(l.back(at: t0 + 800_000, now: t0 + 800_000)).isSuperset(of: RecLogic.cuts)); XCTAssertEqual(l.gap, 790_000)
         _ = l.wrote(real: false, now: t0 + 860_000); XCTAssertTrue(l.mute)
         XCTAssertEqual(says(l.away(now: t0 + 900_000)), ["mute": 3, "mute2": 63, "mute3": 183])                  // 소리 없음도 같다

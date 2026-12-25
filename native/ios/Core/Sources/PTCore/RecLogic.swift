@@ -50,9 +50,10 @@ public enum Act: Equatable {
 
 /// 녹음 상태. 마이크·화면은 모르고 시각과 일어난 일만 받아 무엇을 할지 돌려준다.
 public final class RecLogic {
-    public static let cuts = ["cut1", "cut2", "cut3"], mutes = ["mute", "mute2", "mute3"], ids = ["dead", "late", "over", "off"] + cuts + mutes
-    /// 끊김 알림: 3초 넘게 이어질 때, 1분 뒤, 3분 뒤(모두 세 번까지). 소리 없음도 처음 알린 뒤 1분, 3분에 한 번씩 더
-    public static let cutAfter: [Double] = [3, 63, 183], again: [Double] = [0, 60, 180]
+    public static let cuts = ["cut1", "cut2", "cut3", "cut4"], mutes = ["mute", "mute2", "mute3"], ids = ["dead", "late", "over", "off"] + cuts + mutes
+    /// 끊김 알림: 3초 넘게 이어질 때, 1분 뒤, 3분 뒤. 10분 뒤에 한 번 더: 긴 통화가 끝나도 시스템이 앱을 깨우지 않으면 앱은 새로 알릴 수 없다.
+    /// 소리 없음은 처음 알린 뒤 1분, 3분에 한 번씩 더
+    public static let cutAfter: [Double] = [3, 63, 183, 603], again: [Double] = [0, 60, 180]
     /// 앱이 갑자기 꺼졌을 때의 알림. 소리가 저장되는 동안 15초마다 60초 뒤로 미룬다.
     public static let deadAfter = 60.0, deadEvery = 15_000.0
     public static let muteAfter = 60_000.0
