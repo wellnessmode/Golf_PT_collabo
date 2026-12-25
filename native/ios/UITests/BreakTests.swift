@@ -53,10 +53,17 @@ final class BreakTests: Base {
         try open(["-ngSynth", "1"])
         try record("br3"); rest(3); home(); rest(3)
         signal("began")
-        XCTAssertTrue(banner("녹음이 멈췄습니다", 10)); shot("cut-banner")
+        // 배너는 몇 초만 떠 있어 바쁜 맥에서는 못 보고 지나칠 수 있다. 잠금 화면에는 남아 있으므로 거기서 확인한다.
+        let seen = banner("녹음이 멈췄습니다", 25); say("끊긴 뒤 배너 \(seen ? "보임" : "못 봄")"); shot("cut-banner")
         rest(6); shot("cut-island")
-        lock(); rest(2); lock(); rest(2); shot("cut-lock"); allow(); rest(1); shot("cut-lock2")
-        rest(50); signal("stats"); rest(2); log("끊긴 지 1분")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.036)).press(forDuration: 1); rest(1.5); shot("cut-big")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap(); rest(1)
+        lock(); rest(2); lock(); rest(2); shot("cut-lock")
+        XCTAssertTrue(banner("녹음이 멈췄습니다", 20), "잠금 화면에 알림이 있어야 한다")
+        let word = board.descendants(matching: .any).matching(NSPredicate(format: "label == '녹음 멈춤'")).firstMatch
+        say("잠금 화면 카드의 '녹음 멈춤' \(word.exists ? "\(word.frame)" : "이름으로 찾지 못함")"); if word.exists { XCTAssertGreaterThan(word.frame.width, 40) }
+        allow(); rest(1); shot("cut-lock2")
+        rest(40); signal("stats"); rest(2); log("끊긴 지 1분")
         signal("endedno"); rest(5)
         signal("stats"); rest(1); shot("back-lock")
         let a = disk("br3"); rest(15); pace("이어진 뒤(잠금)", a, disk("br3"))

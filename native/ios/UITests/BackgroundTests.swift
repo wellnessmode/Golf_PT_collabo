@@ -12,10 +12,10 @@ final class BackgroundTests: Base {
         home(); rest(4); shot("island")
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.036)).press(forDuration: 1); rest(1.5); shot("island-big")
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-        rest(36); let b = disk("bg1"); pace("홈 화면", a, b)
+        rest(Base.full ? 36 : 12); let b = disk("bg1"); pace("홈 화면", a, b)
         signal("js"); rest(2)
         let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences"); other.launch()
-        rest(45); let c = disk("bg1"); pace("다른 앱(설정)", b, c)
+        rest(Base.full ? 45 : 15); let c = disk("bg1"); pace("다른 앱(설정)", b, c)
         lock(); rest(3)
         let l0 = disk("bg1")
         lock(); rest(2); shot("lock-ask")                       // 잠금 화면을 켜서 카드를 본다. 처음에는 카드에 "실시간 현황을 허용하겠습니까"가 붙는다
@@ -25,7 +25,7 @@ final class BackgroundTests: Base {
         while last.now - l0.now < mins * 60_000 {
             rest(min(60, max(1, (mins * 60_000 - (macNow - l0.now)) / 1000 + 0.2)))
             let n = disk("bg1"), d = Double(n.total - last.total) / 16 - (n.now - last.now)
-            if abs(d) > 600 { pace("잠근 지 \(Int((n.now - l0.now) / 60_000))분", last, n) }
+            if abs(d) > 500 { pace("잠근 지 \(Int((n.now - l0.now) / 60_000))분", last, n) }
             worst = max(worst, abs(d)); last = n
         }
         pace("잠금 전체", l0, last); say(String(format: "1분마다 잰 어긋남 가운데 가장 큰 것 %.0fms", worst))
@@ -40,10 +40,16 @@ final class BackgroundTests: Base {
         let marks = s["marks"] as? [[String: Any]] ?? []
         XCTAssertEqual(marks.filter { $0["k"] as? String != "sync" }.count, 1, "끊긴 적이 없어야 한다: \(marks)")
         let first = (marks.first?["t"] as? NSNumber)?.doubleValue ?? 0, total = Double(s["total"] as? Int ?? 0), now = (s["now"] as? NSNumber)?.doubleValue ?? 0
-        say(String(format: "앱이 센 값: 켠 지 %.1f초, 저장 %.1f초, 시각 표시 %d개", (now - first) / 1000, total / 16000, marks.count))
-        XCTAssertEqual(total / 16, now - first, accuracy: 700)
+        // 마지막 시각 표시에서 세어 나간 때가 지금과 맞아야 한다. 웹은 이것으로 글이 나온 때를 안다.
+        let told = ((marks.last?["t"] as? NSNumber)?.doubleValue ?? 0) + (total - Double(marks.last?["o"] as? Int ?? 0)) / 16
+        say(String(format: "앱이 센 값: 켠 지 %.1f초, 저장 %.1f초, 시각 표시 %d개, 표시로 셈한 때와 지금의 차이 %.0fms", (now - first) / 1000, total / 16000, marks.count, told - now))
+        XCTAssertEqual(told, now, accuracy: 700)
         // 화면의 자바스크립트는 그동안 어땠나
-        say("화면이 본 빈 시간(ms) " + (String(data: try JSONSerialization.data(withJSONObject: try js("return T.gaps")), encoding: .utf8) ?? ""))
+        let g = try js("""
+        var h = T.gaps.filter(function (g) { return g[2] === 'hidden'; }).map(function (g) { return g[1] - g[0]; });
+        return JSON.stringify({ hidden: h.length, max: h.length ? Math.max.apply(null, h) : 0, over1500: h.filter(function (x) { return x > 1500; }).slice(0, 40), secs: Math.round((Date.now() - T.start) / 1000) })
+        """)
+        say("화면이 스스로 본 쉰 시간(ms, 화면 밖) \(g)")
         say("서버가 본 화면 소식 " + String(decoding: http("/ticks?since=\(Int(t0))"), as: UTF8.self))
         log("녹음하는 동안")
         // 소리의 내용: 정해진 물결이 한 샘플도 빠지지 않았나
@@ -56,6 +62,7 @@ final class BackgroundTests: Base {
         let w = json("/wave?rid=bg1", wait: 300)
         say("물결 검사 \(w)".replacingOccurrences(of: "\n", with: ""))
         XCTAssertEqual(w["breaks"] as? Int, 0); XCTAssertGreaterThan(w["known"] as? Int ?? 0, 100)
+        sleepy("녹음하는 동안", since: t0)
     }
 
     private func packAndRead(_ rid: String) throws {

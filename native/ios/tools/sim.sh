@@ -51,7 +51,7 @@ test)
   prod="$1"; port="$2"; shift 2; id="$(cat "$out/udid")"; ok=0
   only=(); for t in "$@"; do only+=("-only-testing:$t"); done
   run="$(ls "$prod"/PTLog*.xctestrun | head -1)"; mine="$prod/$name.xctestrun"; cp "$run" "$mine"
-  TEST_RUNNER_NG_PORT="$port" TEST_RUNNER_NG_MINUTES="${NG_MINUTES:-5}" xcodebuild test-without-building -xctestrun "$mine" -destination "id=$id" \
+  TEST_RUNNER_NG_PORT="$port" TEST_RUNNER_NG_MINUTES="${NG_MINUTES:-5}" TEST_RUNNER_NG_FULL="${NG_FULL:-0}" xcodebuild test-without-building -xctestrun "$mine" -destination "id=$id" \
     -resultBundlePath "$out/result.xcresult" "${only[@]}" > "$out/test.log" 2>&1 || ok=$?
   echo "$ok" > "$out/code"; exit "$ok" ;;
 show)
@@ -59,6 +59,7 @@ show)
   echo "=== [$name] 시험"; grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" "$out/test.log" | awk '!seen[$0]++' | cut -c1-400 | head -80 || true
   echo "=== [$name] 잰 값"; cut -c1-1500 "$out/say.log" || true
   echo "=== [$name] 맥이 바빴던 정도"; cut -c1-260 "$out/load.log" | head -150 || true
+  for f in "$out"/board-*.log; do [ -f "$f" ] || continue; echo "=== [$name] 시스템의 기록"; cut -c1-300 "$f" | head -70; done
   echo "=== [$name] 앱의 기록(끝부분)"; grep -v "박동$" "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/probe.log" | tail -30 || true
   cp "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/cards.png" "$out/" 2>/dev/null || true
   for f in "$out"/*.png; do

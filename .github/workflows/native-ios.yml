@@ -2,7 +2,7 @@
 #   - native/ios · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 앱스토어나 앱 주소에 아무것도 올리지 않는다.
 #   - 시험은 시뮬레이터에서 가짜 자료로만 한다. 보통은 잠근 채 5분 녹음하기와 앱이 갑자기 꺼졌을 때만 본다(15분 안팎).
-#     커밋 설명에 [full] 이 있으면 모든 시험, [long] 이 있으면 50분 녹음, [ui:이름,이름] 이 있으면 그 시험만 한다.
+#     커밋 설명에 [full] 이 있으면 모든 시험(출시판 만들기와 진짜 수업일지 화면으로 수업 하나까지), [long] 이 있으면 50분 녹음, [ui:이름,이름] 이 있으면 그 시험만 한다.
 #     [ios27] 이 있으면 iOS 27 시뮬레이터가 있는 맥에서 한다.
 name: Native iOS (build & test)
 
@@ -48,12 +48,12 @@ jobs:
           new=$(ls -d /Applications/Xcode_27.2.app 2>/dev/null || true); if [ -n "$new" ]; then echo "DEVELOPER_DIR=$new" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$new"; fi
           xcodebuild -version; sw_vers -productVersion; sysctl -n hw.ncpu hw.memsize
           brew install --quiet xcodegen || { curl -fsSL -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip; unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"; echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"; }
-          t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground PTLogTests"; m=5
-          if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; fi
+          t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground"; m=5; f=0
+          if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; f=1; fi
           if printf '%s' "$MSG" | grep -q '\[long\]'; then t="PTUITests/BackgroundTests"; m=50; fi
           only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
           if [ -n "$only" ]; then t=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
-          echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분"
+          echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "NG_FULL=$f" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분"
       - name: 계산 꾸러미 시험(저장, 끊김, 알림 글, 주소)
         run: swift test --package-path native/ios/Core 2>&1 | grep -E "error|warning|NG |Executed|failed" | head -60
       - name: 시험판 만들기(아이폰 앱 · 카드 · 워치 앱)
@@ -65,6 +65,7 @@ jobs:
           grep -E "warning: " build.log | grep -v "appintents\|Metadata extraction" | sort -u | head -30 || true
           grep -E "\*\* TEST BUILD" build.log
       - name: 출시판 만들기(실제 폰·워치용, 서명 없이)
+        if: env.NG_FULL == '1'
         run: |
           bash native/ios/tools/archive.sh out/PTLog.xcarchive 7.1
           # 애플 계정이 없으므로 여기서 멈추는 것이 맞다. 묶음과 설정이 올릴 수 있는 꼴인지(계정·인증서 말고 다른 잘못이 없는지)만 본다.
@@ -78,6 +79,18 @@ jobs:
           bash native/ios/tools/sim.sh ready a native/ios/build/Build/Products 8088
       - name: 시뮬레이터 시험
         run: bash native/ios/tools/sim.sh test a native/ios/build/Build/Products 8088 $TESTS
+      - name: 진짜 수업일지 화면으로 수업 하나(흉내 서버)
+        if: env.NG_FULL == '1' && !cancelled()
+        run: |
+          [ -f out/a/udid ] || exit 0
+          [ ! -f .github/e2e.patch ] || git apply .github/e2e.patch       # 전체 시험을 고치는 중이면 고친 글로(native-e2e.yml 과 같다)
+          export SIM="$(cat out/a/udid)"; code=0
+          xcrun simctl spawn "$SIM" defaults write kr.nationalgym.pt ngSynth 1       # 시뮬레이터의 마이크는 조용하므로 정해진 소리를 넣는다
+          node native/e2e/run.js ios 90 out/e2e || code=$?
+          xcrun simctl spawn "$SIM" defaults delete kr.nationalgym.pt ngSynth || true
+          for f in out/e2e/*.png; do [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 60 --resampleHeight 1100 "$f" --out "${f%.png}.jpg" > /dev/null; bash native/tools/logfile.sh "${f%.png}.jpg" "e2e-$(basename "${f%.png}").jpg"; done
+          exit $code
       - name: 결과
         if: always()
         run: |

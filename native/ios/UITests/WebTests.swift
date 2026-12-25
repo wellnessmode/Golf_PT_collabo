@@ -116,12 +116,13 @@ final class WebTests: Base {
         let z = probe().last { $0.contains("실제 주소") } ?? ""; say("다시 켠 뒤 " + z); XCTAssertTrue(z.contains("controlled=true"))
     }
 
-    /// 견주기: 녹음하지 않을 때는 앱이 보통처럼 잠드는가(그래야 위의 결과가 녹음 덕분이라고 말할 수 있다)
-    func testSleepsWithoutRecording() throws {
-        try open(["-ngBeat", "1"]); let t0 = macNow; rest(3); home(); rest(50); front(); rest(2)
+    /// 견주기: 녹음하지 않을 때 앱은 화면 밖에서 어떻게 되는가. 재기만 한다. 시뮬레이터는 녹음하지 않는 앱도 재우지 않아(50초 동안 멎지 않았다)
+    /// "녹음 덕분에 잠들지 않는다"는 것은 여기서 증명되지 않는다. 시스템이 재우려 했는지는 시스템의 기록에서 본다.
+    func testWithoutRecording() throws {
+        try open(["-ngBeat", "1"]); let t0 = macNow; rest(3); home(); rest(100); front(); rest(2)
         let b = probe().filter { $0.contains("박동") }.compactMap { Double($0.split(separator: " ")[0]) }.filter { $0 >= t0 }
         let gaps = zip(b, b.dropFirst()).map { ($1 - $0) / 1000 }.filter { $0 > 2.5 }
-        say("녹음하지 않고 50초 동안 화면 밖: 앱의 1초 박동이 멎은 시간 \(gaps.map { String(format: "%.1f초", $0) }), 화면 소식 " + String(decoding: http("/ticks?since=\(Int(t0))"), as: UTF8.self))
-        XCTAssertGreaterThan(gaps.max() ?? 0, 20)
+        say("녹음하지 않고 100초 동안 화면 밖: 앱의 1초 박동이 멎은 시간 \(gaps.map { String(format: "%.1f초", $0) }), 화면 소식 " + String(decoding: http("/ticks?since=\(Int(t0))"), as: UTF8.self))
+        sleepy("녹음하지 않을 때", since: t0)
     }
 }

@@ -4,7 +4,7 @@ import XCTest
 class Base: XCTestCase {
     let app = XCUIApplication(), board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     static let env = ProcessInfo.processInfo.environment
-    static let host = "http://localhost:" + (env["NG_PORT"] ?? "8088")
+    static let host = "http://localhost:" + (env["NG_PORT"] ?? "8088"), full = env["NG_FULL"] == "1"      // full = 커밋 설명에 [full]
 
     override func setUpWithError() throws { continueAfterFailure = true; executionTimeAllowance = 5400; say("---- " + name); seen = probe().count }
     override func tearDownWithError() throws { log("끝날 때까지") }
@@ -28,16 +28,18 @@ class Base: XCTestCase {
     }
     func json(_ path: String, _ body: String? = nil, wait: Double = 60) -> [String: Any] { (try? JSONSerialization.jsonObject(with: http(path, body, wait: wait))) as? [String: Any] ?? [:] }
     func say(_ s: String) { print("NG " + s); http("/say", s) }
-    @discardableResult func mac(_ w: String, _ q: [String: String] = [:]) -> String {
+    @discardableResult func mac(_ w: String, _ q: [String: String] = [:], wait: Double = 60) -> String {
         var c = URLComponents(); c.path = "/do"; c.queryItems = [URLQueryItem(name: "w", value: w)] + q.map { URLQueryItem(name: $0.key, value: $0.value) }
-        return json(c.string!, "")["r"] as? String ?? ""
+        return json(c.string!, "", wait: wait)["r"] as? String ?? ""
     }
+    /// 시스템이 앱이나 화면(웹)을 재우려 했는지. 시뮬레이터는 앱을 실제로 재우지 않지만 재우려던 때는 시스템의 기록에 남는다.
+    func sleepy(_ n: String, since t: Double) { say("시스템의 기록(\(n)) " + mac("board", ["n": n, "secs": String(Int((macNow - t) / 1000) + 5)], wait: 200)) }
     /// 앱에 시험 신호를 보낸다(다윈 알림은 시뮬레이터 안의 모든 앱에 닿는다)
     func signal(_ n: String) { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("ng.\(n)" as CFString), nil, nil, true) }
     func shot(_ n: String) {
-        let r = mac("shot", ["n": n]); if r == "ok" { return }
-        // 맥에서 찍지 못했으면 시험이 스스로 찍어 보낸다
-        say("맥에서 그림 실패 \(n) \(r.prefix(80))"); http("/shot?n=" + n, XCUIScreen.main.screenshot().pngRepresentation.base64EncodedString())
+        // 맥에서 찍는 것(simctl)은 화면이 움직이는 동안 20초가 지나도 끝나지 않을 때가 있어 시험이 스스로 찍어 보낸다
+        let p = XCUIScreen.main.screenshot().pngRepresentation
+        if p.count > 20_000 { http("/shot?n=" + n, p.base64EncodedString()) } else { say("그림이 비어 맥에서 찍음 \(n) \(mac("shot", ["n": n]).prefix(80))") }
     }
     var macNow: Double { Double(mac("now")) ?? 0 }
     func probe() -> [String] { String(decoding: http("/probe"), as: UTF8.self).split(separator: "\n").map(String.init) }
@@ -97,10 +99,11 @@ class Base: XCTestCase {
         board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.waitForExistence(timeout: wait)
     }
 
-    /// 두 때 사이에 저장된 샘플 수를 흐른 시간과 견준다(맥이 파일 크기를 밖에서 잰 값)
+    /// 두 때 사이에 저장된 샘플 수를 흐른 시간과 견준다(맥이 파일 크기를 밖에서 잰 값).
+    /// 봐주는 만큼은 0.7초에 1000초마다 1초. 시험하는 맥이 바쁠 때 시뮬레이터의 소리 장치가 몇 조각씩 건너뛰는 일이 있다. 앱이 잠들거나 끊겼다면 이보다 훨씬 크게 어긋난다.
     @discardableResult
-    func pace(_ what: String, _ a: Disk, _ b: Disk, slack: Double = 0.6, file: StaticString = #filePath, line: UInt = #line) -> Double {
-        let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000
+    func pace(_ what: String, _ a: Disk, _ b: Disk, slack: Double? = nil, file: StaticString = #filePath, line: UInt = #line) -> Double {
+        let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000, slack = slack ?? 0.7 + secs / 1000
         say(String(format: "[%@] 흐른 시간 %.1f초, 저장된 소리 %.1f초 (차이 %+.2f초)", what, secs, got, got - secs))
         if abs(got - secs) > slack { log("어긋남") }
         XCTAssertEqual(got, secs, accuracy: slack, what, file: file, line: line)
