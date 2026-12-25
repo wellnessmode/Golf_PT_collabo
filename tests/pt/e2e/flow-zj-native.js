@@ -4,7 +4,7 @@
 'use strict';
 const D = require('./data');
 require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수업', { mode: 'scribe' }, async (t) => {
-  const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, bar = () => t.text('#recbar');
+  const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, bar = () => t.text('#recbar'), ONAIR = /REC|녹음 중/;   // ONAIR: 녹음 줄의 표시(판에 따라 "REC" 또는 "녹음 중")
   const phone = await require('./native-mock').install(t, { os: 'android', mics: [{ id: 'in', label: '폰 마이크', ext: false }, { id: 'usb7', label: '무선 마이크 RX', ext: true }] });
   const SEC = 16000, sum = (l) => l.reduce((a, x) => a + x.len, 0);
   // 보낸 구간들이 빈틈도 겹침도 없이 이어지는가
@@ -19,7 +19,7 @@ require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수�
   eq([await page.evaluate(() => window.NG.Rec.native), await phone.gum(), c.rid, c.mic], [true, 0, sid, ''], '폰의 녹음기에 이 수업의 번호로 맡기고, 고르지 않은 마이크는 폰이 정하게 둔다');
   eq([c.startAt - s.startAt, c.endAt - s.startAt, c.until - s.startAt], [0, 50 * 60000, 70 * 60000], '예정 종료와, 폰이 스스로 끌 때(예정 종료 20분 뒤)를 함께 알린다');
   await t.wait(() => /말소리가 들어오고 있습니다/.test(document.querySelector('#recbar').textContent) && parseFloat(document.querySelector('#rec-lv').style.width) > 20, null, 8000, '소리 막대가 움직임');
-  ok(/REC/.test(await bar()) && /화면을 꺼도 녹음이 이어집니다\./.test(await bar()) && /입력: 무선 마이크 RX/.test(await bar()), '녹음 줄: REC · 마이크 이름 · 화면을 꺼도 된다는 안내', await bar());
+  ok(ONAIR.test(await bar()) && /화면을 꺼도 녹음이 이어집니다\./.test(await bar()) && /입력: 무선 마이크 RX/.test(await bar()), '녹음 줄: 녹음 중 · 마이크 이름 · 화면을 꺼도 된다는 안내', await bar());
   ok(!/화면을 켜|화면이 꺼지면|꺼짐 방지/.test(await t.text('#app')), '화면을 켜 두라는 말은 나오지 않는다'); await t.shot('1-lesson');
 
   step('폰에 묻는 횟수: 소리 막대가 보이면 1초에 네 번, 다른 화면이면 1초에 한 번, 화면이 꺼지면 10초에 한 번');
@@ -52,7 +52,7 @@ require('./lib').flow('zj-native', '설치형 앱: 화면이 꺼져 있던 수�
   await phone.sleep(40 * 60000);
   await page.evaluate(() => { window.NG._t.Q.hold = Date.now() + 60000; });
   await t.wait(() => /대기 14/.test(document.querySelector('#recbar').textContent), null, 20000, '밀린 14구간');
-  ok(/REC/.test(await bar()) && !/녹음 공백|녹음 멈춤/.test(await bar()), '수업은 그대로 녹음 중이고 공백이 없다', await bar()); await t.shot('3-backlog');
+  ok(ONAIR.test(await bar()) && !/녹음 공백|녹음 멈춤/.test(await bar()), '수업은 그대로 녹음 중이고 공백이 없다', await bar()); await t.shot('3-backlog');
   const sg = await page.evaluate(() => { const g = window.NG.Rec.segment(); return [Date.now() - g.at, g.len]; });
   ok(sg[0] > 25000 && sg[0] < 60000 && sg[1] === 180000, '지금 채우고 있는 구간의 시각이 맞다', sg);
   await phone.drain(s2); eq((await t.s(s2)).tx.length, 14, '밀린 구간이 모두 글이 됐다');

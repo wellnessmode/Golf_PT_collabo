@@ -1034,9 +1034,10 @@
   function dropQueue(sid) {
     Q.items = Q.items.filter(function (x) { if (x.sessionId !== sid) return true; kept(x, false); DB.del('audio', x.id).catch(function () { }); return false; });
     Q.chk = Q.chk.filter(function (x) { if (x.sessionId !== sid) return true; kept(x, false); DB.del('audio', x.id).catch(function () { }); return false; });
-    if (!Nat) return;
-    var s = M.session(sid); if (s && s.recN && !s.recN.done) { delete s.recN; M.touchSession(s); }
-    Nat.drop(sid);   // 폰의 녹음기에 남은 소리도 바로 지운다
+    if (Nat) {   // 폰의 녹음기에 남은 소리도 바로 지운다
+      var s = M.session(sid); if (s && s.recN && !s.recN.done) { delete s.recN; M.touchSession(s); }
+      Nat.drop(sid);
+    }
   }
   function waitPending(sid, ms) {
     var until = Date.now() + ms;
