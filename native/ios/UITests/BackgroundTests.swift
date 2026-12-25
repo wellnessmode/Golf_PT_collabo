@@ -7,10 +7,11 @@ final class BackgroundTests: Base {
         try open(["-ngSynth", "1"])
         let t0 = macNow
         try record("bg1", end: mins * 60 + 600, until: mins * 60 + 1500)
-        rest(3); shot("app-rec")
+        // 갓 넣은 앱은 알림을 녹음을 켠 뒤에 묻는다. 허용하면 "갑자기 꺼짐" 알림이 바로 예약되어야 한다(앞서 맡긴 것은 시스템이 받지 않는다).
+        rest(1); signal("stats"); rest(2); let set = probe().last { $0.contains("예약한 알림") } ?? ""; say(set); XCTAssertTrue(set.contains("[\"dead\"]")); shot("app-rec")
         let a = disk("bg1")
-        home(); rest(4); shot("island")
-        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.036)).press(forDuration: 1); rest(1.5); shot("island-big")
+        home(); rest(10); shot("island")                      // 갓 켠 시뮬레이터는 카드를 처음 그리는 데 몇 초가 걸린다
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.036)).press(forDuration: 1); rest(3); shot("island-big")
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         rest(Base.full ? 36 : 12); let b = disk("bg1"); pace("홈 화면", a, b)
         signal("js"); rest(2)

@@ -65,6 +65,14 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(hushed(l.wrote(real: true, now: t0 + 901_000)), Set(RecLogic.mutes)); XCTAssertEqual(l.away(now: t0 + 902_000), [])
     }
 
+    func testAllowedLater() {
+        let l = RecLogic(); XCTAssertEqual(l.allowed(now: t0), [])
+        _ = l.begin("a", Plan(startAt: t0, endAt: t0 + 3_000_000, until: t0 + 4_500_000), now: t0)
+        XCTAssertEqual(l.allowed(now: t0 + 4_000), [.say("dead", after: 60, .cut("err"))])
+        XCTAssertEqual(l.wrote(real: true, now: t0 + 15_000), []); XCTAssertEqual(l.wrote(real: true, now: t0 + 19_000).count, 1)      // 15초마다 미루는 것도 그때부터 센다
+        _ = l.broke("busy", at: t0 + 30_000, now: t0 + 30_000)
+        XCTAssertEqual(l.allowed(now: t0 + 40_000), [.say("over", after: 2_960, .over(cut: true))] + zip(RecLogic.cuts, RecLogic.cutAfter).map { .say($0, after: $1, .cut("busy")) })
+    }
     func testMute() {
         let l = RecLogic(); _ = l.begin("r", Plan(), now: t0)
         XCTAssertEqual(says(l.wrote(real: false, now: t0 + 59_000)), ["dead": 60])

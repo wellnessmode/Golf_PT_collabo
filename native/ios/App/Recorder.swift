@@ -29,8 +29,9 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private struct Ask { var rid: String; var plan: Plan; var at: Double; var done: [(Result<RecState, Oops>) -> Void] }
     private var ask: Ask?                          // 켜는 중(첫 소리를 기다린다)
     private var mic: Mic?, route = Route(), channels = 1, lost: UInt64 = 0
+    private var base = ""                          // 지금 듣는 것(mic)을 켤 때 꽂혀 있던 마이크
     private var opening = false { didSet { if !opening, moved { moved = false; look() } } }
-    private var openedAt = 0.0, moved = false, first = false, turns = 0      // moved = 잡는 사이에 마이크가 또 바뀌었다, first = 새로 잡고 아직 아무것도 받지 못함, turns = 마이크는 그대로인데 채널 수가 달라 새로 잡은 횟수
+    private var openedAt = 0.0, moved = false, first = false, turns = 0      // moved = 잡는 사이에 마이크가 또 바뀌었다, first = 새로 잡고 아직 아무것도 받지 못함, turns = 마이크가 더 바뀌지 않았는데 새로 잡아 본 횟수
     private var next: Gear.Open?                   // 켰지만 아직 소리가 오지 않은 새 마이크. 그동안은 앞의 것으로 계속 듣는다(opening 은 true 그대로)
     private var heard = 0.0, both = 0.0            // 꺼낸 소리의 끝, 앞의 마이크가 들은 데까지(mach 시각, ms). 바꿔 들을 때 두 마이크가 함께 들은 만큼을 두 번 저장하지 않으려고 쓴다
     private var timer: DispatchSourceTimer?, retry: DispatchWorkItem?
@@ -103,6 +104,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             }
         }
     }
+    /// 녹음을 켠 뒤에야 알림이 허용됐다
+    func allowed() { core.async { [self] in act(logic.allowed(now: Self.ms())) } }
     private static let back = Oops(code: "back", msg: "앱이 화면에 없어 켤 수 없습니다")
     private func start2(_ rid: String, _ plan: Plan, _ want: String, _ again: Bool, _ done: @escaping (Result<RecState, Oops>) -> Void) {
         if logic.on, logic.rid == rid {            // 웹 화면이 다시 켜져 붙는 것
@@ -210,7 +213,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         next = nil; opening = false
         if let old = mic { drain(); both = heard; mic = nil; gear.rest(old) }
         guard logic.on || ask != nil else { gear.close(o.mic); return }      // 꺼내다가 저장하지 못해 그만두었다
-        mic = o.mic; channels = o.channels; openedAt = Self.ms(); lost = 0; first = true
+        mic = o.mic; base = o.route.id; channels = o.channels; openedAt = Self.ms(); lost = 0; first = true
         if o.route != route { route = o.route; if logic.on { act([.tell]) } }
     }
     /// 새 마이크에서 첫 소리가 왔는지 본다. 2초가 지나도 오지 않으면 앞의 것으로 계속 듣는다.
@@ -358,6 +361,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
                 try sync(rid, at, "back")
                 let a = logic.back(at: at, now: now); tries = 0; hold(false)
                 retry?.cancel(); retry = nil        // 잡아 둔 "다시 열기"를 그대로 두면 방금 이어진 녹음을 스스로 건드린다
+                if visible { gear.together() }; look()      // 대신 끊긴 사이에 바뀐 마이크와 쓰는 방식은 한 번 본다
                 Log.note("다시 이어짐, 빠진 시간 \(Int(logic.gap))ms")
                 lastAt = end; act(a)
             } else {
@@ -456,7 +460,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             told = false
             // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
             if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil); tidy() }
-            if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) } else if logic.on { gear.together(); look() }
+            if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) } else if logic.on { turns = 0; gear.together(); look() }
         }
     }
 
@@ -502,17 +506,18 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     @objc private func onRoute(_ n: Notification) {
         core.async { self.look() }
     }
-    /// 지금 어떤 마이크인지 시스템에 물어 달라졌으면 새로 잡는다
+    /// 지금 어떤 마이크인지 시스템에 물어, 듣고 있는 것이 다른 마이크로 켠 것이면 새로 잡는다
     private func look() { if logic.on || ask != nil { gear.rechoose(nil) { r, ch in self.core.async { self.rerouted(r, ch) } } } }
     private func rerouted(_ r: Route, _ ch: Int) {
         guard logic.on || ask != nil else { return }
-        let changed = r.id != route.id
+        let new = r.id != route.id
+        if new { turns = 0 }
         if r != route { route = r; Log.note("마이크 바뀜 바깥 \(r.ext) 채널 \(ch)"); act([.tell]) }
-        if changed { turns = 0 } else if ch == channels { return }
-        guard logic.cut.isEmpty else { if changed { tries = 0; reopen(0.2) }; return }
+        guard logic.cut.isEmpty else { if new { tries = 0; reopen(0.2) }; return }
         guard !opening, mic != nil else { moved = opening; return }
-        // 새로 잡아야 새 마이크의 두 채널을 모두 듣는다. 채널 수는 마이크가 바뀐 조금 뒤에 달라지기도 한다(그것만으로는 세 번까지).
-        if !changed { turns += 1; if turns > 3 { return } }
+        // 새로 잡아야 새 마이크의 두 채널을 모두 듣는다. 채널 수는 마이크가 바뀐 조금 뒤에 달라지기도 한다. 앞서 거절된 것도 여기서 다시 해 본다(같은 마이크로는 세 번까지).
+        guard r.id != base || ch != channels else { return }
+        if !new { turns += 1; if turns > 3 { return } }
         if !visible { hold(true) }                  // 듣던 것을 시스템이 조용히 멈춰도 다시 잡아 볼 수 있게 깨어 있는다
         open()
     }

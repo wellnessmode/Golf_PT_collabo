@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""진짜 녹음기(Recorder · Gear · Mic.c · RecLogic · RecStore)를 흉내 낸 아이폰 위에서 돌려, 수업 중에 겪을 수 있는 일을 모두 겪게 한다. 소리를 잃으면 틀린 것이다.
+"""진짜 녹음기(Recorder · Gear · Mic.c · RecLogic · RecStore)를 흉내 낸 아이폰 위에서 돌려, 수업 중에 있을 만한 일을 겪게 한다. 소리를 잃으면 틀린 것이다.
 시뮬레이터는 화면 밖에서도 마이크를 켜게 해 주지만 아이폰은 거절한다. 그 규칙(애플의 AudioSessionTypes.h 에 적힌 것)을 fake/ 가 흉내 낸다. 진짜 아이폰은 아니므로 마지막은 폰으로 확인한다.
 맥이 없어도 된다(리눅스의 Swift 로 2~3분).
 쓰는 법: python3 native/ios/tests/phone/phone.py [상황 이름 …]      자세한 기록: native/ios/out/phone/<상황>.txt"""
@@ -54,8 +54,9 @@ for tag, env in (('', {}), ('-hard', {'HARD': '1'})):
 add('수신기빠짐-40초', 'unplug', 'strict', 'long'); add('긴통화', 'longcall', 'strict'); add('긴통화-음악', 'longcall', 'music')
 add('켜는중끊김', 'startcut'); add('소리기능다시시작', 'reset'); add('44100-켜기', 'rate'); add('44100-도중', 'rate', 'mid')
 for b in ((), ('bg', 'strict')): add('꽂음' + '-잠금' * bool(b), 'plug', *b); add('늦게두채널' + '-잠금' * bool(b), 'plug', 'lazy', *b); add('헐거운자리' + '-잠금' * bool(b), 'flap', *b)
-add('처음부터꽂음', 'plugged'); add('처음부터꽂음-늦게두채널', 'plugged', 'lazy'); add('바꿔듣기-화면', 'swap'); add('새것이조용-화면', 'newdead', 'fg')
-add('도중에끔', 'stop'); add('첫소리기다리다끔', 'stop', 'mute'); add('다른앱소리', 'video'); add('혼자쓰다다른앱소리', 'video', 'alone')
+add('꽂음-잠금-열기', 'plug', 'bg', 'strict', 'open', HARD='1'); add('처음부터꽂음', 'plugged'); add('처음부터꽂음-늦게두채널', 'plugged', 'lazy'); add('바꿔듣기-화면', 'swap'); add('새것이조용-화면', 'newdead', 'fg')
+add('도중에끔', 'stop'); add('첫소리기다리다끔', 'stop', 'mute'); add('늦은알림허용', 'notif'); add('알림거절', 'notif', 'no'); add('다른앱소리', 'video'); add('혼자쓰다다른앱소리', 'video', 'alone')
+for k in [*range(1, 25), 59, 174]: add(f'마구잡이-{k}', 'chaos', SEED=str(k))      # 온갖 일이 정해진 차례로 마구 겹친다(59 와 174 는 잘못을 찾아낸 차례)
 if sys.argv[1:]: runs = [r for r in runs if any(x in r[0] or x in r[1] for x in sys.argv[1:])]
 
 def go(r):

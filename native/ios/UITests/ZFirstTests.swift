@@ -23,6 +23,7 @@ final class ZFirstTests: Base {
         mac("grant", ["what": "microphone"]); launch(["-ngSynth", "1"]); try ready()        // 폰 설정에서 켠 것과 같다. 그때 시스템이 앱을 껐다 켠다
         XCTAssertEqual(try info("mic"), "ok"); try start("z2"); refuse("ask-notif")
         XCTAssertEqual(try result(), "on"); XCTAssertEqual(try info("notif"), "no")
+        rest(16); signal("stats"); rest(1); say(probe().last { $0.contains("예약한 알림") } ?? ""); log("알림을 거절한 뒤")
         let a = disk("z2"); home(); rest(8); pace("알림을 거절한 뒤 화면 밖", a, disk("z2")); front()
         let s = try js("return N.call('stop', { rid: 'z2' })") as? [String: Any] ?? [:]; XCTAssertEqual(s["end"] as? String, "user"); XCTAssertGreaterThan(s["total"] as? Int ?? 0, 16_000 * 8)
     }

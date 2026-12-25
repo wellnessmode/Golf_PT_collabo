@@ -12,7 +12,10 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([]) }
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) { done() }
 
-    static func ask(_ done: @escaping (Bool) -> Void) { c.requestAuthorization(options: [.alert, .sound]) { ok, _ in done(ok) } }
+    /// 아직 묻지 않았으면 묻는다. 이미 답한 것이면 바로 그 답이다.
+    static func ask(_ done: @escaping (Bool) -> Void) {
+        state { was in c.requestAuthorization(options: [.alert, .sound]) { ok, _ in done(ok); if ok, was == "ask" { Recorder.shared.allowed() } } }
+    }
     static func state(_ done: @escaping (String) -> Void) {
         c.getNotificationSettings { s in
             switch s.authorizationStatus {
@@ -32,7 +35,7 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
             k.interruptionLevel = .timeSensitive; k.relevanceScore = 1
             k.threadIdentifier = "rec"
             let left = when.timeIntervalSinceNow, t = after > 0 && left > 0.1 ? UNTimeIntervalNotificationTrigger(timeInterval: left, repeats: false) : nil
-            c.add(UNNotificationRequest(identifier: id, content: k, trigger: t)) { e in if let e { Log.note("알림 예약 실패 \((e as NSError).code)") }; done?(e == nil) }
+            c.add(UNNotificationRequest(identifier: id, content: k, trigger: t)) { e in if let e { state { Log.note("알림 예약 실패 \((e as NSError).code) 허용 \($0)") } }; done?(e == nil) }
         }
     }
     static func hush(_ ids: [String]) {
