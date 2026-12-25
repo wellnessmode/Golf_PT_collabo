@@ -1,7 +1,7 @@
 # 설치형 PT 앱(갤럭시 폰 · 갤럭시워치) 만들기와 시험.
 #   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
-#   - 커밋 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(12 · 13 · 15 · 16의 뒤 판 · 17) 시험도 한다.
+#   - 커밋 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(10~13 · 15 · 16의 뒤 판 · 17) 시험도 한다.
 name: Native Android (build & test)
 
 on:
@@ -54,14 +54,13 @@ jobs:
         env:
           NGPT_KEYSTORE: ${{ runner.temp }}/throwaway.p12
           NGPT_KEYSTORE_PASSWORD: throwaway
-          NGPT_KEY_ALIAS: upload
           NGPT_BUILD: ${{ github.run_number }}
         run: |
-          keytool -genkeypair -keystore "$NGPT_KEYSTORE" -storetype PKCS12 -storepass "$NGPT_KEYSTORE_PASSWORD" -alias upload -keyalg RSA -keysize 2048 -validity 2 -dname "CN=throwaway" 2>/dev/null
-          gradle :app:assembleRelease :app:bundleRelease --console=plain
-          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | head -2
-          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --verbose app/build/outputs/apk/release/app-release.apk | head -4
-          rm -f "$NGPT_KEYSTORE"
+          # 올리기.md 에 적은 명령과 같은 방법으로 열쇠를 만들어 본다
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:4096 -sha256 -days 10950 -nodes -subj "/CN=PT" -keyout k.pem -out c.pem 2>/dev/null
+          openssl pkcs12 -export -name upload -inkey k.pem -in c.pem -out throwaway.p12 -passout "pass:$NGPT_KEYSTORE_PASSWORD"
+          cd - >/dev/null; bash tools/release.sh; rm -f "$RUNNER_TEMP"/{k.pem,c.pem,throwaway.p12}
       - name: 만든 파일 뜯어 보기
         run: |
           find . \( -name '*.apk' -o -name '*.aab' \) -exec ls -la {} +
@@ -126,7 +125,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: '31', part: cut }
+          - { api: '29', part: old }
+          - { api: '30', part: old }
+          - { api: '31', part: old }
+          - { api: '32', part: cut }
           - { api: '33', part: cut }
           - { api: '35', part: cut }
           - { api: '36.1', part: cut }
@@ -142,15 +144,19 @@ jobs:
           path: native/android
       - run: bash native/android/tools/emulator.sh ${{ matrix.api }} ${{ matrix.part }}
 
-  probe:
-    name: 마이크 길 찾기(임시)
+  mic:
+    name: (임시) 소리를 넣어 보기 ${{ matrix.api }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: trial-apk
           path: native/android
-      - run: bash native/android/tools/audioprobe.sh
+      - run: NGPT_MIC=1 bash native/android/tools/emulator.sh ${{ matrix.api }} keep 3

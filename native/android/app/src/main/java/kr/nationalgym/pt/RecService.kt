@@ -30,8 +30,8 @@ class RecService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     /**
-     * 화면 쪽 프로세스를 이 서비스만큼 중요하게 붙잡아 둔다. 그러지 않으면 화면이 꺼진 뒤 시스템이 웹 화면을 얼려서,
-     * 수업 중에 받아쓰기를 미리 보내 둘 수 없다.
+     * 화면 쪽 프로세스를 이 서비스만큼 중요하게 붙잡아 둔다. 그러지 않으면 수업 중에 시스템이 화면 쪽을 얼리거나 꺼서,
+     * 앱을 다시 열었을 때 웹 화면이 처음부터 다시 열린다. (보이지 않는 웹 화면의 시계는 이것과 따로 웹뷰가 재운다. README)
      */
     private var held = false
     private val conn = object : ServiceConnection {
