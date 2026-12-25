@@ -99,7 +99,7 @@ test('표시(marks) ↔ 시각: 끊긴 자리의 앞뒤, 폰이 맞춘 표시, �
   for (const o of [0, 1, 777, 159999, 160000, 200001, 320000, 999999]) assert.strictEqual(t.oOf(m, t.tOf(m, o)), o);
   assert.deepStrictEqual(t.gapsOf(m, 0).map((x) => [x.o, Math.round(x.ms), Math.round(x.t)]), [[160000, 39000, 11000]]); near(t.gapSum(m, 160000), 39000, 1, '이어진 자리에서 켠 것이 아니면 그 앞의 공백도 센다'); assert.strictEqual(t.gapSum(m, 160001), 0);
   const s = t.marksOf([{ o: 0, t: 1000, k: 'start' }, { o: 16000, t: 60000, k: 'start' }]);
-  assert.strictEqual(t.gapSum(s, 16000), 0, '일부러 껐다 켠 자리는 공백이 아니다'); near(t.gapSum(s, 0), 58000, 1, '켜 둔 채 죽었다 살아난 것은 공백이다');
+  assert.strictEqual(t.gapSum(s, 16000), 0, '일부러 껐다 켠 자리는 공백이 아니다'); near(t.gapSum(s, 0), 58000, 1, '켜 둔 채 죽었다 살아난 것은 공백이다'); near(t.gapSum(s, 0, 22000), 20000, 1, '수업이 끝난 때까지만'); assert.strictEqual(t.gapSum(s, 0, 1500), 0);
   assert.deepStrictEqual(t.spanOf(m, 144000, 176000), { at: 10000, ms: 41000, mutedMs: 39000 });
 });
 test('자르기: 첫 구간 30초, 그 뒤 3분, 다 차기 전에는 넘기지 않는다', () => {
@@ -181,7 +181,7 @@ test('끊김: 이유를 말하고, 그 앞까지 먼저 넘기고, 공백을 센
   P.cut('call'); await adv(1000); assert.strictEqual(R.cutText(), '', '막 끊긴 참'); await adv(3500);
   assert.strictEqual(R.cutText(), '통화 중이라 녹음이 멈췄습니다. 통화가 끝나면 이어집니다.'); assert.deepStrictEqual(X.alerts.filter((k) => k !== 'speech'), ['lost']); assert.strictEqual(R.needTap(), false);
   assert.deepStrictEqual(secs(app), [30, 30], '끊긴 데까지 먼저 받아쓴다'); assert.strictEqual(R.level(), 0); assert.strictEqual(R.levelInfo().dead, true); near(R.gapMs(), 4500, 1200);
-  await adv(35000); assert.strictEqual(R.needTap(), false); P.back(); await adv(1500); assert.strictEqual(R.cutText(), ''); assert.ok(X.alerts.includes('micback')); near(R.gapMs(), 39500, 1300);
+  await adv(35000); assert.strictEqual(R.needTap(), false); P.back(); await adv(1500); assert.strictEqual(R.cutText(), ''); assert.ok(X.alerts.includes('back')); near(R.gapMs(), 39500, 1300);
   await adv(200000); assert.deepStrictEqual(secs(app), [30, 30, 180]); joined(app, 'a1', 0); assert.strictEqual(app.rows[2].i.mutedMs, 0); near(app.rows[2].i.at, T0 + 99500, 1500, '끊긴 뒤의 구간은 이어진 때부터');
   P.cut('busy'); await adv(5000); assert.strictEqual(R.needTap(), false); await adv(13000); assert.strictEqual(R.needTap(), true); assert.ok(X.alerts.includes('needtap')); assert.ok(/다른 앱/.test(R.cutText()));
   P.back(); await adv(1500); assert.strictEqual(R.needTap(), false);
