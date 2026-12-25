@@ -1,0 +1,54 @@
+package kr.nationalgym.pt
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.Settings
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** 시험판(.trial)에만 있는 것: 시험용 주소와 시험용 소리 */
+object Variant {
+    /** adb 로 켤 때 준 주소. 개발자용 USB 디버깅이 켜진 폰에서만 듣는다 */
+    fun startUrl(c: Context, i: Intent?): String? {
+        val u = i?.dataString ?: return null
+        if (Settings.Global.getInt(c.contentResolver, Settings.Global.ADB_ENABLED, 0) != 1) return null
+        return u.takeIf { test(it) != null || Places.inside(it, Places.LIVE) }
+    }
+
+    fun places(url: String): List<Place> = Places.LIVE + listOfNotNull(test(url))
+
+    private fun test(url: String): Place? {
+        val u = Uri.parse(url)
+        return if (u.scheme == "http" && u.host in setOf("localhost", "10.0.2.2")) Place("http", u.host!!, if (u.port < 0) 80 else u.port, "") else null
+    }
+
+    fun source(mic: String): Source? = if (mic == "test" || mic.startsWith("test:")) ToneSource(mic) else null
+    fun mics(): List<MicItem> = listOf(MicItem("test", "시험용 소리", true, null))
+}
+
+/**
+ * 시험용 소리. 에뮬레이터 마이크로는 빠진 곳을 샘플 단위로 가려낼 수 없어서 쓴다.
+ *   test        n번째 샘플의 값이 (n*7919) mod 20011 - 10005. 한 샘플이라도 빠지거나 겹치면 드러난다
+ *   test:0.1    크기 0.1 의 400Hz 소리(막대와 크기 값 시험)
+ *   test:0      빈 소리("소리가 들어오지 않습니다" 시험)
+ * 시계에 맞춰 1초에 16,000개씩 나온다. 끊김 시험에는 쓰지 않는다(그것은 진짜 마이크 길로 한다).
+ */
+class ToneSource(override val id: String) : Source {
+    override val label = "시험용 소리"
+    override val ext = true
+    private val amp = id.substringAfter(':', "").toDoubleOrNull()
+    private val from = SystemClock.elapsedRealtime()
+    private var made = 0L
+
+    override fun read(buf: ShortArray): Int {
+        val n = minOf((SystemClock.elapsedRealtime() - from) * 16 - made, buf.size.toLong()).toInt()
+        for (i in 0 until n) { val k = made + i; buf[i] = (if (amp == null) (k * 7919 % 20011 - 10005).toInt() else (sin(2 * PI * 400 * (k % 16_000) / 16_000) * amp * 32767).toInt()).toShort() }
+        made += n
+        return n
+    }
+    override fun muted(now: Boolean) = ""
+    override fun moved() = false
+    override fun close() {}
+}

@@ -1,6 +1,6 @@
 # 설치형 PT 앱(갤럭시 폰 · 갤럭시워치) 만들기와 시험.
 #   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
-#   - 저장소 내용을 읽기만 한다(contents: read). 스토어나 앱 주소에 아무것도 올리지 않는다.
+#   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
 name: Native Android (build & test)
 
 on:
@@ -19,17 +19,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tools:
+  build:
+    name: 만들기와 컴퓨터 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: native/android
     steps:
-      - name: 결과 파일을 돌려받을 수 있는지 확인
-        run: |
-          mkdir -p out && head -c 300000 /dev/urandom > out/probe.bin && sha256sum out/probe.bin
-          ls "$ANDROID_HOME/platforms" | tr '\n' ' '; echo
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep -E "system-images;android-(33|34|35|36|37)[^ ]*;(google_apis|google_apis_playstore|android-wear[^;]*);x86_64" | awk '{print $1}' | sort -u | head -40
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          name: probe
-          path: out/probe.bin
-          retention-days: 1
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+          cache-provider: basic
+          cache-read-only: false
+      - name: 컴퓨터에서 하는 시험(보관함 · 녹음기 머리 · 알림 때)
+        run: gradle :app:testDebugUnitTest --console=plain
+      - name: 시험판 만들기
+        run: |
+          gradle :app:assembleDebug :wear:assembleDebug :rival:assembleDebug --console=plain
+          find . -name '*.apk' -exec ls -la {} +

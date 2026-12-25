@@ -1,0 +1,253 @@
+package kr.nationalgym.pt
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.Parcel
+import android.os.PowerManager
+import android.os.Process
+import android.os.RemoteException
+import android.os.SystemClock
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+
+/** 다리에 돌려줄 오류. code 는 native/README.md 의 짧은 이름 */
+class Fail(val code: String, msg: String) : Exception(msg)
+
+/** 녹음기(:rec 프로세스). Engine 을 마이크 · 앞면 서비스 · 알림에 이어 준다 */
+object Recorder {
+    private const val TAG = "ngpt"
+    private lateinit var app: Context
+    private lateinit var h: Handler
+    private lateinit var store: Store
+    private lateinit var engine: Engine
+    private lateinit var am: AudioManager
+    private lateinit var notes: Notes
+    private lateinit var alerts: Alerts
+    private lateinit var lock: PowerManager.WakeLock
+    private val ready = CountDownLatch(1)
+    private val startLock = Any()
+
+    @Volatile private var service: RecService? = null
+    @Volatile private var gate: CountDownLatch? = null
+    @Volatile private var upError = ""
+    @Volatile private var visible = false                    // 앱이 화면에 보이는가
+    private var ear: IBinder? = null                         // 화면 쪽 프로세스에서 소식을 듣는 귀
+    private var armedAt = 0L
+    private var alertAt = 0L
+
+    /** 상태가 바뀔 때와 1초마다 불린다. 워치로 보내는 쪽이 여기에 붙는다(changed 가 true 면 바뀐 것) */
+    val watchers = CopyOnWriteArrayList<(s: Snap, changed: Boolean) -> Unit>()
+
+    private object Phone : Clock {
+        override fun wall() = System.currentTimeMillis()
+        override fun mono() = SystemClock.elapsedRealtime()
+    }
+
+    fun dir(c: Context) = File(c.noBackupFilesDir, "rec")
+
+    fun init(c: Context) {
+        app = c.applicationContext
+        am = app.getSystemService(AudioManager::class.java)
+        notes = Notes(app)
+        alerts = Alerts({ k, n, s -> notes.alert(k, n, s) }, { k -> notes.clear(k) })
+        lock = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ngpt:rec").apply { setReferenceCounted(false) }
+        val t = HandlerThread("rec", Process.THREAD_PRIORITY_URGENT_AUDIO).apply { start() }
+        h = Handler(t.looper)
+        h.post {
+            store = Store(dir(app))
+            store.purge(System.currentTimeMillis())
+            engine = Engine(store, Phone, { mic -> Variant.source(mic) ?: MicSource.open(app, am, h, mic) }, { app.noBackupFilesDir.usableSpace }) { changed(it) }
+            engine.recall()
+            ready.countDown()
+        }
+        // 마이크를 다시 잡을 만한 일이 생기면 기다리지 않고 바로 해 본다
+        if (Build.VERSION.SDK_INT >= 31) am.addOnModeChangedListener({ h.post(it) }) { kick(false) }
+        am.registerAudioRecordingCallback(object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) = kick(false)
+        }, h)
+        am.registerAudioDeviceCallback(object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = kick(false)
+        }, h)
+    }
+
+    private fun kick(takeBack: Boolean) { if (ready.count == 0L) engine.kick(takeBack) }
+
+    /** 녹음 실에서 하고 답을 기다린다 */
+    private fun <T> on(f: () -> T): T {
+        ready.await(10, TimeUnit.SECONDS)
+        if (Looper.myLooper() == h.looper) return f()
+        val t = FutureTask(f)
+        h.post(t)
+        try { return t.get(10, TimeUnit.SECONDS) } catch (e: ExecutionException) { throw e.cause ?: e }
+    }
+
+    private val loop = object : Runnable {
+        override fun run() {
+            val wait = engine.step()
+            val s = engine.snap
+            if (!s.on) return
+            val m = SystemClock.elapsedRealtime()
+            if (m - alertAt >= 500) { alertAt = m; alerts.tick(s, m, visible) }
+            if (m - armedAt >= 30_000) { armedAt = m; Watchdog.arm(app); for (w in watchers) w(s, false) }
+            h.postDelayed(this, wait)
+        }
+    }
+
+    /** 켜짐 · 꺼짐 · 끊김 · 이어짐 · 마이크 바뀜(녹음 실) */
+    private fun changed(s: Snap) {
+        Log.i(TAG, "state on=${s.on} rid=${s.rid} cut='${s.cut}' end='${s.end}' total=${s.total} marks=${s.marks.size} mic='${s.label}' gap=${s.gap}")
+        send("state", json(s))
+        for (w in watchers) try { w(s, true) } catch (e: RuntimeException) { Log.w(TAG, "watcher", e) }
+        alerts.tick(s, SystemClock.elapsedRealtime(), visible)
+        if (s.on) {
+            notes.ongoing(service, s)
+            if (!lock.isHeld || lockTill != s.until) { lockTill = s.until; lock.acquire((s.until - s.now).coerceAtLeast(0) + 60_000) }
+        } else {
+            h.removeCallbacks(loop)
+            Watchdog.disarm(app)
+            service?.let { service = null; it.done() }         // 곧바로 다시 켜면 새 서비스를 세우도록 먼저 비운다
+            if (lock.isHeld) lock.release()
+        }
+    }
+    private var lockTill = 0L
+
+    // ---- 다리에서 부르는 것(바인더 실) ----
+
+    fun start(rid: String, startAt: Long, endAt: Long, until: Long, mic: String): Snap = synchronized(startLock) {
+        if (!Store.RID.matches(rid)) throw Fail("err", "rid")
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw Fail("perm", "마이크를 허용하지 않음")
+        if (!visible) throw Fail("back", "앱이 화면에 없음")
+        ready.await(10, TimeUnit.SECONDS)
+        if (engine.snap.on && engine.snap.rid != rid) on { engine.stop("user") }      // 다른 수업이 켜져 있으면 끄고(소리는 남는다) 새로 켠다
+        if (service == null) {
+            // 앞면 서비스를 먼저 세운다. 이것이 있어야 화면을 끄거나 다른 앱으로 가도 마이크를 쓸 수 있다.
+            val g = CountDownLatch(1); gate = g; upError = ""
+            try { app.startForegroundService(Intent(app, RecService::class.java).setAction(RecService.START)) } catch (e: RuntimeException) { throw Fail("back", "서비스를 켜지 못함: ${e.javaClass.simpleName}") }
+            g.await(8, TimeUnit.SECONDS)
+            if (service == null) throw Fail("back", "서비스를 켜지 못함: $upError")
+        }
+        try {
+            on { h.removeCallbacks(loop); engine.start(rid, startAt, endAt, until, mic); h.post(loop) }
+        } catch (e: SourceError) {
+            if (!engine.snap.on) service?.let { service = null; it.done() }
+            throw Fail(e.why, e.message ?: "")
+        }
+        // 첫 소리가 오거나 막혀 있는 것이 드러날 때까지만 잠깐 기다린다
+        val till = SystemClock.elapsedRealtime() + 1_200
+        while (SystemClock.elapsedRealtime() < till && !engine.heard && engine.snap.on) Thread.sleep(30)
+        Thread.sleep(120)
+        engine.snap
+    }
+
+    fun plan(rid: String, startAt: Long, endAt: Long, until: Long): Snap { on { if (engine.snap.rid == rid) engine.plan(startAt, endAt, until) }; return engine.snap }
+    fun state(): Snap { ready.await(10, TimeUnit.SECONDS); val s = engine.snap; return if (s.on) s else on { engine.look() } }
+    fun stop(rid: String): Snap { on { if (engine.snap.on && engine.snap.rid == rid) engine.stop("user") }; return engine.snap }
+    fun list(): JSONArray {
+        ready.await(10, TimeUnit.SECONDS)
+        val a = JSONArray()
+        for (r in store.list()) a.put(JSONObject().put("rid", r.rid).put("total", r.total).put("kept", r.kept).put("marks", marks(r.marks)).put("on", r.on).put("t0", r.t0).put("t1", r.t1).put("end", r.end ?: "")
+            .put("startAt", r.startAt).put("endAt", r.endAt))
+        return a
+    }
+    fun free(rid: String, off: Long): Long { ready.await(10, TimeUnit.SECONDS); try { return store.free(rid, off) } catch (e: NoSuchRec) { throw Fail("gone", "없는 녹음") } }
+    fun drop(rid: String): Boolean = on {
+        if (engine.snap.on && engine.snap.rid == rid) throw Fail("err", "녹음 중에는 지울 수 없음")
+        val ok = store.drop(rid); engine.forget(rid); ok
+    }
+    fun mics(): JSONArray {
+        val s = engine.snap; val cur = if (s.on && s.mic != "") s.mic else Mics.pick(am, "").id
+        val a = JSONArray()
+        for (m in Variant.mics() + Mics.list(am)) a.put(JSONObject().put("id", m.id).put("label", m.label).put("ext", m.ext).put("cur", m.id == cur))
+        return a
+    }
+
+    /** 앱이 화면에 나타남 · 사라짐 */
+    fun front(on: Boolean) {
+        visible = on
+        ready.await(10, TimeUnit.SECONDS)
+        h.post {
+            if (on) { engine.kick(true); store.purge(System.currentTimeMillis()) }
+            alerts.tick(engine.snap, SystemClock.elapsedRealtime(), visible)
+            if (on) notes.clearAll()
+        }
+    }
+
+    /** 알림을 허용받은 뒤에 녹음 표시를 다시 낸다 */
+    fun renote() { ready.await(10, TimeUnit.SECONDS); h.post { if (engine.snap.on) notes.ongoing(service, engine.snap) } }
+
+    // ---- 화면 쪽 프로세스에 알리기 ----
+
+    @Synchronized fun listen(b: IBinder?) {
+        if (b == null || b == ear) return
+        ear = b
+        try {
+            b.linkToDeath({ synchronized(this) { if (ear == b) { ear = null; visible = false } }; service?.keepWeb(false) }, 0)      // 화면 쪽이 꺼졌다. 녹음은 그대로 간다
+        } catch (e: RemoteException) { ear = null }
+        if (ear != null && engineOn()) service?.keepWeb(true)
+    }
+
+    private fun engineOn() = ready.count == 0L && engine.snap.on
+
+    private fun send(ev: String, d: JSONObject) {
+        val b = synchronized(this) { ear } ?: return
+        val p = Parcel.obtain()
+        try { p.writeString(ev); p.writeString(d.toString()); b.transact(IBinder.FIRST_CALL_TRANSACTION, p, null, IBinder.FLAG_ONEWAY) } catch (e: RemoteException) { } finally { p.recycle() }
+    }
+
+    // ---- 서비스에서 부르는 것(:rec 의 기본 실) ----
+
+    /** 서비스가 섰다. 알림을 걸고 앞면으로 올린다 */
+    fun up(s: RecService): Boolean {
+        val ok = try { notes.front(s); true } catch (e: RuntimeException) { upError = e.javaClass.simpleName + " " + e.message; Log.w(TAG, "front", e); false }
+        service = if (ok) s else null
+        if (ok) s.keepWeb(synchronized(this) { ear } != null)
+        gate?.countDown()
+        return ok
+    }
+
+    fun down(s: RecService) {
+        if (service !== s) return
+        service = null
+        // 시스템이나 사용자가 서비스를 꺼 버렸다(폰 설정의 '강제 종료' 따위는 프로세스째 꺼진다)
+        if (ready.count == 0L) h.post { if (engine.snap.on) engine.stop("err") }
+    }
+
+    /** 녹음이 켜져 있던 채로 프로세스가 꺼졌다가 시스템이 다시 살렸다. 화면에 없는 채로는 마이크를 다시 켤 수 없어서 사람에게 알린다 */
+    fun revived() {
+        ready.await(10, TimeUnit.SECONDS)
+        h.post {
+            val s = engine.snap
+            if (!s.on && s.end == "err" && s.rid != "" && !told) { told = true; Log.w(TAG, "revived rid=${s.rid} total=${s.total}"); if (!visible) notes.alert(Alerts.CUT, 1, s) }
+        }
+    }
+    private var told = false
+
+    fun running() = engineOn()
+
+    fun marks(l: List<Mark>): JSONArray { val a = JSONArray(); for (m in l) a.put(JSONObject().put("o", m.o).put("t", m.t).put("k", m.k)); return a }
+
+    fun json(s: Snap): JSONObject = JSONObject()
+        .put("on", s.on).put("rid", s.rid).put("cut", s.cut).put("cutAt", s.cutAt).put("end", s.end).put("total", s.total).put("kept", s.kept)
+        .put("marks", marks(s.marks)).put("label", s.label).put("ext", s.ext).put("lv", round(s.lv)).put("pk", round(s.pk)).put("rms", round(s.rms)).put("real", s.real).put("now", s.now)
+        .put("mic", s.mic).put("until", s.until).put("endAt", s.endAt).put("note", s.note)
+
+    private fun round(v: Double) = Math.round(v * 1e6) / 1e6
+}
