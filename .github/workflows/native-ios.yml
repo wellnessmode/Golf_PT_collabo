@@ -10,7 +10,7 @@ on:
   push:
     paths:
       - 'native/ios/**'
-      - 'native/shared/**'
+      - 'native/shared/bridge.js'      # 앱에 들어가는 것만. 갤럭시 쪽 시험 화면이 바뀌었다고 도는 시험을 끊지 않게 한다.
       - '.github/workflows/native-ios.yml'
   workflow_dispatch:
 
