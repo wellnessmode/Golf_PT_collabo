@@ -82,7 +82,7 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
     /// 앱이 화면에 나타남·사라짐
     func front(_ on: Bool) {
         bridge.emit("front", ["on": on])
-        if on, dead { reload() }
+        if on, dead || !lost.isHidden { reload() }
     }
 
     private func failed(_ e: Error) {
@@ -90,8 +90,8 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
         // 다른 주소로 넘기거나 내려받기로 바꾼 것은 실패가 아니다
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" && e.code == 102 { return }
         Log.note("화면을 불러오지 못함 \(e.domain) \(e.code)")
-        // 시간 초과, 주소를 찾지 못함, 이어지지 않음, 도중에 끊김, 인터넷 없음, 로밍·통화 중 데이터 꺼짐
-        lost.show(net: e.domain == NSURLErrorDomain && [-1001, -1003, -1004, -1005, -1006, -1009, -1018, -1019, -1020].contains(e.code))
+        // 시간 초과, 주소를 찾지 못함, 이어지지 않음, 도중에 끊김, 인터넷 없음, 로밍·통화 중 데이터 꺼짐. -1200 대는 와이파이에 로그인해야 하는 곳에서 흔하다
+        lost.show(net: e.domain == NSURLErrorDomain && ([-1001, -1003, -1004, -1005, -1006, -1009, -1018, -1019, -1020].contains(e.code) || (-1204 ... -1200).contains(e.code)))
     }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { bridge.newPage(); loaded = true; lost.isHidden = true; lost.wait(false) }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { w.scrollView.pinchGestureRecognizer?.isEnabled = false }

@@ -67,6 +67,8 @@ final class Gear {
         // 전화가 와도 받기 전에는 끊기지 않게(배너로 뜰 때), 알림이 진동할 수 있게
         try? s.setPrefersNoInterruptionsFromSystemAlerts(true)
         try? s.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        // 화면이 영상을 틀었던 앱이면 무선 수신기가 빠질 때 시스템이 녹음을 끊는다. 끊지 말고 폰 마이크로 이어 가게 한다.
+        try? s.setPrefersInterruptionOnRouteDisconnect(false)
         try? s.setPreferredSampleRate(Double(Sound.micRate))
         try? s.setPreferredIOBufferDuration(0.08)
         try s.setActive(true)

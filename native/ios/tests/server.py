@@ -128,14 +128,16 @@ def board(name, secs):
 def slept(secs):
     """지난 secs 초 가운데 시스템(RunningBoard)이 화면(웹) 프로세스를 재우기로 한 동안(초). 시뮬레이터는 실제로 재우지는 않지만 정한 것은 기록에 남는다."""
     now = time.time(); v = []
-    try:
-        p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % (secs + 60), '--info', '--style', 'compact', '--predicate',
-                            'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND eventMessage CONTAINS "WebKit.WebContent" AND eventMessage CONTAINS "Calculated state for"'],
-                           capture_output=True, text=True, timeout=180)
-    except subprocess.TimeoutExpired: return '-1 180초 안에 읽지 못함'
-    for x in p.stdout.splitlines():
-        m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d+).*Calculated state for .*?: ([\w-]+) \(role', x)
-        if m: v.append((time.mktime(time.strptime(m[1], '%Y-%m-%d %H:%M:%S')) + float('0.' + m[2]), 'uspend' in m[3]))
+    for more in (60, 1500):                 # 그동안 한 번도 바뀌지 않았으면 더 앞을 보아 어떤 상태였는지 안다
+        try:
+            p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % (secs + more), '--info', '--style', 'compact', '--predicate',
+                                'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND eventMessage CONTAINS "WebKit.WebContent" AND eventMessage CONTAINS "Calculated state for"'],
+                               capture_output=True, text=True, timeout=90)
+        except subprocess.TimeoutExpired: return '-1 90초 안에 읽지 못함'
+        for x in p.stdout.splitlines():
+            m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d+).*Calculated state for .*?: ([\w-]+) \(role', x)
+            if m: v.append((time.mktime(time.strptime(m[1], '%Y-%m-%d %H:%M:%S')) + float('0.' + m[2]), 'uspend' in m[3]))
+        if v: break
     a, off = now - secs, 0.0
     for (t, s), (u, _) in zip(v, v[1:] + [(now, 0)]):
         if s: off += max(0, min(u, now) - max(t, a))
