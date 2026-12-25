@@ -97,7 +97,7 @@ async function main() {
         m.rt = now;
         if (m.k === 'tick') st.last = m; else { st.says.push(m); console.log('[' + ((now - st.t0) / 1000).toFixed(1) + 's] ' + JSON.stringify(m).slice(0, 600)); }
         st.ticks = (st.ticks || []).concat([[now, m.vis ? 1 : 0]]).slice(-20000);
-        return out(res, 200, 'application/json', JSON.stringify({ todo: st.todo.shift() || '' }));
+        return out(res, 200, 'application/json', JSON.stringify({ todo: (m.k === 'tick' && m.boot && !m.busy && st.todo.shift()) || '' }));   // 할 일은 1초마다 오는 상태 알림에만 답으로 준다. 다른 알림의 답은 화면이 보지 않는다
       }
       if (u.pathname === '/__do') { st.todo.push(u.searchParams.get('k') || ''); return out(res, 200, 'application/json', '{"ok":true}'); }
       if (u.pathname === '/__state') return out(res, 200, 'application/json', JSON.stringify({ now, last: st.last, says: st.says, stt: st.stt, mai: MAI, gap: gaps(st.ticks || []), complaints: srv.state.complaints }));
