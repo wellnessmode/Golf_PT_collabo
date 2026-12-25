@@ -14,7 +14,7 @@ class AlertsTest {
 
     @Test fun `끊김은 3초, 1분, 3분에 모두 세 번`() {
         go(10) { s() }; go(600) { s(cut = "call") }; go(5) { s() }
-        assertEquals(listOf("13s cut1", "70s cut2", "190s cut3", "610s -cut"), log)
+        assertEquals(listOf("13s cut1", "75s cut2", "195s cut3", "610s -cut"), log)
     }
 
     @Test fun `잠깐 끊긴 것은 알리지 않는다`() { go(5) { s() }; go(2) { s(cut = "route") }; go(60) { s() }; assertTrue(log.isEmpty()) }
@@ -22,7 +22,14 @@ class AlertsTest {
     @Test fun `화면에 보이는 동안에는 내지 않고 나가면 곧 알린다`() {
         go(1, true) { s() }; go(50, true) { s(cut = "busy") }; assertTrue(log.isEmpty())
         go(300) { s(cut = "busy") }
-        assertEquals("앱을 나온 뒤 한 번, 그 다음은 3분째에", listOf("51s cut1", "181s cut3"), log.map { it.replace("cut2", "cut3") })
+        assertEquals("앱을 나온 뒤 곧 한 번, 그 뒤로 1분과 3분 뒤", listOf("51s cut1", "113s cut2", "233s cut3"), log)
+    }
+
+    @Test fun `다시 알리는 사이는 언제나 1분이 넘는다`() {
+        // 앱을 열었다 닫았다 해도(폰이 약하게 울리는 때를 피한다)
+        val at = ArrayList<Long>(); val b = Alerts({ _, _, _ -> at.add(m) }, { })
+        repeat(1200) { i -> m += 500; b.tick(s(cut = "busy"), m, i % 40 < 13) }
+        assertEquals(3, at.size); for (i in 1 until at.size) assertTrue(at[i] - at[i - 1] > 60_000)
     }
 
     @Test fun `앱을 열면 지운다`() { go(1) { s() }; go(5) { s(cut = "call") }; go(1, true) { s(cut = "call") }; assertEquals(listOf("4s cut1", "6s -cut"), log) }

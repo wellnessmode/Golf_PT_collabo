@@ -1,7 +1,7 @@
 # 설치형 PT 앱(갤럭시 폰 · 갤럭시워치) 만들기와 시험.
 #   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
-#   - 커밋 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(12 · 13 · 15 · 16의 뒤 판 · 17) 시험도 한다.
+#   - 커밋 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(10~13 · 15 · 16의 뒤 판 · 17) 시험도 한다.
 name: Native Android (build & test)
 
 on:
@@ -126,7 +126,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: '31', part: cut }
+          - { api: '29', part: old }
+          - { api: '30', part: old }
+          - { api: '31', part: old }
+          - { api: '32', part: cut }
           - { api: '33', part: cut }
           - { api: '35', part: cut }
           - { api: '36.1', part: cut }
@@ -142,15 +145,19 @@ jobs:
           path: native/android
       - run: bash native/android/tools/emulator.sh ${{ matrix.api }} ${{ matrix.part }}
 
-  probe:
-    name: 마이크 길 찾기(임시)
+  mic:
+    name: (임시) 소리를 넣어 보기 ${{ matrix.api }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: trial-apk
           path: native/android
-      - run: bash native/android/tools/audioprobe.sh
+      - run: NGPT_MIC=1 bash native/android/tools/emulator.sh ${{ matrix.api }} keep 3
