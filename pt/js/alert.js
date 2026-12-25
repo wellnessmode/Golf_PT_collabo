@@ -20,7 +20,7 @@
 
   // ---------- 이 폰의 설정 ----------
   // { on 켬, dev 이 폰을 가리키는 무작위 번호, no 오늘 화면의 권유를 더 보이지 않음, noi 홈 화면에 추가하라는 안내를 더 보이지 않음,
-  //   run 알리고 있던 녹음(앱이 꺼졌다 켜졌을 때 그만이라고 알리려고), last 서버가 알려 준 마지막 알림의 결과 }
+  //   run 알리고 있던 녹음(앱이 꺼졌다 켜졌을 때 그만이라고 알리려고), last 서버가 알려 준 마지막 알림의 결과, redo 그 결과를 보고 연결을 새로 만들었던 때 }
   function read() { try { var o = JSON.parse(g.localStorage.getItem(KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
   var st = read();
   // 바꾸는 칸만 고쳐 쓴다(다른 창이 그사이 적어 둔 칸을 덮지 않게)
@@ -116,27 +116,33 @@
     return a;
   }
   function same(a, b) { a = new Uint8Array(a); return a.length === b.length && b.every(function (x, i) { return x === a[i]; }); }
-  // 이 폰의 알림 연결을 돌려준다. 없으면 만들고, 서버의 열쇠가 바뀌었으면 새로 만든다
-  async function connect(reg, key) {
+  // 이 폰의 알림 연결을 돌려준다: { sub, made 방금 만들었는가 }. 없으면 만들고, 서버의 열쇠가 바뀌었거나 anew 면 새로 만든다
+  async function connect(reg, key, anew) {
     var sub = await reg.pushManager.getSubscription(), old = sub && sub.options && sub.options.applicationServerKey;
-    if (sub && (!old || same(old, key))) return sub;
+    if (sub && !anew && (!old || same(old, key))) return { sub: sub };
     if (sub) { try { await sub.unsubscribe(); } catch (e) { } }
-    return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    return { sub: await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), made: true };
   }
   // 서버에 이 폰을 적는다. 결과: ok | perm 폰이 막음 | sw·sub 폰에서 연결을 만들지 못함 | net 인터넷 | login 로그인 풀림 | server 서버가 보낼 수 없음
   function bad(a) { return a.st === 401 ? 'login' : a.st >= 400 && a.st !== 429 && (a.st < 500 || a.st === 501) ? 'server' : 'net'; }
   async function enrol(k) {
-    var me = tok(), reg = null, sub, a;
+    var me = tok(), reg = null, c, a, l, i;
     if (perm() !== 'granted') return 'perm';
     k = k ? await k : { st: 0 };
     if (k.st !== 200) k = await ask('key');
     if (k.st !== 200 || !k.j.key) return bad(k);
     try { reg = await worker(); } catch (e) { }
     if (!reg) return 'sw';
-    try { sub = (await connect(reg, bytes(k.j.key))).toJSON(); } catch (e) { return 'sub'; }
-    a = await ask('sub', { sub: { endpoint: sub.endpoint, keys: sub.keys }, app: g.location.origin + g.location.pathname, os: phone() });
-    if (a.st !== 200) return bad(a);
-    put({ last: a.j.last || null }); known = me;
+    for (i = 0; i < 2; i++) {
+      try { c = await connect(reg, bytes(k.j.key), i); l = c.sub.toJSON(); } catch (e) { return 'sub'; }
+      a = await ask('sub', { sub: { endpoint: l.endpoint, keys: l.keys }, app: g.location.origin + g.location.pathname, os: phone() });
+      if (a.st !== 200) return bad(a);
+      l = a.j.last || null;
+      // 마지막 알림을 폰 회사의 알림 서버가 거절했다(이 연결은 끝났거나 이 서버의 것이 아니다). 같은 연결을 또 적으면 다음 알림도 오지 않으므로 새로 만들어 적는다. 거절 한 번에 한 번만
+      if (c.made || !l || [401, 403, 404, 410].indexOf(Number(l.st)) < 0 || st.redo === l.at) break;
+      put({ redo: l.at });
+    }
+    put({ last: l }); known = me;
     return 'ok';
   }
   // 앱을 열 때마다, 그리고 서버가 이 폰을 잊었다고 할 때 다시 적는다(브라우저가 알림 연결을 말없이 바꾸거나 지우는 일이 있다)
@@ -279,10 +285,18 @@
     if (!live()) return no(perm() === 'denied' ? 'denied' : 'server');
     if (NG.M.live()) return no('lesson');   // 화면을 끄라고 하면 수업 녹음이 끊긴다
     if (Date.now() - trying < 14000) return { ok: true, msg: '' };
-    var was = st.last && st.last.at, a;
-    trying = Date.now(); trial = '10초 뒤에 시험 알림을 보냅니다. 지금 화면을 끄세요.'; draw();
+    var a, h = '', was;
+    trying = Date.now(); trial = '시험 알림을 준비하고 있습니다. 화면을 그대로 두세요.'; draw();
     a = await ask('test', { wait: 10 });
-    if (a.st !== 200) { trying = 0; trial = ''; draw(); return no(bad(a)); }
+    if (a.st === 200 && a.j.sub === false) {   // 서버가 이 폰을 잊었다(앞의 알림이 거절된 때): 다시 적고 한 번 더 부탁한다
+      await sync(); h = health === 'ok' ? '' : health;
+      if (!h) a = await ask('test', { wait: 10 });
+      if (!h && a.st === 200 && a.j.sub === false) h = 'server';
+    }
+    if (a.st !== 200) h = bad(a);
+    if (h) { trying = 0; trial = ''; draw(); return no(h); }
+    // 서버가 맡은 뒤에야 화면을 끄라고 한다: 먼저 끄면 폰이 앱을 재워 부탁이 나가지 못할 수 있다
+    was = st.last && st.last.at; trying = Date.now(); trial = '10초 뒤에 시험 알림을 보냅니다. 지금 화면을 끄세요.'; draw();
     setTimeout(function () {
       if (!st.on) return;
       sync().then(function () { trial = st.last && st.last.at !== was && !lastBad() ? '시험 알림을 보냈습니다. 폰이나 워치에 오지 않았으면 아래 순서를 확인하세요.' : ''; draw(); });

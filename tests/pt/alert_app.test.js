@@ -29,7 +29,7 @@ const BASE = 'https://app.example/x/pt/';
 /* 한 폰. o: ua, touch, alone(홈 화면 아이콘), perm, push(서버의 판, -1 이면 아직 모름), store(저장해 둔 설정), token, native, inapp, noPush */
 function phone(o) {
   o = Object.assign({ ua: UA.android, touch: 5, alone: false, perm: 'granted', push: 1, token: 'tok-1' }, o);
-  const S = { now: 1766600000000, timers: [], sent: [], log: [], els: {}, shown: [], closed: [], net: 'ok', beacon: true, replies: {}, store: {}, asked: 0, subs: [], unsubs: 0, live: null };
+  const S = { now: 1766600000000, timers: [], sent: [], log: [], els: {}, shown: [], closed: [], net: 'ok', beacon: true, replies: {}, store: {}, asked: 0, subs: [], unsubs: 0, live: null, made: 0 };
   if (o.store) S.store.ngpt_alert = JSON.stringify(o.store);
   // 녹음기: 끊긴 동안 공백이 실제 시간만큼 는다(rec.js 의 gapMs 와 같다)
   const rec = { on: false, tap: false, gap: 0, since: 0 };
@@ -47,7 +47,7 @@ function phone(o) {
       subscribe: async (x) => { if (S.subFail) { const e = new Error('x'); e.name = 'AbortError'; throw e; } S.subs.push(Array.from(x.applicationServerKey)); S.sub = mkSub(x.applicationServerKey); return S.sub; }
     }
   };
-  const mkSub = S.mkSub = (key) => ({ options: { applicationServerKey: Uint8Array.from(key).buffer }, unsubscribe: async () => { S.unsubs++; S.sub = null; return true; }, toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', expirationTime: null, keys: { p256dh: 'P', auth: 'A' } }) });
+  const mkSub = S.mkSub = (key) => { const id = ++S.made; return { options: { applicationServerKey: Uint8Array.from(key).buffer }, unsubscribe: async () => { S.unsubs++; S.sub = null; return true; }, toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/' + id, expirationTime: null, keys: { p256dh: 'P', auth: 'A' } }) }; };
   const heard = [];
   S.swSay = (d, port) => heard.forEach((f) => f({ data: d, ports: port ? [port] : [] }));
   const take = (via, u, body) => { const b = JSON.parse(body); S.sent.push(Object.assign({ via, at: S.now }, b)); S.log.push(b.op + (b.why ? ':' + b.why : '')); assert.strictEqual(u, 'https://store.example/pt-push'); return b; };
@@ -286,7 +286,7 @@ async function lesson(o) {
     assert.strictEqual(S.log[0], 'ask-permission', '누른 그 자리에서 폰에 먼저 묻는다'); assert.strictEqual(S.A.on(), p, '두 번 눌러도 한 번만'); assert.strictEqual(S.asked, 1);
     await S.adv(5000); S.answer('granted'); const r = await p; assert.deepStrictEqual(plain(r), { ok: true, msg: '녹음 끊김 알림을 켰습니다. 설정에서 시험 알림을 보내 보세요.' });
     assert.deepStrictEqual(S.sent.map((x) => x.op), ['key', 'sub']); assert.deepStrictEqual(S.subs, [KEYB], '서버의 열쇠로 연결한다');
-    const b = S.sent[1]; assert.deepStrictEqual([b.sub, b.app, b.os, b.t], [{ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'P', auth: 'A' } }, BASE, 'android', 'tok-1']);
+    const b = S.sent[1]; assert.deepStrictEqual([b.sub, b.app, b.os, b.t], [{ endpoint: 'https://fcm.googleapis.com/fcm/send/1', keys: { p256dh: 'P', auth: 'A' } }, BASE, 'android', 'tok-1']);
     assert(/^[A-Za-z0-9_-]{16,64}$/.test(b.dev)); assert(b.dev === S.sent[0].dev && S.st().dev === b.dev && S.st().on === 1);
     assert(JSON.stringify(S.st()).indexOf('tok-1') < 0, '로그인 토큰은 저장하지 않는다'); assert(S.sent.every((x) => JSON.stringify(x).length < 6000));
     ok('켜기: 폰에 먼저 묻고, 열쇠를 받아 연결하고, 서버에 적는다');
@@ -314,12 +314,26 @@ async function lesson(o) {
 
   // ---------- 앱을 열 때 ----------
   {
-    const S = phone({ store: ON }); S.sub = S.mkSub(KEYB); S.replies.sub = { status: 200, j: { ok: 1, last: { st: 410, at: Date.UTC(2026, 11, 25, 5, 3), kind: 'cut' } } }; S.A.boot(); await S.adv(10);
+    const S = phone({ store: ON }); S.sub = S.mkSub(KEYB); S.replies.sub = { status: 200, j: { ok: 1, last: { st: 503, at: Date.UTC(2026, 11, 25, 5, 3), kind: 'cut' } } }; S.A.boot(); await S.adv(10);
     assert.deepStrictEqual(S.sent.map((x) => x.op), ['key', 'sub']); assert.strictEqual(S.subs.length, 0, '열쇠가 같으면 있던 연결을 그대로 쓴다'); assert(/마지막 알림을 보내지 못했습니다\(12\/25\([월화수목금토일]\) \d\d:\d\d\)/.test(S.A.setCard()));
     S.replies.sub = { status: 200, j: { ok: 1, last: { st: 201, at: 5, kind: 'cut' } } }; await S.A.sync(); assert(!/보내지 못했습니다/.test(S.A.setCard()));
     const T = phone({ store: ON }); T.sub = T.mkSub([1, 2, 3, 4]); T.A.boot(); await T.adv(10); assert.strictEqual(T.unsubs, 1); assert.deepStrictEqual(T.subs, [KEYB], '서버의 열쇠가 바뀌었으면 새로 연결한다');
     const U = phone({ store: ON, token: '' }); U.A.boot(); await U.adv(10); assert.strictEqual(U.sent.length, 0); U.token = 'tok-2'; await U.lesson(); await U.adv(10); assert.deepStrictEqual(U.sent.map((x) => x.op).sort(), ['beat', 'key', 'sub'], '나중에 로그인했으면 수업을 시작할 때 적는다'); assert(U.sent.every((x) => x.t === 'tok-2'));
     ok('앱을 열 때 연결을 견주어 다시 적고, 마지막 알림이 실패했으면 설정 화면에 적는다');
+  }
+  {
+    // 폰 회사의 알림 서버가 거절한 연결(끝났거나 다른 열쇠의 것)을 다시 적으면 다음 알림도 오지 않는다
+    const to = (S) => S.ops('sub').map((x) => x.sub.endpoint.slice(-1)), at = 1766600001000;
+    for (const st of [401, 403, 404, 410]) {
+      const S = phone({ store: ON }); S.sub = S.mkSub(KEYB); S.replies.sub = { status: 200, j: { ok: 1, last: { st, at, kind: 'cut' } } }; S.A.boot(); await S.adv(10);
+      assert.deepStrictEqual([to(S), S.unsubs, S.subs], [['1', '2'], 1, [KEYB]], '새로 만들어 적는다 ' + st); assert(/마지막 알림을 보내지 못했습니다/.test(S.A.setCard()));
+      S.sent = []; await S.A.sync(); assert.deepStrictEqual([to(S), S.unsubs], [['2'], 1], '같은 거절로 또 만들지 않는다'); S.sent = []; const T = phone({ store: S.st() }); T.made = 1; T.sub = T.mkSub(KEYB); T.replies.sub = S.replies.sub; T.A.boot(); await T.adv(10); assert.deepStrictEqual([to(T), T.unsubs], [['2'], 0], '앱을 다시 열어도');
+      S.replies.sub = { status: 200, j: { ok: 1, last: { st, at: at + 9, kind: 'cut' } } }; await S.A.sync(); assert.deepStrictEqual([to(S), S.unsubs], [['2', '3'], 2], '그 뒤에 또 거절당했으면 다시 만든다');
+    }
+    const N = phone({ store: ON }); N.replies.sub = { status: 200, j: { ok: 1, last: { st: 410, at, kind: 'cut' } } }; N.A.boot(); await N.adv(10); assert.deepStrictEqual([to(N), N.unsubs], [['1'], 0], '브라우저가 이미 지워 방금 새로 만든 것은 그대로 쓴다');
+    for (const st of [201, 0, 429, 500]) { const S = phone({ store: ON }); S.sub = S.mkSub(KEYB); S.replies.sub = { status: 200, j: { ok: 1, last: { st, at, kind: 'cut' } } }; S.A.boot(); await S.adv(10); assert.deepStrictEqual([to(S), S.unsubs], [['1'], 0], '잠깐의 실패로는 바꾸지 않는다 ' + st); }
+    const F = phone({ store: ON }); F.sub = F.mkSub(KEYB); F.subFail = true; F.replies.sub = { status: 200, j: { ok: 1, last: { st: 410, at, kind: 'cut' } } }; F.A.boot(); await F.adv(10); assert(/알림 연결이 끊어졌습니다/.test(F.A.setCard()) && /확인 필요/.test(F.A.barLine()), '새로 만들지 못했으면 켜짐이라고 하지 않는다'); F.subFail = false; F.sent = []; await F.A.sync(); assert.deepStrictEqual(to(F), ['2']); assert(/켜짐/.test(F.A.barLine()));
+    ok('알림 서버가 거절한 연결은 새로 만들어 적는다(거절 한 번에 한 번). 잠깐의 실패로는 바꾸지 않는다');
   }
   {
     const S = await lesson(); S.replies.beat = { status: 200, j: { ok: 1, sub: false } }; await S.adv(65000); const k = S.ops('sub').length; assert(k === 1 || k === 2, String(k)); S.replies.beat = null; S.sent = []; await S.adv(30000); assert.strictEqual(S.ops('sub').length, 0);
@@ -335,6 +349,11 @@ async function lesson(o) {
     S.replies.sub = { status: 200, j: { ok: 1, last: { st: 201, at: 99, kind: 'test' } } }; await S.adv(15000); assert(/시험 알림을 보냈습니다/.test(S.A.setCard()));
     S.replies.sub = { status: 200, j: { ok: 1, last: { st: 0, at: 100, kind: 'test' } } }; await S.A.test(); await S.adv(15000); assert(/마지막 알림을 보내지 못했습니다/.test(S.A.setCard()) && !/시험 알림을 보냈습니다/.test(S.A.setCard()));
     S.net = 'down'; const f = await S.A.test(); assert(!f.ok && /연결하지 못했습니다/.test(f.msg)); assert(!/지금 화면을 끄세요/.test(S.A.setCard())); S.net = 'ok';
+    // 앞의 알림이 거절되어 서버가 이 폰을 잊은 때: 진짜 서버는 {ok:0, st:0, sub:false} 로 답한다
+    await S.adv(15000); let miss = 1; S.sent = []; S.replies.test = () => ({ status: 200, j: miss-- > 0 ? { ok: 0, st: 0, sub: false } : { ok: 1 } }); let seen = []; const f0 = S.box.fetch; S.box.fetch = (u, i) => { seen.push(/지금 화면을 끄세요/.test(S.A.setCard())); return f0(u, i); };
+    const again = await S.A.test(); assert(again.ok); assert.deepStrictEqual(S.sent.map((x) => x.op), ['test', 'key', 'sub', 'test'], '다시 적고 한 번 더 부탁한다'); assert(seen.every((x) => !x), '서버가 맡기 전에는 화면을 끄라고 하지 않는다'); assert(/지금 화면을 끄세요/.test(S.A.setCard()));
+    await S.adv(15000); miss = 9; S.sent = []; let z = await S.A.test(); assert(!z.ok && /저장 서버가 지금은/.test(z.msg)); assert.strictEqual(S.ops('test').length, 2, '두 번까지만'); assert(!/지금 화면을 끄세요|준비하고/.test(S.A.setCard()));
+    S.subFail = true; S.sub = null; S.sent = []; z = await S.A.test(); assert(!z.ok && /연결을 만들지 못했습니다/.test(z.msg)); assert.strictEqual(S.ops('test').length, 1); S.subFail = false; S.replies.test = null; await S.A.sync();
     S.live = { id: 's1', rec: true }; S.sent = []; const g = await S.A.test(); assert(!g.ok && /수업 중에는/.test(g.msg)); assert.strictEqual(S.sent.length, 0);
     ok('시험 알림: 10초 뒤로 부탁하고, 돌아와서 결과를 적는다. 수업 중에는 하지 않는다');
   }
