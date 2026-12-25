@@ -143,8 +143,9 @@ class Engine(
     fun kick(takeBack: Boolean) {
         if (!on || cut == "") return
         if (src == null) { retryAt = 0; backoff = 0; return }
-        // 다른 앱이 마이크를 쥐고 있을 때: 나중에 켠 쪽이 마이크를 갖는다. 사용자가 이 앱을 열었으면 다시 잡아 가져온다.
-        if (takeBack && byMute && cut == "busy") { src?.close(); src = null; retryAt = 0; backoff = 0 }
+        // 사용자가 이 앱을 열었으면 마이크를 새로 연다. 나중에 켠 쪽이 마이크를 가지므로 다른 앱이 쥐고 있던 것을 되찾고,
+        // 폰이 막아 둔 것(perm)도 앱이 화면에 있을 때 다시 허락받는다. 안드로이드 14는 막을 까닭이 없어진 뒤에도 옛 마이크를 막아 둔 채로 두는 때가 있다.
+        if (takeBack && byMute && cut != "call") { src?.close(); src = null; retryAt = 0; backoff = 0 }
     }
 
     private fun swap() {

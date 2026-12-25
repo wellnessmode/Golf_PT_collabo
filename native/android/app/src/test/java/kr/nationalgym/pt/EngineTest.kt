@@ -159,6 +159,13 @@ class EngineTest {
         eng.kick(true); run(1_000); assertEquals("", eng.snap.cut); assertEquals(2, mics.size)
     }
 
+    @Test fun `폰이 막아 둔 마이크도 앱을 열면 새로 잡고, 통화 중에는 건드리지 않는다`() {
+        start(); run(5_000); mics[0].mute("perm"); mics[0].flag = "perm"; run(20_000); assertEquals("perm", eng.snap.cut)
+        eng.kick(false); run(1_000); assertEquals("perm", eng.snap.cut); assertEquals("앱이 뒤에 있으면 그대로 기다린다", 1, mics.size)
+        eng.kick(true); run(1_000); assertEquals("", eng.snap.cut); assertEquals(2, mics.size); assertTrue(mics[0].closed); assertEquals(listOf("start", "back"), eng.snap.marks.map { it.k })
+        mics[1].mute("call"); mics[1].flag = "call"; run(3_000); assertEquals("call", eng.snap.cut); eng.kick(true); run(1_000); assertEquals("call", eng.snap.cut); assertEquals(2, mics.size)
+    }
+
     @Test fun `끊겨 있을 때 같은 녹음을 다시 켜면 마이크를 되찾는다`() {
         start(); run(5_000); mics[0].mute("busy"); mics[0].flag = "busy"; run(5_000); start(); run(1_000)
         assertEquals("", eng.snap.cut); assertEquals(2, mics.size); assertEquals(listOf("start", "back"), eng.snap.marks.map { it.k })

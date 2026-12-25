@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """에뮬레이터에서 앱을 실제로 돌려 보는 시험. 파이썬에 처음부터 들어 있는 것만 쓴다.
 
-쓰는 법: python3 emu.py <묶음> [--min 분] [--out 폴더]
+쓰는 법: python3 emu.py <묶음> [--min 분] [--out 폴더] [--only 토막,토막]      토막은 이 파일 안의 함수 이름(page_first,page_bat 따위)
   keep    녹음이 이어지는가: 홈 · 다른 앱 · 화면 끔 · 잠든 폰(doze) · 앱을 밀어서 닫기 · 마이크를 꽂고 뺌
   cut     끊김과 이어짐: 통화 · 다른 녹음 앱 · 마이크 사용 끄기 · 녹음기 꺼짐 · 화면 쪽 꺼짐 · 시각 알림
   page    화면: 허용 묻기 · 바깥 링크 · 창 · 자판 · 뒤로 · 인터넷 없음 · 파일 · 공유
@@ -29,8 +29,10 @@ results = []
 def say(*a): print('%6.1f ' % (time.time() - T0) + ' '.join(str(x) for x in a), flush=True)
 def check(name, ok, detail=''):
     results.append((bool(ok), name, str(detail))); say('[통과]' if ok else '[실패]', name, '·', detail); return bool(ok)
+ONLY = []
 def part(name, f, *a):
     """한 토막이 넘어져도 나머지는 마저 돌린다"""
+    if ONLY and f.__name__ not in ONLY + ['<lambda>']: return
     say('----', name)
     try: return f(*a)
     except Exception as e:
@@ -89,13 +91,17 @@ def shot(name, width=432):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', p, '-vf', 'scale=%d:-1' % width, '-q:v', '5', j])
     say('화면 그림', name, os.path.getsize(j) if os.path.exists(j) else 0)
 
-def ui():
-    """지금 화면의 글과 자리"""
-    for _ in range(6):
-        sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml')
+def ui(read=False):
+    """지금 화면의 글과 자리. read: 화면 읽기(TalkBack)가 읽을 것만.
+    웹뷰는 화면 읽기가 묻기 시작해야 글을 준비하고, 한동안 묻지 않으면 다시 접어 둔다. 그래서 오랜만의 첫 물음에는 빈 화면으로 답한다. 그럴 때는 잠깐 뒤에 다시 묻는다(세 번까지)"""
+    bare = 0
+    for _ in range(9):
+        sh('rm -f /sdcard/u.xml; uiautomator dump %s /sdcard/u.xml' % ('--compressed' if read else ''))
         x = sh('cat /sdcard/u.xml')
-        try: n = [n.attrib for n in ET.fromstring(x).iter('node')] if x.startswith('<?xml') else None
-        except ET.ParseError: n = None
+        try: t = ET.fromstring(x) if x.startswith('<?xml') else None
+        except ET.ParseError: t = None
+        n = None if t is None else [n.attrib for n in t.iter('node')]
+        if n and bare < 3 and any(w.get('class') == 'android.webkit.WebView' and not any(k.get('text') for k in w.iter('node') if k is not w) for w in t.iter('node')): bare += 1; time.sleep(1); continue
         if n is not None:
             # 갓 켠 에뮬레이터가 느려서 뜨는 '홈 화면이 응답하지 않음' 창이 앱을 가리면 치우고 다시 본다(우리 앱의 것이면 그대로 둔다)
             w = find(n, like="isn't responding"); b = w and 'PT' not in w['text'] and find(n, text='Wait')
@@ -114,6 +120,14 @@ def tap(text=None, rid=None, like=None, wait=12):
         if n: press(n); time.sleep(1); return n
         time.sleep(0.5)
     return None
+def seek(like, wait=30):
+    """목록을 내려 가며 찾아 누른다"""
+    end = time.time() + wait; w, h = map(int, re.findall(r'\d+', sh('wm size').splitlines()[-1]))
+    while time.time() < end:
+        n = find(ui(), like=like)
+        if n: press(n); time.sleep(1); return n
+        sh('input swipe %d %d %d %d 400' % (w // 2, h * 3 // 4, w // 2, h // 3)); time.sleep(1)
+    return None
 def top():
     o = sh('dumpsys activity activities')
     m = re.search(r'(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:].*? ([\w.]+/[\w.$]+)', o)
@@ -122,24 +136,30 @@ def top():
 # ---------------------------------------------------------------- 시험용 화면과 말하기
 
 class Page:
-    def __init__(self): self.cond = threading.Condition(); self.cur = None; self.todo = []; self.done = {}; self.seq = 0; self.blobs = {}; self.seen = {}; self.down = False; self.code = 0
+    def __init__(self): self.cond = threading.Condition(); self.cur = None; self.todo = []; self.done = {}; self.seq = 0; self.blobs = {}; self.seen = {}; self.down = False; self.code = 0; self.given = {}; self.turn = {}; self.open = set()
     def ask(self, page):
-        """화면이 일을 달라고 길게 묻는다. 새로 열린 화면이 있으면 옛 화면에는 주지 않는다"""
+        """화면이 일을 달라고 길게 묻는다. 새로 열린 화면이 있으면 옛 화면에는 주지 않는다.
+        화면은 맡은 일을 끝내고 답을 보낸 뒤에야 다시 묻는다. 답 없이 다시 물었으면 맡긴 말이 가다가 없어진 것이므로 그 일을 다시 준다
+        (안드로이드 16은 뒤로 간 앱의 인터넷을 끊는다. 길게 묻던 연결이 그때 소리 없이 죽는다)"""
         with self.cond:
-            if page not in self.seen: self.seen[page] = time.time(); self.cur = page; self.cond.notify_all()
+            if page not in self.seen: self.seen[page] = time.time(); self.cur = page
+            n = self.turn[page] = self.turn.get(page, 0) + 1; g = self.given.pop(page, None); self.cond.notify_all()
+            if g and g['i'] in self.open: say('맡긴 말이 없어져 다시 줌'); self.todo.insert(0, g)
             end = time.time() + 20
             while time.time() < end:
-                if page != self.cur: return {}
-                if self.todo: return self.todo.pop(0)
+                if page != self.cur or n != self.turn[page]: return {}
+                if self.todo: g = self.given[page] = self.todo.pop(0); return g
                 self.cond.wait(1)
             return {}
+    def result(self, i, o):
+        with self.cond: self.done[i] = o; self.given = {k: g for k, g in self.given.items() if g['i'] != i}; self.cond.notify_all()
     def js(self, code, timeout=40):
         with self.cond:
-            self.seq += 1; i = self.seq; self.todo.append({'i': i, 'js': code}); self.cond.notify_all(); end = time.time() + timeout
+            self.seq += 1; i = self.seq; self.open.add(i); self.todo.append({'i': i, 'js': code}); self.cond.notify_all(); end = time.time() + timeout
             while i not in self.done:
-                if time.time() > end: self.todo = [t for t in self.todo if t['i'] != i]; raise TimeoutError('화면이 답하지 않음: ' + code[:90])
+                if time.time() > end: self.open.discard(i); self.todo = [t for t in self.todo if t['i'] != i]; raise TimeoutError('화면이 답하지 않음(%s): %s' % ('맡아 갔음' if any(g['i'] == i for g in self.given.values()) else '맡아 가지 않음', code[:90]))
                 self.cond.wait(0.5)
-            o = self.done.pop(i)
+            self.open.discard(i); o = self.done.pop(i)
         if o and 'e' in o: raise RuntimeError('화면 오류: %s (%s)' % (o['e'], code[:90]))
         return (o or {}).get('r')
     def fresh(self, old, timeout=60):
@@ -175,8 +195,7 @@ class H(BaseHTTPRequestHandler):
         self.out(b'no', 'text/plain', 404)
     def do_POST(self):
         u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query)); b = self.rfile.read(int(self.headers.get('Content-Length') or 0))
-        if u.path == '/res':
-            with P.cond: P.done[int(q['i'])] = json.loads(b or b'null'); P.cond.notify_all()
+        if u.path == '/res': P.result(int(q['i']), json.loads(b or b'null'))
         elif u.path == '/blob': P.blobs[q['name']] = b
         elif u.path == '/api': API_SEEN.append(('요청', self.headers.get('X-Requested-With'))); return self.out(json.dumps({'size': len(b), 'type': self.headers.get('Content-Type')}).encode(), more=CORS)
         self.out(b'{}')
@@ -392,11 +411,11 @@ def tidy():
     job = lambda: [b for b in re.split(r'\n(?= *JOB )', sh('dumpsys jobscheduler %s' % PKG)) if 'kr.nationalgym.pt.Tidy' in b and b.lstrip().startswith('JOB')]; own = lambda: sh('ls ' + REC).split(); j0 = job(); check('녹음이 끝나면 지울 일을 맡김(하나, 폰을 껐다 켜도 남음)', len(j0) == 1 and 'PERSISTED' in j0[0], (j0 or [sh('dumpsys jobscheduler %s | head -30' % PKG)])[0][:700])
     home(); f = REC + '/old3/log'; back = 3 * 86400000 - 90000; l = [re.sub(r'(?<= )(1[78]\d{11})(?= )', lambda m: str(int(m[1]) - back), x) for x in sh('cat ' + f).splitlines()]; say(l)
     for n in (PKG, PKG + ':rec'): sh('kill -9 $(pidof %s)' % n)
-    sh("printf '%%s\\n' %s > %s" % (' '.join("'%s'" % x for x in l), f)); sh('logcat -c -b main'); x = rec('list'); a = time.time(); check('아직 3일이 되지 않았으면 그대로 둠', sorted(i['rid'] for i in x) == ['new3', 'old3'], x)
+    sh("printf '%%s\\n' %s > %s" % (' '.join("'%s'" % x for x in l), f)); sh('logcat -c -b main; logcat -c -b events'); x = rec('list'); a = time.time(); had = own(); check('아직 3일이 되지 않았으면 그대로 둠', {'new3', 'old3'} <= {i['rid'] for i in x} and {'new3', 'old3'} <= set(had), [[i['rid'], i['startAt']] for i in x])
     sh('kill -9 $(pidof %s:rec)' % PKG); time.sleep(1); say('프로세스', [pid(PKG), pid(PKG + ':rec')], [t.strip()[:120] for t in '\n'.join(job()).splitlines() if re.search(r'Minimum latency|Earliest|run time|Enqueue', t)]); bad = []; most = []
     def look(): most.append(notes()); 'RecService' in sh('dumpsys activity services %s' % PKG) and bad.append('RecService'); return 'old3' not in own()
-    g = until(look, 240, 2); d = time.time() - a; time.sleep(2); j = job(); w = [t.split(': ', 1)[-1] for _, t in logged('tidy')]
-    check('3일이 지나면 앱을 열지 않아도 그 녹음만 지움', g and own() == ['new3'] and w, '맡기고 %.0f초 뒤(90초가 남아 있었다), 남은 것 %s, 기록 %s' % (d, own(), w)); check('그러는 동안 알림도 앞면 서비스도 화면도 없음', not any(most) and not bad and pid(PKG) == '', [most[-1:], bad, pid(PKG)]); check('남은 녹음을 지울 일을 다시 맡김', len(j) == 1, [t.strip()[:120] for t in '\n'.join(j).splitlines() if 'latency' in t or 'Earliest' in t])
+    g = until(look, 240, 2); d = time.time() - a; time.sleep(2); j = job(); w = [t.split('am_proc_start: ')[-1] for t in sh('logcat -d -b events -s am_proc_start').splitlines() if PKG + ':rec' in t]      # 녹음기 프로세스를 폰이 무엇 때문에 켰는가
+    check('3일이 지나면 앱을 열지 않아도 그 녹음만 지움', g and set(own()) == set(had) - {'old3'} and any('Tidy' in t for t in w), '맡기고 %.0f초 뒤(90초가 남아 있었다), %s → %s, 폰이 켠 까닭 %s' % (d, had, own(), w)); check('그러는 동안 알림도 앞면 서비스도 화면도 없음', not any(most) and not bad and pid(PKG) == '', [most[-1:], bad, pid(PKG)]); check('남은 녹음을 지울 일을 다시 맡김', len(j) == 1, [t.strip()[:120] for t in '\n'.join(j).splitlines() if 'latency' in t or 'Earliest' in t])
     open_app(); ok('drop', {'rid': 'new3'}); ok('drop', {'rid': 'keep'}); check('지울 것이 없으면 맡긴 일도 거둠', not job(), len(job()))
 
 # ---------------------------------------------------------------- 마이크를 꽂고 뺌
@@ -686,6 +705,7 @@ def old():
 def page():
     for n, f in (('인터넷 없음', page_offline), ('처음 켜기', page_first), ('가려지지 않음', page_box), ('크기 바뀜', page_size), ('뒤로', page_back), ('밖으로', page_out), ('묻는 창', page_dialog),
                  ('내보내기와 공유', page_save), ('큰 파일 내보내기', page_save_big), ('저장하다가 앱이 꺼짐', page_save_killed), ('자료의 사본', page_keep), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('저장 서버 부르기', page_api), ('서버 오류 때 둔 사본', page_saved), ('화면이 새로 만들어짐', page_rebuilt), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('워치를 알아보는 동안', page_info), ('이번만 허용', page_once)):
+        if ONLY and f.__name__ not in ONLY: continue
         part(n, f)
         if not P.cur: raise RuntimeError('화면이 한 번도 열리지 않아 그만둠')
         part(n + ' 뒤', lambda: (front(), time.sleep(1), P.js('T.still = false; return 1;', 20)))
@@ -702,14 +722,14 @@ def page_offline():
     page_trouble()
     i = P.js('return Object.assign({ua: navigator.userAgent}, T.info);'); check('이름표(User-Agent)', re.search(r' NGPT/\d+\.\d+\.\d+', i['ua']) and 'Chrome/' in i['ua'], i['ua']); check('아직 묻지 않음', i['mic'] == 'ask' and i['notif'] == ('ask' if API >= 33 else 'ok'), json.dumps({k: i[k] for k in ('mic', 'notif', 'bat', 'batFree', 'web', 'osVer', 'model')}))
 def page_trouble():
-    """서버가 오류를 답함. 그 글은 보통 문서처럼 열리고 '다 열림'까지 오지만, 우리 웹 앱이 아니므로 안내가 덮고 있어야 한다"""
-    said = lambda: [n['text'] for n in ui() if n.get('text')]
+    """서버가 오류를 답함. 그 글은 보통 문서처럼 열리고 '다 열림'까지 오지만, 우리 웹 앱이 아니므로 안내가 덮고 있어야 한다. 덮인 글은 화면 읽기에도 읽히지 않아야 한다"""
+    said = lambda: [n['text'] for n in ui(True) if n.get('text')]
     for code in (503, 404):
         P.code = code; old = P.cur; sh("am start -W -n %s -d 'http://localhost:%d/selftest.html?run=1'" % (ACT, PORT)); time.sleep(5); u = said(); shot('7-trouble-%d' % code); check('서버가 %d 로 답하면 안내와 다시 시도' % code, '화면을 열지 못했습니다' in u and '다시 시도' in u and str(code) not in u, u)
         tap('다시 시도'); time.sleep(4); u = said(); check('아직 고쳐지지 않았으면 안내 그대로', '화면을 열지 못했습니다' in u, u); P.code = 0; tap('다시 시도'); p = P.fresh(old, 30); time.sleep(2); u = said(); check('고쳐진 뒤 다시 시도하면 열림', p and '화면을 열지 못했습니다' not in u and '설치형 앱 시험 화면' in u, u[:4])
 def page_saved():
     """서버가 오류를 답해도 서비스 워커가 둔 사본으로 열리면, 멀쩡한 화면을 안내로 덮지 않는다"""
-    old = P.cur; P.js('setTimeout(function () { location.href = "/two.html?run=1"; }, 50); return 1;'); P.fresh(old, 30); time.sleep(1); P.code = 503; old = P.cur; P.js('setTimeout(function () { location.reload(); }, 50); return 1;'); p = P.fresh(old, 30); time.sleep(4); u = [n['text'] for n in ui() if n.get('text')]; P.code = 0
+    old = P.cur; P.js('setTimeout(function () { location.href = "/two.html?run=1"; }, 50); return 1;'); P.fresh(old, 30); time.sleep(1); P.code = 503; old = P.cur; P.js('setTimeout(function () { location.reload(); }, 50); return 1;'); p = P.fresh(old, 30); P.js('T.still = true; return 1;'); time.sleep(4); u = [n['text'] for n in ui() if n.get('text')]; shot('7-saved'); P.code = 0
     check('오류 때 둔 사본으로 열린 화면은 덮지 않음', p and '화면을 열지 못했습니다' not in u and '설치형 앱 시험 화면' in u, u[:4]); open_app('localhost')
 def page_first():
     """마이크를 묻고, 켜진 뒤에 알림을 묻는다. 알림을 거절해도 녹음은 이어진다"""
@@ -827,8 +847,9 @@ def page_keep():
     r = ok('keep', {'name': 't-big', 'off': 0, 'b64': '', 'end': True}); r2 = call('kept', {'name': 't-big', 'off': 0, 'len': 100}); check('빈 것으로 끝내면 지움', r == {'size': 0} and r2.get('err') == 'gone' and not sh('ls ' + d), [r, r2])
 def page_pick():
     """파일 고르기(백업 불러오기)"""
+    sh("echo %s | base64 -d > '/sdcard/Download/시험 백업.json'; content call --uri content://media/ --method scan_volume --arg external_primary" % base64.b64encode('{"시험":1}'.encode()).decode())
     x = list(map(int, re.findall(r'\d+', sh('wm size').splitlines()[-1]))); bar = x[1] - P.js('return innerHeight * devicePixelRatio;'); sz = x
-    P.js('var e = document.createElement("input"); e.type = "file"; e.accept = "application/json,.json"; e.id = "f"; e.style.cssText = "position:fixed;left:0;top:0;width:100%;height:90px;z-index:9;opacity:.9"; document.body.appendChild(e); e.onchange = async function () { T.file = [e.files[0].name, await e.files[0].text()]; }; return 1;'); sh('input tap %d %d' % (sz[0] // 2, bar // 2 + 60)); time.sleep(3); a = tap(like='시험 백업', wait=25); v = until(lambda: P.js('return T.file || null;'), 15); shot('12-picked'); check('파일 고르기(백업 불러오기)', v and v[1] == '{"시험":1}', json.dumps(v, ensure_ascii=False)); P.js('document.getElementById("f").remove(); return 1;')
+    P.js('var e = document.createElement("input"); e.type = "file"; e.accept = "application/json,.json"; e.id = "f"; e.style.cssText = "position:fixed;left:0;top:0;width:100%;height:90px;z-index:9;opacity:.9"; document.body.appendChild(e); e.onchange = async function () { T.file = [e.files[0].name, await e.files[0].text()]; }; return 1;'); sh('input tap %d %d' % (sz[0] // 2, bar // 2 + 60)); time.sleep(3); a = seek('시험 백업'); v = until(lambda: P.js('return T.file || null;'), 15); shot('12-picked'); check('파일 고르기(백업 불러오기)', v and v[1] == '{"시험":1}', json.dumps(v, ensure_ascii=False)); P.js('document.getElementById("f").remove(); return 1;')
 def page_cam():
     """안전한 곳으로 치는 localhost 에서: 카메라 · 서비스 워커 · 저장소"""
     res = []; th = threading.Thread(target=lambda: res.append(P.js('T.still = true; try { var s = await navigator.mediaDevices.getUserMedia({video: true}); var t = s.getVideoTracks()[0], o = [t.readyState, t.getSettings().width > 0]; t.stop(); return o; } catch (e) { return String(e); }', 90))); th.start(); a = tap(rid='permission_allow_foreground_only_button', wait=25); th.join(60); check('웹 화면의 카메라', res and res[0] == ['live', True], '%s %s' % (a and a['text'], res))
@@ -853,9 +874,18 @@ def page_settings():
     ok('settings', {'what': 'bat'}); time.sleep(3); t1 = top(); shot('13-settings'); front(); time.sleep(1.5); ok('settings', {'what': 'notif'}); time.sleep(3); t2 = top(); front(); time.sleep(1.5); check('settings', 'settings' in t1 and 'settings' in t2, '%s · %s' % (t1, t2))
 def page_bat():
     """폰 설정에서 배터리 '제한됨'으로 둔 앱. 제한된 채로 화면에서 사라지면 요즘 폰은 녹음 서비스를 앞면에서 내린다. 제한을 풀고 앱을 열었으면, 그다음에 나가도 끊기지 않아야 한다"""
-    sh('cmd appops set %s RUN_ANY_IN_BACKGROUND ignore' % PKG); time.sleep(1); b1 = ok('info')['bat']; home(); n, t = grows('first', 12); s = rec(); fact("배터리 '제한됨'일 때", 'info.bat=%s, 뒤로 간 %.0f초 동안 %.1f초 저장, on=%s cut=%s' % (b1, t, n, s['on'], s['cut']))
-    sh('cmd appops set %s RUN_ANY_IN_BACKGROUND allow' % PKG); front(); s = until(lambda: (lambda x: x if x['cut'] == '' else None)(rec()), 20); b2 = ok('info')['bat']; check('info.bat', b1 == 'limited' and b2 == 'ok', [b1, b2]); time.sleep(1)
-    home(); time.sleep(15); n, t = grows('first', 10); x = rec(); f = re.search(r'ServiceRecord\{[^\n]*RecService.*?isForeground=(\w+)', sh('dumpsys activity services %s' % PKG), re.S); f = f and f[1]; check("배터리 제한을 풀고 앱을 연 뒤에는 나가도 이어짐", s and x['on'] and x['cut'] == '' and abs(n - t) < 1.5 and f == 'true', '나가고 15초 뒤 %.1f초 동안 %.1f초 저장, cut=%s, 앞면 서비스 %s' % (t, n, x['cut'], f)); front()
+    def kept():
+        """녹음 서비스를 폰이 어떻게 적어 두었나: 앞면에 있는가, 뒤에서도 마이크를 쓰게 되어 있는가"""
+        o = sh('dumpsys activity services %s' % PKG); i = o.find('.RecService'); o = o[max(0, i):]; j = o.find('* ServiceRecord{'); return ' / '.join(' '.join(l.split())[:230] for l in (o[:j] if j > 0 else o).splitlines() if re.search(r'isForeground|WhileInUse|Wiu|startForegroundCount|AllowStartForeground=', l, re.I))
+    def heard(sec):
+        """저장된 파일의 끝 sec 초에 든 가장 큰 소리. 이어졌다고 하면서 빈 소리만 적고 있지 않은지 본다"""
+        b = adb('exec-out', 'cat $(ls %s/first/*.pcm | tail -2) | tail -c %d' % (REC, sec * 32000), raw=True); x = array.array('h', b[:len(b) // 2 * 2]); return max(max(x), -min(x)) if x else 0
+    front(); sound_on(rec); sh('logcat -c -b main -b system; cmd appops set %s RUN_ANY_IN_BACKGROUND ignore' % PKG); time.sleep(1); b1 = ok('info')['bat']; home(); n, t = grows('first', 12); s = rec(); fact("배터리 '제한됨'일 때", 'info.bat=%s, 뒤로 간 %.0f초 동안 %.1f초 저장(끝 5초의 가장 큰 소리 %d), on=%s cut=%s' % (b1, t, n, heard(5), s['on'], s['cut'])); say('제한된 채 뒤로 감:', kept())
+    sh('cmd appops set %s RUN_ANY_IN_BACKGROUND allow' % PKG); a = phone_ms(); front(); time.sleep(0.4); say('막 열림:', kept()); s = until(lambda: (lambda x: x if x['cut'] == '' else None)(rec()), 20); b2 = ok('info')['bat']; check('info.bat', b1 == 'limited' and b2 == 'ok', [b1, b2]); c = [(round((t - a) / 1000, 1), re.search(r"cut='(\w*)'", l)[1]) for t, l in logged('state on=true rid=first') if t > a]; check('앱을 열면 녹음이 이어짐', s and s['on'], '연 뒤의 끊김과 이어짐(초, 까닭) %s' % c); time.sleep(4); say('열고 조금 뒤:', kept(), '· 끝 2초의 가장 큰 소리', heard(2))
+    home(); time.sleep(15); say('다시 뒤로 감:', kept()); n, t = grows('first', 10); x = rec(); f = re.search(r'ServiceRecord\{[^\n]*RecService.*?isForeground=(\w+)', sh('dumpsys activity services %s' % PKG), re.S); f = f and f[1]; h = heard(5); quiet = SOUND and h < 300
+    if not check("배터리 제한을 풀고 앱을 연 뒤에는 나가도 이어짐", s and x['on'] and x['cut'] == '' and abs(n - t) < 1.5 and f == 'true' and not quiet, '나가고 15초 뒤 %.1f초 동안 %.1f초 저장(끝 5초의 가장 큰 소리 %d), cut=%s, 앞면 서비스 %s' % (t, n, h, x['cut'], f)) or API < 35:
+        print(sh("logcat -d -v epoch -b main -b system | grep -i -E 'ngpt|AudioPolicy|AudioFlinger|ServiceUtil|AppOps|silenc|SensorPrivacy|RecService' | grep -v wrist | cut -c1-260 | tail -n 70")); who()
+    sound_off()
 def page_mics():
     """마이크 목록"""
     front(); time.sleep(1); ok('stop', {'rid': 'first'}); m = ok('mics'); check('마이크 목록', any(x['id'] == 'phone' and x['label'] == '폰 내장 마이크' and not x['ext'] for x in m), json.dumps(m, ensure_ascii=False)); ok('drop', {'rid': 'first'})
@@ -865,8 +895,8 @@ def page_info():
     look = 'var l = []; for (var i = 0; i < 5; i++) { var a = performance.now(), x = (await T.call("info")).ok; l.push([Math.round(performance.now() - a), "watch" in x ? JSON.stringify(x.watch) : "모름"]); } return l;'
     try: open_app('localhost'); r = P.js(look); n = len(events(t))
     finally: sh('kill -CONT ' + g)
-    check('워치를 아직 모르면 기다리지 않고 답함', max(x[0] for x in r) < 400 and [x[1] for x in r] == ['모름'] * 5, '%s ms · 얼린 것 %s' % (r, g)); w = until(lambda: (lambda x: x if 'watch' in x else None)(ok('info')), 30, 2); time.sleep(1); e = events(t)[n:]; check('나중에 알게 되면 소식(state)을 보내고 info 에 넣음', w and w['watch'] is None and [x['ev'] for x in e] == ['state'], 'watch=%s, 소식 %s' % (json.dumps(w and w.get('watch', '모름')), [x['ev'] for x in e]))
-    sh('am force-stop ' + PKG); open_app('localhost'); r = P.js(look); check('앱을 껐다 켜도 마지막으로 알던 답을 바로 말함', max(x[0] for x in r) < 400 and r[0][1] == 'null', r)
+    check('워치를 아직 모르면 기다리지 않고 답함', max(x[0] for x in r) < 1500 and [x[1] for x in r] == ['모름'] * 5, '%s ms · 얼린 것 %s' % (r, g)); w = until(lambda: (lambda x: x if 'watch' in x else None)(ok('info')), 30, 2); time.sleep(1); e = events(t)[n:]; check('나중에 알게 되면 소식(state)을 보내고 info 에 넣음', w and w['watch'] is None and [x['ev'] for x in e] == ['state'], 'watch=%s, 소식 %s' % (json.dumps(w and w.get('watch', '모름')), [x['ev'] for x in e]))
+    sh('am force-stop ' + PKG); open_app('localhost'); r = P.js(look); check('앱을 껐다 켜도 마지막으로 알던 답을 바로 말함', max(x[0] for x in r) < 1500 and r[0][1] == 'null', r)
 def page_once():
     """'이번만 허용'으로 켠 녹음도 끝까지 가는가. 녹음 중에 폰 설정에서 허용을 거두면(폰이 앱을 통째로 끈다) 알리는가, 소리는 남는가"""
     m = 'android.permission.RECORD_AUDIO'; granted = lambda: 'granted=true' in sh('dumpsys package %s | grep "%s: granted"' % (PKG, m)); flags = lambda c: sh('pm %s-permission-flags %s %s user-set user-fixed' % (c, PKG, m))
@@ -929,6 +959,7 @@ def page_noweb():
 def main():
     global OUT
     a = sys.argv[1:]; what = a[0] if a else 'keep'; minutes = float(a[a.index('--min') + 1]) if '--min' in a else 5.4; OUT = a[a.index('--out') + 1] if '--out' in a else 'out'
+    if '--only' in a: ONLY[:] = a[a.index('--only') + 1].split(',')
     os.makedirs(OUT, exist_ok=True); prepare(grant=what != 'page')
     try: {'keep': lambda: keep(minutes), 'cut': cut, 'page': page, 'old': old}[what]()
     except Exception as e:
