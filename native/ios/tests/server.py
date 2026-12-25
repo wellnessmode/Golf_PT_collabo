@@ -107,8 +107,8 @@ def board(name, secs):
     try:
         p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % secs, '--info', '--style', 'compact', '--predicate',
                             'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND (eventMessage CONTAINS "Calculated state for" OR eventMessage CONTAINS "uspend" OR eventMessage CONTAINS "Acquiring assertion")'],
-                           capture_output=True, text=True, timeout=180)
-    except subprocess.TimeoutExpired: return '180초 안에 읽지 못함'
+                           capture_output=True, text=True, timeout=180 + secs / 10)
+    except subprocess.TimeoutExpired: return '제때 읽지 못함'
     line, why, n = {}, {}, 0
     for x in p.stdout.splitlines():
         m = re.match(r'\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\S* +\S+ +runningboardd\S* *(.*)', x)
@@ -132,8 +132,8 @@ def slept(secs):
         try:
             p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % (secs + more), '--info', '--style', 'compact', '--predicate',
                                 'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND eventMessage CONTAINS "WebKit.WebContent" AND eventMessage CONTAINS "Calculated state for"'],
-                               capture_output=True, text=True, timeout=90)
-        except subprocess.TimeoutExpired: return '-1 90초 안에 읽지 못함'
+                               capture_output=True, text=True, timeout=90 + secs / 10)
+        except subprocess.TimeoutExpired: return '-1 제때 읽지 못함'
         for x in p.stdout.splitlines():
             m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d+).*Calculated state for .*?: ([\w-]+) \(role', x)
             if m: v.append((time.mktime(time.strptime(m[1], '%Y-%m-%d %H:%M:%S')) + float('0.' + m[2]), 'uspend' in m[3]))
