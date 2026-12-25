@@ -36,7 +36,7 @@ def part(name, f, *a):
     say('----', name)
     try: return f(*a)
     except Exception as e:
-        import traceback; traceback.print_exc(file=sys.stdout); check(name + ': 끝까지 돎', False, repr(e)); shot('99-stuck-%d' % len(results)); say('맨 위', top())
+        import traceback; traceback.print_exc(file=sys.stdout); check(name + ': 끝까지 돎', False, repr(e)); stuck('-%d' % len(results))
 def fact(name, detail): results.append((None, name, str(detail))); say('[잰 값]', name, '·', detail)
 
 # ---------------------------------------------------------------- 폰
@@ -90,6 +90,14 @@ def shot(name, width=432):
     j = os.path.join(OUT, name + '.jpg')
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', p, '-vf', 'scale=%d:-1' % width, '-q:v', '5', j])
     say('화면 그림', name, os.path.getsize(j) if os.path.exists(j) else 0)
+
+def stuck(k=''):
+    """넘어진 때의 화면을 남긴다. 작업 기록은 누구나 볼 수 있고, 그때 앱이 진짜 주소를 열고 있으면 로그인 화면에 사람 이름이 보인다.
+    그래서 그림은 글자를 읽을 수 없게 작게 줄이고, 화면의 글은 로그인 화면이 아닐 때만 적는다"""
+    try:
+        shot('99-stuck' + k, 36); say('맨 위', top()); t = [n['text'] for n in ui() if n.get('text')]
+        say('화면의 글', '로그인 화면이라 적지 않음' if any(w in x for x in t for w in ('로그인', '비밀번호')) else [x[:60] for x in t[:40]])
+    except Exception as e: say('화면을 남기지 못함', repr(e)[:120])
 
 def ui(read=False):
     """지금 화면의 글과 자리. read: 화면 읽기(TalkBack)가 읽을 것만.
@@ -979,8 +987,7 @@ def main():
     try: {'keep': lambda: keep(minutes), 'cut': cut, 'page': page, 'old': old}[what]()
     except Exception as e:
         import traceback; traceback.print_exc(); check('끝까지 돎', False, repr(e))
-        try: shot('99-stuck'); say('맨 위', top())
-        except Exception: pass
+        stuck()
     print('\n==== 앱 기록 ====\n' + sh('logcat -d -s ngpt:* rival:* AndroidRuntime:E 2>/dev/null | grep -v beginning | cut -c1-200 | tail -70'))
     crash = sh('logcat -d -b crash'); mine = 'Process: ' + PKG in crash or '>>> ' + PKG in crash; hang = sh('logcat -d -s ActivityManager:E | grep "ANR in kr.nationalgym" | head -5')
     print('\n==== 프로세스가 꺼진 기록(시험이 끈 것도 들어 있다) ====\n' + '\n'.join(['%d %s' % x for x in deaths()] + exits()))
