@@ -54,14 +54,13 @@ jobs:
         env:
           NGPT_KEYSTORE: ${{ runner.temp }}/throwaway.p12
           NGPT_KEYSTORE_PASSWORD: throwaway
-          NGPT_KEY_ALIAS: upload
           NGPT_BUILD: ${{ github.run_number }}
         run: |
-          keytool -genkeypair -keystore "$NGPT_KEYSTORE" -storetype PKCS12 -storepass "$NGPT_KEYSTORE_PASSWORD" -alias upload -keyalg RSA -keysize 2048 -validity 2 -dname "CN=throwaway" 2>/dev/null
-          gradle :app:assembleRelease :app:bundleRelease --console=plain
-          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | head -2
-          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --verbose app/build/outputs/apk/release/app-release.apk | head -4
-          rm -f "$NGPT_KEYSTORE"
+          # 올리기.md 에 적은 명령과 같은 방법으로 열쇠를 만들어 본다
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:4096 -sha256 -days 10950 -nodes -subj "/CN=PT" -keyout k.pem -out c.pem 2>/dev/null
+          openssl pkcs12 -export -name upload -inkey k.pem -in c.pem -out throwaway.p12 -passout "pass:$NGPT_KEYSTORE_PASSWORD"
+          cd - >/dev/null; bash tools/release.sh; rm -f "$RUNNER_TEMP"/{k.pem,c.pem,throwaway.p12}
       - name: 만든 파일 뜯어 보기
         run: |
           find . \( -name '*.apk' -o -name '*.aab' \) -exec ls -la {} +
