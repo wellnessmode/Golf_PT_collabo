@@ -84,6 +84,25 @@ class EngineTest {
         assertEquals(listOf("on", "cut:busy", "cut:call", "cut:busy"), ev); assertEquals(t0 + 2_000, eng.snap.cutAt)
     }
 
+    @Test fun `까닭을 모르면 잠깐 더 묻고 한 번만 알린다`() {
+        start(); run(2_000); val m = mics[0]; m.mute("x"); m.flag = "?"; run(300)
+        assertEquals("아직 알리지 않는다", listOf("on"), ev); m.flag = "busy"; run(1_000)
+        assertEquals(listOf("on", "cut:busy"), ev); assertEquals("끊긴 때는 빈 소리가 시작된 때", t0 + 2_000, eng.snap.cutAt); assertEquals("빈 소리는 남기지 않는다", 32_000, eng.snap.total)
+        m.flag = "?"; run(300); assertEquals("풀리는 사이에 까닭이 흔들리지 않는다", "busy", eng.snap.cut); m.flag = ""; m.unmute(); run(1_000)
+        assertEquals(listOf("on", "cut:busy", "on"), ev); assertEquals(48_000, eng.snap.total); assertEquals(listOf("start@0", "back@32000"), marks())
+    }
+
+    @Test fun `쓰는 앱이 끝내 보이지 않으면 폰이 마이크를 막은 것이다`() {
+        start(); run(2_000); mics[0].mute("x"); mics[0].flag = "?"; run(2_000)
+        assertEquals(listOf("on", "cut:perm"), ev); assertEquals(t0 + 2_000, eng.snap.cutAt); assertEquals(32_000, eng.snap.total)
+    }
+
+    @Test fun `켤 때부터 막혀 있으면 기다리지 않고 말한다`() {
+        next = { Mic(time).apply { mute("x"); flag = "?" } }; start(); run(100)
+        assertEquals("perm", eng.snap.cut); assertEquals(0, eng.snap.total); assertEquals(emptyList<String>(), marks())
+        mics[0].flag = ""; mics[0].unmute(); run(1_000); assertEquals("", eng.snap.cut); assertEquals(1, marks().size); assertEquals("start", eng.snap.marks[0].k)
+    }
+
     @Test fun `막혔다는 말이 늦게 풀려도 들어온 소리는 버리지 않는다`() {
         start(); run(3_000); val m = mics[0]
         m.mute("busy"); m.flag = "busy"; run(3_000); m.unmute(); run(2_000)                  // flag 는 그대로 'busy'

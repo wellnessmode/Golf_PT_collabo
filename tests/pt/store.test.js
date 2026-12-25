@@ -141,7 +141,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   // ---------- 버전·서비스 워커 목록 ----------
   (function () {
     const ver = NG.VER;
-    assert.strictEqual(ver, '2.1.0');
+    assert.strictEqual(ver, '2.2.0');
     const sw = fs.readFileSync(PT + 'sw.js', 'utf8');
     assert(sw.indexOf("var VER = '" + ver + "';") >= 0, 'sw.js VER');
     const core = eval('(function(){ var VER = ' + JSON.stringify(ver) + '; return ' + /var CORE = (\[[\s\S]*?\]);/.exec(sw)[1] + '; })()');
@@ -156,7 +156,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert((html.match(/\?v=[\w.]+/g) || []).every((x) => x === '?v=' + ver), f + ' 에 다른 버전이 남아 있다');
     });
     core.filter((u) => /^(js|css)\//.test(u)).forEach((u) => assert(fs.existsSync(PT + u.split('?')[0]), 'CORE 의 ' + u + ' 파일이 없다'));
-    ok('버전 2.1.0 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
+    ok('버전 2.2.0 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
   })();
 
   // ---------- 설정 기본값 ----------
@@ -175,6 +175,38 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   assert.strictEqual(M.liveLogOk({ consent: { v: 3, rec: true } }), true);           // 운동일지 주소 기준(3판)은 그대로
   assert.strictEqual(M.consentTimeRule({ consent: { v: 1 } }), true);
   ok('sttNewOk: 4판 이상 동의만 새 받아쓰기 업체로 보낸다');
+
+  // ---------- 5판(Microsoft·OpenRouter) ----------
+  (function () {
+    const cs = (v, o) => ({ consent: Object.assign({ rec: true, auto: true, at: T0 }, v ? { v: v } : {}, o) }), vs = [0, 2, 3, 4, 5, 6];
+    assert.strictEqual(L.CONSENT_VER, 5);
+    assert.deepStrictEqual([null, undefined, {}, { consent: null }].map(M.sttMaiOk), [false, false, false, false]);
+    assert.deepStrictEqual(vs.map((v) => M.sttMaiOk(cs(v))), [false, false, false, false, true, true]);
+    // 녹음 구간에 적어 두는 값: 그 회원이 서명한 문구에 적힌 업체까지만
+    assert.deepStrictEqual(vs.map((v) => M.sttEng(cs(v))), ['groq', 'groq', 'groq', '', 'v5', 'v5']);
+    assert.deepStrictEqual([M.sttEng(null), M.sttEng({ consent: null })], ['groq', 'groq']);
+    // 서명하기 전에 녹음을 시작한 소리는, 앱을 다시 연 뒤에 넘어와도 그때의 판(was)을 따른다. 앞선 판을 적어 두지 않은 예전 동의는 지금 판
+    const re = (v, was) => cs(v, { was: was }), old = T0 - 1;
+    assert.deepStrictEqual([[re(5, 4), old], [re(5, 3), old], [re(5, 0), old], [re(5, 5), old], [re(5, 4), T0], [re(5, 4)], [cs(4), old], [re(3, 5), old]].map((x) => M.sttEng(x[0], x[1])), ['', 'groq', 'groq', 'v5', 'v5', 'v5', '', 'groq']);
+    // 4판으로 하던 것은 5판이 나와도 하나도 멈추지 않는다
+    assert.deepStrictEqual([M.sttNewOk(cs(4)), M.liveLogOk(cs(4)), M.recOk(cs(4)), M.consentTimeRule(cs(4)), M.consentOld(cs(4)), M.consentOld(cs(5))], [true, true, true, false, true, false]);
+    ok('sttMaiOk·sttEng: 5판 동의만 새 차례(v5)로, 4판은 지금 엔진(빈 값), 그 앞은 Groq 로만');
+
+    // 새 문구로 서명하면 받아쓰기가 나아지는 회원인가: 서버에 그 엔진이 정말 있을 때만 그렇다
+    const gain = (st) => vs.map((v) => (M.sttGain(cs(v), st) ? 1 : 0)).join(''), E = ['scribe', 'groq'], N = ['groq'];
+    assert.strictEqual(gain(null), '000000'); assert.strictEqual(gain({}), '000000');
+    assert.strictEqual(gain({ engines: N, order: ['large', 'turbo'] }), '000000');                       // Groq 뿐인 서버
+    assert.strictEqual(gain({ engines: E }), '111000');                                                   // 차례를 모르는 2.x 서버: 지금처럼 3판까지만
+    assert.strictEqual(gain({ engines: E, order: ['scribe', 'large', 'turbo'] }), '111000');              // MAI 가 없으면 4판 회원에게 묻지 않는다
+    assert.strictEqual(gain({ engines: E, order: ['mai', 'scribe', 'large', 'turbo'] }), '111100');
+    assert.strictEqual(gain({ engines: N, order: ['mai', 'large'] }), '111100');
+    assert.strictEqual(gain({ engines: N, order: ['scribe', 'large'] }), '111100');                       // ElevenLabs 를 OpenRouter 로만 부르는 서버: 4판 회원은 Groq 로만 받아쓰고 있다
+    // 대표가 Groq 를 맨 앞에 두었으면 서명해도 달라지는 것이 없다(MAI·ElevenLabs 가 뒤에 있거나 열쇠만 있어도)
+    [['large', 'mai', 'scribe'], ['large', 'turbo'], ['turbo', 'mai']].forEach((order) => assert.deepStrictEqual([gain({ engines: N, order }), gain({ engines: E, order })], ['000000', '000000'], order.join()));
+    assert.deepStrictEqual([gain({ engines: E, order: ['scribe', 'mai'] }), gain({ engines: N, order: ['scribe', 'mai'] })], ['111000', '111100']);
+    assert.deepStrictEqual([null, { consent: null }, cs(3, { rec: false })].map((m) => M.sttGain(m, { engines: E, order: ['mai'] })), [false, false, false]);
+    ok('sttGain: 새 문구가 실제로 쓸모 있는 회원에게만 다시 서명을 권한다');
+  })();
 
   // ---------- addTx ----------
   reset();

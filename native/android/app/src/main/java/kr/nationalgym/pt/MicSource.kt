@@ -126,7 +126,7 @@ class MicSource private constructor(
     }
 
     companion object {
-        /** 마이크를 쓰지 못하는 까닭 */
+        /** 마이크를 쓰지 못하는 까닭. 허용도 되어 있고 쓰는 앱도 보이지 않으면 '?' */
         fun why(ctx: Context, am: AudioManager, mine: Int): String {
             val m = am.mode
             if (m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_IN_COMMUNICATION || m == AudioManager.MODE_RINGTONE || m >= AudioManager.MODE_CALL_SCREENING) return "call"
@@ -134,7 +134,9 @@ class MicSource private constructor(
             val ops = ctx.getSystemService(AppOpsManager::class.java)
             val op = ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_RECORD_AUDIO, android.os.Process.myUid(), ctx.packageName)
             if (op == AppOpsManager.MODE_IGNORED || op == AppOpsManager.MODE_ERRORED) return "perm"
-            return if (am.activeRecordingConfigurations.any { it.clientAudioSessionId != mine }) "busy" else "perm"
+            if (am.activeRecordingConfigurations.any { it.clientAudioSessionId != mine }) return "busy"
+            // 마이크 사용을 통째로 끄는 스위치는 안드로이드 12부터 있다. 그보다 옛 판에서 막혔으면 다른 앱이 가져간 것이다(안드로이드 10은 그 앱을 목록에 보여 주지 않는다).
+            return if (Build.VERSION.SDK_INT < 31) "busy" else "?"
         }
 
         fun open(ctx: Context, am: AudioManager, h: Handler, want: String): Source {
@@ -142,12 +144,14 @@ class MicSource private constructor(
             val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Store.RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
             val min = AudioRecord.getMinBufferSize(Store.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) throw SourceError("err", "이 폰의 마이크가 16,000Hz 를 받지 않습니다")
+            // 다른 앱이 나중에 녹음을 켜도 이쪽 소리가 남게 부탁한다(아래 setPrivacySensitive). 안드로이드 10에는 그 부탁이 없고, 동영상 찍기용 길이 같은 대접을 받는다.
+            val way = if (Build.VERSION.SDK_INT >= 30) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.CAMCORDER
             // 폰이 바빠서 잠깐 늦게 읽어도 흘리지 않게 넉넉히 잡는다(8초, 안 되면 2초)
             var rec: AudioRecord? = null
             for (sec in intArrayOf(8, 2)) {
-                val b = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION).setAudioFormat(fmt)
+                val b = AudioRecord.Builder().setAudioSource(way).setAudioFormat(fmt)
                     .setBufferSizeInBytes(maxOf(min * 2, Store.RATE * 2 * sec))
-                if (Build.VERSION.SDK_INT >= 30) b.setPrivacySensitive(true)      // 다른 앱이 나중에 녹음을 켜도 이쪽 소리가 남는다
+                if (Build.VERSION.SDK_INT >= 30) b.setPrivacySensitive(true)
                 if (Build.VERSION.SDK_INT >= 31) b.setContext(ctx)
                 val r = try { b.build() } catch (e: SecurityException) { throw SourceError("perm", "마이크를 허용하지 않음") } catch (e: RuntimeException) { null } ?: continue
                 if (r.state == AudioRecord.STATE_INITIALIZED) { rec = r; break }
@@ -160,6 +164,6 @@ class MicSource private constructor(
             return MicSource(ctx, am, h, want, item, r).also { it.begin() }
         }
 
-        private fun trouble(ctx: Context, am: AudioManager): String { val w = why(ctx, am, -1); return if (w == "perm" && ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) "busy" else w }
+        private fun trouble(ctx: Context, am: AudioManager): String { val w = why(ctx, am, -1); return if (w == "?" || w == "perm" && ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) "busy" else w }
     }
 }

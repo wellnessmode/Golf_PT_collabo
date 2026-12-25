@@ -15,7 +15,7 @@ module.exports = async function lesson(t, legacy, early) {
 
   step('앱 열기 · 로그인 · 처음 설정');
   await t.go(); await t.loginUI(); await t.onboard();
-  eq(await page.evaluate(() => window.NG.VER), '2.1.0', '앱 버전 2.1.0');
+  eq(await page.evaluate(() => window.NG.VER), '2.2.0', '앱 버전 2.2.0');
   await t.until(() => t.requests('ver').length, 8000, 'GET /__ver');
   const caps = await page.evaluate(async () => { await window.NG.AI.capsLoad(); return window.NG.AI.caps(); });
   ok(legacy ? caps.stt.v === 0 && caps.claude.v === 0 : caps.stt.v === 2 && caps.claude.v === 2 && caps.stt.engines.indexOf('scribe') >= 0 && caps.claude.stream === true, legacy ? '옛 서버로 알아봄(v 0)' : '새 서버로 알아봄(받아쓰기 v2 scribe · 정리 v2 stream)', caps);
@@ -24,14 +24,14 @@ module.exports = async function lesson(t, legacy, early) {
   const mid = await t.addMember({ name: '김회원', phone: '010-0000-0000', pack: 20, goal: '하체 근력 키우기', caution: '왼쪽 발목 조심' });
   await t.consent(mid);
   const cs = await page.evaluate((id) => window.NG.M.member(id).consent, mid);
-  ok(cs.v === 4 && cs.rec && cs.auto && /^data:image\/png/.test(cs.sig), '동의 4판이 서명과 함께 저장됨', { v: cs.v, rec: cs.rec, auto: cs.auto });
+  ok(cs.v === 5 && cs.rec && cs.auto && /^data:image\/png/.test(cs.sig), '동의 5판이 서명과 함께 저장됨', { v: cs.v, rec: cs.rec, auto: cs.auto });
 
   step('수업 시작 · 녹음');
   await t.fastSegments();
   const sid = await t.startLesson(mid);
   await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 1, sid, 25000, '첫 구간 받아쓰기');
   const s1 = t.requests('stt').filter((r) => r.size)[0];
-  ok(/[?&]app=pt\b/.test(s1.search) && /[?&]v=2\b/.test(s1.search) && !s1.eng && s1.host === t.hosts.store, '/stt?app=pt&v=2 로 보냄(4판 동의 → 엔진 제한 없음)', s1.search);
+  ok(/[?&]app=pt\b/.test(s1.search) && /[?&]v=2\b/.test(s1.search) && s1.eng === (legacy ? '' : 'v5') && s1.host === t.hosts.store, '/stt?app=pt&v=2 로 보냄(5판 동의 → ' + (legacy ? '새 차례를 모르는 서버라 지금까지의 길' : '서버가 정한 새 차례') + ')', s1.search);
   await t.wait(() => /방금 받아쓴 말/.test(document.querySelector('#recbar').textContent) && /발끝 방향/.test(document.querySelector('#recbar').textContent), null, 5000, '녹음 줄에 방금 받아쓴 말');
   ok(true, '녹음 줄에 방금 받아쓴 말이 보인다');
   await t.shot('1-lesson');

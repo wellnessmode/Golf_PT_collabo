@@ -12,7 +12,7 @@ interface Source {
     val ext: Boolean
     /** 지금 들어와 있는 만큼만 읽는다(기다리지 않는다). 0 이면 아직 없음, 0 보다 작으면 못 쓰게 됨 */
     fun read(buf: ShortArray): Int
-    /** 폰이 이 앱의 마이크 소리를 막고 있으면 그 까닭('call' 'busy' 'perm'), 아니면 ''. now 면 지금 바로 다시 묻는다 */
+    /** 폰이 이 앱의 마이크 소리를 막고 있으면 그 까닭('call' 'busy' 'perm', 아직 모르면 '?'), 아니면 ''. now 면 지금 바로 다시 묻는다 */
     fun muted(now: Boolean): String
     /** 쓰던 마이크가 빠졌거나 더 나은 마이크가 꽂혀서 다시 잡아야 하면 true */
     fun moved(): Boolean
@@ -71,6 +71,7 @@ class Engine(
     private var dataAt = 0L                             // 마지막으로 소리가 온 때(mono)
     private var openedAt = 0L
     private var muteAt = 0L                             // 마지막으로 막힘을 물은 때(mono)
+    private var unsureAt = 0L                           // 막혔는데 까닭을 모르기 시작한 때(mono)
     private var syncAt = 0L; private var roomAt = 0L
 
     private var refO = 0L; private var refMono = 0L; private var refWall = 0L       // 마지막 표시(시각 맞춤의 기준)
@@ -112,7 +113,7 @@ class Engine(
 
     private fun take(s: Source, m: Long) {
         src = s; label = s.label; ext = s.ext
-        openedAt = m; dataAt = m; muteAt = 0; held = 0; zeroOk = false; openMute = 0
+        openedAt = m; dataAt = m; muteAt = 0; unsureAt = 0; held = 0; zeroOk = false; openMute = 0
     }
 
     fun plan(startAt: Long, endAt: Long, until: Long) {
@@ -224,7 +225,11 @@ class Engine(
     private fun mutedBy(s: Source, m: Long, zerosSeen: Boolean): String {
         val ask = zerosSeen || m - muteAt >= 1_000L
         if (ask) muteAt = m
-        return s.muted(ask)
+        val why = s.muted(ask)
+        if (why != "?") { unsureAt = 0; return why }
+        // 마이크를 가져간 앱은 폰의 목록에 0.1초쯤 늦게 나타난다. 까닭을 모르면 잠깐 더 물어보고, 그래도 아무도 없으면 폰이 마이크를 막은 것이다.
+        if (unsureAt == 0L) unsureAt = m
+        return if (first || m - unsureAt >= UNSURE_MS) "perm" else cut
     }
 
     private fun got(s: Source, n: Int, now: Long, m: Long) {
@@ -344,6 +349,7 @@ class Engine(
         const val STEP_MS = 100L
         const val SYNC_MS = 600_000L
         const val STALL_MS = 2_500L
+        const val UNSURE_MS = 500L                      // 빈 소리를 쥐고 있는 시간(1초)보다 짧아야 한다
         const val DEAD_MS = 60_000L
         const val MAX_MS = 3L * 3600 * 1000             // 끌 시각을 받지 못했을 때
         const val REAL = 0.0005

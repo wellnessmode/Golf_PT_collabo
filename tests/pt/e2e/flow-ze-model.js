@@ -145,13 +145,13 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
   eq([await chips(), await pick()], [[['opus', false, 'false', false], ['sonnet', true, 'true', false]], ['sonnet', 'sonnet', SON]], '(서버를 다시 풀어 둔다)');
 
   step('"연결 확인"에서 저장 서버의 답을 듣지 못하면 그렇다고 보이고, 조금 전에 들은 답(허용 모델)은 그대로 쓴다');
-  const engine = () => page.$$eval('#conn-card .conn', (l) => { const x = l.find((y) => /^받아쓰기 엔진/.test(y.textContent)); return [x.querySelector('.conn-v').textContent, x.querySelector('.dot').className]; }), READY = ['새 엔진(Scribe) 준비됨', 'dot good'], isVer = /\/__w\/__ver(?:\?|$)/, only = [['opus', true, 'true', false], ['sonnet', false, 'false', true]];
+  const engine = () => page.$$eval('#conn-card .conn', (l) => { const x = l.find((y) => /^받아쓰기 엔진/.test(y.textContent)); return [x.querySelector('.conn-v').textContent, x.querySelector('.dot').className]; }), READY = ['ElevenLabs → Groq', 'dot good'], isVer = /\/__w\/__ver(?:\?|$)/, only = [['opus', true, 'true', false], ['sonnet', false, 'false', true]];
   await allow([OPU]); await settings(); eq([await engine(), await chips()], [READY, only], '(서버가 Opus 만 허용한다고 들었다)');
   t.okNet.push(['/__ver', 'net']); await t.ctx.route(isVer, (route) => route.abort()); await fill('NGIB1.T4');
   await t.act('connCheck').click(); await t.until(async () => (await engine())[0] === '확인하지 못했습니다' && (await btn())[0] === '연결 확인', 20000, '연결 확인이 끝난다');
   eq([await engine(), await chips(), await pick(), await draft()], [['확인하지 못했습니다', 'dot bad'], only, ['sonnet', 'sonnet', OPU], ['https://crm.example.test', 'NGIB1.T4', '']], '엔진 줄만 바뀐다: 허용하지 않은 모델로 보내지 않는다');
   await t.ctx.unroute(isVer); t.script.mode = 'v2'; await allow(null); await settings();   // 새 받아쓰기 키를 빼 둔 서버
-  eq([await engine(), (await chips())[1]], [['Groq large-v3 (새 키를 넣으면 Scribe)', 'dot off'], ['sonnet', true, 'true', false]], '그 뒤에 새 답을 들으면 그 답을 보인다'); t.script.mode = 'scribe';
+  eq([await engine(), (await chips())[1]], [['Groq large-v3 (새 키를 넣으면 Microsoft MAI)', 'dot off'], ['sonnet', true, 'true', false]], '그 뒤에 새 답을 들으면 그 답을 보인다'); t.script.mode = 'scribe';
 
   step('앱을 막 연 뒤 서버의 첫 답이 늦게 와도 연결 상태 카드만 다시 그린다');
   let letGo = null; const held = new Promise((r) => { letGo = r; });

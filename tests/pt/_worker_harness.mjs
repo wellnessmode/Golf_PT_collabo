@@ -1,6 +1,6 @@
 // 저장 워커(worker/golf-pt-storage-worker.js)를 node 에서 돌려 보는 도구.
-// 가짜 R2 버킷 + 가짜 외부 호출(fetch) + ctx.waitUntil. 실제 서버로는 아무것도 나가지 않는다.
-// 사용: tests/pt/worker.test.mjs
+// 가짜 R2 버킷 + 가짜 외부 호출(fetch) + 가짜 시계 + ctx.waitUntil. 실제 서버로는 아무것도 나가지 않는다.
+// 사용: tests/pt/worker.test.mjs, tests/pt/alert.test.mjs
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,12 +30,12 @@ function tmp() {
 // 워커 소스를 임시 폴더에 .mjs 로 두고 불러온다(저장소에 package.json 이 없어 .js 는 ES 모듈로 안 읽힐 수 있음).
 // 부를 때마다 새 모듈(안에 든 캐시·횟수 기억이 테스트끼리 섞이지 않게).
 let seq = 0;
-async function loadSource(name, src) {
+async function loadModule(name, src) {
   const file = path.join(tmp(), name + '.mjs');
   if (!fs.existsSync(file)) fs.writeFileSync(file, src);
-  const mod = await import(pathToFileURL(file).href + '?i=' + (++seq));
-  return mod.default;
+  return import(pathToFileURL(file).href + '?i=' + (++seq));
 }
+async function loadSource(name, src) { return (await loadModule(name, src)).default; }
 export function newSource() { return fs.readFileSync(WORKER_PATH, 'utf8'); }
 let baseInfo = null;
 export function baseSource() {
@@ -47,10 +47,15 @@ export function baseSource() {
 }
 export function loadNew() { return loadSource('worker-new', newSource()); }
 export function loadBase() { return loadSource('worker-base', baseSource().src); }
+// 워커 안쪽 함수를 시험이 직접 부르게 꺼내 온다. 올리는 파일은 그대로 두고, 임시 사본의 끝에만 한 줄을 붙인다
+export async function loadInner(names) { return (await loadModule('worker-inner-' + names.join('-'), newSource() + '\nexport const inner = { ' + names.join(', ') + ' };\n')).inner; }
 
 // ---------- 가짜 R2 ----------
-export function fakeBucket() {
+// opt.strict = 진짜 R2 처럼 같은 키를 1초 안에 다시 쓰면 오류를 낸다
+// .ops = 요금이 매겨지는 횟수: a 쓰기·목록(Class A), b 읽기(Class B), d 지우기(무료).  .fail(하는 일, 키) 가 글을 돌려주면 그 일은 오류로 끝난다
+export function fakeBucket(opt) {
   const store = new Map(); // key -> { buf, etag, uploaded, httpMetadata }
+  const wrote = new Map(); // key -> 마지막으로 쓴 시각
   let n = 0;
   const toBuf = async (body) => {
     if (body == null) return new Uint8Array(0);
@@ -78,26 +83,35 @@ export function fakeBucket() {
       writeHttpMetadata: (h) => { if (rec.httpMetadata && rec.httpMetadata.contentType) h.set('content-type', rec.httpMetadata.contentType); },
     };
   };
+  const op = (self, kind, what, key) => { self.ops[kind]++; const why = self.fail && self.fail(what, key); if (why) throw new Error(what + ': ' + why); };
   return {
-    _store: store,
-    async get(key, opts) { const rec = store.get(key); return rec ? obj(key, rec, opts && opts.range) : null; },
-    async head(key) { const rec = store.get(key); return rec ? { key, size: rec.buf.length, etag: rec.etag, uploaded: rec.uploaded } : null; },
+    _store: store, ops: { a: 0, b: 0, d: 0 }, fail: null,
+    async get(key, opts) { op(this, 'b', 'get', key); const rec = store.get(key); return rec ? obj(key, rec, opts && opts.range) : null; },
+    async head(key) { op(this, 'b', 'head', key); const rec = store.get(key); return rec ? { key, size: rec.buf.length, etag: rec.etag, uploaded: rec.uploaded } : null; },
     async put(key, body, opts) {
+      op(this, 'a', 'put', key);
+      const buf = await toBuf(body);   // 본문을 다 받은 다음 한 번에 견주고 쓴다. 진짜 R2 처럼, 함께 온 두 '없을 때만 만들기' 가운데 하나만 된다
+      if (opt && opt.strict) {
+        if (Date.now() - (wrote.has(key) ? wrote.get(key) : -Infinity) < 1000) throw new Error('put: Reduce your concurrent request rate for the same object. (10058)');
+        wrote.set(key, Date.now());
+      }
       const cur = store.get(key);
       const oi = opts && opts.onlyIf;
       if (oi) {
         if (oi instanceof Headers) { if (oi.get('If-None-Match') === '*' && cur) return null; }
         else if (oi.etagMatches != null) { if (!cur || cur.etag !== oi.etagMatches) return null; }
       }
-      const rec = { buf: await toBuf(body), etag: 'e' + (++n), uploaded: new Date(), httpMetadata: (opts && opts.httpMetadata) || {} };
+      const rec = { buf, etag: 'e' + (++n), uploaded: new Date(Date.now()), httpMetadata: (opts && opts.httpMetadata) || {} };
       store.set(key, rec);
       return { key, etag: rec.etag };
     },
-    async delete(key) { store.delete(key); },
-    async list({ prefix, limit } = {}) {
-      const objects = [...store.entries()].filter(([k]) => !prefix || k.startsWith(prefix)).slice(0, limit || 1000)
-        .map(([k, r]) => ({ key: k, size: r.buf.length, uploaded: r.uploaded }));
-      return { objects, truncated: false };
+    async delete(key) { op(this, 'd', 'delete', key); [].concat(key).forEach((k) => store.delete(k)); },
+    // 이름 순서로, 한 번에 많아야 limit 개. 남았으면 truncated 와 cursor(여기서는 마지막에 준 키)
+    async list({ prefix, limit, cursor } = {}) {
+      op(this, 'a', 'list', prefix);
+      const all = [...store.entries()].filter(([k]) => (!prefix || k.startsWith(prefix)) && (!cursor || k > cursor)).sort((x, y) => (x[0] < y[0] ? -1 : 1));
+      const objects = all.slice(0, Math.min(limit || 1000, 1000)).map(([k, r]) => ({ key: k, size: r.buf.length, uploaded: r.uploaded }));
+      return objects.length < all.length ? { objects, truncated: true, cursor: objects[objects.length - 1].key } : { objects, truncated: false };
     },
     // 테스트용 보기
     keys(prefix) { return [...store.keys()].filter((k) => !prefix || k.startsWith(prefix)).sort(); },
@@ -125,7 +139,7 @@ export function mockFetch(handlers) {
     } else if (typeof init.body === 'string') {
       rec.bodyText = init.body;
       try { rec.json = JSON.parse(init.body); } catch (e) { }
-    }
+    } else if (init.body instanceof Uint8Array || init.body instanceof ArrayBuffer) rec.bytes = new Uint8Array(init.body);
     calls.push(rec);
     for (const h of handlers) {
       if (url.indexOf(h.match) !== -1) {
@@ -164,6 +178,37 @@ export function fakeTimers() {
       }
     },
     restore() { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; },
+  };
+}
+// 가짜 시계 둘째 판 — setTimeout 과 함께 Date.now 도 속인다. await run(ms) 만큼 시간을 흘리면 그 사이에 맞춰 둔 일이 제 시각에 차례로 일어난다.
+// 한 가지 일이 일어날 때마다, 뒤따르는 약속(promise)과 암호 계산이 정말 끝날 때까지 기다린다(settle) → 컴퓨터가 느려도 결과가 같다.
+export function fakeClock(start) {
+  const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout, realNow = Date.now, subtle = globalThis.crypto.subtle;
+  const METHODS = ['sign', 'verify', 'importKey', 'exportKey', 'generateKey', 'deriveBits', 'encrypt', 'decrypt', 'digest'];
+  const q = new Map();
+  let now = start == null ? realNow() : start, id = 0, busy = 0;
+  globalThis.setTimeout = (fn, ms, ...args) => { q.set(++id, { at: now + Math.max(0, Number(ms) || 0), fn: () => fn(...args) }); return id; };
+  globalThis.clearTimeout = (h) => { q.delete(h); };
+  Date.now = () => now;
+  METHODS.forEach((m) => { const f = subtle[m]; subtle[m] = (...a) => { const p = f.apply(subtle, a), done = () => { busy--; }; busy++; p.then(done, done); return p; }; });
+  async function settle() { for (let calm = 0; calm < 6;) { await new Promise((r) => setImmediate(r)); calm = busy ? 0 : calm + 1; } }
+  return {
+    now: () => now, settle, waiting: () => q.size,
+    async run(ms) {
+      const end = now + ms;
+      for (;;) {
+        await settle();
+        let due = null;   // 가장 먼저 올 일(같은 시각이면 먼저 맞춰 둔 것)
+        for (const [h, v] of q) if (v.at <= end && (!due || v.at < due.at)) due = { h, at: v.at, fn: v.fn };
+        if (!due) break;
+        q.delete(due.h);
+        now = Math.max(now, due.at);
+        due.fn();
+      }
+      now = end;
+      await settle();
+    },
+    restore() { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; Date.now = realNow; METHODS.forEach((m) => { delete subtle[m]; }); },
   };
 }
 export const jsonRes = (body, status) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: status || 200, headers: { 'content-type': 'application/json' } });
