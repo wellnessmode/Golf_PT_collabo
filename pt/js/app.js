@@ -1579,13 +1579,17 @@
     if (ui.finishing || ui.ending) return;
     var end = M.plannedEnd(s), now = Date.now(), ov, dim;
     if (now < end) { ui.signWait = null; if (ui.auto) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); } return; }
-    if (s.autoEnd === false) {
+    var hand = !!(ui.auto && ui.auto.hand);   // “수업 종료”를 눌러 끝난 때를 찾았고, 어디까지 담을지 묻고 있다(endLate)
+    if (s.autoEnd === false && !hand) {
       if (!ui.overToast[s.id]) { ui.overToast[s.id] = true; toast('수업 시간이 끝났습니다. “수업 종료”를 눌러 주세요.', 'warn', 6000); }
       return;
     }
-    if (Nat && Nat.syncing(s.id)) return;   // 화면이 꺼져 있던 동안 폰에 쌓인 소리를 받는 중: 다 받고 나서 정한다
+    if (Nat && !hand && Nat.syncing(s.id)) return;   // 화면이 꺼져 있던 동안 폰에 쌓인 소리를 받는 중: 다 받고 나서 정한다
     // 화면이 꺼진 채 예정 시각을 넘겼다: 그동안 폰에 쌓인 소리에서 말소리가 3분 넘게 끊긴 때가 있으면 수업은 거기서 끝난 것이다(그 뒤에 다시 들린 말소리는 다음 회원이나 다른 사람의 것일 수 있다)
     ov = Nat ? Nat.over(s.id) : null; dim = !ov && natDim(s);
+    // 말소리가 3분 넘게 끊겼다가 다시 들렸고 폰이 아직 녹음하고 있다. 다음 회원의 말일 수도, 잠깐 조용했던 이 수업일 수도 있다: 앱이 혼자 끊지 않고 어디까지 담을지 묻는다
+    var ask = !!(ov && ov.more && (hand || (ui.auto && ui.auto.ask) || (Rec.isOn() && ui.recSid === s.id)));
+    if (ask && ui.auto && !hand && !ui.auto.ask) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); }   // 10초를 세던 중에 화면이 꺼졌다가 한참 뒤에 켜졌다
     if (ov) end = overEnd(s, ov, now);
     // 녹음 중이고 최근 2분 안에 말소리가 들어왔으면 수업이 이어지는 것으로 보고 5분씩 늘린다(수업 전체 최대 120분)
     else if (!dim && stillTalking(s, now)) {
@@ -1602,15 +1606,18 @@
       if (now - (busy ? Math.max(ui.signWait.at, ui.inpAt || 0) : ui.signWait.at) < 180000) return;
     }
     // 화면이 꺼져 있다가 한참 뒤에 열린 경우: 예정 종료 시각으로 바로 마무리
-    if (!ui.auto && !held && now - end > 60000) { keepMemo(s); finishLesson(s.id, { auto: true, endAt: end, ov: ov, dim: dim }); return; }
-    if (!ui.auto) { ui.auto = { sid: s.id, until: now + 10000 }; buzz(); }   // 폰을 멀리 두고 수업하므로 소리·진동으로도 알린다
+    if (!ui.auto && !held && !ask && now - end > 60000) { keepMemo(s); finishLesson(s.id, { auto: true, endAt: end, ov: ov, dim: dim }); return; }
+    if (!ui.auto) { ui.auto = { sid: s.id, at: now, until: now + (ask ? 30000 : 10000), ask: ask }; buzz(); }   // 폰을 멀리 두고 수업하므로 소리·진동으로도 알린다
     ui.auto.end = end; ui.auto.ov = ov;
     var left = Math.ceil((ui.auto.until - now) / 1000);
-    if (left <= 0) { ui.auto = null; finishLesson(s.id, { auto: true, endAt: end, ov: ov, dim: dim }); return; }
+    if (left <= 0) { ui.auto = null; finishLesson(s.id, { auto: !hand, endAt: end, ov: ov, dim: dim }); return; }
     if (sheetOpen !== 'autoend') {
       keepMemo(s);
       var am = M.member(s.memberId);   // 다른 회원의 일지를 보는 중일 수 있으므로 누구의 수업인지 적는다
-      openSheet('autoend', (am && am.name ? am.name + ' 회원 ' : '') + '수업 시간이 끝났습니다', '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 자동으로 종료합니다.</p><p class="sub">' +
+      if (ask) openSheet('autoend', (am && am.name ? am.name + ' 회원 ' : '') + '수업이 끝났습니까?', '<p class="sub">' + U.hm(ov.at) + '쯤 말소리가 끊겼고, 3분 넘게 조용하다가 다시 들립니다. 다음 회원이나 다른 사람의 말이면 앞의 것만 담으세요.</p>' +
+        '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 ' + U.hm(end) + '까지만 담고 종료합니다.</p>' +
+        '<div class="btn-col"><button class="btn primary" data-act="endNow">' + U.hm(end) + '까지만 담고 종료</button><button class="btn tonal" data-act="endAll">지금까지 모두 담고 종료</button><button class="btn ghost" data-act="extend">계속 수업</button></div>', '', { lock: true });
+      else openSheet('autoend', (am && am.name ? am.name + ' 회원 ' : '') + '수업 시간이 끝났습니다', '<p class="count-line"><b id="auto-count">' + left + '</b>초 뒤 자동으로 종료합니다.</p><p class="sub">' +
         autoText(autoPlan(s)) + '</p>',
         '<button class="btn tonal" data-act="extend">5분 연장</button><button class="btn primary" data-act="endNow">지금 종료</button>', { lock: true });
     }
@@ -1645,8 +1652,10 @@
     M.putSession(s); closeSheet(); toast('5분 연장했습니다.');
     if (cur.name === 'lesson') render(true);
   };
-  A.endNow = function () { var s = M.live(); if (ui.auto && ui.auto.until - Date.now() > 9300) return;   // 안내가 막 떴다: 그 자리를 누르려던 손가락이 수업을 끝내지 않게
-    if (s) return finishLesson(s.id, ui.auto ? { auto: true, endAt: ui.auto.end, ov: ui.auto.ov } : {}); };
+  function justUp() { return !!ui.auto && Date.now() - ui.auto.at < 700; }   // 안내가 막 떴다: 그 자리를 누르려던 손가락이 수업을 끝내지 않게
+  A.endNow = function () { var s = M.live(); if (justUp()) return;
+    if (s) return finishLesson(s.id, ui.auto ? { auto: !ui.auto.hand, endAt: ui.auto.end, ov: ui.auto.ov } : {}); };
+  A.endAll = function () { var s = M.live(); if (s && !justUp()) return finishLesson(s.id, {}); };
   A.lessonMenu = function () {
     var s = curSession(); if (!s) return;
     openSheet('menu', '수업 메뉴', '<div class="btn-col"><button class="btn tonal" data-act="extend">수업 시간 5분 연장</button>' +
@@ -1693,7 +1702,9 @@
     ui.ending = { sid: s.id };
     try { await Promise.race([Nat.look(s.id), new Promise(function (r) { ui.ending.skip = r; }), wait(90000)]); if (!ui.ending.off) ov = Nat.over(s.id); } catch (e) { }
     clearTimeout(t); ui.ending = null; if (sheetOpen === 'ending') closeSheet();
-    if (M.live() === s) return finishLesson(s.id, ov ? { endAt: overEnd(s, ov, Date.now()), ov: ov } : {});
+    if (M.live() !== s) return;
+    if (ov && ov.more) { ui.auto = { sid: s.id, at: Date.now(), until: Date.now() + 60000, hand: true }; checkAuto(s); return; }   // 어디까지 담을지 묻는다
+    return finishLesson(s.id, ov ? { endAt: overEnd(s, ov, Date.now()), ov: ov } : {});
   }
   A.endSkip = function () { var e = ui.ending; if (e) { e.off = true; e.skip(); } };
   A.endGo = function (el) { var s = M.live(); if (s) return finishLesson(s.id, { noDeduct: el.getAttribute('data-v') === 'nodeduct' }); };

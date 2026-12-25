@@ -134,12 +134,12 @@
   // 말소리로 보는 크기. rec.js 의 것(base)에서 시작해, 이 수업의 말소리(lv: 가장 말이 많던 구간의 rms95)가 그보다 작게 녹음되고 있으면 그 절반까지 낮추고, 음악처럼 늘 깔린 소리가 크면 그 두 배로 올린다
   function thOf(w, base, lv, pct) { return Math.max(lv ? Math.max(0.005, Math.min(base, lv * 0.5)) : base, Math.min(2 * pct(w, 0.2), 0.7 * (lv || base))); }
   // 말소리가 있던 토막들. 15초(60토막) 안에 말소리 크기인 토막이 8개(2초)는 있어야 말로 본다: 역기 떨어지는 소리 한두 번은 말이 아니다.
-  // 말은 앞뒤 4초(16토막) 안에 쉬거나 절반보다 작아지는 때가 있다. 그런 때 없이 이어지는 큰 소리(음악의 후렴)는 세지 않는다
+  // 말은 앞뒤 4초(16토막) 안에 쉬거나 작아지는 때가 있다. 그런 때 없이 이어지는 소리(음악의 후렴)는 세지 않는다. 다만 이 수업의 말소리만큼 크면 센다: 음악이 크면 말 사이의 틈이 음악에 묻힌다
   function talkOf(w, base, lv, pct) {
-    var th = thOf(w, base, lv, pct), out = [], q = [], i;
-    function dip(i, d) { for (var n = 1, k; n <= 16; n++) { k = i + d * n; if (k < 0 || k >= w.length || w[k] <= w[i] * 0.5) return true; } return false; }
+    var th = thOf(w, base, lv, pct), hi = lv ? 0.8 * lv : Infinity, out = [], q = [], i;
+    function dip(i, d) { for (var n = 1, k; n <= 16; n++) { k = i + d * n; if (k < 0 || k >= w.length || w[k] <= w[i] * 0.6) return true; } return false; }
     for (i = 0; i < w.length; i++) {
-      if (w[i] < th || !dip(i, -1) || !dip(i, 1)) continue;
+      if (w[i] < th || (w[i] < hi && !(dip(i, -1) && dip(i, 1)))) continue;
       q.push(i); if (q.length > 8) q.shift();
       if (q.length === 8 && i - q[0] < 60) out.push(i);
     }
@@ -628,7 +628,7 @@
       e.look = e.last || (seen > from ? seen : 1); j.sp = Math.max(num(j.sp), e.look);
       if (st.rid === j.rid) { st.look = e.look; st.lookAt = now(); st.th = thOf(w, K.SPEECH_RMS, lv, T.pct); }   // look 0 은 모른다는 뜻. 그사이 다음 수업을 켰으면 그 수업의 것이 아니다
       // cut: 말소리가 이어지는데 녹음이 꺼졌다(예정 종료 20분 뒤에 폰이 스스로 끈다). 그 뒤는 녹음되지 않았다
-      if (e.over || (plan && e.last > plan)) j.over = { at: e.over || e.last, plan: plan, more: e.more, still: !e.over, cut: !on && !e.more && e.over > plan && z - e.over <= STILL_MS };
+      if (e.over || (plan && e.last > plan)) j.over = { at: e.over || e.last, plan: plan, more: e.more, still: !e.over, cut: !on && !e.more && e.over > plan && z - e.over <= 60000 };
       if (e.over) logAdd('over', Math.round((e.over - plan) / 1000) + 's' + (e.more ? '+' : ''));
     }
 
@@ -807,6 +807,7 @@
         return n - st.lateAt < MUTE_MS;
       }
       if (st.lookP && st.lookR === rid) return true;
+      if (j && j.over && num((job(rid) || {}).plan) === j.over.plan) return false;   // 끝난 때를, 또는 아직 이어지는 것을 벌써 안다: 남은 소리를 다 받지 않아도 정할 수 있다
       return !!(j && j.off != null && left(rid) && (kick(), !j.waitAt || n - j.waitAt < 30000));
     }
     // 예정 시각을 넘겨 화면이 꺼져 있던 수업이 언제 끝났는가: { at 끝난 때, more 그 뒤에도 말소리가 있었다, cut 그때 녹음이 꺼져 그 뒤는 모른다 }. 아직 이어지고 있거나 깨어 있던 수업이면 null
