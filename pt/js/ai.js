@@ -610,7 +610,7 @@
   // ---- 소리 형식 ----
   // 아이폰은 MP4, 안드로이드는 WebM 으로 녹음한다. MAI 가 그것을 받는지는 보내 보아야 안다. 그래서 녹음 그대로 먼저 보내고, 서버가 형식 때문에 거절된 것 같다고 하면(miss 의 fmt) 그때부터 이 기기는 WAV 로 바꿔 보낸다.
   // WAV 는 3분에 6MB 쯤이라 녹음 그대로보다 여러 배 크다. 바꾸기나 올리기가 잘 안 되면 언제든 녹음 그대로 보낸다(다음 엔진이 받아쓴다): 글이 늦어지거나 사라지는 것보다 낫다.
-  var wavBusy = false, wavHung = false, slowN = 0, slowTill = 0;
+  var wavBusy = null, wavRest = 0, slowN = 0, slowTill = 0;   // wavBusy = 지금 풀고 있는 것, wavRest = 매달린 것이 있어 새로 풀지 않는 때까지
   function wavKnown() { return Math.abs(Date.now() - (Number(own.wav) || 0)) < WAV_KEEP; }
   function wavCan(blob) { return !/wav/i.test(blob.type) && !!NG.Rec && typeof NG.Rec.wav === 'function' && Date.now() >= slowTill && !(own.off > Date.now() && own.off < Date.now() + 2 * WAV_OFF); }
   // 바꾼 파일을 보내도 되는가: 너무 크지 않고, 녹음한 시간(ms)에 견주어 뭉텅 잘리지 않았는가(앞부분만 풀렸는데 그것을 보내면 뒤의 말이 소리 없이 사라진다)
@@ -620,22 +620,25 @@
     var v = new DataView(await w.slice(0, 44).arrayBuffer());
     return (w.size - 44) / (v.getUint32(28, true) || 32000) * 1000 >= ms * 0.7 - 2000;   // 28번째 칸 = 1초에 드는 바이트 수
   }
-  // 녹음 → WAV. 바꾸지 못했거나 20초를 넘기면 null. 한 번에 하나만 푼다(3분을 풀면 메모리를 수십 MB 쓴다). 앞의 것이 매달려 있으면 새로 시작하지 않는다
+  // 녹음 → WAV. 바꾸지 못했거나 20초를 넘기면 null. 한 번에 하나만 푼다(3분을 풀면 메모리를 수십 MB 쓴다).
+  // 20초를 넘긴 것은 멈출 수 없다: 그것이 끝날 때까지, 끝내 끝나지 않으면 10분 동안 새로 풀지 않고 녹음 그대로 보낸다
   function toWav(blob, ms) {
-    if (wavHung) return Promise.resolve(null);
+    if (Date.now() < wavRest) return Promise.resolve(null);
     return new Promise(function (res) {
-      var t = null, used = 0, last = Date.now(), mine = false, over = false;
-      function out(w) { if (over) return; over = true; clearInterval(t); res(w); }
+      var t = null, used = 0, last = Date.now(), mine = null;
+      function out(w) { clearInterval(t); res(w); }
       function go() {
         if (mine || wavBusy) return;
-        mine = wavBusy = true;
+        var me = mine = wavBusy = {};
         Promise.resolve().then(function () { return NG.Rec.wav(blob); }).then(function (w) { return wavFit(w, ms).then(function (ok) { return ok ? w : null; }); }).catch(function () { return null; })
-          .then(function (w) { wavBusy = wavHung = false; out(w); });
+          .then(function (w) { if (wavBusy === me) wavBusy = null; wavRest = 0; out(w); });
       }
       // 화면이 꺼져 폰이 앱을 재운 동안에는 바꾸기도 멈춘다. 그 시간까지 세어 버리지 않게, 한 번에 5초까지만 센다
       t = setInterval(function () {
         var now = Date.now(); used += Math.max(0, Math.min(now - last, 5000)); last = now;
-        if (used < WAV_MS) go(); else { if (mine && !over) wavHung = true; out(null); }
+        if (used < WAV_MS) { go(); return; }
+        if (mine && wavBusy === mine) { wavBusy = null; wavRest = now + 600000; }
+        out(null);
       }, 500);
       go();
     });
@@ -660,7 +663,7 @@
   }
   // 5판 동의 회원의 소리(와 트레이너의 시험 녹음). 구간은 몇 시간을 기다렸다 가기도 하므로, 서버가 이 차례를 아는지는 보낼 때 본다. 모르면 4판까지의 길로 보낸다
   async function sttV5(blob, ms, stop) {
-    await AI.capsLoad();
+    await (capsP || AI.capsLoad(!capsNow().at));   // 아직 한 번도 답을 듣지 못했으면 지금 다시 묻는다(앱을 켤 때 잠깐 끊겼을 수 있다)
     var o = v5Order(), r = null, er = null, w, r2;
     if (!o.length) return sttAsk('', blob);
     async function send(b) {

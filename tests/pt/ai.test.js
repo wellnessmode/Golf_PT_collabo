@@ -229,6 +229,10 @@ test('v5: 서버가 그 차례를 알 때만 eng=v5 로 보낸다. 모르는 서
   for (const ver of [{ stt: { v: 2, engines: ['scribe', 'groq'] }, claude: { v: 2, models: [] } }, null, () => { throw new TypeError('x'); }]) {
     fresh({ ver, on: () => GROQ('가나다라') }); await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual(sent(), [':raw']);
   }
+  // 앱을 켤 때 잠깐 끊겨 서버의 답을 한 번도 듣지 못했으면, 2분을 기다리지 않고 보내기 전에 다시 묻는다. 묻는 중이면 그 답을 기다린다
+  let down = true; fresh({ ver: () => { if (down) throw new TypeError('x'); return js(V5()); }, on: () => MAI('가나다라') });
+  await AI.capsLoad(); down = false; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([sent(), fresh.ver], [['v5:raw'], 2]);
+  fresh({ ver: V5(), on: () => MAI('가나다라') }); const first = AI.capsLoad(); await AI.stt(blob(), { eng: 'v5' }); await first; assert.deepStrictEqual([sent(), fresh.ver], [['v5:raw'], 1]);
   // 몇 시간을 기다린 구간: 그 사이 서버를 올렸으면 새 차례로, 되돌렸으면 지금까지의 길로
   const real = Date.now; let shift = 0; Date.now = () => real() + shift;
   try {
@@ -335,10 +339,12 @@ test('v5: 바꾸는 데 20초가 넘으면 녹음 그대로 보낸다. 폰이 �
     const t0 = Date.now(); assert.strictEqual((await AI.stt(blob(), { eng: 'v5' })).text, '마바사아'); assert.ok(Date.now() - t0 >= 20000 && Date.now() - t0 < 24000, String(Date.now() - t0));
     // 매달린 것이 끝나기 전에는 새로 풀지 않고 바로 보낸다. 끝나면 다시 바꾼다
     const t1 = Date.now(); await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([rec.n, Date.now() - t1 < 3000, sent()], [1, true, ['v5:raw', 'v5:raw']]);
-    go(wavOf(60)); await new Promise((r) => setTimeout(r, 5)); rec.wav = async function () { this.n++; return wavOf(60); }; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([rec.n, sent()[2]], [2, 'v5:wav']);
+    // 끝내 끝나지 않으면 10분 뒤에 다시 해 본다
+    const g1 = go; shift += 600000; go = null; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([rec.n, sent().length], [2, 3]); await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([rec.n, sent().length], [2, 4]);
+    g1(wavOf(60)); await new Promise((r) => setTimeout(r, 5)); rec.wav = async function () { this.n++; return wavOf(60); }; await AI.stt(blob(), { eng: 'v5' }); assert.deepStrictEqual([rec.n, sent()[4]], [3, 'v5:wav']);
     // 바꾸는 사이에 앱이 10분 동안 잠들었다 깼다: 그 시간은 5초까지만 센다
     step = 600000; let n = 0; rec.wav = () => new Promise((r) => { const t = si(() => { step = 1000; if (++n > 6) { clearInterval(t); r(wavOf(60)); } }, 1); });
-    await AI.stt(blob(), { eng: 'v5' }); assert.strictEqual(sent()[3], 'v5:wav');
+    await AI.stt(blob(), { eng: 'v5' }); assert.strictEqual(sent()[5], 'v5:wav');
   } finally { Date.now = real; G.setInterval = si; }
   // 겹쳐 불러도 차례로 바꾼다
   const rec = recOf(60); fresh({ local: { ngpt_stt: JSON.stringify({ wav: Date.now() }) }, ver: V5(), rec, on: () => MAI('가나다라') });
