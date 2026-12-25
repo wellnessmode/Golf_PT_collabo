@@ -264,7 +264,7 @@ function start(opt) {
       return send(res, r, 200, { ok: 1, last: S().pushLast || st.push.get(b.dev).last });
     }
     if (b.op === 'unsub') { st.push.delete(b.dev); return send(res, r, 200, { ok: 1 }); }
-    if (b.op === 'test') { if (!(b.wait >= 0 && b.wait <= 15)) return wrong('wait 가 올바르지 않습니다'); if (known) known.last = { st: 201, at: Date.now(), kind: 'test' }; return send(res, r, 200, b.wait ? { ok: 1 } : { ok: 1, st: 201 }); }
+    if (b.op === 'test') { if (!(b.wait >= 0 && b.wait <= 15)) return wrong('wait 가 올바르지 않습니다'); if (!known) return send(res, r, 200, { ok: 0, st: 0, sub: false }); known.last = { st: 201, at: Date.now(), kind: 'test' }; return send(res, r, 200, b.wait ? { ok: 1 } : { ok: 1, st: 201 }); }
     if (b.op === 'hid') return /^(hide|mute)$/.test(b.why) ? send(res, r, 200, { ok: 1 }) : wrong('why 가 올바르지 않습니다: ' + b.why);
     if (b.op === 'beat') return /^(rec|mute)$/.test(b.st) && b.q > 0 && b.n >= 0 ? send(res, r, 200, { ok: 1, sub: !!known }) : wrong('beat 가 올바르지 않습니다');
     return b.op === 'back' || b.op === 'end' ? send(res, r, 200, { ok: 1 }) : wrong('모르는 op');
