@@ -225,15 +225,15 @@
       caps = noCaps(0);
       try {
         var o = JSON.parse(g.sessionStorage.getItem('ngpt_caps') || 'null');
-        // 다른 저장 서버 주소에서 읽은 값은 쓰지 않는다
-        if (o && typeof o === 'object' && o.base === cfg().stt) { caps = readCaps(o, Number(o.at) || 0); caps.until = Number(o.until) || 0; }
+        // 다른 저장 서버 주소에서 읽은 값과 앞 판의 앱이 적어 둔 값은 쓰지 않는다: 앞 판은 새 기능(알림, 엔진 차례)을 몰라 적어 두지 않았고, 그 값을 믿으면 막 올린 서버가 옛 서버로 보인다
+        if (o && typeof o === 'object' && o.base === cfg().stt && o.ver === NG.VER) { caps = readCaps(o, Number(o.at) || 0); caps.until = Number(o.until) || 0; }
       } catch (e) { }
     }
     return caps;
   }
   function setCaps(o, ms) {
     o.until = Date.now() + ms; caps = o;
-    try { g.sessionStorage.setItem('ngpt_caps', JSON.stringify(Object.assign({ base: cfg().stt }, o))); } catch (e) { }
+    try { g.sessionStorage.setItem('ngpt_caps', JSON.stringify(Object.assign({ base: cfg().stt, ver: NG.VER }, o))); } catch (e) { }
   }
   // 서버의 차례에 든 엔진 가운데 동의서(5판)에 없는 업체로 가는 것. 하나라도 있으면 그 차례를 쓰지 않는다: 그중 어느 엔진이 받아쓸지는 서버가 고르기 때문이다
   function oddEng() { return capsNow().stt.order.filter(function (x) { return L.CONSENT_ENG.indexOf(x) < 0; }); }

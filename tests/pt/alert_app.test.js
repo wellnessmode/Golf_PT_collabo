@@ -237,10 +237,12 @@ async function lesson(o) {
     // 인터넷이 없을 때 끝낸 수업: 서버가 듣기 전까지, 인터넷이 돌아왔을 때 · 화면이 보일 때 · 앱을 다시 열었을 때 또 말한다
     for (const [name, again] of [['인터넷이 돌아옴', (S) => S.fire('online', true)], ['화면이 보임', (S) => S.fire('visibilitychange')], ['앱을 다시 엶', null]]) {
       let S = await lesson(); const id = S.boot[2].run; S.net = 'down'; S.beacon = false; await S.stop(); await S.adv(40000);
-      assert.deepStrictEqual([S.st().fin, S.st().run, S.timers.length], [id, '', 0], name + ': 스스로 되풀이하지는 않는다'); S.fire('online', true); await S.adv(10); assert.strictEqual(S.st().fin, id);
+      assert.deepStrictEqual([S.st().fin, S.st().run, S.timers.length], [id, '', 0], name + ': 몇 번 더 말하고 그친다'); assert.deepStrictEqual(S.ops('end').filter((x) => x.via === 'fetch').map((x) => (x.at - S.sent.filter((y) => y.op === 'end' && y.via === 'fetch')[0].at) / 1000), [0, 3, 6, 9, 12, 15, 18, 21, 24]); S.fire('online', true); await S.adv(10); assert.strictEqual(S.st().fin, id);
       if (again) { S.net = 'ok'; S.sent = []; again(S); again(S); } else { S = phone({ store: S.st() }); S.A.boot(); }
       await S.adv(10); assert.deepStrictEqual([S.ops('end').map((x) => [x.via, x.run]), S.st().fin], [[['fetch', id]], ''], name); S.sent = []; S.fire('online', true); await S.adv(5000); assert.strictEqual(S.ops('end').length, 0, name);
     }
+    // 와이파이는 잡혀 있어 폰이 '인터넷이 돌아왔다'고 말해 주지 않는 곳
+    const V = await lesson(); V.net = 'down'; V.beacon = false; await V.stop(); await V.adv(9000); V.net = 'ok'; V.sent = []; await V.adv(3000); assert.deepStrictEqual([V.ops('end').length, V.st().fin], [1, ''], '스스로 다시 말한다'); await V.adv(60000); assert.deepStrictEqual([V.ops('end').length, V.timers.length], [1, 0]);
     const T = await lesson(); T.replies.end = { status: 404, j: {} }; await T.stop(); await T.adv(5000); assert.strictEqual(T.st().fin, '', '서버가 모르는 말이라고 하면 되풀이하지 않는다');
     const U = await lesson(); U.net = 'down'; await U.stop(); U.sent = []; await U.A.off(); await U.adv(100); U.net = 'ok'; U.sent = []; U.fire('online', true); await U.adv(5000); assert.strictEqual(U.sent.length, 0, '끈 뒤에는 말하지 않는다');
     ok('인터넷이 없을 때 끝낸 수업은 서버가 들을 때까지 다시 알린다(끊겼다는 헛알림을 막는다)');
