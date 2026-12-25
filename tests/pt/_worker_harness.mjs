@@ -90,6 +90,7 @@ export function fakeBucket(opt) {
     async head(key) { op(this, 'b', 'head', key); const rec = store.get(key); return rec ? { key, size: rec.buf.length, etag: rec.etag, uploaded: rec.uploaded } : null; },
     async put(key, body, opts) {
       op(this, 'a', 'put', key);
+      const buf = await toBuf(body);   // 본문을 다 받은 다음 한 번에 견주고 쓴다. 진짜 R2 처럼, 함께 온 두 '없을 때만 만들기' 가운데 하나만 된다
       if (opt && opt.strict) {
         if (Date.now() - (wrote.has(key) ? wrote.get(key) : -Infinity) < 1000) throw new Error('put: Reduce your concurrent request rate for the same object. (10058)');
         wrote.set(key, Date.now());
@@ -100,7 +101,7 @@ export function fakeBucket(opt) {
         if (oi instanceof Headers) { if (oi.get('If-None-Match') === '*' && cur) return null; }
         else if (oi.etagMatches != null) { if (!cur || cur.etag !== oi.etagMatches) return null; }
       }
-      const rec = { buf: await toBuf(body), etag: 'e' + (++n), uploaded: new Date(Date.now()), httpMetadata: (opts && opts.httpMetadata) || {} };
+      const rec = { buf, etag: 'e' + (++n), uploaded: new Date(Date.now()), httpMetadata: (opts && opts.httpMetadata) || {} };
       store.set(key, rec);
       return { key, etag: rec.etag };
     },
