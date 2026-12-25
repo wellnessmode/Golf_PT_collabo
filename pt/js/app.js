@@ -53,7 +53,8 @@
   // 그 회원의 동의로 쓸 수 있는 받아쓰기 길: 'v5' 서버가 정한 차례(5판) · '' ElevenLabs, Groq(4판) · 'groq' Groq 로만(그보다 앞선 판). at = 녹음을 시작한 때
   function sttEng(m, at) { return has(M, 'sttEng') ? M.sttEng(m, at) : 'groq'; }
   // 새 문구로 서명하면 더 정확한 받아쓰기를 쓰게 되는 회원인가. 저장 서버에 그 엔진이 정말 있을 때만 그렇다(마지막으로 안 값. 모르면 아니라고 본다)
-  function sttGain(m) { try { return has(M, 'sttGain') && has(AI, 'caps') && M.sttGain(m, AI.caps().stt); } catch (e) { return false; } }
+  // 잔액이나 열쇠 때문에 그 엔진이 멈춰 있는 동안에도 아니다: 서명해도 달라지는 것이 없다
+  function sttGain(m) { try { return has(M, 'sttGain') && has(AI, 'caps') && M.sttGain(m, AI.caps().stt) && !(has(AI, 'sttDown') && AI.sttDown()); } catch (e) { return false; } }
   // 녹음에 동의한 회원인가. 아니면 이 회원의 것은 받아쓰기·AI 업체로 아무것도 보내지 않는다(트레이너 본인 목소리로 하는 마이크 점검은 빼고).
   function recOk(m) { return has(M, 'recOk') ? !!M.recOk(m) : !!(m && m.consent && m.consent.rec); }
   function hideName(m, v) { return m && m.name && has(M, 'hideName') ? M.hideName(m.name, v) : v; }
@@ -208,12 +209,13 @@
     var was = AI.caps().at;
     try { AI.capsLoad(false).then(function () { if (AI.caps().at !== was) { connDraw(); al('draw'); } }, function () { }); } catch (e) { }
   }
-  // MAI 를 쓰지 못하고 있다(또는 나았다): 그 카드를 고쳐 그리고, 대표 계정에만 알림 줄로 말한다(열쇠는 한 번, 나머지는 하루 한 번). 풀린 로그인은 그 폰의 사람에게 말한다
+  // MAI 를 쓰지 못하고 있다(또는 나았다): 그 카드를 고쳐 그리고 알림 줄로 말한다(열쇠는 한 번, 나머지는 하루 한 번).
+  // 이 폰의 녹음이 거절당했으면 누구에게나 말하고(대표가 아니면 “대표에게 알려 주세요”), 다른 폰의 녹음에서 안 것과 까닭을 모르는 실패는 대표 계정에만 말한다
   var trbT = null;
   AI.onTrouble = function (t) {
     connDraw(); clearTimeout(trbT);
     var day = U.ymd(Date.now());
-    if (!t || !has(V, 'sttTroubleMsg') || !(t.w === 'login' || (NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin())) || (t.w === 'key' ? t.told : t.told === day)) return;
+    if (!t || !has(V, 'sttTroubleMsg') || !(t.w === 'login' || (!t.all && /^(?:q|cap|key)$/.test(t.w)) || (NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin())) || (t.w === 'key' ? t.told : t.told === day)) return;
     // 알림 줄은 자리가 하나다: 받아쓴 글을 저장하며 뜨는 다른 알림이 사라지고 화면이 켜져 있을 때 말한다(묻히면 그날은 다시 말하지 않으므로)
     trbT = setTimeout(function say() {
       var r = $('toast-root'); if ((r && r.firstChild) || document.visibilityState === 'hidden') { trbT = setTimeout(say, 1000); return; }
@@ -1020,6 +1022,9 @@
     } catch (e) {
       if (lockLost) { Q.cur = null; Q.busy = false; return; }
       S.sttErr = got ? '' : (e && e.message) || '받아쓰기 실패';
+      // 앞 엔진이 돈이나 열쇠 때문에 멈춘 것이면 그것부터 말한다: 예비 엔진의 한도만 말하면 기다리면 되는 줄 안다
+      var why0 = got || !has(V, 'sttMissWhy') ? '' : V.sttMissWhy(e && e.miss);
+      if (why0) S.sttErr = why0 + ' ' + S.sttErr.replace('받아쓰기 업체의 한도', '예비 업체의 한도');
       // 통신 실패는 ai.js 가 표시해 준다(net). 프로그램 오류(TypeError)를 통신 실패로 보고 같은 구간을 되풀이해 보내지 않는다.
       var net = !!(e && e.net), t0 = Date.now();
       if (got) { try { console.error(e); } catch (_) { } keepText(it); }
@@ -2671,9 +2676,9 @@
     if (!e) return;
     var m = M.member(s.memberId);
     if (m && m.sample) { toast('보기 예시 회원은 사진·영상을 올리지 않습니다.', 'warn'); return; }
-    if (!recOk(m)) { csSheet(m, '동의 전이라 사진·영상을 찍지 않습니다. 찍은 것이 저장 서버에 올라가기 때문입니다.', '자세는 말이나 메모로 남겨 주세요.'); return; }
-    if (m.noMedia) { toast(m.name + ' 회원은 사진·영상을 찍지 않기로 했습니다. 바뀌었으면 회원 화면의 “동의 상태”에서 끄고 찍어 주세요.', 'warn', 6000); return; }
+    if (m && m.noMedia) { toast(m.name + ' 회원은 사진·영상을 찍지 않기로 했습니다. 바뀌었으면 회원 화면의 “동의 상태”에서 끄고 찍어 주세요.', 'warn', 6000); return; }
     if (!mediaOk(m)) {
+      if (!m || !m.consent) { csSheet(m, '동의 전이라 사진·영상을 찍지 않습니다. 찍은 것이 저장 서버에 올라가기 때문입니다.', '자세는 말이나 메모로 남겨 주세요.'); return; }
       ui.camAsk = { eid: eid, kind: kind };
       openSheet('camok', '사진·영상 촬영 동의', '<p class="sub">' + esc(m ? m.name : '') + ' 회원은 사진·영상 촬영 항목이 들어간 동의서를 쓰기 전에 서명했습니다. 운동 자세 사진·영상을 찍어 운동일지에 올리는 것을 회원에게 말로 확인했으면 기록을 남기고 찍습니다. 새 동의서로 다시 받아도 됩니다.</p>',
         '<button class="btn ghost" data-act="sheetClose">취소</button><a class="btn tonal" href="#/consent/' + (m ? m.id : '') + '">새 동의서 받기</a><button class="btn primary" data-act="camOkSave">말로 동의받음</button>');
@@ -3764,7 +3769,7 @@
     if (o.mid) { closeSheet(); return A.liveOff({ getAttribute: function () { return o.mid; } }); }
     if (o.bad) return say('확인하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.');
     if (o.none) return say('이 주소는 이미 꺼져 있습니다. 열어도 아무것도 나오지 않습니다.');
-    confirmSheet('운동일지 주소 끄기', (o.name ? o.name + ' 회원의 ' : '') + '운동일지(수업 ' + o.n + '건' + (o.keys.length ? ', 사진·영상 ' + o.keys.length + '개' : '') + ')를 저장 서버에서 지우고 이 주소를 닫습니다. 되돌릴 수 없습니다.', '주소 끄기', function () {
+    confirmSheet('운동일지 주소 끄기', (o.name ? o.name + ' 회원의 ' : '') + '운동일지(수업 ' + o.n + '건' + (o.keys.length ? ', 사진·영상 ' + o.keys.length + '개' : '') + ')를 저장 서버에서 지우고 이 주소를 닫습니다. 되돌릴 수 없습니다.' + (o.n >= L.LOG_MAX ? ' 주소에는 최근 수업 ' + L.LOG_MAX + '건까지만 실려 있습니다. 그보다 오래된 수업의 사진·영상은 저장 서버에 남습니다.' : ''), '주소 끄기', function () {
       return NG.Live.shut(o).then(function (r) { if (r.ok) toast('운동일지 주소를 껐습니다.'); else toast(LATER, 'warn', 7000); });
     }, true);
   };

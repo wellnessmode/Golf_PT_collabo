@@ -61,7 +61,7 @@
   function inL(l, k) { return Array.isArray(l) && l.indexOf(k) >= 0; }
   // 이 회원이 새 동의서에 서명하면 더 정확한 받아쓰기를 쓰게 되는가(서버에 그 엔진이 정말 있을 때만).
   // 새 동의를 받아도 달라지는 것이 없을 때 수업 중에 동의 이야기를 꺼내지 않기 위해 본다.
-  function sttGain(m) { return has(M, 'sttGain') && tryFn(function () { return M.sttGain(m, sttSt()); }, false); }
+  function sttGain(m) { return has(M, 'sttGain') && tryFn(function () { return M.sttGain(m, sttSt()) && !(has(NG.AI, 'sttDown') && NG.AI.sttDown()); }, false); }
   // 동의서에 업체가 적혀 있어야 쓰는 엔진(ElevenLabs, Microsoft MAI)을 서버가 가장 먼저 부르는가
   function newSttOn() { var c = sttSt(), o = c.order || []; return o.length ? o[0] === 'mai' || o[0] === 'scribe' : inL(c.engines, 'scribe'); }
 
@@ -1142,15 +1142,23 @@
   function sttOrd(ord) { return ord.map(function (k) { return k === 'mai' ? 'Microsoft MAI' : k === 'scribe' ? 'ElevenLabs' : 'Groq'; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
   function sttCo(id) { return /mai-transcribe/i.test(id) ? 'Microsoft MAI' : /scribe/i.test(id) ? 'ElevenLabs' : 'Groq'; }
   function sttBad() { return has(NG.AI, 'sttTrouble') ? tryFn(function () { return NG.AI.sttTrouble(); }, null) : null; }
-  // 앞 엔진을 쓰지 못할 때의 말(연결 상태 카드와, 관리자에게 뜨는 알림 줄). t = AI.sttTrouble()
+  // 앞 엔진을 쓰지 못할 때의 말(연결 상태 카드와 알림 줄). t = AI.sttTrouble(). 돈과 열쇠는 대표만 고칠 수 있다: 다른 선생님에게는 대표에게 알리라고만 한다
+  function fixBy(x) { return NG.Auth && NG.Auth.isAdmin && tryFn(function () { return NG.Auth.isAdmin(); }, false) ? x : '대표에게 알려 주세요.'; }
   V.sttTroubleMsg = function (t) {
     var use = t.by ? ' 예비 엔진(' + sttCo(t.by) + ')으로 받아쓰고 있습니다. ' : ' 받아쓰지 못하고 있습니다. ', co = t.or ? 'OpenRouter' : 'ElevenLabs';
     var who = t.k === 'scribe' ? 'ElevenLabs' : 'Microsoft MAI';
     if (t.w === 'login') return '로그인이 풀려' + use + '로그아웃했다가 다시 로그인하세요.';
     if (t.w === 'no') return who + '가 받아쓰지 못해' + use + '설정의 받아쓰기 비교에서 까닭을 볼 수 있습니다.';
-    if (t.w === 'cap') return 'OpenRouter 열쇠에 걸어 둔 한도를 다 써' + use + 'openrouter.ai 의 API Keys 에서 한도를 올리세요. 충전만으로는 풀리지 않습니다.';
+    if (t.w === 'cap') return 'OpenRouter 열쇠에 걸어 둔 한도를 다 써' + use + fixBy('openrouter.ai 의 API Keys 에서 한도를 올리세요. 충전만으로는 풀리지 않습니다.');
     if (t.w === 'big') return who + '에 보낼 큰 파일이 저장 서버를 지나지 못해' + use + '앱이 때를 두고 다시 해 봅니다.';
-    return t.w === 'key' ? co + ' 열쇠가 맞지 않아' + use + '서버의 ' + (t.or ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.' : '받아쓰기 잔액이 없어' + use + co + ' 를 충전하세요.';
+    return t.w === 'key' ? co + ' 열쇠가 맞지 않아' + use + fixBy('서버의 ' + (t.or ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.') : '받아쓰기 잔액이 없어' + use + fixBy(co + ' 를 충전하세요.');
+  };
+  // 예비 엔진까지 받아쓰지 못한 구간: 앞 엔진이 돈이나 열쇠 때문에 거절했으면 그 까닭과 할 일. 아니면 ''. miss = 서버가 알려 준 목록
+  V.sttMissWhy = function (miss) {
+    var x = (Array.isArray(miss) ? miss : []).filter(function (m) { return m && (m.k === 'mai' || m.k === 'scribe') && (m.q || m.w === 'key'); })[0];
+    if (!x) return '';
+    var co = x.k === 'scribe' && inL(sttSt().engines, 'scribe') ? 'ElevenLabs' : 'OpenRouter';
+    return x.cap ? 'OpenRouter 열쇠에 걸어 둔 한도를 다 썼습니다. ' + fixBy('openrouter.ai 의 API Keys 에서 한도를 올리세요.') : x.q ? '받아쓰기 잔액이 없습니다. ' + fixBy(co + ' 를 충전하세요.') : '받아쓰기 열쇠가 맞지 않습니다. ' + fixBy('서버의 ' + (co === 'OpenRouter' ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인하세요.');
   };
   // 받아쓰기 엔진 줄 아래: 문제가 있으면 그 말, 어느 엔진에 새 동의서가 있어야 하는지, 서버의 차례를 쓰지 않는 까닭
   function sttNotes(c, ord, tr) {

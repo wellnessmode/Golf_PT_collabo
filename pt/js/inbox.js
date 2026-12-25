@@ -7,7 +7,7 @@
    - 번호(없으면 이름)가 맞는 회원이 없으면 회원으로 새로 등록하고 넣는다(표시: 인바디로 등록).
    - 같은 번호 회원이 여러 명이거나, 이 기기에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 남긴다.
    - 연결 코드·숨긴 목록은 이 기기에 두고 백업 파일에 담지 않는다(DB DEVICE_KV).
-   - 지운 회원은 번호와 이름 대신 되돌릴 수 없는 표식만 남긴다. 인바디를 쓰지 않는 기기에는 그것도 남기지 않는다. */
+   - 지운 회원은 번호와 이름을 그대로 두지 않고 표식으로 바꾸어 남긴다(대조하는 데에만 쓴다. 번호를 하나씩 넣어 보면 맞출 수 있으므로 암호는 아니다). 인바디를 쓰지 않는 기기에는 그것도 남기지 않는다. */
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
@@ -27,7 +27,7 @@
   function saveHide() { put1('ibHide', function () { return hide; }); }
   // fresh = 방금 더한 표식. 인바디를 연결하지 않은 기기면(읽어 봐야 안다) 도로 뺀다
   function saveGone(fresh) { put1('ibGone', function () { if (fresh && !conf.codes.length) fresh.forEach(function (k) { delete gone[k]; }); return gone; }); }
-  // 지운 사람의 번호·이름을 알아볼 수 없게 바꾼 표식. 같은 사람이면 늘 같다
+  // 지운 사람의 번호·이름을 눈으로는 알아볼 수 없게 바꾼 표식. 같은 사람이면 늘 같다
   function mark(t) {
     var a = 0xdeadbeef, b = 0x41c6ce57;
     for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }

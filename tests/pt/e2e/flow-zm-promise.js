@@ -33,6 +33,7 @@ require('./lib').flow('zm-promise', '동의서에 적은 약속과 실제 동작
   await t.go('#/member/m_ok'); await t.act('noMedia').click(); ok(await val((N) => !!N.M.member('m_ok').noMedia), '“사진·영상 찍지 않음”을 켬');
   await cam('s_ok'); await toast(/사진·영상을 찍지 않기로 했습니다/); eq(await page.locator('#cam-v').count(), 0, '원하지 않는 회원도 열리지 않는다');
   await t.go('#/member/m_ok'); await t.act('noMedia').click(); await cam('s_ok'); await page.waitForSelector('#cam-v'); await t.act('camClose').click(); ok(true, '끄면 다시 열린다');
+  await page.evaluate(() => { const m = window.NG.M.member('m_no'); m.mediaOk = Date.now(); window.NG.M.putMember(m); }); await cam('s_no'); await page.waitForSelector('#cam-v'); await t.act('camClose').click(); ok(true, '종이로 서명하고 말로 촬영에 동의해 둔 회원은 예전처럼 찍을 수 있다');
 
   step('말로 정리하기: 그 회원이 서명한 동의서에 적힌 업체로만');
   const say = async (sid) => {

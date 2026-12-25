@@ -80,7 +80,7 @@ function phone(o) {
   vm.runInContext(UTIL, box);
   Object.assign(box.NG, {
     Auth: { token: () => S.token }, M: { live: () => S.live }, ui: { swReg: reg, inapp: !!o.inapp, recSid: null },
-    AI: { pushV: () => (o.push > 0 ? o.push : 0), caps: () => ({ at: o.push < 0 ? 0 : 1 }), capsLoad: async () => ({}) },
+    AI: { pushV: () => (o.push > 0 ? o.push : 0), caps: () => ({ at: o.push < 0 ? 0 : 1 }), capsLoad: async () => { S.asks = (S.asks || 0) + 1; if (S.old) o.push = 0; return {}; } },
     Rec: { native: !!o.native, isOn: () => rec.on, needTap: () => rec.tap, gapMs: () => rec.gap + (rec.since ? S.now - rec.since : 0) }
   });
   S.token = o.token; S.box = box; S.o = o;
@@ -315,6 +315,11 @@ async function lesson(o) {
     const T = phone({ store: ON }); T.sub = T.mkSub(KEYB); T.A.boot(); await T.adv(10); await T.lesson(); T.sent = [];
     T.A.leave(); assert.deepStrictEqual([T.sent.map((x) => x.op), T.sent[1].t, T.st().on, T.unsubs], [['end', 'unsub'], 'tok-1', 1, 0]); T.sent = []; T.A.boot(); await T.adv(10); assert.deepStrictEqual([T.ops('sub').length, T.subs.length], [1, 0]);
     const F = phone({ store: {} }); F.A.leave(); assert.strictEqual(F.sent.length, 0);
+    // 알림을 모르는 옛 서버로 되돌렸다: 그 서버도 401 로 답한다. 서버에 다시 물어 로그인 탓을 하지 않는다
+    const B = phone({ store: ON }); B.sub = B.mkSub(KEYB); B.A.boot(); await B.adv(10); await B.lesson(); B.replies.beat = { status: 401, j: {} }; B.old = true; await B.adv(25000);
+    assert(/저장 서버가 지금은 알림을 보낼 수 없습니다/.test(B.A.setCard()) && !/로그인이 풀렸습니다/.test(B.A.setCard())); assert.strictEqual(B.asks, 2, '앱을 열 때와 거절당했을 때 한 번씩');
+    const W = phone({ store: ON }); W.sub = W.mkSub(KEYB); W.A.boot(); await W.adv(10); await W.lesson(); W.replies.beat = { status: 401, j: {} }; await W.adv(25000); assert(/로그인이 풀렸습니다/.test(W.A.setCard()), '새 서버면 정말 풀린 것이다');
+    ok('서버가 로그인을 거절하면 서버가 무엇을 할 수 있는지 다시 묻는다');
     ok('로그아웃: 서버의 등록만 지우고, 다시 로그인하면 같은 연결로 저절로 다시 적는다');
   }
   {

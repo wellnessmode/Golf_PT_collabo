@@ -12,7 +12,7 @@
 //   POST   /stt?app=pt → PT 수업일지 앱 전용 받아쓰기 v2 (ElevenLabs Scribe → Groq large-v3 → Groq turbo, 힌트 문장 없음)
 //   POST   /stt?app=pt&eng=v5 → 새 동의서(5판)를 받은 회원의 수업: Microsoft MAI → ElevenLabs Scribe → Groq large-v3 → Groq turbo 가운데 쓸 수 있는 것을 차례로(차례는 PT_STT_ORDER)
 //   POST   /stt?app=pt&cmp=<이름> → PT 앱 설정의 "받아쓰기 비교": 고른 엔진 하나로만 받아씀(다른 엔진으로 넘어가지 않음). 이름은 STT_CMP 표
-//   GET    /__ver    → 이 워커가 무엇을 할 수 있는지(받아쓰기 엔진·PT 용 AI 모델 목록). 열쇠 값은 절대 내보내지 않음
+//   GET    /__ver    → 이 워커가 무엇을 할 수 있는지(받아쓰기 엔진·PT 용 AI 모델 목록)와, 앞 엔진이 잔액·열쇠 때문에 멈춰 있는지. 열쇠 값은 절대 내보내지 않음
 //   GET    /__list   → R2 객체 목록 (관리자 스토리지 진단)
 //   POST   /db       → DB 쓰기 프록시 — 기본 꺼짐(410). DB_PROXY_ENABLED=1 일 때만, 직원 토큰 필수
 //   GET    /r/{id}   → 고객용 성과 리포트 페이지 (서버에서 데이터 주입 — 페이지에 키 0개)
@@ -79,7 +79,7 @@
 //   PT_AI_MODELS         PT 앱에 허용할 새 AI 모델, 쉼표로 구분 (기본 claude-opus-5-6, claude-opus-5-5, claude-sonnet-5-6, claude-haiku-5-5)
 //   PT_AI_MAX_TOKENS     PT 앱 새 AI 모델 출력 토큰 상한 (기본 32000. 앱이 더 적게 요청하면 그 값)
 //   ※ PT 앱 계정·토큰 서명 열쇠는 R2 '__meta/ptacct/<번호>.json'·'__meta/ptkey.json' 에, 인바디 연결 코드는
-//     '__meta/ptib.json' 에, AI 토큰 사용량은 '__meta/aiuse/<날짜>.json' 에, 알림 열쇠 한 쌍은 '__meta/pt-vapid.json' 에 둡니다(모두 공개 GET·PUT 불가).
+//     '__meta/ptib.json' 에, AI 토큰 사용량은 '__meta/aiuse/<날짜>.json' 에, 알림 열쇠 한 쌍은 '__meta/pt-vapid.json' 에, 받아쓰기 앞 엔진의 마지막 거절은 '__meta/stt-bad.json' 에 둡니다(모두 공개 GET·PUT 불가).
 //     녹음 끊김 알림이 잠깐 쓰는 것(폰의 등록, 녹음 신호)은 '__live/' 아래에 두고 하루가 지나면 지웁니다(읽기·쓰기·삭제·목록 보기 불가. 폰의 등록만 앱을 넉 달 동안 열지 않으면 지움).
 //   ※ 하루 상한은 한국시간 날짜 기준이며, R2 의 '__meta/ai/<날짜>'·'__meta/stt/<날짜>' 에 횟수를 적습니다.
 //     (PT 2.0 전용 횟수는 '__meta/ai-pt/<날짜>'·'__meta/stt-pt/<날짜>' 에, 받아쓰기 비교는 엔진마다 '__meta/stt-cmp-<엔진>/<날짜>' 에 따로 적습니다.)
@@ -168,7 +168,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122603;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122604;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -867,13 +867,16 @@ async function handleSttPt(request, env, ctx, L, url) {
   if (cmp !== null) {
     r = await STT_ENG[cmp].run(env, snd, STT_CMP_MS, tried, true);
     L.eng = 'cmp:' + cmp + (r ? '' : ':' + tried.map(function (t) { return t.st; }).join(','));
+    if (r) after(ctx, sttMark(env, [], '', [cmp]));
     if (r) return json({ v: 2, cmp: cmp, text: r.text, engine: r.engine, dur: r.dur, turns: r.turns, ev: r.ev, kept: r.kept, dropped: r.dropped, usd: r.usd, tried: tried }, 200);
     L.e = 'stt-cmp-failed';
     // at = 이 요청을 처리한 Cloudflare 지점(공항 이름). 홍콩(HKG)이면 구글·OpenAI 가 거절할 수 있다
     return json({ error: 'stt-cmp-failed', cmp: cmp, tried: tried, at: String((request.cf && request.cf.colo) || '') }, 502);
   }
-  if (v5) r = await sttByOrder(env, snd, want, t0, tried, miss);
-  else if (want.length) {
+  if (v5) {
+    r = await sttByOrder(env, snd, want, t0, tried, miss);
+    after(ctx, sttMark(env, miss, r ? r.engine : '', r ? want.slice(want.indexOf(r.k)) : []));
+  } else if (want.length) {
     const until = Date.now() + STT_PT_ALL_MS;
     for (let i = 0; i < want.length && !r && until - Date.now() > 1000; i++) r = await STT_ENG[want[i]].run(env, snd, Math.min(until - Date.now(), STT_PT_ENG_MS), tried);
   }
@@ -931,7 +934,7 @@ async function sttByOrder(env, snd, order, t0, tried, miss) {
     // 답하지 않는 엔진 하나가 시간을 다 쓰지 않게, 뒤에 남은 엔진들의 몫을 떼어 두고 준다
     const rest = order.slice(i + 1).reduce(function (a, x) { return a + STT_V5[x]; }, 0);
     const r = await STT_ENG[k].run(env, snd, Math.min(STT_PT_ENG_MS, left, Math.max(left - rest, STT_V5[k])), tried);
-    if (r) return r;
+    if (r) { r.k = k; return r; }
     const m = sttMiss(k, tried.slice(from), snd.file.type === 'audio/wav');
     miss.push(m);
     if (router && (m.q || m.w === 'key')) noRouter = true;
@@ -949,6 +952,38 @@ function sttMiss(k, recs, wav) {
   if (z.lim) m.lim = z.lim;
   if (!wav && !m.q && !m.w && !m.lim && recs.some(sttFmtNo)) m.fmt = 1;
   return m;
+}
+// ── 앞 엔진(MAI·ElevenLabs)이 멈춰 있는지 기억하기 ──
+// 잔액이 떨어지면 그 뒤의 녹음은 예비 엔진으로 넘어간다. 그 답을 받는 것은 그때 녹음한 폰뿐이라, 충전할 사람(대표)의 폰은 모른다.
+// 그래서 마지막 거절을 R2 '__meta/stt-bad.json' 에 적어 두고 /__ver 로 알린다:
+//   { k 엔진, w 까닭('q' 잔액 없음 · 'cap' 열쇠에 건 한도를 다 씀 · 'key' 열쇠가 틀림 · 'no' 그 밖), from 처음, at 마지막, n 적은 횟수(10분에 한 번), by 대신 받아쓴 엔진('' = 아무도 못 함) }
+// 그 엔진이나 차례에서 더 앞인 엔진이 받아쓰면(ok 에 들어 있으면) 지운다. 답을 보낸 뒤에 하는 일이고, 읽거나 쓰지 못해도 받아쓰기에는 아무 영향이 없다.
+const STT_BAD = '__meta/stt-bad.json';
+function after(ctx, job) { if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); }
+async function sttMark(env, miss, by, ok) {
+  try {
+    const paid = miss.filter(function (x) { return (x.k === 'mai' || x.k === 'scribe') && x.w !== 'login'; });   // 로그인이 풀린 것은 그 폰만의 일이다
+    const m = paid.filter(function (x) { return x.q || x.w === 'key'; })[0] || paid[0];
+    const was = (await ptReadJson(env, STT_BAD)).j;
+    if (m) {
+      const w = m.cap ? 'cap' : m.q ? 'q' : m.w === 'key' ? 'key' : 'no', same = !!was && was.k === m.k && was.w === w, now = Date.now();
+      if (same && Math.abs(now - was.at) < 600000) return;
+      if (w === 'no' && was && was.k === m.k && !same && Math.abs(now - was.at) < 3600000) return;   // 잔액이 없다고 한 지 한 시간이 안 됐는데 이번에는 까닭 없이 실패했다: 아는 까닭을 그대로 둔다
+      await env.BUCKET.put(STT_BAD, JSON.stringify({ k: m.k, w: w, from: same ? was.from : now, at: now, n: same ? was.n + 1 : 1, by: by }), { httpMetadata: { contentType: 'application/json' } });
+    } else if (was && ok.indexOf(was.k) !== -1) await env.BUCKET.delete(STT_BAD);
+  } catch (e) {}
+}
+// /__ver 에 싣는 것: 멈춰 있으면 { k, w, at, by }, 아니면 null. 1초 안에 읽지 못했으면 undefined(그 칸을 싣지 않는다 = 모른다)
+// 까닭 모를 실패('no')는 업체의 잠깐 장애일 때가 많다: 받아쓴 것이 하나도 없이 20분 넘게 이어졌을 때만 싣는다
+async function sttBad(env, order) {
+  if (order.indexOf('mai') === -1 && order.indexOf('scribe') === -1) return null;
+  let timer;
+  try {
+    const slow = new Promise(function (_, no) { timer = setTimeout(function () { no(new Error('slow')); }, 1000); });
+    const j = await Promise.race([ptReadJson(env, STT_BAD).then(function (x) { return x.j; }), slow]);
+    if (!j || order.indexOf(j.k) === -1 || (j.w === 'no' && !(j.n >= 3 && j.at - j.from >= 1200000))) return null;
+    return { k: j.k, w: j.w, at: j.at, by: String(j.by || '') };
+  } catch (e) { return undefined; } finally { clearTimeout(timer); }
 }
 // 이 시도가 '이 파일 형식은 받지 않는다'는 뜻으로 보이는가. 업체마다 말이 달라서 까닭 모를 400·415·422 도 그렇게 보되,
 // 바꿔 보내도 나아지지 않을 것은 뺀다: 너무 짧은 소리, 소리·파일 이야기가 없는 모델·설정 문제
@@ -1349,15 +1384,15 @@ function groqPtResult(model, out) {
 // ────────────────────────────────────────────────────────
 
 // ── 워커 기능 알림 (/__ver) — 인증 없음, R2 접근 없음. 열쇠는 '있다/없다'만 엔진 목록으로 드러남 ──
-function handleVer(request, env) {
+async function handleVer(request, env) {
   if (request.method !== 'GET') return json({ error: 'use GET' }, 405);
-  const engines = [];
+  const engines = [], order = sttOrder(env);
   if (env.ELEVENLABS_API_KEY) engines.push('scribe');
   if (env.GROQ_API_KEY) engines.push('groq');
   return json({
     build: BUILD,
     rev: REV,
-    stt: { v: 2, engines: engines, cmp: sttCmpList(env), order: sttOrder(env) },   // order = 새 동의서 회원(eng=v5)의 차례
+    stt: { v: 2, engines: engines, cmp: sttCmpList(env), order: order, bad: await sttBad(env, order) },   // order = 새 동의서 회원(eng=v5)의 차례, bad = 그 앞 엔진이 멈춰 있는가
     claude: { v: 2, models: ptModels(env), stream: true },
     push: { v: 1 },   // 녹음 끊김 알림(/pt-push)
   }, 200, { 'cache-control': 'no-store' });

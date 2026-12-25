@@ -953,6 +953,38 @@ async function v5Tests() {
     assert.deepEqual([none.r.status, none.r.json, none.calls.length], [501, { error: 'stt-not-configured' }, 0]);
     const orOnly = await go({ env: { ...noEl, GROQ_API_KEY: undefined } }); assert.deepEqual([orOnly.r.status, orOnly.r.json.engine], [200, MAI], 'OpenRouter 열쇠만 있어도 된다');
   });
+  await t('앞 엔진이 돈이나 열쇠 때문에 멈추면 기억해 두고 /__ver 로 알린다(녹음하지 않는 폰도 안다). 다시 받아쓰면 지운다', async () => {
+    const real = Date.now; let now = real(); Date.now = () => now;
+    try {
+      const on = await ready({ OPENROUTER_API_KEY: OR }), KEY1 = '__meta/stt-bad.json', bad = async (more) => (await call(on.worker, { ...on.envObj, ...more }, 'GET', '/__ver')).json.stt.bad, puts = async (o) => { const a = on.envObj.BUCKET.ops.a; await go({ ...on, ...o }); return on.envObj.BUCKET.ops.a - a - 1; };   // 1 = 하루 횟수
+      const dry = err('Insufficient credits', 402), t0 = now; assert.equal(await bad(), null);
+      assert.equal(await puts(), 0, '받아썼으면 적을 것이 없다'); assert.equal(await puts({ or: dry }), 1); assert.deepEqual(await bad(), { k: 'mai', w: 'q', at: t0, by: L3 });
+      now += 300000; assert.equal(await puts({ or: dry }), 0, '10분 안에는 다시 적지 않는다'); now += 300000; assert.equal(await puts({ or: dry }), 1); assert.equal((await bad()).at, now, '마지막으로 거절당한 때');
+      assert.equal(await puts({ or: err('Key limit exceeded (monthly limit)', 403) }), 1); assert.equal((await bad()).w, 'cap'); await go({ ...on, or: err('User not found.', 401), gq: err('down', 500) }); assert.deepEqual([(await bad()).w, (await bad()).by], ['key', '']);
+      assert.equal(await bad({ PT_STT_ORDER: 'large' }), null, '지금 쓰지 않는 엔진의 일은 알리지 않는다');
+      for (const o of [{ login: false }, { eng: 'groq' }, { cmp: 'large' }, { cmp: 'mai', or: dry }]) { await go({ ...on, ...o }); assert.equal((await bad()).w, 'key', '그 엔진이 받아쓴 것이 아니면 그대로 ' + JSON.stringify(o)); }
+      await go(on); assert.equal(await bad(), null, '다시 받아쓰면 지운다'); assert.equal(on.envObj.BUCKET.keys(KEY1).length, 0);
+      await go({ ...on, or: dry }); await go({ ...on, cmp: 'mai' }); assert.equal(await bad(), null, '충전한 뒤 비교를 한 번 해 봐도 지운다');
+      await go({ ...on, or: dry, login: false }); assert.equal(await bad(), null, '로그인이 풀린 것은 그 폰만의 일이다');
+      // 까닭 모를 실패: 받아쓴 것이 하나도 없이 20분 넘게 이어졌을 때만
+      const down = err('down', 500); for (const [min, want] of [[0, null], [9, null], [11, null], [22, 'no']]) { now = t0 + 7200000 + min * 60000; await go({ ...on, or: down }); assert.equal(((await bad()) || {}).w || null, want, min + '분'); }
+      await go(on); await go({ ...on, or: down }); assert.equal(await bad(), null, '한 번이라도 받아썼으면 처음부터 다시 센다');
+      const el = await ready({ OPENROUTER_API_KEY: OR, ELEVENLABS_API_KEY: EL, PT_STT_ORDER: 'scribe,mai,large' }), ver = async () => (await call(el.worker, el.envObj, 'GET', '/__ver')).json.stt.bad;
+      await go({ ...el, el: err('{"status":"quota_exceeded"}', 401) }); assert.deepEqual([(await ver()).k, (await ver()).by], ['scribe', MAI]); await go({ ...el, el: down }); assert.deepEqual([(await ver()).k, (await ver()).w], ['scribe', 'q'], '뒤 엔진이 받아쓴 것으로는 지우지 않고, 까닭 모를 실패 하나로 아는 까닭을 잊지 않는다');
+      for (const m of [61, 72, 84]) { now = t0 + 90000000 + m * 60000; await go({ ...el, el: down }); } assert.equal((await ver()).w, 'no', '그 뒤로 내내 다른 까닭이면 그것으로 바꾼다');
+      noSecrets(JSON.stringify(await ver()));
+    } finally { Date.now = real; }
+  });
+  await t('그 기억을 읽거나 쓰지 못해도 받아쓰기와 /__ver 는 그대로다. 읽지 못했으면 모른다고 한다(칸이 없다)', async () => {
+    const on = await ready({ OPENROUTER_API_KEY: OR }), dry = err('Insufficient credits', 402), B = on.envObj.BUCKET;
+    const ver = async (e) => (await call(on.worker, e || on.envObj, 'GET', '/__ver')); await go({ ...on, or: dry });
+    B.fail = (what, key) => (key === '__meta/stt-bad.json' ? 'internal error' : ''); const x = await go({ ...on, or: dry }), y = await go(on); assert.deepEqual([x.r.status, x.r.json.engine, y.r.json.engine], [200, L3, MAI]);
+    const a = await ver(); assert.deepEqual([a.status, 'bad' in a.json.stt, a.json.stt.order], [200, false, ['mai', 'scribe', 'large', 'turbo']]); B.fail = null; assert.equal((await ver()).json.stt.bad.w, 'q');
+    B._store.get('__meta/stt-bad.json').buf = new TextEncoder().encode('{깨진'); assert.equal((await ver()).json.stt.bad, null);
+    const clock = fakeClock(), stuck = { ...on.envObj, BUCKET: { get: () => new Promise(() => { }) } }; let r = null; try { ver(stuck).then((z) => { r = z; }); await clock.run(900); assert.equal(r, null); await clock.run(200); } finally { clock.restore(); }
+    assert.deepEqual([r.status, 'bad' in r.json.stt], [200, false], '저장소가 답하지 않으면 1초만 기다린다');
+    assert.equal((await call(on.worker, on.envObj, 'GET', '/__meta/stt-bad.json')).status, 404);
+  });
   await t('유료 엔진은 로그인한 PT 앱만: 앱 열쇠만으로 온 수업 녹음은 Groq 로 받아쓰고 까닭(login)을 알린다. 비교는 거절한다', async () => {
     const env = { GEMINI_API_KEY: 'test-gemini-key' }, noneOf = (x) => x.calls.every((c) => c.url.indexOf(groqUrl) !== -1);
     const worker = await loadNew(), envObj = { ...baseEnv(), OPENROUTER_API_KEY: OR, ELEVENLABS_API_KEY: EL, ...env }, tok = await mintPtToken(worker, envObj, firstPtUser(newSource()));
@@ -1037,14 +1069,14 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122603, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'] }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026122604, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'], bad: null }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');
     assert.equal(a.headers['content-type'], 'application/json');
     noSecrets(a.text); noSecrets(JSON.stringify(a.headers));
     const b = await call(worker, baseEnv(), 'GET', '/__ver');
-    assert.deepEqual(b.json.stt, { v: 2, engines: ['groq'], cmp: ['turbo', 'large'], order: ['large', 'turbo'] });
+    assert.deepEqual(b.json.stt, { v: 2, engines: ['groq'], cmp: ['turbo', 'large'], order: ['large', 'turbo'], bad: null });
     const list = async (env) => (await call(worker, env, 'GET', '/__ver')).json.stt.cmp;
     assert.deepEqual(await list({ ...baseEnv(), OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', AI: { run: () => { } } }), ['turbo', 'large', 'cf', 'gemini', 'mai', 'scribe', 'gpt'], '열쇠와 바인딩을 다 넣으면 일곱');
     assert.deepEqual([await list({ BUCKET: fakeBucket(), AI: { run: () => { } } }), await list({ BUCKET: fakeBucket(), AI: 'x' }), await list({ BUCKET: fakeBucket(), OPENROUTER_API_KEY: 'k' })], [['cf'], [], ['mai', 'scribe', 'gpt']]);

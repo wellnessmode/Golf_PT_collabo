@@ -126,7 +126,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122603, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order() }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
+    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122604, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order(), bad: S().mai ? st.bad || null : null }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
   }
 
   // ---------- POST /stt ----------
@@ -144,6 +144,11 @@ function start(opt) {
     miss.push({ fmt: { k: 'mai', st: 400, fmt: 1 }, nowav: wav ? { k: 'mai', st: 400 } : { k: 'mai', st: 400, fmt: 1 }, q: { k: 'mai', st: 402, q: 1 }, key: { k: 'mai', st: 401, w: 'key' }, slow: { k: 'mai', st: 0 } }[m]);
     return (m === 'q' || m === 'key') && S().mode !== 'scribe' ? 'whisper-large-v3' : el;   // 잔액과 열쇠는 OpenRouter 의 것: 거기를 거치는 ElevenLabs 도 함께 못 쓴다
   }
+  // 진짜 서버처럼: 앞 엔진의 마지막 거절(돈·열쇠)을 기억해 두고 /__ver 로 알린다. 그 엔진이 받아쓰면 지운다
+  function mark(miss, by) {
+    const x = miss.filter((k) => k.k === 'mai' && k.w !== 'login')[0];
+    if (x && (x.q || x.w === 'key')) st.bad = { k: 'mai', w: x.q ? 'q' : 'key', at: Date.now(), by }; else if (!x && /mai/.test(by)) st.bad = null;
+  }
   async function stt(req, res, r, body) {
     if (req.method !== 'POST') return send(res, r, 405, { error: 'use POST' });
     if (!req.headers['x-api-key']) return send(res, r, 401, { error: 'unauthorized' });
@@ -156,6 +161,7 @@ function start(opt) {
     const by5 = v2 && r.eng === 'v5', miss = [];
     if (r.eng === 'v5' && (S().mode === 'legacy' || S().v5 === false)) complain('새 차례(eng=v5)를 모르는 서버로 그 요청을 보냈습니다');
     const e5 = by5 ? await v5(r, miss, login) : '', again = miss.some((x) => x.fmt);   // 형식을 거절했으면 앱이 같은 구간을 WAV 로 다시 보낸다 → 그때도 같은 답을 주게 남겨 둔다
+    if (by5) mark(miss, e5);
     const it = !S().stt.length ? S().sttDefault : again ? S().stt[0] : S().stt.shift();
     if (it.abort) return drop(res, r, 'abort');
     if (it.status && it.status !== 200) return send(res, r, it.status, Object.assign({}, it.body || { error: 'mock' }, by5 ? { miss } : {}));
