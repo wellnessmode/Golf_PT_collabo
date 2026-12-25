@@ -12,6 +12,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     private var doc = 0                 // 문서가 바뀔 때마다 는다. 앞 문서가 물은 것의 답이 새 문서로 가지 않게 한다.
     private let rec = Recorder.shared
     private let io = DispatchQueue(label: "ng.io", qos: .userInitiated)
+    private let keep = Keep(root: Files.place("keep"), spare: Recorder.roomLeast) { Recorder.shared.room() }      // io 에서만
     private typealias A = [String: Any]
     private typealias Reply = (Result<Any, Oops>) -> Void
 
@@ -55,6 +56,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
     private func num(_ a: A, _ k: String) -> Double { let d = (a[k] as? NSNumber)?.doubleValue ?? 0; return d.isFinite ? d : 0 }
     private func str(_ a: A, _ k: String) -> String { a[k] as? String ?? "" }
+    private func yes(_ a: A, _ k: String) -> Bool { (a[k] as? NSNumber)?.boolValue ?? false }
     private func at(_ a: A, _ k: String) -> Int { let d = num(a, k); return d >= 0 && d < 1e12 ? Int(d) : -1 }
     private func plan(_ a: A) -> Plan { Plan(startAt: num(a, "startAt"), endAt: num(a, "endAt"), until: num(a, "until")) }
 
@@ -73,15 +75,16 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             if let u = URL(string: to) { UIApplication.shared.open(u) }
             done(.success([:] as A))
         case "mics": rec.mics { done(.success($0)) }
-        case "start": rec.start(rid: rid, plan: plan(a), mic: str(a, "mic")) { done($0.map { $0.json }) }
+        case "start": rec.start(rid: rid, plan: plan(a), mic: str(a, "mic"), again: yes(a, "again")) { done($0.map { $0.json }) }
         case "plan": rec.plan(rid: rid, plan(a)) { done(.success($0.json)) }
         case "state": rec.state { done(.success($0.json)) }
         case "stop": rec.stop(rid: rid) { done(.success($0.json)) }
         case "list": rec.list { done(.success($0)) }
         case "drop": rec.drop(rid: rid) { done(.success([:] as A)) }
         case "read", "pack", "free": io.async { self.sound(name, rid, off: self.at(a, "off"), len: self.at(a, "len"), done) }
+        case "keep", "kept": let page = doc; io.async { self.copy(name, a, page, done) }
         case "awake":
-            UIApplication.shared.isIdleTimerDisabled = (a["on"] as? NSNumber)?.boolValue ?? false
+            UIApplication.shared.isIdleTimerDisabled = yes(a, "on")
             done(.success([:] as A))
         case "share":
             var items = [Any]()
@@ -126,6 +129,23 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         catch { done(.failure(Oops(code: "err", msg: "읽지 못했습니다"))) }
     }
 
+    /// 웹 자료의 사본을 두고(keep) 읽는다(kept)
+    private func copy(_ name: String, _ a: A, _ page: Int, _ done: @escaping Reply) {
+        let who = str(a, "name"), off = at(a, "off")
+        do {
+            if name == "kept" {
+                let p = try keep.get(who, off: off, len: at(a, "len"))
+                done(.success(["at": Int64(p.at), "size": p.size, "off": off, "len": p.data.count, "b64": p.data.base64EncodedString()] as A)); return
+            }
+            guard let d = Data(base64Encoded: str(a, "b64")) else { throw Keep.Fail.bad }
+            if off == 0 { Files.place("keep") }                            // 폴더가 없으면 만든다(백업에서 빼는 표시까지)
+            done(.success(["size": try keep.put(who, off: off, d, end: yes(a, "end"), page: page)]))
+        } catch Keep.Fail.gone { done(.failure(Oops(code: "gone", msg: "둔 사본이 없습니다"))) }
+        catch Keep.Fail.full { done(.failure(Oops(code: "disk", msg: "폰에 남은 저장 공간이 모자랍니다"))) }
+        catch Keep.Fail.bad { done(.failure(Oops(code: "err", msg: "이름이나 자리, 크기가 올바르지 않습니다"))) }
+        catch { Log.note("사본 실패 \(error)"); done(.failure(Oops(code: "err", msg: "사본을 두거나 읽지 못했습니다"))) }
+    }
+
     /// 공유·저장 창. 그만두면 cancel
     private func sheet(_ items: [Any], _ done: @escaping Reply) {
         guard !items.isEmpty, let top = screen?.top else { done(.failure(Oops(code: "err", msg: "보낼 것이 없습니다"))); return }
@@ -143,8 +163,18 @@ extension UIViewController {
     var top: UIViewController { var v = self; while let p = v.presentedViewController, !p.isBeingDismissed { v = p }; return v }
 }
 
-/// 내보낼 파일을 잠깐 두는 곳
+/// 파일을 두는 곳
 enum Files {
+    /// 앱만 보는 자리(Application Support 아래). 잠근 동안에도 쓸 수 있게 하고(폰을 켠 뒤 한 번이라도 잠금을 풀었으면), iCloud 백업에는 넣지 않는다.
+    @discardableResult static func place(_ name: String) -> URL {
+        var u = URL.applicationSupportDirectory.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: u.path)
+        var v = URLResourceValues(); v.isExcludedFromBackup = true; try? u.setResourceValues(v)
+        return u
+    }
+
+    // 내보낼 파일은 잠깐만 둔다
     private static var root: URL { FileManager.default.temporaryDirectory.appendingPathComponent("out", isDirectory: true) }
     static func temp(_ name: String) throws -> URL {
         let d = root.appendingPathComponent(UUID().uuidString, isDirectory: true)

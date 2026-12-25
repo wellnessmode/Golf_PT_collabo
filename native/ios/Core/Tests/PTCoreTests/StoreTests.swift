@@ -67,6 +67,27 @@ final class StoreTests: XCTestCase {
         print("NG kill-at-any-byte: \(tried) cuts checked")
     }
 
+    /// 저장 공간이 모자라 반만 적혔을 때: 그때까지 적은 것은 맞고, 자리가 생기면 뒤에 바로 이어진다(파일 하나의 크기를 막아 흉내 낸다)
+    func testHalfWritten() throws {
+        #if canImport(Darwin)
+        let size = RLIMIT_FSIZE
+        #else
+        let size = __rlimit_resource_t(RLIMIT_FSIZE.rawValue)
+        #endif
+        func most(_ n: rlim_t) { var l = rlimit(); getrlimit(size, &l); l.rlim_cur = min(n, l.rlim_max); XCTAssertEqual(setrlimit(size, &l), 0) }
+        signal(SIGXFSZ, SIG_IGN); defer { most(.max) }
+        let s = try RecStore(root: dir, piece: 1000)
+        try s.begin("f"); try s.mark("f", t: 1_000, k: "start"); try add(s, "f", 0, 300)
+        most(701); let a = Result { try add(s, "f", 300, 100) }; most(45); let b = Result { try s.mark("f", t: 2_000, k: "back") }; most(.max)
+        XCTAssertThrowsError(try a.get()); XCTAssertThrowsError(try b.get())
+        XCTAssertEqual(s.info("f")?.total, 300); XCTAssertEqual(ints(try s.read("f", off: 0, len: 999)), wave(0, 300))
+        try s.mark("f", t: 3_000, k: "back"); try add(s, "f", 300, 50)
+        for x in [s, try RecStore(root: dir, piece: 1000)] {                       // 앱을 다시 켠 뒤에도 같다
+            let i = try XCTUnwrap(x.info("f")); XCTAssertEqual(i.total, 350); XCTAssertEqual(ints(try x.read("f", off: 0, len: 999)), wave(0, 350))
+            XCTAssertEqual(i.marks, [Mark(o: 0, t: 1_000, k: "start"), Mark(o: 300, t: 3_000, k: "back")])
+        }
+    }
+
     func testFree() throws {
         let s = try RecStore(root: dir, piece: 100)
         try s.begin("f"); try s.mark("f", t: 1000, k: "start"); try add(s, "f", 0, 350)

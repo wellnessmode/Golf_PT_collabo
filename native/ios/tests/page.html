@@ -78,6 +78,21 @@
     return new Int16Array(u.buffer);
   };
 
+  // 자료의 사본을 두고 읽는다. 웹 앱(pt/js/recnative.js 의 keep · kept)과 같은 차례와 크기로 나눈다. most 를 주면 거기까지만 쓰고 그만둔다.
+  T.fill = function (n, x) { var u = new Uint8Array(n), i; for (i = 0; i < n; i++) { x = (x * 1103 + 12345) & 0x7fffffff; u[i] = x >> 11; } return u; };
+  T.sum = function (u) { var a = 1, b = 0, i; for (i = 0; i < u.length; i++) { a = (a + u[i]) % 65521; b = (b + a) % 65521; } return b * 65536 + a; };
+  T.b64 = function (u) { return new Promise(function (ok, no) { var f = new FileReader(); f.onload = function () { ok(String(f.result).replace(/^[^,]*,/, '')); }; f.onerror = no; f.readAsDataURL(new Blob([u])); }); };
+  T.keep = async function (name, u, most) {
+    var o = 0, n, end, r;
+    for (; !end && !(most && o >= most); o += n) { n = Math.min(786432, u.length - o); end = o + n >= u.length; r = await N.call('keep', { name: name, off: o, b64: n ? await T.b64(u.subarray(o, o + n)) : '', end: end }); }
+    return r.size;
+  };
+  T.kept = async function (name) {
+    var o = 0, x, b, u, i;
+    do { x = await N.call('kept', { name: name, off: o, len: 786432 }); b = atob(x.b64); u = u || new Uint8Array(x.size); for (i = 0; i < b.length; i++) u[o + i] = b.charCodeAt(i); o += b.length; } while (o < x.size && b.length);
+    return [x.size, T.sum(u), Date.now() - x.at];
+  };
+
   // 서버가 시키는 일
   (async function loop() {
     for (;;) {

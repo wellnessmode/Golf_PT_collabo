@@ -8,7 +8,7 @@ public struct Plan: Equatable {
 
 /// 알림 글(native/README.md 의 표와 똑같아야 한다). 회원 이름은 넣지 않는다.
 public enum Note: Equatable {
-    case cut(String)     // 끊김: call · busy · 그 밖
+    case cut(String)     // 끊김: call · busy · disk · 그 밖
     case mute            // 60초 동안 진짜 소리가 없음
     case over            // 끝날 시각이 됨
     case off             // 정한 시각이 되어 녹음을 껐음
@@ -25,6 +25,7 @@ public enum Note: Equatable {
         switch self {
         case .cut("call"): return "통화가 끝나면 이어서 녹음합니다. 이어지지 않으면 앱을 여세요."
         case .cut("busy"): return "다른 앱이 마이크를 쓰고 있습니다. 그 앱을 닫거나 이 앱을 여세요."
+        case .cut("disk"): return "폰의 저장 공간이 모자랍니다. 사진이나 동영상을 지우면 이어집니다."
         case .cut: return "앱을 열고 녹음 표시를 확인하세요."
         case .mute: return "마이크 전원과 연결을 확인하세요."
         case .over: return "앱을 열어 수업을 종료하세요. 녹음은 아직 켜져 있습니다."
@@ -62,6 +63,8 @@ public final class RecLogic {
 
     /// 앱을 다시 켰을 때: 지난번 녹음이 어떻게 끝났는지만 되살린다
     public func recall(rid: String, end: String) { guard !on else { return }; self.rid = rid; self.end = end }
+    /// 지운 녹음은 더 말하지 않는다
+    public func forget(_ rid: String) { guard !on, self.rid == rid else { return }; self.rid = ""; end = ""; gap = 0; backAt = 0 }
 
     public func begin(_ rid: String, _ plan: Plan, now: Double) -> [Act] {
         on = true; self.rid = rid; self.plan = plan; cut = ""; cutAt = 0; end = ""; gap = 0; backAt = 0

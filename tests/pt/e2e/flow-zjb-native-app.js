@@ -22,7 +22,7 @@ require('./lib').flow('zjb-native-app', '설치형 앱: 권한 · 마이크 · �
   await phone.hide(true); await phone.set('perm', 'ok'); await phone.jump(4000); await phone.hide(false);
   await t.wait(() => !document.querySelector('#nat-card button') && !/꺼져/.test(document.querySelector('#nat-card').textContent), null, 5000, '돌아오면 줄이 바뀜'); ok(true, '켜고 돌아오면 꺼진 것이 없다');
   ok(!NOT_HERE.test(await body()) && /화면을 꺼도 녹음이 이어집니다/.test(await body()), '설정에 브라우저 · 화면 켜 두기 이야기가 없다', (NOT_HERE.exec(await body()) || [''])[0]);
-  await t.go('#/help'); ok(!NOT_HERE.test(await body()) && /수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다/.test(await body()), '사용법도 그렇다', (NOT_HERE.exec(await body()) || [''])[0]); await t.shot('3-help');
+  await t.go('#/help'); ok(!NOT_HERE.test(await body()) && /수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다/.test(await body()) && /보내지 못한 녹음과 수업이 끝난 뒤의 소리는 지워집니다/.test(await body()), '사용법도 그렇다', (NOT_HERE.exec(await body()) || [''])[0]); await t.shot('3-help');
 
   step('백업 파일을 가져온다');
   const done = D.session17('s_done', 'm_a', at, { entries: [D.entry17('스쿼트', '하체', [[20, 10], [20, 10]])], summary: '하체 위주로 진행했습니다.', confirm: { m: 'trainer', at, by: '박트레이너' } });

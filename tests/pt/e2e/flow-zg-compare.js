@@ -139,7 +139,14 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   eq([await t.text('#news h2'), await page.locator('#news li').count(), /설정 → 마이크 → “받아쓰기 비교”/.test(await t.text('#news'))], ['이번 업데이트에서 달라진 점', 1, true], '2.0 의 안내를 본 폰에는 새로 더해진 것만');
   eq(await page.evaluate(() => { const AI = window.NG.AI, was = AI.caps, c = was(); AI.caps = () => Object.assign({}, c, { stt: Object.assign({}, c.stt, { order: ['mai', 'large'] }) }); const h = window.NG.V.newsCard(); AI.caps = was; return [(h.match(/<li>/g) || []).length, /엔진\(Microsoft MAI\)으로 바꿨습니다\. 새 동의서에 서명한 회원부터/.test(h)]; }), [2, true], 'MAI 로 받아쓰는 서버면 새 동의서 이야기도 한 줄'); await t.shot('6-news');
   await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐');
-  await t.reload(); await t.go('#/home'); await t.sleep(700); eq([await page.locator('#news').count(), await page.evaluate(() => window.NG.S.set.news)], [0, '2.2'], '다시 열어도 나오지 않는다');
+  await t.reload(); await t.go('#/home'); await t.sleep(700); eq([await page.locator('#news').count(), await page.evaluate(() => window.NG.S.set.news)], [0, '2.1'], '다시 열어도 나오지 않는다');
+  // 앱이 서버보다 먼저 올라간 폰: 비교 줄을 이미 확인했어도, 새 받아쓰기가 되는 서버가 올라오면 그 줄은 한 번 나온다
+  const later = await page.evaluate(() => {
+    const N = window.NG, was = N.AI.caps, c = was(); N.AI.caps = () => Object.assign({}, c, { stt: Object.assign({}, c.stt, { order: ['mai', 'large'] }) });
+    const h = N.V.newsCard(), v = N.V.newsVer(), set = N.S.set.news; N.S.set.news = v; const after = N.V.newsCard(); N.S.set.news = set; N.AI.caps = was;
+    return [(h.match(/<li>/g) || []).length, /Microsoft MAI/.test(h), v, after];
+  });
+  eq(later, [1, true, '2.2', ''], '새 받아쓰기 줄은 그 서버가 올라온 뒤에 한 번 나오고, 확인하면 끝난다');
 
   step('수업 중에는 열지 않는다');
   await t.startLesson('m_a'); await page.evaluate(() => window.NG.A.cmpSheet());

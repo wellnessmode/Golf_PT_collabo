@@ -38,7 +38,9 @@ final class Probe {
     }
 
     func begin() {
-        line("앱 시작 " + UIDevice.current.systemVersion)
+        // 사람이 열지 않았는데 시스템이 앱을 화면 밖에서 켜는 일이 있다(미리 데우기 따위). 그때 상태가 2(화면 밖)로 남는다.
+        line("앱 시작 " + UIDevice.current.systemVersion + (ProcessInfo.processInfo.environment["ActivePrewarm"] == "1" ? " 미리 데움" : ""))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if UIApplication.shared.applicationState == .background { Probe.shared.line("화면 밖에서 켜짐") } }
         if UserDefaults.standard.bool(forKey: "ngBeat") { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in Probe.shared.line("박동") } }
         for name in ["began", "ended", "endedno", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
             let c = CFNotificationCenterGetDarwinNotifyCenter()
