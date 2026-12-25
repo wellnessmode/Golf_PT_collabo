@@ -89,6 +89,7 @@ jobs:
           node native/e2e/run.js ios 90 out/e2e || code=$?
           xcrun simctl spawn "$SIM" defaults delete kr.nationalgym.pt ngSynth || true
           curl -s -m 200 -X POST --data '' 'http://localhost:8088/do?w=board&n=e2e&secs=240' || true; echo      # 그동안 시스템이 화면(웹) 프로세스를 재웠는지
+          curl -s -m 60 -X POST --data '' 'http://localhost:8088/do?w=files' || true; echo                      # 앱이 폰에 둔 것(녹음, 웹 자료의 사본)
           for f in out/e2e/*.png; do [ -f "$f" ] || continue
             sips -s format jpeg -s formatOptions 60 --resampleHeight 1100 "$f" --out "${f%.png}.jpg" > /dev/null; bash native/tools/logfile.sh "${f%.png}.jpg" "e2e-$(basename "${f%.png}").jpg"; done
           exit $code

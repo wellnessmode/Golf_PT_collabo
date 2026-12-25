@@ -103,7 +103,7 @@ public final class RecStore {
         return r
     }
 
-    private static func mtime(_ st: stat) -> Double {
+    static func mtime(_ st: stat) -> Double {
         #if canImport(Darwin)
         return Double(st.st_mtimespec.tv_sec) * 1000 + Double(st.st_mtimespec.tv_nsec) / 1e6
         #else
@@ -285,7 +285,11 @@ public final class RecStore {
 
     private func note(_ r: Rec, _ j: [String: Any]) throws {
         var d = try JSONSerialization.data(withJSONObject: j, options: [.sortedKeys]); d.append(10)
-        if r.jfd >= 0 { try put(r.jfd, [UInt8](d)); return }
+        if r.jfd >= 0 {
+            let was = lseek(r.jfd, 0, SEEK_END)
+            do { try put(r.jfd, [UInt8](d)) } catch { if was >= 0 { ftruncate(r.jfd, was) }; throw error }      // 반만 적힌 줄이 다음 줄을 상하게 하지 않도록
+            return
+        }
         let fd = open(r.dir + "/log", O_WRONLY | O_CREAT | O_APPEND, 0o600)
         if fd < 0 { throw Fail.io(errno) }
         defer { close(fd) }

@@ -140,6 +140,20 @@ def who(secs):
         if m: out.append('%s %s %s' % (m[1], m[2], re.sub(r'\b[0-9A-F]{8}-[0-9A-F-]{27}\b|0x[0-9a-fA-F]+', '#', m[3])[:420]))
     return '%d줄\n   ' % len(out) + '\n   '.join(out[-24:])
 
+def files():
+    """앱이 폰에 둔 것: 녹음과 사본의 크기, 그리고 iCloud 백업에서 빠지는 표시가 붙은 폴더(회원 자료가 백업으로 나가는지 본다)"""
+    lib = os.path.join(data(), 'Library'); out = []
+    for d in ('rec', 'keep'):
+        a = [(os.path.relpath(f, lib + '/Application Support'), os.path.getsize(f)) for f in sorted(glob.glob(lib + '/Application Support/' + d + '/**', recursive=True)) if os.path.isfile(f)]
+        out.append('%s %d개 %d바이트 %s' % (d, len(a), sum(n for f, n in a), a[-4:]))
+    for top in ('Application Support/rec', 'Application Support/keep', 'WebKit', 'Caches/WebKit'):
+        for r, ds, fs in os.walk(os.path.join(lib, top)):
+            if r[len(lib):].count('/') > 6: ds[:] = []
+            x = subprocess.run(['xattr', r], capture_output=True, text=True).stdout.split(); rel = re.sub(r'[\w-]{30,}', '#', os.path.relpath(r, lib))
+            if any('ackup' in y for y in x): out.append('백업에서 빠짐: %s (%s)' % (rel, ' '.join(y for y in x if 'ackup' in y))); ds[:] = []
+            elif os.path.basename(r) in ('WebKit', 'WebsiteData', 'Default', 'IndexedDB', 'LocalStorage', 'rec', 'keep', 'ServiceWorkers', 'CacheStorage'): out.append('표시 없음: ' + rel)
+    return '\n   '.join(sorted(set(out), key=out.index))
+
 def do(w, q, body):
     if w == 'launch':                    # 사람이 누른 것처럼 켜기. fresh 가 없으면 켜 둔 것을 앞으로 부른다
         return sim('launch', *(['--terminate-running-process'] if q.get('fresh') else []), UDID, q.get('app', APP), *q.get('args', '').split())[1]
@@ -166,6 +180,7 @@ def do(w, q, body):
     if w == 'grant': return sim('privacy', UDID, 'grant', q['what'], APP)[1] or 'ok'
     if w == 'cpu':                       # 앱이 지금까지 쓴 처리 시간(초)
         return '%.2f' % sum(v for v, n, m in used().values() if n == 'PTLog')
+    if w == 'files': return files()
     if w == 'now': return str(int(time.time() * 1000))
     if w == 'locked':                    # 1 = 잠김 / 화면 꺼짐
         o = sim('spawn', UDID, 'notifyutil', '-g', 'com.apple.springboard.lockstate', '-g', 'com.apple.springboard.hasBlankedScreen')[1]

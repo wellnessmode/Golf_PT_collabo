@@ -10,6 +10,7 @@ final class WebTests: Base {
         XCTAssertTrue(ua.contains("Mobile/15E148 NGPT/1.0.0")); XCTAssertTrue(ua.contains("AppleWebKit"))
         let i = try js("return N.call('info')") as? [String: Any] ?? [:]; say("info " + String(data: try JSONSerialization.data(withJSONObject: i, options: .sortedKeys), encoding: .utf8)!)
         XCTAssertEqual(i["mic"] as? String, "ok"); XCTAssertTrue(["ask", "ok"].contains(i["notif"] as? String ?? "")); XCTAssertTrue(i["watch"] is NSNull)
+        XCTAssertGreaterThan((i["free"] as? NSNumber)?.doubleValue ?? 0, 1e9); say("info 가 걸린 시간 \(try js("var t = Date.now(); await N.call('info'); return Date.now() - t"))ms")
         say("마이크 \(try js("return N.call('mics')"))".replacingOccurrences(of: "\n", with: ""))
         let r = try js("""
         if (!navigator.serviceWorker) return 'none';
@@ -26,6 +27,24 @@ final class WebTests: Base {
         return [c, t, localStorage.getItem('k'), b]
         """) as? [Any] ?? []
         say("앱을 껐다 켠 뒤 \(z)"); XCTAssertEqual(z.first as? Bool, true); XCTAssertEqual(z[1] as? String, "남아 있음"); XCTAssertEqual(z[2] as? String, "남음"); XCTAssertEqual(z[3] as? Int, 3)
+        say("폰에 둔 것 " + mac("files"))
+    }
+
+    /// 웹 자료의 사본(keep · kept): 나누어 두고 읽기, 새것을 쓰다가 앱이 꺼져도 앞의 것이 남음, 지우기
+    func testKeptCopy() throws {
+        try open(); let same = "k[0] === u.length && k[1] === T.sum(u)"
+        try js("await N.call('keep', { name: 'test-1', off: 0, b64: '', end: true }); return 1"); XCTAssertEqual(err("return N.call('kept', { name: 'test-1', off: 0, len: 10 })"), "gone")
+        let a = try js("var u = T.fill(2500000, 7), t = Date.now(); await T.keep('test-1', u); var w = Date.now() - t, k = await T.kept('test-1'); return [\(same), k[2], w, Date.now() - t - w]", wait: 40) as? [Any] ?? []
+        say("사본 2.5MB (같은가, 둔 지 ms, 쓰는 데 ms, 읽는 데 ms) \(a)"); XCTAssertEqual(a.first as? Bool, true); XCTAssertLessThan(abs(a.count > 1 ? a[1] as? Int ?? 99_999 : 99_999), 10_000)
+        for bad in ["name: 'test-1', off: 5, b64: 'AAAA', end: true", "name: '../x', off: 0, b64: 'AAAA', end: true", "name: 'test-1', off: 0, b64: '?', end: true", "name: 'test-1', off: 0, b64: btoa(Array(1048578).join('a')), end: true"] {
+            XCTAssertEqual(err("return N.call('keep', { \(bad) })"), "err", bad)
+        }
+        XCTAssertEqual(try js("return T.keep('test-1', T.fill(2500000, 8), 1500000)", wait: 40) as? Int, 1_572_864)
+        say("새것을 쓰다가 " + mac("kill")); rest(1); try open()
+        XCTAssertEqual(try js("var u = T.fill(2500000, 7), k = await T.kept('test-1'); return \(same)", wait: 40) as? Bool, true, "앞의 사본이 그대로 있어야 한다")
+        say("폰에 둔 것 " + mac("files"))
+        XCTAssertEqual(try js("var u = T.fill(1000, 9); await T.keep('test-1', u); var k = await T.kept('test-1'); return \(same)") as? Bool, true)
+        try js("return T.keep('test-1', new Uint8Array(0))"); XCTAssertEqual(err("return N.call('kept', { name: 'test-1', off: 0, len: 10 })"), "gone")
     }
 
     func testLinksAndFrames() throws {

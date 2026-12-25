@@ -43,15 +43,12 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
 
     static let keepMs = 3 * 86_400_000.0           // 동의서에 적은 기간
+    /// 폰에 남은 공간(바이트): 이만큼은 있어야 켠다 · 이보다 적으면 멈춘다(1분에 2MB 씩 쓴다. 웹 앱이 수업을 마무리할 자리는 남긴다) · 이만큼 생기면 이어 간다
+    static let roomStart = 80 << 20, roomLeast = 30 << 20, roomBack = 45 << 20
     private static let last = "last"               // 앱이 갑자기 꺼졌는지 다음에 켤 때 알아보는 표시
 
     private override init() {
-        var root = URL.applicationSupportDirectory.appendingPathComponent("rec", isDirectory: true)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        // 잠근 동안에도 쓸 수 있어야 한다(한 번이라도 잠금을 푼 뒤). 백업에는 넣지 않는다.
-        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
-        var v = URLResourceValues(); v.isExcludedFromBackup = true; try? root.setResourceValues(v)
-        if let s = try? RecStore(root: root) { store = s } else {
+        if let s = try? RecStore(root: Files.place("rec")) { store = s } else {
             store = try! RecStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("rec"))   // 여기까지 오는 일은 저장 공간이 하나도 없을 때뿐이다
         }
         super.init()
@@ -77,23 +74,24 @@ final class Recorder: NSObject, CXCallObserverDelegate {
 
     // ---- 웹에서 부르는 것 ----
 
-    func start(rid: String, plan: Plan, mic want: String, _ done: @escaping (Result<RecState, Oops>) -> Void) {
+    /// again = 끊기지 않았어도 마이크를 닫았다가 다시 연다(빈 소리만 들어올 때)
+    func start(rid: String, plan: Plan, mic want: String, again: Bool, _ done: @escaping (Result<RecState, Oops>) -> Void) {
         guard RecStore.valid(rid) else { done(.failure(Oops(code: "err", msg: "녹음 이름이 올바르지 않습니다"))); return }
         DispatchQueue.main.async { [self] in
             guard UIApplication.shared.applicationState != .background else { done(.failure(Oops(code: "back", msg: "앱이 화면에 있을 때만 켤 수 있습니다"))); return }
             Phone.askMic { ok in
                 guard ok else { done(.failure(Oops(code: "perm", msg: "마이크가 허용되지 않았습니다"))); return }
                 Notes.ask { _ in }                 // 거절해도 녹음은 한다
-                self.core.async { self.start2(rid, plan, want, done) }
+                self.core.async { self.start2(rid, plan, want, again, done) }
             }
         }
     }
-    private func start2(_ rid: String, _ plan: Plan, _ want: String, _ done: @escaping (Result<RecState, Oops>) -> Void) {
+    private func start2(_ rid: String, _ plan: Plan, _ want: String, _ again: Bool, _ done: @escaping (Result<RecState, Oops>) -> Void) {
         if logic.on, logic.rid == rid {            // 웹 화면이 다시 켜져 붙는 것
             act(logic.change(plan, now: Self.ms()))
             self.want = want
             gear.rechoose(want) { r, ch in self.core.async { self.rerouted(r, ch) } }
-            if !logic.cut.isEmpty { tries = 0; reopen(0) }
+            if !logic.cut.isEmpty { tries = 0; reopen(0) } else if again, !opening { Log.note("화면이 마이크를 새로 열라고 함"); drain(); open(anew: true) }
             done(.success(snap())); return
         }
         if ask != nil {
@@ -101,7 +99,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             return
         }
         if logic.on { finish("user") }
-        guard room() > 40_000_000 else { done(.failure(Oops(code: "err", msg: "폰에 남은 저장 공간이 모자랍니다"))); return }
+        guard room() > Recorder.roomStart else { done(.failure(Oops(code: "disk", msg: "폰에 남은 저장 공간이 모자랍니다"))); return }
         ask = Ask(rid: rid, plan: plan, at: Self.ms(), done: [done])
         self.want = want; tries = 0; full = false; zeroTries = 0
         meter.reset(); run(); open()
@@ -120,7 +118,12 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         }
     }
     func drop(rid: String, _ done: @escaping () -> Void) {
-        core.async { [self] in if logic.on, logic.rid == rid { finish("user") }; store.drop(rid); done() }
+        core.async { [self] in
+            if logic.on, logic.rid == rid { finish("user") }
+            store.drop(rid); logic.forget(rid)
+            if UserDefaults.standard.string(forKey: Recorder.last) == rid { UserDefaults.standard.removeObject(forKey: Recorder.last) }
+            done()
+        }
     }
     func list(_ done: @escaping ([[String: Any]]) -> Void) {
         core.async { [self] in
@@ -146,13 +149,14 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     var holdOff = false        // 시험: 다른 앱이 마이크를 쥔 것처럼 잡기를 막는다
     var noRoom = false         // 시험: 폰의 저장 공간이 다 찬 것처럼
     #endif
-    private func open() {
+    /// anew = 소리 기능까지 놓았다가 새로 잡는다. 앱이 화면에 있을 때만 쓴다(화면 밖에서 놓으면 다시 잡지 못할 수 있다).
+    private func open(anew: Bool = false) {
         guard logic.on || ask != nil, !opening else { return }
         #if DEBUG
         if holdOff { again(); return }
         #endif
         opening = true; retry?.cancel(); retry = nil
-        let old = mic; mic = nil; gear.rest(old)
+        let old = mic; mic = nil; if anew { gear.close(old) } else { gear.rest(old) }
         gear.open(want, front: visible) { res in self.core.async { self.opened(res) } }
     }
     private func opened(_ res: Result<Gear.Open, Gear.Failed>) {
@@ -222,15 +226,15 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             // 소리가 2초 동안 오지 않으면 끊긴 것이다(밀린 것을 저장하는 중이면 아직 모른다). 곧바로 다시 잡아 본다.
             if dry, now - lastAt > 2000, !opening { Log.note("소리가 2초 동안 오지 않음 오류 \(mic?.error ?? 0)"); cut(route.id.isEmpty ? "route" : "err"); tries = 0; open() }
             else { careful(now) }
-        } else if mic != nil, !opening, retry == nil, now - openedAt > 2500 { again() }         // 잡았다고 했지만 소리가 오지 않음
+        } else if !full, mic != nil, !opening, retry == nil, now - openedAt > 2500 { again() }         // 잡았다고 했지만 소리가 오지 않음(저장할 자리가 없어 받지 않는 것이면 그대로 듣고 있는다)
         act(logic.tick(now: now))
         guard logic.on else { return }
         if now - newsAt >= 15_000 { act([.watch]) }
         if now - cardAt >= 20_000 { act([.card]) }
         if now - syncAt >= 10_000 { syncAt = now; flush() }
         if now - diskAt >= 10_000 {
-            diskAt = now
-            if !full, room() < 15_000_000 { full = true; cut("err") } else if full, room() > 30_000_000 { full = false }
+            diskAt = now; let left = room()
+            if !full, left < Recorder.roomLeast { full = true; cut("disk") } else if full, left > Recorder.roomBack { full = false }      // 자리가 생기면 다음 소리부터 저절로 이어진다
         }
     }
 
@@ -250,7 +254,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         guard !route.ext, meter.zeros > Sound.rate * 10 else { if meter.zeros == 0 { zeroTries = 0 }; return }
         let wait = [0.0, 20_000, 60_000][min(zeroTries, 2)]
         guard now - openedAt > 10_000 + wait, !opening else { return }
-        zeroTries += 1; Log.note("소리가 모두 0, 다시 잡음"); open()
+        zeroTries += 1; Log.note("소리가 모두 0, 다시 잡음"); open(anew: visible)
         #endif
     }
 
@@ -313,7 +317,9 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             }
         } catch {
             Log.note("저장 실패 \(error)")
-            if let a = ask { store.finish(a.rid); fail("err", "폰에 저장하지 못했습니다") } else if logic.cut.isEmpty { full = true; diskAt = now; cut("err") }
+            var none = room() < Recorder.roomLeast
+            if case RecStore.Fail.io(let e) = error, e == ENOSPC || e == EDQUOT { none = true }
+            if let a = ask { store.finish(a.rid); fail(none ? "disk" : "err", "폰에 저장하지 못했습니다") } else if logic.cut.isEmpty { full = true; diskAt = now; cut(none ? "disk" : "err") }
         }
     }
 
@@ -341,7 +347,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         Log.note("녹음 끔 \(why)")
     }
 
-    private func room() -> Int {
+    /// 폰에 지금 비어 있는 공간(바이트)
+    func room() -> Int {
         #if DEBUG
         if noRoom { return 0 }
         #endif
