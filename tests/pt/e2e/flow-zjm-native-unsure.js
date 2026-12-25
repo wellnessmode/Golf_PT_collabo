@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ZJM) 설치형 앱: 묻는 말은 사실이어야 한다. 일찍 끝내는지 묻는 창을 띄운 채 예정 시각을 넘겼다 · 통화가 녹음을 끊었다 · 예정 종료 전에 말이 끊겼다 ·
- *      녹음이 꺼진 뒤에 “계속 수업”을 눌렀다 (폰의 소리를 듣지 못한 때는 ZJN) */
+ *      녹음이 꺼진 뒤에 “계속 수업”을 눌렀다 · 다시 연 앱에 폰이 답하지 않는다 (폰의 소리를 듣지 못한 때는 ZJN) */
 'use strict';
 require('./lib').flow('zjm-native-unsure', '설치형 앱: 끝난 때를 묻는 말', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, X = await require('./end-lib')(t), { phone, MIN, said, ended, end, sentTo, done, begin, ask } = X, at = (s, m) => page.evaluate((x) => window.NG.U.hm(x), s.startAt + m * MIN);
@@ -18,5 +18,9 @@ require('./lib').flow('zjm-native-unsure', '설치형 앱: 끝난 때를 묻는 
 
   step('폰의 녹음이 스스로 꺼진 뒤(70분)인 74분에 열어 “계속 수업”을 누른다: 수업은 이어지고, 녹음을 다시 켤 수 있다');
   sid = await begin('m_a', [[50, 'quiet'], [58, 'talk']]); await phone.sleep(74 * MIN); await ask('extend', 20000); await t.sleep(1500); s = await t.s(sid); eq(s.status, 'live', '이어진다'); await t.shot('2-extend'); const on = await page.evaluate(() => window.NG.Rec.isOn()), page1 = await t.text('#app'); ok(on || /녹음 켜기|다시 켜기/.test(page1), '녹음이 켜졌거나 켜는 단추가 보인다', [on, page1.slice(0, 400)]);
+
+  step('안드로이드가 닫은 앱을 55분에 다시 열었는데 폰이 아무 답도 하지 않는다: 예정 시각에 말없이 끝내지 않고, 한 번 기다려 본 뒤 묻는다. 모두 담으면 폰이 다시 답할 때 소리를 받는다');
+  await page.evaluate((id) => window.NG._t.finishLesson(id, {}), sid); await ended(sid, 9000); await done(sid); await said(); sid = await begin('m_b', []); await phone.sleep(10 * MIN); const deaf = async (n) => { for (const m of ['state', 'list', 'read']) await phone.silence(m, n); }; await phone.reopen(0, async () => { await phone.jump(45 * MIN); await deaf(); }); const t0 = Date.now();
+  await why(/폰에 쌓인 소리를 듣지 못해 수업이 언제 끝났는지 알 수 없습니다/); ok(Date.now() - t0 < 34000, '두 번 기다리지 않는다', Date.now() - t0); await deaf(0); await press('endAll'); s = await ended(sid, 9000); ok(end(s) >= 55 && end(s) < 57, '누른 때에 끝났다', end(s)); s = await done(sid); ok((await sentTo(sid)) >= 55, '소리도 모두 보냈다', await sentTo(sid)); eq([s.sttLost || 0, s.gapMs || 0], [0, 0], '잃은 구간이 없다');
   eq([await phone.gum(), await phone.bug()], [0, ''], '화면은 마이크를 열지 않았고, 폰 흉내의 오류가 없다');
 });

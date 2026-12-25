@@ -91,6 +91,8 @@ jobs:
           name: pt-trial-watch
           path: ${{ runner.temp }}/pt-trial-watch.apk
           retention-days: 14
+      - name: 같은 시험판 둘을 작업 기록에도 남긴다(기록에서 꺼내는 것은 native/tools/fromlog.py)
+        run: for f in pt-trial pt-trial-watch; do bash ../tools/logfile.sh "$RUNNER_TEMP/$f.apk"; done
       - name: 시험판을 아래의 폰 시험에 넘기기
         uses: actions/upload-artifact@v4
         with:

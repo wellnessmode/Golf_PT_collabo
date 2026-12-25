@@ -273,6 +273,14 @@ def both():
 GMS = 'com.google.android.gms'
 def wear(): return sh('dumpsys activity service %s/.wearable.service.WearableService' % GMS)
 def joined(): return 'IsConnected=true' in wear()
+def ways():
+    """두 Play 서비스가 지금 서로에게 닿는다고 하는가(폰, 워치)"""
+    r = []
+    for w in (PHONE, WATCH): use(w); o = wear(); r.append('IsConnected=true' in o and bool(re.search(r'NodeInfo\{.*\bhops=1\b', o)))
+    return r
+def plug():
+    """두 기계의 5601 번을 잇는다. 어느 쪽이든 adb 가 다시 켜지면 풀린다"""
+    use(PHONE); a = adb('forward', 'tcp:5601', 'tcp:5601'); use(WATCH); return a, adb('reverse', 'tcp:5601', 'tcp:5601')
 def clock(): a = time.time(); t = now(); b = time.time(); return t - (a + b) * 500                      # 이 가상 기계의 시계 − 시험 컴퓨터의 시계
 def pair():
     """폰 노릇을 하는 가상 기계도 워치 그림이다. 폰 그림의 Play 서비스는 짝을 맺어 주는 앱(스토어에서 계정으로 받는다)이 없으면 워치와 말하는 길을 열지 않는다.
@@ -281,7 +289,7 @@ def pair():
     use(PHONE); adb('root'); time.sleep(3); adb('wait-for-device'); sh('dumpsys battery unplug; settings put system screen_off_timeout 600000; settings put global hide_error_dialogs 1; cmd notification set_dnd off')
     for w in (PHONE, WATCH): use(w); say(sh('getprop ro.build.fingerprint'), re.findall(r'ConnectionConfiguration\[.*?Role=\d', wear())[:1], re.findall(r"localNode: .*", wear())[:1])
     use(PHONE); db = '/data/data/%s/databases/connectionconfig.db' % GMS; sh('am force-stop ' + GMS); say('설정 고침', sh("sqlite3 %s \"update connectionConfigurations set role=2; select name,connectionType,role,connectionEnabled from connectionConfigurations;\"" % db)); sh('am force-stop ' + GMS); time.sleep(6)
-    say('받는 쪽이 듣고 있는가', until(lambda: sh('ss -ltn | grep 5601'), 40, 2)); say(adb('forward', 'tcp:5601', 'tcp:5601')); use(WATCH); say(adb('reverse', 'tcp:5601', 'tcp:5601')); ok = until(joined, 120, 3)
+    say('받는 쪽이 듣고 있는가', until(lambda: sh('ss -ltn | grep 5601'), 40, 2)); say(*plug()); ok = until(joined, 120, 3)
     for w in (PHONE, WATCH):
         use(w); o = wear(); say('이어짐', 'IsConnected=true' in o, sh('ss -tan | grep 5601')); say('\n'.join(l for l in o.splitlines() if re.search(r'Config:|Node|name|connected|Connection|putConn', l))[:2500])
     check('두 Play 서비스가 이어짐', ok, '')
@@ -305,15 +313,22 @@ def both_real():
     def way(pat_w, pat_p):
         """폰이 말한 때부터 워치가 바뀐 때까지(ms)"""
         use(WATCH); w = logs(pat_w, w0); use(PHONE); p = logs(pat_p); return round((w[-1][0] - d1) - (p[-1][0] - d0)) if w and p else None
-    n = now(); r = emu.rec('start', {'rid': 'real', 'startAt': n - 5 * MIN, 'endAt': n + 45 * MIN, 'until': n + 50 * MIN, 'mic': ''}); say('켬', json.dumps(r, ensure_ascii=False)[:200]); use(WATCH); l = seen('REC'); check('폰에서 켜면 워치에 녹음 중(진짜 길)', l and l['big'].startswith('5:') and l['small'] == '45분 남음', l); o = until(lambda: emu.top() == ACT, 8); time.sleep(3); t = emu.top(); pic('9-watch'); check('워치 화면이 스스로 열리고, 워치 앱을 손으로 연 적이 없어도 가리는 것이 없음', o and t == ACT, t); fact('폰이 말한 뒤 워치가 바뀌기까지', '%s ms' % way('face NONE → REC', 'wrist ! .*"s":"rec"'))
-    use(PHONE); say(logs('wrist open|wrist (놓|찾|보)')); k = until(lambda: int(sh('stat -c %%Y /data/data/%s/no_backup/wrist-seen 2>/dev/null' % PKG) or 0), 8); check('워치가 받았다고 답함(seen)', k and k * 1000 >= n - 2000, k)
+    for k in range(3):
+        use(PHONE); rid = 'real%d' % k; n = now(); r = emu.rec('start', {'rid': rid, 'startAt': n - 5 * MIN, 'endAt': n + 45 * MIN, 'until': n + 50 * MIN, 'mic': ''}); say('켬', json.dumps(r, ensure_ascii=False)[:200]); use(WATCH); l = seen('REC')
+        if l: break
+        j = ways(); say('워치가 듣지 못함. 두 Play 서비스는 서로에게 닿는다고 하는가(폰, 워치):', j, adb('reverse', '--list')); use(PHONE); say(adb('forward', '--list'), logs('wrist')[-6:]); able()
+        if all(j) or k == 2: break
+        # 두 가상 기계 사이의 길이 저절로 풀렸다. 앱이 어찌할 수 없는 일이라 다시 잇고 새 수업으로 처음부터 한다
+        use(PHONE); emu.rec('stop', {'rid': rid}); plug(); say('다시 이음', until(lambda: all(ways()), 150, 3))
+    use(WATCH); check('폰에서 켜면 워치에 녹음 중(진짜 길)', l and l['big'].startswith('5:') and l['small'] == '45분 남음', l); o = until(lambda: emu.top() == ACT, 8); time.sleep(3); t = emu.top(); pic('9-watch'); check('워치 화면이 스스로 열리고, 워치 앱을 손으로 연 적이 없어도 가리는 것이 없음', o and t == ACT, t); fact('폰이 말한 뒤 워치가 바뀌기까지', '%s ms' % way('face NONE → REC', 'wrist ! .*"s":"rec"'))
+    use(PHONE); say(logs('wrist open|wrist (놓|찾|보|닿)')); k = until(lambda: int(sh('stat -c %%Y /data/data/%s/no_backup/wrist-seen 2>/dev/null' % PKG) or 0), 8); check('워치가 받았다고 답함(seen)', k and k * 1000 >= n - 2000, k)
     emu.home(); emu.RIV('cam-stay'); use(WATCH); l = seen('CUT'); check('폰의 마이크를 빼앗기면 워치에 녹음 멈춤', l, l); time.sleep(4); check('떨림', [x[1] for x in buzzes(w0)] == ['CUT'], buzzes(w0)); fact('끊긴 뒤 워치가 바뀌기까지', '%s ms' % way('→ CUT', 'wrist ! .*"s":"cut"'))
     use(PHONE); emu.RIV('off'); use(WATCH); l = seen('BACK'); check('이어지면 다시 녹음 중', l and l['mid'].endswith('초 빠짐'), l); seen('REC', 14)
     t = now(); time.sleep(50); l = look(); check('15초마다 소식이 닿아 50초가 지나도 녹음 중', l['face'] == 'REC' and not logs('LOST', t), l['face'])
     sh('am force-stop ' + PKG); time.sleep(1); sh('am start -W -n %s' % ACT); l = look(); time.sleep(1); check('도중에 연 워치 앱도 바로 녹음 중', look()['face'] == 'REC', l)
-    use(PHONE); p0 = emu.pid(PKG + ':rec'); m0 = emu.rec(); sh('am force-stop ' + GMS); adb('forward', '--remove', 'tcp:5601'); use(WATCH); t = now(); l = seen('LOST', 75); check('길이 끊기면 45초 뒤 확인 안 됨', l, '%.0f초 뒤 %s' % ((now() - t) / 1000, l)); use(PHONE); adb('forward', 'tcp:5601', 'tcp:5601'); use(WATCH); l = seen('REC', 90); check('길이 돌아오면 녹음 중', l, l)
-    use(PHONE); m1 = emu.rec(); check('폰의 Play 서비스가 꺼졌다 켜져도 녹음기는 그대로', p0 and emu.pid(PKG + ':rec') == p0 and m1['on'] and m1['cut'] == '' and len(m1['marks']) == len(m0['marks']) and m1['total'] > m0['total'], '녹음기 %s, %.0f초 더 저장, 표시 %d개' % (p0, (m1['total'] - m0['total']) / 16000, len(m1['marks']))); say(json.dumps(emu.rec('stop', {'rid': 'real'}), ensure_ascii=False)[:160]); use(WATCH); l = seen('NONE'); time.sleep(1.5); check('폰에서 끄면 워치도 끝', l and not signs() and emu.top() != ACT, '%s %s' % (l and l['face'], emu.top()))
-    use(PHONE); crash = sh('logcat -d -b crash'); check('폰 앱이 죽지 않음', PKG not in crash, crash[:2000] if PKG in crash else ''); say('\n'.join(x[:240] for t, x in logs('wrist|watch')[:24])); able()
+    use(PHONE); p0 = emu.pid(PKG + ':rec'); m0 = emu.rec(); sh('am force-stop ' + GMS); adb('forward', '--remove', 'tcp:5601'); use(WATCH); t = now(); l = seen('LOST', 75); check('길이 끊기면 45초 뒤 확인 안 됨', l, '%.0f초 뒤 %s' % ((now() - t) / 1000, l)); plug(); l = seen('REC', 90); check('길이 돌아오면 녹음 중', l, l)
+    use(PHONE); m1 = emu.rec(); check('폰의 Play 서비스가 꺼졌다 켜져도 녹음기는 그대로', p0 and emu.pid(PKG + ':rec') == p0 and m1['on'] and m1['cut'] == '' and len(m1['marks']) == len(m0['marks']) and m1['total'] > m0['total'], '녹음기 %s, %.0f초 더 저장, 표시 %d개' % (p0, (m1['total'] - m0['total']) / 16000, len(m1['marks']))); say(json.dumps(emu.rec('stop', {'rid': rid}), ensure_ascii=False)[:160]); use(WATCH); l = seen('NONE'); time.sleep(1.5); check('폰에서 끄면 워치도 끝', l and not signs() and emu.top() != ACT, '%s %s' % (l and l['face'], emu.top()))
+    use(PHONE); crash = sh('logcat -d -b crash'); check('폰 앱이 죽지 않음', PKG not in crash, crash[:2000] if PKG in crash else ''); say('\n'.join(x[:240] for t, x in logs('wrist|watch')[:40])); able()
 
 # ---------------------------------------------------------------- 돌리기
 

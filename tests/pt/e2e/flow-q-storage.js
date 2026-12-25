@@ -39,6 +39,11 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   await t.until(() => ups.indexOf(blobKey) >= 0, 8000, '기다리던 사진 올리기');
   await t.until(async () => (await t.db('sessions')).find((s) => s.id === 's_b').entries[0].media.every((x) => x.up), 8000, '올렸다고 폰에 적음'); await t.reload();   // 서버가 받은 것과 앱이 그 답을 듣고 적는 것은 다르다: 적기 전에 새로 고치면 다음에 다시 올린다
   eq([(await t.pack('m_p')).used, (await t.s('s_b')).entries[0].media.map((x) => !!x.up)], [1, [true, true]], '다시 열어도 차감과 사진이 그대로다');
+  // 자리가 조금 남아 수업은 저장되고 사진만 거절된다: 사진을 잃지 않게 바로 올린다
+  await page.evaluate(() => { const p = IDBObjectStore.prototype.put; window.__put = p; IDBObjectStore.prototype.put = function (o) { if (this.name === 'kv' && /^mq:/.test(o.key)) throw new DOMException('x', 'QuotaExceededError'); return p.apply(this, arguments); }; });
+  const big = PH('big'); await page.evaluate((k) => { const s = window.NG.M.session('s_a'); (s.entries[0].media = s.entries[0].media || []).push({ k, t: 'p', at: Date.now() }); window.NG.M.putSession(s); window.NG.Media.enqueue(k, new Blob(['abc'], { type: 'image/jpeg' })).catch(() => { }); }, big);
+  await t.until(() => ups.indexOf(big) >= 0, 8000, '사진만 거절된 때 올리기'); await t.until(async () => (await t.db('sessions')).find((s) => s.id === 's_a').entries[0].media.every((x) => x.up), 8000, '올렸다고 폰에 적음');
+  eq((await t.db('kv')).some((r) => r.key === 'mq:' + big), false, '그 사진은 폰에 없었다'); await page.evaluate((k) => { IDBObjectStore.prototype.put = window.__put; const M = window.NG.M, s = M.session('s_a'); window.NG.Live.cutMedia(s, k); return M.putSession(s); }, big);
 
   step('차감 줄을 쓰기 전에 꺼졌던 수업');
   await page.evaluate(() => window.NG.DB.del('ledger', 'use_s_c')); await t.reload();

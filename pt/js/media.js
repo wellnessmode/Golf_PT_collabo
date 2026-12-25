@@ -131,6 +131,11 @@
     return flush();
   }
   async function waiting(key) { try { return (await DB.kvGet(key)) !== undefined; } catch (e) { return true; } }
+  // 브라우저: 이 사진의 이름이 든 수업이 저장소에 들어갔는가. 그 전에 올리고 앱이 닫히면 이름을 아는 곳이 없어, 회원을 지워도 서버의 사진을 지울 수 없다(설치형 앱에서는 사본이 그 수업을 되살린다)
+  async function named(k) {
+    var s = DB.onData || !NG.Live ? null : NG.S.sessions.filter(function (x) { return NG.Live.mediaKeys(x).indexOf(k) >= 0; })[0]; if (!s) return true;
+    try { var r = await DB.get('sessions', s.id); return !!r && NG.Live.mediaKeys(r).indexOf(k) >= 0; } catch (e) { return false; }
+  }
   async function flush(onDone) {
     if (DB.frozen) return;   // 다른 창이 이어받았다: 그 창이 올린다
     if (busy) { more = true; return; }   // 올리는 사이에 찍은 것은 이어서 올린다
@@ -140,12 +145,12 @@
       do {
         more = false;
         var rows = [];
-        try { rows = (await (DB.onData ? DB.fresh('kv') : DB.all('kv'))).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); left = rows.length; } catch (e) { left = 1; }
-        // 설치형 앱(자료의 사본이 있다)은 폰이 꽉 차 저장하지 못한 것도 올린다. 브라우저에서는 저장된 것만: 이름을 적지 못한 채 앱이 닫히면, 회원을 지워도 서버의 사진을 찾아 지울 수 없다
+        try { rows = (await DB.fresh('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); left = rows.length; } catch (e) { left = 1; }   // 폰이 꽉 차 저장하지 못한 것도 올린다
         for (var i = 0; i < rows.length; i++) {
           var v = rows[i].val;
           if (g.navigator && navigator.onLine === false) break;
           if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) { left--; continue; }   // 차례를 기다리는 사이에 지웠다
+          if (!(await named(v.k))) continue;   // 그 수업이 저장되면 올린다(app.js 의 onStore 와 upTick 이 다시 부른다)
           var r = await putOne(v.k, v.blob);
           // 올리는 사이에 지웠다: 서버에 남지 않게 지울 것으로 적는다
           if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) { left--; if (NG.Live) NG.Live.trash([v.k]); continue; }
