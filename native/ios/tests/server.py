@@ -6,7 +6,7 @@
 시험:  POST /run?wait=초   화면에서 돌릴 글    GET /disk?rid=           밖에서 본 녹음 파일의 길이
        GET /wave?rid=      정해진 소리(500Hz)가 한 샘플도 빠지지 않았는지    GET /ticks  화면이 멎은 때    GET /probe  앱의 기록
        POST /do?w=…        맥에서 할 일(시뮬레이터 다루기)                   POST /say   작업 기록에 한 줄"""
-import array, base64, glob, json, math, operator, os, plistlib, queue, re, select, shutil, socket, subprocess, sys, threading, time, urllib.parse
+import array, base64, glob, json, math, operator, os, plistlib, queue, re, select, shutil, socket, subprocess, sys, threading, time, unicodedata, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -170,6 +170,12 @@ def files():
             elif os.path.basename(r) in ('WebKit', 'WebsiteData', 'Default', 'IndexedDB', 'LocalStorage', 'rec', 'keep', 'ServiceWorkers', 'CacheStorage'): out.append('표시 없음: ' + rel)
     return '\n   '.join(sorted(set(out), key=out.index))
 
+def adler(b):
+    """시험 화면(page.html)의 T.sum 과 같은 셈"""
+    a, s = 1, 0
+    for x in b: a = (a + x) % 65521; s = (s + a) % 65521
+    return s * 65536 + a
+
 def do(w, q, body):
     if w == 'launch':                    # 사람이 누른 것처럼 켜기. fresh 가 없으면 켜 둔 것을 앞으로 부른다
         return sim('launch', *(['--terminate-running-process'] if q.get('fresh') else []), UDID, q.get('app', APP), *q.get('args', '').split())[1]
@@ -197,6 +203,15 @@ def do(w, q, body):
     if w == 'cpu':                       # 앱이 지금까지 쓴 처리 시간(초)
         return '%.2f' % sum(v for v, n, m in used().values() if n == 'PTLog')
     if w == 'files': return files()
+    if w == 'out':                       # 앱이 저장하거나 보내려고 만들어 둔 파일: 이름, 크기, 내용의 합
+        nfc = lambda s: unicodedata.normalize('NFC', s)
+        a = [(os.path.basename(f), f) for f in glob.glob(data() + '/tmp/out/*/*') if nfc(f).endswith(q.get('n', ''))]
+        return ' / '.join('%s %d %d%s' % (nfc(n), os.path.getsize(f), adler(open(f, 'rb').read()), '' if n == nfc(n) else ' 자모로 풀림') for n, f in a) or '없음'
+    if w == 'old':                       # 나흘 전에 끝난 녹음 하나를 폰에 둔다
+        d = rec(q['rid']); os.makedirs(d, exist_ok=True)
+        with open(d + '/000000000000.pcm', 'wb') as f: f.write(bytes(64000))
+        with open(d + '/log', 'w', encoding='utf-8') as f: f.write('{"k":"start","o":0,"t":%d}\n' % ((time.time() - 4 * 86400) * 1000))
+        return 'ok'
     if w == 'now': return str(int(time.time() * 1000))
     if w == 'locked':                    # 1 = 잠김 / 화면 꺼짐
         o = sim('spawn', UDID, 'notifyutil', '-g', 'com.apple.springboard.lockstate', '-g', 'com.apple.springboard.hasBlankedScreen')[1]

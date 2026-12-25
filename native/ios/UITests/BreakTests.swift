@@ -105,12 +105,43 @@ final class BreakTests: Base {
         let s = try state()
         XCTAssertEqual(s["on"] as? Bool, false); XCTAssertEqual(s["end"] as? String, "until")
         let secs = Double(s["total"] as? Int ?? 0) / 16000; say(String(format: "[정한 시각에 끔] 45초로 정함 → 저장 %.1f초", secs)); XCTAssertEqual(secs, 45, accuracy: 1.5)
-        // 소리가 없는 마이크
+        // 끊겨 있는 동안 끝날 시각이 됨: 녹음이 켜져 있다고 말하지 않는다
+        try record("br7", end: 16); rest(1); home(); rest(1); signal("began")
+        XCTAssertTrue(banner("수업 시간이 끝났습니다", 40)); shot("end-cut-banner")
+        let text = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '수업 시간이 끝났습니다'")).firstMatch.label
+        say("끊긴 채 끝날 시각이 된 알림 " + text.replacingOccurrences(of: "\n", with: " / ")); XCTAssertFalse(text.contains("아직 켜져"))
+        signal("ended"); rest(2); front(); try js("return N.call('stop', { rid: 'br7' })")
+        // 소리가 없는 마이크: 60초 뒤에 알리고, 그대로면 1분 뒤와 3분 뒤에 한 번씩 더(예약해 둔 것을 본다)
         try open(["-ngSynth", "2"]); try record("br5"); rest(1); home()
         XCTAssertTrue(banner("소리가 들어오지 않습니다", 75)); shot("mute-banner")
+        XCTAssertTrue(try alarms().contains("\"mute2\", \"mute3\""))
         front(); let m = try state()
         XCTAssertEqual(m["cut"] as? String, "", "소리가 없어도 녹음은 이어진다"); XCTAssertEqual((m["pk"] as? NSNumber)?.doubleValue, 0)
-        try js("return N.call('stop', { rid: 'br5' })")
+        try js("return N.call('stop', { rid: 'br5' })"); XCTAssertFalse(try alarms().contains("mute"))
+    }
+    /// 앱이 예약해 둔 알림
+    private func alarms() throws -> String {
+        signal("stats"); rest(2); let s = probe().last { $0.contains("예약한 알림") } ?? ""; say(s)
+        return s.components(separatedBy: " / ").first ?? ""
+    }
+
+    /// 켜자마자 폰을 잠가(또는 다른 앱으로 가) 켜라는 부탁이 화면을 떠난 뒤에 왔을 때
+    func testStartAfterLeaving() throws {
+        try open(["-ngSynth", "1"]); home(); rest(2)
+        func start(_ rid: String) -> [String: Any] { json("/run?wait=20", "return N.call('start', { rid: '\(rid)', startAt: Date.now(), endAt: Date.now() + 3e6, until: Date.now() + 4e6, mic: '' })") }
+        // 잡을 수 있으면 그대로 녹음한다. 시뮬레이터는 화면 밖에서도 잡게 해 준다(아이폰은 거절할 수 있다)
+        let r = start("br8")
+        if let s = r["r"] as? [String: Any] {
+            XCTAssertEqual(s["on"] as? Bool, true); let a = disk("br8"); rest(10); pace("화면을 떠난 뒤에 켠 녹음", a, disk("br8"))
+            XCTAssertEqual(start("br9")["err"] as? String, "back", "화면 밖에서는 돌고 있는 다른 녹음을 끄지 않는다"); XCTAssertEqual(try state()["rid"] as? String, "br8")
+            front(); try js("return N.call('stop', { rid: 'br8' })"); home(); rest(2)
+        } else { say("화면을 떠난 뒤에 켜지 못함 \(r)"); XCTAssertEqual(r["err"] as? String, "back") }
+        // 잡지 못하면 back 이고, 녹음이 켜지지 않았다고 알린다. 앱을 열면 알림은 사라지고 다시 켤 수 있다
+        signal("began"); rest(1)
+        XCTAssertEqual(start("br9")["err"] as? String, "back"); XCTAssertTrue(banner("녹음이 켜지지 않았습니다", 10)); shot("late-banner")
+        signal("endedno"); front(); rest(1); signal("stats"); rest(1)
+        XCTAssertFalse(probe().last { $0.contains("떠 있는 알림") }?.contains("late") ?? true)
+        try record("br9"); try js("return N.call('stop', { rid: 'br9' })")
     }
 
     /// 다른 앱이 실제로 소리 기능을 가져갈 때(시뮬레이터가 흉내 내는 만큼)

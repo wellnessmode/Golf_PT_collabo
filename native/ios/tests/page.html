@@ -95,6 +95,12 @@
     return [x.size, T.sum(u), Date.now() - x.at];
   };
 
+  // 파일을 나누어 넘긴다. 웹 앱(recnative.js 의 save)과 같은 차례와 크기다. T.sizes 는 창이 뜨기 전까지 돌아온 크기
+  T.save = async function (name, type, u) {
+    var o = 0, n, end, r; T.sizes = [];
+    for (; !end; o += n) { n = Math.min(786432, u.length - o); end = o + n >= u.length; r = await N.call('save', { name: name, type: type, off: o, b64: n ? await T.b64(u.subarray(o, o + n)) : '', end: end }); T.sizes.push(r.size); }
+  };
+
   // 서버가 시키는 일
   (async function loop() {
     for (;;) {

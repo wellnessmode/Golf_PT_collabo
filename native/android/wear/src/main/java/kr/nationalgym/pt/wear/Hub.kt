@@ -1,5 +1,6 @@
 package kr.nationalgym.pt.wear
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.Application
 import android.app.PendingIntent
@@ -18,6 +19,7 @@ import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import kr.nationalgym.pt.link.Buzz
 import kr.nationalgym.pt.link.Face
 import kr.nationalgym.pt.link.Link
 import kr.nationalgym.pt.link.Look
@@ -90,7 +92,7 @@ class Hub(private val c: Context) {
     }
     fun wait() = watch.wait()
     /** 사람이 화면을 열었다 */
-    fun open() { watch.open(); after(false); ask() }
+    fun open() { watch.open(); signs.seen(); after(false); ask() }
 
     /** 알림을 이제 막 허용했다. 앞서 띄우지 못한 표시를 다시 띄운다 */
     fun allowed() { signs.again(); after() }
@@ -117,11 +119,13 @@ class Hub(private val c: Context) {
     /** 상태를 보고, 달라진 것을 모두에게 알린다 */
     @Synchronized private fun after(redraw: Boolean = true) {
         val f = watch.tick(); val near = screen?.seen == true
-        while (true) signs.buzz(watch.buzz() ?: break, near)
+        var up = watch.began()
+        // 앱을 나가 있을 때 끊기면 화면을 연다. 통화 때문이면 열지 않는다(워치에 떠 있는 통화 화면을 가린다)
+        while (true) { val b = watch.buzz() ?: break; signs.buzz(b, near); if (b == Buzz.CUT && !watch.calling()) up = true }
         val old = was; was = f
         signs.show(f, watch)
         if (f != old) Log.i(TAG, "face $old → $f${if (near) " (보임)" else ""}")
-        if (watch.began() && !near) show()
+        if (up && !near) show()
         if (f == Face.NONE && old != Face.NONE) main.post { screen?.close() }
         val at = watch.next()
         if (at != armed) { armed = at; alarm(at) }
@@ -130,7 +134,8 @@ class Hub(private val c: Context) {
         if (redraw) main.post { screen?.redraw() }
     }
 
-    /** 녹음이 시작되면 화면을 스스로 연다. 시스템이 허락하지 않으면 아무 일도 없고, 시계 화면의 표시(Signs)가 한 번에 여는 길이 된다 */
+    /** 녹음이 시작되거나 끊기면 화면을 스스로 연다. 시스템이 허락하지 않으면 아무 일도 없고, 시계 화면의 표시(Signs)가 한 번에 여는 길이 된다 */
+    @SuppressLint("WearRecents")
     private fun show() { Log.i(TAG, "open"); quietly("open") { c.startActivity(Intent(c, WatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 
     private fun alarm(at: Long) = quietly("alarm") {

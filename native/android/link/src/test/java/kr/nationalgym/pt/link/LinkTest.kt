@@ -167,6 +167,11 @@ class LinkTest {
         beat = Beat(a.n - 5_000_000); go(15_100); assertEquals("차례가 크게 뒤로 가도", Face.CUT, face()); val n = sent.last().second.n; assertTrue(n < a.n); off("err"); go(1_100); assertEquals(Face.NONE, face())
     }
 
+    @Test fun `통화 때문에 멈춘 것을 따로 안다`() {
+        rec(); go(60_000); assertFalse(watch.calling()); cut("call"); go(4_000); assertTrue(watch.calling())
+        back(4_000); go(1_100); assertFalse(watch.calling()); cut("busy"); go(4_000); assertFalse(watch.calling())
+    }
+
     @Test fun `잠깐 끊긴 것과 늦게 안 것`() {
         rec(); go(10_000); cut(); go(2_000); back(2_000); go(1_100); assertEquals(Face.BACK, face()); assertTrue("3초 안에 이어지면 떨리지 않는다", felt.isEmpty()); go(10_000)
         back(300); go(1_100); assertEquals("마이크를 바꿔 잡은 것은 보이지 않는다", Face.REC, face())

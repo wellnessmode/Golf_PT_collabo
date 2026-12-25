@@ -13,6 +13,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     private let rec = Recorder.shared
     private let io = DispatchQueue(label: "ng.io", qos: .userInitiated)
     private let keep = Keep(root: Files.place("keep"), spare: Recorder.roomLeast) { Recorder.shared.room() }      // io 에서만
+    private let parcel = Parcel(spare: Recorder.roomLeast, room: { Recorder.shared.room() }, make: Files.temp)         // io 에서만
     private typealias A = [String: Any]
     private typealias Reply = (Result<Any, Oops>) -> Void
 
@@ -118,13 +119,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             let text = [str(a, "text"), str(a, "title")].first { !$0.isEmpty }
             if let t = text { items.append(t) }
             if let u = URL(string: str(a, "url")), u.scheme != nil { items.append(u) }
-            sheet(items, done)
-        case "save":
-            guard let d = Data(base64Encoded: str(a, "b64")), !d.isEmpty else { done(.failure(Oops(code: "err", msg: "저장할 내용이 없습니다"))); return }
-            io.async {
-                do { let f = try Files.temp(self.str(a, "name")); try d.write(to: f); DispatchQueue.main.async { self.sheet([f], done) } }
-                catch { done(.failure(Oops(code: "err", msg: "파일을 만들지 못했습니다"))) }
-            }
+            sheet(items, [:], done)
+        case "save": let page = doc; io.async { self.save(a, page, done) }
         case "open":
             guard let u = URL(string: str(a, "url")), site.go(u, fresh: true) == .outside else { done(.failure(Oops(code: "err", msg: "열 수 없는 주소입니다"))); return }
             UIApplication.hand(u) { ok in done(ok ? .success([:] as A) : .failure(Oops(code: "err", msg: "열지 못했습니다"))) }
@@ -173,13 +169,25 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         catch { Log.note("사본 실패 \(error)"); done(.failure(Oops(code: "err", msg: "사본을 두거나 읽지 못했습니다"))) }
     }
 
+    /// 나누어 온 파일을 모은다. 다 모이면 저장하거나 보내는 창을 띄우고, 창이 끝난 뒤에 답한다. end 가 없으면 한 번에 온 파일 하나다.
+    private func save(_ a: A, _ page: Int, _ done: @escaping Reply) {
+        do {
+            guard let d = Data(base64Encoded: str(a, "b64")) else { throw Parcel.Fail.bad }
+            let r = try parcel.add(str(a, "name"), off: at(a, "off"), d, end: (a["end"] as? NSNumber)?.boolValue ?? true, page: page), size: A = ["size": r.size]
+            guard let f = r.file else { done(.success(size)); return }
+            DispatchQueue.main.async { self.sheet([f], size, done) }
+        } catch Parcel.Fail.full { done(.failure(Oops(code: "disk", msg: "폰에 남은 저장 공간이 모자랍니다"))) }
+        catch Parcel.Fail.bad { done(.failure(Oops(code: "err", msg: "파일의 토막이 이어지지 않습니다"))) }
+        catch { done(.failure(Oops(code: "err", msg: "파일을 만들지 못했습니다"))) }
+    }
+
     /// 공유·저장 창. 그만두면 cancel
-    private func sheet(_ items: [Any], _ done: @escaping Reply) {
+    private func sheet(_ items: [Any], _ answer: A, _ done: @escaping Reply) {
         guard !items.isEmpty, let top = screen?.top else { done(.failure(Oops(code: "err", msg: "보낼 것이 없습니다"))); return }
         let v = UIActivityViewController(activityItems: items, applicationActivities: nil)
         v.completionWithItemsHandler = { _, ok, _, _ in
             Files.sweep(items)
-            done(ok ? .success([:] as [String: Any]) : .failure(Oops(code: "cancel", msg: "그만두었습니다")))
+            done(ok ? .success(answer) : .failure(Oops(code: "cancel", msg: "그만두었습니다")))
         }
         top.present(v, animated: true)
     }
@@ -218,7 +226,9 @@ enum Files {
         let bad = CharacterSet(charactersIn: "/\\:\0").union(.controlCharacters)
         var n = name.components(separatedBy: bad).joined(separator: "_").trimmingCharacters(in: CharacterSet(charactersIn: " ."))
         if n.isEmpty { n = "file" }
-        return d.appendingPathComponent(String(n.suffix(120)))
+        n = String(n.suffix(120)).precomposedStringWithCanonicalMapping
+        // 주소를 이렇게 만들어야 한글이 자모로 풀리지 않는다. 풀린 이름은 윈도우 컴퓨터에서 "ㅅㅜㅇㅓㅂ"처럼 보인다.
+        return URL(string: d.absoluteString + (n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "file")) ?? d.appendingPathComponent(n)
     }
     /// 보내고 나면 지운다(받는 앱이 다 읽을 때까지 잠깐 둔다)
     static func sweep(_ items: [Any]) {

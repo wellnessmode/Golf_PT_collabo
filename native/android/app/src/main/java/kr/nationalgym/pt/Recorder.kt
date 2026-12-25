@@ -74,6 +74,7 @@ object Recorder {
             store.purge(System.currentTimeMillis())
             engine = Engine(store, Phone, { mic -> Variant.source(mic) ?: MicSource.open(app, am, h, mic) }, { app.noBackupFilesDir.usableSpace }) { changed(it) }
             engine.recall()
+            Tidy.plan(app, store.due())
             val wrist = Wrist(app); watchers.add(wrist); wrist.woke(engine.snap)
             ready.countDown()
         }
@@ -120,13 +121,16 @@ object Recorder {
         tell(s, true)
         alerts.tick(s, SystemClock.elapsedRealtime(), visible)
         if (s.on) {
+            told = false
             notes.ongoing(service, s)
             if (!lock.isHeld || lockTill != s.until) { lockTill = s.until; lock.acquire((s.until - s.now).coerceAtLeast(0) + 60_000) }
         } else {
+            if (!visible) told = true                          // 저절로 꺼졌다는 알림은 방금 alerts 가 냈다
             h.removeCallbacks(loop)
             Watchdog.disarm(app)
             service?.let { service = null; it.done() }         // 곧바로 다시 켜면 새 서비스를 세우도록 먼저 비운다
             if (lock.isHeld) lock.release()
+            Tidy.plan(app, store.due())
         }
     }
     private var lockTill = 0L
@@ -137,16 +141,16 @@ object Recorder {
     fun start(rid: String, startAt: Long, endAt: Long, until: Long, mic: String, again: Boolean): Snap = synchronized(startLock) {
         if (!Store.RID.matches(rid)) throw Fail("err", "rid")
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw Fail("perm", "마이크를 허용하지 않음")
-        if (!visible) throw Fail("back", "앱이 화면에 없음")
+        if (!visible) { missed(rid); throw Fail("back", "앱이 화면에 없음") }
         ready.await(10, TimeUnit.SECONDS)
         if (engine.snap.on && engine.snap.rid != rid) on { engine.stop("user") }      // 다른 수업이 켜져 있으면 끄고(소리는 남는다) 새로 켠다
         if (!engine.snap.on || mic != asked || again) { asked = mic; Mics.choice.forget() }      // 새로 켜거나 마이크를 새로 골랐으면, 앞서 켜지지 않던 마이크도 다시 써 본다
         if (service == null) {
             // 앞면 서비스를 먼저 세운다. 이것이 있어야 화면을 끄거나 다른 앱으로 가도 마이크를 쓸 수 있다.
             val g = CountDownLatch(1); gate = g; upError = ""
-            try { app.startForegroundService(Intent(app, RecService::class.java).setAction(RecService.START)) } catch (e: RuntimeException) { throw Fail("back", "서비스를 켜지 못함: ${e.javaClass.simpleName}") }
+            try { app.startForegroundService(Intent(app, RecService::class.java).setAction(RecService.START)) } catch (e: RuntimeException) { missed(rid); throw Fail("back", "서비스를 켜지 못함: ${e.javaClass.simpleName}") }
             g.await(8, TimeUnit.SECONDS)
-            if (service == null) throw Fail("back", "서비스를 켜지 못함: $upError")
+            if (service == null) { missed(rid); throw Fail("back", "서비스를 켜지 못함: $upError") }
         }
         try {
             on { h.removeCallbacks(loop); engine.start(rid, startAt, endAt, until, mic, again); h.post(loop) }
@@ -163,7 +167,7 @@ object Recorder {
 
     fun plan(rid: String, startAt: Long, endAt: Long, until: Long): Snap { on { if (engine.snap.rid == rid) engine.plan(startAt, endAt, until) }; return engine.snap }
     fun state(): Snap { ready.await(10, TimeUnit.SECONDS); val s = engine.snap; return if (s.on) s else on { engine.look() } }
-    fun stop(rid: String): Snap { on { if (engine.snap.on && engine.snap.rid == rid) engine.stop("user") }; return engine.snap }
+    fun stop(rid: String): Snap { on { if (engine.snap.rid == rid) { told = true; if (engine.snap.on) engine.stop("user") } }; return engine.snap }      // 사람이 끝냈으면 그 녹음의 일로는 더 알리지 않는다
     fun list(): JSONArray {
         ready.await(10, TimeUnit.SECONDS)
         val a = JSONArray()
@@ -174,7 +178,7 @@ object Recorder {
     fun free(rid: String, off: Long): Long { ready.await(10, TimeUnit.SECONDS); try { return store.free(rid, off) } catch (e: NoSuchRec) { throw Fail("gone", "없는 녹음") } }
     fun drop(rid: String): Boolean = on {
         if (engine.snap.on && engine.snap.rid == rid) throw Fail("err", "녹음 중에는 지울 수 없음")
-        val ok = store.drop(rid); engine.forget(rid); ok
+        val ok = store.drop(rid); engine.forget(rid); Tidy.plan(app, store.due()); ok
     }
     fun mics(): JSONArray {
         val s = engine.snap; val cur = if (s.on && s.mic != "") s.mic else Mics.pick(am, "").id
@@ -188,11 +192,29 @@ object Recorder {
         visible = on
         ready.await(10, TimeUnit.SECONDS)
         h.post {
-            if (on) { engine.kick(true); store.purge(System.currentTimeMillis()) }
+            if (on) {
+                engine.kick(true)
+                // 배터리 사용이 '제한됨'인 동안 앱이 화면에서 사라지면 폰이 이 서비스를 앞면에서 내리고 마이크를 거둔다.
+                // '제한됨'을 풀어도 저절로 올라오지는 않아서, 앱을 열 때마다 다시 올린다. 그러지 않으면 다음에 화면을 끌 때 또 끊긴다.
+                if (engine.snap.on) service?.let { try { notes.front(it, engine.snap) } catch (e: RuntimeException) { Log.w(TAG, "front", e) } }
+                store.purge(System.currentTimeMillis())
+            }
             alerts.tick(engine.snap, SystemClock.elapsedRealtime(), visible)
-            if (on) notes.clearAll()
+            if (on) { missed = false; notes.clearAll() }
+            // 화면을 보고 있을 때 녹음기가 꺼졌고, 이어서 녹음하지 않은 채 화면을 껐다. 수업이 끝나기 전이면 알린다(지난 수업의 일을 다음 날 알리지 않게)
+            else if (engine.snap.endAt == 0L || engine.snap.endAt > System.currentTimeMillis()) fell()
         }
     }
+
+    /** 앱이 화면에 없어 켜지 못했다(수업 시작을 누르자마자 폰을 잠갔을 때). 웹 화면은 앱이 다시 보이면 스스로 켠다. 그때까지 녹음되지 않는다는 것을 사람에게 알린다 */
+    fun missed(rid: String) {
+        ready.await(10, TimeUnit.SECONDS)
+        h.post { val s = engine.snap; if (!visible && !missed && !(s.on && s.rid == rid)) { missed = true; notes.alert(Alerts.MISS, 1, s) } }
+    }
+    private var missed = false
+
+    /** 3일이 지난 녹음을 지우고, 남은 것이 있으면 그것을 지울 때를 다시 맡긴다 */
+    fun tidy(done: () -> Unit) { h.post { Log.i(TAG, "tidy ${store.purge(System.currentTimeMillis())}"); done(); Tidy.plan(app, store.due()) } }
 
     /** 알림을 허용받은 뒤에 녹음 표시를 다시 낸다 */
     fun renote() { ready.await(10, TimeUnit.SECONDS); h.post { if (engine.snap.on) notes.ongoing(service, engine.snap) } }
@@ -237,12 +259,15 @@ object Recorder {
     /** 녹음이 켜져 있던 채로 프로세스가 꺼졌다가 시스템이 다시 살렸다. 화면에 없는 채로는 마이크를 다시 켤 수 없어서 사람에게 알린다 */
     fun revived() {
         ready.await(10, TimeUnit.SECONDS)
-        h.post {
-            val s = engine.snap
-            if (!s.on && s.end == "err" && s.rid != "" && !told) { told = true; Log.w(TAG, "revived rid=${s.rid} total=${s.total}"); if (!visible) { notes.clearAll(); notes.alert(Alerts.CUT, 1, s) } }
-        }
+        h.post { fell() }
     }
-    private var told = false
+    /** 녹음이 저절로 꺼져 있으면 한 번 알린다. 앱이 보이는 동안에는 웹 화면이 말하므로 미뤄 두었다가 화면에서 사라질 때 다시 본다 */
+    private fun fell() {
+        val s = engine.snap
+        if (s.on || s.end != "err" || s.rid == "" || told || visible) return
+        told = true; Log.w(TAG, "revived rid=${s.rid} total=${s.total}"); notes.clearAll(); notes.alert(Alerts.CUT, 1, s)
+    }
+    private var told = false                                 // 꺼진 것을 이미 알렸거나, 사람이 그 녹음을 끝냈다
 
     fun running() = engineOn()
 

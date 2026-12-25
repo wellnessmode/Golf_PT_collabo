@@ -8,7 +8,8 @@ if dbg.pop('NSAppTransportSecurity', None) != {'NSAllowsLocalNetworking': True}:
 if dbg.get('WKAppBoundDomains') != rel.get('WKAppBoundDomains', []) + ['localhost']: bad.append('WKAppBoundDomains 는 localhost 만 달라야 함')
 dbg['WKAppBoundDomains'] = rel['WKAppBoundDomains']
 if dbg != rel: bad.append('Info.plist 두 개가 다름: ' + ', '.join(k for k in set(rel) | set(dbg) if rel.get(k) != dbg.get(k)))
-if rel['WKAppBoundDomains'] != ['wellnessmode.github.io', 'pt.nationalgym.kr'] or rel['UIBackgroundModes'] != ['audio']: bad.append('출시판의 주소나 배경 모드가 약속과 다름')
+if rel['WKAppBoundDomains'] != ['wellnessmode.github.io', 'pt.nationalgym.kr'] or rel['UIBackgroundModes'] != ['audio', 'fetch']: bad.append('출시판의 주소나 배경 모드가 약속과 다름')
+if '"%s"' % rel['BGTaskSchedulerPermittedIdentifiers'][0] not in open(os.path.join(here, 'App/AppDelegate.swift'), encoding='utf-8').read(): bad.append('깨우기의 이름이 Info.plist 와 다름(그러면 앱이 켜지자마자 꺼진다)')
 src = open(os.path.join(here, 'App/Probe.swift'), encoding='utf-8').read().strip()
 if not (src.startswith('#if DEBUG') and src.endswith('#endif')): bad.append('Probe.swift 는 통째로 #if DEBUG 안에 있어야 함')
 print('\n'.join(bad) or 'Info.plist 확인됨'); sys.exit(1 if bad else 0)

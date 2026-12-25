@@ -89,6 +89,12 @@ final class WebTests: Base {
         app.webViews.buttons["파일 받기"].tap(); sheet("download"); close()
         try js("T.saved = ''; N.call('save', { name: '시험 기록.csv', type: 'text/csv', b64: btoa('a,b') }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("save"); close()
         XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
+        // 큰 파일은 웹이 나누어 넘긴다. 창은 끝 토막에서 한 번만 뜨고, 모인 파일은 넘긴 것과 똑같아야 한다
+        let big = "시험 묶음.json"; try js("T.saved = ''; T.save('\(big)', 'application/json', T.fill(2000000, 5)).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("save-big")
+        let made = mac("out", ["n": big]), sum = (try js("return T.sum(T.fill(2000000, 5))") as? NSNumber)?.int64Value ?? 0
+        say("나누어 넘긴 파일 \(made)"); XCTAssertEqual(made, "\(big) 2000000 \(sum)"); XCTAssertEqual(try js("return T.sizes") as? [Int], [786_432, 1_572_864]); close()
+        XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
+        XCTAssertEqual(err("return N.call('save', { name: 'a', type: 'text/csv', off: 5, b64: 'AAAA', end: true })"), "err")
         try js("T.saved = ''; N.call('share', { title: '리포트', text: '운동 리포트', url: 'https://pt.nationalgym.kr/r' }).then(function () { T.saved = 'ok'; }, function (e) { T.saved = e.code; }); return 1"); sheet("share"); close()
         XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel")
         try js("await N.call('awake', { on: true }); await N.call('awake', { on: false }); return 1")
@@ -145,6 +151,9 @@ final class WebTests: Base {
         rest(2); app.terminate(); mac("unlisten", ["p": "8099"]); app.launch()
         let kept = app.webViews.staticTexts["PT 앱 시험 화면"].waitForExistence(timeout: 20); say("인터넷 없이 다시 켬: 저장해 둔 화면이 \(kept ? "뜸" : "안 뜸")"); shot("offline-kept")
         XCTAssertTrue(kept); XCTAssertFalse(app.staticTexts["인터넷 연결을 확인하세요"].exists)
+        // 서버가 오류로 답하면(여기서는 404) 그 글 대신 안내가 보인다
+        launch(page: "/t/none.html"); XCTAssertTrue(app.staticTexts["화면을 열지 못했습니다"].waitForExistence(timeout: 20)); shot("server-error")
+        app.buttons["다시 시도"].tap(); rest(2); XCTAssertTrue(app.staticTexts["화면을 열지 못했습니다"].exists); XCTAssertTrue(app.buttons["다시 시도"].isEnabled)
     }
 
     /// 실제 주소를 열어 본다. 화면 그림은 남기지 않고, 되는지 안 되는지만 적는다.

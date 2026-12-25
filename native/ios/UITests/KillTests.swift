@@ -14,9 +14,10 @@ final class KillTests: Base {
         XCTAssertTrue(banner("녹음이 멈췄습니다", 75), "앱이 꺼지면 1분 안에 알림이 뜬다")
         say(String(format: "꺼진 지 %.0f초 뒤 알림이 뜸", (macNow - at) / 1000)); shot("dead-banner")
         lock(); rest(1); lock(); rest(2); shot("dead-lock")
-        home(); rest(1)
+        home(); rest(1); mac("old", ["rid": "k0"])
         try open(["-ngSynth", "1"])
-        let s = try state(), l = (try js("return N.call('list')") as? [[String: Any]] ?? []).first { $0["rid"] as? String == "k1" } ?? [:]
+        let s = try state(), all = try js("return N.call('list')") as? [[String: Any]] ?? [], l = all.first { $0["rid"] as? String == "k1" } ?? [:]
+        XCTAssertFalse(all.contains { $0["rid"] as? String == "k0" }); XCTAssertEqual(json("/disk?rid=k0")["there"] as? Bool, false, "나흘 전의 녹음은 앱을 켤 때 지운다")
         say("다시 켠 뒤 on=\(s["on"] ?? "") end=\(s["end"] ?? "") rid=\(s["rid"] ?? "") total=\(s["total"] ?? "") / list total=\(l["total"] ?? "") kept=\(l["kept"] ?? "")")
         XCTAssertEqual(s["on"] as? Bool, false); XCTAssertEqual(s["end"] as? String, "err"); XCTAssertEqual(s["rid"] as? String, "k1"); XCTAssertEqual(l["total"] as? Int, d.total)
         XCTAssertEqual((try js("return T.pcm('k1', 0, 16000)") as? [String: Any])?.count ?? 16000, 16000)
