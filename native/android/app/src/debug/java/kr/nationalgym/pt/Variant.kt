@@ -10,10 +10,13 @@ import kotlin.math.sin
 
 /** 시험판(.trial)에만 있는 것: 시험용 주소와 시험용 소리 */
 object Variant {
-    /** adb 로 켤 때 준 주소. 개발자용 USB 디버깅이 켜진 폰에서만 듣는다 */
+    /** 개발자용 USB 디버깅이 켜진 폰인가. 아래 시험용 길은 그런 폰에서만 열린다 */
+    fun inspect(c: Context) = Settings.Global.getInt(c.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+
+    /** adb 로 켤 때 준 주소 */
     fun startUrl(c: Context, i: Intent?): String? {
         val u = i?.dataString ?: return null
-        if (Settings.Global.getInt(c.contentResolver, Settings.Global.ADB_ENABLED, 0) != 1) return null
+        if (!inspect(c)) return null
         return u.takeIf { test(it) != null || Places.inside(it, Places.LIVE) }
     }
 

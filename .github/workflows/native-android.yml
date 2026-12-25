@@ -1,6 +1,7 @@
 # 설치형 PT 앱(갤럭시 폰 · 갤럭시워치) 만들기와 시험.
 #   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
+#   - 커밋 글 첫 줄에 [long] 이 있으면 50분 녹음 시험도 한다.
 name: Native Android (build & test)
 
 on:
@@ -28,7 +29,7 @@ jobs:
         working-directory: native/android
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -38,8 +39,79 @@ jobs:
           cache-provider: basic
           cache-read-only: false
       - name: 컴퓨터에서 하는 시험(보관함 · 녹음기 머리 · 알림 때)
-        run: gradle :app:testDebugUnitTest --console=plain
-      - name: 시험판 만들기
         run: |
-          gradle :app:assembleDebug :wear:assembleDebug :rival:assembleDebug --console=plain
-          find . -name '*.apk' -exec ls -la {} +
+          gradle :app:testDebugUnitTest --console=plain
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          n = 0
+          for f in sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml')):
+              r = E.parse(f).getroot(); n += int(r.get('tests')); print(r.get('name').split('.')[-1], r.get('tests'), '개, 실패', int(r.get('failures')) + int(r.get('errors')), ',', r.get('time'), '초')
+          print('모두', n)
+          PY
+      - name: 시험판 · 워치 · 시험용 녹음 앱 만들기
+        run: gradle :app:assembleDebug :wear:assembleDebug :rival:assembleDebug --console=plain
+      - name: 정식판 만들기(이번에만 쓰고 버리는 열쇠로 서명해 본다)
+        env:
+          NGPT_KEYSTORE: ${{ runner.temp }}/throwaway.p12
+          NGPT_KEYSTORE_PASSWORD: throwaway
+          NGPT_KEY_ALIAS: upload
+          NGPT_BUILD: ${{ github.run_number }}
+        run: |
+          keytool -genkeypair -keystore "$NGPT_KEYSTORE" -storetype PKCS12 -storepass "$NGPT_KEYSTORE_PASSWORD" -alias upload -keyalg RSA -keysize 2048 -validity 2 -dname "CN=throwaway" 2>/dev/null
+          gradle :app:assembleRelease :app:bundleRelease --console=plain
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | head -2
+          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --verbose app/build/outputs/apk/release/app-release.apk | head -4
+          rm -f "$NGPT_KEYSTORE"
+      - name: 만든 파일 뜯어 보기
+        run: |
+          find . \( -name '*.apk' -o -name '*.aab' \) -exec ls -la {} +
+          python3 tools/apkcheck.py app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/debug/app-debug.apk
+      - name: 안드로이드 검사(lint)
+        run: |
+          gradle :app:lintDebug --console=plain || { cat app/build/reports/lint-results-debug.txt; exit 1; }
+          cat app/build/reports/lint-results-debug.txt | head -120
+      - name: 시험판 넘기기
+        uses: actions/upload-artifact@v4
+        with:
+          name: trial-apk
+          path: |
+            native/android/app/build/outputs/apk/debug/app-debug.apk
+            native/android/rival/build/outputs/apk/debug/rival-debug.apk
+            native/android/wear/build/outputs/apk/debug/wear-debug.apk
+          retention-days: 14
+
+  phone:
+    name: 폰 시험 ${{ matrix.api }} ${{ matrix.part }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+        part: [keep, cut, page]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh ${{ matrix.api }} ${{ matrix.part }}
+
+  long:
+    name: 50분 녹음 ${{ matrix.api }}
+    needs: build
+    if: contains(github.event.head_commit.message, '[long]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh ${{ matrix.api }} keep 50
