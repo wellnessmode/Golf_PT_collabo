@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             textZoom = 100                                           // 브라우저에서 보던 글자 크기 그대로
             userAgentString = "$userAgentString NGPT/${BuildConfig.VERSION_NAME}"
         }
-        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        if (Variant.inspect(this)) WebView.setWebContentsDebuggingEnabled(true)
         // 화면에 보이지 않아도 웹 화면을 앱만큼 중요하게 둔다. 수업 중 받아쓰기를 계속 보낼 수 있게.
         w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         w.webViewClient = client

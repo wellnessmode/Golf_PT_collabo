@@ -28,9 +28,15 @@ android {
     }
 
     buildTypes {
+        // 시험판. 이름과 자리만 다르고 정식판과 똑같이 줄이고 다듬어 만든다. 그래야 에뮬레이터 시험이 스토어에 올라갈 코드를 시험한 것이 된다.
+        // 실제 폰에도 까는 것이라 디버거가 붙을 수 없게 한다(붙을 수 있으면 USB 로 폰 속 녹음을 꺼낼 수 있다).
         debug {
-            applicationIdSuffix = ".trial"          // 시험판은 정식판과 나란히 깔린다
+            applicationIdSuffix = ".trial"
             versionNameSuffix = "-trial"
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
         }
         release {
             isMinifyEnabled = true
