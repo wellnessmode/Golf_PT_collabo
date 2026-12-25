@@ -29,6 +29,7 @@ require('./lib').flow('e-upgrade', '1.7 저장소에서 올라옴 · 예전 동�
   await t.until(() => t.requests('stt').some((r) => r.size), 10000, '옛 녹음 보내기');
   eq(t.requests('stt').filter((r) => r.size)[0].eng, 'groq', '3판 동의로 녹음한 옛 구간은 eng=groq 로만 보냄');
   await t.wait(() => window.NG.M.session('s_drf').tx.length === 2 && !window.NG.pendingOf('s_drf'), null, 6000, '옛 녹음 받아쓰기');
+  await t.until(async () => !(await t.db('audio')).length, 5000, '옛 녹음 지우기');   // 지우기는 글을 넣은 바로 뒤에 따로 끝난다
   eq((await t.db('audio')).length, 0, '글이 된 뒤 녹음은 지워짐');
 
   step('모든 화면 열기');

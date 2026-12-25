@@ -76,11 +76,11 @@ class FakeAC {
   }
 }
 class FakeOC {
-  constructor() { W.oc++; }
+  constructor(c, n, rate) { if (W.minRate && rate < W.minRate) throw new Error('rate'); this.sampleRate = rate; W.oc++; }
   decodeAudioData(ab, ok, no) {
     if (W.decode === 'hang') return undefined;
     if (W.decode === 'fail') { no(new Error('decode')); return undefined; }
-    const d = W.decode; ok({ duration: d.dur, numberOfChannels: 1, getChannelData: () => new Float32Array([0, d.peak, -d.peak / 2]) }); return undefined;
+    const d = W.decode; ok(d.ch ? { duration: 1, sampleRate: this.sampleRate, length: d.ch[0].length, numberOfChannels: d.ch.length, getChannelData: (i) => new Float32Array(d.ch[i]) } : { duration: d.dur, numberOfChannels: 1, getChannelData: () => new Float32Array([0, d.peak, -d.peak / 2]) }); return undefined;
   }
 }
 const listeners = {};
@@ -427,6 +427,14 @@ test('시험 녹음: 마이크 창 없이도 되고 통계를 남긴다', async 
 });
 test('시험 녹음 중에 수업 녹음을 시작하면 시험을 끝낸다', async () => {
   const x = scene(), p = x.Rec.test(8000); await adv(3000); await x.start(); await p; assert.strictEqual(x.live(), 1); await adv(32000); assert.strictEqual(x.blobs.length, 1); assert.strictEqual(x.blobs[0].i.metered, true); await x.stop(); await x.clean();
+});
+test('wav: 녹음을 16비트 한 줄 WAV 로 바꾼다. 두 줄이면 합치고, 넘치는 값은 자르고, 낮은 표본 수를 못 쓰는 폰은 되는 값으로 적는다', async () => {
+  const x = scene(), b = new Blob([new Uint8Array(500)]), read = async (o) => { const v = new DataView(await o.arrayBuffer()), t = (p) => String.fromCharCode(...[0, 1, 2, 3].map((i) => v.getUint8(p + i))), n = v.getUint32(40, true) / 2; return { type: o.type, tags: [t(0), t(8), t(12), t(36)], size: [v.getUint32(4, true), v.byteLength], fmt: [v.getUint32(16, true), v.getUint16(20, true), v.getUint16(22, true), v.getUint32(24, true), v.getUint32(28, true), v.getUint16(32, true), v.getUint16(34, true)], pcm: Array.from({ length: n }, (_, i) => v.getInt16(44 + i * 2, true)) }; };
+  W.decode = { ch: [[0, 1, -1, 0.5, 2], [0, 1, -1, -0.5, 2]] };
+  assert.deepStrictEqual(await read(await x.run(x.Rec.wav(b))), { type: 'audio/wav', tags: ['RIFF', 'WAVE', 'fmt ', 'data'], size: [46, 54], fmt: [16, 1, 1, 16000, 32000, 2, 16], pcm: [0, 32767, -32768, 0, 32767] });
+  W.minRate = 44100; W.decode = { ch: [[0.5]] };
+  const r = await read(await x.run(x.Rec.wav(b))); assert.deepStrictEqual([r.fmt[3], r.fmt[4], r.pcm], [44100, 88200, [16384]]);
+  W.decode = 'fail'; await assert.rejects(x.run(x.Rec.wav(b)), /소리 형식을 바꾸지 못했습니다/);
 });
 test('파일 확인(check): 정상·짧음·무음·못 풀음·무응답·빈 파일', async () => {
   const x = scene(), b = new Blob([new Uint8Array(5000)]), c = (d, ms, bl) => { W.decode = d; return x.run(x.Rec.check(bl === undefined ? b : bl, ms)); };

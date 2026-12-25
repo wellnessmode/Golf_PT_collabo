@@ -92,6 +92,9 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   eq([await t.sheetTitle(), await page.locator('[data-act="voiceAdd"]').count()], ['말로 기록', 1], '예정 시각이 지나도 말로 기록 창이 그대로 있다');
   await tap('voiceAdd'); await t.sheet(/이회원 회원 수업 시간이 끝났습니다/, 4000); await tap('extend');
   eq((await page.evaluate(() => window.NG.M.live().entries.map((e) => [e.name, e.sets.length])))[0], ['스쿼트', 3], '추가한 운동은 기록에 있고, 그 뒤에 안내가 뜬다');
+  await t.act('voice').click(); await page.fill('#voice-text', '버드독, 케이블 암 풀다운 18킬로 15개 2세트, 골반 내회전'); await tap('voiceParse');
+  eq(await page.locator('#sheet-b .rows .row').evaluateAll((l) => l.map((x) => x.querySelector('.row-t').textContent + ' · ' + x.querySelector('.row-s').textContent)), ['버드독 · 무게·횟수 없음', '케이블 암 풀다운목록에 없는 이름 · 18kg × 15회 × 2세트', '골반 내회전 · 무게·횟수 없음'], '말로 기록: 이름만 말한 운동과 목록에 없는 운동도 저마다 한 줄이다');
+  await tap('voiceAdd'); eq(await page.evaluate(() => window.NG.M.live().entries.slice(1).map((e) => [e.name, window.NG.L.performed(e), window.NG.L.setsSummary(e)])), [['버드독', true, ''], ['케이블 암 풀다운', true, '18kg × 15회 × 2세트'], ['골반 내회전', true, '']], '모두 한 운동으로 기록된다');
   await t.go('#/members'); await page.locator('header [data-act="memberForm"]').click(); await past(1000); await t.sheet(/수업 시간이 끝났습니다/, 4000); await tap('extend'); ok(true, '아무것도 적지 않은 창은 기다리지 않는다');
   await page.locator('header [data-act="memberForm"]').click(); await page.fill('#mf-name', '박회원'); await past(90000); await t.sleep(2500);
   eq([await t.sheetTitle(), await page.inputValue('#mf-name'), await live()], ['회원 추가', '박회원', 'm_o'], '회원 추가에 적던 이름이 남아 있고, 한참 지났어도 바로 끝내지 않는다');

@@ -22,6 +22,8 @@ require('./lib').flow('m-record', '녹음이 비는 길 막기', { mode: 'scribe
   await page.evaluate(() => window.NG.Rec.reset());
   await t.sheet(/녹음이 끊겨 여기까지만 받아썼습니다/, 9000);
   ok(!/말하는 중/.test(await t.text('#sheet-root')), '끊긴 뒤에는 말하는 중으로 보이지 않는다');
+  await t.act('voiceMic').click(); await t.wait(() => window.NG.Rec.clipOn(), null, 5000, '한도까지 말하기'); await t.sleep(900);
+  await page.evaluate(() => { window.NG.ui.voice.end = true; window.NG.A.voiceMic(); }); await t.sheet(/한 번에 말할 수 있는 90초가 지나 여기까지만 받아썼습니다/, 9000);
   const n0 = t.requests('stt').length;
   await t.act('voiceMic').click(); await t.wait(() => window.NG.Rec.clipOn(), null, 5000, '다시 말하기는 새 녹음기로 돈다'); await t.sleep(700);
   await page.evaluate(() => { window.NG.Rec.clip.old = 1; const v = window.NG.ui.voice; window.NG.A.sheetClose(); return !v; });

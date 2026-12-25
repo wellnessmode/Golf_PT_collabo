@@ -92,6 +92,68 @@ test('stt: 새 서버 — 주소·머리말·말차례', async () => {
   assert.strictEqual(calls[1].u, ST + '/stt?app=pt&v=2&eng=groq');
   assert.strictEqual(AI.usage().stt, 2);
 });
+test('sttCmp: 엔진 하나만 골라 보내고, 수업 녹음과 똑같이 다듬은 글을 돌려준다. 안내말은 보내지 않는다', async () => {
+  fresh({ on: (c) => js({ v: 2, cmp: 'scribe', text: '무시', engine: 'scribe_v3', dur: 20, turns: [{ s: 0, e: 3, sp: 0, t: '스쿼트 시작할게요' }, { s: 3, e: 5, sp: 1, t: '네 알겠습니다' }], tried: [{ e: 'scribe_v3', st: 200, ms: 2100 }] }) });
+  const r = await AI.sttCmp(blob(), 'scribe');
+  assert.deepStrictEqual([calls.length, calls[0].u, calls[0].h['Content-Type'], calls[0].h['X-API-Key'], 'X-STT-Prompt' in calls[0].h, AI.usage().stt], [1, ST + '/stt?app=pt&v=2&cmp=scribe', 'audio/mp4', 'test-key', false, 1]);
+  assert.deepStrictEqual([r.text, r.engine, r.ms, r.dur], ['A: 스쿼트 시작할게요 B: 네 알겠습니다', 'scribe_v3', 2100, 20]);
+  fresh({ on: () => js({ v: 2, cmp: 'large', text: '', turns: [], tried: [] }) });
+  assert.deepStrictEqual([(await AI.sttCmp(blob(), 'large')).text, (await AI.sttCmp(blob(), 'large')).ms], ['', 0], '빈 답은 정상');
+});
+test('sttCmp: 답하지 못한 까닭과 할 일을 우리말로 말한다. 다른 엔진의 답이나 비교를 모르는 서버의 답은 쓰지 않는다', async () => {
+  const why = async (st, body) => { fresh({ on: () => js(body, st) }); return (await thrown(AI.sttCmp(blob(), 'scribe'))).message; }, tr = (o) => ({ error: 'stt-cmp-failed', cmp: 'scribe', tried: [{ e: 'scribe_v3', st: 400, ms: 1 }, Object.assign({ e: 'scribe_v3', ms: 9 }, o)] });
+  const say = async (st, body, id, want) => { fresh({ on: () => js(body, st) }); assert.strictEqual((await thrown(AI.sttCmp(blob(), id || 'scribe'))).message, want); }, or = (o) => tr(Object.assign({ e: 'microsoft/mai-transcribe-2.5' }, o));
+  await say(501, { error: 'stt-cmp-off' }, '', '이 엔진이 서버에 켜져 있지 않습니다. 창을 닫았다가 다시 열어 보세요.');
+  assert.match(await why(200, { v: 2, text: '글', engine: 'whisper-large-v3', turns: [] }), /비교 기능을 모르는/);
+  assert.match(await why(200, { v: 2, cmp: 'large', text: '글', turns: [] }), /비교 기능을 모르는/);
+  await say(429, { error: 'daily-cap' }, '', '오늘 이 엔진을 비교할 수 있는 횟수를 다 썼습니다. 내일 다시 보내 보세요.');
+  await say(503, { error: 'cap-busy' }, '', '저장 서버가 잠시 바쁩니다. 조금 뒤 다시 보내 보세요.');
+  assert.match(await why(500, { error: 'x' }), /저장 서버 오류 500/);
+  assert.match(await why(401, { error: 'unauthorized' }), /인증 실패\(401\)/);
+  // 무료 한도: 언제 다시 보내면 되는지 한도마다 다르다
+  assert.match(await why(502, tr({ st: 429, lim: 'ASPH:1800' })), /무료 한도\(한 시간에 소리 30분까지\)를 다 썼습니다\. 한 시간쯤 뒤에/);
+  assert.match(await why(502, tr({ st: 429, lim: 'RPM:10' })), /무료 한도\(1분에 10번까지\)를 다 썼습니다\. 1분쯤 뒤에/);
+  assert.match(await why(502, tr({ st: 429, lim: 'RPD:100' })), /하루에 100번까지\)를 다 썼습니다\. 내일 다시/);
+  assert.match(await why(502, tr({ st: 429, lim: 'CFDAY:10000' })), /무료 한도\(하루에 소리 3시간 반쯤까지\)를 다 썼습니다\. 내일 다시/);
+  for (const o of [{ st: 429 }, { st: 429, lim: 'XYZ:1' }]) assert.match(await why(502, tr(o)), /업체의 사용 한도를 넘었습니다\. 1분쯤 뒤에/);
+  await say(502, tr({ st: 429, q: 1 }), 'gemini', '구글의 무료 한도(1분에 30번, 하루에 300번)를 넘었습니다. 1분쯤 뒤에 다시 보내 보고, 그래도 안 되면 내일 해 보세요.');   // 구글은 잠깐의 한도도 “사용량이 없다”고 답한다
+  // 충전과 열쇠: 어디서 고쳐야 하는지 이름을 말한다
+  for (const o of [{ st: 401, q: 1 }, { st: 402 }]) await say(502, tr(o), '', '이 업체에 남은 사용량이 없습니다. 충전하거나 다음 달에 다시 해 보세요.');
+  for (const o of [{ st: 402, q: 1 }, { st: 402 }]) await say(502, or(o), '', 'OpenRouter 에 충전한 금액이 없습니다. openrouter.ai 에서 충전해 주세요.');
+  await say(502, or({ st: 429, q: 1 }), '', '업체의 사용 한도를 넘었습니다. 1분쯤 뒤에 다시 보내 보세요.');   // OpenRouter 뒤의 회사가 잠깐 붐빈 것을 충전 이야기로 바꾸지 않는다
+  for (const o of [{ st: 401 }, { st: 403 }, { st: 400, w: 'key' }]) { assert.match(await why(502, tr(o)), /^업체가 열쇠를 받지 않았습니다\./); assert.match(await why(502, or(o)), /OPENROUTER_API_KEY 값을 확인/); }
+  assert.match(await why(502, tr({ st: 400, w: 'geo', d: 'User location is not supported' })), /서버가 있는 나라에서 온 요청을 받지 않습니다/);
+  assert.match(await why(502, tr({ st: 403, w: 'phone' })), /본인 확인/);
+  assert.match(await why(502, tr({ st: 404, w: 'data' })), /학습에 쓰지 않는 조건/);
+  assert.match(await why(502, tr({ st: 401, w: 'free' })), /^이 회사가 무료 계정에서 온 요청을 막았습니다\. 열쇠는 맞습니다/);
+  // 그 밖의 실패: 영어 원문이나 JSON 을 그대로 보이지 않는다
+  assert.match(await why(502, tr({ st: 0, err: 'timeout' })), /시간 안에 답하지/);
+  assert.match(await why(502, tr({ st: 0, err: 'network' })), /이 업체에 연결하지 못했습니다/);
+  assert.match(await why(502, tr({ st: 200, err: 'parse' })), /답을 읽지 못했습니다/);
+  assert.match(await why(502, tr({ st: 503, d: '{ "error": { "code": 503, "message": "The model is overloaded.' })), /^이 업체가 지금 답하지 못합니다\(503\)\. 조금 뒤 다시 보내 보세요\.$/);
+  assert.match(await why(502, tr({ st: 400, bad: 1, d: 'x' })), /녹음 형식을 받지 않았습니다/);
+  assert.match(await why(502, tr({ st: 400, d: 'bad model' })), /^업체 오류 400: bad model$/);
+  assert.match(await why(502, tr({ st: 404, d: '{"error":{"message":"No such model"}}' })), /^업체 오류 404: No such model$/);
+  assert.match(await why(502, tr({ st: 404, d: '{"detail":1}' })), /^업체 오류 404$/);
+  fresh({ on: () => { throw new TypeError('Failed to fetch'); } }); assert.strictEqual((await thrown(AI.sttCmp(blob(), 'cf'))).message, '저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 보내 보세요.');
+  // 형식을 받지 않은 것만 표시한다(app.js 가 WAV 로 바꿔 다시 보낸다)
+  // 까닭을 밝히지 않은 400·415·422 도 형식 때문일 수 있다
+  const bad = async (o) => { fresh({ on: () => js(tr(o), 502) }); return (await thrown(AI.sttCmp(blob(), 'scribe'))).bad; };
+  assert.deepStrictEqual([await bad({ st: 400, bad: 1 }), await bad({ st: 400 }), await bad({ st: 415 }), await bad({ st: 400, w: 'key' }), await bad({ st: 400, q: 1 }), await bad({ st: 404 }), await bad({ st: 0, err: 'timeout' })], [true, true, true, false, false, false, false]);
+  fresh({ on: () => js({ v: 2, cmp: 'turbo', text: '가', turns: [], tried: [{ e: 'whisper-large-v3-turbo', st: 200, ms: 5, rd: 100 }] }) });
+  assert.strictEqual((await AI.sttCmp(blob(), 'turbo')).rd, 100, 'Groq 의 하루 요청 한도');
+  fresh({ on: () => js({ v: 2, cmp: 'mai', text: '가', turns: [], usd: 0.0012, tried: [] }) }); assert.strictEqual((await AI.sttCmp(blob(), 'mai')).usd, 0.0012, '이 녹음에 실제로 든 값');
+});
+test('stt: 업체의 한도에 걸리면 어떤 한도인지 말하고 그만큼 기다린다. 받아쓰지 못한 요청은 오늘 횟수에서 뺀다', async () => {
+  const run = async (st, body) => { fresh({ on: () => js(body, st) }); const e = await thrown(AI.stt(blob(), {})); return [e.busy, e.retry, e.message, AI.usage().stt]; };
+  assert.deepStrictEqual(await run(503, { error: 'stt-upstream-busy', retry: 341, lim: 'ASPH:1800' }), [true, 341, '받아쓰기 업체의 한도(한 시간에 소리 30분까지)를 다 썼습니다.', 0]);
+  assert.deepStrictEqual(await run(503, { error: 'stt-upstream-busy', retry: 30, lim: '' }), [true, 30, '받아쓰기 서버가 붐빕니다.', 0]);
+  // 옛 서버는 업체의 답을 글 그대로 준다
+  const old = (t) => ({ error: 'groq 429', detail: JSON.stringify({ error: { message: 'Rate limit reached for model `whisper-large-v3-turbo` in organization `org_x` service tier `on_demand` on ' + t, type: 'seconds' } }).slice(0, 300) });
+  assert.deepStrictEqual(await run(502, old('seconds of audio per day (ASPD): Limit 7200, Used 7100, Requested 180. Please try again in 16m40.5s. Need more?')), [true, 1001, '받아쓰기 업체의 한도(하루에 소리 2시간까지)를 다 썼습니다.', 0]);
+  assert.deepStrictEqual((await run(502, old('requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 1h2m3s.'))).slice(0, 2), [true, 3723]);
+  fresh({ on: () => js({ error: 'groq 500' }, 502) }); await thrown(AI.stt(blob(), {})); assert.strictEqual(AI.usage().stt, 1, '다른 오류는 그대로 센다');
+});
 test('stt: 1.7.3 의 app.js 처럼 옵션 없이 부르면 아무것도 보내지 않고 fatal 로 멈춘다', async () => {
   fresh({ on: () => js({ v: 2, text: 'A: 가', turns: [{ s: 0, e: 1, sp: 0, t: '가' }] }) });
   for (const x of [undefined, null, 'scribe']) { const e = await thrown(AI.stt(blob(), x)); assert.strictEqual(e.fatal, true); }
@@ -118,7 +180,8 @@ test('stt: 오류 표시', async () => {
 test('stt: 통신 실패는 TypeError 그대로, 안에서 다시 보내도 하루 횟수는 1회', async () => {
   fresh({ on: () => { throw new TypeError('Failed to fetch'); } });
   const e = await thrown(AI.stt(blob(), {}));
-  assert.ok(e instanceof TypeError); assert.strictEqual(calls.length, 2); assert.strictEqual(calls[1].h['X-STT-Prompt'], undefined); assert.strictEqual(AI.usage().stt, 1);
+  assert.ok(e instanceof TypeError); assert.deepStrictEqual([e.message, e.net], ['저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.', true]);   // 수업 화면에 그대로 보인다
+  assert.strictEqual(calls.length, 2); assert.strictEqual(calls[1].h['X-STT-Prompt'], undefined); assert.strictEqual(AI.usage().stt, 1);
   // 힌트를 붙인 요청이 답을 받은 뒤에는 통신이 끊겨도 힌트 없이 다시 보내지 않는다
   let cut = false; fresh({ on: () => { if (cut) throw new TypeError('x'); return js({ text: '안녕하세요 반갑습니다' }); } });
   await AI.stt(blob(), {}); cut = true; await thrown(AI.stt(blob(), {})); assert.strictEqual(calls.length, 2);
@@ -143,7 +206,7 @@ test('이 기기 한도: 쓴 횟수를 읽지 못하면 0부터 세어 덮어쓰
 // ================= 서버 기능·모델 =================
 test('caps: 기본값·캐시·강제·옛 서버·잠깐 끊김', async () => {
   fresh({ ver: VER_S, on: () => js({}) });
-  assert.deepStrictEqual(AI.caps(), { at: 0, stt: { v: 0, engines: [] }, claude: { v: 0, models: [], stream: false } });
+  assert.deepStrictEqual(AI.caps(), { at: 0, stt: { v: 0, engines: [], cmp: [] }, claude: { v: 0, models: [], stream: false } });
   const c = await AI.capsLoad(); assert.ok(c.at > 0); assert.strictEqual(c.claude.v, 2); assert.strictEqual(c.claude.stream, true); assert.deepStrictEqual(c.stt.engines, ['groq']);
   await AI.capsLoad(); assert.strictEqual(fresh.ver, 1); await AI.capsLoad(true); assert.strictEqual(fresh.ver, 2);
   const saved = JSON.parse(G.sessionStorage.getItem('ngpt_caps')); assert.strictEqual(saved.claude.v, 2);
