@@ -75,13 +75,14 @@ func smooth() {
 struct Dice { var x: UInt64; mutating func roll(_ n: Int) -> Int { x &+= 0x9E37_79B9_7F4A_7C15; var z = x; z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9; z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB; return Int((z ^ (z >> 31)) % UInt64(n)) } }
 /// 45초 동안 온갖 일을 마구 겪게 하고, 모두 끝난 뒤 앱을 열면 녹음이 이어지는지 본다. 그 사이에 멎거나, 마이크를 겹쳐 쥔 채로 남거나, 같은 소리를 두 번 저장하면 안 된다.
 func chaos(_ seed: UInt64) {
-    var d = Dice(x: seed), busy = "", out = false; if d.roll(2) == 0 { setenv("HARD", "1", 1) }
+    var d = Dice(x: seed), busy = "", out = false; if d.roll(2) == 0 { setenv("HARD", "1", 1) }; if seed % 5 == 2 { setenv("START", "0.3", 1) }
+    s.hush = [1, 4].contains(seed % 7); let late = [2, 4].contains(seed % 7)       // 채널 수나 마이크가 늦게, 때로는 아무 말 없이 바뀌는 폰
     s.strict = d.roll(3) > 0; s.lazy = d.roll(2) == 0; if d.roll(2) == 0 { s.ports.append(usb) }
     expect(start(), "켜져야 한다"); let end = Date().addingTimeInterval(45)
     while Date() < end {
         rest([0.02, 0.05, 0.1, 0.25, 0.6, 1.2, 2.5, 5][d.roll(8)])
         switch d.roll(16) {
-        case 0, 1, 2: if s.ports.count > 1 { pull() } else { plug(d.roll(3) > 0 ? usb : one) }
+        case 0, 1, 2: if s.ports.count > 1 { pull() } else { if late { s.held = s.ports[0] }; plug(d.roll(3) > 0 ? usb : one); if late { s.soon { s.held = nil } } }
         case 3, 4: out.toggle(); out ? lock() : unlock()
         case 5: if busy.isEmpty { busy = "call"; ring() }
         case 6: if busy.isEmpty { busy = "siri"; say("다른 것이 끊음"); s.inCall = true; s.began() }
@@ -133,11 +134,11 @@ DispatchQueue.global().async {
         if opt.contains("mid") { expect(start(), "켜져야 한다"); rest(3); say("44.1kHz 로 바뀜"); s.outRate = 44100; s.rerouted() } else { s.outRate = 44100; s.settle(); expect(start(), "켜져야 한다") }
         rest(6); print(stamp(), "  마지막 조각 \(fk.last)"); expect(fk.last > 4096, "흉내가 바르지 않다"); whole()
     case "plug":            // 녹음 중에 두 채널 수신기를 꽂는다
-        s.lazy = opt.contains("lazy"); expect(start(), "켜져야 한다"); rest(2); if bg { lock(); rest(1) }; plug(usb); rest(4)
+        s.lazy = opt.contains("lazy"); s.hush = opt.contains("hush"); expect(start(), "켜져야 한다"); rest(2); if bg { lock(); rest(1) }; plug(usb); rest(4)
         if opt.contains("open") { for _ in 0 ..< 4 { s.rerouted(); rest(0.3) }; whole(); unlock(); rest(3) }     // 잠근 동안에는 새것이 모두 거절되고, 앱을 열면 된다
         whole(); both()
     case "plugged":         // 처음부터 꽂고 켠다
-        s.lazy = opt.contains("lazy"); s.ports.append(usb); expect(start(), "켜져야 한다"); rest(5); whole(); both()
+        s.lazy = opt.contains("lazy"); s.hush = opt.contains("hush"); if opt.contains("held") { s.held = s.ports[0] }; s.ports.append(usb); expect(start(), "켜져야 한다"); rest(5); whole(); both()
     case "flap":            // 꽂는 자리가 헐거워 짧게 여러 번 바뀐다
         expect(start(), "켜져야 한다"); rest(2); if bg { lock(); rest(1) }
         for _ in 0 ..< 5 { plug(usb); rest(0.12); pull(); rest(0.09) }

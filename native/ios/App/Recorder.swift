@@ -29,7 +29,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private struct Ask { var rid: String; var plan: Plan; var at: Double; var done: [(Result<RecState, Oops>) -> Void] }
     private var ask: Ask?                          // 켜는 중(첫 소리를 기다린다)
     private var mic: Mic?, route = Route(), channels = 1, lost: UInt64 = 0
-    private var base = ""                          // 지금 듣는 것(mic)을 켤 때 꽂혀 있던 마이크
+    private var base = ""                          // 지금 듣는 것(mic)을 만들 때 꽂혀 있던 마이크
     private var opening = false { didSet { if !opening, moved { moved = false; look() } } }
     private var openedAt = 0.0, moved = false, first = false, turns = 0      // moved = 잡는 사이에 마이크가 또 바뀌었다, first = 새로 잡고 아직 아무것도 받지 못함, turns = 마이크가 더 바뀌지 않았는데 새로 잡아 본 횟수
     private var next: Gear.Open?                   // 켰지만 아직 소리가 오지 않은 새 마이크. 그동안은 앞의 것으로 계속 듣는다(opening 은 true 그대로)
@@ -213,7 +213,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         next = nil; opening = false
         if let old = mic { drain(); both = heard; mic = nil; gear.rest(old) }
         guard logic.on || ask != nil else { gear.close(o.mic); return }      // 꺼내다가 저장하지 못해 그만두었다
-        mic = o.mic; base = o.route.id; channels = o.channels; openedAt = Self.ms(); lost = 0; first = true
+        mic = o.mic; base = o.base; channels = o.channels; openedAt = Self.ms(); lost = 0; first = true
         if o.route != route { route = o.route; if logic.on { act([.tell]) } }
     }
     /// 새 마이크에서 첫 소리가 왔는지 본다. 2초가 지나도 오지 않으면 앞의 것으로 계속 듣는다.
@@ -320,7 +320,10 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         while left > 0 {
             let n = q.read(&l, &r, l.count, &host)
             if n == 0 { return true }
-            if first { first = false; Log.note("한 조각 \(q.piece)") }
+            if first {
+                first = false; Log.note("한 조각 \(q.piece)")
+                for d in [1.0, 5] { core.asyncAfter(deadline: .now() + d) { [weak self] in self?.look() } }      // 켠 뒤에 마이크나 채널 수가 아무 말 없이 바뀌었을 수 있다
+            }
             let from = NGHostMs(host), dup = both > from ? min(n, Int((both - from) * 48)) : 0
             heard = from + Double(n) / 48; left -= n
             if dup > 0 { for i in dup ..< n { l[i - dup] = l[i]; r[i - dup] = r[i] } }
