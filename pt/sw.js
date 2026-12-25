@@ -1,6 +1,6 @@
 /* 내셔널짐 PT 수업일지 — 서비스 워커
    범위는 이 폴더(./) 안으로만 잡는다. 같은 주소 아래 다른 앱의 캐시·자료는 건드리지 않는다. */
-var VER = '2.1.0';
+var VER = '2.2.0';
 var CACHE = 'ngpt-v' + VER;
 var CORE = [
   './', 'report.html', 'log.html', 'manifest.webmanifest', 'log.webmanifest',

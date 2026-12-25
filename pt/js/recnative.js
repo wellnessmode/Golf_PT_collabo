@@ -769,5 +769,5 @@
     return R;
   }
   try { if (g.NGNative && Number(g.NGNative.v) >= 1 && typeof g.NGNative.call === 'function' && NG.Rec && !NG.Rec.native) NG.Rec = make(g.NGNative, NG.Rec); } catch (e) { try { g.console.error(e); } catch (e2) { } }
-  NG.F = NG.F || {}; NG.F.recnative = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.recnative = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

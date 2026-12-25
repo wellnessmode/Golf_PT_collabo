@@ -618,5 +618,5 @@
     var ids = S.members.filter(function (m) { return m.sample; }).map(function (m) { return m.id; });
     for (var i = 0; i < ids.length; i++) await M.deleteMember(ids[i]);
   };
-  NG.F = NG.F || {}; NG.F.store = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.store = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

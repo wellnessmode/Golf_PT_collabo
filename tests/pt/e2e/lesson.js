@@ -15,7 +15,7 @@ module.exports = async function lesson(t, legacy, early) {
 
   step('앱 열기 · 로그인 · 처음 설정');
   await t.go(); await t.loginUI(); await t.onboard();
-  eq(await page.evaluate(() => window.NG.VER), '2.1.0', '앱 버전 2.1.0');
+  eq(await page.evaluate(() => window.NG.VER), '2.2.0', '앱 버전 2.2.0');
   await t.until(() => t.requests('ver').length, 8000, 'GET /__ver');
   const caps = await page.evaluate(async () => { await window.NG.AI.capsLoad(); return window.NG.AI.caps(); });
   ok(legacy ? caps.stt.v === 0 && caps.claude.v === 0 : caps.stt.v === 2 && caps.claude.v === 2 && caps.stt.engines.indexOf('scribe') >= 0 && caps.claude.stream === true, legacy ? '옛 서버로 알아봄(v 0)' : '새 서버로 알아봄(받아쓰기 v2 scribe · 정리 v2 stream)', caps);

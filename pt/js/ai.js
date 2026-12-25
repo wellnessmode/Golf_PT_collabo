@@ -997,5 +997,5 @@
       return AI.claude(sys, JSON.stringify(input), 600);
     }
   };
-  NG.F = NG.F || {}; NG.F.ai = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.ai = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

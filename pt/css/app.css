@@ -743,4 +743,4 @@ div.tx { white-space: normal; }
 .store-bad body.has-sheet #toast-root { top: calc(var(--sb, 40px) + 8px); }
 
 /* 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다 */
-:root { --ngpt-ver: "2.1.0"; }
+:root { --ngpt-ver: "2.2.0"; }
