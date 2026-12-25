@@ -15,7 +15,7 @@ final class SoundTests: XCTestCase {
         for hz in [8300.0, 9000, 12_000, 15_000, 20_000] { XCTAssertLessThan(gain(hz), -75, "\(hz)") }
     }
 
-    /// 조각을 어떻게 나눠 넣어도 결과가 한 샘플도 다르지 않다
+    /// 조각을 어떻게 나눠 넣어도 결과가 같다(실수 계산의 끝자리만 다를 수 있다. 저장하는 값의 한 눈금은 0.00003)
     func testDownSplitsAreSeamless() {
         let x = sine(440, 30_011), whole = Down3(), parts = Down3()
         let a = x.withUnsafeBufferPointer { whole.run($0.baseAddress!, x.count) }
@@ -23,7 +23,9 @@ final class SoundTests: XCTestCase {
         x.withUnsafeBufferPointer { p in
             while i < x.count { let n = min(k, x.count - i); b += parts.run(p.baseAddress! + i, n); i += n; k = k * 7 % 1021 + 1 }
         }
-        XCTAssertEqual(a.count, 30_011 / 3); XCTAssertEqual(a, b)
+        XCTAssertEqual(a.count, 30_011 / 3); XCTAssertEqual(a.count, b.count)
+        XCTAssertLessThan(zip(a, b).map { abs($0 - $1) }.max()!, 1e-6)
+        XCTAssertLessThan(Down3.differ(x, (0..<192).map { Float(sin(Double($0))) }), 1e-4)
     }
 
     func mix(_ m: Mixer, _ l: [Float], _ r: [Float]) -> [Float] {

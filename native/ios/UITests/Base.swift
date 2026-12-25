@@ -32,8 +32,13 @@ class Base: XCTestCase {
         var c = URLComponents(); c.path = "/do"; c.queryItems = [URLQueryItem(name: "w", value: w)] + q.map { URLQueryItem(name: $0.key, value: $0.value) }
         return json(c.string!, "")["r"] as? String ?? ""
     }
-    func signal(_ n: String) { mac("notify", ["n": "ng." + n]) }
-    func shot(_ n: String) { let r = mac("shot", ["n": n]); if r != "ok" { say("그림 실패 \(n) \(r)") } }
+    /// 앱에 시험 신호를 보낸다(다윈 알림은 시뮬레이터 안의 모든 앱에 닿는다)
+    func signal(_ n: String) { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("ng.\(n)" as CFString), nil, nil, true) }
+    func shot(_ n: String) {
+        let r = mac("shot", ["n": n]); if r == "ok" { return }
+        // 맥에서 찍지 못했으면 시험이 스스로 찍어 보낸다
+        say("맥에서 그림 실패 \(n) \(r.prefix(80))"); http("/shot?n=" + n, XCUIScreen.main.screenshot().pngRepresentation.base64EncodedString())
+    }
     var macNow: Double { Double(mac("now")) ?? 0 }
     func probe() -> [String] { String(decoding: http("/probe"), as: UTF8.self).split(separator: "\n").map(String.init) }
 
@@ -55,6 +60,13 @@ class Base: XCTestCase {
         app.launchArguments = ["-ngURL", Base.host + page] + args
         app.launch()
     }
+    /// 사람이 누른 것처럼 켠다. XCUITest 가 켠 앱은 시험 도구가 붙들고 있어 화면 밖에서도 잠들지 않으므로, "화면을 떠나도 돈다"는 시험은 모두 이것으로 켠다.
+    func open(_ args: [String] = [], page: String = "/t/page.html") throws {
+        let r = mac("launch", ["fresh": "1", "args": (["-ngURL", Base.host + page] + args).joined(separator: " ")])
+        XCTAssertTrue(r.hasPrefix("kr.nationalgym.pt"), r); try ready()
+    }
+    /// 켜 둔 앱을 다시 화면으로
+    func front() { let r = mac("launch"); if !r.hasPrefix("kr.nationalgym.pt") { say("앱을 앞으로 부르지 못함 " + r) }; rest(1.5) }
     /// 화면이 떠서 답할 때까지. 막 사라진 앞 화면이 일을 가져가 버리는 때가 있어 짧게 여러 번 묻는다.
     func ready(file: StaticString = #filePath, line: UInt = #line) throws {
         let t = Date(); var last = [String: Any]()

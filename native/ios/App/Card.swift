@@ -53,8 +53,13 @@ final class Card {
             if s == last, short == near, !short || Date().timeIntervalSince(sentAt) < Card.renew { return }
             await a.update(c)
             #if DEBUG
-            // 화면 밖에서 고친 것이 정말 받아들여지는지 시험이 본다
-            Probe.shared.line("카드 고침 받아들임=\(a.content.state == s && a.content.staleDate == c.staleDate) 끊김=\(f.cutAt > 0) 기한 \(Int(c.staleDate!.timeIntervalSinceNow))초")
+            // 화면 밖에서 고친 것이 정말 받아들여지는지 시험이 본다(결과는 조금 뒤에 되돌아온다)
+            let sent = c.staleDate!, off = f.cutAt > 0
+            Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                let y = a.content, same = abs((y.staleDate ?? .distantPast).timeIntervalSince(sent)) < 1 && (y.state.cutAt != nil) == off
+                Probe.shared.line("카드 고침 받아들임=\(same) 끊김=\(off) 기한 \(Int(sent.timeIntervalSinceNow))초")
+            }
             #endif
         } else {
             for a in A.activities { await a.end(nil, dismissalPolicy: .immediate) }     // 지난번에 남은 것
