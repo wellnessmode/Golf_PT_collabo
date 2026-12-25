@@ -5,13 +5,15 @@ set -uo pipefail
 api=$1; what=$2; min=${3:-5.4}
 here=$(cd "$(dirname "$0")" && pwd); out=$RUNNER_TEMP/out; mkdir -p "$out"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+# 가상 폰을 만드는 도구와 켜는 도구가 같은 곳을 보게 한다(그냥 두면 서로 다른 곳을 본다)
+export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 img="system-images;android-$api;google_apis;x86_64"
 
 echo "::group::준비"
 # KVM(빠른 가상 기계)을 쓸 수 있게
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-( yes 2>/dev/null | sdkmanager --install "emulator" "$img" >/tmp/sdk.log 2>&1 || tail -5 /tmp/sdk.log ) &
+( yes 2>/dev/null | sdkmanager --install "emulator" "$img" >/tmp/sdk.log 2>&1; ls "$ANDROID_HOME/${img//;//}/system.img" || tr '\r' '\n' </tmp/sdk.log | tail -20 ) &
 ( sudo apt-get update -q >/dev/null 2>&1; sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils ffmpeg >/tmp/apt.log 2>&1 || tail -5 /tmp/apt.log ) &
 wait
 emulator -version 2>/dev/null | head -1; ls -la /dev/kvm; free -g | sed -n 2p; nproc
@@ -28,14 +30,13 @@ one = [int(16000 * math.sin(2 * math.pi * 1000 * i / 16000)) if i < 320 else int
 b = struct.pack('<16000h', *one); [w.writeframesraw(b) for _ in range(sec)]; w.close()
 PY
 (paplay --device=gym /tmp/click.wav; echo "딱 소리 끝") & 
-echo no | avdmanager create avd -n t -k "$img" -d pixel_6 --force >/dev/null
-emulator -help 2>/dev/null | grep -i -E "audio|mic" 
-sed -i 's/^hw.audioInput.*/hw.audioInput=yes/' ~/.android/avd/t.avd/config.ini 2>/dev/null
+echo no | avdmanager create avd -n t -k "$img" -d pixel_6 --force >/tmp/avd.log 2>&1 || cat /tmp/avd.log
+sed -i 's/^hw.audioInput.*/hw.audioInput=yes/' "$ANDROID_AVD_HOME/t.avd/config.ini"; grep -E "audio|camera|ramSize" "$ANDROID_AVD_HOME/t.avd/config.ini"
 nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -allow-host-audio -camera-back emulated -camera-front emulated -memory 3072 -cores 3 >/tmp/emulator.log 2>&1 &
 epid=$!
 echo "::endgroup::"
-s=$(date +%s); timeout 300 adb wait-for-device
-while [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; do
+s=$(date +%s)
+while [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; do
   kill -0 $epid 2>/dev/null || { echo "에뮬레이터가 꺼짐"; tail -40 /tmp/emulator.log; exit 1; }
   [ $(( $(date +%s) - s )) -gt 420 ] && { echo "부팅이 끝나지 않음"; tail -40 /tmp/emulator.log; exit 1; }
   sleep 2
