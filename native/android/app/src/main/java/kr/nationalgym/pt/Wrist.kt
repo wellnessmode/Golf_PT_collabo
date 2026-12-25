@@ -15,7 +15,6 @@ import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.MessageClient
-import com.google.android.gms.wearable.MessageOptions
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import kr.nationalgym.pt.link.Beat
@@ -74,7 +73,7 @@ class Wrist(private val c: Context) : (Snap, Boolean) -> Unit {
         if (!on && eared) { eared = false; Wearable.getMessageClient(c).removeListener(ear) }
     }
 
-    private fun say(node: String, path: String, b: ByteArray) = Wearable.getMessageClient(c).sendMessage(node, path, b, MessageOptions(MessageOptions.MESSAGE_PRIORITY_HIGH))
+    private fun say(node: String, path: String, b: ByteArray) = Wearable.getMessageClient(c).sendMessage(node, path, b)
         .addOnCompleteListener(run) { if (!it.isSuccessful) Variant.note { "wrist 보내지 못함 ${it.exception}" } }
 
     private fun failed(what: String, t: Task<*>) { quiet = SystemClock.elapsedRealtime() + LATER; Variant.note { "wrist $what ${t.exception}" } }
