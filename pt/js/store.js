@@ -10,7 +10,8 @@
   var M = NG.M = {};
   var dirty = {}, saveTimer = null;
 
-  M.load = async function () {
+  // part: 설치형 앱이 켜지는 도중이다. 사본(keep.js)을 저장소에 얹기 전이라, 읽기만 하고 아직 쓰지 않는다(app.js 의 boot 가 마저 한다)
+  M.load = async function (part) {
     await DB.open();
     // 모두 읽은 뒤에 한꺼번에 바꾼다: 하나라도 읽지 못하면 던진다(못 읽은 것을 '없음'으로 보고 덮어쓰거나, 새것과 옛것이 섞이면 안 된다)
     var set = await DB.kvGet('settings'), ms = await DB.fresh('members'), ss = await DB.fresh('sessions'), ib = await DB.fresh('inbody'), led = await DB.fresh('ledger');
@@ -22,18 +23,19 @@
     S.sessions.forEach(oldDraft);
     S.inbody = ib;
     S.ledger = led;
-    ledAgain();
+    if (part) return;
+    M.ledAgain();
     S.ready = true;
   };
   // 이 앱이 '차감함'(confirm.led)이라고 적은 수업인데 차감 줄이 없으면(줄을 저장하지 못한 채 앱이 꺼졌다) 그 줄을 다시 만든다. 이 표시가 없는 예전 수업은 건드리지 않는다.
-  function ledAgain() {
+  M.ledAgain = function () {
     var has = {}; S.ledger.forEach(function (l) { if (l && l.type === 'use' && l.sessionId) has[l.sessionId] = 1; });
     S.sessions.forEach(function (s) {
       if (!s || s.imp || !s.confirm || s.confirm.led !== 1 || has[s.id]) return;
       var l = { id: 'use_' + s.id, memberId: s.memberId, type: 'use', qty: -1, note: '', at: s.endAt || s.confirm.at || s.startAt, sessionId: s.id };
       S.ledger.push(l); DB.put('ledger', l).catch(function () { });
     });
-  }
+  };
   // 1.7 이 만든 검토 중 일지: 그때 AI가 넣은 운동은 확인도 근거도 없이 '완료'로 들어가 있다. 트레이너가 손대지 않은 것은
   // 확인 전 제안(need)으로 되돌려, 맞음을 눌러야만 회원에게 나가게 한다. 이미 확정한 일지(다시 고치는 중인 것 포함)는 바꾸지 않는다.
   // aiNew 가 없는 src 'ai' 는 1.7 이 '계획' 줄을 AI 세트로 완료 처리한 것이라 똑같이 본다. 여러 번 읽어도 결과가 같다(여기서 저장하지는 않는다).

@@ -58,7 +58,7 @@ require('./lib').flow('zjd-native-keep', '설치형 앱: 폰이 지운 자료 �
   await soon(11 * MIN); eq((await x.all()).sessions[sid].status, 'draft', '끝난 수업이 사본에 있다');
 
   step('자료가 지워졌는데 사본을 읽지 못한다: 빈 앱으로 시작하지 않고, 사본도 건드리지 않는다');
-  const keep = await x.raw('data'), blank = () => page.goto(t.app, { waitUntil: 'load' }).then(() => t.wait(() => /자료의 사본을 읽지 못했습니다/.test(document.querySelector('#app').textContent), null, 15000, '알리는 화면'));
+  const keep = await x.raw('data'), blank = () => page.goto(t.app, { waitUntil: 'load' }).then(() => t.wait(() => /자료의 사본을 불러오지 못했습니다/.test(document.querySelector('#app').textContent), null, 15000, '알리는 화면'));
   await phone.fail('kept', 'err'); await x.off(); await x.wipe(); await blank(); await t.shot('2-unread');
   ok(!(await page.locator('nav.tabs [data-act], nav.tabs a').first().isVisible().catch(() => false)), '다른 화면으로 갈 수 없다'); await phone.fail('kept', ''); eq((await x.raw('data')) === keep, true, '사본은 그대로다');
   const back1 = () => t.wait(() => window.NG && window.NG.S && window.NG.S.ready && document.querySelector('#nat-kept'), null, 15000, '되살아난다'); await t.act('bootAgain').click(); await back1(); eq((await rows('members')).length, 3, '다시 열면 모두 돌아왔다'); await t.act('keptOk').click(); await soon();

@@ -228,7 +228,9 @@
     if (!nat()) return '';
     var kept = NG.kept ? NG.kept() : {}, w = kept.was, x = ui.nat, h = '', n;
     function cnt(m, l) { return [m ? '회원 ' + m + '명' : '', l ? '수업 ' + l + '건' : ''].filter(Boolean).join('과 '); }
-    if (w && w.late) h += '<section class="card warn-card" id="nat-late"><h2>저장하지 못했던 내용을 되살렸습니다</h2><p>지난번에 폰이 마지막 내용을 저장하지 못한 채 앱이 꺼졌습니다. ' + U.mdw(w.late.at) + ' ' + U.hm(w.late.at) + '에 따로 둔 사본으로 ' + (cnt(w.late.m, w.late.s) ? cnt(w.late.m, w.late.s) + '의 내용을' : '횟수와 인바디 기록을') + ' 되살렸습니다. 그 뒤에 적은 것은 없을 수 있으니 최근 수업을 확인해 주세요.</p>' +
+    if (w && w.late) h += '<section class="card warn-card" id="nat-late"><h2>' + (w.late.n === 0 ? '저장하지 못한 사진·영상이 있습니다' : '저장하지 못했던 내용을 되살렸습니다') + '</h2><p>지난번에 폰이 마지막 내용을 저장하지 못한 채 앱이 꺼졌습니다.' +
+      (w.late.n === 0 ? '' : ' ' + U.mdw(w.late.at) + ' ' + U.hm(w.late.at) + '에 따로 둔 사본으로 ' + (cnt(w.late.m, w.late.s) ? cnt(w.late.m, w.late.s) + '의 내용을' : '횟수와 인바디 기록을') + ' 되살렸습니다. 그 뒤에 적은 것은 없을 수 있으니 최근 수업을 확인해 주세요.') + '</p>' +
+      (w.late.ph ? '<p>올리지 못한 사진·영상 ' + w.late.ph + '개는 되살리지 못했습니다. 다시 찍어 주세요.</p>' : '') +
       '<div class="btn-row"><button class="btn tonal" data-act="keptOk" data-v="late">확인</button></div></section>';
     if (w && w.at != null) {
       n = cnt(w.lm, w.ls);

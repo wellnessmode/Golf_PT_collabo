@@ -715,8 +715,18 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       const f1 = NG.Media.enqueue(k1, new Blob(['abc'], { type: 'image/jpeg' })); await wait(() => hold); NG.Media.enqueue(k2, new Blob(['abc'], { type: 'image/jpeg' }));
       await Live.trash([k1]); hold(); const got = await f1; await wait(() => !Live.trashLeft());
       assert.deepStrictEqual(up, [k1, k2]); assert.deepStrictEqual(got, [k2]); assert(dels.indexOf(k1) >= 0 && dels.indexOf(k2) < 0); assert.deepStrictEqual(await NG.Media.pendingKeys(), []);
-      onPut = null;
       ok('사진 올리기와 지우기가 겹쳐도 지운 사진은 서버에 남지 않고, 나중에 찍은 사진은 올라간다');
+
+      // 폰이 꽉 차 저장하지 못한 사진도 이 창이 들고 있는 것을 올린다. 대기열을 읽지 못하면 '없다'고 하지 않는다(올리지 못한 사진을 모두 잃은 것으로 보게 된다)
+      {
+        const was = { fresh: DB.fresh, kvSet: DB.kvSet, kvGet: DB.kvGet, del: DB.del }, held = new Map(), k3 = key('v-a', 'x3'), k4 = key('v-a', 'x4'), P = () => NG.Media.pendingKeys(); up.length = 0; seed(); onPut = async (k) => { if (!net) throw new TypeError('x'); up.push(k); };
+        DB.kvSet = async (k, v) => { if (!/^mq:/.test(k)) return was.kvSet.call(DB, k, v); held.set(k, { key: k, val: v }); throw new Error('QuotaExceededError'); }; DB.kvGet = async (k) => (held.has(k) ? held.get(k).val : was.kvGet.call(DB, k)); DB.del = async (s, k) => { if (!(s === 'kv' && held.delete(k))) return was.del.call(DB, s, k); }; DB.fresh = async (s) => (await was.fresh.call(DB, s)).concat(s === 'kv' ? Array.from(held.values()) : []);
+        try {
+          net = false; await NG.Media.enqueue(k3, new Blob(['abc'], { type: 'image/jpeg' })); assert.deepStrictEqual([await P(), NG.Media.waiting()], [[k3], 1]); up.length = 0; net = true; assert.deepStrictEqual([await NG.Media.flush(), up, await P()], [[k3], [k3], []]);
+          assert.deepStrictEqual([await NG.Media.enqueue(k4, new Blob(['abc'], { type: 'image/jpeg' })), await P()], [[k4], []]); DB.fresh = async () => { throw new Error('저장소가 답하지 않습니다'); }; assert.deepStrictEqual([await P(), await NG.Media.flush(), NG.Media.waiting()], [null, [], 1]);
+        } finally { Object.assign(DB, was); } await NG.Media.flush();
+      }
+      onPut = null; ok('폰이 꽉 차 저장하지 못한 사진도 바로 올라간다');
 
       // ledger-8: 다시 고치는 수업에서 지운 사진은 회원에게 보이는 내용에서도 빠진다
       seed(); const sa = M.session('v-a'); sa.pubKeep = M.reportPayload(sa); sa.status = 'draft'; sa.reopened = true;
@@ -813,6 +823,8 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     await M.load(); const use = () => S.ledger.filter((l) => l.type === 'use' && /^use_w-/.test(l.id));
     assert.deepStrictEqual(use().map((l) => [l.id, l.sessionId, l.qty, l.memberId, l.at]), [[row.id, 'w-a', -1, m.id, row.at]]);        // 표시가 없는 예전 수업(w-b)과 옮긴 기록은 그대로
     assert.ok((await DB.all('ledger')).some((l) => l.id === 'use_w-a')); await M.load(); assert.strictEqual(use().length, 1);
+    // 설치형 앱이 켜지는 도중(part): 사본을 얹기 전이라 읽기만 한다. 그 줄은 다 얹은 뒤에 만든다
+    await DB.del('ledger', 'use_w-a'); S.ready = false; await M.load(true); assert.deepStrictEqual([use().length, S.ready, (await DB.all('ledger')).filter((l) => l.id === 'use_w-a').length], [0, false, 0]); M.ledAgain(); assert.deepStrictEqual([use().length, (await DB.all('ledger')).filter((l) => l.id === 'use_w-a').length], [1, 1]); await M.load(); assert.deepStrictEqual([use().length, S.ready], [1, true]);
     M.unconfirm(M.session('w-a')); await M.load(); assert.deepStrictEqual([use().length, M.session('w-a').confirm], [0, null]);           // 취소한 것은 되살리지 않는다
     for (const id of ['w-a', 'w-b', 'w-c']) await DB.del('sessions', id); await DB.del('members', m.id); for (const l of await DB.all('ledger')) await DB.del('ledger', l.id);
     reset(); ok('차감했다는 표시가 있는데 차감 줄이 없으면 앱을 열 때 그 줄을 되살리고, 예전 수업은 건드리지 않는다');

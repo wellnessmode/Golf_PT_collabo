@@ -1442,7 +1442,7 @@
   var kp = null, kpFree = 0;
   async function kpOpen() {
     if (!Nat || !NG.Keep) return;
-    kp = NG.Keep.make({ phone: Nat, db: DB, ls: g.localStorage, uid: function () { return U.uid('k'); }, mem: M.current, set: function () { return S.set; }, load: M.load,
+    kp = NG.Keep.make({ phone: Nat, db: DB, ls: g.localStorage, uid: function () { return U.uid('k'); }, mem: M.current, set: function () { return S.set; }, load: function () { return M.load(true); },
       can: function () { return S.ready && !lockLost && !DB.memOnly && !DB.frozen; }, live: function () { return !!M.live(); }, say: kpSay, lost: kpLost, show: natHome });
     DB.onData = kp.note; await kp.open();
   }
@@ -1456,10 +1456,11 @@
     document.body.className = 'no-tabs';
     $('app').innerHTML = '<main class="page boot"><p class="brand-en">NATIONAL GYM</p><p>자료를 되살리는 중입니다. 앱을 닫지 마세요.</p><p class="sub" id="kp-n">' + t + '</p></main>';
   }
-  // 저장소에만 있다가 함께 지워진 것: 받아쓰기를 기다리던 녹음, 올리지 못한 사진. 되돌릴 수 없으면 잃은 것으로 센다. open: 앱을 켜 둔 동안 지워졌다(이 창이 들고 있는 녹음은 다시 넣는다)
-  async function kpLost(open) {
+  // 저장소에만 있다가 함께 지워진 것: 받아쓰기를 기다리던 녹음, 올리지 못한 사진. 되돌릴 수 없으면 잃은 것으로 센다. how 는 keep.js 의 lost
+  // 'open' 이면 이 창이 들고 있는 녹음은 다시 넣는다. 'late'(저장되지 않은 채 꺼졌다)이면 녹음은 세지 않는다: 저장하지 못한 구간은 폰의 녹음기에 그대로 있어 다시 받는다
+  async function kpLost(how) {
     var seg = 0, ph = 0, now = Date.now(), have = {}, l, i, it, b;
-    if (open) {
+    if (how === 'open') {
       l = Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []);
       for (i = 0; i < l.length; i++) {
         it = l[i];
@@ -1470,7 +1471,7 @@
           [Q.items, Q.chk].forEach(function (q) { var k = q.indexOf(it); if (k >= 0) q.splice(k, 1); }); lose(it); seg++;
         }
       }
-    } else {
+    } else if (how === 'gone') {
       (await DB.all('audio')).forEach(function (r) { have[r.sessionId] = (have[r.sessionId] || 0) + 1; });
       S.sessions.forEach(function (s) {
         if (s.imp || now - (s.endAt || s.startAt) > AUDIO_KEEP + 86400000) return;
@@ -1495,7 +1496,7 @@
   NG.kept = function () { return { was: kp ? kp.was() : null, at: kp ? kp.at() : 0, stale: !!kp && kp.stale() }; };
   A.keptOk = function (el) { if (kp) kp.seen(el.getAttribute('data-v') === 'late'); natHome(); };
   // 사본을 읽지 못했는데 그대로 시작한다: 빈 자료가 이 폰의 자료가 되고 사본은 지운다. 그 사이에 읽을 수 있게 됐으면 지우지 않고 되살린다
-  A.keptSkip = function () { confirmSheet('사본 없이 시작', '폰 안에 따로 둔 사본을 지우고 빈 자료로 시작합니다. 지운 사본은 되돌릴 수 없습니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본을 지우고 시작', async function () { try { await kp.skip(); } catch (e) { } location.reload(); }, true); };
+  A.keptSkip = function () { var late = kp.behind(); confirmSheet(late ? '마지막 내용 없이 시작' : '사본 없이 시작', late ? '저장되어 있는 회원과 수업으로 시작하고, 폰 안에 따로 둔 사본은 지웁니다. 최근에 적은 내용이 없을 수 있습니다. 지운 사본은 되돌릴 수 없습니다.' : '폰 안에 따로 둔 사본을 지우고 빈 자료로 시작합니다. 지운 사본은 되돌릴 수 없습니다. 내보내 둔 백업 파일이 있으면 시작한 뒤 설정에서 가져오세요.', '사본을 지우고 시작', async function () { try { await kp.skip(); } catch (e) { } location.reload(); }, true); };
 
   // ---------- 타이머·자동 종료 ----------
   function updateTimer(s) {
@@ -4474,7 +4475,7 @@
     M.flush();
   }
   document.addEventListener('visibilitychange', function () {
-    if (lockLost) return;
+    if (lockLost || !S.ready) return;   // 자료를 다 읽기 전이다(설치형 앱은 사본을 얹기 전): 다 열리면 boot 가 같은 일을 한다
     if (document.visibilityState === 'visible') {
       try { Rec.heal(); } catch (e) { }
       tick(); pump(); upTick(true); flushStale();
@@ -4490,7 +4491,7 @@
   g.addEventListener('pagehide', function () { away = true; leaveSave(); });
   g.addEventListener('pageshow', function () { away = false; });
   // 인터넷이 다시 연결되면 통신 실패로 기다리던 것만 바로 다시 보낸다. 서버가 거절해서 기다리는 중(한도 초과·인증 실패 등)이면 그 대기를 지킨다.
-  g.addEventListener('online', function () { if (lockLost) return; if (!Q.srv) Q.hold = Math.min(Q.hold, Date.now()); pump(); recoverAi(); });
+  g.addEventListener('online', function () { if (lockLost || !S.ready) return; if (!Q.srv) Q.hold = Math.min(Q.hold, Date.now()); pump(); recoverAi(); });
 
   function persist() {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(function (v) { ui.persisted = !!v; }, function () { }); } catch (e) { }
@@ -4579,21 +4580,21 @@
     if (!mine) { lockNotice(false); return; }
     if (g.visualViewport) { try { g.visualViewport.addEventListener('resize', syncKb); g.visualViewport.addEventListener('scroll', syncKb); } catch (e) { } }
     await kpOpen();
-    try { await M.load(); }
+    try { await M.load(!!kp); }   // 설치형 앱에서는 되살리기 전이다: 그사이 인터넷이 이어져도, 빈 저장소를 읽은 채로 올리거나 지우지 않게 S.ready 를 아직 켜지 않는다
     catch (e) {
       document.body.className = 'no-tabs';
       $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>저장소를 열지 못했습니다</h2><p>자료는 이 폰에 그대로 있습니다. 앱을 완전히 닫았다가 다시 여세요.</p>' +
         '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button></div></section></main>';
       return;
     }
-    if (kp) S.ready = false;   // 되살리기 전이다: 그사이 인터넷이 이어져도, 빈 저장소를 읽은 채로 올리거나 지우지 않게
     if (!(await kpBoot())) {
+      var late = kp.behind();
       document.body.className = 'no-tabs';
-      $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>자료의 사본을 읽지 못했습니다</h2><p>폰이 이 앱의 자료를 지웠는데, 폰 안에 따로 둔 사본을 읽지 못했습니다. 폰의 빈 공간을 1GB 넘게 비운 뒤, 앱을 완전히 닫았다가 다시 여세요.</p>' +
-        '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button><button class="btn tonal" data-act="keptSkip">사본 없이 시작</button></div></section></main>';
+      $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>자료의 사본을 불러오지 못했습니다</h2><p>' + (late ? '지난번에 폰이 마지막 내용을 저장하지 못한 채 앱이 꺼졌습니다. 그 내용은 폰 안에 따로 둔 사본에 있는데, 지금 읽지 못했습니다.' : '폰의 저장소에 이 앱의 자료가 없습니다. 폰이 지웠거나 저장하지 못했습니다. 폰 안에 따로 둔 사본이 있는데, 지금 되살리지 못했습니다.') + ' 폰의 빈 공간을 1GB 넘게 비운 뒤, 앱을 완전히 닫았다가 다시 여세요.</p>' +
+        '<div class="btn-col" style="margin-top:12px"><button class="btn primary" data-act="bootAgain">다시 열기</button><button class="btn tonal" data-act="keptSkip">' + (late ? '마지막 내용 없이 시작' : '사본 없이 시작') + '</button></div></section></main>';
       return;
     }
-    S.ready = true;
+    if (!S.ready) { M.ledAgain(); S.ready = true; }
     ui.inapp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test((g.navigator && navigator.userAgent) || '');
     ui.wakeBad = iosOldStandalone();
     try { await AI.loadBudget(); } catch (e) { }

@@ -486,7 +486,15 @@ test('저장소: 설치형 앱에서만 줄마다 커지는 번호(u)를 적고,
   F.DB.onData = (l) => l.forEach((x) => seen.push([x[0], x[1], x[2], x[3] && x[3].u])); await F.run(F.DB.put('members', m)); const a = m.u; assert.ok(a >= T0); assert.deepStrictEqual([F.data.members.get('m1').u, seen], [a, [['members', 'm1', false, a]]], '알리기 전에 적는다');
   await F.run(F.DB.kvSet('k', 1)); const k = F.data.kv.get('k').u; clock.now -= 3600000; await F.run(F.DB.put('members', m)); await F.run(F.DB.kvSet('k', 2)); assert.ok(k >= T0); assert.deepStrictEqual([m.u, F.data.kv.get('k').u], [a + 1, k + 1], '폰의 시계를 되돌려도 커진다'); clock.now += 3600000;
   const x = { id: 'm2', u: 5 }; await F.run(F.DB.merge({ members: [x] })); assert.ok(x.u >= T0 && F.data.members.get('m2').u === x.u, '합친 줄은 방금 고친 것이다'); const y = { id: 'm3', u: 5 }; await F.run(F.DB.fill('members', [y])); assert.strictEqual(F.data.members.get('m3').u, 5, '사본으로 다시 채울 때는 그대로 넣는다');
-  F.putFail = 'QuotaExceededError'; await no(F.DB.put('sessions', { id: 's1' })); await no(F.DB.kvSet('k', 3)); await no(F.DB.put('audio', { id: 'a1' })); assert.deepStrictEqual(F.DB.unsaved(), [['sessions', 's1', false]], '설정과 녹음은 빼고'); F.putFail = ''; await adv(6000); assert.deepStrictEqual(F.DB.unsaved(), []);
+  F.putFail = 'QuotaExceededError'; await no(F.DB.put('sessions', { id: 's1' })); await no(F.DB.kvSet('k', 3)); await no(F.DB.put('audio', { id: 'a1' })); await no(F.DB.kvSet('mq:p', 1)); await no(F.DB.kvSet('kpQ', 1)); assert.deepStrictEqual(F.DB.unsaved(), [['sessions', 's1', false], ['kv', 'k', false]], '녹음·사진과 사본이 스스로 적는 것은 빼고'); F.putFail = ''; await adv(6000); assert.deepStrictEqual(F.DB.unsaved(), []);
+  const p = F.DB.put('members', { id: 'm9' }), d = F.DB.del('members', 'm3'); assert.deepStrictEqual(F.DB.unsaved().map((x) => x[1]), ['m9', 'm3'], '쓰고 있는 것도 아직 들어간 것이 아니다'); await F.run(Promise.all([p, d])); assert.deepStrictEqual(F.DB.unsaved(), []);
+});
+test('저장소: 저장하지 못한 설정·연결 값은 읽을 때 그것이 나온다(옛 값으로 돌아가 다시 덮지 않게)', async () => {
+  const F = idb(), get = (k) => F.run(F.DB.kvGet(k)), no = (p) => assert.rejects(F.run(p)); await F.run(F.DB.kvSet('delQ', ['a'])); await F.run(F.DB.kvSet('x', 1)); F.putFail = 'QuotaExceededError'; await no(F.DB.kvSet('delQ', ['a', 'b'])); await no(F.DB.kvSet('new', 0));
+  assert.deepStrictEqual([await get('delQ'), await get('new'), await get('x'), await get('none')], [['a', 'b'], 0, 1, undefined]); assert.deepStrictEqual((await F.run(F.DB.get('kv', 'delQ'))).val, ['a'], '저장소에 정말 있는 것'); F.putFail = ''; await adv(6000); assert.deepStrictEqual([(await F.run(F.DB.get('kv', 'delQ'))).val, await get('delQ')], [['a', 'b'], ['a', 'b']]);
+  const q = F.DB.kvGet('x'); F.putFail = 'QuotaExceededError'; const w = no(F.DB.kvSet('x', 2)); await w; assert.ok([1, 2].includes(await F.run(q))); assert.strictEqual(await get('x'), 2);
+  // 설치형 앱: 앞의 창이 적은 번호(u)보다 작은 번호를 적지 않는다(폰의 시계를 되돌린 뒤 다시 켰다)
+  const G = idb(), u0 = clock.now + 9e6; G.DB.onData = () => { }; G.data.kv = new Map([['settings', { key: 'settings', val: 1, u: u0 }]]); await G.run(G.DB.kvGet('settings')); await G.run(G.DB.kvSet('settings', 2)); assert.strictEqual(G.data.kv.get('settings').u, u0 + 1);
 });
 test('저장소: 다시 맺지 못해도 임시 저장으로 넘어가지 않고, 실패를 알리고, 되살아나면 그대로 이어 쓴다', async () => {
   const F = idb(), seen = []; F.DB.onWrite = (b) => seen.push(b); await F.run(F.DB.put('audio', { id: 'a1' }));

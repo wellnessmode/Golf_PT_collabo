@@ -229,11 +229,20 @@
     put: function (s, o) { if (held(s)) return Promise.resolve(); return write({ s: s, k: o ? keyOf(s, o) : '', o: o }); },
     del: function (s, id) { if (frozen) return Promise.resolve(); return write({ s: s, k: id, del: true }); },
     freeze: function () { frozen = DB.frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },
-    kvGet: function (key) { return DB.get('kv', key).then(function (r) { return r ? r.val : undefined; }); },
+    // 아직 저장하지 못한 것이 있으면 그것(다른 저장소는 fresh 가 한다). 저장소에 정말 있는 것만 보려면 get('kv', …)
+    kvGet: function (key) {
+      function val(e) { return e.del ? undefined : e.o.val; }
+      var id = 'kv ' + key; if (todo[id]) return Promise.resolve(val(todo[id]));
+      return DB.get('kv', key).then(function (r) { if (todo[id]) return val(todo[id]); if (r && r.u > (kvU[key] || 0)) kvU[key] = r.u; return r ? r.val : undefined; });
+    },
     kvSet: function (key, val) { return DB.put('kv', { key: key, val: val }); },
+    // 저장소에 들어갔다고 아직 말할 수 없는 줄들: 폰이 받지 못해 다시 쓰려고 들고 있는 것과 지금 쓰고 있는 것 [[저장소, 번호, 지우기인가]…]
+    // 사본(keep.js)에 담지 않는 것(녹음·사진)과 keep.js 가 스스로 적는 것, 사용량은 뺀다
+    unsaved: function () {
+      return Object.keys(Object.assign({}, newest, todo)).map(function (id) { var i = id.indexOf(' '), e = todo[id]; return [id.slice(0, i), id.slice(i + 1), !!e && !!e.del]; })
+        .filter(function (x) { return x[0] !== 'audio' && !(x[0] === 'kv' && /^(mq:|kp[TIQ]|budget$|pubOk$)/.test(x[1])); });
+    },
     // 사본으로 다시 채울 때(keep.js): 있는 줄의 번호들 · 여러 줄을 한 번에 넣기(onData 를 부르지 않는다)
-    // 폰이 받지 못해 다시 쓰려고 들고 있는 줄들(kv·녹음은 뺀다) [[저장소, 번호, 지우기인가]…]
-    unsaved: function () { return Object.keys(todo).map(function (k) { return [todo[k].s, todo[k].k, !!todo[k].del]; }).filter(function (x) { return x[0] !== 'kv' && x[0] !== 'audio'; }); },
     keys: function (s) { return tx(s, 'readonly', function (st) { return st.getAllKeys(); }, LIST_MS).then(function (r) { return r || []; }); },
     fill: function (s, rows) { if (frozen) return Promise.resolve(); return tx(s, 'readwrite', function (st) { rows.forEach(function (o) { st.put(o); }); }, ALL_MS); },
     exportAll: async function () {

@@ -130,7 +130,7 @@
     try { await DB.kvSet('mq:' + k, { k: k, blob: blob, at: Date.now() }); } catch (e) { }
     return flush();
   }
-  async function waiting(key) { try { return !!(await DB.get('kv', key)); } catch (e) { return true; } }
+  async function waiting(key) { try { return (await DB.kvGet(key)) !== undefined; } catch (e) { return true; } }
   async function flush(onDone) {
     if (DB.frozen) return;   // 다른 창이 이어받았다: 그 창이 올린다
     if (busy) { more = true; return; }   // 올리는 사이에 찍은 것은 이어서 올린다
@@ -140,7 +140,7 @@
       do {
         more = false;
         var rows = [];
-        try { rows = (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); left = rows.length; } catch (e) { left = 1; }
+        try { rows = (await DB.fresh('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); left = rows.length; } catch (e) { left = 1; }   // 폰이 꽉 차 저장하지 못한 것도 올린다
         for (var i = 0; i < rows.length; i++) {
           var v = rows[i].val;
           if (g.navigator && navigator.onLine === false) break;
@@ -159,9 +159,10 @@
     if (Media.onDone && done.length) { try { Media.onDone(done); } catch (e) { } }
     return done;
   }
+  // 아직 올리지 못해 이 폰에 있는 것들. 읽지 못했으면 null(없다고 보면 안 된다)
   async function pendingKeys() {
-    try { return (await DB.all('kv')).filter(function (r) { return r && /^mq:/.test(r.key); }).map(function (r) { return r.key.slice(3); }); }
-    catch (e) { return []; }
+    try { return (await DB.fresh('kv')).filter(function (r) { return r && /^mq:/.test(r.key); }).map(function (r) { return r.key.slice(3); }); }
+    catch (e) { return null; }
   }
 
   var Media = NG.Media = {
@@ -174,6 +175,6 @@
     // 한 종목의 사진·영상 수 / 한 수업 전체 수
     countSession: function (s) { var n = 0; ((s && s.entries) || []).forEach(function (e) { n += (e.media || []).length; }); return n; }
   };
-  try { g.addEventListener('online', function () { Media.flush(); }); } catch (e) { }
+  try { g.addEventListener('online', function () { if (!NG.S || NG.S.ready) Media.flush(); }); } catch (e) { }   // 자료를 다 읽기 전에는 하지 않는다: 올렸다는 것을 옛 줄에 적게 된다(다 열리면 app.js 가 부른다)
   NG.F = NG.F || {}; NG.F.media = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);
