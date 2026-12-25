@@ -199,11 +199,16 @@
     try { AI.capsLoad(false).then(function () { if (AI.caps().at !== was) connDraw(); }, function () { }); } catch (e) { }
   }
   // MAI 를 잔액이나 열쇠 때문에 쓰지 못하고 있다(또는 나았다): 그 카드를 고쳐 그리고, 대표 계정에만 알림 줄로 말한다(잔액은 하루 한 번, 열쇠는 한 번)
+  var trbT = null;
   AI.onTrouble = function (t) {
-    connDraw();
+    connDraw(); clearTimeout(trbT);
     var day = U.ymd(Date.now());
     if (!t || !has(V, 'sttTroubleMsg') || !(NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin()) || (t.w === 'key' ? t.told : t.told === day)) return;
-    AI.sttTold(day); toast(V.sttTroubleMsg(t), 'warn', 10000);
+    // 알림 줄은 자리가 하나다: 받아쓴 글을 저장하며 뜨는 다른 알림이 사라지고 화면이 켜져 있을 때 말한다(묻히면 그날은 다시 말하지 않으므로)
+    trbT = setTimeout(function say() {
+      var r = $('toast-root'); if ((r && r.firstChild) || document.visibilityState === 'hidden') { trbT = setTimeout(say, 1000); return; }
+      AI.sttTold(day); toast(V.sttTroubleMsg(t), 'warn', 10000);
+    }, 1500);
   };
 
   // ---------- 동의 화면: 끝까지 내려야 단추가 켜진다 ----------
