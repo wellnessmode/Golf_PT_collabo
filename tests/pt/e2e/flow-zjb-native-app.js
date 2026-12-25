@@ -21,7 +21,7 @@ require('./lib').flow('zjb-native-app', '설치형 앱: 권한 · 마이크 · �
   await t.act('natSet', '[data-v="app"]').click(); await t.until(async () => (await phone.out()).some((x) => x.m === 'settings' && x.what === 'app'), 3000, '폰 설정');
   await phone.hide(true); await phone.set('perm', 'ok'); await phone.jump(4000); await phone.hide(false);
   await t.wait(() => !document.querySelector('#nat-card button') && !/꺼져/.test(document.querySelector('#nat-card').textContent), null, 5000, '돌아오면 줄이 바뀜'); ok(true, '켜고 돌아오면 꺼진 것이 없다');
-  await phone.set('watch', undefined); await t.go('#/'); await phone.jump(4000); await t.go('#/settings'); await t.wait(() => /워치 확인 중/.test(document.querySelector('#nat-card').textContent), null, 5000, '폰이 워치가 있는지 아직 모르면 확인 중이라고 한다');
+  await phone.set('watch'); await t.go('#/'); await phone.jump(4000); await t.go('#/settings'); await t.wait(() => /워치 확인 중/.test(document.querySelector('#nat-card').textContent), null, 5000, '폰이 워치가 있는지 아직 모르면 확인 중이라고 한다');
   await phone.set('watch', { pair: true, app: false, seen: 0 }); await t.wait(() => /워치 연결됨\(워치에 앱 없음\)/.test(document.querySelector('#nat-card').textContent), null, 9000, '알게 되면 화면을 그대로 두어도 바뀐다'); await phone.set('watch', { pair: true, app: true, seen: 0 }); ok(true, '워치가 있는지는 폰이 알 때까지 다시 묻는다');
   ok(!NOT_HERE.test(await body()) && /화면을 꺼도 녹음이 이어집니다/.test(await body()), '설정에 브라우저 · 화면 켜 두기 이야기가 없다', (NOT_HERE.exec(await body()) || [''])[0]);
   await t.go('#/help'); ok(!NOT_HERE.test(await body()) && /수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다/.test(await body()) && /보내지 못한 녹음과 수업이 끝난 뒤의 소리는 지워집니다/.test(await body()), '사용법도 그렇다', (NOT_HERE.exec(await body()) || [''])[0]); await t.shot('3-help');
