@@ -1,4 +1,5 @@
 #if DEBUG
+import ActivityKit
 import AVFAudio
 import PTCore
 import UIKit
@@ -66,6 +67,7 @@ final class Probe {
                 }
             }
         case "stats":
+            for a in Activity<CardAttributes>.activities { line("카드 \(a.activityState) 끊김=\(a.content.state.cutAt != nil) 남은 분 \(a.content.state.left ?? -1) 기한 \(Int(a.content.staleDate?.timeIntervalSinceNow ?? -1))초") }
             let c = UNUserNotificationCenter.current()
             c.getPendingNotificationRequests { p in c.getDeliveredNotifications { d in
                 Probe.shared.line("예약한 알림 \(p.map { $0.identifier }.sorted()) / 떠 있는 알림 \(d.map { $0.request.identifier }.sorted())")

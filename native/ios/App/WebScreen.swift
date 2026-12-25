@@ -138,23 +138,26 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
 
     // ---- 묻는 창 ----
 
-    private func ask(_ text: String, _ setup: (UIAlertController) -> Void, _ otherwise: () -> Void) {
-        guard view.window != nil else { otherwise(); return }
+    private func ask(_ text: String, _ setup: (UIAlertController) -> Void) {
+        guard view.window != nil else { return }
         let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
         setup(a); top.present(a, animated: true)
     }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping () -> Void) {
-        ask(m, { $0.addAction(UIAlertAction(title: "확인", style: .default) { _ in done() }) }, done)
+        let r = Once<Void>((), { done() })
+        ask(m) { $0.addAction(UIAlertAction(title: "확인", style: .default) { _ in r.say(()) }) }
     }
     func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping (Bool) -> Void) {
-        ask(m, { $0.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in done(false) }); $0.addAction(UIAlertAction(title: "확인", style: .default) { _ in done(true) }) }, { done(false) })
+        let r = Once(false, done)
+        ask(m) { $0.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in r.say(false) }); $0.addAction(UIAlertAction(title: "확인", style: .default) { _ in r.say(true) }) }
     }
     func webView(_ w: WKWebView, runJavaScriptTextInputPanelWithPrompt m: String, defaultText d: String?, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping (String?) -> Void) {
-        ask(m, { a in
+        let r = Once<String?>(nil, done)
+        ask(m) { a in
             a.addTextField { $0.text = d }
-            a.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in done(nil) })
-            a.addAction(UIAlertAction(title: "확인", style: .default) { [weak a] _ in done(a?.textFields?.first?.text ?? "") })
-        }, { done(nil) })
+            a.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in r.say(nil) })
+            a.addAction(UIAlertAction(title: "확인", style: .default) { [weak a] _ in r.say(a?.textFields?.first?.text ?? "") })
+        }
     }
 
     // ---- 내려받기 ----
@@ -172,8 +175,16 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
     }
     func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) {
         files.removeValue(forKey: ObjectIdentifier(d))
-        ask("파일을 받지 못했습니다. 다시 시도하세요.", { $0.addAction(UIAlertAction(title: "확인", style: .default)) }, {})
+        ask("파일을 받지 못했습니다. 다시 시도하세요.") { $0.addAction(UIAlertAction(title: "확인", style: .default)) }
     }
+}
+
+/// 웹 화면이 물은 것에는 꼭 한 번 답해야 한다(답하지 않으면 앱이 꺼진다). 창이 단추를 누르지 않고 사라지면 "취소"로 답한다.
+private final class Once<T> {
+    private var f: ((T) -> Void)?, other: T
+    init(_ other: T, _ f: @escaping (T) -> Void) { self.other = other; self.f = f }
+    func say(_ v: T) { let g = f; f = nil; g?(v) }
+    deinit { f?(other) }
 }
 
 /// 처음 켰는데 인터넷이 없을 때

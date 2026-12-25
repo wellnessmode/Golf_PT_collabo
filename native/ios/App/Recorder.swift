@@ -34,7 +34,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var tries = 0
     private var lastAt = 0.0                       // 마지막으로 받은 소리의 때
     private var notBefore = 0.0                    // 끊긴 뒤에는 이때보다 나중에 들어온 소리만 "이어짐"으로 친다
-    private var visible = true, full = false
+    private var visible = true, outAt = 0.0, full = false
     private var syncO = 0, syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, zeroTries = 0
     private var l = [Float](repeating: 0, count: 9600), r = [Float](repeating: 0, count: 9600), m = [Float](repeating: 0, count: 9600)
     private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
@@ -331,7 +331,9 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     }
     private func face() -> CardFace {
         let first = store.info(logic.rid)?.t0 ?? Self.ms(), at = logic.plan.startAt > 0 && logic.plan.startAt <= Self.ms() ? logic.plan.startAt : first
-        return CardFace(at: at, end: logic.plan.endAt, cutAt: logic.cut.isEmpty ? 0 : logic.cutAt, now: Self.ms())
+        // 끊긴 카드는 앱이 잠들어도 그대로 맞는 말이라 바뀌지 않게 한다. 녹음 중이면 화면을 나간 지 1분 뒤부터만 짧은 기한을 건다(까닭은 Card).
+        let now = Self.ms(), far = !logic.cut.isEmpty || visible || now - outAt < 60_000
+        return CardFace(at: at, end: logic.plan.endAt, cutAt: logic.cut.isEmpty ? 0 : logic.cutAt, now: now, until: far ? max(logic.plan.until + 300_000, now + 3_600_000) : 0)
     }
 
     /// 끊긴 동안 시스템에 30초쯤 더 달라고 한다. 소리가 다시 들어오면 필요 없다.
@@ -348,7 +350,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     func front(_ on: Bool) {
         core.async { [self] in
             visible = on
-            guard on else { return }
+            guard on else { outAt = Self.ms(); return }
             // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
             if logic.on { Notes.clear(); act([.card]) } else if ask == nil { Notes.hush(RecLogic.ids); card.show(nil) }
             if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) }
@@ -362,7 +364,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             if logic.on {
                 drain(); store.sync(logic.rid)
                 Notes.hush(["dead"]); Notes.say("cut1", after: 1, .cut("err"))
-                card.show(CardFace(at: face().at, end: logic.plan.endAt, cutAt: Self.ms(), now: Self.ms()))
+                var f = face(); f.cutAt = f.now; f.until = f.now + 3 * 3_600_000; card.show(f)
             }
             done.signal()
         }
