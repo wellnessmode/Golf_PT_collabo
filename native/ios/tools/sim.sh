@@ -8,6 +8,11 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"; what="$1"; name="$2"; shift 2
 out="$PWD/out/$name"; mkdir -p "$out"
 
+# 처음 켠 시뮬레이터는 시험과 상관없는 시스템 일꾼(푸시 연결, 사진 분석, 단축어, 건강, 뉴스 …)이 맥의 처리기 세 개를 10분 넘게 모두 차지한다.
+# 특히 푸시 연결(apsd)은 이 맥에서 이어지지 않아 끝없이 다시 시도하며 1초에 2천 줄씩 기록을 쏟는다. 시험이 앱이 아니라 맥의 빠르기를 재게 되므로 이 시뮬레이터 안에서만 꺼 둔다.
+idle="apsd suggestd mediaanalysisd photoanalysisd amsengagementd siriactionsd fitnessintelligenced fitnesscoachingd healthd newsd weatherd modelcatalogd intelligenceplatformd siriinferenced siriknowledged triald"
+calm() { printf '%s\n' $idle | xargs -P 4 -n 1 sh -c 'for x in disable bootout; do xcrun simctl spawn "$0" launchctl $x "system/com.apple.$1"; done' "$1" > /dev/null 2>&1 || true; }
+
 case "$what" in
 boot)
   # 가장 새 iOS 의 아이폰 프로. 이 맥에 이미 만들어져 있는 것을 쓴다(없으면 만든다)
@@ -28,10 +33,10 @@ for r in sorted(runs, key=lambda x: [int(v) for v in x['version'].split('.')], r
 import plistlib, sys
 plistlib.dump({'AppleLanguages': ['ko-KR', 'en-US'], 'AppleLocale': 'ko_KR', 'AppleKeyboards': ['ko_KR@sw=Korean;hw=Automatic', 'en_US@sw=QWERTY;hw=Automatic']}, open(sys.argv[1], 'wb'))
 P
-  xcrun simctl boot "$id" ;;
+  xcrun simctl boot "$id"; calm "$id" ;;
 ready)
   prod="$1/Debug-iphonesimulator"; port="$2"; id="$(cat "$out/udid")"
-  xcrun simctl bootstatus "$id" -b | tail -2
+  xcrun simctl bootstatus "$id" -b | tail -2; calm "$id"
   xcrun simctl status_bar "$id" override --time "14:23" --batteryState discharging --batteryLevel 80 --wifiBars 3 --cellularBars 4 || true
   # 막 켠 시뮬레이터는 설치를 거절할 때가 있어 몇 번 더 해 본다
   put() { for i in 1 2 3 4 5 6 7 8; do xcrun simctl install "$id" "$1" && return 0; echo "설치 다시 $i"; sleep 10; done; return 1; }
@@ -68,9 +73,9 @@ P
 show)
   id="$(cat "$out/udid")"
   echo "=== [$name] 시험"; grep -E "error:|NG 줄이기|Test Case.*(passed|failed|skipped)|\*\* |Executed" "$out/test.log" | awk '!seen[$0]++' | cut -c1-400 | sed -n 1,80p || true
-  echo "=== [$name] 잰 값"; cut -c1-1500 "$out/say.log" || true
+  echo "=== [$name] 잰 값"; cut -c1-1800 "$out/say.log" || true
   echo "=== [$name] 맥이 바빴던 정도"; cut -c1-330 "$out/load.log" | sed -n 1,150p || true
-  for f in "$out"/board-*.log; do [ -f "$f" ] || continue; echo "=== [$name] 시스템의 기록"; cut -c1-300 "$f" | sed -n 1,70p; done
+  for f in "$out"/board-*.log; do [ -f "$f" ] || continue; echo "=== [$name] 시스템의 기록"; cut -c1-3000 "$f"; done
   echo "=== [$name] 앱의 기록(끝부분)"; grep -v "박동$" "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/probe.log" | tail -30 || true
   cp "$(xcrun simctl get_app_container "$id" kr.nationalgym.pt data)/Documents/cards.png" "$out/" 2>/dev/null || true
   for f in "$out"/*.png; do

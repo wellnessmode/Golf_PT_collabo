@@ -103,23 +103,27 @@ def watch():
         except Exception as e: note('재지 못함 %s' % e)
 
 def board(name, secs):
-    """시스템(RunningBoard)이 앱과 화면(웹) 프로세스를 두고 적은 것. 비슷한 줄은 하나로 묶어 board-<이름>.log 에 넣는다."""
+    """시스템(RunningBoard)이 앱과 화면(웹) 프로세스를 어떻게 두었는지: 상태가 바뀐 때와, 앱을 깨어 있게 한 까닭. 모두 board-<번호>.log 에 넣고 줄여서 돌려준다."""
     try:
         p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % secs, '--info', '--style', 'compact', '--predicate',
-                            'process == "runningboardd" AND (eventMessage CONTAINS "kr.nationalgym.pt" OR eventMessage CONTAINS "WebKit.WebContent") AND NOT eventMessage CONTAINS "kr.nationalgym.pt.noise"'],
+                            'process == "runningboardd" AND eventMessage CONTAINS "kr.nationalgym.pt((null))" AND (eventMessage CONTAINS "Calculated state for" OR eventMessage CONTAINS "uspend" OR eventMessage CONTAINS "Acquiring assertion")'],
                            capture_output=True, text=True, timeout=180)
     except subprocess.TimeoutExpired: return '180초 안에 읽지 못함'
-    kinds, n = {}, 0
+    line, why, n = {}, {}, 0
     for x in p.stdout.splitlines():
-        m = re.match(r'\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\S* +(\S+) +runningboardd\S* *(.*)', x)
+        m = re.match(r'\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\S* +\S+ +runningboardd\S* *(.*)', x)
         if not m: continue
-        n += 1; k = re.sub(r'\s+', ' ', re.sub(r'\b[0-9A-F]{8}-[0-9A-F-]{27}\b|0x[0-9a-fA-F]+|\d+', '#', m[3]))[:230]
-        e = kinds.setdefault(k, [0, m[1], m[1]]); e[0] += 1; e[2] = m[1]
-    with open(os.path.join(OUT, 'board-%d.log' % len(glob.glob(os.path.join(OUT, 'board-*.log')))), 'w', encoding='utf-8') as f:
-        f.write('%s · %d초 · %d줄\n' % (name, secs, n))
-        for k, (c, a, b) in kinds.items(): f.write('%s~%s %d번 %s\n' % (a, b, c, k))
-    hit = [k for k in kinds if re.search(r'suspen|Ignoring', k, re.I)]
-    return '%d줄, %d가지, 재우기에 관한 것 %d가지 %s' % (n, len(kinds), len(hit), ' | '.join('%s~%s %d번 %s' % (kinds[k][1], kinds[k][2], kinds[k][0], k[:150]) for k in hit[:6])) + (' 오류 ' + p.stderr.strip()[:200] if p.returncode else '')
+        n += 1; t, x = m[1], m[2]; k = re.search(r'WebKit\.(WebContent|Networking|GPU)', x)
+        who = {'WebContent': '화면(웹)', 'Networking': '통신', 'GPU': '그리기'}[k[1]] if k else '앱'
+        z = re.search(r'Calculated state for .*?: ([\w-]+) \(role: (\w+)\)', x)
+        if z:
+            v = line.setdefault(who, []); y = z[1].replace('running-', '') + '/' + z[2]
+            if not v or v[-1][1] != y: v.append((t, y))
+        z = re.search(r'Acquiring assertion targeting \[app<.*?RBSAssertionDescriptor\| "([^"]*)', x)
+        if z and not k: y = re.sub(r'\d+', '#', z[1])[:60]; why[y] = why.get(y, 0) + 1
+    out = ['%s 최근 %d초 %d줄' % (name, secs, n)] + ['%s: %s' % (k, ' → '.join('%s %s' % y for y in v)) for k, v in line.items()] + ['앱을 깨어 있게 한 것: ' + ', '.join('%s %d번' % y for y in sorted(why.items(), key=lambda y: -y[1]))]
+    with open(os.path.join(OUT, 'board-%d.log' % len(glob.glob(os.path.join(OUT, 'board-*.log')))), 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')
+    return '\n   '.join(x[:900] for x in out) + (' 오류 ' + p.stderr.strip()[:200] if p.returncode else '')
 
 def who(secs):
     """앱을 켜고 끈 것이 누구인지: 시스템의 기록에서 그 줄만(누가 앱을 다시 켰는지 알 수 없을 때 본다)"""
