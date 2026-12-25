@@ -431,6 +431,7 @@ test('예정 시각 뒤로 말소리가 작아졌다: 끝난 때를 혼자 정�
   v = X.Rec.over('a1'); assert.ok(v); assert.deepStrictEqual([v.more, v.low], [true, false]); near(v.at, T0 + 59 * M1, 2500); near(v.next, T0 + 62.3 * M1, 8000);
   // 다시 듣지 못해도 앞서 들은 데까지는 안다
   await late(10, 58, () => scenes([60, 'quiet'])); await adv(3.5 * M1); P.fail('read', 'err'); await adv(M1); assert.strictEqual(X.Rec.syncing('a1'), true); await decided(); v = X.Rec.over('a1'); assert.ok(v, '말이 이어지던 때까지는 안다'); near(v.at, T0 + 60 * M1, 2500); assert.strictEqual(X.Rec.unsure('a1'), false);
+  await late(10, 58, () => scenes([60, 'quiet'])); assert.strictEqual(X.Rec.held('a1'), true); P.fail('read', 'err'); await asleep(8 * M1); await decided(); assert.deepStrictEqual([X.Rec.over('a1'), X.Rec.held('a1'), X.Rec.unsure('a1')], [null, false, true], '8분 전에 들은 것으로 정하지 않는다');
 });
 test('말소리를 하나도 가리지 못할 만큼 작게 녹음됐으면 조용했다고 하지 않고 모른다고 한다', async () => {
   await late(10, 57, null, { phone: { scene: 'talk:0.012' } }); assert.deepStrictEqual([X.Rec.over('a1'), X.Rec.held('a1'), X.Rec.unsure('a1')], [null, false, true]);
