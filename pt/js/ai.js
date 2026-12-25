@@ -602,7 +602,7 @@
 
   // ---------- 새 차례(eng=v5): Microsoft MAI → ElevenLabs → Groq ----------
   // 이 기기가 받아쓰기에 대해 기억하는 것(회원에 관한 것은 없다):
-  //  wav = MAI 가 폰의 녹음 형식을 받지 않는 것을 안 때(그 뒤 7일은 WAV 로 바꿔 보낸다), raw = 반대로 녹음 그대로도 잘 읽는 것을 본 때, cmp = 두 가지를 견주어 본 때, bad = 바꾼 것도 잇달아 거절된 횟수, wf = 바꾼 파일이 잇달아 가지 못한 횟수, off = 그래서 바꾸기를 쉬는 때까지, no = 앞 엔진이 잇달아 받아쓰지 못한 정도, tr = 앞 엔진을 못 쓰는 까닭(sttTrouble)
+  //  wav = MAI 가 폰의 녹음 형식을 받지 않는 것을 안 때(그 뒤 7일은 WAV 로 바꿔 보낸다), raw = 반대로 녹음 그대로도 잘 읽는 것을 본 때, cmp = 두 가지를 견주어 본 때, bad = 바꾼 것도 잇달아 거절된 횟수, wf = 바꾼 파일이 잇달아 가지 못한 횟수, wo = 그때 녹음 그대로는 간 횟수, off = 그래서 바꾸기를 쉬는 때까지, no = 앞 엔진이 잇달아 받아쓰지 못한 정도, tr = 앞 엔진을 못 쓰는 까닭(sttTrouble)
   var own = {}, WAV_KEEP = 7 * 86400000, WAV_OFF = 86400000, WAV_MS = 20000, WAV_MAX = 20 * 1024 * 1024, WAV_PAUSE = 1800000;
   try { own = JSON.parse(g.localStorage.getItem('ngpt_stt') || '{}'); } catch (e) { }
   if (!isObj(own)) own = {};
@@ -670,7 +670,7 @@
     var t = miss.filter(function (x) { return (x.k === 'mai' || x.k === 'scribe') && (x.q || x.w === 'key' || x.w === 'login'); })[0], w = t && (t.q ? 'q' : t.w);
     var k = o.filter(function (x) { return x === 'mai' || x === 'scribe'; })[0], no = !t && miss.filter(function (x) { return x.k === k; })[0];
     own.no = no ? Math.min(n + (no.st >= 400 && no.st < 500 && no.st !== 429 ? 2 : 1), 6) : k && k === engKey(engine) ? 0 : n;
-    if (no && own.no >= 6) { t = no; w = own.wf >= 2 && own.off > Date.now() ? 'big' : 'no'; }   // big = 큰 파일(WAV)로 바꿔 보내야 하는데 그것이 가지 않는다
+    if (no && own.no >= 6) { t = no; w = own.wo >= 2 && own.off > Date.now() ? 'big' : 'no'; }   // big = 큰 파일(WAV)로 바꿔 보내야 하는데 그것이 가지 않는다
     if (t) own.tr = { k: t.k, w: w, by: engine, at: Date.now(), told: was && was.k === t.k && was.w === w ? was.told || '' : '' };
     else if (was && i >= 0 && i <= Math.max(0, o.indexOf(was.k))) own.tr = null;
     else { if (own.no !== n) saveOwn(); return; }
@@ -679,6 +679,9 @@
   }
   // 파일 크기와 상관없는 실패인가(엔진이 모두 붐빔, 설정·한도, 풀 수 없는 소리, 보내지 않기로 함)
   function wavOther(e) { return !!(e.busy || e.fatal || e.budget || e.bad || e.stop); }
+  // 바꾼 큰 파일은 가지 못했는데 녹음 그대로는 갔다(느린 인터넷, 큰 요청을 끝까지 처리하지 못하는 서버). 한 번은 넘긴다: 마침 그때 인터넷이 돌아온 것일 수 있다.
+  // 두 번이면 바꾸기를 30분 쉬고, 쉬고 나서도 그러면 하루 쉰다
+  function wavShy() { own.wo = (Number(own.wo) || 0) + 1; if (own.wo >= 2) own.off = Date.now() + (own.wo >= 3 ? WAV_OFF : WAV_PAUSE); saveOwn(); }
   // 5판 동의 회원의 소리(와 트레이너의 시험 녹음). 구간은 몇 시간을 기다렸다 가기도 하므로, 서버가 이 차례를 아는지는 보낼 때 본다. 모르면 4판까지의 길로 보낸다
   async function sttV5(blob, ms, stop) {
     await (capsP || AI.capsLoad(!capsNow().at));   // 아직 한 번도 답을 듣지 못했으면 지금 다시 묻는다(앱을 켤 때 잠깐 끊겼을 수 있다)
@@ -696,11 +699,12 @@
         if (!wavOther(e)) { own.wf = (Number(own.wf) || 0) + 1; saveOwn(); }
         throw e;
       }
-      if (own.wf) { own.wf = 0; saveOwn(); }
+      if (own.wf || own.wo) { own.wf = own.wo = 0; saveOwn(); }
       wavSaid(x.miss || [], x.engine); return x;
     }
     if (o[0] !== 'mai' || !wavCan(blob)) return send(blob);   // MAI 를 먼저 부르는 서버에서만 바꾼다: 다른 엔진은 폰의 녹음을 그대로 읽는다
-    if (since('wav', WAV_KEEP)) {
+    // 이 기기는 WAV 로 보내야 하는 것을 안다: 처음부터 WAV 로. 다만 MAI 를 쓰지 못하고 있는 동안에는(잔액 없음 따위) 몇 배 큰 파일을 헛되이 올리지 않게 녹음 그대로 먼저 보내고, MAI 가 형식 때문에 거절하면(다시 쓸 수 있게 됐다) 아래에서 바꾼다
+    if (since('wav', WAV_KEEP) && !(isObj(own.tr) && own.tr.k === 'mai')) {
       w = await toWav(blob, ms);
       if (!w) return send(blob);
       try { return await sendWav(w); }
@@ -709,12 +713,9 @@
           own.off = Date.now() + WAV_OFF; saveOwn();   // 서버가 바꾼 파일을 소리로 풀지 못했다: 녹음이 아니라 바꾸기가 잘못된 것일 수 있다. 이 구간을 버리기 전에 녹음 그대로 보내 본다
           return send(blob);
         }
-        // 여러 배 큰 파일이라서만 실패하는 일이 있다(느린 인터넷, 큰 요청을 끝까지 처리하지 못하는 서버). 잇달아 두 번이면 이 구간을 녹음 그대로 보내 보고,
-        // 그것이 되면 바꾸기를 쉰다: 30분, 쉬고 나서도 안 되면 하루. 녹음 그대로도 안 되면 크기 탓이 아니므로 대기열이 처음부터 다시 한다
+        // 잇달아 두 번 가지 못했으면 이 구간을 녹음 그대로 보내 본다. 그것도 안 되면 크기 탓이 아니므로 대기열이 처음부터 다시 한다
         if (wavOther(e1) || !(own.wf >= 2)) throw e1;
-        r = await send(blob);
-        own.off = Date.now() + (own.wf >= 3 ? WAV_OFF : WAV_PAUSE); saveOwn();
-        return r;
+        r = await send(blob); wavShy(); return r;
       }
     }
     try { r = await send(blob); } catch (e2) { er = e2; }
@@ -730,7 +731,7 @@
         r2 = await sendWav(w);
         if (!r || (isMai(r2.engine) && no && (r2.text || !r.text))) return r2;
         if (isMai(r2.engine) && !no && r2.text.length >= r.text.length + 15) { own.wav = Date.now(); saveOwn(); return r2; }
-      } catch (e3) { if (er && !e3.bad) er = e3; }   // 둘 다 실패했으면 나중 것을 말한다. 다만 '못 쓰는 파일'이라는 말은 둘 다 그럴 때만 믿는다(대기열이 녹음을 지운다)
+      } catch (e3) { if (r && !wavOther(e3)) wavShy(); if (er && !e3.bad) er = e3; }   // 둘 다 실패했으면 나중 것을 말한다. 다만 '못 쓰는 파일'이라는 말은 둘 다 그럴 때만 믿는다(대기열이 녹음을 지운다)
     }
     if (er) throw er;
     return r;
