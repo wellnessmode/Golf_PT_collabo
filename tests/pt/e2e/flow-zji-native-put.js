@@ -15,8 +15,8 @@ require('./lib').flow('zji-native-put', '설치형 앱: 묻는 사이에 폰을 
   sid = await begin('m_a'); await X.slow(500); await phone.sleep(61 * MIN); await press(); await phone.sleep(8 * MIN); await X.slow(20); s = await ended(sid, 40000); await X.slow(5); talk = await said(); ok(end(s) >= 61 && end(s) < 61.3, '누른 때에 끝났다', end(s)); eq([s.endedBy, s.recMore || 0], ['manual', 0], '손으로 끝낸 것');
   ok(/“수업 종료”를 누른 \d\d:\d\d까지 담았습니다/.test(talk), '언제까지 담았는지 말한다', talk); s = await done(sid); const to = await sentTo(sid); ok(to >= 61 && to <= 62.4, '누른 뒤의 말은 보내지 않는다', to); eq(s.sttLost || 0, 0, '잃은 구간이 없다');
 
-  step('52분에 말을 마치고 53분에 “수업 종료”를 눌렀다. 듣는 사이에 폰을 넣었고 58분부터 다음 회원과 말한다. 68분에 연다: 묻지 않고 52분에 끝낸다');
-  sid = await begin('m_b', [[52, 'quiet'], [58, 'talk']]); await X.slow(500); await phone.sleep(53 * MIN); await press(); await phone.sleep(15 * MIN); await X.slow(20); s = await ended(sid, 40000); await X.slow(5); ok(end(s) >= 52 && end(s) <= 53.1, '말을 마친 때에 끝났다', end(s)); eq([s.endedBy, s.recMore || 0], ['manual', 0], '누른 뒤의 말소리를 이 수업에서 빠뜨린 것으로 적지 않는다'); await done(sid); ok((await sentTo(sid)) <= 54.2, '누른 뒤의 말은 보내지 않는다', await sentTo(sid)); await said();
+  step('52분이 되기 전에 말을 마치고 53분에 “수업 종료”를 눌렀다. 듣는 사이에 폰을 넣었고 58분부터 다음 회원과 말한다. 68분에 연다: 묻지 않고 52분에 끝낸다');
+  sid = await begin('m_b', [[51.8, 'quiet'], [58, 'talk']]); await X.slow(500); await phone.sleep(53 * MIN); await press(); await phone.sleep(15 * MIN); await X.slow(20); s = await ended(sid, 40000); await X.slow(5); ok(end(s) >= 51.9 && end(s) <= 52.2, '누른 때가 아니라 말을 마친 때에 끝났다', end(s)); eq([s.endedBy, s.recMore || 0], ['manual', 0], '누른 뒤의 말소리를 이 수업에서 빠뜨린 것으로 적지 않는다'); await done(sid); ok((await sentTo(sid)) <= 54.2, '누른 뒤의 말은 보내지 않는다', await sentTo(sid)); await said();
 
   step('50분부터 6분을 조용히 했다. 61분에 “수업 종료”를 눌러 묻는 창이 떴는데 40초 동안 넣어 두었다: 수업을 늘리지 않고 다시 묻는다');
   sid = await begin('m_a', [[50, 'quiet'], [56, 'talk']]); await phone.sleep(61 * MIN); await t.act('endLesson').click(); await ask('', 30000); await X.slow(400); await phone.sleep(40000); await t.sleep(2500);
