@@ -5,8 +5,9 @@
 const D = require('./data');
 require('./lib').flow('zjd-native-keep', '설치형 앱: 폰이 지운 자료 되살리기', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, now = Date.now(), at = now - 10 * D.DAY, MIN = 60000;
-  const phone = await require('./native-mock').install(t, { os: 'android' }), cdp = await t.ctx.newCDPSession(page);
-  const wipe = () => cdp.send('Storage.clearDataForOrigin', { origin: t.base, storageTypes: 'indexeddb' });   // 폰이 하는 것처럼 저장소만 통째로 지운다(localStorage 는 남는다)
+  const phone = await require('./native-mock').install(t, { os: 'android' }), cdp = t.ctx.newCDPSession ? await t.ctx.newCDPSession(page) : null;
+  // 폰이 하는 것처럼 저장소만 통째로 지운다(localStorage 는 남는다). 크로미움이 아니면 줄을 모두 지우는 것으로 대신한다
+  const wipe = () => (cdp ? cdp.send('Storage.clearDataForOrigin', { origin: t.base, storageTypes: 'indexeddb' }) : page.evaluate(() => new Promise((res, rej) => { const r = indexedDB.open('ngpt_db'); r.onerror = rej; r.onsuccess = () => { const d = r.result, l = [...d.objectStoreNames]; if (!l.length) { d.close(); return res(); } const x = d.transaction(l, 'readwrite'); l.forEach((n) => x.objectStore(n).clear()); x.oncomplete = () => { d.close(); res(); }; x.onerror = rej; }; })));
   const off = () => page.goto(t.base + '/__blank'), tick = (out) => page.evaluate((o) => window.NG._t.kpTick(o), !!out);
   const copy = (n) => page.evaluate((k) => { const v = localStorage.getItem('__keep:' + k); if (v == null) return null; const u = Uint8Array.from(atob(v.slice(v.indexOf(' ') + 1)), (c) => c.charCodeAt(0)); return JSON.parse(new TextDecoder().decode(u)); }, n || 'data');
   const kp = () => page.evaluate(() => JSON.parse(localStorage.getItem('ngpt_keep') || 'null')), ids = (l) => l.map((x) => x.id).sort(), rows = async (s) => ids(await t.db(s));
@@ -21,6 +22,10 @@ require('./lib').flow('zjd-native-keep', '설치형 앱: 폰이 지운 자료 �
   eq([ids(c.data.members), ids(c.data.sessions), c.data.ledger.length, ids(c.data.inbody)], [['m_a', 'm_b', 'm_c'], ['s_1'], 4, ['i_1']], '모든 자료가 사본에 있다'); eq([k.m, k.s, k.d], [3, 1, 0], '수를 적어 둔다');
   ok(!!k.id && (await page.evaluate(() => window.NG.DB.kvGet('kpId'))) === k.id, '저장소에도 같은 표식이 있다'); eq(await card(), '', '첫 화면에는 아무 말이 없다');
   const n1 = (await phone.calls('keep')).length; await phone.jump(20 * MIN); await tick(); eq((await phone.calls('keep')).length, n1, '바뀐 것이 없으면 만들지 않는다');
+
+  step('다른 주소로 떠나는 참에는 저장소를 읽기 시작하지 않는다(사파리 계열에서는 읽던 채로 얼어붙어 다음 화면이 열리지 않는다)');
+  const reads = (leave) => page.evaluate(async (l) => { const D = window.NG.DB, f = D.kvGet; let n = 0; D.kvGet = function () { n++; return f.apply(this, arguments); }; window.dispatchEvent(new Event(l ? 'pagehide' : 'pageshow')); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); await new Promise((r) => setTimeout(r, 300)); delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); D.kvGet = f; return n; }, leave);
+  eq(await reads(true), 0, '떠날 때는 읽지 않는다'); ok((await reads(false)) > 0, '화면만 꺼질 때는 사본을 살핀다');
 
   step('회원을 더하면 10분 뒤에, 지우면 바로 사본도 바뀐다');
   const nid = await t.addMember({ name: '최회원', pack: 5 }); t.secrets.names.push('최회원'); await tick(); eq(ids((await copy()).data.members).length, 4, '앞의 사본이 오래되었으면 바로 담는다');
@@ -65,7 +70,7 @@ require('./lib').flow('zjd-native-keep', '설치형 앱: 폰이 지운 자료 �
 
   step('백업 파일을 가져오면 사본도 그 자료로 바뀐다');
   await t.onboard(); const back = JSON.stringify({ app: 'ngpt', ver: 1, at: new Date(now).toISOString(), data: { members: [mem('m_x', '김회원'), mem('m_y', '이회원')], sessions: [], ledger: [D.added('m_x', 20, at)], inbody: [], kv: [{ key: 'settings', val: D.SETTINGS17 }] } });
-  await t.go('#/settings'); await page.locator('#imp-file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(back) }); await t.sheet(/회원 2명/); await t.act('confirmOk').click(); await t.wait(() => /백업을 가져왔습니다/.test(document.body.textContent), null, 5000, '가져옴');
+  await t.go('#/settings'); await page.setInputFiles('#imp-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(back) }); await t.sheet(/회원 2명/); await t.act('confirmOk').click(); await t.wait(() => /백업을 가져왔습니다/.test(document.body.textContent), null, 5000, '가져옴');
   await tick(); eq(ids((await copy()).data.members), ['m_x', 'm_y'], '사본이 새 자료다'); await t.reload(); eq([await rows('members'), await card()], [['m_x', 'm_y'], ''], '다시 켜도 그대로다');
 
   step('사본을 두지 못한다(폰이 꽉 찼다): 앱은 그대로 돌고, 앞의 사본이 남는다. 빈 공간을 알린다');

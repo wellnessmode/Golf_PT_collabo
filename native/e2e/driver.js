@@ -25,7 +25,7 @@
   function has(n) { return NG.Rec && typeof NG.Rec[n] === 'function'; }
 
   function look() {
-    var o = { k: 'tick', vis: document.visibilityState === 'visible', up: Math.round((Date.now() - born) / 1000), boot: !!NGok() };
+    var o = { k: 'tick', vis: document.visibilityState === 'visible', up: Math.round((Date.now() - born) / 1000), boot: !!NGok(), busy: busy };
     if (!o.boot) return o;
     var s = lesson(), R = NG.Rec;
     o.page = location.hash.split('/')[1] || ''; o.on = !!R.isOn(); o.native = !!R.native; o.sync = has('syncing') ? !!R.syncing() : false; o.db = has('levelInfo') ? R.levelInfo().db : null;

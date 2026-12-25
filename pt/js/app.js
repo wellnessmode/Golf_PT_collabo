@@ -4373,9 +4373,12 @@
       if (cur.name === 'settings') capsFresh();
       natBack();
     }
-    else { leaveSave(); kpTick(true); }
+    else { leaveSave(); if (!away) kpTick(true); }
   });
-  g.addEventListener('pagehide', leaveSave);
+  // 이 문서를 떠나는 참이다(다른 주소로 가거나 새로 읽는다). 이때 저장소를 읽기 시작하면 사파리 계열에서는 읽던 채로 얼어붙어, 다음에 여는 화면이 저장소를 열지 못한다
+  var away = false;
+  g.addEventListener('pagehide', function () { away = true; leaveSave(); });
+  g.addEventListener('pageshow', function () { away = false; });
   // 인터넷이 다시 연결되면 통신 실패로 기다리던 것만 바로 다시 보낸다. 서버가 거절해서 기다리는 중(한도 초과·인증 실패 등)이면 그 대기를 지킨다.
   g.addEventListener('online', function () { if (lockLost) return; if (!Q.srv) Q.hold = Math.min(Q.hold, Date.now()); pump(); recoverAi(); });
 

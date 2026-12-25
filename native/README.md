@@ -149,4 +149,4 @@ now     이 답을 만든 때(ms). 안드로이드는 녹음기가 꺼져 있으
 
 - 앱 하나하나의 시험은 각 폴더에 있다(`native/android/tools`, `native/ios/UITests`). 시험용 화면으로 끊김·전화·꺼짐을 하나씩 일으킨다.
 - `native/e2e` 는 설치형 앱 안에서 진짜 수업일지 화면(`pt/`)으로 수업을 시작부터 정리까지 돌린다(화면을 끈 수업, 그 사이에 앱까지 꺼진 수업). GitHub 의 "Native 전체 시험"이 돌리고, 아이폰은 커밋 글에 `[ios]` 를 적은 때만 돈다.
-- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`, `tests/pt/e2e/flow-zj-native.js`, `flow-zja-native-lost.js`, `flow-zjb-native-app.js`.
+- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`(녹음을 잇고 끝을 찾는 규칙), `tests/pt/e2e/flow-zj-native.js`(수업 하나), `flow-zja-native-lost.js`(끊김·꺼짐), `flow-zjb-native-app.js`(첫 화면·설정·백업), `flow-zjc-native-late.js`(늦게 연 앱과 수업의 끝), `flow-zjd-native-keep.js`(지워진 자료 되살리기).

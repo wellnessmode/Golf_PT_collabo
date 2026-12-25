@@ -14,6 +14,8 @@ class RecInfo(
     val t0: Long, val t1: Long, val end: String?, val startAt: Long, val endAt: Long, val until: Long
 )
 
+/** 다리에 돌려줄 오류. code 는 native/README.md 의 짧은 이름 */
+class Fail(val code: String, msg: String) : Exception(msg)
 class GoneException : Exception("이미 지운 자리")
 class NoSuchRec : Exception("없는 녹음")
 
@@ -285,6 +287,10 @@ class Store(private val root: File, private val pieceLen: Long = 960_000L) {
             }
             return b
         }
+
+        /** 쓰지 못한 까닭이 저장 공간인가(ENOSPC, 앱마다 정해 둔 몫을 넘은 것은 EDQUOT) */
+        fun full(e: IOException) = generateSequence<Throwable>(e) { it.cause }.take(5).any { NOROOM.containsMatchIn(it.message ?: "") }
+        private val NOROOM = Regex("ENOSPC|EDQUOT|No space left|quota", RegexOption.IGNORE_CASE)
 
         val RID = Regex("[A-Za-z0-9_-]{1,64}")
         private val PIECE = Regex("(\\d{12,15})\\.pcm")
