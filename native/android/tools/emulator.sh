@@ -34,7 +34,11 @@ done
 echo "부팅 $(( $(date +%s) - s ))초"; grep -i -E "audio|error" /tmp/emulator.log | head -8
 sleep 8; adb shell input keyevent 82
 
-if [ "$what" = app ]; then bash "$here/../../e2e/android.sh" "$out" "$min"; code=$?
+if [ "$what" = app ]; then
+  # 옛 웹뷰(115 이하)는 갓 켠 에뮬레이터에서 Play 서비스가 다시 켜질 때 함께 꺼진다. 까닭은 emu.py 의 prepare 에 적었다
+  adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; v=$(adb shell dumpsys webviewupdate | sed -n 's/.*Current WebView package.*(\([a-z.]*\), \([0-9]*\).*/\2/p' | head -1)
+  [ "${v:-999}" -ge 100 ] && [ "${v:-999}" -lt 116 ] && adb shell pm disable com.google.android.gms/.fonts.provider.FontsProvider
+  bash "$here/../../e2e/android.sh" "$out" "$min"; code=$?
 else python3 "$here/emu.py" "$what" --min "$min" --out "$out"; code=$?; fi
 for f in "$out"/*.jpg; do [ -f "$f" ] && bash "$here/../../tools/logfile.sh" "$f" "$api-$what-$(basename "$f")"; done
 adb emu kill >/dev/null 2>&1; sleep 2; kill $epid 2>/dev/null

@@ -132,6 +132,7 @@ object Recorder {
         }
     }
     private var lockTill = 0L
+    private var asked = ""
 
     // ---- 다리에서 부르는 것(바인더 실) ----
 
@@ -141,6 +142,7 @@ object Recorder {
         if (!visible) throw Fail("back", "앱이 화면에 없음")
         ready.await(10, TimeUnit.SECONDS)
         if (engine.snap.on && engine.snap.rid != rid) on { engine.stop("user") }      // 다른 수업이 켜져 있으면 끄고(소리는 남는다) 새로 켠다
+        if (!engine.snap.on || mic != asked) { asked = mic; Mics.choice.forget() }      // 새로 켜거나 마이크를 새로 골랐으면, 앞서 켜지지 않던 마이크도 다시 써 본다
         if (service == null) {
             // 앞면 서비스를 먼저 세운다. 이것이 있어야 화면을 끄거나 다른 앱으로 가도 마이크를 쓸 수 있다.
             val g = CountDownLatch(1); gate = g; upError = ""
@@ -239,7 +241,7 @@ object Recorder {
         ready.await(10, TimeUnit.SECONDS)
         h.post {
             val s = engine.snap
-            if (!s.on && s.end == "err" && s.rid != "" && !told) { told = true; Log.w(TAG, "revived rid=${s.rid} total=${s.total}"); if (!visible) notes.alert(Alerts.CUT, 1, s) }
+            if (!s.on && s.end == "err" && s.rid != "" && !told) { told = true; Log.w(TAG, "revived rid=${s.rid} total=${s.total}"); if (!visible) { notes.clearAll(); notes.alert(Alerts.CUT, 1, s) } }
         }
     }
     private var told = false

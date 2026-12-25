@@ -90,7 +90,7 @@ class MainActivity : Activity() {
 
         rec = RecClient(this) { ev, d -> bridge?.tell(ev, d) }
         File(cacheDir, "share").listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
-        url = Variant.startUrl(this, intent) ?: saved?.getString("url") ?: Places.HOME
+        url = saved?.getString("url") ?: Variant.startUrl(this, intent) ?: Places.HOME       // 폰이 화면 쪽을 꺼 두었다가 다시 열 때는 보던 곳으로
         places = Variant.places(url)
         if (!Places.inside(url, places)) url = Places.HOME
         build()
@@ -320,7 +320,8 @@ class MainActivity : Activity() {
     fun never(p: String) = !has(p) && !prefs.getBoolean("asked:$p", false)
     /** 물으면 창이 뜨는가. 두 번 거절했거나 폰 설정에서 꺼 두면 뜨지 않는데, 폰이 알려 주지 않아 물어본 결과로 안다('이번만 허용'이 끝난 것과 헷갈리지 않게) */
     fun askable(p: String) = !has(p) && !prefs.getBoolean("shut:$p", false)
-    private fun shut(p: String, on: Boolean) { if (prefs.getBoolean("shut:$p", false) != on) prefs.edit().putBoolean("shut:$p", on).apply() }
+    @SuppressLint("ApplySharedPref")                                 // 허용을 거두면 폰이 앱을 곧바로 끄므로 적힌 것을 보고 나서 답한다
+    private fun shut(p: String, on: Boolean) { if (prefs.getBoolean("shut:$p", false) != on) prefs.edit().putBoolean("shut:$p", on).commit() }
 
     /** 허용을 묻는다. 창은 한 번에 하나만 뜨므로 줄을 세운다 */
     fun allow(p: String, done: (Boolean) -> Unit) {
