@@ -4,7 +4,7 @@ import XCTest
 final class KillTests: Base {
     func testKilledInBackground() throws {
         try open(["-ngSynth", "1"])
-        try record("k1", start: -60); rest(2); home(); rest(35)
+        try record("k1", start: -60); rest(2); home(); rest(20)
         let r = mac("kill"), at = Double(r.split(separator: " ").dropFirst().first ?? "") ?? macNow
         say("시스템이 없앤 것처럼: " + r); XCTAssertTrue(r.hasPrefix("killed"))
         let d = disk("k1"), t0 = (d.marks.first?["t"] as? NSNumber)?.doubleValue ?? 0
@@ -26,7 +26,7 @@ final class KillTests: Base {
         XCTAssertEqual(m.map { $0["k"] as? String ?? "" }, ["start", "start"]); XCTAssertEqual(m.last?["o"] as? Int, d.total)
         let z = try js("return N.call('stop', { rid: 'k1' })") as? [String: Any]; XCTAssertEqual(z?["end"] as? String, "user")
         // 일부러 끈 뒤에는 알림이 오지 않는다
-        home(); XCTAssertFalse(banner("녹음이 멈췄습니다", 65)); say("일부러 끈 뒤 65초 동안 알림 없음")
+        if Base.full { home(); XCTAssertFalse(banner("녹음이 멈췄습니다", 65)); say("일부러 끈 뒤 65초 동안 알림 없음") }
     }
 
     /// 사용자가 앱 전환 화면에서 밀어 껐을 때

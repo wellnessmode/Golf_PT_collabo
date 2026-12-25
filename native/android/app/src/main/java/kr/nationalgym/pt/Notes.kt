@@ -16,7 +16,7 @@ import androidx.core.app.ServiceCompat
 /** 알림의 글과 소리. 글은 native/README.md 의 표 그대로다. 회원 이름은 넣지 않는다 */
 class Notes(private val c: Context) {
     private val nm = c.getSystemService(NotificationManager::class.java)
-    private var alertId = 0
+    private var alertId = (nm.activeNotifications.maxOfOrNull { it.id } ?: 0).let { if (it >= ALERTS) it - ALERTS + 1 else 0 }      // 꺼지기 전의 녹음기가 낸 것과 번호가 겹치지 않게
     private val ids = HashMap<String, Int>()
 
     init {

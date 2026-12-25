@@ -28,7 +28,7 @@ object Variant {
     }
 
     fun source(mic: String): Source? = if (mic == "test" || mic.startsWith("test:")) ToneSource(mic) else null
-    fun mics(): List<MicItem> = listOf(MicItem("test", "시험용 소리", true, null))
+    fun mics(): List<MicItem> = listOf(MicItem("test", "시험용 소리", true))
 }
 
 /**

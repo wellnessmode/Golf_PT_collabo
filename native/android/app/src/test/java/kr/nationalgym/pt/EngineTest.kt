@@ -249,4 +249,11 @@ class EngineTest {
     @Test fun `막대 크기는 웹 앱과 같은 식이다`() {
         assertEquals(0.0, Engine.level(0.0), 0.0); assertEquals(1.0, Engine.level(1.0), 1e-9); assertEquals(0.5, Engine.level(0.0316227766), 1e-6); assertEquals(0.0, Engine.level(0.0005), 0.0)
     }
+    @Test fun `수업 중에 꽂은 마이크가 켜지지 않으면 폰 마이크로 이어 간다`() {
+        val p = MicPick(); val all = arrayListOf(MicItem("phone", "폰 내장 마이크", false, 1))
+        eng = Engine(store, time, { want -> p.open({ all }, want, { time.go(it) }) { if (it.ext) throw SourceError("err", "") else Mic(time).also { m -> mics.add(m) } } }, { room }) { ev.add(if (it.cut == "") "on" else "cut:" + it.cut) }
+        start(); run(10_000); all.add(0, MicItem("usb:R", "USB 마이크", true, 5)); mics.last().gone = true; run(10_000)
+        assertEquals("", eng.snap.cut); assertEquals("폰 내장 마이크", eng.snap.label); assertEquals(listOf("start", "back"), eng.snap.marks.map { it.k }); assertTrue("빠진 시간 ${eng.snap.gap}ms", eng.snap.gap in 1..1_500)
+        assertTrue(ev.toString(), ev.count { it == "cut:route" } == 1)
+    }
 }
