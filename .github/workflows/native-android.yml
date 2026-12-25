@@ -106,7 +106,7 @@ jobs:
     needs: build
     if: needs.build.outputs.tries != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
