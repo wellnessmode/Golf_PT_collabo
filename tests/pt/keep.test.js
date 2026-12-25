@@ -607,3 +607,4 @@ async function random(seed) {
   console.log(bad || fails ? '실패 ' + bad + '개, 무작위 실패 ' + fails + '개' : 'keep.js 검사 ' + (one ? 0 : tests.length) + '개와 무작위 ' + runs + '번(견줌 ' + checks + '번) 통과');
   process.exit(bad || fails ? 1 : 0);
 })();
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

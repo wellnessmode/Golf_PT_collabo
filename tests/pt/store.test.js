@@ -717,16 +717,18 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert.deepStrictEqual(up, [k1, k2]); assert.deepStrictEqual(got, [k2]); assert(dels.indexOf(k1) >= 0 && dels.indexOf(k2) < 0); assert.deepStrictEqual(await NG.Media.pendingKeys(), []);
       ok('사진 올리기와 지우기가 겹쳐도 지운 사진은 서버에 남지 않고, 나중에 찍은 사진은 올라간다');
 
-      // 폰이 꽉 차 저장하지 못한 사진도 이 창이 들고 있는 것을 올린다. 대기열을 읽지 못하면 '없다'고 하지 않는다(올리지 못한 사진을 모두 잃은 것으로 보게 된다)
+      // 폰이 꽉 차 저장하지 못한 사진: 설치형 앱(자료의 사본이 있다)은 이 창이 들고 있는 것을 올리고, 브라우저는 저장될 때까지 올리지 않는다(기다리는 것으로는 센다). 대기열을 읽지 못하면 '없다'고 하지 않는다(올리지 못한 사진을 모두 잃은 것으로 보게 된다)
       {
         const was = { fresh: DB.fresh, kvSet: DB.kvSet, kvGet: DB.kvGet, del: DB.del }, held = new Map(), k3 = key('v-a', 'x3'), k4 = key('v-a', 'x4'), P = () => NG.Media.pendingKeys(); up.length = 0; seed(); onPut = async (k) => { if (!net) throw new TypeError('x'); up.push(k); };
         DB.kvSet = async (k, v) => { if (!/^mq:/.test(k)) return was.kvSet.call(DB, k, v); held.set(k, { key: k, val: v }); throw new Error('QuotaExceededError'); }; DB.kvGet = async (k) => (held.has(k) ? held.get(k).val : was.kvGet.call(DB, k)); DB.del = async (s, k) => { if (!(s === 'kv' && held.delete(k))) return was.del.call(DB, s, k); }; DB.fresh = async (s) => (await was.fresh.call(DB, s)).concat(s === 'kv' ? Array.from(held.values()) : []);
+        const web = key('v-a', 'x5'), blob = () => new Blob(['abc'], { type: 'image/jpeg' });
         try {
+          assert.deepStrictEqual([await NG.Media.enqueue(web, blob()), up, await P()], [[], [], [web]], '브라우저'); held.clear(); DB.onData = () => { };
           net = false; await NG.Media.enqueue(k3, new Blob(['abc'], { type: 'image/jpeg' })); assert.deepStrictEqual([await P(), NG.Media.waiting()], [[k3], 1]); up.length = 0; net = true; assert.deepStrictEqual([await NG.Media.flush(), up, await P()], [[k3], [k3], []]);
           assert.deepStrictEqual([await NG.Media.enqueue(k4, new Blob(['abc'], { type: 'image/jpeg' })), await P()], [[k4], []]); DB.fresh = async () => { throw new Error('저장소가 답하지 않습니다'); }; assert.deepStrictEqual([await P(), await NG.Media.flush(), NG.Media.waiting()], [null, [], 1]);
-        } finally { Object.assign(DB, was); } await NG.Media.flush();
+        } finally { Object.assign(DB, was, { onData: null }); } await NG.Media.flush();
       }
-      onPut = null; ok('폰이 꽉 차 저장하지 못한 사진도 바로 올라간다');
+      onPut = null; ok('폰이 꽉 차 저장하지 못한 사진: 설치형 앱에서만 바로 올라간다');
 
       // ledger-8: 다시 고치는 수업에서 지운 사진은 회원에게 보이는 내용에서도 빠진다
       seed(); const sa = M.session('v-a'); sa.pubKeep = M.reportPayload(sa); sa.status = 'draft'; sa.reopened = true;
@@ -914,5 +916,6 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     ok('백업 합치기: 저장한 뒤 다시 읽지 못하면 앱을 다시 연다');
   })();
 
-  console.log('\n' + n + '개 통과' + (stubbed.length ? ' (logic.js 에 아직 없어 이 파일 안에서 계약대로 채운 것: ' + stubbed.join(', ') + ')' : ''));
+  console.log('\n' + n + '개 통과' + (stubbed.length ? ' (logic.js 에 아직 없어 이 파일 안에서 계약대로 채운 것: ' + stubbed.join(', ') + ')' : '')); process.exit(process.exitCode || 0);
 })().catch(function (e) { console.error('실패', e); process.exit(1); });
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

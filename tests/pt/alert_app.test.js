@@ -487,5 +487,6 @@ async function lesson(o) {
     const W = worker(); let hit = 0; W.h.fetch({ request: { method: 'POST', url: 'https://store.example/pt-push' }, respondWith() { hit++; }, waitUntil() { hit++; } }); W.h.fetch({ request: { method: 'GET', url: 'https://store.example/__ver' }, respondWith() { hit++; }, waitUntil() { hit++; } }); assert.strictEqual(hit, 0);
     ok('서버로 가는 요청은 서비스 워커를 그대로 지나간다');
   }
-  console.log('\nalert.js·sw.js 알림 검사 ' + n + '개 통과');
+  console.log('\nalert.js·sw.js 알림 검사 ' + n + '개 통과'); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

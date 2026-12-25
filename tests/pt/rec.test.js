@@ -645,3 +645,4 @@ test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장�
   process.exit(bad ? 1 : 0);
 })();
 process.on('unhandledRejection', (e) => { console.error('처리되지 않은 거절', e); process.exit(1); });
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

@@ -140,7 +140,8 @@
       do {
         more = false;
         var rows = [];
-        try { rows = (await DB.fresh('kv')).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); left = rows.length; } catch (e) { left = 1; }   // 폰이 꽉 차 저장하지 못한 것도 올린다
+        try { rows = (await (DB.onData ? DB.fresh('kv') : DB.all('kv'))).filter(function (r) { return r && /^mq:/.test(r.key) && r.val && r.val.blob; }); left = rows.length; } catch (e) { left = 1; }
+        // 설치형 앱(자료의 사본이 있다)은 폰이 꽉 차 저장하지 못한 것도 올린다. 브라우저에서는 저장된 것만: 이름을 적지 못한 채 앱이 닫히면, 회원을 지워도 서버의 사진을 찾아 지울 수 없다
         for (var i = 0; i < rows.length; i++) {
           var v = rows[i].val;
           if (g.navigator && navigator.onLine === false) break;
