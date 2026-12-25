@@ -295,6 +295,8 @@
     try { var reg = await mine(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { }
     await p;
   }
+  // 로그아웃: 로그인이 살아 있을 때 서버의 등록만 지운다. 켠 것은 그대로 두어, 다시 로그인하면 저절로 다시 적힌다
+  function leave() { end(); if (!nat() && st.on) { known = ''; say('unsub'); } }
   // 10초 뒤에 시험 알림을 하나 보내게 한다(그사이 화면을 꺼서 워치로 오는지 본다). 결과는 돌아와서 설정 화면에 적는다
   async function test() {
     if (!live()) return no(perm() === 'denied' ? 'denied' : 'server');
@@ -422,7 +424,7 @@
   } catch (e) { }
 
   NG.Alert = {
-    can: can, on: on, off: off, test: test, later: later, begin: begin, end: end, boot: boot, sync: sync,
+    can: can, on: on, off: off, test: test, later: later, begin: begin, end: end, leave: leave, boot: boot, sync: sync,
     homeCard: homeCard, barLine: barLine, setCard: setCard, draw: draw,
     _t: { look: look, run: function () { return run; }, step: step, K: { BEAT: BEAT, TICK: TICK, FAST: FAST, FLOW: FLOW, BAD: BAD, LOCAL: LOCAL, LATE: LATE, FIN: FIN, WAIT: WAIT } }
   };

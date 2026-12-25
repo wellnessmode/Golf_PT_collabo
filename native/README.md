@@ -42,7 +42,7 @@ NGNative.on(fn) / off(fn)       fn(이름, 내용) 앱이 먼저 알리는 것
 - 녹음 하나는 `rid`(수업 id, `[A-Za-z0-9_-]{1,64}`)로 부른다. 같은 `rid` 로 다시 `start` 하면 새로 만들지 않고 **뒤에 이어 붙인다**.
 - 폰에는 짧은 파일(1분 안팎)로 나누어 저장하고 1초마다 디스크에 쓴다. 앱이 갑자기 꺼져도 잃는 것은 1초 안이다.
 - 끊긴 동안은 빈 소리로 채우지 않는다. `marks` 로 몇 번째 샘플이 몇 시에 들어왔는지 알려 준다.
-- 웹 앱이 다 가져갔다고 알린(`free`) 만큼만 지운다. 3일이 지난 것은 받아 갔든 아니든 지운다(동의서에 적은 기간). 앱을 다시 켜지 않아도 지우도록 폰에 예약해 둔다. 폰이 앱을 강제로 멈췄거나 깊은 절전에 넣어 둔 동안에는 다음에 켤 때 지운다.
+- 웹 앱이 다 가져갔다고 알린(`free`) 만큼만 지운다. 3일이 지난 것은 받아 갔든 아니든 지운다(동의서에 적은 기간). 앱을 다시 켜지 않아도 지우도록 폰에 예약해 둔다. 폰이 앱을 강제로 멈췄거나 깊은 절전에 넣어 둔 동안에는 다음에 켤 때 지운다. 웹 앱이 이미 가져가 받아쓰기를 기다리는 조각은 웹 앱이 다음에 열릴 때 지운다.
 
 ### 자료의 사본
 
@@ -152,4 +152,4 @@ now     이 답을 만든 때(ms). 안드로이드는 녹음기가 꺼져 있으
 
 - 앱 하나하나의 시험은 각 폴더에 있다(`native/android/tools`, `native/ios/UITests`). 시험용 화면으로 끊김·전화·꺼짐을 하나씩 일으킨다.
 - `native/e2e` 는 설치형 앱 안에서 진짜 수업일지 화면(`pt/`)으로 수업을 시작부터 정리까지 돌린다(화면을 끈 수업, 그 사이에 앱까지 꺼진 수업). GitHub 의 "Native 전체 시험"이 돌리고, 아이폰은 커밋 글에 `[ios]` 를 적은 때만 돈다.
-- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`(녹음을 잇고 끝을 찾는 규칙), `tests/pt/e2e/flow-zj-native.js`(수업 하나), `flow-zja-native-lost.js`(끊김·꺼짐), `flow-zjb-native-app.js`(첫 화면·설정·백업), `flow-zjc-native-late.js`(늦게 연 앱과 수업의 끝), `flow-zjf-native-end.js`(끝을 찾는 일이 다른 일과 겹칠 때), `flow-zjg-native-long.js`(긴 수업의 끝), `flow-zjh-native-ask.js`(말소리가 끊겼다가 다시 들릴 때 어디까지 담을지 묻기), `flow-zji-native-put.js`(끝을 찾거나 묻는 사이에 폰을 넣어 두었다가 다시 열기), `flow-zjd-native-keep.js`(지워진 자료 되살리기)와 `flow-zje-native-wipe.js`(그 일이 다른 일과 겹칠 때), `tests/pt/keep.test.js`(사본의 규칙).
+- 웹 쪽만 보는 시험은 가짜 폰으로 한다: `tests/pt/recnative.test.js`(녹음을 잇고 끝을 찾는 규칙), `tests/pt/e2e/flow-zj-native.js`(수업 하나), `flow-zja-native-lost.js`(끊김·꺼짐), `flow-zjb-native-app.js`(첫 화면·설정·백업), `flow-zjc-native-late.js`(늦게 연 앱과 수업의 끝), `flow-zjf-native-end.js`(끝을 찾는 일이 다른 일과 겹칠 때), `flow-zjk-native-off.js`(폰의 녹음이 멈춰 있던 수업), `flow-zjg-native-long.js`(긴 수업의 끝), `flow-zjh-native-ask.js`(말소리가 끊겼다가 다시 들릴 때 어디까지 담을지 묻기), `flow-zji-native-put.js`(끝을 찾거나 묻는 사이에 폰을 넣어 두었다가 다시 열기), `flow-zjd-native-keep.js`(지워진 자료 되살리기)와 `flow-zje-native-wipe.js`(그 일이 다른 일과 겹칠 때), `tests/pt/keep.test.js`(사본의 규칙).

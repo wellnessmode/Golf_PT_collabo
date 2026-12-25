@@ -571,7 +571,25 @@ test('목록(운동일지·지울 것·CRM·인바디)을 읽지 못하면 없�
   N.Live.mark('m2'); N.Live.trash(['ptr/new']); N.CRM.lesson({ id: 's2', memberId: 'm2' }, true); N.IB.dropMember({ id: 'm9', name: '이회원', phone: '' });
   assert.deepStrictEqual([N.Live.waiting() > 0, N.CRM.waiting()], [true, 1], '아직 모르면 기다리는 것이 있다고 본다');
   await adv(30000); assert.strictEqual(F.data.kv.size, 7); F.hang = false; await adv(60000);
-  assert.deepStrictEqual([(await kv('livePending')).sort(), (await kv('delQ')).sort(), Object.keys(await kv('crmOut')).sort(), Object.keys(await kv('ibGone')).sort(), (await kv('ibHide')).h1, (await kv('ib')).codes.length, (await kv('crm')).key], [['m1', 'm2'], ['ptr/new', 'ptr/old'], ['s1', 's2'], ['n:x', 'n:이회원'], 1, 1, 'k'], '되살아나면 앞서 남은 것과 새것이 함께 남는다');
+  assert.deepStrictEqual([(await kv('livePending')).sort(), (await kv('delQ')).sort(), Object.keys(await kv('crmOut')).sort(), Object.keys(await kv('ibGone')).sort(), (await kv('ibHide')).h1, (await kv('ib')).codes.length, (await kv('crm')).key], [['m1', 'm2'], ['ptr/new', 'ptr/old'], ['s1', 's2'], ['n:x', 'n:이회원'].map(N.IB._t.mark).sort(), 1, 1, 'k'], '되살아나면 앞서 남은 것과 새것이 함께 남는다');
+});
+test('인바디: 지운 회원은 번호와 이름 대신 표식만 남고, 인바디를 쓰지 않는 기기에는 그것도 남지 않는다', async () => {
+  const P = path.join(__dirname, '../../pt/js/inbox.js'), code = [{ code: 'NGIB1.' + 'a'.repeat(24) + '.' + 'b'.repeat(43) }], who = { id: 'm9', name: '이 회원', phone: '010-0000-1111' };
+  const it = (name, phone) => ({ k: 'k1', who: { name, phone }, rec: { date: '2026-12-25', weight: 80 } });
+  const world = async (rows) => {
+    const F = idb(); for (const [k, v] of rows) await F.run(F.DB.kvSet(k, v));
+    Object.assign(G.NG, { S: { ready: true, set: {}, members: [], sessions: [], inbody: [{ id: 'r1', memberId: 'm9', k: 'k0' }], ledger: [] }, M: { member: () => null } }); delete require.cache[require.resolve(P)]; require(P);
+    return [G.NG.IB, async (k) => (F.data.kv.get(k) || {}).val, F];
+  };
+  let [IB, kv, F] = await world([['ib', { codes: code }]]); IB.dropMember(who); await F.run(IB.load()); await adv(50);
+  assert.deepStrictEqual([Object.keys(await kv('ibGone')).length, /[pn]:|0000|1111|회원/.test(Object.keys(await kv('ibGone')).join()), Object.keys(await kv('ibHide'))], [2, false, ['k0']], '표식만 남는다');
+  assert.deepStrictEqual([IB._t.target(it('이회원', '')), IB._t.target(it('다른 이름', '01000001111')), IB._t.target(it('다른 이름', '01000002222')), IB._t.target(it('박회원', ''))], [{ why: 'gone' }, { why: 'gone' }, { make: true }, { make: true }], '그 사람만 대기함에 둔다');
+  [IB, kv, F] = await world([]); IB.dropMember(who); await F.run(IB.load()); await adv(50); assert.deepStrictEqual(await kv('ibGone'), {}, '인바디를 연결하지 않은 기기');
+  // 2.1.0 까지 그대로 적어 둔 것: 앱을 열면 표식으로 바뀌고, 뜻은 그대로다
+  for (const c of [code, []]) { [IB, kv, F] = await world([['ib', { codes: c }], ['ibGone', { 'p:01000001111': 5, 'n:이회원': 6 }]]); await F.run(IB.load()); await adv(50); const v = await kv('ibGone'); assert.deepStrictEqual([Object.keys(v).length, /[pn]:|0000|회원/.test(Object.keys(v).join()), IB._t.target(it('이회원', '')).why], [2, false, 'gone']); }
+  // 백업을 가져온 뒤: 파일의 표식과 이 기기의 표식이 함께 남는다
+  await F.run(F.DB.kvSet('ibGone', { 'n:최회원': 7 })); await F.run(IB.moved()); await adv(50);
+  assert.deepStrictEqual([Object.keys(await kv('ibGone')).sort(), IB._t.target(it('최회원', '')).why, IB._t.target(it('이회원', '')).why], [['p:01000001111', 'n:이회원', 'n:최회원'].map(IB._t.mark).sort(), 'gone', 'gone']);
 });
 test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장본, 다른 판의 화면·파일은 저장하지 않는다', async () => {
   const src = require('fs').readFileSync(path.join(__dirname, '../../pt/sw.js'), 'utf8'), V = /VER = '([^']+)'/.exec(src)[1], O = 'https://x/pt/', abs = (u) => new URL(u, O).href;

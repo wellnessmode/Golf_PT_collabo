@@ -896,6 +896,13 @@
         return { ok: r.ok, status: r.status, why: r.ok ? '' : r.status === 400 ? '저장 서버가 아직 운동일지 저장을 받지 않음(400)' : '저장 서버 오류 ' + r.status };
       } catch (e) { return { ok: false, status: 0, why: '인터넷 연결 확인' }; }
     },
+    // 올려 둔 운동일지를 그대로 읽는다(회원이 받은 주소만 알 때). page = 내용, 없으면 null
+    getLog: async function (rid) {
+      var c = cfg();
+      if (!c.stt) return { ok: false, status: 0 };
+      try { var r = await timed(c.stt + '/ptr/' + encodeURIComponent(rid) + '.json', { cache: 'no-store' }, 15000); return { ok: r.ok, status: r.status, page: r.ok ? await r.json() : null }; }
+      catch (e) { return { ok: false, status: 0 }; }
+    },
     delLog: async function (rid) {
       var c = cfg();
       if (!c.stt) return { ok: false, status: 0 };
