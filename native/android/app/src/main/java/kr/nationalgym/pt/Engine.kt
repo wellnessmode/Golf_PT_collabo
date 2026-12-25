@@ -35,7 +35,7 @@ class Snap(
     val lv: Double = 0.0, val pk: Double = 0.0, val rms: Double = 0.0, val real: Long = 0, val now: Long = 0,
     // 아래는 알림과 워치가 쓴다
     val startAt: Long = 0, val endAt: Long = 0, val until: Long = 0,
-    val dead: Boolean = false, val gap: Long = 0, val backAt: Long = 0, val note: String = "", val mic: String = ""
+    val dead: Boolean = false, val gap: Long = 0, val backAt: Long = 0, val mic: String = ""
 )
 
 /**
@@ -57,7 +57,6 @@ class Engine(
     private var rid = ""
     private var mic = ""
     private var end = ""
-    private var note = ""
     private var startAt = 0L; private var endAt = 0L; private var until = 0L
     private var src: Source? = null
     private var label = ""; private var ext = false
@@ -84,25 +83,28 @@ class Engine(
     private val buf = ShortArray(Store.RATE * 4)
     private val zeros = ShortArray(Store.RATE)
 
-    /** 켠다. 마이크를 잡지 못하면 SourceError. 이미 같은 녹음이 켜져 있으면 시각과 마이크만 바꾸고, 끊겨 있으면 바로 다시 잡아 본다 */
-    fun start(rid: String, startAt: Long, endAt: Long, until: Long, mic: String) {
+    /**
+     * 켠다. 마이크를 잡지 못하면 SourceError. 이미 같은 녹음이 켜져 있으면 시각과 마이크만 바꾸고, 끊겨 있으면 바로 다시 잡아 본다.
+     * again 이면 끊기지 않았어도 마이크를 닫았다가 다시 연다(이어지고 있는데 빈 소리만 들어올 때).
+     */
+    fun start(rid: String, startAt: Long, endAt: Long, until: Long, mic: String, again: Boolean = false) {
         val now = clock.wall()
         val stopAt = if (until > now) until else now + MAX_MS
         if (on && this.rid == rid) {
             plan(startAt, endAt, stopAt)
             val same = mic == this.mic || mic != "" && mic == src?.id       // 새로 고른 것이 이미 쓰고 있는 마이크면 끊지 않는다
             this.mic = mic
-            if (same) kick(true) else swap()
+            if (!same || again && cut == "") swap() else kick(true)
             return
         }
         if (on) finish("user")
-        if (room() < ROOM_START) throw SourceError("err", "저장 공간이 부족합니다")
+        if (room() < ROOM_START) throw SourceError("disk", "저장 공간이 부족합니다")
         val s = open(mic)
         try {
             store.open(rid, startAt, endAt, stopAt)
-        } catch (e: Exception) { s.close(); throw SourceError("err", "저장 공간을 쓰지 못합니다") }
+        } catch (e: Exception) { s.close(); throw SourceError(if (e is IOException && Store.full(e)) "disk" else "err", "저장 공간을 쓰지 못합니다") }
         this.rid = rid; this.mic = mic; this.startAt = startAt; this.endAt = endAt; this.until = stopAt
-        on = true; end = ""; note = ""; cut = ""; cutAt = 0; byMute = false; gap = 0; backAt = 0
+        on = true; end = ""; cut = ""; cutAt = 0; byMute = false; gap = 0; backAt = 0
         pk = 0.0; rms = 0.0; win.clear(); real = 0
         refMono = 0; first = true; heard = false
         val m = clock.mono()
@@ -122,7 +124,7 @@ class Engine(
         if (!on) return
         val now = clock.wall()
         this.startAt = startAt; this.endAt = endAt; this.until = if (until > now) until else this.until
-        store.plan(this.startAt, this.endAt, this.until)
+        try { store.plan(this.startAt, this.endAt, this.until) } catch (e: IOException) { }      // 적지 못해도 켜져 있는 동안에는 새 시각을 따른다
         tell()
     }
 
@@ -185,9 +187,8 @@ class Engine(
         } catch (e: IOException) {
             // 저장 공간이 모자라거나 디스크가 말을 듣지 않는다. 소리를 쓸 수 없으니 끊긴 것이다.
             src?.close(); src = null
-            note = "disk"
             held = 0
-            lost("err", now)
+            lost(if (Store.full(e) || room() < ROOM_MIN) "disk" else "err", now)
             retryLater(m)
         }
         publish(now)
@@ -197,12 +198,12 @@ class Engine(
     private fun work(now: Long, m: Long) {
         if (m - roomAt >= 5_000L) {
             roomAt = m
-            if (src != null && room() < ROOM_MIN) { src?.close(); src = null; note = "disk"; lost("err", now); retryLater(m) }
+            if (src != null && room() < ROOM_MIN) { src?.close(); src = null; lost("disk", now); retryLater(m) }
         }
         var s = src
         if (s == null) {
             if (m < retryAt) return
-            if (room() < ROOM_MIN) { retryLater(m); return }
+            if (room() < ROOM_MIN) { lost("disk", now); retryLater(m); return }
             try { s = open(mic) } catch (e: SourceError) { lost(e.why, now); retryLater(m); return }
             val was = label
             take(s, m)
@@ -260,7 +261,7 @@ class Engine(
             store.mark(t, if (first) "start" else "back"); ref(m - (n - a) / Store.PER_MS, t)
             first = false
             gap = maxOf(0L, t - cutAt); backAt = now
-            cut = ""; cutAt = 0; byMute = false; note = ""; openMute = 0; backoff = 0; liveFrom = m
+            cut = ""; cutAt = 0; byMute = false; openMute = 0; backoff = 0; liveFrom = m
             measure(a, n, now)
             write(a, n, z.coerceAtMost(n - a), now)
             tell()
@@ -327,7 +328,7 @@ class Engine(
         return Snap(
             on, rid, cut, cutAt, end, i?.total ?: 0, i?.kept ?: 0, i?.marks ?: emptyList(), label, ext,
             level(pk), pk, rms, real, now, startAt, endAt, until,
-            on && cut == "" && clock.mono() - liveFrom >= DEAD_MS, gap, backAt, note, src?.id ?: ""
+            on && cut == "" && clock.mono() - liveFrom >= DEAD_MS, gap, backAt, src?.id ?: ""
         )
     }
 

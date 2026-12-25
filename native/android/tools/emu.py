@@ -198,9 +198,9 @@ def front():
     """아이콘을 누른 것처럼 앱을 앞으로"""
     sh('am start -n %s -a android.intent.action.MAIN -c android.intent.category.LAUNCHER' % ACT)
 def home(): key('KEYCODE_HOME'); time.sleep(1)
-def start(rid, mic='', until=4200, end=3000, begin=None):
+def start(rid, mic='', until=4200, end=3000, begin=None, again=False):
     n = phone_ms()
-    return P.js('return await T.start(%s);' % json.dumps({'rid': rid, 'startAt': begin or n, 'endAt': n + end * 1000, 'until': n + until * 1000, 'mic': mic}), 40)
+    return P.js('return await T.start(%s);' % json.dumps({'rid': rid, 'startAt': begin or n, 'endAt': n + end * 1000, 'until': n + until * 1000, 'mic': mic, 'again': again}), 40)
 def until(f, timeout, step=0.5):
     end = time.time() + timeout
     while time.time() < end:
@@ -473,8 +473,8 @@ def packs(rid, s):
 
 # ---------------------------------------------------------------- 끊김과 이어짐
 
-def cutcase(name, why, make, undo, hold, alert_text):
-    """앱이 뒤에 있는 동안 make 로 끊고 hold 초 뒤 undo 로 푼다. 때는 모두 폰의 시계로 잰다"""
+def cutcase(name, why, make, undo, hold, alert_text, slow=6):
+    """앱이 뒤에 있는 동안 make 로 끊고 hold 초 뒤 undo 로 푼다. 때는 모두 폰의 시계로 잰다. slow 초 안에 이어져야 한다"""
     s0 = rec(); a = phone_ms(); make()
     s = until(lambda: (lambda x: x if x['cut'] else None)(rec()), 15, 0.2)
     if not check(name + ': 끊김을 안다', s and s['cut'] == why and s['on'], '까닭 %s, 소리는 %.1f초 만에 끊김' % (s and s['cut'], ((s or {}).get('cutAt', a) - a) / 1000)):
@@ -489,7 +489,7 @@ def cutcase(name, why, make, undo, hold, alert_text):
     s2 = until(lambda: (lambda x: x if x['cut'] == '' and len(x['marks']) > len(s0['marks']) else None)(rec()), 30, 0.2)
     if not check(name + ': 저절로 이어짐', s2 and s2['on'], '푼 때부터 %.1f초 만에' % (((s2 or {'marks': [{'t': c}]})['marks'][-1]['t'] - c) / 1000)): return
     k = s2['marks'][-1]; prev = s2['marks'][-2]; gap = k['t'] - (prev['t'] + (k['o'] - prev['o']) / 16)
-    check(name + ': 표시(marks)', k['k'] == 'back' and abs(k['t'] - c) < 6000 and k['o'] == m['total'], '%d번째 샘플부터, 빠진 시간 %.1f초(끊은 때부터 푼 때까지 %.1f초)' % (k['o'], gap / 1000, (c - a) / 1000))
+    check(name + ': 표시(marks)', k['k'] == 'back' and abs(k['t'] - c) < slow * 1000 and k['o'] == m['total'], '%d번째 샘플부터, 빠진 시간 %.1f초(끊은 때부터 푼 때까지 %.1f초)' % (k['o'], gap / 1000, (c - a) / 1000))
     time.sleep(3); s3 = rec()
     check(name + ': 이어진 뒤에도 시각이 맞음', abs((k['t'] + (s3['total'] - k['o']) / 16) - s3['now']) < 1500 and s3['total'] > k['o'], '차이 %.0fms' % (k['t'] + (s3['total'] - k['o']) / 16 - s3['now']))
     check(name + ': 알림을 거둠', not alerts() and notes('rec')[0]['title'] == 'PT 수업 녹음 중', [x['title'] for x in notes()])
@@ -503,6 +503,7 @@ def cut():
     part('전화', cut_call)
     part('다른 녹음 앱', cut_rival)
     part('마이크 사용 끄기', cut_privacy)
+    part('저장 공간', cut_disk)
     part('끄기', cut_end, rid)
     part('시각 알림', cut_clock)
     part('화면 쪽이 꺼짐', cut_page)
@@ -536,8 +537,17 @@ def cut_privacy():
     if API < 31: return
     cutcase('마이크 사용 끄기(빠른 설정)', 'perm', lambda: sh('cmd sensor_privacy enable 0 microphone'), lambda: sh('cmd sensor_privacy disable 0 microphone'), 10, '앱을 열고 녹음 표시를 확인하세요.')
 
+def cut_disk():
+    """폰의 저장 공간을 정말로 채웠다가(20MB 만 남김) 비운다"""
+    room = lambda: int(sh('df -k /data | tail -1').split()[3]) // 1024
+    def fill(): a = room(); sh('fallocate -l %dM /data/local/tmp/fill' % (a - 20)); say('폰에 남은 공간 %dMB → %dMB' % (a, room()))
+    try: cutcase('저장 공간', 'disk', fill, lambda: sh('rm -f /data/local/tmp/fill'), 12, '폰의 저장 공간이 모자랍니다. 사진이나 동영상을 지우면 이어집니다.', 16)
+    finally: sh('rm -f /data/local/tmp/fill')
+
 def cut_end(rid):
-    front(); time.sleep(2); w = state(); r = rec(); same = lambda x: [x['on'], x['rid'], x['cut'], [[m['k'], m['o'], m['t']] for m in x['marks']]]
+    front(); time.sleep(2); s0 = rec(); a = phone_ms(); start(rid); time.sleep(1); same0 = len(rec()['marks']) == len(s0['marks']); r = start(rid, again=True); s = until(lambda: (lambda x: x if x['cut'] == '' and len(x['marks']) > len(s0['marks']) else None)(rec()), 10, 0.1); time.sleep(2); s1 = rec(); k = s1['marks'][-1]
+    check('이어지고 있을 때 다시 켜면 그대로, again 이면 마이크를 새로 엶', same0 and s and k['k'] == 'back' and s1['cut'] == '' and abs(k['t'] + (s1['total'] - k['o']) / 16 - s1['now']) < 1500, '빠진 시간 %.2f초, 켠 길 %s' % ((s1['now'] - s0['now'] - (s1['total'] - s0['total']) / 16) / 1000, [l.split(': ', 1)[-1] for t, l in logged(' mic ') if t > a]))
+    w = state(); r = rec(); same = lambda x: [x['on'], x['rid'], x['cut'], [[m['k'], m['o'], m['t']] for m in x['marks']]]
     check('앱을 열면 웹 화면이 아는 것과 녹음기의 것이 같음', same(w) == same(r), json.dumps(same(w)))
     s = ok('stop', {'rid': rid}); check('끊김을 겪은 녹음의 표시', [m['k'] for m in s['marks'] if m['k'] != 'sync'][:1] == ['start'] and s['total'] == disk(rid)[1], json.dumps([[m['k'], m['o']] for m in s['marks']]))
     time.sleep(1); check('끄면 표시도 사라짐', not notes(), [x['title'] for x in notes()])
@@ -627,7 +637,7 @@ def old():
 
 def page():
     for n, f in (('인터넷 없음', page_offline), ('처음 켜기', page_first), ('가려지지 않음', page_box), ('크기 바뀜', page_size), ('뒤로', page_back), ('밖으로', page_out), ('묻는 창', page_dialog),
-                 ('내보내기와 공유', page_save), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('저장 서버 부르기', page_api), ('화면이 새로 만들어짐', page_rebuilt), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('이번만 허용', page_once)):
+                 ('내보내기와 공유', page_save), ('자료의 사본', page_keep), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('저장 서버 부르기', page_api), ('화면이 새로 만들어짐', page_rebuilt), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('이번만 허용', page_once)):
         part(n, f)
         if not P.cur: raise RuntimeError('화면이 한 번도 열리지 않아 그만둠')
         part(n + ' 뒤', lambda: (front(), time.sleep(1), P.js('T.still = false; return 1;', 20)))
@@ -704,6 +714,28 @@ def page_save():
     r = pick(save, '보내기', lambda: (shot('11-share'), key('KEYCODE_BACK'), time.sleep(1), front())[1]); check('save: 보내기를 그만두면 cancel', r[0] and r[0].get('err') == 'cancel', json.dumps(r[0], ensure_ascii=False))
     res = []; th = threading.Thread(target=lambda: res.append(call('share', {'title': '제목', 'text': '글', 'url': 'https://example.com/'}, 90))); th.start(); time.sleep(4); key('KEYCODE_BACK'); time.sleep(1); front(); th.join(60); check('share 를 그만두면 cancel', res and res[0].get('err') == 'cancel', json.dumps(res, ensure_ascii=False))
     r = pick('T.dl = null; document.getElementById("dl").click(); return 1;', '폰에 저장', lambda: tap(rid='android:id/button1', wait=20)); time.sleep(2); f = sh('ls /sdcard/Download'); check('웹 화면의 내려받기 링크도 저장으로', '시험.txt' in f, f.replace('\n', ' '))
+    # 공유 창의 '복사'도 보낸 것이다. 창이 그것을 알려 주는 길은 판마다 다르다(12~14 는 창의 끝난 값, 15부터는 앱을 고른 것과 같은 길)
+    res = []; th = threading.Thread(target=lambda: res.append(call('share', {'title': '제목', 'text': '글', 'url': 'https://example.com/copy'}, 90))); th.start(); time.sleep(3)
+    b = until(lambda: next((x for x in ui() if x.get('text') == 'Copy' or x.get('content-desc', '').startswith('Copy')), None), 15); shot('11-share-text')
+    if b: press(b); th.join(30); check('share 에서 복사하면 보낸 것으로 답함', res and 'ok' in res[0], '%s · %s' % (json.dumps(res, ensure_ascii=False), b.get('resource-id'))); time.sleep(1); front()
+    else: fact('share 에서 복사', '이 판의 공유 창에서 복사 단추를 찾지 못함 %s' % [x.get('text') or x.get('content-desc') for x in ui() if x.get('text') or x.get('content-desc')][:30]); key('KEYCODE_BACK'); time.sleep(1); front(); th.join(60)
+KEEP = """
+T.mk = function (n, k) { var u = new Uint8Array(n), s = 7 * k; for (var i = 0; i < n; i++) { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; u[i] = s >> 16; } return u; };
+T.b64of = function (u) { return new Promise(function (ok) { var f = new FileReader(); f.onload = function () { ok(String(f.result).replace(/^[^,]*,/, '')); }; f.readAsDataURL(new Blob([u])); }); };
+T.keep = async function (name, u, part, stop) { for (var o = 0, n, end, r, t = performance.now(); !end && !(stop && o >= stop); o += n) { n = Math.min(part, u.length - o); end = o + n >= u.length; r = await NGNative.call('keep', { name: name, off: o, b64: n ? await T.b64of(u.subarray(o, o + n)) : '', end: end }); } return { size: r.size, ms: Math.round(performance.now() - t) }; };
+T.kept = async function (name, part, want) { var o = 0, x, b, bad = 0, t = performance.now(); do { x = await NGNative.call('kept', { name: name, off: o, len: part }); b = T.b64(x.b64); for (var i = 0; i < b.length; i++) if (b[i] !== want[o + i]) bad++; o += b.length; } while (b.length && o < x.size); return { size: x.size, got: o, bad: bad, at: x.at, ms: Math.round(performance.now() - t) }; };
+"""
+def page_keep():
+    """웹 앱이 맡기는 자료의 사본: 주고받기, 쓰다가 앱이 꺼짐, 지우기"""
+    free = int(sh('df -k /data | tail -1').split()[3]) * 1024; i = ok('info'); check('남은 저장 공간(info.free)', abs(i.get('free', 0) - free) < 200e6, '%s, 폰이 말하는 것 %d' % (i.get('free'), free))
+    P.js(KEEP + 'return 1;'); r = call('kept', {'name': 't-big', 'off': 0, 'len': 100}); check('둔 사본이 없으면 gone', r.get('err') == 'gone', r)
+    n = 3 * 1048576 + 5; w = P.js('return await T.keep("t-big", T.mk(%d, 1), 1048576);' % n, 60); k = P.js('return await T.kept("t-big", 1048576, T.mk(%d, 1));' % n, 60)
+    check('사본 3MB 를 1MB 씩 넣고 그대로 받음', w['size'] == n == k['size'] == k['got'] and k['bad'] == 0 and abs(k['at'] - phone_ms()) < 60000, '넣는 데 %dms, 받는 데 %dms, 다른 바이트 %d' % (w['ms'], k['ms'], k['bad']))
+    r = call('keep', {'name': 't-big', 'off': 5, 'b64': 'AAAA', 'end': True}); r2 = call('keep', {'name': '../t', 'off': 0, 'b64': 'AAAA', 'end': True}); check('자리나 이름이 틀리면 err', r.get('err') == r2.get('err') == 'err', [r, r2])
+    w = P.js('return await T.keep("t-big", T.mk(%d, 2), 786432, 1500000);' % n, 60); d = '/data/data/%s/files/keep' % PKG; a = sh('ls -l ' + d); old = P.cur; sh('kill -9 ' + pid(PKG)); time.sleep(2); b = sh('ls ' + d).split(); open_app(); P.js(KEEP + 'return 1;')
+    k = P.js('return await T.kept("t-big", 786432, T.mk(%d, 1));' % n, 60); check('새 사본을 쓰다가 앱이 꺼져도 앞의 사본이 그대로 남음', w['size'] == 1572864 and len(b) == 2 and k['size'] == k['got'] == n and k['bad'] == 0, '쓰다 만 것 %d바이트, 꺼진 뒤 파일 %s, 다시 연 뒤 다른 바이트 %d' % (w['size'], b, k['bad']))
+    w = P.js('return await T.keep("t-big", T.mk(%d, 3), 786432);' % (n + 9), 60); k = P.js('return await T.kept("t-big", 786432, T.mk(%d, 3));' % (n + 9), 60); b = sh('ls ' + d).split(); check('다시 쓰면 바뀌고 쓰다 만 것은 치움', k['size'] == n + 9 and k['bad'] == 0 and b == ['t-big'], b)
+    r = ok('keep', {'name': 't-big', 'off': 0, 'b64': '', 'end': True}); r2 = call('kept', {'name': 't-big', 'off': 0, 'len': 100}); check('빈 것으로 끝내면 지움', r == {'size': 0} and r2.get('err') == 'gone' and not sh('ls ' + d), [r, r2])
 def page_pick():
     """파일 고르기(백업 불러오기)"""
     x = list(map(int, re.findall(r'\d+', sh('wm size').splitlines()[-1]))); bar = x[1] - P.js('return innerHeight * devicePixelRatio;'); sz = x

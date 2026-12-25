@@ -28,9 +28,6 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-/** 다리에 돌려줄 오류. code 는 native/README.md 의 짧은 이름 */
-class Fail(val code: String, msg: String) : Exception(msg)
-
 /** 녹음기(:rec 프로세스). Engine 을 마이크 · 앞면 서비스 · 알림에 이어 준다 */
 object Recorder {
     private const val TAG = "ngpt"
@@ -136,13 +133,13 @@ object Recorder {
 
     // ---- 다리에서 부르는 것(바인더 실) ----
 
-    fun start(rid: String, startAt: Long, endAt: Long, until: Long, mic: String): Snap = synchronized(startLock) {
+    fun start(rid: String, startAt: Long, endAt: Long, until: Long, mic: String, again: Boolean): Snap = synchronized(startLock) {
         if (!Store.RID.matches(rid)) throw Fail("err", "rid")
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw Fail("perm", "마이크를 허용하지 않음")
         if (!visible) throw Fail("back", "앱이 화면에 없음")
         ready.await(10, TimeUnit.SECONDS)
         if (engine.snap.on && engine.snap.rid != rid) on { engine.stop("user") }      // 다른 수업이 켜져 있으면 끄고(소리는 남는다) 새로 켠다
-        if (!engine.snap.on || mic != asked) { asked = mic; Mics.choice.forget() }      // 새로 켜거나 마이크를 새로 골랐으면, 앞서 켜지지 않던 마이크도 다시 써 본다
+        if (!engine.snap.on || mic != asked || again) { asked = mic; Mics.choice.forget() }      // 새로 켜거나 마이크를 새로 골랐으면, 앞서 켜지지 않던 마이크도 다시 써 본다
         if (service == null) {
             // 앞면 서비스를 먼저 세운다. 이것이 있어야 화면을 끄거나 다른 앱으로 가도 마이크를 쓸 수 있다.
             val g = CountDownLatch(1); gate = g; upError = ""
@@ -151,7 +148,7 @@ object Recorder {
             if (service == null) throw Fail("back", "서비스를 켜지 못함: $upError")
         }
         try {
-            on { h.removeCallbacks(loop); engine.start(rid, startAt, endAt, until, mic); h.post(loop) }
+            on { h.removeCallbacks(loop); engine.start(rid, startAt, endAt, until, mic, again); h.post(loop) }
         } catch (e: SourceError) {
             if (!engine.snap.on) service?.let { service = null; it.done() }
             throw Fail(e.why, e.message ?: "")
@@ -253,7 +250,7 @@ object Recorder {
     fun json(s: Snap): JSONObject = JSONObject()
         .put("on", s.on).put("rid", s.rid).put("cut", s.cut).put("cutAt", s.cutAt).put("end", s.end).put("total", s.total).put("kept", s.kept)
         .put("marks", marks(s.marks)).put("label", s.label).put("ext", s.ext).put("lv", round(s.lv)).put("pk", round(s.pk)).put("rms", round(s.rms)).put("real", s.real).put("now", s.now)
-        .put("mic", s.mic).put("until", s.until).put("endAt", s.endAt).put("note", s.note)
+        .put("mic", s.mic).put("until", s.until).put("endAt", s.endAt)
 
     private fun round(v: Double) = Math.round(v * 1e6) / 1e6
 }

@@ -29,6 +29,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
     private var page: JavaScriptReplyProxy? = null
     private val files = Executors.newSingleThreadExecutor()
     private val packs = Executors.newSingleThreadExecutor()
+    private val keep = Keep(File(a.filesDir, "keep")) { a.filesDir.usableSpace }
     private var closed = false
 
     fun attach() {
@@ -94,6 +95,12 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
                 val off = x.getLong("off"); val (n, b) = Packer.pack(Recorder.dir(a), x.getString("rid"), off, x.getInt("len").coerceIn(0, PACK_MAX), a.cacheDir)
                 "{\"off\":$off,\"len\":$n,\"type\":\"${Packer.TYPE}\",\"b64\":\"${Base64.encodeToString(b, Base64.NO_WRAP)}\"}"
             } }
+            // 자료의 사본. 녹음기를 거치지 않고, 읽기와 같은 줄에서 차례대로 쓴다
+            "keep" -> files.execute { q.run { "{\"size\":${keep.put(x.getString("name"), x.getLong("off"), Base64.decode(x.optString("b64"), Base64.DEFAULT), x.optBoolean("end"))}}" } }
+            "kept" -> files.execute { q.run {
+                val off = x.getLong("off"); val p = keep.get(x.getString("name"), off, x.getInt("len"))
+                "{\"at\":${p.at},\"size\":${p.size},\"off\":$off,\"len\":${p.b.size},\"b64\":\"${Base64.encodeToString(p.b, Base64.NO_WRAP)}\"}"
+            } }
             "awake" -> { a.awake(x.optBoolean("on")); q.ok() }
             "open" -> { val u = x.optString("url"); if (Outside.open(a, u)) q.ok() else q.no("err", "열 수 없는 주소") }
             "share" -> {
@@ -130,6 +137,7 @@ class Bridge(private val a: MainActivity, private val web: WebView, private val 
         .put("notif", notif())
         // 설정 › 배터리에서 '제한됨'으로 둔 앱은 화면에서 사라지면 녹음 서비스가 꺼진다
         .put("bat", if (a.getSystemService(ActivityManager::class.java).isBackgroundRestricted) "limited" else "ok")
+        .put("free", a.filesDir.usableSpace.takeIf { it > 0 })                     // 폰에 남은 저장 공간(바이트). 재지 못하면(0) 넣지 않는다
         .put("batFree", a.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(a.packageName))
         .put("watch", JSONObject.NULL)
         .put("sdk", Build.VERSION.SDK_INT).put("web", WebViewCompat.getCurrentWebViewPackage(a)?.versionName ?: "")

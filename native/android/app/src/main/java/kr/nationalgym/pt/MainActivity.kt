@@ -356,14 +356,17 @@ class MainActivity : Activity() {
 
     fun awake(on: Boolean) { if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
-    /** 공유 창. 앱을 골랐으면 true, 그냥 닫았으면 false */
+    /**
+     * 공유 창. 앱을 골랐거나 복사했으면 true, 그냥 닫았으면 false.
+     * 복사한 것은 안드로이드 15부터는 앱을 고른 것과 같은 길로 알려 주고, 12~14 는 창이 '잘 끝남'으로 닫힌다. 그 앞의 판은 알 길이 없다.
+     */
     fun share(i: Intent, done: (Boolean) -> Unit) {
         val act = "$packageName.CHOSEN"
         var chosen = false
         val r = object : BroadcastReceiver() { override fun onReceive(c: Context, x: Intent) { chosen = true } }
         ContextCompat.registerReceiver(this, r, IntentFilter(act), ContextCompat.RECEIVER_NOT_EXPORTED)
         val pi = PendingIntent.getBroadcast(this, 7, Intent(act).setPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-        launch(Intent.createChooser(i, null, pi.intentSender)) { _, _ -> main.postDelayed({ try { unregisterReceiver(r) } catch (e: IllegalArgumentException) { }; done(chosen) }, 700) }
+        launch(Intent.createChooser(i, null, pi.intentSender)) { ok, _ -> main.postDelayed({ try { unregisterReceiver(r) } catch (e: IllegalArgumentException) { }; done(chosen || ok && Build.VERSION.SDK_INT in 31..34) }, 700) }
     }
 
     companion object { private const val BG = 0xFF0A0A0B.toInt() }
