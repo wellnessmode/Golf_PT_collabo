@@ -49,6 +49,7 @@ class Notes(private val c: Context) {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setGroup(REC)                                                     // 묶음 이름을 따로 두지 않으면 폰이 끊김 알림과 한 덩어리로 접어 흐르는 시간이 가려진다
             .setLocalOnly(true)                                                // 워치에는 끊김 알림만 넘긴다(표시는 워치 앱이 따로 보인다)
             .setRequestPromotedOngoing(true)                                   // 안드로이드 16부터: 상태 표시줄과 잠금 화면 위쪽에 크게
             .setContentIntent(tap())
@@ -78,7 +79,7 @@ class Notes(private val c: Context) {
             .setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6B00.toInt())
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_ERROR).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setWhen(System.currentTimeMillis()).setShowWhen(true).setAutoCancel(true).setContentIntent(tap())
+            .setWhen(System.currentTimeMillis()).setShowWhen(true).setAutoCancel(true).setContentIntent(tap()).setGroup("$ALERT-$kind")
             .build())
         android.util.Log.i("ngpt", "alert $kind $nth '$title' cut='${s.cut}'")
     }
