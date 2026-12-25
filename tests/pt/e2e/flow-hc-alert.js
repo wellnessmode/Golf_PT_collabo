@@ -65,7 +65,8 @@ require('./lib').flow('hc-alert', '진짜 워커 코드와 녹음 끊김 알림'
 
   step('수업 중 화면이 꺼진다');
   const sid = await t.startLesson(mid); await t.until(() => push('beat').length && push('beat')[0].ans, 5000, '첫 신호'); eq(push('beat')[0].ans, { ok: 1, sub: true }, '서버가 이 폰을 안다');
-  const run = push('beat')[0].push.run, h0 = Date.now(); await page.evaluate(() => window.__hide(true)); await t.until(async () => (await P.notes()).length, 9000, '앱이 스스로 띄움'); const mine = (await P.notes())[0];
+  const run = push('beat')[0].push.run, h0 = Date.now(); await page.evaluate(() => window.__hide(true)); await t.sleep(5600);   // 앱이 5초 뒤에 띄운다. 띄우는 사이에 목록을 자꾸 물으면 크로미움이 그 알림을 목록에서 빠뜨리는 일이 있다
+  await t.until(async () => (await P.notes()).length, 4000, '앱이 스스로 띄움'); const mine = (await P.notes())[0];
   await t.until(() => sent.length > 1, 9000, '서버가 알림을 보냄'); ok(sent[1].at - h0 > 5500 && sent[1].at - h0 < 9000, '몇 초 기다렸다가 보냈다', sent[1].at - h0);
   const s = sent[1], key = await page.evaluate(() => JSON.parse(localStorage.getItem('e2e_sub'))); eq([s.to, s.enc, s.ttl > 0 && s.ttl <= 120, s.by.ok, s.by.jwt.aud], ['e2e-2', 'aes128gcm', true, true, 'https://fcm.googleapis.com'], '이 폰의 새 주소로, 서명해서, 잠가서 보냈다');
   eq(s.by.key, key, '폰이 연결할 때 받은 그 열쇠로 서명했다'); ok(s.by.jwt.exp > Date.now() / 1000 && s.by.jwt.exp <= Date.now() / 1000 + 86400 && /^(https:|mailto:)/.test(s.by.jwt.sub), '서명의 기한과 보낸 곳', s.by.jwt);

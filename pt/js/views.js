@@ -221,23 +221,25 @@
   // 저장 서버가 2.0 판인지(PT 앱의 하루 횟수를 골프 앱과 따로 센다)
   function newServer() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Number(c.stt.v) >= 2); }
   // 업데이트한 폰에 한 번만 보이는 안내. 처음 쓰는 폰에는 나오지 않는다(처음 설정을 마칠 때 본 것으로 적는다).
-  // 2.0 의 안내를 이미 본 폰에는 2.1 에서 더해진 것(받아쓰기 비교)만, 그 기능이 있는 서버가 올라온 뒤에 보인다.
+  // 2.0 의 안내를 이미 본 폰에는 그 뒤에 더해진 것(MAI 받아쓰기, 받아쓰기 비교)만, 그것이 되는 서버가 올라온 뒤에 보인다.
   function cmpReady() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Array.isArray(c.stt.cmp) && c.stt.cmp.length); }
-  V.newsVer = function () { return cmpReady() ? NEWS : '2.0'; };
+  function maiOn() { return inL(sttSt().order, 'mai'); }
+  V.newsVer = function () { return cmpReady() || maiOn() ? NEWS : '2.0'; };
   function newsCard() {
-    var old = S.set.news !== '2.0' && S.set.news !== NEWS, cmp = cmpReady();
-    if (S.set.news === NEWS || (!old && !cmp) || !S.members.some(function (m) { return !m.sample; })) return '';
-    return '<section class="card news" id="news"><h2>' + (old ? '이번 업데이트에서 달라진 점' : '2.1에서 달라진 점') + '</h2><ol class="help">' + (!old ? '' :
+    var old = !inL(['2.0', '2.1', NEWS], S.set.news), cmp = cmpReady(), mai = maiOn();
+    if (S.set.news === NEWS || (!old && !cmp && !mai) || !S.members.some(function (m) { return !m.sample; })) return '';
+    return '<section class="card news" id="news"><h2>이번 업데이트에서 달라진 점</h2><ol class="help">' + (!old ? '' :
       '<li>수업이 끝나면 AI가 찾은 운동이 나옵니다. 오늘 한 운동이면 “맞음”, 아니면 “아님”을 누르세요. 맞음을 누른 운동만 회원에게 보입니다.</li>' +
       '<li>받아쓴 글이 부족하면 “말로 정리하기”를 누르고 오늘 한 운동을 30초쯤 말하세요. 그 말로 일지를 채웁니다.</li>' +
       '<li>내용이 비었거나 틀리게 나간 지난 일지는 그 수업을 열고 “일지 다시 고치기”를 누르면 고칠 수 있습니다. 회원에게 보낸 주소는 그대로입니다.</li>' +
       '<li>무선 마이크는 수업 전에 설정의 “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
-      (newSttOn() ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
+      (newSttOn() && !mai ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
+      (mai ? '<li>받아쓰기를 더 정확한 엔진(Microsoft MAI)으로 바꿨습니다. 새 동의서에 서명한 회원부터 씁니다. 수업을 시작할 때 서명을 한 번 더 받아 주세요.</li>' : '') +
       (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '') +
       '</ol><div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
   }
   V.newsCard = newsCard;
-  var NEWS = V.NEWS = '2.1';
+  var NEWS = V.NEWS = '2.2';
   // 오늘 화면 맨 위 숫자 4개: 오늘·이번 주(월요일부터)·이번 달 확정 수업, 담당 회원
   function statStrip() {
     var now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();

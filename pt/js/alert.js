@@ -380,7 +380,7 @@
       sams('아래 “갤럭시와 갤럭시워치”에') +
       (set() && lastBad() ? '<p class="hint warn-t">마지막 알림을 보내지 못했습니다' + (st.last.at ? '(' + esc(NG.U.mdw(st.last.at) + ' ' + NG.U.hm(st.last.at)) + ')' : '') + '. 시험 알림을 보내 확인하세요.</p>' : '') +
       (set() ? '<div class="btn-row">' + (live() ? '<button class="btn tonal" data-act="alertTest">시험 알림 보내기</button>' : '') + '<button class="btn ghost" data-act="alertOff">끄기</button></div>' +
-        (live() ? '<p class="hint" id="alert-try">' + (trial || '누른 뒤 10초 안에 화면을 끄세요. 워치를 차고 있으면 워치로도 옵니다.') + '</p>' : '')
+        (live() ? '<p class="hint" id="alert-try">' + (trial || '누른 뒤 10초 안에 화면을 끄세요. 워치를 차고 있으면 워치로도 올 수 있습니다.') + '</p>' : '')
         : look()[0] === 'ok' ? '<div class="btn-row"><button class="btn tonal" data-act="alertOn">켜기</button></div>' : '') +
       (phone() === 'android' ? gx + ip : ip + gx) +
       '<p class="hint">알림을 받으면 앱을 열어 “녹음 중” 표시를 확인하세요. 알림이 늦거나 오지 않을 수 있으니, 수업 중에는 이 앱 화면을 켜 둡니다.</p></section>';

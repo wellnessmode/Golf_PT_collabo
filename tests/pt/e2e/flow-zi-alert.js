@@ -52,7 +52,7 @@ require('./lib').flow('zi-alert', '녹음 끊김 알림', phone.opt(), async (t)
   await page.evaluate(() => { window.__did = []; window.__hide(true); }); await t.until(() => push('hid').length, 5000, '끊김을 알림');
   const did = await page.evaluate(() => window.__did); ok(did[0] === 'beacon hid' && did.indexOf('cut') > 0 && did.indexOf('save') > 0 && did.filter((x) => x === 'beacon hid').length === 1, '녹음을 끊고 저장하는 일보다 먼저, 한 번만 나간다', did);
   eq([last('hid').n, last('hid').why, last('hid').run, push('hid')[0].host], [1, 'hide', run, ''], '맡겨 보낸 것(sendBeacon)이 그대로 닿았다');
-  await t.until(async () => (await notes()).length, 9000, '안드로이드에서 앱이 스스로 띄움'); let l = await notes(); eq(l.map((n) => [n.title, n.body, n.tag, n.data.local]), [[CUT.title, CUT.body, 'rec-' + run, true]], '서버와 같은 글과 꼬리표'); const quiet = push().length;
+  await t.sleep(5400); await t.until(async () => (await notes()).length, 4000, '안드로이드에서 앱이 스스로 띄움'); let l = await notes(); eq(l.map((n) => [n.title, n.body, n.tag, n.data.local]), [[CUT.title, CUT.body, 'rec-' + run, true]], '서버와 같은 글과 꼬리표'); const quiet = push().length;
   await deliver('cut', Object.assign({ tag: 'rec-' + run }, CUT)); l = await notes(); eq(l.map((n) => [n.title, n.tag, n.data]), [[CUT.title, 'rec-' + run, { kind: 'cut', url: t.app + '#rec' }]], '서버의 알림이 그 자리를 바꾼다(두 개가 되지 않는다)'); eq(await lastShown(), [CUT.title, false, false], '방금 울린 것을 바꿀 때는 다시 울리지 않는다');
   await deliver('cut', Object.assign({ tag: 'rec-' + run }, CUT)); eq(await lastShown(), [CUT.title, false, true], '두 번째 알림은 다시 울린다'); eq([push().length, (await notes()).length], [quiet, 1], '숨은 동안에는 신호를 보내지 않는다');
 
