@@ -150,7 +150,7 @@ self.addEventListener('push', function (e) {
   // 보이는 창에만 묻는다. 화면이 꺼졌거나 다른 앱으로 넘어간 때(보통의 경우)는 기다리지 않고 바로 띄운다
   e.waitUntil(Promise.all([kind === 'test' ? [] : wins().then(function (l) { return ask(l.filter(seen), 700); }), notes(opt.tag)]).then(function (r) {
     // 화면을 보고 있고 녹음도 잘 되고 있으면 늦게 온 알림이다: 소리 없이 띄웠다가 바로 치운다
-    late = r[0].some(function (w) { return w.fine && seen(w.c); });
+    late = r[0].some(function (w) { return w.fine; });
     if (late) { opt.silent = true; opt.renotify = opt.requireInteraction = false; }
     // 안드로이드에서 앱이 방금 스스로 띄운 같은 알림이 있으면 소리 없이 바꿔 놓기만 한다(두 번 울리지 않게)
     if (r[1].some(function (o) { return o.data && o.data.local && Date.now() - o.data.at < 15000; })) opt.renotify = false;

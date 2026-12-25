@@ -143,6 +143,9 @@ async function lesson(o) {
     await S.adv(65000);
     assert.strictEqual(max, 1); assert(S.ops('beat').length >= 5);
     S.net = 'down'; S.sent = []; await S.adv(30000); assert.strictEqual(S.ops('beat').length, 3); assert.strictEqual(S.sent.length, 3, '실패해도 조용히 다음 차례를 기다린다');
+    // 기다리는 한도를 둘 수 없는 옛 폰: 답이 25초 만에 와도 겹치지 않고, 온 뒤에는 이어서 보낸다
+    const T = await lesson(); delete T.box.AbortController; open = max = 0; T.box.fetch = (u, i) => { open++; max = Math.max(max, open); T.sent.push(JSON.parse(i.body)); return new Promise((_, no) => { T.box.setTimeout(() => { open--; no(new Error('늦은 실패')); }, 25000); }); };
+    await T.adv(90000); assert.strictEqual(max, 1); assert(T.ops('beat').length >= 3 && T.ops('beat').length <= 4, String(T.ops('beat').length));
     ok('답이 오지 않아도 신호는 겹치지 않고, 실패는 조용히 넘긴다');
   }
 
