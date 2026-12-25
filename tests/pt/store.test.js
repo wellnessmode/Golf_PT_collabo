@@ -176,6 +176,35 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   assert.strictEqual(M.consentTimeRule({ consent: { v: 1 } }), true);
   ok('sttNewOk: 4판 이상 동의만 새 받아쓰기 업체로 보낸다');
 
+  // ---------- 5판(Microsoft·OpenRouter) ----------
+  (function () {
+    const cs = (v, o) => ({ consent: Object.assign({ rec: true, auto: true, at: T0 }, v ? { v: v } : {}, o) }), vs = [0, 2, 3, 4, 5, 6];
+    assert.strictEqual(L.CONSENT_VER, 5);
+    assert.deepStrictEqual([null, undefined, {}, { consent: null }].map(M.sttMaiOk), [false, false, false, false]);
+    assert.deepStrictEqual(vs.map((v) => M.sttMaiOk(cs(v))), [false, false, false, false, true, true]);
+    // 녹음 구간에 적어 두는 값: 그 회원이 서명한 문구에 적힌 업체까지만
+    assert.deepStrictEqual(vs.map((v) => M.sttEng(cs(v))), ['groq', 'groq', 'groq', '', 'v5', 'v5']);
+    assert.deepStrictEqual([M.sttEng(null), M.sttEng({ consent: null })], ['groq', 'groq']);
+    // 서명하기 전에 녹음을 시작한 소리는, 앱을 다시 연 뒤에 넘어와도 그때의 판(was)을 따른다. 앞선 판을 적어 두지 않은 예전 동의는 지금 판
+    const re = (v, was) => cs(v, { was: was }), old = T0 - 1;
+    assert.deepStrictEqual([[re(5, 4), old], [re(5, 3), old], [re(5, 0), old], [re(5, 5), old], [re(5, 4), T0], [re(5, 4)], [cs(4), old], [re(3, 5), old]].map((x) => M.sttEng(x[0], x[1])), ['', 'groq', 'groq', 'v5', 'v5', 'v5', '', 'groq']);
+    // 4판으로 하던 것은 5판이 나와도 하나도 멈추지 않는다
+    assert.deepStrictEqual([M.sttNewOk(cs(4)), M.liveLogOk(cs(4)), M.recOk(cs(4)), M.consentTimeRule(cs(4)), M.consentOld(cs(4)), M.consentOld(cs(5))], [true, true, true, false, true, false]);
+    ok('sttMaiOk·sttEng: 5판 동의만 새 차례(v5)로, 4판은 지금 엔진(빈 값), 그 앞은 Groq 로만');
+
+    // 새 문구로 서명하면 받아쓰기가 나아지는 회원인가: 서버에 그 엔진이 정말 있을 때만 그렇다
+    const gain = (st) => vs.map((v) => (M.sttGain(cs(v), st) ? 1 : 0)).join(''), E = ['scribe', 'groq'], N = ['groq'];
+    assert.strictEqual(gain(null), '000000'); assert.strictEqual(gain({}), '000000');
+    assert.strictEqual(gain({ engines: N, order: ['large', 'turbo'] }), '000000');                       // Groq 뿐인 서버
+    assert.strictEqual(gain({ engines: E }), '111000');                                                   // 차례를 모르는 2.x 서버: 지금처럼 3판까지만
+    assert.strictEqual(gain({ engines: E, order: ['scribe', 'large', 'turbo'] }), '111000');              // MAI 가 없으면 4판 회원에게 묻지 않는다
+    assert.strictEqual(gain({ engines: E, order: ['mai', 'scribe', 'large', 'turbo'] }), '111100');
+    assert.strictEqual(gain({ engines: N, order: ['mai', 'large'] }), '111100');
+    assert.strictEqual(gain({ engines: N, order: ['scribe', 'large'] }), '111100');                       // ElevenLabs 를 OpenRouter 로만 부르는 서버: 4판 회원은 Groq 로만 받아쓰고 있다
+    assert.deepStrictEqual([null, { consent: null }, cs(3, { rec: false })].map((m) => M.sttGain(m, { engines: E, order: ['mai'] })), [false, false, false]);
+    ok('sttGain: 새 문구가 실제로 쓸모 있는 회원에게만 다시 서명을 권한다');
+  })();
+
   // ---------- addTx ----------
   reset();
   await M.putMember({ id: 'm1', name: '김회원', consent: { v: 4, rec: true, auto: true, at: T0 }, nextPlan: null });

@@ -178,6 +178,22 @@
   M.consentVer = function (m) { return m && m.consent ? (m.consent.v || 1) : 0; };
   // 새 받아쓰기 업체(4판 문구에 적힌 업체)로 녹음을 보내도 되는지. 4판보다 앞선 문구로 서명한 회원의 녹음은 기존 업체로만 보낸다.
   M.sttNewOk = function (m) { return M.consentVer(m) >= 4; };
+  // Microsoft MAI(OpenRouter 를 거쳐 감)로 보내도 되는지: 그 업체들이 적힌 5판 문구로 서명한 회원만
+  M.sttMaiOk = function (m) { return M.consentVer(m) >= 5; };
+  // 녹음 구간에 적어 두는 받아쓰기 길. 녹음할 때의 동의로 정하고 나중에 바꾸지 않는다: 'v5' 서버가 정한 차례(MAI 부터) · '' 4판까지의 길(ElevenLabs, Groq) · 'groq' Groq 로만
+  // at = 녹음을 시작한 때. 지금 동의서에 서명하기 전에 시작한 녹음은 그때의 판(consent.was)을 따른다: 앱이 다시 열린 뒤에야 앞선 녹음이 넘어올 수도 있어서 동의에 함께 적어 둔다
+  M.sttEng = function (m, at) {
+    var c = m && m.consent, v = M.consentVer(m);
+    if (c && at < c.at && c.was >= 0) v = Math.min(v, c.was);
+    return v >= 5 ? 'v5' : v >= 4 ? '' : 'groq';
+  };
+  // 새 문구로 다시 서명하면 더 정확한 받아쓰기를 쓰게 되는 회원인가. st = 저장 서버가 알려 준 받아쓰기 상태(AI.caps().stt): 그 엔진이 서버에 정말 있을 때만 다시 서명을 권한다
+  M.sttGain = function (m, st) {
+    function on(l, k) { return Array.isArray(l) && l.indexOf(k) >= 0; }
+    if (!st || !M.recOk(m) || M.sttMaiOk(m)) return false;
+    var el = on(st.engines, 'scribe'), or = on(st.order, 'scribe');   // el = ElevenLabs 를 직접 부르는 서버(4판 회원도 이미 쓴다), or 만 있으면 OpenRouter 로만 부르는 서버
+    return on(st.order, 'mai') || (M.sttNewOk(m) ? or && !el : or || el);
+  };
   M.consentOld = function (m) { return !!(m && m.consent && M.consentVer(m) < L.CONSENT_VER); };
   // 녹음에 동의한 회원인가(판은 상관없다). 아니면 이 회원에 관한 것은 받아쓰기·AI 업체로 아무것도 보내지 않는다.
   M.recOk = function (m) { return !!(m && m.consent && m.consent.rec); };

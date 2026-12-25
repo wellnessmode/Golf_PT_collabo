@@ -109,7 +109,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; text-align: l
 @keyframes pulse { 50% { opacity: .35; } }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--tx-3); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
-.conn + .legend, .legend + .hint { margin-top: 10px; }
+.conn + .legend, .conn ~ .hint + .legend, .conn ~ .hint + .conn, .legend + .hint { margin-top: 10px; }
 
 /* ---------- 줄 목록 ---------- */
 .rows { border-top: 1px solid var(--line); }

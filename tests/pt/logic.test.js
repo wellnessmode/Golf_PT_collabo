@@ -2113,7 +2113,9 @@ test('옛 함수: normalizeAi 는 1.x 모양 그대로, 말로 기록·이름 �
   eq(n.exercises[0].sets, [{ w: 40, r: 12, done: true }]); ok(!n.exercises[0].need); eq([n.summary, n.coaching, n.next.items[0].sets], ['요약', '하나', 3]);
   eq(L.parseVoice('벤치프레스 60킬로 10회 3세트 하고 랫풀다운 45키로 12개 세 세트').map((x) => [x.name, x.sets.length, x.sets[0].w, x.sets[0].r]), [['벤치프레스', 3, 60, 10], ['랫풀다운', 3, 45, 12]]);
   [['푸시업', '푸쉬업'], ['자전거', '실내 사이클'], ['트라이셉 푸시다운', '트라이셉 푸쉬다운'], ['러닝머신', '러닝머신'], ['렛풀다운', '랫풀다운']].forEach(([a, b]) => eq(L.matchExercise(a).n, b));
-  eq(L.CONSENT_VER, 4); ok(L.CONSENT_LEAD);
+  eq(L.CONSENT_VER, 5); ok(L.CONSENT_LEAD);
+  // 5판 문구에 적힌 업체로만 가는 엔진들(이 밖의 것이 든 서버 차례는 쓰지 않는다)
+  eq(L.CONSENT_ENG.map((id) => L.STT_ENG.filter((e) => e.id === id)[0].co), ['Microsoft', 'ElevenLabs', 'Groq', 'Groq']);
 });
 test('말로 기록: 목록에 없는 운동도 새 운동으로 받고, 비슷한 다른 운동으로 바꾸지 않고, 숫자 없이 부른 운동도 남긴다', () => {
   const v = (t) => L.parseVoice(t).map((x) => x.name + (L.setsSummary(x) ? ' ' + L.setsSummary(x) : '') + (x.known ? '' : ' ?')), one = (t, w) => eq(v(t), w, t);
