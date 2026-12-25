@@ -157,6 +157,20 @@ class EngineTest {
         eng.kick(true); run(1_000); assertEquals("", eng.snap.cut); assertEquals(2, mics.size)
     }
 
+    @Test fun `끊겨 있을 때 같은 녹음을 다시 켜면 마이크를 되찾는다`() {
+        start(); run(5_000); mics[0].mute("busy"); mics[0].flag = "busy"; run(5_000); start(); run(1_000)
+        assertEquals("", eng.snap.cut); assertEquals(2, mics.size); assertEquals(listOf("start", "back"), eng.snap.marks.map { it.k })
+        start(); run(1_000); assertEquals("이어지고 있으면 건드리지 않는다", 2, mics.size)
+    }
+
+    @Test fun `녹음 중에 다른 마이크를 고르면 바꾸고, 이미 쓰고 있는 것을 고르면 끊지 않는다`() {
+        start(); run(5_000)
+        eng.start("a", t0, t0 + 3_000_000L, time.w + 3_600_000L, "m"); run(1_000)
+        assertEquals(1, mics.size); assertEquals(listOf("start"), eng.snap.marks.map { it.k }); assertEquals("", eng.snap.cut)
+        eng.start("a", t0, t0 + 3_000_000L, time.w + 3_600_000L, "n"); assertEquals("route", eng.snap.cut); run(1_000)
+        assertEquals(2, mics.size); assertEquals(listOf("start", "back"), eng.snap.marks.map { it.k }); assertEquals("", eng.snap.cut)
+    }
+
     @Test fun `정한 시각이 되면 스스로 끈다`() {
         start(until = 30_000); run(40_000)
         assertFalse(eng.snap.on); assertEquals("until", eng.snap.end); assertTrue(eng.snap.total in 29_800L * 16..30_000L * 16); assertTrue(mics[0].closed)

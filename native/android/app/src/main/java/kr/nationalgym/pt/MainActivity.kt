@@ -313,11 +313,14 @@ class MainActivity : Activity() {
 
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private val asks = ArrayDeque<Pair<String, (Boolean) -> Unit>>()
-    fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    private var askAt = 0L
+    private var refused = false                                      // 묻기 전에 이미 한 번 거절한 적이 있는가
+    fun has(p: String) = (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED).also { if (it) shut(p, false) }
     /** 아직 한 번도 묻지 않았는가 */
     fun never(p: String) = !has(p) && !prefs.getBoolean("asked:$p", false)
-    /** 물으면 창이 뜨는가(두 번 거절하면 더는 뜨지 않는다) */
-    fun askable(p: String) = !has(p) && (never(p) || shouldShowRequestPermissionRationale(p))
+    /** 물으면 창이 뜨는가. 두 번 거절했거나 폰 설정에서 꺼 두면 뜨지 않는데, 폰이 알려 주지 않아 물어본 결과로 안다('이번만 허용'이 끝난 것과 헷갈리지 않게) */
+    fun askable(p: String) = !has(p) && !prefs.getBoolean("shut:$p", false)
+    private fun shut(p: String, on: Boolean) { if (prefs.getBoolean("shut:$p", false) != on) prefs.edit().putBoolean("shut:$p", on).apply() }
 
     /** 허용을 묻는다. 창은 한 번에 하나만 뜨므로 줄을 세운다 */
     fun allow(p: String, done: (Boolean) -> Unit) {
@@ -329,11 +332,15 @@ class MainActivity : Activity() {
         while (asks.isNotEmpty() && has(asks.first().first)) asks.removeFirst().second(true)
         val p = asks.firstOrNull()?.first ?: return
         prefs.edit().putBoolean("asked:$p", true).apply()
+        askAt = SystemClock.elapsedRealtime(); refused = shouldShowRequestPermissionRationale(p)
         requestPermissions(arrayOf(p), 1)
     }
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
         val q = asks.removeFirstOrNull() ?: return
-        q.second(has(q.first))
+        val ok = has(q.first)
+        // 두 번째로 거절했거나, 창이 뜨지도 않고 거절되었다(사람이 창을 읽고 닫는 데는 이보다 오래 걸린다). 빈 답은 묻다가 취소된 것이다
+        if (!ok && r.isNotEmpty()) shut(q.first, !shouldShowRequestPermissionRationale(q.first) && (refused || SystemClock.elapsedRealtime() - askAt < 1_500))
+        q.second(ok)
         request()
     }
 

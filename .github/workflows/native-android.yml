@@ -1,7 +1,8 @@
 # 설치형 PT 앱(갤럭시 폰 · 갤럭시워치) 만들기와 시험.
 #   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
 #   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
-#   - 커밋 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(10~13 · 15 · 16의 뒤 판 · 17) 시험도 한다.
+#   - 맨 위 커밋의 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(10~13 · 15 · 16의 뒤 판 · 17) 시험도,
+#     [app] 이 있으면 진짜 수업일지 화면(pt/)으로 수업 하나를 끝까지 돌리는 시험(native/e2e)도 한다.
 name: Native Android (build & test)
 
 on:
@@ -9,6 +10,7 @@ on:
     paths:
       - 'native/android/**'
       - 'native/shared/**'
+      - 'native/e2e/**'
       - '.github/workflows/native-android.yml'
   workflow_dispatch:
 
@@ -121,6 +123,24 @@ jobs:
           name: trial-apk
           path: native/android
       - run: bash native/android/tools/emulator.sh ${{ matrix.api }} keep 50
+
+  app:
+    name: 진짜 화면 ${{ matrix.api }}
+    needs: build
+    if: contains(github.event.head_commit.message, '[app]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh ${{ matrix.api }} app 5
 
   wide:
     name: 다른 판 ${{ matrix.api }} ${{ matrix.part }}

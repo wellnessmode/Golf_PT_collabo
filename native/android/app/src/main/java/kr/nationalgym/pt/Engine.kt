@@ -84,13 +84,15 @@ class Engine(
     private val buf = ShortArray(Store.RATE * 4)
     private val zeros = ShortArray(Store.RATE)
 
-    /** 켠다. 마이크를 잡지 못하면 SourceError. 이미 같은 녹음이 켜져 있으면 시각과 마이크만 바꾼다 */
+    /** 켠다. 마이크를 잡지 못하면 SourceError. 이미 같은 녹음이 켜져 있으면 시각과 마이크만 바꾸고, 끊겨 있으면 바로 다시 잡아 본다 */
     fun start(rid: String, startAt: Long, endAt: Long, until: Long, mic: String) {
         val now = clock.wall()
         val stopAt = if (until > now) until else now + MAX_MS
         if (on && this.rid == rid) {
             plan(startAt, endAt, stopAt)
-            if (mic != this.mic) { this.mic = mic; swap() }
+            val same = mic == this.mic || mic != "" && mic == src?.id       // 새로 고른 것이 이미 쓰고 있는 마이크면 끊지 않는다
+            this.mic = mic
+            if (same) kick(true) else swap()
             return
         }
         if (on) finish("user")

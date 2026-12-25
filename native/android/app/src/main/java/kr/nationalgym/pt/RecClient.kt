@@ -10,6 +10,7 @@ import android.os.Parcel
 import android.os.RemoteException
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /** 화면 쪽 프로세스에서 녹음기(:rec)를 부르고 소식을 듣는다 */
 class RecClient(private val c: Context, private val heard: (ev: String, d: String) -> Unit) {
@@ -49,7 +50,7 @@ class RecClient(private val c: Context, private val heard: (ev: String, d: Strin
         throw Fail("err", "녹음기가 답하지 않음")
     }
 
-    fun run(f: () -> Unit) { if (!closed) io.execute(f) }
+    fun run(f: () -> Unit) { if (!closed) try { io.execute(f) } catch (e: RejectedExecutionException) { } }      // 막 닫힌 때
 
     fun front(on: Boolean) {
         front = on
