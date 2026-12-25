@@ -36,7 +36,22 @@ class AlertsTest {
 
     @Test fun `다시 끊기면 처음부터 센다`() { go(1) { s() }; go(5) { s(cut = "call") }; go(5) { s() }; go(5) { s(cut = "busy") }; assertEquals(3, log.size); assertTrue(log[2].endsWith("cut1")) }
 
-    @Test fun `소리 없음은 한 번만, 소리가 나면 지운다`() { go(1) { s() }; go(100) { s(dead = true) }; go(2) { s() }; go(3) { s(dead = true) }; assertEquals(listOf("1s dead1", "101s -dead", "103s dead1"), log) }
+    @Test fun `소리 없음도 끊김처럼 세 번, 소리가 나면 지우고 처음부터`() {
+        go(1) { s() }; go(300) { s(dead = true) }; go(2) { s() }; go(5) { s(dead = true) }
+        assertEquals(listOf("4s dead1", "66s dead2", "186s dead3", "301s -dead", "306s dead1"), log)
+    }
+
+    @Test fun `10분째에 송신기가 꺼지면 11분, 12분, 14분에 알린다`() {
+        go(3000) { s(dead = m >= 660_000) }; assertEquals(listOf(11L, 12L, 14L), log.map { it.substringBefore('s').toLong() / 60 })
+    }
+
+    @Test fun `알림의 글`() {
+        fun w(k: String, cut: String = "") = Alerts.words(k, s(cut = cut)).toList()
+        assertEquals(listOf("수업 시간이 끝났습니다", "앱을 열어 수업을 종료하세요. 녹음은 아직 켜져 있습니다."), w(Alerts.END))
+        for (c in listOf("call", "busy", "perm", "err")) assertEquals("멈춰 있으면 켜져 있다고 하지 않는다", listOf("수업 시간이 끝났습니다", "앱을 열어 수업을 종료하세요."), w(Alerts.END, c))
+        assertEquals(listOf("녹음이 켜지지 않았습니다", "앱을 여세요. 열면 녹음을 시작합니다."), w(Alerts.MISS))
+        assertEquals("통화가 끝나면 이어서 녹음합니다. 이어지지 않으면 앱을 여세요.", w(Alerts.CUT, "call")[1]); assertEquals("앱을 열고 녹음 표시를 확인하세요.", w(Alerts.CUT)[1])
+    }
 
     @Test fun `끝날 시각은 한 번만, 연장하면 다시`() {
         val e1 = w0 + 10_000; val e2 = w0 + 60_000

@@ -241,14 +241,14 @@ class Store(private val root: File, private val pieceLen: Long = 960_000L) {
 
     /** 마지막 소리에서 keepMs 가 지난 녹음을 지운다. 지운 rid 를 돌려준다 */
     @Synchronized fun purge(now: Long, keepMs: Long = KEEP_MS): List<String> {
-        val old = recs.values.filter { r ->
-            if (r === cur) return@filter false
-            val t = if (r.marks.isEmpty()) r.dir.lastModified() else maxOf(t1(r), r.endT)
-            now - t > keepMs
-        }.map { it.rid }
+        val old = recs.values.filter { it !== cur && now - lastAt(it) > keepMs }.map { it.rid }
         old.forEach { drop(it) }
         return old
     }
+    private fun lastAt(r: Rec) = if (r.marks.isEmpty()) r.dir.lastModified() else maxOf(t1(r), r.endT)
+
+    /** 다음에 purge 를 부를 때(가장 오래된 녹음을 지울 때). 지울 녹음이 없으면 null */
+    @Synchronized fun due(keepMs: Long = KEEP_MS): Long? = recs.values.filter { it !== cur }.minOfOrNull { lastAt(it) + keepMs + 1 }
 
     companion object {
         /**

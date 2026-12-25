@@ -142,6 +142,8 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
     /** 마지막 소식을 들은 때(mono) */
     @Synchronized fun news() = heard
     @Synchronized fun on() = face() != Face.NONE
+    /** 폰이 통화하느라 멈췄는가 */
+    @Synchronized fun calling() = w?.let { it.s == "cut" && it.why == "call" } == true
 
     /** 지금 보일 것. dim 은 어두운 화면(1분에 한 번만 그린다): 초를 보이지 않는다 */
     @Synchronized fun look(dim: Boolean = false): Look {

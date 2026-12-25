@@ -42,6 +42,7 @@
 <script>
 (function (g) {
   'use strict';
+  g.NG = g.NG || {};   // 웹 앱이 정말로 열렸다는 표. 앱은 이것이 없으면 서버의 오류 글로 보고 안내를 띄운다
   var N = g.NGNative, $ = function (id) { return document.getElementById(id); };
   var q = new URLSearchParams(location.search), rid = q.get('rid') || 'selftest';
   var T = g.T = { born: Date.now(), id: Math.random().toString(36).slice(2, 8), ev: [], tick1: [], tick4: [], life: [], last: null };

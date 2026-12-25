@@ -271,8 +271,9 @@ class Engine(
             first = false
             val t = now - n / Store.PER_MS
             store.mark(t, "start"); ref(m - n / Store.PER_MS, t)
-        } else {
+        } else if (n < buf.size) {
             // 시계로 잰 만큼 소리가 들어오지 않았으면 그 사이가 빠진 것이다(폰이 멈칫했거나 소리 장치가 흘렸다).
+            // buf 를 가득 채웠으면 마이크에 아직 쌓인 것이 있다. 마저 읽기 전에 견주면 빠지지 않은 소리를 빠졌다고 적는다.
             val due = (m - refMono) * Store.PER_MS - (store.total() + held + n - refO)
             val turned = abs((now - refWall) - (m - refMono)) > 1_000L
             if (due > Store.RATE || due < -Store.RATE || turned) {

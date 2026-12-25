@@ -18,7 +18,7 @@ def tree(apk):
         if m and out: out[-1][2][m[1]] = m[2] if m[2] is not None else m[3]
     return out
 
-NEED = {'INTERNET', 'ACCESS_NETWORK_STATE', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MICROPHONE', 'WAKE_LOCK', 'POST_NOTIFICATIONS', 'POST_PROMOTED_NOTIFICATIONS', 'VIBRATE', 'CAMERA'}
+NEED = {'INTERNET', 'ACCESS_NETWORK_STATE', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MICROPHONE', 'WAKE_LOCK', 'RECEIVE_BOOT_COMPLETED', 'POST_NOTIFICATIONS', 'POST_PROMOTED_NOTIFICATIONS', 'VIBRATE', 'CAMERA'}
 def look(apk, pkg, name):
     t = tree(apk); one = lambda n: [x[2] for x in t if x[1] == n]
     m, a = one('manifest')[0], one('application')[0]

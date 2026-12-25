@@ -11,5 +11,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         if (getProcessName().endsWith(":rec")) Recorder.init(this)
+        // 소리를 줄이다가(Packer) 화면 쪽이 꺼지면 회원의 목소리가 든 파일이 남는다. 줄이는 일은 이 프로세스에서만 하므로 막 켜진 지금은 모두 남은 것이다
+        else if (getProcessName() == packageName) cacheDir.listFiles { f -> f.name.startsWith("pack") }?.forEach { it.delete() }
     }
 }

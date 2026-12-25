@@ -55,7 +55,7 @@ android {
         disable += setOf(
             "SetTextI18n", "HardcodedText",                                     // 한국어 하나만 쓴다
             "GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi",   // 판은 사람이 정해서 올린다
-            "StaticFieldLeak"
+            "StaticFieldLeak", "UseKtx"
         )
     }
     packaging { resources.excludes += setOf("META-INF/**", "kotlin/**", "DebugProbesKt.bin") }

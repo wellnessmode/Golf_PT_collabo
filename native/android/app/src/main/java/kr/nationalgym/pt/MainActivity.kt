@@ -45,6 +45,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
@@ -63,10 +64,13 @@ class MainActivity : Activity() {
     private var cover: View? = null                                  // 웹 화면 대신 보이는 안내(인터넷 없음 따위)
     private var url = Places.HOME                                    // 다시 열 때 갈 곳
     private var places: List<Place> = Places.LIVE
-    private var failed = false                                       // 이번에 연 문서가 오류로 끝났는가
+    private var failed = false                                       // 이번에 연 문서가 오류로 끝났는가(인터넷 없음 따위)
+    private var wrong = false                                        // 문서는 열렸는데 우리 웹 앱이 아니다(서버의 오류 글)
     private var fresh = true                                         // 첫 문서가 아직 열리지 않았다(그 앞의 기록은 버린다)
     private val gone = ArrayDeque<Long>()                            // 웹뷰가 죽은 때들
     private val main = Handler(Looper.getMainLooper())
+
+    private val news = { rec.renew() }                               // 워치에 대해 아는 것이 달라졌다. 웹 화면은 state 소식을 받고 info 를 다시 물으면 된다
 
     /** 화면에 보이는가(허용을 묻는 창이 위에 떠 있어도 보이는 것으로 친다) */
     var shown = false; private set
@@ -89,8 +93,9 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
 
         rec = RecClient(this) { ev, d -> bridge?.tell(ev, d) }
-        Wrist.look(this)
+        Wrist.news = news; Wrist.look(this)
         File(cacheDir, "share").listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
+        saved?.getString("saveFile")?.let { val no = saved.getInt("saveNo"); saving = no to it; code = maxOf(code, no + 1) }
         url = saved?.getString("url") ?: Variant.startUrl(this, intent) ?: Places.HOME       // 폰이 화면 쪽을 꺼 두었다가 다시 열 때는 보던 곳으로
         places = Variant.places(url)
         if (!Places.inside(url, places)) url = Places.HOME
@@ -109,15 +114,17 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(o)
         Variant.note { "screen save told=$url web=${web?.url}" }
         o.putString("url", here())
+        saving?.let { o.putInt("saveNo", it.first); o.putString("saveFile", it.second) }
     }
 
     /** 웹 화면이 지금 있는 곳 */
     private fun here(): String { web?.url?.let { if (Places.inside(it, places)) url = it }; return url }
-    override fun onStart() { super.onStart(); shown = true; rec.front(true); bridge?.tell("front", "{\"on\":true}"); if (web == null && cover == null) build() }
+    override fun onStart() { super.onStart(); shown = true; rec.front(true); bridge?.tell("front", "{\"on\":true}"); if (web == null) build() }          // 안내(웹뷰를 업데이트하세요 따위)를 보고 나갔다가 돌아왔으면 다시 해 본다
     override fun onStop() { super.onStop(); shown = false; rec.front(false); bridge?.tell("front", "{\"on\":false}") }
 
     override fun onDestroy() {
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net)
+        if (Wrist.news === news) Wrist.news = null
         rec.close(); tear()
         super.onDestroy()
     }
@@ -185,11 +192,7 @@ class MainActivity : Activity() {
 
         override fun doUpdateVisitedHistory(v: WebView, u: String, again: Boolean) { if (Places.inside(u, places)) url = u }
 
-        override fun onPageFinished(v: WebView, u: String) {
-            if (failed || u == "about:blank") return
-            if (fresh) { fresh = false; v.clearHistory() }
-            uncover()
-        }
+        override fun onPageFinished(v: WebView, u: String) { if (!failed && u != "about:blank") judge(v, true) }
 
         override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
             if (!r.isForMainFrame) return
@@ -200,8 +203,7 @@ class MainActivity : Activity() {
         override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, x: WebResourceResponse) {
             if (!r.isForMainFrame || x.statusCode < 400) return
             Log.w("ngpt", "page http ${x.statusCode}")
-            failed = true
-            cover("화면을 열지 못했습니다", "잠시 뒤에 다시 시도하세요.", "다시 시도") { reload() }
+            trouble(); main.postDelayed({ judge(v, false) }, 1_500)
         }
 
         override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: android.net.http.SslError) { h.cancel(); if (e.url == v.url || fresh) { failed = true; offline() } }
@@ -214,16 +216,27 @@ class MainActivity : Activity() {
             here(); tear()
             val t = SystemClock.elapsedRealtime()
             gone.addLast(t); while (gone.isNotEmpty() && t - gone.first() > 60_000) gone.removeFirst()
-            if (gone.size > 3) cover("화면을 열지 못했습니다", "잠시 뒤에 다시 시도하세요.", "다시 시도") { gone.clear(); build() }
+            if (gone.size > 3) trouble { gone.clear(); build() }
             else main.postDelayed({ if (!isDestroyed && web == null) build() }, if (shown) 0 else 2_000)
             return true
         }
     }
 
+    /**
+     * 우리 웹 앱이 정말로 열렸는지 그 표(window.NG)로 본다. 서버가 오류를 답해도 그 글이 보통 문서처럼 열리고 '다 열림'까지 온다.
+     * 거꾸로 오류 답이 왔어도 서비스 워커가 둔 사본으로 잘 열리기도 한다. 다리(NGNative)는 오류 글에도 들어가 있어 표가 되지 못한다.
+     * done: 문서가 다 열린 뒤인가. 그 앞이면 표가 아직 없을 수 있으므로 있을 때만 안내를 걷는다.
+     */
+    private fun judge(v: WebView, done: Boolean) = v.evaluateJavascript("!!window.NG") { r ->
+        if (v !== web || failed) return@evaluateJavascript
+        if (r == "true") { wrong = false; if (fresh) { fresh = false; v.clearHistory() }; uncover() } else if (done && !(wrong && cover != null)) trouble()
+    }
+    private fun trouble(again: () -> Unit = ::reload) { wrong = true; cover("화면을 열지 못했습니다", "잠시 뒤에 다시 시도하세요.", "다시 시도", again) }
     private fun offline() = cover("인터넷 연결을 확인하세요", "와이파이나 데이터를 켠 뒤 다시 시도하세요.", "다시 시도") { reload() }
     private fun reload() { failed = false; web?.loadUrl(url) ?: build() }
     private val net = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(n: Network) { if (cover != null && failed) main.postDelayed({ if (cover != null && failed && !isDestroyed) reload() }, 1_000) }
+        override fun onAvailable(n: Network) { if (stuck()) main.postDelayed({ if (stuck() && !isDestroyed) reload() }, 1_000) }
+        private fun stuck() = cover != null && web != null && (failed || wrong)
     }
 
     private val chrome = object : WebChromeClient() {
@@ -319,7 +332,23 @@ class MainActivity : Activity() {
         try { startActivityForResult(i, c) } catch (e: ActivityNotFoundException) { results.remove(c); done(false, null) }
     }
     @Deprecated("androidx.activity 를 쓰지 않으려고 옛 길을 쓴다")
-    override fun onActivityResult(c: Int, r: Int, d: Intent?) { results.remove(c)?.invoke(r == RESULT_OK, d) }
+    override fun onActivityResult(c: Int, r: Int, d: Intent?) {
+        results.remove(c)?.let { it(r == RESULT_OK, d); return }
+        val (no, path) = saving ?: return
+        if (no != c) return
+        // 저장할 자리를 고르는 사이에 폰이 앱을 껐다. 웹 화면도 새것이라 답할 곳이 없으므로, 여기서 저장을 마치고 말로 알린다
+        saving = null
+        val to = d?.data?.takeIf { r == RESULT_OK } ?: return
+        Thread {
+            val ok = try { Outside.write(this, File(path), to); true } catch (e: Exception) { Log.w("ngpt", "save", e); false }
+            Variant.note { "save late ok=$ok" }
+            main.post { Toast.makeText(applicationContext, if (ok) "저장했습니다." else "저장하지 못했습니다. 다시 내보내세요.", if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show() }
+        }.start()
+    }
+
+    /** 저장할 자리를 고르는 창이 떠 있는 동안: 그 창의 번호와 저장할 파일 */
+    private var saving: Pair<Int, String>? = null
+    fun place(i: Intent, f: File, done: (Uri?) -> Unit) { saving = code to f.path; launch(i) { ok, d -> saving = null; done(d?.data?.takeIf { ok }) } }
 
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private val asks = ArrayDeque<Pair<String, (Boolean) -> Unit>>()
