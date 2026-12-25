@@ -151,8 +151,9 @@ def faces():
     l = when(lambda x: x['face'] == 'REC', 14); b = now(); check('8초 뒤 보통 화면으로', l['face'] == 'REC' and 7900 < b - t < 11000, '%.1f초 뒤 %s' % ((b - t) / 1000, l['face']))
     t = now(); a = t - 45 * MIN + 1500; feed(word('rec', at=a, end=a + M, lv=2, t=t)); l = when(lambda x: x['mid'] == '녹음 45:00'); p = pic('end'); d = desc(); check('5분 남음', l['face'] == 'END' and l['big'] == '5분 남음' and l['mid'] == '녹음 45:00' and near(on_ring(p, 295), AC) and near(on_ring(p, 310), OFF), l); check('화면을 읽어 주는 말(5분)', d == '녹음 중. 5분 남음. 녹음 45분.', d)
     t = now(); a = t - 1421500; feed(word('rec', at=a, end=a + M, lv=0, dead=True, t=t)); time.sleep(0.6); pic('quiet'); l = look(); check('소리가 들어오지 않을 때', l['dead'] == 'true' and '소리가 들어오지 않습니다' in l['say'], l)
-    real(); fresh(False); t = now(); g = time.time(); a = t - 1421500; feed(word('rec', at=a, end=a + M, lv=3, t=t)); say('소식을 끊음'); l = until(lambda: (lambda x: x if x['face'] == 'LOST' else None)(look()), 60, 0.5); b = time.time() - g
-    check('45초 소식이 없으면 확인 안 됨', l and 44 <= b <= 49, '%.1f초 뒤 %s' % (b, l)); time.sleep(max(0, 61 - time.time() + g)); p = pic('lost'); l = look(); check('소식 없음 글', l['small'] == '1분째 소식 없음' and l['mid'] == '폰을 확인하세요', l); d = desc(); check('화면을 읽어 주는 말(확인 안 됨)', d == '확인 안 됨. 폰을 확인하세요. 1분째 소식 없음.', d)
+    real(); fresh(False); t = now(); g = time.time(); a = t - 1421500; feed(word('rec', at=a, end=a + M, lv=3, t=t)); say('소식을 끊음'); l = until(lambda: (lambda x: x if x['face'] == 'LOST' else None)(look()), 60, 0.5)
+    # 바뀐 때는 앱이 적은 것으로 잰다. 물어서 재면 3초 늦게 나온다: 45초에 울린 알람이 폰에 묻고 기다리는 동안 시험이 묻는 말도 줄을 선다
+    z = buzzes(t); b = (z[0][0] - t) / 1000 if z else 0; check('45초 소식이 없으면 확인 안 됨', l and 45 <= b < 47.5, '%.1f초 뒤 %s' % (b, l)); time.sleep(max(0, 61 - time.time() + g)); p = pic('lost'); l = look(); check('소식 없음 글', l['small'] == '1분째 소식 없음' and l['mid'] == '폰을 확인하세요', l); d = desc(); check('화면을 읽어 주는 말(확인 안 됨)', d == '확인 안 됨. 폰을 확인하세요. 1분째 소식 없음.', d)
     z = buzzes(t); check('소식 없음에 한 번 떨림(보고 있으면 알림은 내지 않음)', [x[1:] for x in z] == [('LOST', False)], z)
 
 # ---------------------------------------------------------------- 어두운 화면

@@ -338,6 +338,7 @@ def keep(minutes):
     shot('1-app')
     a = phone_ms(); r = start(rid); check('켜짐', 'ok' in r and r['ok']['on'] and r['ok']['cut'] == '', json.dumps(r, ensure_ascii=False)[:300]); sound_on(state)
     mark = state()['marks'][0]; t0 = mark['t']; fact('켜 달라고 한 때부터 첫 소리까지', '%.1f초' % ((t0 - a) / 1000))
+    j = jobs(); check('녹음을 켜자마자 3일 뒤에 지울 일을 맡김(수업 중에 폰이 꺼지고 앱을 다시 열지 않아도)', len(j) == 1 and 'PERSISTED' in j[0] and re.search(r'Minimum latency: \+(2d23h|3d0h)', j[0]), [t.strip()[:120] for t in '\n'.join(j).splitlines() if 'latency' in t or 'JOB' in t])
     rec = pid(PKG + ':rec'); c0 = cpu(rec); m0 = phone_ms()
     # 5초마다 폰에 저장된 크기를 재서, 어느 순간에도 멈추지 않는지 본다
     log, stop = [], threading.Event()
@@ -405,10 +406,13 @@ def leftover(rid, s):
     """소리를 줄이는 도중에 화면 쪽이 꺼지면 줄이던 파일이 남는다. 회원의 소리이므로 앱을 다시 켤 때 지운다"""
     d = '/data/data/%s/cache' % PKG; P.js('T.call("pack", %s); return 1;' % json.dumps({'rid': rid, 'off': 0, 'len': min(9600000, s['total'])}))
     o = sh('for i in $(seq 300); do ls %s | grep -q ^pack && break; sleep 0.02; done; kill -9 $(pidof %s); ls -l %s | grep pack' % (d, PKG, d)); time.sleep(1); open_app(); b = until(lambda: 'pack' not in sh('ls ' + d), 10); check('줄이다 만 소리는 앱을 다시 켜면 지움', 'pack' in o and b, '%s → %s' % (' '.join(o.split()), sh('ls ' + d).split()))
+def jobs():
+    """폰에 맡겨 둔 지우는 일(Tidy)"""
+    return [b for b in re.split(r'\n(?= *JOB )', sh('dumpsys jobscheduler %s' % PKG)) if 'kr.nationalgym.pt.Tidy' in b and b.lstrip().startswith('JOB')]
 def tidy():
     """3일이 지난 녹음은 앱을 열지 않아도 폰이 지운다. 하나를 3일에서 90초 모자란 때의 것으로 고쳐 두고, 앱을 모두 끈 채 기다린다"""
     for r in ('old3', 'new3'): x = start(r); time.sleep(2.5); ok('stop', {'rid': r})
-    job = lambda: [b for b in re.split(r'\n(?= *JOB )', sh('dumpsys jobscheduler %s' % PKG)) if 'kr.nationalgym.pt.Tidy' in b and b.lstrip().startswith('JOB')]; own = lambda: sh('ls ' + REC).split(); j0 = job(); check('녹음이 끝나면 지울 일을 맡김(하나, 폰을 껐다 켜도 남음)', len(j0) == 1 and 'PERSISTED' in j0[0], (j0 or [sh('dumpsys jobscheduler %s | head -30' % PKG)])[0][:700])
+    job = jobs; own = lambda: sh('ls ' + REC).split(); j0 = job(); check('녹음이 끝나면 지울 일을 맡김(하나, 폰을 껐다 켜도 남음)', len(j0) == 1 and 'PERSISTED' in j0[0], (j0 or [sh('dumpsys jobscheduler %s | head -30' % PKG)])[0][:700])
     home(); f = REC + '/old3/log'; back = 3 * 86400000 - 90000; l = [re.sub(r'(?<= )(1[78]\d{11})(?= )', lambda m: str(int(m[1]) - back), x) for x in sh('cat ' + f).splitlines()]; say(l)
     for n in (PKG, PKG + ':rec'): sh('kill -9 $(pidof %s)' % n)
     sh("printf '%%s\\n' %s > %s" % (' '.join("'%s'" % x for x in l), f)); sh('logcat -c -b main; logcat -c -b events'); x = rec('list'); a = time.time(); had = own(); check('아직 3일이 되지 않았으면 그대로 둠', {'new3', 'old3'} <= {i['rid'] for i in x} and {'new3', 'old3'} <= set(had), [[i['rid'], i['startAt']] for i in x])

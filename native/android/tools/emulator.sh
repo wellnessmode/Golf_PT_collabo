@@ -42,8 +42,11 @@ if [ "$what" = app ]; then
   # 옛 웹뷰(115 이하)는 갓 켠 에뮬레이터에서 Play 서비스가 다시 켜질 때 함께 꺼진다. 까닭은 emu.py 의 prepare 에 적었다
   adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; v=$(adb shell dumpsys webviewupdate | sed -n 's/.*Current WebView package.*(\([a-z.]*\), \([0-9]*\).*/\2/p' | head -1)
   [ "${v:-999}" -ge 100 ] && [ "${v:-999}" -lt 116 ] && adb shell pm disable com.google.android.gms/.fonts.provider.FontsProvider
-  # 갓 켠 에뮬레이터는 마이크를 처음 여는 데 2초까지 걸린다. 시험용 앱으로 한 번 열었다 닫아 둔다
-  adb install -r -t "$here/../rival/build/outputs/apk/debug/rival-debug.apk" | tail -n 1; r=kr.nationalgym.pt.rival; adb shell "pm grant $r android.permission.RECORD_AUDIO; am start -W -n $r/.RivalActivity --es src mic; sleep 5; am force-stop $r; pm uninstall $r; logcat -d -s rival:I | tail -n 2"
+  # 갓 켠 에뮬레이터는 처음 하는 일이 밀려 무엇이든 몇 초씩 걸리고, 1분 남짓 Play 서비스가 스스로 꺼졌다 켜진다. 조용해진 뒤에 시작한다(길어야 2분)
+  n=0; g=; until [ $n = 24 ]; do n=$((n+1)); l=$(adb shell cat /proc/loadavg | cut -d. -f1); was=$g; g=$(adb shell pidof com.google.android.gms.persistent | tr -d '\r'); [ "${l:-9}" -lt 4 ] && [ -n "$g" ] && [ "$g" = "$was" ] && break; sleep 5; done; echo "조용해지기까지 $((n * 5))초(일 ${l:-?}개)"
+  # 갓 켠 에뮬레이터는 마이크를 처음 여는 데 2초까지 걸리고, 아예 열지 못하는 때도 있다. 시험용 앱으로 소리가 올 때까지 열었다 닫아 둔다(세 번까지)
+  adb install -r -t "$here/../rival/build/outputs/apk/debug/rival-debug.apk" | tail -n 1; r=kr.nationalgym.pt.rival; adb shell pm grant $r android.permission.RECORD_AUDIO
+  for k in 1 2 3; do adb shell "am start -W -n $r/.RivalActivity --es src mic >/dev/null; sleep 5; am force-stop $r; sleep 1"; l=$(adb logcat -d -s rival:I | grep -o "mic peak=.*" | tail -n 1 | tr -d '\r'); echo "마이크 데우기 $k번째: ${l:-소리 없음}"; [ -n "$l" ] && break; done; adb shell pm uninstall $r
   bash "$here/../../e2e/android.sh" "$out" "$min"; code=$?
   echo "==== 앱 기록 ===="; adb logcat -d -s ngpt:* | grep -v wrist | cut -c1-260 | tail -n 60
   echo "==== 앱의 프로세스가 꺼진 까닭(시험이 끈 것도 들어 있다) ===="; adb shell dumpsys activity exit-info kr.nationalgym.pt.trial | grep -E "timestamp=|process=|reason=|description=" | tr -s ' ' | cut -c1-240 | head -n 60
