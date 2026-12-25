@@ -312,6 +312,10 @@ async function lesson(o) {
     S.sent = []; await S.lesson(); assert.deepStrictEqual(S.sent.map((x) => x.op), ['beat'], '이미 적은 폰은 다시 적지 않는다'); S.sent = [];
     await S.A.off(); assert.deepStrictEqual(S.sent.map((x) => x.op), ['end', 'unsub']); assert.strictEqual(S.unsubs, 1); assert.strictEqual(S.st().on, 0); await S.adv(40000); S.hide(); await S.adv(9000); assert.strictEqual(S.sent.length, 2); assert.strictEqual(S.timers.length, 0);
     ok('끄기: 알리던 녹음을 끝내고 연결을 지운다. 그 뒤로는 아무것도 보내지 않는다');
+    const T = phone({ store: ON }); T.sub = T.mkSub(KEYB); T.A.boot(); await T.adv(10); await T.lesson(); T.sent = [];
+    T.A.leave(); assert.deepStrictEqual([T.sent.map((x) => x.op), T.sent[1].t, T.st().on, T.unsubs], [['end', 'unsub'], 'tok-1', 1, 0]); T.sent = []; T.A.boot(); await T.adv(10); assert.deepStrictEqual([T.ops('sub').length, T.subs.length], [1, 0]);
+    const F = phone({ store: {} }); F.A.leave(); assert.strictEqual(F.sent.length, 0);
+    ok('로그아웃: 서버의 등록만 지우고, 다시 로그인하면 같은 연결로 저절로 다시 적는다');
   }
   {
     const no = async (o, ans, set) => { const S = phone(Object.assign({ perm: 'default' }, o)); if (set) set(S); const p = S.A.on(); if (S.answer) S.answer(ans); await turn(); return [(await p).msg, S]; };

@@ -209,6 +209,21 @@
     M.putMember(m);
     return true;
   };
+  // 백업 파일의 자료로 바꾸기 전에: 파일을 만든(at) 뒤 이 기기에서 바뀐 것 가운데 되돌아가면 안 되는 것을 파일의 회원 줄(rows)에 옮긴다.
+  // 철회한 동의(되살아나면 안 된다) · 끈 주소(다시 올라가면 안 된다) · 새로 보낸 주소(잃으면 끌 수 없다) · 사진·영상을 찍지 않겠다는 뜻
+  M.carryOver = function (rows, at) {
+    (rows || []).forEach(function (r) {
+      var c = r && M.member(r.id), was = c && !c.consent && c.consentWas; if (!c) return;
+      if (was && r.consent && !(r.consent.at > was.offAt)) {
+        r.consentWas = Object.assign({}, r.consent, { offAt: was.offAt }); if (was.page) r.consentWas.page = was.page;
+        r.consent = null; delete r.mediaOk;
+      }
+      if (c.rid !== r.rid && (c.ridOffAt > at || (c.rid && !r.rid && !(r.ridOffAt > (c.ridSharedAt || 0))))) {
+        ['rid', 'ridSharedAt', 'ridUp', 'ridErr', 'ridOffAt'].forEach(function (k) { if (c[k] === undefined) delete r[k]; else r[k] = c[k]; });
+      }
+      if (c.noMedia && !r.noMedia && c.noMedia.at > at) r.noMedia = c.noMedia;
+    });
+  };
   // ---- AI에 보내는 글에서 회원 이름 가리기 ----
   // 성을 포함한 이름은 어디에 있든, 이름만 있을 때는 뒤에 님·씨·회원(님)이 붙을 때만 '회원'으로 바꾼다(하나, 가을처럼 낱말인 이름이 있다).
   // 두 글자 이름(성 포함)은 다른 말의 일부와 겹치기 쉬워, 앞뒤가 끊기거나 조사가 붙은 자리에서만 바꾼다.

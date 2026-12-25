@@ -704,7 +704,7 @@ def old():
 
 def page():
     for n, f in (('인터넷 없음', page_offline), ('처음 켜기', page_first), ('가려지지 않음', page_box), ('크기 바뀜', page_size), ('뒤로', page_back), ('밖으로', page_out), ('묻는 창', page_dialog),
-                 ('내보내기와 공유', page_save), ('큰 파일 내보내기', page_save_big), ('저장하다가 앱이 꺼짐', page_save_killed), ('자료의 사본', page_keep), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('저장 서버 부르기', page_api), ('서버 오류 때 둔 사본', page_saved), ('화면이 새로 만들어짐', page_rebuilt), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('워치를 알아보는 동안', page_info), ('이번만 허용', page_once)):
+                 ('내보내기와 공유', page_save), ('큰 파일 내보내기', page_save_big), ('저장하다가 앱이 꺼짐', page_save_killed), ('자료의 사본', page_keep), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('저장 서버 부르기', page_api), ('서버 오류 때 둔 사본', page_saved), ('화면이 새로 만들어짐', page_rebuilt), ('Play 서비스가 꺼졌다 켜짐', page_play), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('워치를 알아보는 동안', page_info), ('이번만 허용', page_once)):
         if ONLY and f.__name__ not in ONLY: continue
         part(n, f)
         if not P.cur: raise RuntimeError('화면이 한 번도 열리지 않아 그만둠')
@@ -868,6 +868,13 @@ def page_rebuilt():
         if not P.fresh(old, 15): fact('화면이 새로 만들어짐', '이 에뮬레이터에서는 일어나지 않음'); return
         time.sleep(1); r = start('first'); h = P.js('return location.hash;'); s = rec()
         check('폰의 꾸밈이 바뀌어 화면이 새로 만들어져도 보던 곳으로 열리고 녹음이 이어짐', pid(PKG) == p and h == '#/here' and 'ok' in r and s['on'] and s['cut'] == '' and s['rid'] == 'first' and len(s['marks']) == n, '%s, 다시 켜기 %s, total=%d, 표시 %d개' % (h, 'ok' if 'ok' in r else r, s['total'], len(s['marks'])))
+def page_play():
+    """Play 서비스는 스스로 업데이트하며 꺼졌다 켜진다. 워치를 알아보느라 그쪽을 부르는 두 프로세스(화면 · 녹음기)가 그때 함께 꺼지면 안 된다"""
+    if not rec()['on']: start('first'); time.sleep(3)
+    front(); time.sleep(1); ok('info'); time.sleep(3); old = P.cur; p, r = pid(PKG), pid(PKG + ':rec'); a = phone_ms(); s = rec(); n = len(s['marks']); w = []
+    for _ in range(3): g = ' '.join(l.split()[0] for l in sh('ps -A -o PID,NAME').splitlines() if 'com.google.android.gms' in l or 'com.google.process' in l); w.append(len(g.split())); ok('info'); sh('kill -9 ' + g); time.sleep(5)
+    sh('am force-stop com.google.android.gms'); time.sleep(4); x = rec(); t = phone_ms() - a
+    check('Play 서비스가 꺼졌다 켜져도 화면과 녹음은 그대로', w[0] > 0 and pid(PKG) == p and pid(PKG + ':rec') == r and P.cur == old and x['on'] and x['cut'] == '' and len(x['marks']) == n and abs((x['total'] - s['total']) / 16 - t) < 1500, '끈 프로세스 %s, 화면 %s → %s, 녹음기 %s → %s, %.1f초 동안 %.1f초 저장 %s' % (w, p, pid(PKG), r, pid(PKG + ':rec'), t / 1000, (x['total'] - s['total']) / 16000, [y for y in deaths(a)]))
 def page_settings():
     """화면 켜 두기와 폰 설정 열기"""
     r = ok('awake', {'on': True}); time.sleep(1); w = 'KEEP_SCREEN_ON' in sh('dumpsys window windows | grep -A12 MainActivity'); ok('awake', {'on': False}); check('awake', w, '')
@@ -940,6 +947,7 @@ def devtools(js, wait=30):
 
 def page_live():
     """아이콘을 눌러 켠 것과 같다: 진짜 주소가 열리고 다리가 들어가는가. 누가 쓰는 화면인지 알 수 있는 글과 그림은 남기지 않는다"""
+    sh('am force-stop %s; rm -f /data/data/%s/shared_prefs/trial.xml' % (PKG, PKG))       # 가상 폰의 시험판은 시험 주소를 기억한다(Variant.last). 처음 깐 것처럼 지우고 연다
     sh('am start -W -n %s -a android.intent.action.MAIN -c android.intent.category.LAUNCHER' % ACT); js = '(async function () { if (!window.NGNative || document.readyState !== "complete") return null; var i = await NGNative.call("info"), s = await NGNative.call("state"); return {at: location.origin + location.pathname, v: NGNative.v, os: NGNative.os, ver: i.ver, mic: i.mic, on: s.on, secure: isSecureContext, sw: !!navigator.serviceWorker, app: !!document.querySelector("#app, main, body > div"), len: document.body.innerText.length > 20}; })()'
     def look():
         try: return devtools(js)

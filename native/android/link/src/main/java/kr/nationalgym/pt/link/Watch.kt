@@ -173,9 +173,9 @@ class Watch(private val mono: () -> Long, private val wall: () -> Long) {
         /**
          * due 에 울리게 하려면 알람을 언제에 걸어야 하는가(지금은 m). 정확한 알람은 사람이 따로 허락해야 해서 쓰지 않는다.
          * 정확하지 않은 알람은 기다리는 시간의 4분의 3까지 늦춰질 수 있고, 안드로이드 12부터는 거의 늘 그 끝에 울린다. 그래서 그 끝이 due 가 되게 당긴다.
-         * 일찍 울리면 남은 만큼 다시 건다. 가까운 것(10초 안)은 늦추지 않고, 먼 것은 조금 늦어도 된다
+         * 일찍 울리면 남은 만큼 다시 건다. 10초 안의 것은 시스템이 늦추지 않으므로 그대로 걸고, 1분보다 먼 것은 조금 늦어도 된다
          */
-        fun ring(m: Long, due: Long): Long { val d = due - m; return if (d in 17_500..MIN) m + d * 4 / 7 else due }
+        fun ring(m: Long, due: Long): Long { val d = due - m; return if (d in 10_000..MIN) m + d * 4 / 7 else due }
 
         const val MIN = 60_000L
         const val LOST = 45_000L                             // 이만큼 소식이 없으면 '확인 안 됨'
