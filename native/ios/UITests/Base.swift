@@ -1,0 +1,81 @@
+import XCTest
+
+/// 시뮬레이터 시험의 바탕. 맥에서 도는 시험 서버(tests/server.py)를 거쳐 화면(웹)과 맥에 일을 시킨다.
+class Base: XCTestCase {
+    let app = XCUIApplication(), board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    static let host = "http://localhost:8088"
+    var env: [String: String] { ProcessInfo.processInfo.environment }
+
+    override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 5400 }
+
+    // ---- 서버 ----
+
+    @discardableResult
+    func http(_ path: String, _ body: String? = nil, wait: Double = 60) -> Data {
+        var r = URLRequest(url: URL(string: Base.host + path)!, timeoutInterval: wait)
+        if let b = body { r.httpMethod = "POST"; r.httpBody = Data(b.utf8) }
+        let done = DispatchSemaphore(value: 0); var out = Data()
+        URLSession.shared.dataTask(with: r) { d, _, e in if let d { out = d } else { print("NG http \(path) \(e?.localizedDescription ?? "")") }; done.signal() }.resume()
+        _ = done.wait(timeout: .now() + wait + 5)
+        return out
+    }
+    func json(_ path: String, _ body: String? = nil, wait: Double = 60) -> [String: Any] { (try? JSONSerialization.jsonObject(with: http(path, body, wait: wait))) as? [String: Any] ?? [:] }
+    func say(_ s: String) { print("NG " + s); http("/say", s) }
+    @discardableResult func mac(_ w: String, _ q: [String: String] = [:]) -> String {
+        var c = URLComponents(); c.path = "/do"; c.queryItems = [URLQueryItem(name: "w", value: w)] + q.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return json(c.string!, "")["r"] as? String ?? ""
+    }
+    func signal(_ n: String) { mac("notify", ["n": "ng." + n]) }
+    func shot(_ n: String) { let r = mac("shot", ["n": n]); if r != "ok" { say("그림 실패 \(n) \(r)") } }
+    var macNow: Double { Double(mac("now")) ?? 0 }
+    func probe() -> [String] { String(decoding: http("/probe"), as: UTF8.self).split(separator: "\n").map(String.init) }
+
+    /// 화면(웹)에서 돌린다. 돌려주는 값은 return 으로.
+    @discardableResult
+    func js(_ code: String, wait: Double = 20, file: StaticString = #filePath, line: UInt = #line) throws -> Any {
+        let d = json("/run?wait=\(wait)", code, wait: wait + 10)
+        if let e = d["err"] { XCTFail("화면 오류 \(e) \(d["msg"] ?? "") ← \(code.prefix(80))", file: file, line: line); throw XCTSkip("화면 오류") }
+        return d["r"] ?? NSNull()
+    }
+    func err(_ code: String) -> String { json("/run?wait=20", code)["err"] as? String ?? "" }
+    func state() throws -> [String: Any] { try js("return N.call('state')") as? [String: Any] ?? [:] }
+    struct Disk { let total: Int, now: Double, marks: [[String: Any]] }
+    func disk(_ rid: String) -> Disk { let d = json("/disk?rid=" + rid); return Disk(total: d["total"] as? Int ?? 0, now: (d["now"] as? NSNumber)?.doubleValue ?? 0, marks: d["marks"] as? [[String: Any]] ?? []) }
+
+    // ---- 앱 ----
+
+    func launch(_ args: [String] = [], page: String = "/t/page.html") {
+        app.launchArguments = ["-ngURL", Base.host + page] + args
+        app.launch()
+    }
+    func ready() throws { XCTAssertEqual(try js("return N ? N.os : 'none'", wait: 60) as? String, "ios") }
+
+    /// 녹음을 켠다. 알림을 물으면 허용한다.
+    @discardableResult
+    func record(_ rid: String, start: Double = 0, end: Double = 3000, until: Double = 4500, more: String = "") throws -> [String: Any] {
+        let s = try js("return N.call('start', { rid: '\(rid)', startAt: Date.now() + \(start) * 1000, endAt: Date.now() + \(end) * 1000, until: Date.now() + \(until) * 1000, mic: ''\(more) })", wait: 40) as? [String: Any] ?? [:]
+        XCTAssertEqual(s["on"] as? Bool, true); XCTAssertEqual(s["rid"] as? String, rid)
+        allow()
+        return s
+    }
+    func allow() {
+        for t in ["허용", "Allow"] { let b = board.buttons[t]; if b.waitForExistence(timeout: t == "허용" ? 4 : 1) { b.tap(); return } }
+    }
+    func home() { XCUIDevice.shared.press(.home) }
+    func lock() { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) }
+    func rest(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
+
+    /// 알림 배너가 뜨기를 기다린다
+    func banner(_ text: String, _ wait: Double) -> Bool {
+        board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.waitForExistence(timeout: wait)
+    }
+
+    /// 두 때 사이에 저장된 샘플 수를 흐른 시간과 견준다(맥이 파일 크기를 밖에서 잰 값)
+    @discardableResult
+    func pace(_ what: String, _ a: Disk, _ b: Disk, slack: Double = 0.6, file: StaticString = #filePath, line: UInt = #line) -> Double {
+        let secs = (b.now - a.now) / 1000, got = Double(b.total - a.total) / 16000
+        say(String(format: "[%@] 흐른 시간 %.1f초, 저장된 소리 %.1f초 (차이 %+.2f초)", what, secs, got, got - secs))
+        XCTAssertEqual(got, secs, accuracy: slack, what, file: file, line: line)
+        return got - secs
+    }
+}

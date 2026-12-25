@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""시뮬레이터 시험을 돕는 맥 쪽 서버. 시험 화면을 내주고, 시험(XCUITest)이 시키는 일을 화면과 맥에서 한다.
+쓰는 법: python3 native/ios/tests/server.py <시뮬레이터 UDID> <결과 폴더> [포트]
+
+화면:  GET /t/…            이 폴더의 파일      GET /next · POST /done   화면이 할 일과 답     POST /tick  화면이 살아 있다는 소식
+시험:  POST /run?wait=초   화면에서 돌릴 글    GET /disk?rid=           밖에서 본 녹음 파일의 길이
+       GET /wave?rid=      정해진 소리(500Hz)가 한 샘플도 빠지지 않았는지    GET /ticks  화면이 멎은 때    GET /probe  앱의 기록
+       POST /do?w=…        맥에서 할 일(시뮬레이터 다루기)                   POST /say   작업 기록에 한 줄"""
+import array, glob, json, math, operator, os, queue, subprocess, sys, threading, time, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UDID, OUT = sys.argv[1], sys.argv[2]
+PORT = int(sys.argv[3]) if len(sys.argv) > 3 else 8088
+APP = 'kr.nationalgym.pt'
+os.makedirs(OUT, exist_ok=True)
+jobs, results, seq, lock, ticks = queue.Queue(), {}, [0], threading.Lock(), []
+home = [None]
+COS, SIN = [math.cos(2 * math.pi * k / 32) for k in range(320)], [math.sin(2 * math.pi * k / 32) for k in range(320)]
+
+def say(*a):
+    s = '%s NG %s' % (time.strftime('%H:%M:%S'), ' '.join(str(x) for x in a))
+    print(s, flush=True)
+    with open(os.path.join(OUT, 'say.log'), 'a', encoding='utf-8') as f: f.write(s + '\n')
+
+def sim(*a, timeout=60):
+    p = subprocess.run(['xcrun', 'simctl', *a], capture_output=True, text=True, timeout=timeout)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+def data():
+    if not home[0] or not os.path.isdir(home[0]):
+        c, o = sim('get_app_container', UDID, APP, 'data')
+        if c: raise RuntimeError(o)
+        home[0] = o.splitlines()[-1]
+    return home[0]
+
+def rec(rid): return os.path.join(data(), 'Library/Application Support/rec', os.path.basename(rid))
+
+def disk(rid):
+    """소리 파일의 크기만 보고 센 길이(앱에 묻지 않는다)"""
+    d, total, files, log = rec(rid), 0, 0, []
+    for f in glob.glob(d + '/*.pcm'):
+        o, n = int(os.path.basename(f)[:-4]), os.path.getsize(f) // 2
+        total = max(total, o + n); files += 1
+    try: log = [json.loads(x) for x in open(d + '/log', encoding='utf-8') if x.strip()]
+    except (OSError, ValueError): pass
+    new = max([os.path.getmtime(f) for f in glob.glob(d + '/*.pcm')] or [0])
+    return {'total': total, 'files': files, 'marks': [x for x in log if 'k' in x], 'now': int(time.time() * 1000), 'age': round(time.time() - new, 2) if new else None, 'there': os.path.isdir(d)}
+
+def wave(rid):
+    """500Hz 물결은 32샘플마다 똑같이 되풀이된다. 조금이라도 빠지거나 겹치면 그 자리에서 물결이 어긋난다."""
+    s = array.array('h')
+    for f in sorted(glob.glob(rec(rid) + '/*.pcm')):
+        b = open(f, 'rb').read(); s.frombytes(b[:len(b) // 2 * 2])
+    n, bad, first, prev, seen, known = len(s), 0, None, None, 0, 0
+    # 0.1초마다 물결의 위상을 재어 앞의 것과 견준다
+    for i in range(0, n - 320, 1600):
+        w = s[i:i + 320]
+        re, im = sum(map(operator.mul, w, COS)), sum(map(operator.mul, w, SIN)); seen += 1
+        if math.hypot(re, im) / 160 / 32768 < 0.01: prev = None; continue
+        ph = math.atan2(im, re); known += 1
+        if prev is not None and abs((ph - prev + math.pi) % (2 * math.pi) - math.pi) > 0.05: bad += 1; first = i if first is None else first
+        prev = ph
+    return {'samples': n, 'checked': seen, 'known': known, 'breaks': bad, 'firstAt': first, 'peak': max(max(s), -min(s)) if n else 0}
+
+def quiet(since):
+    """화면의 소식(1초마다)이 2.5초 넘게 끊긴 구간"""
+    t = [x for x in ticks if x[0] >= since]; out = []
+    for a, b in zip(t, t[1:]):
+        if b[0] - a[0] > 2.5: out.append([round(a[0] - since, 1), round(b[0] - since, 1), a[2]])
+    return {'n': len(t), 'gaps': out, 'last': round(time.time() - t[-1][0], 1) if t else None, 'span': round(time.time() - since, 1)}
+
+def do(w, q, body):
+    if w == 'notify': return sim('spawn', UDID, 'notifyutil', '-p', q['n'])[1] or 'ok'
+    if w == 'terminate': return sim('terminate', UDID, q.get('app', APP))[1] or 'ok'
+    if w == 'kill':                      # 시스템이 앱을 갑자기 없앤 것처럼(뒷정리할 틈이 없다)
+        c, o = sim('spawn', UDID, 'launchctl', 'list')
+        for line in o.splitlines():
+            if 'UIKitApplication:' + APP + '[' in line and line.split()[0].isdigit():
+                pid = int(line.split()[0]); os.kill(pid, 9); return 'killed %d' % pid
+        return 'not found'
+    if w == 'shot':
+        f = os.path.join(OUT, os.path.basename(q['n']) + '.png'); c, o = sim('io', UDID, 'screenshot', f); return 'ok' if c == 0 else o
+    if w == 'crash': return json.dumps(sorted(os.path.basename(x) for x in glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/PTL*'))))
+    if w == 'forget': home[0] = None; return 'ok'
+    if w == 'now': return str(int(time.time() * 1000))
+    if w == 'listen':
+        p = int(q['p']); threading.Thread(target=ThreadingHTTPServer(('127.0.0.1', p), H).serve_forever, daemon=True).start(); return 'ok'
+    if w == 'play':                      # 맥의 소리 장치로 소리를 낸다(가상 장치가 있으면 시뮬레이터의 마이크로 들어간다)
+        subprocess.Popen(['afplay', os.path.join(OUT, os.path.basename(q['f']))]); return 'ok'
+    return '?'
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    def log_message(self, *a): pass
+    def out(self, body, kind='application/json', code=200):
+        b = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode()
+        self.send_response(code); self.send_header('Content-Type', kind + ('; charset=utf-8' if 'text' in kind or 'json' in kind or 'javascript' in kind else ''))
+        self.send_header('Content-Length', str(len(b))); self.send_header('Cache-Control', 'no-store'); self.end_headers()
+        self.wfile.write(b)
+    def both(self, body):
+        u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query)); p = u.path
+        if p.startswith('/t/'):
+            f = os.path.join(HERE, os.path.basename(p)); f = f if os.path.exists(f) else os.path.join(OUT, os.path.basename(p))
+            if not os.path.isfile(f): return self.out({'err': 'none'}, code=404)
+            kind = {'html': 'text/html', 'js': 'text/javascript', 'wav': 'audio/wav', 'mp4': 'video/mp4', 'm4a': 'audio/mp4'}.get(f.rsplit('.', 1)[-1], 'application/octet-stream')
+            return self.file(f, kind)
+        if p == '/next':
+            try: n, js = jobs.get(timeout=20)
+            except queue.Empty: return self.out({})
+            return self.out({'n': n, 'js': js})
+        if p == '/done':
+            j = json.loads(body); e = results.get(j['n'])
+            if e: e[1] = j; e[0].set()
+            return self.out({})
+        if p == '/tick': ticks.append((time.time(), *body.decode().split(' ')[:2])); return self.out({})
+        if p == '/run':
+            with lock: seq[0] += 1; n = seq[0]
+            e = [threading.Event(), None]; results[n] = e
+            jobs.put((n, body.decode()))
+            ok = e[0].wait(float(q.get('wait', 20))); results.pop(n, None)
+            return self.out(e[1] if ok else {'err': 'timeout', 'msg': '화면이 답하지 않음'})
+        if p == '/disk': return self.out(disk(q['rid']))
+        if p == '/wave': return self.out(wave(q['rid']))
+        if p == '/ticks': return self.out(quiet(float(q.get('since', 0)) / 1000))
+        if p == '/probe':
+            try: return self.out(open(os.path.join(data(), 'Documents/probe.log'), encoding='utf-8').read(), 'text/plain')
+            except OSError: return self.out('', 'text/plain')
+        if p == '/do': return self.out({'r': do(q.pop('w'), q, body)})
+        if p == '/say': say(body.decode()); return self.out({})
+        return self.out({'err': 'none'}, code=404)
+    def file(self, f, kind):
+        size, r = os.path.getsize(f), self.headers.get('Range')      # 사파리 계열은 소리·영상을 조각으로 달라고 한다
+        a, b = 0, size - 1
+        if r and r.startswith('bytes='):
+            x, y = (r[6:].split(',')[0].split('-') + [''])[:2]
+            a = int(x) if x else max(0, size - int(y)); b = min(size - 1, int(y)) if x and y else size - 1
+        with open(f, 'rb') as h: h.seek(a); d = h.read(b - a + 1)
+        self.send_response(206 if r else 200); self.send_header('Content-Type', kind + ('; charset=utf-8' if 'text' in kind else '')); self.send_header('Accept-Ranges', 'bytes')
+        if r: self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
+        self.send_header('Content-Length', str(len(d))); self.end_headers(); self.wfile.write(d)
+    def safe(self, body):
+        try: self.both(body)
+        except (BrokenPipeError, ConnectionResetError): pass
+        except Exception as e:
+            say('server', type(e).__name__, e)
+            try: self.out({'err': 'server', 'msg': str(e)}, code=500)
+            except OSError: pass
+    def do_GET(self): self.safe(b'')
+    def do_POST(self): self.safe(self.rfile.read(int(self.headers.get('Content-Length') or 0)))
+
+if __name__ == '__main__':
+    ThreadingHTTPServer.daemon_threads = True
+    say('server', PORT, UDID)
+    ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()

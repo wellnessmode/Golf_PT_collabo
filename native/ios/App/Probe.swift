@@ -1,0 +1,77 @@
+#if DEBUG
+import AVFAudio
+import PTCore
+import UIKit
+import WebKit
+
+/// 시험판에만 들어가는 도구. 앱스토어에 올리는 판(Release)에는 이 파일의 내용이 하나도 들어가지 않는다.
+///   -ngURL http://localhost:8088/…   여는 주소를 시험 화면으로 바꾼다
+///   -ngSynth 1 | 2                   마이크가 준 소리의 내용만 정해진 소리(1) · 아무 소리 없음(2)으로 바꾼다. 들어온 때와 수는 마이크의 것 그대로다.
+/// 바깥(맥)에서 xcrun simctl spawn … notifyutil -p ng.… 로 끊김 따위를 흉내 낸다.
+final class Probe {
+    static let shared = Probe()
+    static let local: Set<String> = ["localhost", "127.0.0.1"]
+
+    var home: URL? { UserDefaults.standard.string(forKey: "ngURL").flatMap { URL(string: $0) } }
+    private let synth = UserDefaults.standard.integer(forKey: "ngSynth")
+    private let q = DispatchQueue(label: "ng.probe")
+    private let file = URL.documentsDirectory.appendingPathComponent("probe.log")
+    private var k = 0
+
+    func line(_ s: String) {
+        let t = Int64(Recorder.ms())
+        q.async { [file] in
+            let d = Data("\(t) \(s)\n".utf8)
+            if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(d); try? h.close() } else { try? d.write(to: file) }
+        }
+    }
+
+    /// 500Hz 소리. 1초마다 크게(0.5) 작게(0.05). 샘플 하나만 빠지거나 겹쳐도 물결이 어긋나 드러난다.
+    func paint(_ l: inout [Float], _ r: inout [Float], _ n: Int, _ at: Double) {
+        guard synth > 0 else { return }
+        for i in 0..<n {
+            let v = synth == 1 ? Float((k / 48_000) % 2 == 0 ? 0.5 : 0.05) * Float(sin(2 * .pi * 500 * Double(k % 96) / 48_000)) : 0
+            l[i] = v; r[i] = v; k += 1
+        }
+    }
+
+    func begin() {
+        line("앱 시작 " + UIDevice.current.systemVersion)
+        for name in ["began", "ended", "endedno", "reset", "route", "js", "killweb", "stats"] {
+            let c = CFNotificationCenterGetDarwinNotifyCenter()
+            CFNotificationCenterAddObserver(c, nil, { _, _, n, _, _ in if let n { Probe.shared.told(String((n.rawValue as String).dropFirst(3))) } }, "ng.\(name)" as CFString, nil, .deliverImmediately)
+        }
+    }
+
+    private func told(_ what: String) {
+        line("시험 신호 " + what)
+        let c = NotificationCenter.default, s = AVAudioSession.sharedInstance()
+        switch what {
+        case "began":
+            // 시스템이 끊은 것과 같은 알림. 실제로 끊길 때처럼 마이크도 멈춘다(gear.rest).
+            c.post(name: AVAudioSession.interruptionNotification, object: s, userInfo: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.began.rawValue)])
+            Recorder.shared.holdOff = true
+        case "ended", "endedno":
+            Recorder.shared.holdOff = false
+            c.post(name: AVAudioSession.interruptionNotification, object: s, userInfo: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.ended.rawValue), AVAudioSessionInterruptionOptionKey: NSNumber(value: what == "ended" ? 1 : 0)])
+        case "reset": c.post(name: AVAudioSession.mediaServicesWereResetNotification, object: s)
+        case "route": c.post(name: AVAudioSession.routeChangeNotification, object: s, userInfo: [AVAudioSessionRouteChangeReasonKey: NSNumber(value: AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue)])
+        case "js":
+            DispatchQueue.main.async {
+                let t = Date()
+                Probe.web?.evaluateJavaScript("String(Date.now())") { v, e in
+                    Probe.shared.line("화면에 물음: 답 \(v as? String ?? "없음") 걸린 시간 \(Int(Date().timeIntervalSince(t) * 1000))ms 오류 \((e as NSError?)?.code ?? 0) 상태 \(UIApplication.shared.applicationState.rawValue)")
+                }
+            }
+        case "killweb": DispatchQueue.main.async { Probe.web?.perform(NSSelectorFromString("_killWebContentProcessAndResetState")) }
+        default: break
+        }
+    }
+
+    private static var web: WKWebView? {
+        func find(_ v: UIView) -> WKWebView? { if let w = v as? WKWebView { return w }; for s in v.subviews { if let w = find(s) { return w } }; return nil }
+        for case let s as UIWindowScene in UIApplication.shared.connectedScenes { for w in s.windows { if let x = find(w) { return x } } }
+        return nil
+    }
+}
+#endif

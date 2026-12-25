@@ -1,0 +1,110 @@
+import XCTest
+@testable import PTCore
+
+final class LogicTests: XCTestCase {
+    let t0 = 1_800_000_000_000.0
+    func says(_ a: [Act]) -> [String: Double] { var d = [String: Double](); for case let .say(id, s, _) in a { d[id] = s }; return d }
+    func hushed(_ a: [Act]) -> Set<String> { var d = Set<String>(); for case let .hush(l) in a { d.formUnion(l) }; return d }
+    func note(_ a: [Act], _ id: String) -> Note? { for case let .say(i, _, n) in a where i == id { return n }; return nil }
+
+    /// 알림 글은 native/README.md 의 표와 한 글자도 다르지 않아야 한다
+    func testTextsMatchContract() throws {
+        let f = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../README.md").standardizedFileURL
+        let doc = try String(contentsOf: f, encoding: .utf8)
+        for n in [Note.cut("call"), .cut("busy"), .cut("route"), .mute, .over, .off] {
+            XCTAssertTrue(doc.contains("| \(n.title) | \(n.body) |"), n.title + " / " + n.body)
+        }
+        XCTAssertEqual(Note.cut("err").body, Note.cut("route").body); XCTAssertEqual(Note.cut("perm").body, Note.cut("route").body)
+    }
+
+    func testCutAlertsAndBack() {
+        let l = RecLogic()
+        var a = l.begin("r1", Plan(startAt: t0, endAt: t0 + 3_000_000, until: t0 + 4_200_000), now: t0)
+        XCTAssertEqual(says(a), ["dead": 60]); XCTAssertTrue(a.contains(.card) && a.contains(.tell))
+        // 15초마다 뒤로 미룬다
+        XCTAssertEqual(l.wrote(real: true, now: t0 + 14_000), [])
+        XCTAssertEqual(says(l.wrote(real: true, now: t0 + 15_000)), ["dead": 60])
+        // 끊김: 마지막 소리가 난 때에서 3초, 1분 3초, 3분 3초
+        a = l.broke("busy", at: t0 + 20_000, now: t0 + 21_000)
+        XCTAssertEqual(says(a), ["cut1": 2, "cut2": 62, "cut3": 182]); XCTAssertTrue(hushed(a).contains("dead"))
+        XCTAssertEqual(l.cutAt, t0 + 20_000)
+        XCTAssertEqual(l.broke("busy", at: t0 + 30_000, now: t0 + 30_000), [])                       // 같은 까닭은 다시 알리지 않는다
+        a = l.broke("call", at: t0 + 90_000, now: t0 + 90_000)                                        // 까닭이 밝혀짐: 남은 것의 글만 바꾼다
+        XCTAssertEqual(says(a), ["cut3": 113]); XCTAssertEqual(note(a, "cut3"), .cut("call")); XCTAssertEqual(l.cutAt, t0 + 20_000)
+        XCTAssertEqual(l.wrote(real: true, now: t0 + 95_000), [])                                     // 끊긴 동안에는 아무것도 하지 않는다
+        a = l.back(at: t0 + 92_000, now: t0 + 92_300)
+        XCTAssertEqual(hushed(a), Set(RecLogic.cuts)); XCTAssertEqual(says(a), ["dead": 60])
+        XCTAssertEqual(l.gap, 72_000); XCTAssertEqual(l.cut, ""); XCTAssertEqual(l.cutAt, 0); XCTAssertEqual(l.back(at: 0, now: 0), [])
+    }
+
+    func testMute() {
+        let l = RecLogic(); _ = l.begin("r", Plan(), now: t0)
+        XCTAssertNil(says(l.wrote(real: false, now: t0 + 59_000))["mute"])
+        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 60_000))["mute"], 0)
+        XCTAssertNil(says(l.wrote(real: false, now: t0 + 120_000))["mute"])                           // 한 번만
+        XCTAssertTrue(hushed(l.wrote(real: true, now: t0 + 121_000)).contains("mute"))
+        XCTAssertNil(says(l.wrote(real: false, now: t0 + 180_000))["mute"])
+        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 181_000))["mute"], 0)                      // 다시 60초가 지나면 또 알린다
+    }
+
+    func testEndAndUntil() {
+        let l = RecLogic(); _ = l.begin("r", Plan(startAt: t0, endAt: t0 + 100_000, until: t0 + 200_000), now: t0)
+        XCTAssertNil(says(l.wrote(real: true, now: t0 + 99_000))["over"])
+        XCTAssertEqual(note(l.wrote(real: true, now: t0 + 100_000), "over"), .over)
+        XCTAssertNil(says(l.wrote(real: true, now: t0 + 101_000))["over"])
+        XCTAssertEqual(l.tick(now: t0 + 199_000), []); 
+        XCTAssertTrue(hushed(l.change(Plan(startAt: t0, endAt: t0 + 150_000, until: t0 + 250_000), now: t0 + 110_000)).contains("over"))  // 연장
+        XCTAssertEqual(l.change(Plan(startAt: t0, endAt: t0 + 150_000, until: t0 + 250_000), now: t0 + 111_000), [])
+        XCTAssertEqual(note(l.wrote(real: true, now: t0 + 150_000), "over"), .over)
+        _ = l.broke("call", at: t0 + 160_000, now: t0 + 160_000)
+        XCTAssertEqual(l.tick(now: t0 + 249_999), []); XCTAssertEqual(l.tick(now: t0 + 250_000), [.finish("until")])                     // 끊겨 있어도 끈다
+        let a = l.finish("until", now: t0 + 250_000)
+        XCTAssertEqual(note(a, "off"), .off); XCTAssertEqual(hushed(a), Set(RecLogic.ids)); XCTAssertEqual(l.end, "until"); XCTAssertFalse(l.on)
+        XCTAssertEqual(l.finish("user", now: 0), []); XCTAssertEqual(l.end, "until"); XCTAssertEqual(l.tick(now: t0 * 2), [])
+        // 이미 지난 끝 시각으로 다시 켜면(앱이 꺼졌다 켜짐) 끝났다는 알림을 또 내지 않는다
+        _ = l.begin("r", Plan(startAt: t0, endAt: t0 + 100, until: t0 + 9e6), now: t0 + 300_000)
+        XCTAssertNil(says(l.wrote(real: true, now: t0 + 301_000))["over"])
+        XCTAssertEqual(says(l.finish("user", now: t0 + 302_000)), [:])
+        _ = l.begin("r", Plan(), now: t0); XCTAssertEqual(note(l.finish("perm", now: t0), "cut1"), .cut("perm"))
+    }
+
+    func testWatchNews() throws {
+        let l = RecLogic(); _ = l.begin("r", Plan(startAt: t0, endAt: t0 + 50, until: 0), now: t0)
+        var n = l.news(n: 3, bar: 0.41, now: t0 + 7)
+        XCTAssertEqual(n["s"] as? String, "rec"); XCTAssertEqual(n["lv"] as? Int, 3); XCTAssertEqual(n["at"] as? Int64, Int64(t0)); XCTAssertEqual(n["n"] as? Int, 3)
+        XCTAssertEqual(Set(n.keys), ["v", "n", "s", "at", "end", "cutAt", "why", "gap", "backAt", "lv", "dead", "t"])
+        _ = l.broke("route", at: t0 + 10, now: t0 + 10); n = l.news(n: 4, bar: 1, now: t0 + 20)
+        XCTAssertEqual(n["s"] as? String, "cut"); XCTAssertEqual(n["why"] as? String, "route"); XCTAssertEqual(n["lv"] as? Int, 0); XCTAssertEqual(n["cutAt"] as? Int64, Int64(t0) + 10)
+        _ = l.finish("user", now: t0 + 30); XCTAssertEqual(l.news(n: 5, bar: 1, now: t0)["s"] as? String, "off")
+        XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: n))
+    }
+
+    func testStateKeys() throws {
+        var s = RecState(); s.marks = [Mark(o: 0, t: 1, k: "start")]; s.lv = 0.123456789
+        XCTAssertEqual(Set(s.json.keys), ["on", "rid", "cut", "cutAt", "end", "total", "kept", "marks", "label", "ext", "lv", "pk", "rms", "real", "now"])
+        let d = try JSONSerialization.data(withJSONObject: s.json); XCTAssertFalse(d.isEmpty)
+        XCTAssertEqual(s.json["lv"] as? Double, 0.12346)
+    }
+
+    func testSites() {
+        let s = Site(), d = Site(local: ["localhost"])
+        func u(_ x: String) -> URL { URL(string: x)! }
+        for ok in ["https://wellnessmode.github.io/Golf_PT_collabo/pt/", "https://wellnessmode.github.io/Golf_PT_collabo/pt/#/m/1", "https://pt.nationalgym.kr/", "https://pt.nationalgym.kr/a?b=1", "https://PT.nationalgym.kr:443/"] {
+            XCTAssertTrue(s.inside(u(ok)), ok); XCTAssertEqual(s.go(u(ok), fresh: false), .inside, ok)
+        }
+        for no in ["https://wellnessmode.github.io/", "https://wellnessmode.github.io/Golf_PT_collabo_evil/", "https://wellnessmode.github.io/Other/", "http://pt.nationalgym.kr/", "https://nationalgym.kr/",
+                   "https://pt.nationalgym.kr.evil.com/", "https://evil.com/https://pt.nationalgym.kr/", "https://pt.nationalgym.kr@evil.com/", "https://a:b@pt.nationalgym.kr/", "https://pt.nationalgym.kr:8443/", "http://localhost:8088/", "https://sub.pt.nationalgym.kr/"] {
+            XCTAssertFalse(s.inside(u(no)), no); XCTAssertEqual(s.go(u(no), fresh: false), .outside, no)
+        }
+        XCTAssertTrue(d.inside(u("http://localhost:8088/x")))
+        XCTAssertEqual(s.go(u("https://pt.nationalgym.kr/"), fresh: true), .outside)          // 새 창은 언제나 브라우저
+        for out in ["tel:0212345678", "sms:010", "kakaotalk://web/openExternal?url=x", "mailto:a@b.c", "itms-apps://x"] { XCTAssertEqual(s.go(u(out), fresh: false), .outside, out) }
+        for none in ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd"] { XCTAssertEqual(s.go(u(none), fresh: false), .none, none) }
+        let home = u("https://wellnessmode.github.io/Golf_PT_collabo/pt/")
+        XCTAssertTrue(s.trusted(scheme: "https", host: "wellnessmode.github.io", port: 0, url: home))
+        XCTAssertFalse(s.trusted(scheme: "https", host: "evil.com", port: 0, url: home))
+        XCTAssertFalse(s.trusted(scheme: "https", host: "wellnessmode.github.io", port: 0, url: u("https://wellnessmode.github.io/x/")))
+        XCTAssertFalse(s.trusted(scheme: "https", host: "wellnessmode.github.io", port: 0, url: nil))
+        XCTAssertTrue(d.trusted(scheme: "http", host: "localhost", port: 8088, url: u("http://localhost:8088/t"))); XCTAssertFalse(d.trusted(scheme: "http", host: "localhost", port: 99, url: u("http://localhost:8088/t")))
+    }
+}
