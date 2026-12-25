@@ -24,21 +24,27 @@ echo no | avdmanager create avd -n w -k "$wimg" -d "$shape" --force >/tmp/avd.lo
 [ -n "$phone" ] && { echo no | avdmanager create avd -n p -k "$pimg" -d "$pdev" --force >/tmp/avd.log 2>&1 || cat /tmp/avd.log; }
 grep -E "lcd|round|skin|ramSize" "$ANDROID_AVD_HOME/w.avd/config.ini"
 opts="-no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio"
-[ -n "$phone" ] && { nohup emulator -avd p -port 5554 $opts -memory 3072 -cores 2 >/tmp/p.log 2>&1 & ppid=$!; }
-nohup emulator -avd w -port 5556 $opts -memory 1536 -cores 2 >/tmp/w.log 2>&1 & wpid=$!
+declare -A pid
+go() { nohup emulator -avd $1 -port $2 $opts -memory $3 -cores 2 ${4:-} >/tmp/$1.log 2>&1 & pid[$2]=$!; }
+up() { [ "$(timeout 10 adb -s emulator-$1 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+[ -n "$phone" ] && go p 5554 3072
+go w 5556 1536
 echo "::endgroup::"
-s=$(date +%s)
-for d in 5556 ${phone:+5554}; do
-  while [ "$(timeout 10 adb -s emulator-$d shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; do
-    kill -0 $wpid 2>/dev/null || { echo "에뮬레이터가 꺼짐"; tail -40 /tmp/w.log; exit 1; }
-    [ $(( $(date +%s) - s )) -gt 420 ] && { echo "부팅이 끝나지 않음 $d"; tail -40 /tmp/w.log /tmp/p.log; exit 1; }
-    sleep 2
+# 보통 1분 안에 켜지는데, 켜지다 멎는 일이 가끔 있다. 3분을 기다려도 켜지지 않으면 끄고 처음부터 다시 켠다(두 번까지)
+for d in "w 5556 1536" ${phone:+"p 5554 3072"}; do
+  read -r n p m <<<"$d"
+  for k in 1 2 3; do
+    s=$(date +%s)
+    until up $p || ! kill -0 ${pid[$p]} 2>/dev/null || [ $(( $(date +%s) - s )) -gt 180 ]; do sleep 2; done
+    up $p && { echo "부팅 $p $(( $(date +%s) - s ))초"; continue 2; }
+    echo "켜지지 않음 $p ($k번째)"; tail -n 25 /tmp/$n.log
+    [ $k = 3 ] || { kill -9 ${pid[$p]} 2>/dev/null; sleep 4; rm -f "$ANDROID_AVD_HOME/$n.avd"/*.lock; go $n $p $m -wipe-data; }
   done
-  echo "부팅 $d $(( $(date +%s) - s ))초"
+  exit 1
 done
 sleep 8
 python3 "$here/watch.py" --out "$out" $([ "$phone" = wear ] && echo --pair || echo "${phone:+--phone}"); code=$?
 for f in "$out"/*.jpg; do [ -f "$f" ] && bash "$here/../../tools/logfile.sh" "$f" "w$api${phone:+-$phone}-$(basename "$f")"; done
 for d in 5554 5556; do adb -s emulator-$d emu kill >/dev/null 2>&1; done
-sleep 2; kill $wpid ${ppid:-} 2>/dev/null
+sleep 2; kill "${pid[@]}" 2>/dev/null
 exit $code
