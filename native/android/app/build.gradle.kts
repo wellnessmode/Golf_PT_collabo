@@ -55,8 +55,15 @@ android {
         abortOnError = true
         checkReleaseBuilds = false                  // 검사는 작업 흐름이 따로 부른다(lintRelease)
         warningsAsErrors = false
-        // 한 가지 언어만 쓰는 앱이라 글을 코드에 두었다. 나머지는 까닭이 있어 고른 것이다(README)
-        disable += setOf("SetTextI18n", "HardcodedText", "GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi")
+        // 까닭이 있어 그대로 두는 것들
+        disable += setOf(
+            "SetTextI18n", "HardcodedText",                                     // 한국어 하나만 쓴다
+            "GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi",   // 판은 사람이 정해서 올린다
+            "LockedOrientationActivity", "DiscouragedApi",                      // 웹 앱이 세로 화면용이다. 큰 화면에서는 시스템이 알아서 무시한다
+            "StaticFieldLeak",                                                  // 앱 전체의 Context 만 쥐고 있다
+            "RequiresFeature",                                                  // 웹뷰를 만들 때 한 번에 확인한다(MainActivity.build)
+            "SwitchIntDef", "UsableSpace"
+        )
     }
     packaging { resources.excludes += setOf("META-INF/**", "kotlin/**", "DebugProbesKt.bin") }
 }

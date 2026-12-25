@@ -290,7 +290,8 @@ class MainActivity : Activity() {
 
     // ---- 뒤로 ----
 
-    @Deprecated("안드로이드 13부터는 OnBackInvokedDispatcher 를 쓴다")
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("안드로이드 12까지만 불린다. 13부터는 위의 OnBackInvokedDispatcher 가 받는다")
     override fun onBackPressed() = back()
     private fun back() {
         val w = web

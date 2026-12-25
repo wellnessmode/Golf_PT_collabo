@@ -2,7 +2,6 @@
 <resources>
     <color name="bg">#0A0A0B</color>
     <color name="ac">#FF6B00</color>
-    <color name="tx">#F4F4F1</color>
     <!-- 웹 앱이 어두운 화면뿐이라 앱도 어둡게만 한다 -->
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/launch</item>

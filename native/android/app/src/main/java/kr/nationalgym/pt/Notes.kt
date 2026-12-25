@@ -1,5 +1,6 @@
 package kr.nationalgym.pt
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -54,6 +55,7 @@ class Notes(private val c: Context) {
             .build()
     }
 
+    @SuppressLint("InlinedApi")                                                 // 안드로이드 10에는 없는 종류인데 ServiceCompat 이 알아서 뺀다
     fun front(s: RecService) = ServiceCompat.startForeground(s, ONGOING, build(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
     fun ongoing(s: RecService?, snap: Snap) { if (s != null) nm.notify(ONGOING, build(snap)) }
 
