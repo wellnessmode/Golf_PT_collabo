@@ -310,8 +310,8 @@ def both_real():
     use(PHONE); emu.RIV('off'); use(WATCH); l = seen('BACK'); check('이어지면 다시 녹음 중', l and l['mid'].endswith('초 빠짐'), l); seen('REC', 14)
     t = now(); time.sleep(50); l = look(); check('15초마다 소식이 닿아 50초가 지나도 녹음 중', l['face'] == 'REC' and not logs('LOST', t), l['face'])
     sh('am force-stop ' + PKG); time.sleep(1); sh('am start -W -n %s' % ACT); l = look(); time.sleep(1); check('도중에 연 워치 앱도 바로 녹음 중', look()['face'] == 'REC', l)
-    use(PHONE); sh('am force-stop ' + GMS); adb('forward', '--remove', 'tcp:5601'); use(WATCH); t = now(); l = seen('LOST', 75); check('길이 끊기면 45초 뒤 확인 안 됨', l, '%.0f초 뒤 %s' % ((now() - t) / 1000, l)); use(PHONE); adb('forward', 'tcp:5601', 'tcp:5601'); use(WATCH); l = seen('REC', 90); check('길이 돌아오면 녹음 중', l, l)
-    use(PHONE); say(json.dumps(emu.rec('stop', {'rid': 'real'}), ensure_ascii=False)[:160]); use(WATCH); l = seen('NONE'); time.sleep(1.5); check('폰에서 끄면 워치도 끝', l and not signs() and emu.top() != ACT, '%s %s' % (l and l['face'], emu.top()))
+    use(PHONE); p0 = emu.pid(PKG + ':rec'); m0 = emu.rec(); sh('am force-stop ' + GMS); adb('forward', '--remove', 'tcp:5601'); use(WATCH); t = now(); l = seen('LOST', 75); check('길이 끊기면 45초 뒤 확인 안 됨', l, '%.0f초 뒤 %s' % ((now() - t) / 1000, l)); use(PHONE); adb('forward', 'tcp:5601', 'tcp:5601'); use(WATCH); l = seen('REC', 90); check('길이 돌아오면 녹음 중', l, l)
+    use(PHONE); m1 = emu.rec(); check('폰의 Play 서비스가 꺼졌다 켜져도 녹음기는 그대로', p0 and emu.pid(PKG + ':rec') == p0 and m1['on'] and m1['cut'] == '' and len(m1['marks']) == len(m0['marks']) and m1['total'] > m0['total'], '녹음기 %s, %.0f초 더 저장, 표시 %d개' % (p0, (m1['total'] - m0['total']) / 16000, len(m1['marks']))); say(json.dumps(emu.rec('stop', {'rid': 'real'}), ensure_ascii=False)[:160]); use(WATCH); l = seen('NONE'); time.sleep(1.5); check('폰에서 끄면 워치도 끝', l and not signs() and emu.top() != ACT, '%s %s' % (l and l['face'], emu.top()))
     use(PHONE); crash = sh('logcat -d -b crash'); check('폰 앱이 죽지 않음', PKG not in crash, crash[:2000] if PKG in crash else ''); say('\n'.join(x[:240] for t, x in logs('wrist|watch')[:24])); able()
 
 # ---------------------------------------------------------------- 돌리기

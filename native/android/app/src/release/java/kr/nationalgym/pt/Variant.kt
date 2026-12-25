@@ -7,6 +7,8 @@ import android.content.Intent
 object Variant {
     fun inspect(c: Context) = false
     fun startUrl(c: Context, i: Intent?): String? = null
+    fun last(c: Context): String? = null
+    fun went(c: Context, url: String) { }
     fun places(url: String): List<Place> = Places.LIVE
     inline fun note(f: () -> String) { }
     fun source(mic: String): Source? = null

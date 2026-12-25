@@ -46,6 +46,8 @@ if [ "$what" = app ]; then
   adb install -r -t "$here/../rival/build/outputs/apk/debug/rival-debug.apk" | tail -n 1; r=kr.nationalgym.pt.rival; adb shell "pm grant $r android.permission.RECORD_AUDIO; am start -W -n $r/.RivalActivity --es src mic; sleep 5; am force-stop $r; pm uninstall $r; logcat -d -s rival:I | tail -n 2"
   bash "$here/../../e2e/android.sh" "$out" "$min"; code=$?
   echo "==== 앱 기록 ===="; adb logcat -d -s ngpt:* | grep -v wrist | cut -c1-260 | tail -n 60
+  echo "==== 앱의 프로세스가 꺼진 까닭(시험이 끈 것도 들어 있다) ===="; adb shell dumpsys activity exit-info kr.nationalgym.pt.trial | grep -E "timestamp=|process=|reason=|description=" | tr -s ' ' | cut -c1-240 | head -n 60
+  adb logcat -d -b system,events | grep -E "Killing|has died|am_kill|am_proc_died|am_crash|orce stopping" | grep -E "nationalgym|android\.gms|webview" | cut -c1-220 | tail -n 40
 else python3 "$here/emu.py" "$what" --min "$min" --out "$out" ${only:+--only "$only"}; code=$?; fi
 for f in "$out"/*.jpg; do [ -f "$f" ] && bash "$here/../../tools/logfile.sh" "$f" "$api-$what-$(basename "$f")"; done
 adb emu kill >/dev/null 2>&1; sleep 2; kill $epid 2>/dev/null
