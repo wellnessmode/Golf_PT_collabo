@@ -146,17 +146,17 @@ each(/(?<![\w$.])rc\(\s*'([\w$]+)'/, (m, f, ln) => { if (f === 'views.js') want(
 check('부르는 이름 ' + Object.keys(calls).length + '가지가 모두 만들어져 있다(V·L·AI·Rec·M 등)', undef);
 // 명세가 이름으로 약속한 것들
 const CONTRACT = {
-  AI: ['stt', 'organize', 'plan', 'caps', 'capsLoad', 'modelKey', 'setModelKey', 'modelUse', 'modelOk', 'checkStt', 'checkAi', 'checkAi2', 'periodSummary', 'available', 'info', 'loadBudget', 'usage', 'left', 'capMsg', 'putLog', 'delLog', 'probe', 'claude'],
+  AI: ['stt', 'sttTrouble', 'sttTold', 'onTrouble', 'organize', 'plan', 'caps', 'capsLoad', 'modelKey', 'setModelKey', 'modelUse', 'modelOk', 'checkStt', 'checkAi', 'checkAi2', 'periodSummary', 'available', 'info', 'loadBudget', 'usage', 'left', 'capMsg', 'putLog', 'delLog', 'probe', 'claude'],
   L: ['cleanStt', 'dedupeTx', 'turnsText', 'evNorm', 'evFind', 'isNameList', 'aiSchema', 'gateAi', 'composeAi', 'performed', 'entryFb', 'reportReady', 'segmentsOf', 'txQuality', 'prevSets', 'memberStats', 'planInput', 'normalizePlan', 'normalizeAi'],
   Rec: ['start', 'stop', 'isOn', 'error', 'level', 'levelInfo', 'inputInfo', 'needTap', 'heal', 'gapMs', 'log', 'test', 'testInfo', 'check', 'clipStart', 'clipStop', 'clipOn', 'setPref', 'pref', 'devices', 'onDevices', 'probeStart', 'probeStop'],
-  M: ['addTx', 'sttNewOk', 'consentOld', 'reportPayload', 'livePayload'],
+  M: ['addTx', 'sttNewOk', 'sttMaiOk', 'sttEng', 'sttGain', 'consentOld', 'reportPayload', 'livePayload'],
   V: ['recBar', 'aiCardHtml', 'aiStateHtml', 'entriesHtml', 'entryCard', 'undoneHtml', 'planEditHtml', 'txCardHtml', 'confirmCardHtml', 'review', 'settings', 'help', 'consent'],
   A: ['aiOk', 'aiNo', 'aiOkAll', 'susAdd', 'susDrop', 'recap', 'reopen', 'planAi', 'aiModel', 'recHeal', 'txSheet', 'micCheck', 'finalize', 'share', 'preview'], I: ['efb', 'sfield']
 };
 const cbad = [];
 Object.keys(CONTRACT).forEach((ns) => CONTRACT[ns].forEach((n) => { if (!NG[ns] || typeof NG[ns][n] !== 'function') cbad.push('NG.' + ns + '.' + n + ' 가 없습니다'); }));
 if (!NG.AI || !Array.isArray(NG.AI.MODELS) || !NG.AI.MODELS.length) cbad.push('NG.AI.MODELS 가 없습니다');
-if (!NG.L || NG.L.CONSENT_VER !== 4) cbad.push('NG.L.CONSENT_VER 가 4 가 아닙니다');
+if (!NG.L || NG.L.CONSENT_VER !== 5) cbad.push('NG.L.CONSENT_VER 가 5 가 아닙니다');
 check('명세에 적힌 함수가 모두 있다', cbad);
 
 // ---------- 3. 파일과 CORE ----------
