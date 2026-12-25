@@ -6,6 +6,7 @@
   cut     끊김과 이어짐: 통화 · 다른 녹음 앱 · 마이크 사용 끄기 · 녹음기 꺼짐 · 화면 쪽 꺼짐 · 시각 알림
   page    화면: 허용 묻기 · 바깥 링크 · 창 · 자판 · 뒤로 · 인터넷 없음 · 파일 · 공유
   old     웹뷰가 오래되어 화면을 열 수 없는 에뮬레이터(안드로이드 10~12): 안내 화면과, 화면 없이 부리는 녹음기
+  app     진짜 수업일지 화면(pt/)으로 수업 하나를 끝까지: native/e2e 에 맡긴다. --min 은 화면을 꺼 두는 시간
 
 시험용 화면(native/shared/selftest.html)을 이 프로그램이 내보내고, 그 화면에 일을 시키고 답을 받는다.
 모든 수치는 기록에 그대로 찍는다. 하나라도 실패하면 1 로 끝난다."""
@@ -232,19 +233,32 @@ def rang(since=0):
         m = re.match(r'^\s*(\d+\.\d+) .*?notification_alert *: \[\d+\|%s\|(\d+)\|[^,]*,([\d,]+)\]' % re.escape(PKG), l)
         if m and float(m[1]) * 1000 > since and int(m[2]) >= 100: v = list(map(int, m[3].split(','))) + [0, 0]; out.append((int(float(m[1]) * 1000), int(m[2]), v[0], v[1], v[3], v[4]))
     return out
+def mute():
+    """폰이 알림 소리를 통째로 막아 두었는가(안드로이드 12L 에뮬레이터가 그렇다). 그러면 어느 앱의 알림도 울리지 않아 세기를 볼 수 없다"""
+    return 'mDisableNotificationEffects=true' in sh('dumpsys notification') and '막은 쪽: ' + ' / '.join(x.strip()[:150] for x in sh("dumpsys statusbar | grep -A8 'mDisableRecords'").splitlines()[:9])
+def strong(name, r, n, yes):
+    if yes: check(name, True, r); return
+    m = mute()
+    if m: fact(name + ' (이 에뮬레이터에서는 볼 수 없음)', m)
+    else: check(name, False, r); hush(n)
 def hush(n):
     """알림이 소리도 진동도 내지 않았으면 까닭을 찾을 거리를 남긴다"""
-    say('소리 내지 않은 알림', [l.strip()[:200] for l in n['raw'].splitlines() if re.search(r'mIntercept|mSound|mVibrat|mImportance|mAlert|groupKey|mLight|category', l)][:16])
+    if n: say('소리 내지 않은 알림', [l.strip()[:200] for l in n['raw'].splitlines() if re.search(r'mIntercept|mSound|mVibrat|mImportance|mAlert|groupKey|mLight|category', l)][:16])
     say(sh("settings get global zen_mode; settings get system notification_sound; dumpsys notification | grep -i -E 'mDisableNotificationEffects|mCallState|Hints|Suppressor|mInterruptionFilter|ringer' | head -12; dumpsys audio | grep -A3 -E 'STREAM_(NOTIFICATION|RING|ALARM)'; cmd vibrator_manager list; dumpsys vibrator_manager | grep -i -E 'capab|ringer|intensity|status' | head -12"))
 
-SOUND = []
+SOUND = []; HUSH = [0]
+def sound_go(): SOUND.append(subprocess.Popen([sys.executable, os.path.join(HERE, 'mic.py'), '8554'], stdout=open('/tmp/mic.log', 'a'), stderr=subprocess.STDOUT))
 def sound_on(ask):
     """에뮬레이터 마이크에 1초마다 '딱' 소리를 들려준다(mic.py). 마이크가 한 번 열린 뒤에 넣어야 들어가므로 녹음을 켠 다음에 부른다. 넣지 못해도 시험은 샘플 수로 이어 간다"""
-    p = subprocess.Popen([sys.executable, os.path.join(HERE, 'mic.py'), '8554'], stdout=open('/tmp/mic.log', 'w'), stderr=subprocess.STDOUT); SOUND.append(p); a = time.time()
-    s = until(lambda: ask()['pk'] > 0.003, 25); say('마이크에 소리 넣기:', '%.0f초 만에 들어감' % (time.time() - a) if s else '들어가지 않음 ' + open('/tmp/mic.log').read()[-300:])
+    a = time.time(); sound_go(); s = until(lambda: ask()['pk'] > 0.003, 25); say('마이크에 소리 넣기:', '%.0f초 만에 들어감' % (time.time() - a) if s else '들어가지 않음 ' + open('/tmp/mic.log').read()[-300:])
+def sound_keep(rid):
+    """에뮬레이터가 넣어 준 소리를 어느 틈에 받지 않게 되는 일이 있다. 저장된 파일의 끝 1초를 보고(앱에는 묻지 않는다) 두 번 이어서 비어 있으면 다시 넣는다"""
+    if not SOUND: return
+    b = adb('exec-out', 'f=$(ls %s/%s/*.pcm | tail -1); tail -c 32000 $f' % (REC, rid), raw=True); x = array.array('h', b[:len(b) // 2 * 2]); HUSH[0] = HUSH[0] + 1 if x and max(max(x), -min(x)) < 60 else 0
+    if HUSH[0] > 1: HUSH[0] = 0; SOUND.pop().kill(); say('마이크에 넣던 소리가 멎어 다시 넣음'); time.sleep(1); sound_go()
 def sound_off():
-    for p in SOUND: p.terminate(); say('마이크에 소리 넣기 끝:', open('/tmp/mic.log').read()[-200:].replace('\n', ' · '))
-    SOUND.clear()
+    for p in SOUND: p.kill()
+    SOUND.clear(); say('마이크에 소리 넣기 끝:', open('/tmp/mic.log').read()[-400:].replace('\n', ' · '))
 
 # ---------------------------------------------------------------- 준비
 
@@ -293,7 +307,7 @@ def keep(minutes):
     every = 5 if minutes <= 10 else 20
     def watch():
         while not stop.is_set():
-            try: t, n = disk(rid); log.append((t, n))
+            try: t, n = disk(rid); log.append((t, n)); sound_keep(rid)
             except Exception as e: say('재지 못함', e)
             stop.wait(every)
     th = threading.Thread(target=watch, daemon=True); th.start()
@@ -367,7 +381,7 @@ def listen(b):
             last = i
     d = [at[j + 1] - at[j] for j in range(len(at) - 1)]; good = [v for v in d if abs(v - 16000) <= 480]
     hole = [(round(loud[j] / 16000, 1), round((loud[j + 1] - loud[j]) / 16000, 2)) for j in range(len(loud) - 1) if loud[j + 1] - loud[j] > 1600]
-    fact('마이크 소리', '진짜 소리(가장 큰 값 %d)가 %.1f초부터 들어옴. 1초마다 들려준 딱 소리 %d번, 간격이 1초±0.03초인 것 %d/%d, 벗어난 간격(초) %s · 0.1초 넘게 빈 곳(자리, 길이 초) %s' % (pk, loud[0] / 16000, len(at), len(good), len(d), [round(v / 16000, 2) for v in d if abs(v - 16000) > 480][:20], hole[:20]))
+    fact('마이크 소리', '%.0f초 녹음에 진짜 소리(가장 큰 값 %d)가 %.1f초부터 %.1f초까지 들어옴. 1초마다 들려준 딱 소리 %d번(평균 %.4f초마다), 간격이 1초±0.03초인 것 %d/%d, 벗어난 간격(초) %s · 0.1초 넘게 빈 곳(자리, 길이 초) %s' % (len(x) / 16000, pk, loud[0] / 16000, loud[-1] / 16000, len(at), (at[-1] - at[0]) / 16000 / max(1, len(at) - 1) if at else 0, len(good), len(d), [round(v / 16000, 2) for v in d if abs(v - 16000) > 480][:20], hole[:20]))
 
 def ticks(f):
     """토막마다 적힌 시각이 고른가"""
@@ -403,7 +417,7 @@ def cutcase(name, why, make, undo, hold, alert_text):
     check(name + ': 알림', n and at and n[0]['title'] == '녹음이 멈췄습니다' and n[0]['text'] == alert_text, '끊긴 때부터 %.1f초 뒤 %s' % (((at or [0])[-1] - s['cutAt']) / 1000, [(x['title'], x['text']) for x in n or []]))
     r = rang(a)
     if why == 'call': fact(name + ': 통화하는 동안의 알림에 폰이 한 일(때, 번호, 진동, 소리, 약하게, 까닭)', r)
-    elif not check(name + ': 제 세기로 진동과 소리', r and r[0][2] and r[0][3] and not r[0][4], r): hush(n[0])
+    else: strong(name + ': 제 세기로 진동과 소리', r, n[0], r and r[0][2] and r[0][3] and not r[0][4])
     on = notes('rec'); check(name + ': 늘 떠 있는 표시', on and on[0]['title'] == '녹음 멈춤', [x['title'] for x in on])
     time.sleep(max(0, hold - (phone_ms() - a) / 1000)); m = rec(); c = phone_ms(); undo()
     s2 = until(lambda: (lambda x: x if x['cut'] == '' and len(x['marks']) > len(s0['marks']) else None)(rec()), 30, 0.2)
@@ -444,10 +458,11 @@ def cut_rival():
     RIV('off'); until(lambda: rec()['cut'] == '', 10); time.sleep(2); home(); a = phone_ms()
     cutcase('동영상 찍는 앱', 'busy', lambda: RIV('cam'), lambda: RIV('off'), 72, '다른 앱이 마이크를 쓰고 있습니다. 그 앱을 닫거나 이 앱을 여세요.')
     at = [t for t, l in logged('alert cut [12] ') if t > a]; r = rang(a)
-    check('1분 뒤 한 번 더 알림', len(at) == 2 and 60000 < at[1] - at[0] < 65000 and len(r) == 2 and r[1][2] and r[1][3] and not r[1][4], '앞의 알림에서 %.1f초 뒤 · 폰이 한 일(때, 번호, 진동, 소리, 약하게, 까닭) %s' % ((at[-1] - at[0]) / 1000 if at else 0, r))
+    check('1분 뒤 한 번 더 알림', len(at) == 2 and 60000 < at[1] - at[0] < 65000, '앞의 알림에서 %.1f초 뒤' % ((at[-1] - at[0]) / 1000 if at else 0))
+    strong('두 번째 알림도 제 세기로 진동과 소리', r, None, len(r) == 2 and r[1][2] and r[1][3] and not r[1][4])
     home(); a = phone_ms(); sh('cmd notification set_dnd priority'); dnd = sh('settings get global zen_mode') == '1'; RIV('cam-stay'); s = until(lambda: (lambda x: x if x['cut'] == 'busy' else None)(rec()), 10); time.sleep(4); n = alerts(); t = phone_ms(); front(); s2 = until(lambda: (lambda x: x if x['cut'] == '' else None)(rec()), 10, 0.2)
     check('다른 앱이 뒤에서 계속 쥐고 있어도 이 앱을 열면 되찾음', s and s2, '알림 %s, 연 뒤 %.1f초 만에, 저쪽 기록 %s' % ([x['title'] for x in n], (((s2 or {'marks': [{'t': t}]})['marks'][-1]['t']) - t) / 1000, sh('logcat -d -s rival:I').splitlines()[-2:])); r = rang(a)
-    if dnd: check('방해 금지(알람은 허용)에서도 끊김을 진동과 소리로 알림', r and r[0][2] and r[0][3] and not r[0][4], r); sh('cmd notification set_dnd off')
+    if dnd: strong('방해 금지(알람은 허용)에서도 끊김을 진동과 소리로 알림', r, n and n[0], r and r[0][2] and r[0][3] and not r[0][4]); sh('cmd notification set_dnd off')
     else: say('이 판은 명령으로 방해 금지를 켤 수 없음')
     RIV('off'); time.sleep(1); home(); time.sleep(2)
 
@@ -542,7 +557,7 @@ def old():
 
 def page():
     for n, f in (('인터넷 없음', page_offline), ('처음 켜기', page_first), ('가려지지 않음', page_box), ('크기 바뀜', page_size), ('뒤로', page_back), ('밖으로', page_out), ('묻는 창', page_dialog),
-                 ('내보내기와 공유', page_save), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics)):
+                 ('내보내기와 공유', page_save), ('파일 고르기', page_pick), ('카메라와 서비스 워커', page_cam), ('설정', page_settings), ('배터리 제한됨', page_bat), ('마이크 목록', page_mics), ('이번만 허용', page_once)):
         part(n, f)
         if not P.cur: raise RuntimeError('화면이 한 번도 열리지 않아 그만둠')
         part(n + ' 뒤', lambda: (front(), time.sleep(1), P.js('T.still = false; return 1;', 20)))
@@ -638,6 +653,20 @@ def page_bat():
 def page_mics():
     """마이크 목록"""
     front(); time.sleep(1); ok('stop', {'rid': 'first'}); m = ok('mics'); check('마이크 목록', any(x['id'] == 'phone' and x['label'] == '폰 내장 마이크' and not x['ext'] for x in m), json.dumps(m, ensure_ascii=False)); ok('drop', {'rid': 'first'})
+def page_once():
+    """'이번만 허용'으로 켠 녹음도 끝까지 가는가. 녹음 중에 폰 설정에서 허용을 거두면(폰이 앱을 통째로 끈다) 알리는가, 소리는 남는가"""
+    m = 'android.permission.RECORD_AUDIO'; granted = lambda: 'granted=true' in sh('dumpsys package %s | grep "%s: granted"' % (PKG, m)); flags = lambda c: sh('pm %s-permission-flags %s %s user-set user-fixed' % (c, PKG, m))
+    def begin(button):
+        n = phone_ms(); res = []; js = 'return await T.start(%s);' % json.dumps({'rid': 'once', 'startAt': n, 'endAt': n + 3000000, 'until': n + 3600000, 'mic': ''})
+        th = threading.Thread(target=lambda: res.append(P.js(js, 90))); th.start(); a = tap(rid=button, wait=30); th.join(60); return a, (res and res[0] or {}).get('ok', {})
+    sh('am force-stop %s; pm revoke %s %s' % (PKG, PKG, m)); flags('set'); open_app(); r = ok('ask', {'what': 'mic'}); i = ok('info')['mic']; check('폰 설정에서 마이크를 꺼 두었으면 창이 뜨지 않고 no', r['state'] == 'no' and i == 'no', '%s, info.mic=%s' % (r, i))
+    flags('clear'); sh('pm grant %s %s' % (PKG, m)); i = ok('info')['mic']; sh('am force-stop %s; pm revoke %s %s' % (PKG, PKG, m)); flags('clear'); open_app(); j = ok('info')['mic']; check('허용했다가 거두어진 것은 다시 물을 수 있음', i == 'ok' and j == 'ask', '%s → %s' % (i, j))
+    a, s = begin('permission_allow_one_time_button'); check("'이번만 허용'으로 켜짐", a and s.get('on'), a and a['text']); time.sleep(2); home(); key('KEYCODE_SLEEP'); t, n = disk('once'); time.sleep(90); t2, n2 = disk('once'); s = rec()
+    check("'이번만 허용'이어도 화면이 꺼진 동안 이어짐", s['on'] and s['cut'] == '' and granted() and abs((n2 - n) / 16 - (t2 - t)) < 1500, '%.1f초 동안 %.1f초 저장' % ((t2 - t) / 1000, (n2 - n) / 16000))
+    key('KEYCODE_WAKEUP'); time.sleep(1); sh('wm dismiss-keyguard'); home(); t = phone_ms(); sh('pm revoke %s %s' % (PKG, m)); time.sleep(1); _, n = disk('once'); al = until(alerts, 130); t2 = phone_ms(); s = rec(); at = s['marks'][-1]; lost = (t - at['t'] - (n - at['o']) / 16) / 1000
+    check('녹음 중에 마이크 허용을 거두면 알림', al and al[0]['title'] == '녹음이 멈췄습니다', '%.0f초 뒤 %s' % ((t2 - t) / 1000, [(x['title'], x['text']) for x in al or []]))
+    check('그때까지의 소리가 남음', not s['on'] and s['rid'] == 'once' and s['end'] == 'err' and s['total'] == n and lost < 1.5, 'end=%s total=%d 파일=%d, 거둔 때보다 %.2f초 앞까지' % (s['end'], s['total'], n, lost))
+    open_app(); a, s = begin('permission_allow_foreground_only_button'); check('다시 허용하면 같은 녹음에 이어 붙음', a and s.get('on') and s['total'] >= n and [x['k'] for x in s['marks']] == ['start', 'start'], json.dumps(s, ensure_ascii=False)[:260]); ok('stop', {'rid': 'once'}); ok('drop', {'rid': 'once'})
 def page_asleep():
     """새 웹뷰는 보이지 않는 웹 화면을 1분 뒤 통째로 재운다(크로미움 소스 page_scheduler_impl.cc. 이 에뮬레이터의 웹뷰 113·133판은 5분).
     여기서는 웹뷰 설정으로 1분을 흉내 내어, 재워진 동안과 깨어난 뒤에 무슨 일이 있는지 본다"""
@@ -672,13 +701,17 @@ def page_live():
         except Exception as e: say('아직', repr(e)[:100])
     r = until(look, 60, 2); check('진짜 주소가 열리고 다리가 들어감', r and r['at'] == 'https://wellnessmode.github.io/Golf_PT_collabo/pt/' and r['os'] == 'android' and r['len'] and not find(ui(), '다시 시도'), json.dumps(r, ensure_ascii=False))
 
+def app(minutes):
+    """진짜 수업일지 화면으로 시작 → 화면 끄기 → 다시 열기 → 종료 → 정리. 저장 서버는 흉내이고 회원은 지어낸 사람이다. 화면 그림은 기록에 남기지 않는다"""
+    c = subprocess.call(['node', os.path.join(ROOT, 'native', 'e2e', 'run.js'), 'android', str(int(minutes * 60)), os.path.join(OUT, 'e2e')]); check('진짜 수업일지 화면으로 수업 하나를 끝까지', c == 0, '화면을 꺼 둔 시간 %.0f분, 끝난 값 %d' % (minutes, c))
+
 # ---------------------------------------------------------------- 돌리기
 
 def main():
     global OUT
     a = sys.argv[1:]; what = a[0] if a else 'keep'; minutes = float(a[a.index('--min') + 1]) if '--min' in a else 5.4; OUT = a[a.index('--out') + 1] if '--out' in a else 'out'
     os.makedirs(OUT, exist_ok=True); prepare(grant=what != 'page')
-    try: {'keep': lambda: keep(minutes), 'cut': cut, 'page': page, 'old': old}[what]()
+    try: {'keep': lambda: keep(minutes), 'cut': cut, 'page': page, 'old': old, 'app': lambda: app(minutes)}[what]()
     except Exception as e:
         import traceback; traceback.print_exc(); check('끝까지 돎', False, repr(e))
         try: shot('99-stuck'); say('맨 위', top())
