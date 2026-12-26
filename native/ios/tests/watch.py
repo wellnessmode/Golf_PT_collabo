@@ -102,11 +102,25 @@ def faces(w):
 def link(p, w):
     server = subprocess.Popen([sys.executable, os.path.join(HERE, 'server.py'), p, os.path.join(OUT, 'phone'), str(PORT)], stdout=open(os.path.join(OUT, 'server.log'), 'w'), stderr=subprocess.STDOUT)
     try: talk(p, w)
-    finally: server.terminate()
+    except Exception:                       # 진짜 로그인 화면이 떴을 수도 있다(이름이 나온다). 알아볼 수 없게 줄여서만 남긴다
+        f = os.path.join(OUT, 'phone.png'); sim('io', p, 'screenshot', f); cmd('sips', '--resampleWidth', '36', f); raise
+    finally: server.terminate(); print('=== 시험 서버'); print(open(os.path.join(OUT, 'server.log'), encoding='utf-8').read()[-1500:])
+
+def woke(p):
+    """워치가 물었는데 폰의 앱이 켜지지 않았을 때: 시스템이 무엇을 했는지"""
+    o = sim('spawn', p, 'log', 'show', '--last', '4m', '--info', '--style', 'compact', '--predicate', '(process == "wcd" AND eventMessage CONTAINS[c] "%s") OR (process == "wcd" AND eventMessage CONTAINS[c] "launch") OR (process == "runningboardd" AND eventMessage CONTAINS "app<%s(" AND (eventMessage CONTAINS "launch" OR eventMessage CONTAINS "xited" OR eventMessage CONTAINS "erminat"))' % (PHONE, PHONE), timeout=180)[1].splitlines()
+    print('=== 폰을 깨우는 일 %d줄' % len(o)); print('\n'.join(x[:330] for x in o[:25] + o[-35:]))
+def busy(what):
+    say(what, '짐', cmd('sysctl', '-n', 'vm.loadavg')[1], '바쁜 것', ', '.join(re.sub(r'^\s*([\d.]+)\s+.*?([^/]+)$', r'\2 \1', x) for x in cmd('ps', '-Aro', 'pcpu=,comm=')[1].splitlines()[:16]))
+def rest(secs):
+    """처음 켠 두 기기는 한동안 맥을 다 차지한다. 가라앉을 때까지(길어야 secs 초) 기다린다"""
+    until(lambda: float(re.findall(r'[\d.]+', cmd('sysctl', '-n', 'vm.loadavg')[1])[0]) < 25, secs, 10); busy('쉼')
 
 def talk(p, w):
     sig = lambda n: sim('spawn', p, 'notifyutil', '-p', 'ng.' + n)
-    open_ = lambda *a, **k: launch(p, PHONE, '-ngURL', 'http://localhost:%d/t/page.html' % PORT, '-ngSynth', '1', **k)
+    # 주소는 켤 때 주지 않고 폰에 적어 둔다: 워치가 물어 시스템이 화면 밖에서 켠 앱도 시험 화면을 연다
+    for k, v in (('ngURL', 'http://localhost:%d/t/page.html' % PORT), ('ngSynth', '1')): sim('spawn', p, 'defaults', 'write', PHONE, k, v)
+    open_ = lambda **k: launch(p, PHONE, **k)
     t = now(); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 300); say('워치', a)
     t = now(); say('폰', open_(fresh=True)[1][-120:]); ready = until(lambda: web("return window.NGNative ? 'ios' : ''", 6) == 'ios', 120)
     b = LP.wait(t, '^워치 있음$', 300); say('폰', LP.since(t, '^워치'))
@@ -120,9 +134,12 @@ def talk(p, w):
     say('말이 가는 데 %dms' % (y[0] - x[0])); time.sleep(3); shot(w, 'live-rec')
 
     # 폰의 앱이 화면을 떠나도 15초마다 온다
-    t = now(); say('다른 앱', launch(p, 'com.apple.Preferences')[1][-80:]); until(lambda: len(LW.since(t, '^들음 rec')) >= 4, 90)
-    g = [a for a, _ in LW.since(t, '^들음 rec')]; d = [v - u for u, v in zip(g, g[1:])]
-    check(len(g) >= 4 and all(13_000 < v < 18_500 for v in d), '폰을 떠나도 15초마다 말함', d)
+    # 시뮬레이터 사이의 길은 말을 30초쯤 모아 한꺼번에 건네기도 한다. 폰이 말한 때는 폰의 기록으로, 닿았는지는 워치의 기록으로 본다
+    say('다른 앱', launch(p, 'com.apple.Preferences')[1][-80:]); time.sleep(3); t = now(); time.sleep(80); u = now(); n = lambda a: int(re.search(r'n=(\d+)', a)[1])
+    g = [(a, n(b)) for a, b in LP.since(t, '^워치에 말함 rec') if a <= u]; d = [y[0] - x[0] for x, y in zip(g, g[1:])]
+    check(len(g) >= 5 and all(13_000 < v < 18_500 for v in d), '폰을 떠나도 15초마다 말함', d)
+    until(lambda: {b for _, b in g} <= {n(b) for _, b in LW.since(t, '^들음 rec')}, 60); h = {n(b): a for a, b in LW.since(t, '^들음 rec')}
+    check(all(b in h for _, b in g) and not LW.since(t, 'lost$'), '한 말이 모두 워치에 닿고 그동안 확인 안 됨이 없음', '걸린 시간 %s' % [h[b] - a for a, b in g if b in h])
 
     # 통화 → 멈춤 → 이어짐
     t = now(); sig('call'); x, y, z = LP.wait(t, '^워치에 말함 cut', 30), LW.wait(t, '^들음 cut', 30), LW.wait(t, '^떨림 cut', 30); time.sleep(1); shot(w, 'live-cut')
@@ -132,8 +149,9 @@ def talk(p, w):
 
     # 끝나기 5분 전
     open_(); until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
-    t = now(); web("return N.call('plan', { rid: 'w1', startAt: Date.now() - 2700000, endAt: Date.now() + 303000, until: Date.now() + 4500000 })"); y = LW.wait(t, '^떨림 end', 60); time.sleep(1); shot(w, 'live-end')
-    check(bool(y) and 2_000 < y[0] - t < 12_000, '끝나기 5분 전에 떨림', y)
+    t = now(); web("return N.call('plan', { rid: 'w1', startAt: Date.now() - 2700000, endAt: Date.now() + 303000, until: Date.now() + 4500000 })"); y = LW.wait(t, '^떨림 end', 90); k = LW.wait(t, '^(놓아 둔 것|들음|답 .*) rec', 5); time.sleep(1); shot(w, 'live-end')
+    # 새 끝 시각이 5분 전보다 늦게 닿았으면 닿자마자 떨린다
+    check(bool(y and k) and max(t + 2_000, k[0] - 100) <= y[0] < max(t + 5_500, k[0] + 1_500), '끝나기 5분 전에 떨림', '%s, 새 끝 시각이 닿음 %s' % (y and y[0] - t, k and k[0] - t))
 
     # 폰의 앱이 멎음 → 묻고 → 45초에 확인 안 됨 → 다시 돌면 이어짐
     k = pid(p, PHONE); last = LW.since(0, '^(들음|답) ')[-1][0]; t = now(); os.kill(k, signal.SIGSTOP); say('폰의 앱을 멎게 함', k)
@@ -143,8 +161,8 @@ def talk(p, w):
 
     # 폰의 앱이 갑자기 없어짐 → 워치가 묻고 → 시스템이 앱을 화면 밖에서 켜고 → 멈췄다고 답한다
     launch(p, 'com.apple.Preferences'); time.sleep(3); t = now(); os.kill(pid(p, PHONE), signal.SIGKILL); say('폰의 앱을 없앰')
-    y, z = LP.wait(t, '^앱 시작', 100), LW.wait(t, '^답 .*cut', 60); s = LW.wait(t, '^보임 cut', 10); time.sleep(1); shot(w, 'live-died')
-    check(bool(y and z and s), '폰의 앱이 없어지면 물어서 깨우고 멈췄다고 보임', '%s → %s → %s' % (y, z, s))
+    y, z = LP.wait(t, '^앱 시작', 150), LW.wait(t, '^답 .*cut', 60); s = LW.wait(t, '^보임 cut', 10); time.sleep(1); shot(w, 'live-died')
+    check(bool(y and z and s), '폰의 앱이 없어지면 물어서 깨우고 멈췄다고 보임', '%s → %s → %s' % (y, z, s)) or woke(p)
     t = now(); open_(); y = LW.wait(t, '^보임 none', 60); check(bool(y), '앱을 열면 꺼진 것을 앎', y)
 
     # 워치 앱을 나중에 열어도 바로 보인다
@@ -157,35 +175,41 @@ def talk(p, w):
 
 def always(w):
     """시뮬레이터 창의 'Toggle Always On' 단추. 손목을 내린 것처럼 화면이 어두워지고, 다시 누르면 켜진다"""
-    s = """tell application "Simulator" to activate
+    return cmd('osascript', '-e', """tell application "Simulator" to activate
 tell application "System Events" to tell process "Simulator"
   set v to first window whose name contains "NG-watchOS"
   perform action "AXRaise" of v
-  repeat with e in (entire contents of v)
+  set r to ""
+  repeat with e in (UI elements of toolbar 1 of v)
+    set l to {contents of e}
     try
-      if (description of e as text) contains "Always On" or (help of e as text) contains "Always On" or (name of e as text) contains "Always On" then
-        click e
-        return "눌렀음"
-      end if
+      set l to l & (UI elements of e)
     end try
+    repeat with x in l
+      try
+        set h to (description of x as text) & "/" & (help of x as text) & "/" & (name of x as text)
+        set r to r & h & "; "
+        if h contains "Always On" then
+          click x
+          return "눌렀음"
+        end if
+      end try
+    end repeat
   end repeat
-  return "없음"
-end tell"""
-    return cmd('osascript', '-e', s, timeout=90)
+  return "없음 " & r
+end tell""", timeout=90)
 
 def explore(p, w):
     """이 맥에서 무엇이 되는지 알아본다(처음 만들 때만)"""
-    app = cmd('xcode-select', '-p')[1] + '/Applications/Simulator.app'
-    say(cmd('open', '-a', app, '--args', '-CurrentDeviceUDID', w)); time.sleep(20)
-    say('단추', cmd('osascript', '-e', 'tell application "System Events" to tell process "Simulator" to get {role, description, help, name} of entire contents of (first window whose name contains "NG-watchOS")', timeout=90)[1][:3000])
-    cmd('screencapture', '-x', os.path.join(OUT, 'mac.png')); t = now(); launch(w, WATCH, '-ngFace', 'rec', fresh=True); LW.wait(t, '^화면 상태 active', 120)
-    for i in range(2): t = now(); say('어둡게/밝게', always(w)); time.sleep(12); say(LW.since(t, '^(화면|어두운)')); shot(w, 'aod%d' % i)
+    say(cmd('open', '-a', cmd('xcode-select', '-p')[1] + '/Applications/Simulator.app', '--args', '-CurrentDeviceUDID', w)); time.sleep(20)
+    t = now(); launch(w, WATCH, '-ngFace', 'rec', fresh=True); LW.wait(t, '^화면 상태 active', 120)
+    for i in range(2): t = now(); say('어둡게/밝게', always(w)); time.sleep(12); say(LW.since(t, '^(화면|어두운)')); shot(w, 'aod%d' % i); cmd('screencapture', '-x', os.path.join(OUT, 'mac%d.png' % i))
 
 if __name__ == '__main__':
     p, w = devices(); LP, LW = Log(p, PHONE), Log(w, WATCH)
     for u, k in ((p, ()), (w, ())): say('켬', sim('boot', u, timeout=300)); calm(u, k)
     for u in (p, w): say('다 켜짐', sim('bootstatus', u, '-b', timeout=600)[1][-160:], cmd('sysctl', '-n', 'vm.loadavg')[1]); calm(u)
-    say(sim('list', 'pairs')[1]); say('짐', cmd('sysctl', '-n', 'vm.loadavg')[1], cmd('memory_pressure', '-Q')[1][-60:])
+    busy('켠 뒤'); rest(480); say(cmd('memory_pressure', '-Q')[1][-60:])
     for u, a in ((p, 'Debug-iphonesimulator/PTLog.app'), (w, 'Debug-watchsimulator/PTWatch.app')):
         for i in range(8):
             c, o = sim('install', u, os.path.join(PROD, a), timeout=180)
@@ -196,7 +220,7 @@ if __name__ == '__main__':
     for f in ([explore] if os.environ.get('NG_EXPLORE') == '1' else []) + [link]:
         try: f(p, w)
         except Exception as e: check(False, f.__name__ + ' 가 도중에 멈춤', '%s %s' % (type(e).__name__, e))
-    faces(w)
+    busy('이은 뒤'); faces(w)
     for n, l in (('폰', LP), ('워치', LW)):
         a = [x for x in l.all() if '화면 상태' not in x[1]]; print('=== %s 앱의 기록 %d줄' % (n, len(a))); print('\n'.join('%.1f %s' % ((t / 1000 - T0), s[:200]) for t, s in a[-260:]))
     say('맞음 %d · 틀림 %d' % (len(good), len(bad)), bad); sys.exit(1 if bad else 0)
