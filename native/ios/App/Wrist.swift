@@ -12,6 +12,7 @@ final class Wrist: NSObject, WCSessionDelegate {
     private let q = DispatchQueue(label: "ng.wrist", qos: .userInitiated)
     private var s: WCSession { .default }
     private var kept: Word?, keptAt = 0.0          // 마지막으로 놓아 둔 것과 그때
+    private var front: Bool { s.receivedApplicationContext["front"] as? Bool ?? false }      // 워치 앱이 앞에 있다(손목을 내려 어두워진 것도 앞이다). 워치가 놓아 둔 말이라 이 앱이 꺼졌다 켜져도 남아 있다
     private var busy = 0, fails = 0                // 답을 기다리는 말, 잇달아 닿지 못한 말
     private var idle: DispatchSemaphore?           // 기다리는 말이 없어지면 울린다(앱이 꺼지기 직전)
     private var was = ""                           // 마지막으로 적은 연결 상태
@@ -40,9 +41,9 @@ final class Wrist: NSObject, WCSessionDelegate {
     private func say(_ w: Word) {
         guard s.activationState == .activated, s.isPaired, s.isWatchAppInstalled else { return }       // 이어지면 again 이 지금 상태를 새로 묻는다
         let now = Recorder.ms(), near = s.isReachable
-        // 손목을 내려 어두워진 워치에는 말이 닿지 않을 수 있다. 놓아 둔 것은 앱이 앞에 있으면 바로 건네진다(애플 설명). 그래서 워치 앱을 본 지 한 시간 안이면 녹음하는 동안 30초마다 새로 놓는다.
-        // 앱이 앞에 남아 있을 수 있는 시간이 길어야 한 시간이다. 그 뒤로는 바뀔 때만 놓아 워치의 배터리를 아낀다.
-        if !w.same(kept) || !near && w.s != .off && now - seen < 3_600_000 && now - keptAt >= 29_000 {
+        // 손목을 내려 어두워진 워치에는 말이 닿지 않을 수 있다. 놓아 둔 것은 앱이 앞에 있으면 바로 건네진다(애플 설명). 그래서 그동안에는 녹음 중이면 30초마다 새로 놓는다. 그러지 않으면 어두운 화면이 금방 '확인 안 됨'이 된다.
+        // 앱을 떠났으면 바뀔 때만 놓아 워치의 배터리를 아낀다. 떠났다는 소식을 놓쳤어도 한 시간이면 그만둔다(앱이 앞에 남아 있을 수 있는 시간이 길어야 한 시간이다).
+        if !w.same(kept) || !near && front && w.s != .off && now - seen < 3_600_000 && now - keptAt >= 29_000 {
             do { try s.updateApplicationContext(w.json); kept = w; keptAt = now; trace("놓음", w) } catch { Log.note("워치에 놓아 두지 못함 \((error as NSError).code)") }
         }
         guard near else { return }
@@ -96,6 +97,7 @@ final class Wrist: NSObject, WCSessionDelegate {
         let near = s.isReachable
         q.async { Log.note("워치 앱이 \(near ? "앞에 나옴" : "보이지 않음")"); self.look(); if near { self.fails = 0; self.again() } }
     }
+    func session(_ s: WCSession, didReceiveApplicationContext d: [String: Any]) { q.async { Log.note("워치 앱을 \(self.front ? "보는 중" : "떠남")") } }
     func session(_ s: WCSession, didReceiveMessage m: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         Recorder.shared.news { w in self.q.async { replyHandler(w.json); self.met(); self.trace("답함", w) } }
     }

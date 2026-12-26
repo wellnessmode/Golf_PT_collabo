@@ -28,14 +28,14 @@ final class Hub: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificati
     /// 앱이 앞에 나왔다(active), 손목을 내려 어두워졌다(inactive), 앱을 떠났다(background)
     func turned(_ p: ScenePhase) {
         note("화면 상태 \(p)")
-        if p == .background { away = true }
+        if p == .background { away = true; tell(front: false) }
         guard on != (p == .active) else { return }
         on = p == .active; timer?.invalidate(); timer = nil
         if on {
             watch.awake(at: mono(), away: away); away = false
             let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
             RunLoop.main.add(t, forMode: .common); timer = t
-            pick(); ask()
+            tell(front: true); pick(); ask()
         } else { watch.asleep() }
         objectWillChange.send()
     }
@@ -71,6 +71,8 @@ final class Hub: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificati
         note("물음"); let t = mono()
         s.sendMessage(["ask": 1], replyHandler: { [weak self] d in self?.got(d, "답 \(mono() - t)ms") }) { [weak self] e in self?.note("답을 받지 못함 \((e as NSError).code)") }
     }
+    /// 앱이 앞에 있는지(손목을 내려 어두워진 것도 앞이다) 폰에 알린다. 앞에 있는 동안에는 폰이 놓아 두는 것도 자주 새로 한다
+    private func tell(front: Bool) { if s.activationState == .activated { try? s.updateApplicationContext(["front": front]) } }
     private func got(_ d: [String: Any], _ how: String) {
         let m = mono()                                       // 닿은 때. main 이 바빠도 어긋나지 않게 여기서 잰다
         DispatchQueue.main.async { [self] in
@@ -86,7 +88,7 @@ final class Hub: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificati
     }
 
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        DispatchQueue.main.async { [self] in note("폰과 이음 \(state.rawValue) 닿음=\(s.isReachable) \((error as NSError?)?.code ?? 0)"); pick(); if on { ask() } }
+        DispatchQueue.main.async { [self] in note("폰과 이음 \(state.rawValue) 닿음=\(s.isReachable) \((error as NSError?)?.code ?? 0)"); pick(); if on { tell(front: true); ask() } }
     }
     func sessionReachabilityDidChange(_ s: WCSession) { let y = s.isReachable; DispatchQueue.main.async { [self] in note("폰 닿음=\(y)"); if on, y { ask() } } }
     func session(_ s: WCSession, didReceiveApplicationContext d: [String: Any]) { DispatchQueue.main.async { self.pick() } }

@@ -3,8 +3,8 @@ import PTCore
 import SwiftUI
 
 /// 시험판에만 들어가는 도구. 앱스토어에 올리는 판(Release)에는 이 파일의 내용이 하나도 들어가지 않는다.
-///   -ngFace rec|cut|back|end|dim|lost|none|dead|unsure|dimcut   디자인(native/shared/faces/apple-*.svg)의 숫자 그대로 멈춰 세운 화면
-///   -ngSheet 1                                                  모든 크기의 워치에서 모든 화면을 한 장에 그려 Documents/faces.png 에 둔다
+///   -ngFace rec|cut|back|end|dim|lost|none|dead|asking|unsure|dimcut   디자인(native/shared/faces/apple-*.svg)의 숫자 그대로 멈춰 세운 화면
+///   -ngSheet 1      모든 크기의 워치에서 모든 화면을 한 장에 그려 Documents/faces.png 에 둔다
 /// 한 일은 Documents/probe.log 에 때(ms)와 함께 적는다. 시험(tests/watch.py)이 폰의 기록과 견준다.
 enum Probe {
     private static let q = DispatchQueue(label: "ng.probe"), file = URL.documentsDirectory.appendingPathComponent("probe.log")
@@ -17,7 +17,7 @@ enum Probe {
     }
 
     static let still: (look: Look, dim: Bool)? = UserDefaults.standard.string(forKey: "ngFace").map(still)
-    static let all = ["rec", "cut", "back", "end", "dim", "lost", "none", "dead", "unsure", "dimcut"]
+    static let all = ["rec", "cut", "back", "end", "dim", "lost", "none", "dead", "asking", "unsure", "dimcut"]
     /// 진짜 규칙(Watch)에 폰의 말을 넣어 만든다. 글까지 진짜 것이다
     static func still(_ name: String) -> (look: Look, dim: Bool) {
         let m: Int64 = 10_000_000, min: Int64 = 60_000, t: Int64 = 1_800_000_000_000
@@ -32,10 +32,12 @@ enum Probe {
         case "dim": dim = true
         case "lost": at = m + 61_000; now = at
         case "unsure": at = m + 61_000; dim = true
+        case "asking": at = m + 61_000; now = at
         case "none": x.s = .off
         default: break
         }
-        _ = w.heard(x, at: m); return (w.look(at: at, dim: dim, now: now), dim)
+        _ = w.heard(x, at: m); if name == "asking" { w.awake(at: at, away: true) }
+        return (w.look(at: at, dim: dim, now: now), dim)
     }
 
     /// 워치마다의 화면 크기(pt). 위에 그린 시계는 watchOS 가 그리는 자리를 흉내 낸 것이다

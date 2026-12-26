@@ -17,10 +17,14 @@ struct Screen: View {
         TimelineView(Beats(base: hub.watch.base, till: hub.watch.till)) { c in
             // 어두운 화면은 시스템이 몇 분 뒤의 그림까지 미리 받아 간다. 그때의 것을 그린다
             let now = mono(), m = now + max(0, Int64(c.date.timeIntervalSinceNow * 1000))
-            FaceView(look: look(m, now), dim: dim)
+            let l = look(m, now)
+            #if DEBUG
+            let _ = dim ? Probe.line("어두운 그림 \((m - now) / 1000)초 뒤 것 \(l.top) \(l.big)") : ()
+            #endif
+            FaceView(look: l, dim: dim)
         }
         .ignoresSafeArea()
-        .onChange(of: phase, initial: true) { hub.turned(phase) }
+        .onChange(of: phase, initial: true) { _, p in hub.turned(p) }
         #if DEBUG
         .task { Probe.sheet() }
         #endif

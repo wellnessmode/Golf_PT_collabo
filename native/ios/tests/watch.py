@@ -38,7 +38,7 @@ def devices():
         for r in sorted((r for r in d['runtimes'] if r['isAvailable'] and r['identifier'].split('.')[-1].startswith(kind)), key=ver, reverse=True):
             for n in names:
                 t = [k for k in r.get('supportedDeviceTypes', []) if re.fullmatch(n, k['name'])]
-                if t: return r, t[-1]
+                if t: return r, max(t, key=lambda k: int(re.search(r'\d+', k['name'])[0]))
         raise SystemExit('쓸 수 있는 %s 시뮬레이터가 없습니다' % kind)
     out = []
     for kind, names in (('iOS', [r'iPhone \d+ Pro', r'iPhone \d+']), ('watchOS', [r'Apple Watch Series \d+ \(46mm\)', r'Apple Watch Series \d+ \(4\dmm\)'])):
@@ -48,6 +48,17 @@ def devices():
         with open(pref + '/.GlobalPreferences.plist', 'wb') as f: plistlib.dump({'AppleLanguages': ['ko-KR', 'en-US'], 'AppleLocale': 'ko_KR'}, f)
     c, o = sim('pair', out[1], out[0]); say('짝짓기', c, o)
     return out
+
+# 처음 켠 시뮬레이터에서 시험과 상관없이 맥을 붙잡는 일꾼(sim.sh 의 idle 과 같은 까닭). 폰과 워치를 잇는 것은 남긴다
+IDLE = 'suggestd mediaanalysisd photoanalysisd amsengagementd siriactionsd fitnessintelligenced fitnesscoachingd healthd newsd weatherd modelcatalogd intelligenceplatformd siriinferenced siriknowledged triald duetexpertd mobile.softwareupdated ecosystemanalyticsd icloudmailagent dataaccess.dataaccessd spotlightknowledged spotlightknowledged.updater'.split()
+def calm(u, more=()):
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as p: list(p.map(lambda n: [sim('spawn', u, 'launchctl', x, 'system/com.apple.' + n) for x in ('disable', 'bootout')], [*IDLE, *more]))
+
+def daemons(u, name, mins=4):
+    """잇지 못할 때: 폰과 워치를 잇는 시스템 일꾼의 기록 끝부분"""
+    o = sim('spawn', u, 'log', 'show', '--last', '%dm' % mins, '--style', 'compact', '--predicate', '(process == "wcd" OR process == "appconduitd" OR process == "PTLog" OR process == "PTWatch") AND (subsystem CONTAINS "wcd" OR subsystem CONTAINS "WatchConnectivity" OR subsystem CONTAINS[c] "conduit" OR category CONTAINS[c] "wc")', timeout=180)[1].splitlines()
+    print('=== 시스템 %s %d줄' % (name, len(o))); print('\n'.join(x[:260] for x in o[-70:]))
 
 def home(u, app):
     c, o = sim('get_app_container', u, app, 'data', timeout=60)
@@ -78,7 +89,7 @@ def web(js, wait=30):
 
 # ---- 1. 화면 ----
 
-FACES = ['rec', 'cut', 'back', 'end', 'dim', 'lost', 'none', 'dead', 'unsure', 'dimcut']
+FACES = ['rec', 'cut', 'back', 'end', 'dim', 'lost', 'none', 'dead', 'asking', 'unsure', 'dimcut']
 def faces(w):
     for f in FACES:
         t = now(); c, o = launch(w, WATCH, '-ngFace', f, fresh=True)
@@ -96,10 +107,10 @@ def link(p, w):
 def talk(p, w):
     sig = lambda n: sim('spawn', p, 'notifyutil', '-p', 'ng.' + n)
     open_ = lambda *a, **k: launch(p, PHONE, '-ngURL', 'http://localhost:%d/t/page.html' % PORT, '-ngSynth', '1', **k)
-    t = now(); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 60); say('워치', a)
+    t = now(); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 300); say('워치', a)
     t = now(); say('폰', open_(fresh=True)[1][-120:]); ready = until(lambda: web("return window.NGNative ? 'ios' : ''", 6) == 'ios', 120)
-    b = LP.wait(t, '^워치 ', 60); say('폰', b)
-    if not check(bool(ready), '폰의 앱이 뜸') or not check(bool(b) and b[1] == '워치 있음', '폰이 워치와 워치 앱을 알아봄', b): return
+    b = LP.wait(t, '^워치 있음$', 300); say('폰', LP.since(t, '^워치'))
+    if not check(bool(ready), '폰의 앱이 뜸') or not check(bool(a and b), '폰이 워치와 워치 앱을 알아봄', '%s %s' % (a, b)): daemons(p, '폰', 12); daemons(w, '워치', 12); return
     say('info', web("return N.call('info')")); near = LP.wait(t, '^워치 앱이 앞에 나옴', 60); say('폰', near)
 
     # 켜기
@@ -144,22 +155,36 @@ def talk(p, w):
     t = now(); web("return N.call('stop', { rid: 'w2' })"); y = LW.wait(t, '^보임 none', 30); check(bool(y), '끄면 녹음 없음', y); shot(w, 'live-none')
     say('info', web("return N.call('info')"))
 
+def always(w):
+    """시뮬레이터 창의 'Toggle Always On' 단추. 손목을 내린 것처럼 화면이 어두워지고, 다시 누르면 켜진다"""
+    s = """tell application "Simulator" to activate
+tell application "System Events" to tell process "Simulator"
+  set v to first window whose name contains "NG-watchOS"
+  perform action "AXRaise" of v
+  repeat with e in (entire contents of v)
+    try
+      if (description of e as text) contains "Always On" or (help of e as text) contains "Always On" or (name of e as text) contains "Always On" then
+        click e
+        return "눌렀음"
+      end if
+    end try
+  end repeat
+  return "없음"
+end tell"""
+    return cmd('osascript', '-e', s, timeout=90)
+
 def explore(p, w):
     """이 맥에서 무엇이 되는지 알아본다(처음 만들 때만)"""
-    say(cmd('xcrun', 'simctl', 'help', 'ui')[1][:1500]); say(cmd('xcrun', 'simctl', 'help')[1][:3500])
     app = cmd('xcode-select', '-p')[1] + '/Applications/Simulator.app'
-    say('Simulator 안의 말', cmd('bash', '-c', "find '%s' /Library/Developer/PrivateFrameworks/CoreSimulator.framework '%s' -type f \\( -perm +111 -o -name '*.strings' -o -name '*.loctable' -o -name '*.nib' \\) 2>/dev/null | while read -r f; do strings -a \"$f\" 2>/dev/null | grep -iE 'always.?on|backlight|luminance' | sort -u | head -12 | sed \"s|^|$(basename \"$f\"): |\"; done | head -60" % (app, app.replace('Applications/Simulator.app', 'Library/PrivateFrameworks')), timeout=120)[1][:6000])
     say(cmd('open', '-a', app, '--args', '-CurrentDeviceUDID', w)); time.sleep(20)
-    say('창', cmd('osascript', '-e', 'tell application "System Events" to tell process "Simulator" to get name of windows', timeout=60))
-    for m in ('Device', 'Features', 'I/O', 'File', 'Window'):
-        say('차림', m, cmd('osascript', '-e', 'tell application "System Events" to tell process "Simulator" to get name of menu items of menu 1 of menu bar item "%s" of menu bar 1' % m, timeout=60))
-    say('단추', cmd('osascript', '-e', 'tell application "System Events" to tell process "Simulator" to get {role, description, help, name} of UI elements of toolbar 1 of window 1', timeout=60)[1][:1500])
-    cmd('screencapture', '-x', os.path.join(OUT, 'mac.png'))
+    say('단추', cmd('osascript', '-e', 'tell application "System Events" to tell process "Simulator" to get {role, description, help, name} of entire contents of (first window whose name contains "NG-watchOS")', timeout=90)[1][:3000])
+    cmd('screencapture', '-x', os.path.join(OUT, 'mac.png')); t = now(); launch(w, WATCH, '-ngFace', 'rec', fresh=True); LW.wait(t, '^화면 상태 active', 120)
+    for i in range(2): t = now(); say('어둡게/밝게', always(w)); time.sleep(12); say(LW.since(t, '^(화면|어두운)')); shot(w, 'aod%d' % i)
 
 if __name__ == '__main__':
     p, w = devices(); LP, LW = Log(p, PHONE), Log(w, WATCH)
-    for u in (p, w): say('켬', sim('boot', u))
-    for u in (p, w): say('다 켜짐', sim('bootstatus', u, '-b', timeout=600)[1][-160:])
+    for u, k in ((p, ()), (w, ())): say('켬', sim('boot', u, timeout=300)); calm(u, k)
+    for u in (p, w): say('다 켜짐', sim('bootstatus', u, '-b', timeout=600)[1][-160:], cmd('sysctl', '-n', 'vm.loadavg')[1]); calm(u)
     say(sim('list', 'pairs')[1]); say('짐', cmd('sysctl', '-n', 'vm.loadavg')[1], cmd('memory_pressure', '-Q')[1][-60:])
     for u, a in ((p, 'Debug-iphonesimulator/PTLog.app'), (w, 'Debug-watchsimulator/PTWatch.app')):
         for i in range(8):

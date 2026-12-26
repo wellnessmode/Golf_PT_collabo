@@ -69,9 +69,10 @@ public enum Buzz: Equatable { case cut, back, end, lost }
 /// 워치에 보일 것 하나. 그리는 일은 FaceView 가 한다
 public struct Look: Equatable {
     public var face = Face.none
+    public var top = "녹음 중"                // 맨 윗줄(녹음 중 · 5분 남음에서만)
     public var big = "", mid = "", small = ""
     public var bars = 0, dead = false        // 소리 막대 0~5, 소리가 들어오지 않는다
-    public var unsure = false                // 어두운 화면에 미리 그려 두는 것이라 그때 소식이 끊겨 있을지 아직 모른다
+    public var unsure = false                // 소식이 묵어 녹음 중이라고 할 수 없다: 폰에 묻는 중이거나, 어두운 화면에 미리 그려 두는 것이라 그때 소식이 끊겨 있을지 모른다
     public var say = ""                      // 화면을 읽어 주는 말. 1초마다 바뀌지 않게 분까지만 말한다
     public init(face: Face = .none, big: String = "", mid: String = "", small: String = "", say: String = "") { self.face = face; self.big = big; self.mid = mid; self.small = small; self.say = say }
 }
@@ -91,7 +92,8 @@ public struct Watch {
     public static let quiet: Int64 = 45_000              // 이만큼 소식이 없으면 '확인 안 됨'
     public static let ask: Int64 = 32_000                // 이만큼 소식이 없으면(폰은 15초마다 말한다) 먼저 폰에 묻는다
     public static let again: Int64 = 8_000               // 답이 없으면 이만큼 뒤에 또 묻는다
-    public static let grace: Int64 = 10_000              // 앱을 막 열었으면 묵은 상태를 먼저 보이고 이만큼 답을 기다려 본다
+    public static let grace: Int64 = 10_000              // 앱을 막 열었으면 '확인 중'이라 하고 이만큼 답을 기다려 본다(폰의 앱이 꺼져 있으면 켜지는 데 시간이 든다)
+    public static let raise: Int64 = 3_000               // 손목을 내렸다 다시 들었을 때는 이만큼만. 어두운 동안에도 소식은 닿았다
     public static let back: Int64 = 8_000                // '다시 녹음 중'을 보이는 동안
     public static let last: Int64 = 5 * minute           // '5분 남음'
     public static let giveUp: Int64 = 30 * minute
@@ -103,7 +105,7 @@ public struct Watch {
     private var news: Int64 = 0                          // 마지막 소식이 폰을 떠난 때(m 으로)
     private var offs = [(m: Int64, d: Int64)]()          // 들은 때, 폰의 시각 − m
     private var off: Int64 = 0                           // 폰의 시각 − m
-    private var backTill: Int64 = 0, hold: Int64 = 0     // 이때까지 '다시 녹음 중', 이때까지는 묵었어도 '확인 안 됨'이라 하지 않는다
+    private var backTill: Int64 = 0, hold: Int64 = 0     // 이때까지 '다시 녹음 중', 이때까지는 묵었어도 '확인 안 됨'이 아니라 '확인 중'이다
     private var due = [Buzz]()
     private var cutKey: Int64 = 0, cutBuzz = 0           // 어느 끊김에 몇 번째까지 알렸나(폰의 알림에 맡긴 것도 센다)
     private var feltAt: Int64 = .min                     // 멈췄다고 앱이 스스로 떨린 때
@@ -155,10 +157,9 @@ public struct Watch {
 
     // ---- 화면이 켜지고 꺼질 때 ----
 
-    /// 화면이 켜져 앱이 앞에 나왔다. away = 앱을 떠나 있었다(막 켰거나 시계 화면에서 다시 열었다). 그동안의 말은 닿지 않았으므로 묵은 상태를 먼저 보이고 답을 기다린다
+    /// 화면이 켜져 앱이 앞에 나왔다. away = 앱을 떠나 있었다(막 켰거나 시계 화면에서 다시 열었다). 그동안의 말은 닿지 않았으므로 답을 더 기다려 본다
     public mutating func awake(at m: Int64, away: Bool) {
-        since = m; due = []
-        if away { hold = m + Watch.grace }
+        since = m; due = []; hold = m + (away ? Watch.grace : Watch.raise)
         if w?.s == .cut { cutBuzz = max(cutBuzz, passed(m)) }
     }
     /// 화면이 꺼졌거나 어두워졌다. 이제 앱은 떨릴 수 없다
@@ -175,14 +176,13 @@ public struct Watch {
 
     /// 화면이 켜져 있는 동안 1초마다 부른다. 떨릴 것이 있으면 돌려준다
     public mutating func tick(at m: Int64) -> [Buzz] {
-        guard let s = since, let x = w else { due = []; return [] }
+        guard since != nil, let x = w else { due = []; return [] }
         let f = face(at: m)
         // 늦게 알고 방금 떨렸으면 곧바로 이어지는 다음 때는 건너뛴다
         if f == .cut { let k = passed(m); if k > cutBuzz { cutBuzz = k; if feltAt == .min || m - feltAt >= 20_000 { feltAt = m; due.append(.cut) } } }
         // 끝나기 5분 전. 4분 아래로 남아서야 알게 된 것은 새삼 떨리지 않는다
         if x.end > 0, x.end != endKey, f == .end || f == .back && left(x, m) <= Watch.last { endKey = x.end; if left(x, m) > Watch.last - Watch.minute { due.append(.end) } }
-        // 화면을 막 켰으면 밀린 말이 곧 닿을 수 있어 3초 기다린다
-        if f == .lost, lostKey != news, m - s >= 3_000 { lostKey = news; due.append(.lost) }
+        if f == .lost, lostKey != news { lostKey = news; due.append(.lost) }
         defer { due = [] }; return due
     }
 
@@ -229,6 +229,7 @@ public struct Watch {
         if dim, f == .lost, (now ?? m) < lostAt { l.unsure = x.s == .rec; f = x.s == .cut ? .cut : .rec }      // 멈춘 채로 소식이 없으면 멈춘 것이다
         if dim, f == .back { f = .rec }                                        // 1분에 한 번만 그려서 8초짜리를 보일 수 없다
         if f == .rec, !l.unsure, x.end > 0, left(x, m) <= Watch.last { f = .end }
+        let asking = !dim && f != .lost && f != .cut && m - news >= Watch.quiet      // 막 켠 화면이 답을 기다리는 몇 초. 묵은 소식으로 녹음 중이라고 하지 않는다
         let gone = max(0, m + off - x.at), mins = "\(gone / Watch.minute)분", rest = x.end > 0 ? Watch.rest(left(x, m)) : ""
         l.face = f
         switch f {
@@ -241,10 +242,11 @@ public struct Watch {
             l.big = "확인 안 됨"; l.mid = "폰을 확인하세요"; l.small = "\(max(1, (m - news) / Watch.minute))분째 소식 없음"; l.say = "확인 안 됨. 폰을 확인하세요. \(l.small)."
         default:
             let sound = x.dead ? " 소리가 들어오지 않습니다." : ""
-            l.bars = x.lv; l.dead = x.dead
+            if !l.unsure, !asking { l.bars = x.lv; l.dead = x.dead }
             if f == .end { l.big = rest; l.mid = "녹음 " + (dim ? mins : Watch.clock(gone)); l.say = "녹음 중. \(rest). 녹음 \(mins).\(sound)" }
             else { l.big = dim ? mins : Watch.clock(gone); l.small = rest; l.say = "녹음 중. \(mins) 지남.\(rest.isEmpty ? "" : " \(rest).")\(sound)" }
-            if l.unsure { l.mid = "손목을 들어 확인하세요"; l.say = "확인 안 됨. 손목을 들어 확인하세요." }
+            if l.unsure { l.top = "확인 안 됨"; l.mid = "손목을 들어 확인하세요"; l.say = "확인 안 됨. 손목을 들어 확인하세요." }
+            if asking { l.unsure = true; l.top = "확인 중"; l.say = "확인 중. 폰에 묻고 있습니다." }
         }
         return l
     }

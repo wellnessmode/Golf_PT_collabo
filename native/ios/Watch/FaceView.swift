@@ -43,8 +43,8 @@ private struct Pen {
 
     // ---- 녹음 중 · 5분 남음 · 어두운 화면
     private func rec(_ l: Look) {
-        if dim { ring(20, 27, 4, 2, Self.gray) } else { dot(20, 27, 5, Self.orange) }
-        left(l.unsure ? "확인 안 됨" : "녹음 중", 30, 33, 17, .semibold, one, to: 138)
+        if dim || l.unsure { ring(20, 27, 4, 2, Self.gray) } else { dot(20, 27, 5, Self.orange) }
+        left(l.top, 30, 33, 17, .semibold, one, to: 138)
         let quiet = dim ? Self.gray : Self.orange
         if l.face == .end {
             left(l.big, 14, 128, 45, .bold, one, -1)
@@ -64,8 +64,8 @@ private struct Pen {
     // ---- 녹음 멈춤: 시계 아래를 모두 주황으로. 어두운 화면에서는 테두리만 두고 글을 밝게
     private func cut(_ l: Look) {
         let r = CGRect(origin: at(6, 44), size: CGSize(width: 196 * k, height: 194 * k)), ink = dim ? Self.white : Self.ink, sub = dim ? Self.gray : Self.ink, mark = dim ? Self.gray : Self.orange
-        if dim { c.stroke(Path(roundedRect: r.insetBy(dx: 1.5 * k, dy: 1.5 * k), cornerRadius: 36.5 * k, style: .continuous), with: .color(Self.orange), lineWidth: 3 * k); ring(104, 76, 18, 2, Self.gray) }
-        else { c.fill(Path(roundedRect: r, cornerRadius: 38 * k, style: .continuous), with: .color(Self.orange)); dot(104, 76, 18, Self.ink) }
+        if dim { c.stroke(Path(roundedRect: r.insetBy(dx: 1.5 * k, dy: 1.5 * k), cornerRadius: 36.5 * k, style: .circular), with: .color(Self.orange), lineWidth: 3 * k); ring(104, 76, 18, 2, Self.gray) }
+        else { c.fill(Path(roundedRect: r, cornerRadius: 38 * k, style: .circular), with: .color(Self.orange)); dot(104, 76, 18, Self.ink) }
         var p = Path(); p.move(to: at(104, 67)); p.addLine(to: at(104, 77.1)); line(p, dim ? 3 : 4, mark); dot(104, 84.5, dim ? 2 : 2.5, mark)
         mid(l.big, 134, 37, .bold, ink, -0.8); mid(l.mid, 164, 19, .semibold, sub); mid(l.small, 202, 20, .bold, sub)
     }

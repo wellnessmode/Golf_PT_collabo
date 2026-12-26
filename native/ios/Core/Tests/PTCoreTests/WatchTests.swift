@@ -162,8 +162,8 @@ final class WatchTests: XCTestCase {
         var w = Watch(); w.awake(at: mono, away: true); XCTAssertTrue(w.kept(context!, at: mono, wall: wall)); XCTAssertEqual(w.look(at: mono).big, "12:00", "12분 앞에 놓아 둔 것이어도 바로 보인다")
         let slow = { () -> Watch in var v = Watch(); v.awake(at: self.mono, away: true); _ = v.kept(self.context!, at: self.mono, wall: self.wall - 20 * self.min); return v }()
         XCTAssertEqual(slow.look(at: mono).big, "0:00", "워치 시계가 폰보다 늦으면 적은 때부터라도"); XCTAssertEqual(slow.face(at: mono), .rec)
-        var x = w; now += 9_900; XCTAssertEqual(x.face(at: mono), .rec); XCTAssertEqual(x.tick(at: mono), []); now += 200; XCTAssertEqual(x.face(at: mono), .lost, "폰이 답하지 않으면"); XCTAssertEqual(x.look(at: mono).small, "12분째 소식 없음"); XCTAssertEqual(x.tick(at: mono), [.lost])
-        XCTAssertTrue(w.heard(beat.fill(logic.word(first: first, now: phone), bar: 0, now: phone), at: mono)); right("물어서 들은 뒤", w); XCTAssertEqual(w.tick(at: mono), [])
+        var x = w; now += 9_900; XCTAssertEqual(x.face(at: mono), .rec); XCTAssertEqual(x.look(at: mono).top, "확인 중", "묵은 소식으로 녹음 중이라고 하지 않는다"); XCTAssertTrue(x.look(at: mono).unsure); XCTAssertFalse(x.look(at: mono).say.contains("녹음 중")); XCTAssertEqual(x.tick(at: mono), []); now += 200; XCTAssertEqual(x.face(at: mono), .lost, "폰이 답하지 않으면"); XCTAssertEqual(x.look(at: mono).small, "12분째 소식 없음"); XCTAssertEqual(x.tick(at: mono), [.lost])
+        XCTAssertTrue(w.heard(beat.fill(logic.word(first: first, now: phone), bar: 0, now: phone), at: mono)); XCTAssertEqual(w.look(at: mono).top, "녹음 중"); right("물어서 들은 뒤", w); XCTAssertEqual(w.tick(at: mono), [])
     }
     func testYesterday() {
         lit = false; rec(50); go(min); alive = false; go(3 * 60 * min); var w = Watch(); w.awake(at: mono, away: true); _ = w.kept(context!, at: mono, wall: wall); XCTAssertEqual(w.face(at: mono), .none, "어제의 상태는 보이지 않는다"); XCTAssertEqual(w.tick(at: mono), []); XCTAssertFalse(w.asks(at: mono))
@@ -197,8 +197,8 @@ final class WatchTests: XCTestCase {
         cut(); go(9_000); back(); go(200); XCTAssertEqual(face, .back); off(); go(200); XCTAssertEqual(face, .none); rec(); go(1_200); XCTAssertEqual(face, .rec, "앞 수업의 빠진 시간을 보이지 않는다"); XCTAssertEqual(look().big, "0:01")
     }
     func testLostWhileDark() {
-        rec(50); go(min); lower(shown: true); go(min); linked = false; go(3 * min); raise(away: false); XCTAssertEqual(face, .lost, "어두운 동안에도 말은 닿았으므로 소식이 없으면 끊긴 것이다"); XCTAssertTrue(felt.isEmpty)
-        go(2_000); XCTAssertTrue(felt.isEmpty, "밀린 말이 곧 닿을 수 있어 잠깐 기다린다"); go(2_000); XCTAssertEqual(felt.map { $0.b }, [.lost])
+        rec(50); go(min); lower(shown: true); go(min); linked = false; go(3 * min); raise(away: false); XCTAssertEqual(look().top, "확인 중", "밀린 말이 곧 닿을 수 있어 잠깐 기다린다"); go(2_000); XCTAssertTrue(felt.isEmpty)
+        go(1_200); XCTAssertEqual(face, .lost, "어두운 동안에도 말은 닿았으므로 오래 기다리지 않는다"); XCTAssertEqual(felt.map { $0.b }, [.lost])
         // 폰의 "녹음이 멈췄습니다"(dead)가 이미 떴으면 또 떨리지 않는다
         linked = true; go(15_200); lower(shown: true); alive = false; go(70_000); watch.told("dead"); go(min); raise(away: false); go(10_000); XCTAssertEqual(face, .lost); XCTAssertEqual(felt.count, 1)
     }
@@ -214,7 +214,7 @@ final class WatchTests: XCTestCase {
         rec(50); go(10 * min); lower(shown: true); let m = mono, news = watch.news(m)
         func ahead(_ s: Int64) -> Look { watch.look(at: m + s * 1_000, dim: true, now: m) }
         XCTAssertEqual(ahead(20).big, "10분"); XCTAssertFalse(ahead(20).unsure)
-        let l = ahead(190); XCTAssertEqual(l.face, .rec); XCTAssertTrue(l.unsure, "아직 오지 않은 때의 소식은 모른다. 녹음 중이라고도 끊겼다고도 하지 않는다"); XCTAssertEqual(l.big, "13분"); XCTAssertEqual(l.mid, "손목을 들어 확인하세요"); XCTAssertEqual(l.small, "37분 남음"); XCTAssertFalse(l.say.contains("녹음 중"))
+        let l = ahead(190); XCTAssertEqual(l.face, .rec); XCTAssertTrue(l.unsure, "아직 오지 않은 때의 소식은 모른다. 녹음 중이라고도 끊겼다고도 하지 않는다"); XCTAssertEqual(l.big, "13분"); XCTAssertEqual(l.mid, "손목을 들어 확인하세요"); XCTAssertEqual(l.small, "37분 남음"); XCTAssertFalse(l.say.contains("녹음 중")); XCTAssertEqual(l.top, "확인 안 됨")
         XCTAssertFalse(ahead((45_000 - news) / 1_000 - 1).unsure); XCTAssertTrue(ahead((45_000 - news) / 1_000 + 1).unsure)
         linked = false; go(3 * min); XCTAssertEqual(watch.look(at: mono, dim: true, now: mono).face, .lost, "그리는 지금 이미 끊겨 있으면 끊긴 것이다")
         linked = true; go(15_200); cut(); go(200); let c = mono; let k = watch.look(at: c + 4 * min, dim: true, now: c); XCTAssertEqual(k.face, .cut, "멈춘 채로 소식이 없으면 멈춘 것이다"); XCTAssertEqual(k.mid, "4분째"); XCTAssertFalse(k.unsure)
@@ -273,8 +273,8 @@ final class WatchTests: XCTestCase {
                     let f0 = felt.count; go(1_000); if felt.count > f0 { XCTAssertFalse(dark, why("어두운데 떨림")) }
                     if !lit { continue }
                     let f = face, w = logic.word(first: first, now: phone), says = [Face.rec, .back, .end].contains(f); looks += 1; seen.insert("\(f)")
-                    // 폰의 말이 45초 넘게 없으면 녹음 중이라고 하지 않는다. 막 연 앱이 답을 기다리는 10초만 빼고
-                    if says, !dark { XCTAssertTrue(watch.news(mono) < 45_000 || now - opened < 10_100, why("묵은 것으로 녹음 중")) }
+                    // 폰의 말이 45초 넘게 없으면 녹음 중이라고 하지 않는다. 막 연 앱이 답을 기다리는 10초 동안은 '확인 중'이다
+                    if says, !dark, watch.news(mono) >= 45_000 { XCTAssertTrue(now - opened < 10_100 && look().top == "확인 중" && !look().say.contains("녹음 중"), why("묵은 것으로 녹음 중")) }
                     // 길과 폰이 모두 좋은 지 17초가 지났으면 폰의 참 상태와 같다. 폰의 앱이 잠들어 스스로 말하지 못하면 워치가 물을 때까지
                     let wait: Int64 = asleep ? 42_000 : 17_000
                     if !dark, linked, alive, now - clear > wait, now - opened > wait, now - truth > (asleep ? wait : 1_500) {
