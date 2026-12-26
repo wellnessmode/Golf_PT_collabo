@@ -136,16 +136,23 @@ def talk(p, w):
     # 폰의 앱이 화면을 떠나도 15초마다 온다
     # 시뮬레이터 사이의 길은 말을 30초쯤 모아 한꺼번에 건네기도 한다. 폰이 말한 때는 폰의 기록으로, 닿았는지는 워치의 기록으로 본다
     say('다른 앱', launch(p, 'com.apple.Preferences')[1][-80:]); time.sleep(3); t = now(); time.sleep(80); u = now(); n = lambda a: int(re.search(r'n=(\d+)', a)[1])
-    g = [(a, n(b)) for a, b in LP.since(t, '^워치에 말함 rec') if a <= u]; d = [y[0] - x[0] for x, y in zip(g, g[1:])]
-    check(len(g) >= 5 and all(13_000 < v < 18_500 for v in d), '폰을 떠나도 15초마다 말함', d)
-    until(lambda: {b for _, b in g} <= {n(b) for _, b in LW.since(t, '^들음 rec')}, 60); h = {n(b): a for a, b in LW.since(t, '^들음 rec')}
+    g = [(a, n(b)) for a, b in LP.since(t, '^워치에 (말함|답함) rec') if a <= u]; d = [y[0] - x[0] for x, y in zip(g, g[1:])]
+    check(len(g) >= 5 and all(v < 18_500 for v in d), '폰을 떠나도 15초마다 말함', d)
+    until(lambda: {b for _, b in g} <= {n(b) for _, b in LW.since(t, '^(들음|답 .*) rec')}, 60); h = {n(b): a for a, b in LW.since(t, '^(들음|답 .*) rec')}
     check(all(b in h for _, b in g) and not LW.since(t, 'lost$'), '한 말이 모두 워치에 닿고 그동안 확인 안 됨이 없음', '걸린 시간 %s' % [h[b] - a for a, b in g if b in h])
 
     # 통화 → 멈춤 → 이어짐
-    t = now(); sig('call'); x, y, z = LP.wait(t, '^워치에 말함 cut', 30), LW.wait(t, '^들음 cut', 30), LW.wait(t, '^떨림 cut', 30); time.sleep(1); shot(w, 'live-cut')
-    if check(bool(x and y and z), '통화가 오면 멈춤이 보이고 떨림', '%s → %s → %s' % (x, y, z)): check(1_000 < z[0] - x[0] < 5_500, '멈추고 3초쯤에 떨림', '%dms' % (z[0] - x[0]))
+    t = now(); sig('call'); x, y, z = LP.wait(t, '^워치에 말함 cut', 30), LW.wait(t, '^들음 cut', 60), LW.wait(t, '^떨림 cut', 60); k = LW.wait(t, '^(놓아 둔 것|들음|답 .*) cut', 5); time.sleep(1); shot(w, 'live-cut')
+    if check(bool(x and y and z), '통화가 오면 멈춤이 보이고 떨림', '%s → %s → %s' % (x, y, z)): check(max(x[0] + 1_000, k[0] - 100) <= z[0] < max(x[0] + 5_500, k[0] + 1_500), '멈추고 3초쯤에(그보다 늦게 알았으면 알자마자) 떨림', '%dms, 워치에 닿은 때 %dms' % (z[0] - x[0], k[0] - x[0]))
     time.sleep(8); t = now(); sig('hangup'); time.sleep(1); sig('ended'); y, z, s = LW.wait(t, '^들음 rec', 60), LW.wait(t, '^떨림 back', 30), LW.wait(t, '^보임 back', 10); shot(w, 'live-back'); e = LW.wait(t, '^보임 rec', 20)
     if check(bool(y and z and s and e), '이어지면 보이고 떨림', '%s → %s → %s' % (s, z, e)): check(7_000 < e[0] - s[0] < 10_500, '8초 동안 보임', '%dms' % (e[0] - s[0]))
+
+    # 손목을 내림 → 어두운 화면. 분까지만 보이고, 그동안에도 폰이 놓아 두는 것이 닿아 '확인 안 됨'이 되지 않는다. 떨리지 않는다. 다시 들면 초까지 보인다
+    t = now(); say('어둡게', always(w)); d = LW.wait(t, '^화면 상태 inactive', 30)
+    if check(bool(d), '손목을 내림', d):
+        time.sleep(100); shot(w, 'live-dim'); u = now(); g = [b for _, b in LW.since(d[0], '^어두운 그림')]; h = LW.since(d[0], '^(놓아 둔 것|들음) rec')
+        check(bool(g) and all(re.search(r' \d+분$', b) for b in g), '어두운 화면에는 분까지만', '%d장 가운데 확인 안 됨 %d장 %s' % (len(g), sum('확인 안 됨' in b for b in g), g[-3:])); check(len(h) >= 2, '어두운 동안에도 폰의 소식이 닿음', '%d번 %s' % (len(h), [round((a - d[0]) / 1000) for a, _ in h])); check(not LW.since(d[0], '^떨림'), '어두운 동안 떨리지 않음')
+        t = now(); say('밝게', always(w)); y = LW.wait(t, '^화면 상태 active', 30); time.sleep(3); shot(w, 'live-raised'); check(bool(y) and not LW.since(t, 'lost$'), '손목을 들면 다시 보임', y)
 
     # 끝나기 5분 전
     open_(); until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
@@ -155,7 +162,7 @@ def talk(p, w):
 
     # 폰의 앱이 멎음 → 묻고 → 45초에 확인 안 됨 → 다시 돌면 이어짐
     k = pid(p, PHONE); last = LW.since(0, '^(들음|답) ')[-1][0]; t = now(); os.kill(k, signal.SIGSTOP); say('폰의 앱을 멎게 함', k)
-    y, z = LW.wait(t, '^물음', 60), LW.wait(t, '^떨림 lost', 90); last = [a for a, _ in LW.since(0, '^(들음|답) ') if z is None or a < z[0]][-1]; time.sleep(1); shot(w, 'live-lost')
+    y, z = LW.wait(t, '^물음', 60), LW.wait(t, '^떨림 lost', 90); last = max([int(re.search(r't=(\d+)', b)[1]) if b[0] == '놓' else a for a, b in LW.since(0, '^(들음|답|놓아 둔 것) ') if '묵은' not in b and (z is None or a < z[0])])      # 놓아 둔 것은 폰이 적은 때의 소식이다; time.sleep(1); shot(w, 'live-lost')
     if check(bool(y and z), '소식이 없으면 먼저 묻고 확인 안 됨', '%s → %s' % (y, z)): check(31_000 < y[0] - last < 36_000 and 44_000 < z[0] - last < 48_500, '32초에 묻고 45초에 떨림', '%d %d' % (y[0] - last, z[0] - last))
     t = now(); os.kill(k, signal.SIGCONT); y = LW.wait(t, '^보임 (rec|end)', 60); check(bool(y), '다시 돌면 이어서 보임', y)
 
@@ -168,8 +175,9 @@ def talk(p, w):
     # 워치 앱을 나중에 열어도 바로 보인다
     sim('terminate', w, WATCH); time.sleep(3); until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
     web("return N.call('start', { rid: 'w2', startAt: Date.now() - 600000, endAt: Date.now() + 2400000, until: Date.now() + 4500000, mic: '' })", 40); x = LP.wait(t, '^워치에 놓음 rec', 30); time.sleep(20)
-    t = now(); launch(w, WATCH); a, y, z = LW.wait(t, '^앱 시작', 60), LW.wait(t, '^보임 rec', 60), LW.wait(t, '^답 ', 60); k = LW.since(t, '^놓아 둔 것'); time.sleep(1); shot(w, 'live-later')
-    if check(bool(x and a and y), '나중에 연 워치 앱에도 바로 보임', '%s → %s, 놓아 둔 것 %s, 답 %s' % (a, y, k, z)): check(y[0] - a[0] < 6_000, '열고 보이기까지', '%dms' % (y[0] - a[0]))
+    # 폰의 말이 워치 앱을 화면 밖에서 먼저 켜 놓기도 한다. 앱이 앞에 나온 때부터 센다
+    t = now(); launch(w, WATCH); a, y, z = LW.wait(t, '^화면 상태 active', 60), LW.wait(t, '^보임 rec', 60), LW.wait(t, '^답 ', 60); k = LW.since(t - 30_000, '^놓아 둔 것'); time.sleep(1); shot(w, 'live-later')
+    if check(bool(x and a and y), '나중에 연 워치 앱에도 바로 보임', '%s → %s, 놓아 둔 것 %s, 답 %s' % (a, y, k, z)): check(y[0] - a[0] < 3_000, '열고 보이기까지', '%dms' % (y[0] - a[0]))
     t = now(); web("return N.call('stop', { rid: 'w2' })"); y = LW.wait(t, '^보임 none', 30); check(bool(y), '끄면 녹음 없음', y); shot(w, 'live-none')
     say('info', web("return N.call('info')"))
 
@@ -204,6 +212,7 @@ def explore(p, w):
     say(cmd('open', '-a', cmd('xcode-select', '-p')[1] + '/Applications/Simulator.app', '--args', '-CurrentDeviceUDID', w)); time.sleep(20)
     t = now(); launch(w, WATCH, '-ngFace', 'rec', fresh=True); LW.wait(t, '^화면 상태 active', 120)
     for i in range(2): t = now(); say('어둡게/밝게', always(w)); time.sleep(12); say(LW.since(t, '^(화면|어두운)')); shot(w, 'aod%d' % i); cmd('screencapture', '-x', os.path.join(OUT, 'mac%d.png' % i))
+    say('글자 크기', sim('ui', w, 'content_size', 'accessibility-extra-extra-extra-large'), sim('ui', w, 'content_size')); launch(w, WATCH, '-ngFace', 'rec', fresh=True); time.sleep(8); shot(w, 'big'); sim('ui', w, 'content_size', 'large')
 
 if __name__ == '__main__':
     p, w = devices(); LP, LW = Log(p, PHONE), Log(w, WATCH)
