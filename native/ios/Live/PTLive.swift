@@ -21,7 +21,8 @@ struct RecCard: Widget {
         } dynamicIsland: { x in
             let c = x.now
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { CardLead(c: c, size: 30).padding(.leading, 6) }
+                // 그림은 카메라 옆에, 글은 카메라 아래에 놓인다. 그림을 글의 높이까지 내려야 한 줄로 보인다(글이 두 줄이면 그 가운데)
+                DynamicIslandExpandedRegion(.leading) { CardLead(c: c, size: 30).padding(.leading, 6).padding(.top, c.look == .rec ? 14 : 25) }
                 DynamicIslandExpandedRegion(.trailing) { if c.look == .rec { CardRing(s: c.s, size: 44).padding(.trailing, 4) } }
                 DynamicIslandExpandedRegion(.center) { CardWords(c: c, big: 20, small: 14).frame(maxWidth: .infinity, alignment: .leading) }
                 DynamicIslandExpandedRegion(.bottom) {
