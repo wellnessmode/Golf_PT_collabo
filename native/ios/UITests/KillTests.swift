@@ -16,6 +16,7 @@ final class KillTests: Base {
         lock(); rest(1); lock(); rest(2); shot("dead-lock")
         home(); rest(1); mac("old", ["rid": "k0"])
         try open(["-ngSynth", "1"])
+        onTime("dead", "갑자기 꺼진 지", after: at, 43 ... 62)         // 마지막으로 미룬 때(꺼지기 0~15초 전)부터 60초
         let s = try state(), all = try js("return N.call('list')") as? [[String: Any]] ?? [], l = all.first { $0["rid"] as? String == "k1" } ?? [:]
         XCTAssertFalse(all.contains { $0["rid"] as? String == "k0" }); XCTAssertEqual(json("/disk?rid=k0")["there"] as? Bool, false, "나흘 전의 녹음은 앱을 켤 때 지운다")
         say("다시 켠 뒤 on=\(s["on"] ?? "") end=\(s["end"] ?? "") rid=\(s["rid"] ?? "") total=\(s["total"] ?? "") / list total=\(l["total"] ?? "") kept=\(l["kept"] ?? "")")
@@ -47,5 +48,6 @@ final class KillTests: Base {
         say(String(format: "[밀어서 끔] 알림 %@(%@), %.0f초 뒤, 앱 상태 %d", ok ? "뜸" : "안 뜸", spot, (macNow - at) / 1000, app.state.rawValue))
         say("앱을 켜고 끈 것 " + mac("who", ["secs": String(Int((macNow - at) / 1000) + 30)], wait: 200))
         XCTAssertTrue(ok)
+        try open(); onTime("cut1", "밀어서 끈 지", after: when("녹음 중에 앱이 꺼짐"), 0 ... 4)
     }
 }

@@ -87,6 +87,5 @@ show)
     sips -s format jpeg -s formatOptions 60 --resampleHeight 1100 "$f" --out "${f%.png}.jpg" > /dev/null
     bash "$here/../tools/logfile.sh" "${f%.png}.jpg" "$name-$(basename "${f%.png}").jpg"
   done
-  if [ -f "$out/alerts.log" ]; then gzip -9 -c "$out/alerts.log" > "$out/alerts.log.gz"; bash "$here/../tools/logfile.sh" "$out/alerts.log.gz" "$name-alerts.log.gz"; fi
   kill "$(cat "$out/server.pid")" 2>/dev/null || true ;;
 esac

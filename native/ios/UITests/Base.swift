@@ -45,18 +45,16 @@ class Base: XCTestCase {
         let p = XCUIScreen.main.screenshot().pngRepresentation
         if p.count > 20_000 { http("/shot?n=" + n, p.base64EncodedString()) } else { say("그림이 비어 맥에서 찍음 \(n) \(mac("shot", ["n": n]).prefix(80))") }
     }
-    /// 배너가 뜨는 자리(화면 위쪽, 섬 바로 아래)의 밝기 40×8칸. 글자를 찾는 것과 달리 화면이 움직이는 동안에도 기다리지 않는다.
-    func top() -> [UInt8] {
-        var b = [UInt8](repeating: 0, count: 320)
-        guard let i = XCUIScreen.main.screenshot().image.cgImage, let c = i.cropping(to: CGRect(x: 0, y: i.height * 7 / 100, width: i.width, height: i.height * 9 / 100)) else { return b }
-        b.withUnsafeMutableBytes {
-            CGContext(data: $0.baseAddress, width: 40, height: 8, bitsPerComponent: 8, bytesPerRow: 40, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
-                .draw(c, in: CGRect(x: 0, y: 0, width: 40, height: 8))
-        }
-        return b
-    }
     var macNow: Double { Double(mac("now")) ?? 0 }
     func probe() -> [String] { String(decoding: http("/probe"), as: UTF8.self).split(separator: "\n").map(String.init) }
+    /// 앱이 그 일을 마지막으로 적은 때(ms)
+    func when(_ s: String) -> Double? { probe().last { $0.hasSuffix(" " + s) }.flatMap { Double($0.prefix { $0 != " " }) } }
+    /// 그 일이 있은 뒤 정한 때(초)에 시스템이 알림을 배달했는가. 시뮬레이터의 배너는 10초쯤 늦게 그려지므로 배너로는 알 수 없다(README).
+    func onTime(_ id: String, _ what: String, after t: Double?, _ secs: ClosedRange<Double>, file: StaticString = #filePath, line: UInt = #line) {
+        let l = probe().last { $0.contains(" 배달된 알림 ") } ?? "", at = l.range(of: " \(id)@").flatMap { Double(l[$0.upperBound...].prefix { $0 != " " }) }
+        guard let t, let at else { return XCTFail("\(what): 알림이 배달된 때를 알 수 없음 \(l)", file: file, line: line) }
+        let d = (at - t) / 1000; say(String(format: "[알림 배달] %@ %.2f초 뒤", what, d)); XCTAssertTrue(secs.contains(d), "\(what) \(d)초 뒤", file: file, line: line)
+    }
 
     /// 화면(웹)에서 돌린다. 돌려주는 값은 return 으로.
     @discardableResult

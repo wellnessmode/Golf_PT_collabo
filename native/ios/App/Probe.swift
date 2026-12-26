@@ -42,11 +42,17 @@ final class Probe {
         // 사람이 열지 않았는데 시스템이 앱을 화면 밖에서 켜는 일이 있다(미리 데우기 따위). 그때 상태가 2(화면 밖)로 남는다.
         line("앱 시작 " + UIDevice.current.systemVersion + (ProcessInfo.processInfo.environment["ActivePrewarm"] == "1" ? " 미리 데움" : ""))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if UIApplication.shared.applicationState == .background { Probe.shared.line("화면 밖에서 켜짐") } }
+        UNUserNotificationCenter.current().getDeliveredNotifications { Probe.given($0) }      // 앱을 열면 치워지므로 그 전에 적어 둔다
         if UserDefaults.standard.bool(forKey: "ngBeat") { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in Probe.shared.line("박동") } }
-        for name in ["began", "ended", "endedno", "call", "hangup", "over", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live", "say1", "say2", "say3", "say4", "say5", "say6"] {
+        for name in ["began", "ended", "endedno", "call", "hangup", "over", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
             let c = CFNotificationCenterGetDarwinNotifyCenter()
             CFNotificationCenterAddObserver(c, nil, { _, _, n, _, _ in if let n { Probe.shared.told(String((n.rawValue as String).dropFirst(3))) } }, "ng.\(name)" as CFString, nil, .deliverImmediately)
         }
+    }
+
+    /// 시스템이 알림을 배달한 때. 배너는 그보다 늦게 그려질 수 있어(시뮬레이터는 10초) 제때 왔는지는 이것으로 본다.
+    private static func given(_ d: [UNNotification]) {
+        if !d.isEmpty { shared.line("배달된 알림 " + d.map { "\($0.request.identifier)@\(Int64($0.date.timeIntervalSince1970 * 1000))" }.sorted().joined(separator: " ")) }
     }
 
     private func told(_ what: String) {
@@ -79,18 +85,8 @@ final class Probe {
             for a in Activity<CardAttributes>.activities { line("카드 \(a.activityState) 끊김=\(a.content.state.cutAt != nil) 남은 분 \(a.content.state.left ?? -1) 기한 \(Int(a.content.staleDate?.timeIntervalSinceNow ?? -1))초") }
             let c = UNUserNotificationCenter.current()
             c.getPendingNotificationRequests { p in c.getDeliveredNotifications { d in
-                Probe.shared.line("예약한 알림 \(p.map { $0.identifier }.sorted()) / 떠 있는 알림 \(d.map { $0.request.identifier }.sorted())")
-                if !d.isEmpty { Probe.shared.line("시스템이 적은 배달 때 " + d.map { "\($0.request.identifier)@\(Int64($0.date.timeIntervalSince1970 * 1000))" }.sorted().joined(separator: " ")) }
+                Probe.shared.line("예약한 알림 \(p.map { $0.identifier }.sorted()) / 떠 있는 알림 \(d.map { $0.request.identifier }.sorted())"); Probe.given(d)
             } }
-        case "say1", "say2", "say3", "say4", "say5", "say6":
-            // 재기: 알림을 맡기고 화면에 뜰 때까지. 1 글만, 2 소리도, 3 긴급, 4·6 우리가 쓰는 그대로 곧바로, 5 그대로 3초 뒤(Notes.say 와 같은 꼴)
-            let k = UNMutableNotificationContent(), n = Int(what.suffix(1)) ?? 0, t = Recorder.ms()
-            k.title = "시험 알림 \(n)"; k.body = "글"
-            if n != 1 && n != 3 { k.sound = .default }
-            if n >= 3 { k.interruptionLevel = .timeSensitive }
-            if n >= 4 { k.relevanceScore = 1; k.threadIdentifier = "rec" }
-            let after = n == 5 ? UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false) : nil
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: what, content: k, trigger: after)) { e in Probe.shared.line("\(what) 받아들임 \(e == nil) \(Int(Recorder.ms() - t))ms") }
         case "live":
             let ask = """
             var n = navigator.serviceWorker, g = n ? await Promise.race([n.ready, new Promise(function (k) { setTimeout(k, 8000); })]) : null;

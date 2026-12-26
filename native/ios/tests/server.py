@@ -177,15 +177,6 @@ def who(secs):
         if m: out.append('%s %s %s' % (m[1], m[2], re.sub(r'\b[0-9A-F]{8}-[0-9A-F-]{27}\b|0x[0-9a-fA-F]+', '#', m[3])[:420]))
     return '%d줄\n   ' % len(out) + '\n   '.join(out[-24:])
 
-def alerts(name, secs):
-    """알림 하나가 맡겨진 때부터 사라질 때까지 시스템이 적은 것(무엇을 기다리는지 본다). 모두 alerts.log 에 넣는다."""
-    what = ' OR '.join(['subsystem CONTAINS[c] "%s"' % x for x in ('notif', 'banner', 'donotdisturb')] + ['eventMessage CONTAINS[c] "%s"' % x for x in ('banner', 'notification')] + ['(eventMessage CONTAINS "kr.nationalgym.pt" AND process != "runningboardd")'])
-    try: p = subprocess.run(['xcrun', 'simctl', 'spawn', UDID, 'log', 'show', '--last', '%ds' % secs, '--info', '--debug', '--style', 'compact', '--predicate', what], capture_output=True, text=True, timeout=110)
-    except subprocess.TimeoutExpired: return '110초 안에 읽지 못함'
-    out = [re.sub(r'\b([0-9A-F]{4})[0-9A-F]{4}-[0-9A-F-]{27}\b', r'\1', x[11:])[:700] for x in p.stdout.splitlines() if re.match(r'\d{4}-\d\d-\d\d \d\d:', x)]
-    with open(os.path.join(OUT, 'alerts.log'), 'a', encoding='utf-8') as f: f.write('=== %s\n' % name + '\n'.join(out) + '\n')
-    return '%d줄' % len(out)
-
 def files():
     """앱이 폰에 둔 것: 녹음과 사본의 크기, 그리고 iCloud 백업에서 빠지는 표시가 붙은 폴더(회원 자료가 백업으로 나가는지 본다)"""
     lib = os.path.join(data(), 'Library'); out = []
@@ -233,7 +224,6 @@ def do(w, q, body):
     if w == 'cpu':                       # 앱이 지금까지 쓴 처리 시간(초)
         return '%.2f' % sum(v for v, n, m in used().values() if n == 'PTLog')
     if w == 'files': return files()
-    if w == 'alerts': return alerts(q.get('n', ''), int(q.get('secs', 20)))
     if w == 'out':                       # 앱이 저장하거나 보내려고 만들어 둔 파일: 이름, 크기, 내용의 합
         nfc = lambda s: unicodedata.normalize('NFC', s)
         a = [(os.path.basename(f), f) for f in glob.glob(data() + '/tmp/out/*/*') if nfc(f).endswith(q.get('n', ''))]
