@@ -124,10 +124,12 @@ final class WebTests: Base {
         XCTAssertTrue(list.waitForExistence(timeout: 15)); rest(1)
         if !pick.waitForExistence(timeout: 5) || !pick.isHittable { app.swipeUp(); rest(1) }
         XCTAssertTrue(pick.exists, "파일에 저장 " + app.debugDescription.suffix(3000)); pick.tap()
-        // 폴더 안이 열리면 취소 단추가 없다. 그때는 창을 끌어 내려 그만둔다
-        let no = app.buttons.matching(NSPredicate(format: "label IN {'취소', 'Cancel'}")).firstMatch, go = app.buttons.matching(NSPredicate(format: "label IN {'저장', 'Save'}")).firstMatch
+        // 폴더 안이 열리면 취소 단추가 없다. 그때는 위로 나온 뒤에 취소한다
+        let no = app.buttons.matching(NSPredicate(format: "label IN {'취소', 'Cancel', '닫기', 'Close'} AND identifier != 'header.closeButton'")).firstMatch, go = app.buttons.matching(NSPredicate(format: "label IN {'저장', 'Save'}")).firstMatch
         XCTAssertTrue(go.waitForExistence(timeout: 30), "저장할 곳을 고르는 화면 " + app.debugDescription.suffix(3000)); rest(1); shot("save-where")
-        if no.exists { no.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.126)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))) }
+        for _ in 0..<3 where !no.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.094, dy: 0.126)).tap(); rest(2) }
+        shot("save-up"); if !no.exists { say("단추 " + app.buttons.allElementsBoundByIndex.prefix(40).map { "\($0.label)|\($0.identifier)" }.joined(separator: ", ")) }
+        no.tap()
         rest(3); shot("save-cancelled"); XCTAssertFalse(go.exists, "저장할 곳을 고르는 화면이 닫혀야 한다")
         let still = list.exists; say("취소한 뒤 창이 남아 있음 \(still) · 답 '\(try js("return T.saved") ?? "")'")
         guard still else { XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel", "창이 닫혔으면 답해야 한다"); return }

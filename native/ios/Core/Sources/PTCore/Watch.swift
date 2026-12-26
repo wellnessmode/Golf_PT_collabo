@@ -133,7 +133,8 @@ public struct Watch {
     public mutating func kept(_ x: Word, at m: Int64, wall: Int64) -> Bool {
         if let o = w, x.n <= o.n { return false }
         // 폰의 말을 직접 듣기 전까지는 두 시계가 같다고 본다. 다만 적은 때보다 앞일 수는 없다
-        if !live { off = max(wall - m, x.t - m) }
+        // 들은 말이 모두 늦게 닿은 것이었으면 시계의 차이를 작게 알고 있다. 이것이 더 일찍 닿았으면 이것으로 고친다
+        if !live { off = max(wall - m, x.t - m) } else if x.t - m > off { off = x.t - m; offs.append((m, off)) }
         take(x, max(news, min(m, x.t - off)), m); return true
     }
 

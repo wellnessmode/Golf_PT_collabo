@@ -138,6 +138,14 @@ final class WatchTests: XCTestCase {
 
     // ---- 시계 ----
 
+    /// 말이 몇 초씩 늦게 닿던 중에 놓아 둔 것이 바로 닿으면, 두 시계의 차이를 그것으로 고쳐 안다. 고치지 않으면 멈춤이 그만큼 늦게 떨린다
+    func testKeptFixesClock() {
+        late = { 9_000 }; rec(); go(60_000); let c = now; cut(); go(8_000)          // 놓아 둔 것은 2초 뒤에 닿는다
+        XCTAssertEqual(buzz(.cut).count, 1); XCTAssertTrue((3_000...5_000).contains((buzz(.cut).first ?? 0) - c), "멈춘 것을 알고 3초: \(felt)"); XCTAssertTrue(["6초째", "7초째", "8초째"].contains(look().mid), look().mid)
+        go(4_000); back(); go(20_000); let a = look().big.split(separator: ":").compactMap { Int64($0) }, e = Int64(phone - logic.plan.startAt) - a[0] * 60_000 - a[1] * 1_000
+        XCTAssertTrue((0...3_000).contains(e), "늦은 말이 닿은 뒤에도 시계가 9초씩 늦지 않는다: \(e)")
+    }
+
     func testSkewedClocks() {
         for d in [0, 190_000, -190_000, 86_400_000, -86_400_000] as [Int64] {
             watch = Watch(); watch.awake(at: mono, away: true); beat = Beat(); watchSkew = d; rec(50); go(10 * min)

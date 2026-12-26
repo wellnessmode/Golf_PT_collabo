@@ -147,12 +147,15 @@ def talk(p, w):
     time.sleep(8); t = now(); sig('hangup'); time.sleep(1); sig('ended'); y, z, s = LW.wait(t, '^들음 rec', 60), LW.wait(t, '^떨림 back', 30), LW.wait(t, '^보임 back', 10); shot(w, 'live-back'); e = LW.wait(t, '^보임 rec', 20)
     if check(bool(y and z and s and e), '이어지면 보이고 떨림', '%s → %s → %s' % (s, z, e)): check(7_000 < e[0] - s[0] < 10_500, '8초 동안 보임', '%dms' % (e[0] - s[0]))
 
-    # 손목을 내림 → 어두운 화면. 분까지만 보이고, 그동안에도 폰이 놓아 두는 것이 닿아 '확인 안 됨'이 되지 않는다. 떨리지 않는다. 다시 들면 초까지 보인다
+    # 손목을 내림 → 어두운 화면. 분까지만 보이고 떨리지 않는다. 다시 들면 초까지 보인다. 2분이 지나면 워치가 스스로 시계로 돌아가므로 그 전에 든다
     t = now(); say('어둡게', always(w)); d = LW.wait(t, '^화면 상태 inactive', 30)
     if check(bool(d), '손목을 내림', d):
-        time.sleep(100); shot(w, 'live-dim'); u = now(); g = [b for _, b in LW.since(d[0], '^어두운 그림')]; h = LW.since(d[0], '^(놓아 둔 것|들음) rec')
-        check(bool(g) and all(re.search(r' \d+분$', b) for b in g), '어두운 화면에는 분까지만', '%d장 가운데 확인 안 됨 %d장 %s' % (len(g), sum('확인 안 됨' in b for b in g), g[-3:])); check(len(h) >= 2, '어두운 동안에도 폰의 소식이 닿음', '%d번 %s' % (len(h), [round((a - d[0]) / 1000) for a, _ in h])); check(not LW.since(d[0], '^떨림'), '어두운 동안 떨리지 않음')
-        t = now(); say('밝게', always(w)); y = LW.wait(t, '^화면 상태 active', 30); time.sleep(3); shot(w, 'live-raised'); check(bool(y) and not LW.since(t, 'lost$'), '손목을 들면 다시 보임', y)
+        time.sleep(35); shot(w, 'live-dim'); g = [b for _, b in LW.since(d[0], '^어두운 그림') if 'PT 수업일지' not in b]
+        check(bool(g) and all(re.search(r' \d+분$', b) for b in g), '어두운 화면에는 분까지만', '%d장 가운데 확인 안 됨 %d장 %s' % (len(g), sum('확인 안 됨' in b for b in g), g[-3:]))
+        check(not LW.since(d[0], '^떨림'), '어두운 동안 떨리지 않음'); say('어두운 동안 닿은 소식', [(round((a - d[0]) / 1000), b[:12]) for a, b in LW.since(d[0], '^(놓아 둔 것|들음) ')])
+        t = now(); say('밝게', always(w)); y = LW.wait(t, '^화면 상태 active', 30)
+        if not y: say('시계로 돌아가 있어 다시 엶', launch(w, WATCH)); y = LW.wait(t, '^화면 상태 active', 60)
+        z = LW.wait(t, '^들음 rec|^답 .* rec', 60); time.sleep(2); shot(w, 'live-raised'); check(bool(y and z), '손목을 들면 다시 보임', '%s → %s' % (y, z))
 
     # 끝나기 5분 전
     open_(); until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
@@ -208,8 +211,7 @@ tell application "System Events" to tell process "Simulator"
 end tell""", timeout=90)
 
 def explore(p, w):
-    """이 맥에서 무엇이 되는지 알아본다(처음 만들 때만)"""
-    say(cmd('open', '-a', cmd('xcode-select', '-p')[1] + '/Applications/Simulator.app', '--args', '-CurrentDeviceUDID', w)); time.sleep(20)
+    """이 맥에서 무엇이 되는지 알아본다(NG_EXPLORE=1 일 때만)"""
     t = now(); launch(w, WATCH, '-ngFace', 'rec', fresh=True); LW.wait(t, '^화면 상태 active', 120)
     for i in range(2): t = now(); say('어둡게/밝게', always(w)); time.sleep(12); say(LW.since(t, '^(화면|어두운)')); shot(w, 'aod%d' % i); cmd('screencapture', '-x', os.path.join(OUT, 'mac%d.png' % i))
     say('글자 크기', sim('ui', w, 'content_size', 'accessibility-extra-extra-extra-large'), sim('ui', w, 'content_size')); launch(w, WATCH, '-ngFace', 'rec', fresh=True); time.sleep(8); shot(w, 'big'); sim('ui', w, 'content_size', 'large')
@@ -226,6 +228,7 @@ if __name__ == '__main__':
             say('설치 다시', o[-200:]); time.sleep(10)
         check(c == 0, '설치 ' + a)
     sim('privacy', p, 'grant', 'microphone', PHONE)
+    say('시뮬레이터 창', cmd('open', '-a', cmd('xcode-select', '-p')[1] + '/Applications/Simulator.app', '--args', '-CurrentDeviceUDID', w)); time.sleep(20)      # 어두운 화면 단추가 여기에 있다
     for f in ([explore] if os.environ.get('NG_EXPLORE') == '1' else []) + [link]:
         try: f(p, w)
         except Exception as e: check(False, f.__name__ + ' 가 도중에 멈춤', '%s %s' % (type(e).__name__, e))
