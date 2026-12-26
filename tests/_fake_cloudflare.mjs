@@ -19,7 +19,7 @@ export async function fake(first) {
   const F = { versions: [], deployments: [], log: [], uploads: 0, deploys: 0, hook: null, answer: null, noExact: false, plainContent: false, blockedPreview: false, crons: ['* * * * *'], lag: 0, extra: {} };
   let depN = 0;
   F.addVersion = (o) => {
-    const n = F.versions.length + 1, v = { n, id: uuid(n), source: 'dash', handlers: ['fetch', 'scheduled'], date: '2025-01-01', flags: ['nodejs_compat'], usage: 'standard', limits: { cpu_ms: 50 }, placement: { mode: 'smart' }, main: 'worker.js', tag: '', seenAt: 0, ...o };
+    const n = F.versions.length + 1, v = { n, id: uuid(n), source: 'dash', handlers: /async scheduled\(/.test(o.code) ? ['fetch', 'scheduled'] : ['fetch'], date: '2025-01-01', flags: ['nodejs_compat'], usage: 'standard', limits: { cpu_ms: 50 }, placement: { mode: 'smart' }, main: 'worker.js', tag: '', seenAt: 0, ...o };
     F.versions.push(v); return v;
   };
   F.deploy = (shares) => { const d = { id: 'dep-' + (++depN), created_on: new Date(1.79e12 + depN * 6e4).toISOString(), strategy: 'percentage', author_email: 'MARK-EMAIL@example.com', versions: shares.map(([id, percentage]) => ({ version_id: id, percentage })) }; F.deployments.unshift(d); return d; };
