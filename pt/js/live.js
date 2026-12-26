@@ -102,6 +102,18 @@
     if (k.indexOf('ptr/') === 0) return NG.S.members.some(function (m) { return m.rid === k.slice(4); });
     return NG.S.sessions.some(function (s) { return mediaKeys(s).indexOf(k) >= 0; });
   }
+  // 이 회원의 수업에서 사진·영상을 모두 빼고, 뺀 것의 이름을 돌려준다
+  function cutAll(mid) {
+    var keys = [];
+    NG.S.sessions.forEach(function (s) {
+      if (s.memberId !== mid) return;
+      var l = mediaKeys(s); if (!l.length) return;
+      keys = keys.concat(l);
+      l.forEach(function (k) { Live.cutMedia(s, k); });
+      M.putSession(s);
+    });
+    return keys;
+  }
   function dropOne(k) {
     if (doing[k]) return doing[k];
     var end = function () { delete doing[k]; };
@@ -174,15 +186,9 @@
     off: async function (m) {
       if (!m || !m.rid) return { ok: true };
       m = M.member(m.id) || m;
-      var page = 'ptr/' + m.rid, keys = [page];
-      delete m.rid; delete m.ridUp; delete m.ridErr; delete m.ridSharedAt; delete pending[m.id];
-      NG.S.sessions.forEach(function (s) {
-        if (s.memberId !== m.id) return;
-        var l = mediaKeys(s); if (!l.length) return;
-        keys = keys.concat(l);
-        l.forEach(function (k) { Live.cutMedia(s, k); });
-        M.putSession(s);
-      });
+      var page = 'ptr/' + m.rid;
+      delete m.rid; delete m.ridUp; delete m.ridErr; delete m.ridSharedAt; delete pending[m.id]; m.ridOffAt = Date.now();
+      var keys = [page].concat(cutAll(m.id));   // 주소를 뗀 다음에: 수업을 고쳐 적는 것이 새로 올리기를 부르지 않게
       if (m.consentWas) delete m.consentWas.page;
       M.putMember(m); save();
       await trash(keys, true);
@@ -191,6 +197,9 @@
       return r;
     },
     drop: function (rid) { if (rid) trash(['ptr/' + rid]); },
+    // 이 회원의 사진·영상 가운데 저장 서버에 올라가 있는 것의 수 · 그것을 모두 지우기(주소가 없는 회원: 있으면 off 가 함께 지운다)
+    shots: function (mid) { var n = -Live.unsent(mid).length; NG.S.sessions.forEach(function (s) { if (s.memberId === mid) n += mediaKeys(s).length; }); return Math.max(0, n); },
+    cutShots: function (mid) { return trash(cutAll(mid)); },
     mediaKeys: mediaKeys,
     // 이 수업에서 사진·영상 하나를 뺀다. 다시 고치는 중이면 회원에게 보이고 있는 내용(pubKeep)에서도 뺀다.
     cutMedia: function (s, k) {
@@ -218,6 +227,22 @@
       trash(ks);
       return ks.length;
     },
+    // 회원이 받은 주소로 찾기: 폰을 잃어버렸거나 오래된 백업을 가져와서 이 앱이 모르는 주소도 끌 수 있어야 한다.
+    // null = 주소가 아니다 · {rid, mid} 이 앱의 회원이 쓰는 주소 · {rid, none} 이미 지워졌다 · {rid, bad} 읽지 못했다 · {rid, name, n, keys}
+    look: async function (text) {
+      var x = /(?:\/log\/|\/l\/\?|[?&]i=|^)([A-Za-z0-9_-]{22,64})(?![A-Za-z0-9_-])/.exec(String(text || '').trim()), rid = x && x[1]; if (!rid) return null;
+      var m = NG.S.members.filter(function (y) { return y.rid === rid; })[0]; if (m) return { rid: rid, mid: m.id };
+      var r = await AI.getLog(rid); if (!r.ok) return r.status === 404 ? { rid: rid, none: true } : { rid: rid, bad: true };
+      var p = r.page || {}, ks = {}; (JSON.stringify(p).match(/ptm\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(?:jpg|mp4|webm)/g) || []).forEach(function (k) { ks[k] = 1; });
+      return { rid: rid, name: typeof p.n === 'string' ? p.n : '', n: Array.isArray(p.ss) ? p.ss.length : 0, keys: Object.keys(ks) };
+    },
+    // 그렇게 찾은 주소를 끈다: 운동일지와 거기 실린 사진·영상을 지운다. 지금 지우지 못하면 적어 두고 나중에 지운다
+    shut: async function (o) {
+      await trash(['ptr/' + o.rid].concat(o.keys || []), true);
+      var r = await dropOne('ptr/' + o.rid);
+      sweep().catch(function () { });
+      return r;
+    },
     trash: trash,
     binned: function (k) { return !!bin[k] && !inUse(k); },   // 지우기로 한 것(아직 못 올렸으면 올리지 않는다)
     trashLeft: function () { return Object.keys(bin).length; },
@@ -228,6 +253,6 @@
     // 앱을 열 때·인터넷이 다시 연결될 때: 못 올린 것을 올린다
     resume: function () { return tryLoad().then(function () { if (Object.keys(pending).length) return flush(); }); }
   };
-  try { g.addEventListener('online', function () { if (DB.frozen) return; Live.resume(); sweep().catch(function () { }); }); } catch (e) { }
-  NG.F = NG.F || {}; NG.F.live = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  try { g.addEventListener('online', function () { if (DB.frozen || !NG.S.ready) return; Live.resume(); sweep().catch(function () { }); }); } catch (e) { }
+  NG.F = NG.F || {}; NG.F.live = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

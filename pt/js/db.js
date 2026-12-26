@@ -71,7 +71,7 @@
       function no(e) { clearTimeout(w); rej(e); }
       try { t = d.transaction(store, mode); } catch (e) { e = e || new Error('tx'); try { e._again = e.name !== 'NotFoundError'; } catch (x) { } no(e); return; }
       try { out = fn(t.objectStore(store)); } catch (e2) { try { e2._never = /^(DataError|DataCloneError)$/.test(e2.name); } catch (x) { } no(e2); return; }
-      if (mode === 'readwrite') w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, WRITE_MS);
+      if (mode === 'readwrite') w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, ms || WRITE_MS);
       // 읽기도 끝없이 기다리지 않는다: 답이 없으면 그 연결을 버리고 새로 맺어 한 번 더 읽는다(그래도 없으면 실패로 알린다)
       else w = setTimeout(function () { var e = new Error('저장소가 답하지 않습니다'); e._again = true; drop(d); no(e); }, ms || GET_MS);
       t.oncomplete = function () { clearTimeout(w); res(out && typeof out === 'object' && 'result' in out ? out.result : out); };
@@ -96,11 +96,21 @@
     DB.failing = bad; DB.full = full;
     if (DB.onWrite) { try { DB.onWrite(bad); } catch (e) { } }
   }
+  // 자료가 바뀔 때마다 바뀐 줄을 알린다(설치형 앱의 사본, keep.js). l = [[저장소, 번호, 지웠나, 줄]…], 통째로 바꿨으면 null
+  function tellData(l) { if (DB.onData) { try { DB.onData(l); } catch (e) { } } }
+  // 설치형 앱에서만: 사본(keep.js)과 저장소 가운데 어느 줄이 더 새것인지 알 수 있게, 적을 때마다 커지는 번호(u)를 줄에 둔다
+  var kvU = {};
+  function stamp(s, o) {
+    if (!DB.onData || !o || s === 'audio') return;
+    o.u = Math.max(Date.now(), ((s === 'kv' ? kvU[o.key] : o.u) || 0) + 1); if (s === 'kv') kvU[o.key] = o.u;
+  }
   function doIt(e) { return function (st) { return e.del ? st.delete(e.k) : st.put(e.o); }; }
   function write(e) {
     var id = e.s + ' ' + e.k;
     e.n = newest[id] = ++seq;
     if (todo[id]) { e.busy = true; e.full = todo[id].full; todo[id] = e; }
+    if (!e.del) stamp(e.s, e.o);
+    tellData([[e.s, e.k, !!e.del, e.o]]);
     return tx(e.s, 'readwrite', doIt(e)).then(function (r) { settle(id, e, null); return r; }, function (err) { settle(id, e, err); throw err; });
   }
   function settle(id, e, err) {
@@ -157,7 +167,7 @@
   }
 
   // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함)
-  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide'];
+  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ'];
   // 저장소를 통째로 바꾼다. data = { 저장소: [줄…] }. 한 번에 묶어 쓰므로, 도중에 꺼지거나 공간이 모자라면 예전 자료가 그대로 남는다.
   // 백업을 가져오거나 자료를 지워도 이 기기의 값(DEVICE_KV)은 그대로 둔다(오늘 사용량의 한도를 되돌리는 길이 되지 않게).
   // del = { 저장소: [번호…] } 를 주면 비우지 않고, 그 줄만 지우고 data 를 더한다(백업 합치기).
@@ -172,9 +182,10 @@
       });
       return;
     }
-    var d = await open();
+    var d = await open(); if (del) names.forEach(function (n) { data[n].forEach(function (o) { stamp(n, o); }); });
     try { await swapOn(d, names, data, del); }
     catch (e) { if (!e || !e._again) throw e; drop(d); await swapOn(await open(), names, data, del); }
+    tellData(del ? [].concat.apply([], names.map(function (n) { return (del[n] || []).map(function (k) { return [n, k, true]; }).concat(data[n].map(function (o) { return [n, keyOf(n, o), false, o]; })); })) : null);
     if (del) {   // 방금 쓴 줄의 못 쓴 옛것만 버린다
       names.forEach(function (n) { data[n].map(function (o) { return keyOf(n, o); }).concat(del[n] || []).forEach(function (k) { delete todo[n + ' ' + k]; delete newest[n + ' ' + k]; }); });
       tell(); return;
@@ -203,22 +214,37 @@
       } catch (e) { stop(e); }
     });
   }
-  // 저장소의 줄에, 아직 저장하지 못한 것까지 얹은 것(백업 파일에는 이것을 담는다)
+  // 저장소의 줄에, 아직 저장하지 못한 것까지 얹은 것(백업 파일에는 이것을 담고, 합친 뒤에 다시 읽을 때도 이것을 읽는다)
   async function fresh(s) {
     var rows = await DB.all(s), pend = Object.keys(todo).map(function (k) { return todo[k]; }).filter(function (e) { return e.s === s && !e.app; });
     pend.forEach(function (e) { rows = rows.filter(function (r) { return keyOf(s, r) !== e.k; }); if (!e.del) rows.push(e.o); });
     return rows;
   }
   var DB = NG.DB = {
-    memOnly: false, failing: false, full: false, frozen: false, onWrite: null,   // failing: 아직 저장하지 못한 것이 있다 · full: 폰 공간이 모자라서 · frozen: 다른 창이 이어받았다
+    memOnly: false, failing: false, full: false, frozen: false, onWrite: null, onData: null,   // failing: 아직 저장하지 못한 것이 있다 · full: 폰 공간이 모자라서 · frozen: 다른 창이 이어받았다
     open: function () { return open().then(function () { return true; }, function () { return false; }); },
     get: function (s, id) { return tx(s, 'readonly', function (st) { return st.get(id); }); },
     all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }, LIST_MS).then(function (r) { return r || []; }); },
+    fresh: fresh,
     put: function (s, o) { if (held(s)) return Promise.resolve(); return write({ s: s, k: o ? keyOf(s, o) : '', o: o }); },
     del: function (s, id) { if (frozen) return Promise.resolve(); return write({ s: s, k: id, del: true }); },
     freeze: function () { frozen = DB.frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },
-    kvGet: function (key) { return DB.get('kv', key).then(function (r) { return r ? r.val : undefined; }); },
+    // 아직 저장하지 못한 것이 있으면 그것(다른 저장소는 fresh 가 한다). 저장소에 정말 있는 것만 보려면 get('kv', …)
+    kvGet: function (key) {
+      function val(e) { return e.del ? undefined : e.o.val; }
+      var id = 'kv ' + key; if (todo[id]) return Promise.resolve(val(todo[id]));
+      return DB.get('kv', key).then(function (r) { if (todo[id]) return val(todo[id]); if (r && r.u > (kvU[key] || 0)) kvU[key] = r.u; return r ? r.val : undefined; });
+    },
     kvSet: function (key, val) { return DB.put('kv', { key: key, val: val }); },
+    // 저장소에 들어갔다고 아직 말할 수 없는 줄들: 폰이 받지 못해 다시 쓰려고 들고 있는 것과 지금 쓰고 있는 것 [[저장소, 번호, 지우기인가]…]
+    // 사본(keep.js)에 담지 않는 것(녹음·사진)과 keep.js 가 스스로 적는 것, 사용량은 뺀다
+    unsaved: function () {
+      return Object.keys(Object.assign({}, newest, todo)).map(function (id) { var i = id.indexOf(' '), e = todo[id]; return [id.slice(0, i), id.slice(i + 1), !!e && !!e.del]; })
+        .filter(function (x) { return x[0] !== 'audio' && !(x[0] === 'kv' && /^(mq:|kp[TIQ]|budget$|pubOk$)/.test(x[1])); });
+    },
+    // 사본으로 다시 채울 때(keep.js): 있는 줄의 번호들 · 여러 줄을 한 번에 넣기(onData 를 부르지 않는다)
+    keys: function (s) { return tx(s, 'readonly', function (st) { return st.getAllKeys(); }, LIST_MS).then(function (r) { return r || []; }); },
+    fill: function (s, rows) { if (frozen) return Promise.resolve(); return tx(s, 'readwrite', function (st) { rows.forEach(function (o) { st.put(o); }); }, ALL_MS); },
     exportAll: async function () {
       var out = { app: 'ngpt', ver: 1, at: new Date().toISOString(), data: {} };
       var names = ['members', 'sessions', 'inbody', 'ledger', 'kv'];
@@ -240,5 +266,5 @@
     merge: function (put, del) { return swap(put, del || {}); },
     wipe: function () { var data = {}; STORES.forEach(function (n) { data[n] = []; }); return swap(data); }
   };
-  NG.F = NG.F || {}; NG.F.db = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.db = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

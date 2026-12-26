@@ -38,6 +38,7 @@ require('./lib').flow('e-upgrade', '1.7 저장소에서 올라옴 · 예전 동�
     await t.go(h); await t.sleep(60);
     const r = await page.evaluate(() => { const p = document.querySelector('#app main.page'); return { t: p ? p.innerText : '', at: location.hash }; });
     ok(r.at === h && r.t.length > 40 && !/undefined|NaN|\[object|찾을 수 없/.test(r.t), '화면 ' + decodeURIComponent(h), r.at + ' ' + r.t.slice(0, 300));
+    if (h === '#/help') ok(/3일 안에 보내지 못한 녹음은 지워집니다/.test(r.t), '웹의 사용법: 지우는 것은 보내지 못한 녹음뿐이다');   // 수업이 끝난 뒤의 소리를 지우는 것은 설치형 앱뿐
   }
 
   step('검토 중이던 일지: AI가 넣은 운동은 제안으로');

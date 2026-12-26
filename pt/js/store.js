@@ -10,10 +10,11 @@
   var M = NG.M = {};
   var dirty = {}, saveTimer = null;
 
-  M.load = async function () {
+  // part: 설치형 앱이 켜지는 도중이다. 사본(keep.js)을 저장소에 얹기 전이라, 읽기만 하고 아직 쓰지 않는다(app.js 의 boot 가 마저 한다)
+  M.load = async function (part) {
     await DB.open();
     // 모두 읽은 뒤에 한꺼번에 바꾼다: 하나라도 읽지 못하면 던진다(못 읽은 것을 '없음'으로 보고 덮어쓰거나, 새것과 옛것이 섞이면 안 된다)
-    var set = await DB.kvGet('settings'), ms = await DB.all('members'), ss = await DB.all('sessions'), ib = await DB.all('inbody'), led = await DB.all('ledger');
+    var set = await DB.kvGet('settings'), ms = await DB.fresh('members'), ss = await DB.fresh('sessions'), ib = await DB.fresh('inbody'), led = await DB.fresh('ledger');
     S.set = Object.assign({}, DEF, set || {});
     // 녹음 구간은 3분 이상만 쓴다(서버 호출 수를 줄이기 위해). 예전 값이 더 짧으면 3분으로 올린다.
     if (!(Number(S.set.segSec) >= 180)) S.set.segSec = 180;
@@ -22,18 +23,19 @@
     S.sessions.forEach(oldDraft);
     S.inbody = ib;
     S.ledger = led;
-    ledAgain();
+    if (part) return;
+    M.ledAgain();
     S.ready = true;
   };
   // 이 앱이 '차감함'(confirm.led)이라고 적은 수업인데 차감 줄이 없으면(줄을 저장하지 못한 채 앱이 꺼졌다) 그 줄을 다시 만든다. 이 표시가 없는 예전 수업은 건드리지 않는다.
-  function ledAgain() {
+  M.ledAgain = function () {
     var has = {}; S.ledger.forEach(function (l) { if (l && l.type === 'use' && l.sessionId) has[l.sessionId] = 1; });
     S.sessions.forEach(function (s) {
       if (!s || s.imp || !s.confirm || s.confirm.led !== 1 || has[s.id]) return;
       var l = { id: 'use_' + s.id, memberId: s.memberId, type: 'use', qty: -1, note: '', at: s.endAt || s.confirm.at || s.startAt, sessionId: s.id };
       S.ledger.push(l); DB.put('ledger', l).catch(function () { });
     });
-  }
+  };
   // 1.7 이 만든 검토 중 일지: 그때 AI가 넣은 운동은 확인도 근거도 없이 '완료'로 들어가 있다. 트레이너가 손대지 않은 것은
   // 확인 전 제안(need)으로 되돌려, 맞음을 눌러야만 회원에게 나가게 한다. 이미 확정한 일지(다시 고치는 중인 것 포함)는 바꾸지 않는다.
   // aiNew 가 없는 src 'ai' 는 1.7 이 '계획' 줄을 AI 세트로 완료 처리한 것이라 똑같이 본다. 여러 번 읽어도 결과가 같다(여기서 저장하지는 않는다).
@@ -178,6 +180,22 @@
   M.consentVer = function (m) { return m && m.consent ? (m.consent.v || 1) : 0; };
   // 새 받아쓰기 업체(4판 문구에 적힌 업체)로 녹음을 보내도 되는지. 4판보다 앞선 문구로 서명한 회원의 녹음은 기존 업체로만 보낸다.
   M.sttNewOk = function (m) { return M.consentVer(m) >= 4; };
+  // Microsoft MAI(OpenRouter 를 거쳐 감)로 보내도 되는지: 그 업체들이 적힌 5판 문구로 서명한 회원만
+  M.sttMaiOk = function (m) { return M.consentVer(m) >= 5; };
+  // 녹음 구간에 적어 두는 받아쓰기 길. 녹음할 때의 동의로 정하고 나중에 바꾸지 않는다: 'v5' 서버가 정한 차례(MAI 부터) · '' 4판까지의 길(ElevenLabs, Groq) · 'groq' Groq 로만
+  // at = 녹음을 시작한 때. 지금 동의서에 서명하기 전에 시작한 녹음은 그때의 판(consent.was)을 따른다: 앱이 다시 열린 뒤에야 앞선 녹음이 넘어올 수도 있어서 동의에 함께 적어 둔다
+  M.sttEng = function (m, at) {
+    var c = m && m.consent, v = M.consentVer(m);
+    if (c && at < c.at && c.was >= 0) v = Math.min(v, c.was);
+    return v >= 5 ? 'v5' : v >= 4 ? '' : 'groq';
+  };
+  // 새 문구로 다시 서명하면 더 정확한 받아쓰기를 쓰게 되는 회원인가. st = 저장 서버가 알려 준 받아쓰기 상태(AI.caps().stt): 그 엔진이 서버에 정말 있을 때만 다시 서명을 권한다
+  M.sttGain = function (m, st) {
+    if (!st || !M.recOk(m) || M.sttMaiOk(m)) return false;
+    // 서버가 가장 먼저 부르는 엔진으로 본다: 대표가 Groq 를 맨 앞에 두었으면 서명해도 달라지는 것이 없다. 차례를 알리지 않는 서버에서는 ElevenLabs 열쇠가 있는지만 본다
+    var o = Array.isArray(st.order) ? st.order : [], el = Array.isArray(st.engines) && st.engines.indexOf('scribe') >= 0;   // el = ElevenLabs 를 직접 부르는 서버(4판 회원도 이미 쓴다)
+    return o.length ? o[0] === 'mai' || (o[0] === 'scribe' && !(el && M.sttNewOk(m))) : el && !M.sttNewOk(m);
+  };
   M.consentOld = function (m) { return !!(m && m.consent && M.consentVer(m) < L.CONSENT_VER); };
   // 녹음에 동의한 회원인가(판은 상관없다). 아니면 이 회원에 관한 것은 받아쓰기·AI 업체로 아무것도 보내지 않는다.
   M.recOk = function (m) { return !!(m && m.consent && m.consent.rec); };
@@ -192,6 +210,21 @@
     if (NG.Live && NG.Live.cutUnsent) NG.Live.cutUnsent(m.id);
     M.putMember(m);
     return true;
+  };
+  // 백업 파일의 자료로 바꾸기 전에: 파일을 만든(at) 뒤 이 기기에서 바뀐 것 가운데 되돌아가면 안 되는 것을 파일의 회원 줄(rows)에 옮긴다.
+  // 철회한 동의(되살아나면 안 된다) · 끈 주소(다시 올라가면 안 된다) · 새로 보낸 주소(잃으면 끌 수 없다) · 사진·영상을 찍지 않겠다는 뜻
+  M.carryOver = function (rows, at) {
+    (rows || []).forEach(function (r) {
+      var c = r && M.member(r.id), was = c && !c.consent && c.consentWas; if (!c) return;
+      if (was && r.consent && !(r.consent.at > was.offAt)) {
+        r.consentWas = Object.assign({}, r.consent, { offAt: was.offAt }); if (was.page) r.consentWas.page = was.page;
+        r.consent = null; delete r.mediaOk;
+      }
+      if (c.rid !== r.rid && (c.ridOffAt > at || (c.rid && !r.rid && !(r.ridOffAt > (c.ridSharedAt || 0))))) {
+        ['rid', 'ridSharedAt', 'ridUp', 'ridErr', 'ridOffAt'].forEach(function (k) { if (c[k] === undefined) delete r[k]; else r[k] = c[k]; });
+      }
+      if (c.noMedia && !r.noMedia && c.noMedia.at > at) r.noMedia = c.noMedia;
+    });
   };
   // ---- AI에 보내는 글에서 회원 이름 가리기 ----
   // 성을 포함한 이름은 어디에 있든, 이름만 있을 때는 뒤에 님·씨·회원(님)이 붙을 때만 '회원'으로 바꾼다(하나, 가을처럼 낱말인 이름이 있다).
@@ -602,5 +635,5 @@
     var ids = S.members.filter(function (m) { return m.sample; }).map(function (m) { return m.id; });
     for (var i = 0; i < ids.length; i++) await M.deleteMember(ids[i]);
   };
-  NG.F = NG.F || {}; NG.F.store = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.store = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

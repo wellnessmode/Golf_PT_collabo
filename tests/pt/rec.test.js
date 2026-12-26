@@ -481,6 +481,21 @@ test('저장소: 폰이 연결을 닫으면 다시 맺어 이어서 저장한다
   await F.run(Promise.all([F.DB.put('audio', { id: 'a3' }), F.DB.put('sessions', { id: 's1' })])); assert.deepStrictEqual((await F.run(F.DB.all('audio'))).map((x) => x.id), ['a1', 'a2', 'a3']); assert.strictEqual(F.opens, 3, '여럿이 불러도 연결은 하나만 새로 맺는다');
   F.abort = 'UnknownError'; await F.run(F.DB.put('audio', { id: 'a4' })); assert.ok(F.data.audio.has('a4'), '쓰는 도중 끊겨도 한 번 더'); assert.strictEqual(F.DB.failing, false); assert.strictEqual(F.DB.memOnly, false);
 });
+test('저장소: 설치형 앱에서만 줄마다 커지는 번호(u)를 적고, 아직 저장하지 못한 줄을 알려 준다(자료의 사본이 쓴다)', async () => {
+  const F = idb(), m = { id: 'm1' }, seen = [], no = (p) => assert.rejects(F.run(p)); await F.run(F.DB.put('members', m)); assert.strictEqual('u' in m, false, '웹에서 쓰는 앱의 줄은 그대로다');
+  F.DB.onData = (l) => l.forEach((x) => seen.push([x[0], x[1], x[2], x[3] && x[3].u])); await F.run(F.DB.put('members', m)); const a = m.u; assert.ok(a >= T0); assert.deepStrictEqual([F.data.members.get('m1').u, seen], [a, [['members', 'm1', false, a]]], '알리기 전에 적는다');
+  await F.run(F.DB.kvSet('k', 1)); const k = F.data.kv.get('k').u; clock.now -= 3600000; await F.run(F.DB.put('members', m)); await F.run(F.DB.kvSet('k', 2)); assert.ok(k >= T0); assert.deepStrictEqual([m.u, F.data.kv.get('k').u], [a + 1, k + 1], '폰의 시계를 되돌려도 커진다'); clock.now += 3600000;
+  const x = { id: 'm2', u: 5 }; await F.run(F.DB.merge({ members: [x] })); assert.ok(x.u >= T0 && F.data.members.get('m2').u === x.u, '합친 줄은 방금 고친 것이다'); const y = { id: 'm3', u: 5 }; await F.run(F.DB.fill('members', [y])); assert.strictEqual(F.data.members.get('m3').u, 5, '사본으로 다시 채울 때는 그대로 넣는다');
+  F.putFail = 'QuotaExceededError'; await no(F.DB.put('sessions', { id: 's1' })); await no(F.DB.kvSet('k', 3)); await no(F.DB.put('audio', { id: 'a1' })); await no(F.DB.kvSet('mq:p', 1)); await no(F.DB.kvSet('kpQ', 1)); assert.deepStrictEqual(F.DB.unsaved(), [['sessions', 's1', false], ['kv', 'k', false]], '녹음·사진과 사본이 스스로 적는 것은 빼고'); F.putFail = ''; await adv(6000); assert.deepStrictEqual(F.DB.unsaved(), []);
+  const p = F.DB.put('members', { id: 'm9' }), d = F.DB.del('members', 'm3'); assert.deepStrictEqual(F.DB.unsaved().map((x) => x[1]), ['m9', 'm3'], '쓰고 있는 것도 아직 들어간 것이 아니다'); await F.run(Promise.all([p, d])); assert.deepStrictEqual(F.DB.unsaved(), []);
+});
+test('저장소: 저장하지 못한 설정·연결 값은 읽을 때 그것이 나온다(옛 값으로 돌아가 다시 덮지 않게)', async () => {
+  const F = idb(), get = (k) => F.run(F.DB.kvGet(k)), no = (p) => assert.rejects(F.run(p)); await F.run(F.DB.kvSet('delQ', ['a'])); await F.run(F.DB.kvSet('x', 1)); F.putFail = 'QuotaExceededError'; await no(F.DB.kvSet('delQ', ['a', 'b'])); await no(F.DB.kvSet('new', 0));
+  assert.deepStrictEqual([await get('delQ'), await get('new'), await get('x'), await get('none')], [['a', 'b'], 0, 1, undefined]); assert.deepStrictEqual((await F.run(F.DB.get('kv', 'delQ'))).val, ['a'], '저장소에 정말 있는 것'); F.putFail = ''; await adv(6000); assert.deepStrictEqual([(await F.run(F.DB.get('kv', 'delQ'))).val, await get('delQ')], [['a', 'b'], ['a', 'b']]);
+  const q = F.DB.kvGet('x'); F.putFail = 'QuotaExceededError'; const w = no(F.DB.kvSet('x', 2)); await w; assert.ok([1, 2].includes(await F.run(q))); assert.strictEqual(await get('x'), 2);
+  // 설치형 앱: 앞의 창이 적은 번호(u)보다 작은 번호를 적지 않는다(폰의 시계를 되돌린 뒤 다시 켰다)
+  const G = idb(), u0 = clock.now + 9e6; G.DB.onData = () => { }; G.data.kv = new Map([['settings', { key: 'settings', val: 1, u: u0 }]]); await G.run(G.DB.kvGet('settings')); await G.run(G.DB.kvSet('settings', 2)); assert.strictEqual(G.data.kv.get('settings').u, u0 + 1);
+});
 test('저장소: 다시 맺지 못해도 임시 저장으로 넘어가지 않고, 실패를 알리고, 되살아나면 그대로 이어 쓴다', async () => {
   const F = idb(), seen = []; F.DB.onWrite = (b) => seen.push(b); await F.run(F.DB.put('audio', { id: 'a1' }));
   F.conns[0].closed = true; F.openFail = true; await assert.rejects(F.run(F.DB.put('audio', { id: 'a2' }))); assert.strictEqual(F.DB.failing, true); await assert.rejects(F.run(F.DB.all('audio')));
@@ -571,14 +586,32 @@ test('목록(운동일지·지울 것·CRM·인바디)을 읽지 못하면 없�
   N.Live.mark('m2'); N.Live.trash(['ptr/new']); N.CRM.lesson({ id: 's2', memberId: 'm2' }, true); N.IB.dropMember({ id: 'm9', name: '이회원', phone: '' });
   assert.deepStrictEqual([N.Live.waiting() > 0, N.CRM.waiting()], [true, 1], '아직 모르면 기다리는 것이 있다고 본다');
   await adv(30000); assert.strictEqual(F.data.kv.size, 7); F.hang = false; await adv(60000);
-  assert.deepStrictEqual([(await kv('livePending')).sort(), (await kv('delQ')).sort(), Object.keys(await kv('crmOut')).sort(), Object.keys(await kv('ibGone')).sort(), (await kv('ibHide')).h1, (await kv('ib')).codes.length, (await kv('crm')).key], [['m1', 'm2'], ['ptr/new', 'ptr/old'], ['s1', 's2'], ['n:x', 'n:이회원'], 1, 1, 'k'], '되살아나면 앞서 남은 것과 새것이 함께 남는다');
+  assert.deepStrictEqual([(await kv('livePending')).sort(), (await kv('delQ')).sort(), Object.keys(await kv('crmOut')).sort(), Object.keys(await kv('ibGone')).sort(), (await kv('ibHide')).h1, (await kv('ib')).codes.length, (await kv('crm')).key], [['m1', 'm2'], ['ptr/new', 'ptr/old'], ['s1', 's2'], ['n:x', 'n:이회원'].map(N.IB._t.mark).sort(), 1, 1, 'k'], '되살아나면 앞서 남은 것과 새것이 함께 남는다');
+});
+test('인바디: 지운 회원은 번호와 이름 대신 표식만 남고, 인바디를 쓰지 않는 기기에는 그것도 남지 않는다', async () => {
+  const P = path.join(__dirname, '../../pt/js/inbox.js'), code = [{ code: 'NGIB1.' + 'a'.repeat(24) + '.' + 'b'.repeat(43) }], who = { id: 'm9', name: '이 회원', phone: '010-0000-1111' };
+  const it = (name, phone) => ({ k: 'k1', who: { name, phone }, rec: { date: '2026-12-25', weight: 80 } });
+  const world = async (rows) => {
+    const F = idb(); for (const [k, v] of rows) await F.run(F.DB.kvSet(k, v));
+    Object.assign(G.NG, { S: { ready: true, set: {}, members: [], sessions: [], inbody: [{ id: 'r1', memberId: 'm9', k: 'k0' }], ledger: [] }, M: { member: () => null } }); delete require.cache[require.resolve(P)]; require(P);
+    return [G.NG.IB, async (k) => (F.data.kv.get(k) || {}).val, F];
+  };
+  let [IB, kv, F] = await world([['ib', { codes: code }]]); IB.dropMember(who); await F.run(IB.load()); await adv(50);
+  assert.deepStrictEqual([Object.keys(await kv('ibGone')).length, /[pn]:|0000|1111|회원/.test(Object.keys(await kv('ibGone')).join()), Object.keys(await kv('ibHide'))], [2, false, ['k0']], '표식만 남는다');
+  assert.deepStrictEqual([IB._t.target(it('이회원', '')), IB._t.target(it('다른 이름', '01000001111')), IB._t.target(it('다른 이름', '01000002222')), IB._t.target(it('박회원', ''))], [{ why: 'gone' }, { why: 'gone' }, { make: true }, { make: true }], '그 사람만 대기함에 둔다');
+  [IB, kv, F] = await world([]); IB.dropMember(who); await F.run(IB.load()); await adv(50); assert.deepStrictEqual(await kv('ibGone'), {}, '인바디를 연결하지 않은 기기');
+  // 2.1.0 까지 그대로 적어 둔 것: 앱을 열면 표식으로 바뀌고, 뜻은 그대로다
+  for (const c of [code, []]) { [IB, kv, F] = await world([['ib', { codes: c }], ['ibGone', { 'p:01000001111': 5, 'n:이회원': 6 }]]); await F.run(IB.load()); await adv(50); const v = await kv('ibGone'); assert.deepStrictEqual([Object.keys(v).length, /[pn]:|0000|회원/.test(Object.keys(v).join()), IB._t.target(it('이회원', '')).why], [2, false, 'gone']); }
+  // 백업을 가져온 뒤: 파일의 표식과 이 기기의 표식이 함께 남는다
+  await F.run(F.DB.kvSet('ibGone', { 'n:최회원': 7 })); await F.run(IB.moved()); await adv(50);
+  assert.deepStrictEqual([Object.keys(await kv('ibGone')).sort(), IB._t.target(it('최회원', '')).why, IB._t.target(it('이회원', '')).why], [['p:01000001111', 'n:이회원', 'n:최회원'].map(IB._t.mark).sort(), 'gone', 'gone']);
 });
 test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장본, 다른 판의 화면·파일은 저장하지 않는다', async () => {
   const src = require('fs').readFileSync(path.join(__dirname, '../../pt/sw.js'), 'utf8'), V = /VER = '([^']+)'/.exec(src)[1], O = 'https://x/pt/', abs = (u) => new URL(u, O).href;
   const world = () => {
     const W = { h: {}, map: new Map(), net: {}, asked: [] }, cache = { match: async (u, o) => { u = abs(u); for (const [k, v] of W.map) if (o && o.ignoreSearch ? k.split('?')[0] === u.split('?')[0] : k === u) return v; }, put: async (u, r) => { W.map.set(abs(u), r.body); } };
     const Rs = (b) => ({ ok: true, type: 'basic', body: b, clone() { return Rs(b); }, text: async () => b });
-    const ft = (r) => { const u = abs(r.url || r); W.asked.push(u); const a = W.net[u] !== undefined ? W.net[u] : W.all; return a === undefined ? Promise.reject(new TypeError('off')) : a === 'hang' ? new Promise(() => { }) : Array.isArray(a) ? new Promise((ok) => later(a[0], () => ok(Rs(a[1])))) : Promise.resolve(Rs(a)); };
+    const ft = (r) => { const u = abs(r.url || r); W.asked.push(u); const a = W.net[u] !== undefined ? W.net[u] : W.all; return a === undefined ? Promise.reject(new TypeError('off')) : a === 'hang' ? new Promise(() => { }) : a && a.status ? Promise.resolve(Object.assign(Rs('오류 ' + a.status), { ok: false, status: a.status })) : Array.isArray(a) ? new Promise((ok) => later(a[0], () => ok(Rs(a[1])))) : Promise.resolve(Rs(a)); };
     new Function('self', 'caches', 'fetch', 'Response', 'URL', 'Request', src)({ addEventListener: (n, f) => { W.h[n] = f; }, location: { origin: 'https://x' }, skipWaiting: async () => { W.skip = 1; } }, { open: async () => cache }, ft, { error: () => 'none' }, URL, class { constructor(u) { this.url = u; } });
     W.get = async (u, nav) => { let p, r, t = clock.now; W.h.fetch({ request: { method: 'GET', url: abs(u), mode: nav ? 'navigate' : 'no-cors' }, waitUntil(x) { x.catch(() => { }); }, respondWith(x) { p = x; } }); p.then((x) => { r = x.body || x; }); while (r === undefined && clock.now - t < 60000) await adv(100); return [r, Math.round((clock.now - t) / 1000)]; };
     W.install = async () => { let r = ''; W.h.install({ waitUntil(p) { p.then(() => { r = 'ok'; }, () => { r = 'no'; }); } }); await adv(100); return [r, !!W.skip]; };
@@ -590,6 +623,13 @@ test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장�
   W = world(); W.map.set(O, page(V)); W.map.set(abs(A), js(V)); W.net[O] = [5000, page('9.9.9')]; W.net[abs(A)] = js('9.9.9'); W.net[abs('js/app.js?v=9.9.9')] = js('9.9.9'); W.net[abs('../config.js')] = [5000, 'new'];
   assert.strictEqual((await W.get(A))[0], js('9.9.9'), '평소에는 인터넷이 먼저다'); await W.get('./', 1); await adv(12000); assert.deepStrictEqual([W.map.get(O), W.map.get(abs(A))], [page(V), js(V)], '새 판의 화면과 내용이 저장해 둔 이 판을 바꾸지 않는다');
   W.map.set(abs('../config.js'), 'old'); assert.deepStrictEqual(await W.get('../config.js'), ['old', 4]); await adv(2000); assert.strictEqual(W.map.get(abs('../config.js')), 'new', '늦은 답도 저장한다'); await W.get('js/app.js?v=9.9.9'); assert.strictEqual(W.map.get(abs('js/app.js?v=9.9.9')), js('9.9.9'));
+  // 앱을 두는 곳이 오류를 준다: 저장해 둔 것으로 열고, 오류 화면을 저장하지 않는다. 저장해 둔 것이 없으면 화면은 연결이 없을 때처럼, 파일은 받은 답 그대로다
+  for (const status of [503, 502, 500, 429, 404, 403]) {
+    W = world(); W.map.set(O, page(V)); W.map.set(abs(A), js(V)); W.map.set(abs('report.html'), 'r'); W.all = { status };
+    assert.deepStrictEqual([await W.get('./', 1), await W.get(A), await W.get('report.html#x', 1), (await W.get('js/none.js'))[0]], [[page(V), 0], [js(V), 0], ['r', 0], '오류 ' + status], String(status));
+    assert.deepStrictEqual([(await W.get('./?a=1', 1))[0], W.map.size, W.map.get(O)], [status >= 500 || status === 429 ? page(V) : '오류 ' + status, 3, page(V)], String(status));
+    W.map.clear(); assert.strictEqual((await W.get('./', 1))[0], status >= 500 || status === 429 ? 'none' : '오류 ' + status);
+  }
   // 설치: 여는 데 드는 파일이 빠지면 끝내지 않는다(예전 판이 계속 맡는다). 그림은 빠져도 된다
   W = world(); W.all = 'x'; W.net[O] = page(V); W.net[abs('icons/icon-192.png')] = undefined; assert.deepStrictEqual(await W.install(), ['ok', true]);
   for (const [u, v] of [[A, js('9.9.9')], [O, page('9.9.9')], [abs('js/rec.js?v=' + V), 'cut']]) { W = world(); W.all = 'x'; W.net[O] = page(V); W.net[abs(u)] = v; if (v === 'cut') { const n = W.net; W.net = new Proxy(n, { get: (o, k) => { if (k === u) throw new TypeError('off'); return o[k]; } }); } let r; try { r = await W.install(); } catch (e) { r = ['no', false]; } assert.deepStrictEqual(r, ['no', false], u); }
@@ -605,3 +645,4 @@ test('서비스 워커: 4초 동안 답이 없으면 똑같은 주소의 저장�
   process.exit(bad ? 1 : 0);
 })();
 process.on('unhandledRejection', (e) => { console.error('처리되지 않은 거절', e); process.exit(1); });
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

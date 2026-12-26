@@ -141,7 +141,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   // ---------- 버전·서비스 워커 목록 ----------
   (function () {
     const ver = NG.VER;
-    assert.strictEqual(ver, '2.1.0');
+    assert.strictEqual(ver, '2.2.0');
     const sw = fs.readFileSync(PT + 'sw.js', 'utf8');
     assert(sw.indexOf("var VER = '" + ver + "';") >= 0, 'sw.js VER');
     const core = eval('(function(){ var VER = ' + JSON.stringify(ver) + '; return ' + /var CORE = (\[[\s\S]*?\]);/.exec(sw)[1] + '; })()');
@@ -156,7 +156,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert((html.match(/\?v=[\w.]+/g) || []).every((x) => x === '?v=' + ver), f + ' 에 다른 버전이 남아 있다');
     });
     core.filter((u) => /^(js|css)\//.test(u)).forEach((u) => assert(fs.existsSync(PT + u.split('?')[0]), 'CORE 의 ' + u + ' 파일이 없다'));
-    ok('버전 2.1.0 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
+    ok('버전 2.2.0 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
   })();
 
   // ---------- 설정 기본값 ----------
@@ -175,6 +175,38 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   assert.strictEqual(M.liveLogOk({ consent: { v: 3, rec: true } }), true);           // 운동일지 주소 기준(3판)은 그대로
   assert.strictEqual(M.consentTimeRule({ consent: { v: 1 } }), true);
   ok('sttNewOk: 4판 이상 동의만 새 받아쓰기 업체로 보낸다');
+
+  // ---------- 5판(Microsoft·OpenRouter) ----------
+  (function () {
+    const cs = (v, o) => ({ consent: Object.assign({ rec: true, auto: true, at: T0 }, v ? { v: v } : {}, o) }), vs = [0, 2, 3, 4, 5, 6];
+    assert.strictEqual(L.CONSENT_VER, 5);
+    assert.deepStrictEqual([null, undefined, {}, { consent: null }].map(M.sttMaiOk), [false, false, false, false]);
+    assert.deepStrictEqual(vs.map((v) => M.sttMaiOk(cs(v))), [false, false, false, false, true, true]);
+    // 녹음 구간에 적어 두는 값: 그 회원이 서명한 문구에 적힌 업체까지만
+    assert.deepStrictEqual(vs.map((v) => M.sttEng(cs(v))), ['groq', 'groq', 'groq', '', 'v5', 'v5']);
+    assert.deepStrictEqual([M.sttEng(null), M.sttEng({ consent: null })], ['groq', 'groq']);
+    // 서명하기 전에 녹음을 시작한 소리는, 앱을 다시 연 뒤에 넘어와도 그때의 판(was)을 따른다. 앞선 판을 적어 두지 않은 예전 동의는 지금 판
+    const re = (v, was) => cs(v, { was: was }), old = T0 - 1;
+    assert.deepStrictEqual([[re(5, 4), old], [re(5, 3), old], [re(5, 0), old], [re(5, 5), old], [re(5, 4), T0], [re(5, 4)], [cs(4), old], [re(3, 5), old]].map((x) => M.sttEng(x[0], x[1])), ['', 'groq', 'groq', 'v5', 'v5', 'v5', '', 'groq']);
+    // 4판으로 하던 것은 5판이 나와도 하나도 멈추지 않는다
+    assert.deepStrictEqual([M.sttNewOk(cs(4)), M.liveLogOk(cs(4)), M.recOk(cs(4)), M.consentTimeRule(cs(4)), M.consentOld(cs(4)), M.consentOld(cs(5))], [true, true, true, false, true, false]);
+    ok('sttMaiOk·sttEng: 5판 동의만 새 차례(v5)로, 4판은 지금 엔진(빈 값), 그 앞은 Groq 로만');
+
+    // 새 문구로 서명하면 받아쓰기가 나아지는 회원인가: 서버에 그 엔진이 정말 있을 때만 그렇다
+    const gain = (st) => vs.map((v) => (M.sttGain(cs(v), st) ? 1 : 0)).join(''), E = ['scribe', 'groq'], N = ['groq'];
+    assert.strictEqual(gain(null), '000000'); assert.strictEqual(gain({}), '000000');
+    assert.strictEqual(gain({ engines: N, order: ['large', 'turbo'] }), '000000');                       // Groq 뿐인 서버
+    assert.strictEqual(gain({ engines: E }), '111000');                                                   // 차례를 모르는 2.x 서버: 지금처럼 3판까지만
+    assert.strictEqual(gain({ engines: E, order: ['scribe', 'large', 'turbo'] }), '111000');              // MAI 가 없으면 4판 회원에게 묻지 않는다
+    assert.strictEqual(gain({ engines: E, order: ['mai', 'scribe', 'large', 'turbo'] }), '111100');
+    assert.strictEqual(gain({ engines: N, order: ['mai', 'large'] }), '111100');
+    assert.strictEqual(gain({ engines: N, order: ['scribe', 'large'] }), '111100');                       // ElevenLabs 를 OpenRouter 로만 부르는 서버: 4판 회원은 Groq 로만 받아쓰고 있다
+    // 대표가 Groq 를 맨 앞에 두었으면 서명해도 달라지는 것이 없다(MAI·ElevenLabs 가 뒤에 있거나 열쇠만 있어도)
+    [['large', 'mai', 'scribe'], ['large', 'turbo'], ['turbo', 'mai']].forEach((order) => assert.deepStrictEqual([gain({ engines: N, order }), gain({ engines: E, order })], ['000000', '000000'], order.join()));
+    assert.deepStrictEqual([gain({ engines: E, order: ['scribe', 'mai'] }), gain({ engines: N, order: ['scribe', 'mai'] })], ['111000', '111100']);
+    assert.deepStrictEqual([null, { consent: null }, cs(3, { rec: false })].map((m) => M.sttGain(m, { engines: E, order: ['mai'] })), [false, false, false]);
+    ok('sttGain: 새 문구가 실제로 쓸모 있는 회원에게만 다시 서명을 권한다');
+  })();
 
   // ---------- addTx ----------
   reset();
@@ -648,13 +680,61 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       seed(); Live.drop(RID); await new Promise((r) => keepSt(r, 20)); assert.deepStrictEqual(dels, []); M.member('v1').rid = ''; await Live.sweep(); assert.deepStrictEqual(dels, ['ptr/' + RID]);
       ok('회원·수업 삭제: 올려 둔 것을 함께 지우고, 다른 수업이 쓰는 사진은 남긴다');
 
+      // 동의 철회: 주소가 없는 회원의 사진·영상도 셀 수 있고, 한 번에 지울 수 있다(아직 못 올린 것은 세지 않는다)
+      seed(); M.member('v1').rid = ''; M.session('v-b').entries[0].media.push({ k: key('v-b', 'n1'), t: 'p' }); assert.deepStrictEqual([Live.shots('v1'), Live.shots('v2'), Live.shots('none')], [3, 1, 0]);
+      await Live.cutShots('v1'); await wait(() => !Live.trashLeft());
+      assert.deepStrictEqual([dels.slice().sort(), Live.shots('v1'), Live.shots('v2')], [[key('v-a', 'e1'), key('v-a', 'e2'), key('v-b', 'e1'), key('v-b', 'n1')].sort(), 0, 1]);
+      // 이 앱이 모르는 주소: 회원이 받은 글에서 찾아 끈다. 이 앱의 회원이 쓰는 사진은 남긴다
+      seed(); const OLD = 'oldRid0123456789abcdefgh'; let seen = [], back = { ok: true, status: 200, page: { t: 'm', v: 1, n: '최회원', ss: [{ e: [['스쿼트', 0, 0, 0, 0, 0, 0, [[key('o', 'p1'), 'p'], [key('v-c', 'e1'), 'p']]]] }, {}] } };
+      NG.AI.getLog = async (r) => { seen.push(r); return back; };
+      const urls = ['https://pt.nationalgym.kr/log/' + OLD, 'https://x.test/app/l/?' + OLD, 'https://x.test/app/pt/log.html?i=' + OLD, '[내셔널짐] 최회원 회원님, 운동일지 주소입니다.\nhttps://x.test/app/l/?' + OLD + '\n감사합니다', OLD, '  ' + OLD + ' '];
+      for (const u of urls) assert.strictEqual((await Live.look(u) || {}).rid, OLD, u);
+      for (const u of ['', '안녕하세요', 'https://x.test/app/l/?short', 'https://x.test/' + OLD, 'https://x.test/app/l/?' + 'a'.repeat(70)]) assert.strictEqual(await Live.look(u), null, u);
+      seen = []; assert.deepStrictEqual([await Live.look('https://x.test/l/?' + RID), seen.length], [{ rid: RID, mid: 'v1' }, 0], '이 앱의 회원이 쓰는 주소');
+      const o1 = await Live.look(urls[1]); assert.deepStrictEqual(o1, { rid: OLD, name: '최회원', n: 2, keys: [key('o', 'p1'), key('v-c', 'e1')] });
+      net = false; assert.strictEqual((await Live.shut(o1)).ok, false); assert.strictEqual(Live.trashLeft(), 3); net = true; dels = []; await Live.sweep();
+      assert.deepStrictEqual([dels, Live.trashLeft()], [['ptr/' + OLD, key('o', 'p1')], 1], '인터넷이 없었으면 다음에 지우고, 다른 회원이 쓰는 사진은 남긴다');
+      Live.cutMedia(M.session('v-c'), key('v-c', 'e1')); await Live.sweep(); assert.strictEqual(Live.trashLeft(), 0);
+      back = { ok: false, status: 404 }; assert.deepStrictEqual(await Live.look(OLD), { rid: OLD, none: true }); back = { ok: false, status: 0 }; assert.deepStrictEqual(await Live.look(OLD), { rid: OLD, bad: true });
+      ok('받은 주소로 끄기 · 주소 없는 회원의 사진·영상 지우기');
+
+      // 백업 파일로 바꿀 때: 그 뒤에 철회한 동의, 끈 주소, 새로 보낸 주소, 찍지 않겠다는 뜻은 되돌아가지 않는다
+      reset(); const at = T0, cs = (t) => ({ v: 5, rec: true, media: true, at: t }), offd = (t, page) => ({ consent: null, consentWas: Object.assign({ v: 5, at: 1, offAt: t }, page ? { page } : {}) });
+      const carry = (now, file) => { S.members.length = 0; if (now) S.members.push(Object.assign({ id: 'c1', name: '김회원' }, now)); const r = Object.assign({ id: 'c1', name: '김회원' }, file); M.carryOver([r, null, { id: 'c2' }], at); return r; }, pick = (r) => [r.consent ? 1 : 0, r.consentWas ? r.consentWas.offAt : 0, r.rid || '', r.ridSharedAt || 0];
+      assert.deepStrictEqual(pick(carry(offd(at + 5, 'P'), { consent: cs(at - 9), mediaOk: 1, rid: 'A' })), [0, at + 5, 'A', 0]); assert.strictEqual(carry(offd(at + 5, 'P'), { consent: cs(at - 9) }).consentWas.page, 'P');
+      assert.deepStrictEqual(pick(carry(offd(at - 5), { consent: cs(at - 2) })), [1, 0, '', 0], '철회한 뒤 다시 서명한 것은 그대로');
+      assert.deepStrictEqual(pick(carry({ ridOffAt: at + 5 }, { rid: 'A', ridSharedAt: 3 })), [0, 0, '', 0], '끈 주소는 되살아나지 않는다');
+      assert.deepStrictEqual(pick(carry({ ridOffAt: at + 5, rid: 'B', ridSharedAt: at + 6 }, { rid: 'A', ridSharedAt: 3 })), [0, 0, 'B', at + 6], '끄고 새로 보낸 주소');
+      assert.deepStrictEqual(pick(carry({ rid: 'B', ridSharedAt: at + 6 }, {})), [0, 0, 'B', at + 6], '파일을 만든 뒤에 처음 보낸 주소');
+      assert.deepStrictEqual([carry({ ridOffAt: at - 5 }, { rid: 'A', ridSharedAt: at - 1 }).rid, carry({ rid: 'A', ridSharedAt: at - 9 }, { ridOffAt: at - 3 }).rid, carry({}, { rid: 'A' }).rid, carry(null, { rid: 'A' }).rid], ['A', undefined, 'A', 'A'], '파일이 더 새것이면 파일대로');
+      assert.deepStrictEqual([carry({ noMedia: { at: at + 1 } }, {}).noMedia, carry({ noMedia: { at: at - 1 } }, {}).noMedia], [{ at: at + 1 }, undefined]);
+      reset(); ok('백업 가져오기: 철회한 동의와 끈 주소는 되살아나지 않는다');
+
       // 올리는 사이에 지운 사진은 서버에 남지 않는다. 올리는 사이에 찍은 사진은 이어서 올린다.
       seed(); const k1 = key('v-a', 'x1'), k2 = key('v-a', 'x2'), up = []; let hold; onPut = async (k) => { up.push(k); if (k === k1) await new Promise((r) => { hold = r; }); };
       const f1 = NG.Media.enqueue(k1, new Blob(['abc'], { type: 'image/jpeg' })); await wait(() => hold); NG.Media.enqueue(k2, new Blob(['abc'], { type: 'image/jpeg' }));
       await Live.trash([k1]); hold(); const got = await f1; await wait(() => !Live.trashLeft());
       assert.deepStrictEqual(up, [k1, k2]); assert.deepStrictEqual(got, [k2]); assert(dels.indexOf(k1) >= 0 && dels.indexOf(k2) < 0); assert.deepStrictEqual(await NG.Media.pendingKeys(), []);
-      onPut = null;
       ok('사진 올리기와 지우기가 겹쳐도 지운 사진은 서버에 남지 않고, 나중에 찍은 사진은 올라간다');
+
+      // 폰이 꽉 차 저장하지 못한 사진도 이 창이 들고 있는 것을 올린다. 대기열을 읽지 못하면 '없다'고 하지 않는다(올리지 못한 사진을 모두 잃은 것으로 보게 된다)
+      {
+        const was = { fresh: DB.fresh, kvSet: DB.kvSet, kvGet: DB.kvGet, del: DB.del }, held = new Map(), k3 = key('v-a', 'x3'), k4 = key('v-a', 'x4'), P = () => NG.Media.pendingKeys(); up.length = 0; seed(); onPut = async (k) => { if (!net) throw new TypeError('x'); up.push(k); };
+        DB.kvSet = async (k, v) => { if (!/^mq:/.test(k)) return was.kvSet.call(DB, k, v); held.set(k, { key: k, val: v }); throw new Error('QuotaExceededError'); }; DB.kvGet = async (k) => (held.has(k) ? held.get(k).val : was.kvGet.call(DB, k)); DB.del = async (s, k) => { if (!(s === 'kv' && held.delete(k))) return was.del.call(DB, s, k); }; DB.fresh = async (s) => (await was.fresh.call(DB, s)).concat(s === 'kv' ? Array.from(held.values()) : []);
+        try {
+          net = false; await NG.Media.enqueue(k3, new Blob(['abc'], { type: 'image/jpeg' })); assert.deepStrictEqual([await P(), NG.Media.waiting()], [[k3], 1]); up.length = 0; net = true; assert.deepStrictEqual([await NG.Media.flush(), up, await P()], [[k3], [k3], []]);
+          assert.deepStrictEqual([await NG.Media.enqueue(k4, new Blob(['abc'], { type: 'image/jpeg' })), await P()], [[k4], []]);
+          // 브라우저: 사진의 이름이 든 수업이 아직 저장되지 않았으면 올리지 않고 기다린다(그대로 닫히면 서버의 사진을 지울 길이 없다). 수업이 저장되면, 사진은 아직 저장하지 못했어도 올린다. 뒤에 줄을 선 사진은 막지 않는다
+          const k5 = key('v-a', 'x5'), k6 = key('v-b', 'x6'), blob = () => new Blob(['abc'], { type: 'image/jpeg' }), add = (sid, k) => { const s = M.session(sid); s.entries[0].media.push({ k, t: 'p', at: 1 }); return s; }, get = DB.get;
+          const a5 = add('v-a', k5); await DB.put('sessions', Object.assign({}, a5, { entries: [Object.assign({}, a5.entries[0], { media: a5.entries[0].media.slice(0, 2) })] })); await DB.put('sessions', add('v-b', k6)); up.length = 0;   // v-a 는 이 사진을 찍기 전의 것만 저장돼 있다
+          assert.deepStrictEqual([await NG.Media.enqueue(k5, blob()), await NG.Media.enqueue(k6, blob()), up, await P(), NG.Media.waiting()], [[], [k6], [k6], [k5], 1], '이름이 저장되지 않은 사진');
+          DB.get = async (s, id) => { if (s === 'sessions') throw new Error('저장소가 답하지 않습니다'); return get.call(DB, s, id); }; assert.deepStrictEqual([await NG.Media.flush(), up.length], [[], 1], '저장됐는지 모를 때'); DB.get = get;
+          await DB.put('sessions', a5); assert.deepStrictEqual([await NG.Media.flush(), up, await P()], [[k5], [k6, k5], []], '수업이 저장된 뒤'); await DB.del('sessions', 'v-a');
+          const k7 = key('v-a', 'x7'); add('v-a', k7); DB.onData = () => { }; assert.deepStrictEqual(await NG.Media.enqueue(k7, blob()), [k7], '설치형 앱'); DB.onData = null; await DB.del('sessions', 'v-b');
+          DB.fresh = async () => { throw new Error('저장소가 답하지 않습니다'); }; assert.deepStrictEqual([await P(), await NG.Media.flush(), NG.Media.waiting()], [null, [], 1]);
+        } finally { Object.assign(DB, was, { onData: null }); } await NG.Media.flush();
+      }
+      onPut = null; ok('폰이 꽉 차 저장하지 못한 사진도 바로 올라간다. 브라우저에서는 그 사진의 이름이 든 수업이 저장된 뒤에');
 
       // ledger-8: 다시 고치는 수업에서 지운 사진은 회원에게 보이는 내용에서도 빠진다
       seed(); const sa = M.session('v-a'); sa.pubKeep = M.reportPayload(sa); sa.status = 'draft'; sa.reopened = true;
@@ -751,6 +831,8 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     await M.load(); const use = () => S.ledger.filter((l) => l.type === 'use' && /^use_w-/.test(l.id));
     assert.deepStrictEqual(use().map((l) => [l.id, l.sessionId, l.qty, l.memberId, l.at]), [[row.id, 'w-a', -1, m.id, row.at]]);        // 표시가 없는 예전 수업(w-b)과 옮긴 기록은 그대로
     assert.ok((await DB.all('ledger')).some((l) => l.id === 'use_w-a')); await M.load(); assert.strictEqual(use().length, 1);
+    // 설치형 앱이 켜지는 도중(part): 사본을 얹기 전이라 읽기만 한다. 그 줄은 다 얹은 뒤에 만든다
+    await DB.del('ledger', 'use_w-a'); S.ready = false; await M.load(true); assert.deepStrictEqual([use().length, S.ready, (await DB.all('ledger')).filter((l) => l.id === 'use_w-a').length], [0, false, 0]); M.ledAgain(); assert.deepStrictEqual([use().length, (await DB.all('ledger')).filter((l) => l.id === 'use_w-a').length], [1, 1]); await M.load(); assert.deepStrictEqual([use().length, S.ready], [1, true]);
     M.unconfirm(M.session('w-a')); await M.load(); assert.deepStrictEqual([use().length, M.session('w-a').confirm], [0, null]);           // 취소한 것은 되살리지 않는다
     for (const id of ['w-a', 'w-b', 'w-c']) await DB.del('sessions', id); await DB.del('members', m.id); for (const l of await DB.all('ledger')) await DB.del('ledger', l.id);
     reset(); ok('차감했다는 표시가 있는데 차감 줄이 없으면 앱을 열 때 그 줄을 되살리고, 예전 수업은 건드리지 않는다');
@@ -840,5 +922,6 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     ok('백업 합치기: 저장한 뒤 다시 읽지 못하면 앱을 다시 연다');
   })();
 
-  console.log('\n' + n + '개 통과' + (stubbed.length ? ' (logic.js 에 아직 없어 이 파일 안에서 계약대로 채운 것: ' + stubbed.join(', ') + ')' : ''));
+  console.log('\n' + n + '개 통과' + (stubbed.length ? ' (logic.js 에 아직 없어 이 파일 안에서 계약대로 채운 것: ' + stubbed.join(', ') + ')' : '')); process.exit(process.exitCode || 0);
 })().catch(function (e) { console.error('실패', e); process.exit(1); });
+process.on('beforeExit', () => { console.error('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

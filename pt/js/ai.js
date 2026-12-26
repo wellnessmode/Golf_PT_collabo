@@ -211,12 +211,14 @@
   // 저장 서버의 /__ver 를 읽어 새 받아쓰기·새 AI 길이 있는지 안다. 옛 서버에는 이 주소가 없으므로(404 등) v:0 이고, 그때는 기존 방식으로 보낸다.
   // at = 서버의 답을 들은 때. 0 이면 아직 확인하지 못한 것(인터넷 끊김 포함).
   var CAPS_OK = 600000, CAPS_NG = 120000, caps = null, capsP = null, asked = 0, heard = 0;   // asked = 물은 차례 · heard = 지금 값을 알려 준 물음의 차례
-  function noCaps(at) { return { at: at || 0, until: 0, stt: { v: 0, engines: [], cmp: [] }, claude: { v: 0, models: [], stream: false } }; }
+  function noCaps(at) { return { at: at || 0, until: 0, stt: { v: 0, engines: [], cmp: [], order: [] }, claude: { v: 0, models: [], stream: false } }; }
   function strs(v) { return (Array.isArray(v) ? v : []).filter(function (x) { return typeof x === 'string'; }); }
   function readCaps(j, at) {
     var o = noCaps(at), s = (j && j.stt) || {}, a = (j && j.claude) || {};
-    o.stt = { v: Number(s.v) >= 2 ? 2 : 0, engines: strs(s.engines), cmp: strs(s.cmp) };   // cmp = 받아쓰기 비교에서 고를 수 있는 엔진(그 기능이 없는 서버면 빈 목록)
+    o.stt = { v: Number(s.v) >= 2 ? 2 : 0, engines: strs(s.engines), cmp: strs(s.cmp), order: strs(s.order), bad: isObj(s.bad) ? { k: String(s.bad.k || ''), w: String(s.bad.w || ''), at: Number(s.bad.at) || 0, by: String(s.bad.by || '') } : s.bad };
+    // bad = 앞 엔진이 돈이나 열쇠 때문에 멈춰 있음(어느 폰의 녹음에서 알았든. null = 아님, 없으면 모름), cmp = 받아쓰기 비교에서 고를 수 있는 엔진, order = 5판 동의 회원의 녹음(eng=v5)을 받아쓰는 차례(그 기능이 없는 서버면 빈 목록)
     o.claude = { v: Number(a.v) >= 2 ? 2 : 0, models: strs(a.models), stream: a.stream === true };
+    o.push = Number(j && j.push && (j.push.v || j.push)) || 0;   // 녹음 끊김 알림(alert.js). 저장해 둔 값에서 읽을 때는 숫자다
     return o;
   }
   function capsNow() {
@@ -224,19 +226,22 @@
       caps = noCaps(0);
       try {
         var o = JSON.parse(g.sessionStorage.getItem('ngpt_caps') || 'null');
-        // 다른 저장 서버 주소에서 읽은 값은 쓰지 않는다
-        if (o && typeof o === 'object' && o.base === cfg().stt) { caps = readCaps(o, Number(o.at) || 0); caps.until = Number(o.until) || 0; }
+        // 다른 저장 서버 주소에서 읽은 값과 앞 판의 앱이 적어 둔 값은 쓰지 않는다: 앞 판은 새 기능(알림, 엔진 차례)을 몰라 적어 두지 않았고, 그 값을 믿으면 막 올린 서버가 옛 서버로 보인다
+        if (o && typeof o === 'object' && o.base === cfg().stt && o.ver === NG.VER) { caps = readCaps(o, Number(o.at) || 0); caps.until = Number(o.until) || 0; }
       } catch (e) { }
     }
     return caps;
   }
   function setCaps(o, ms) {
     o.until = Date.now() + ms; caps = o;
-    try { g.sessionStorage.setItem('ngpt_caps', JSON.stringify(Object.assign({ base: cfg().stt }, o))); } catch (e) { }
+    try { g.sessionStorage.setItem('ngpt_caps', JSON.stringify(Object.assign({ base: cfg().stt, ver: NG.VER }, o))); } catch (e) { }
   }
+  // 서버의 차례에 든 엔진 가운데 동의서(5판)에 없는 업체로 가는 것. 하나라도 있으면 그 차례를 쓰지 않는다: 그중 어느 엔진이 받아쓸지는 서버가 고르기 때문이다
+  function oddEng() { return capsNow().stt.order.filter(function (x) { return L.CONSENT_ENG.indexOf(x) < 0; }); }
+  function v5Order() { return oddEng().length ? [] : capsNow().stt.order.slice(); }
   function capsOut() {
     var c = capsNow();
-    return { at: c.at, stt: { v: c.stt.v, engines: c.stt.engines.slice(), cmp: c.stt.cmp.slice() }, claude: { v: c.claude.v, models: c.claude.models.slice(), stream: c.claude.stream } };
+    return { at: c.at, stt: { v: c.stt.v, engines: c.stt.engines.slice(), cmp: c.stt.cmp.slice(), order: v5Order(), odd: oddEng() }, claude: { v: c.claude.v, models: c.claude.models.slice(), stream: c.claude.stream } };
   }
   // 서버에 묻고, 이번 물음에 서버가 답했으면(또는 나중에 물은 것이 먼저 답을 받았으면) true
   async function capsFetch() {
@@ -250,10 +255,20 @@
     } catch (e) { }
     // 물음은 겹칠 수 있다("연결 확인"은 앞선 물음을 기다리지 않는다). 나중에 물은 것이 답을 받은 뒤에 온 옛 답(서버를 바꾸기 전의 목록, 실패)은 버린다
     if (me < heard) return true;
-    if (o) { heard = me; setCaps(o, ms); return true; }
+    if (o) { heard = me; setCaps(o, ms); srvBad(o.stt.bad); return true; }
     // 답을 받지 못했다(끊김·시간 초과·서버 오류): 전에 들은 답이 있으면 그대로 쓰고 2분 뒤에 다시 묻는다(그 사이 서버가 바뀌었어도 안 되는 길은 다음 길로 넘어간다)
     setCaps(capsNow().at ? capsNow() : noCaps(0), CAPS_NG);
     return false;
+  }
+
+  // 앞 엔진이 멈춰 있는지 서버가 알려 준 것(bad). 이 폰의 녹음에서 알게 된 것(own.tr)과 따로 온다:
+  //  · 이 폰은 멈춘 줄 아는데 서버는 아니라고 한다: 그 뒤에 다른 폰의 녹음이나 비교에서 다시 받아쓴 것이다(충전했다) → 지운다. 서버는 답한 뒤에 적으므로 1분이 지난 것만 믿는다
+  //  · 서버가 멈췄다고 한다: 화면에 알린다(app.js 가 대표 계정에만 알림 줄로 말한다)
+  function srvOk(it) { var c = capsNow(); if (isObj(c.stt.bad) && it(c.stt.bad.k)) { c.stt.bad = null; setCaps(c, c.until - Date.now()); } }   // 서버가 멈췄다고 한 엔진(이나 더 앞의 것)이 방금 이 폰의 녹음을 받아썼다
+  function srvBad(b) {
+    if (b === null && own.sv) { delete own.sv; saveOwn(); }
+    if (b === null && isObj(own.tr) && /^(?:q|cap|key)$/.test(own.tr.w) && Date.now() - own.tr.at > 60000) return setTr(null);
+    if (isObj(b)) { try { AI.onTrouble(AI.sttTrouble()); } catch (e) { } }
   }
 
   // ---------- AI 정리 모델 ----------
@@ -546,20 +561,208 @@
 
   // ---------- 받아쓰기 ----------
   // 소리 한 덩이를 받아쓰기 서버로 보낸다. 열쇠가 거절되면(401) 직원 로그인 표를 붙여 한 번 더 보낸다
+  // 돈이 드는 엔진은 로그인한 앱만 쓸 수 있어 PT 로그인 표를 함께 낸다. 그 표를 아는 서버에만 붙인다: 옛 서버로 가면 브라우저가 요청을 통째로 막는다
   async function sendSound(query, blob, more) {
-    var c = cfg(), h = Object.assign({ 'Content-Type': blob.type || 'application/octet-stream' }, more), url = c.stt + '/stt?app=pt&v=2' + query;
+    var c = cfg(), pt = capsNow().stt.v >= 2 && NG.Auth && NG.Auth.token ? NG.Auth.token() : '';
+    var h = Object.assign({ 'Content-Type': blob.type || 'application/octet-stream' }, pt ? { 'X-PT-Token': pt } : {}, more), url = c.stt + '/stt?app=pt&v=2' + query;
     if (c.sttKey) h['X-API-Key'] = c.sttKey;
     var r, tok;
     try { r = await exchange(url, { method: 'POST', headers: h, body: blob }, 75000); }
-    catch (e) { if (!(e instanceof TypeError)) throw e; var ne = new TypeError('저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'); ne.net = true; throw ne; }   // 브라우저의 영어 글(Failed to fetch, Load failed)을 화면에 보이지 않는다
+    catch (e) {
+      if (!(e instanceof TypeError)) throw e;
+      if (pt) capsNow().until = 0;   // 그 사이 옛 서버로 되돌렸으면 브라우저가 표 때문에 막은 것이다: 다음 것을 보내기 전에 서버에 다시 묻는다
+      var ne = new TypeError('저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'); ne.net = true; throw ne;   // 브라우저의 영어 글(Failed to fetch, Load failed)을 화면에 보이지 않는다
+    }
     tok = r.status === 401 ? staffToken() : '';
     if (tok) { try { r = await exchange(url, { method: 'POST', headers: Object.assign({}, h, { 'X-Staff-Token': tok }), body: blob }, 75000); } catch (e) { } }
     return r;
   }
+  // miss = 서버가 먼저 불렀지만 받아쓰지 못한 엔진들 [{ k: 엔진, st, q: 잔액 없음, fmt: 소리 형식을 받지 않은 듯함, w: 까닭, lim }]. 오류로 온 답에도 들어 있다
+  function missOf(j) { return (j && Array.isArray(j.miss) ? j.miss : []).filter(isObj); }
   function heardV2(j) {
     var turns = Array.isArray(j.turns) ? j.turns : [];
-    return { text: turns.length ? L.turnsText(turns) : L.cleanStt(j.text), turns: turns, engine: String(j.engine || ''), dur: Number(j.dur) || 0, v: 2 };
+    return { text: turns.length ? L.turnsText(turns) : L.cleanStt(j.text), turns: turns, engine: String(j.engine || ''), dur: Number(j.dur) || 0, v: 2, miss: missOf(j), usd: Number(j.usd) || 0 };
   }
+  // 소리 하나를 한 번 받아쓰게 하고 답을 읽는다. 오늘 횟수를 1회 쓴다. eng = 주소에 덧붙이는 길
+  async function sttAsk(eng, blob) {
+    if (!(await take('stt'))) throw capErr('stt');
+    var once = function (useHint) { return sendSound(eng, blob, useHint ? { 'X-STT-Prompt': encodeURIComponent(L.STT_NEUTRAL) } : {}); };
+    var res;
+    if (!noHint) {
+      try { res = await once(true); hintOk = true; hintMiss = 0; }
+      catch (eh) {
+        // 서버가 힌트 헤더를 허용하지 않으면 브라우저가 요청을 통째로 막는다 → 힌트 없이 한 번 더.
+        // 힌트를 붙인 요청이 한 번이라도 응답을 받았으면 그 경우가 아니므로(그냥 통신 실패) 다시 보내지 않는다.
+        if (hintOk || !(eh instanceof TypeError)) throw eh;
+        res = await once(false);
+        // "힌트를 붙이면 막히고 빼면 된다"가 두 번 연달아 확인되면 이후로는 힌트를 뺀다(한 번은 잠깐의 통신 끊김일 수 있다)
+        if (++hintMiss >= 2) { noHint = true; try { g.sessionStorage.setItem('ngpt_nohint', '1'); } catch (x) { } }
+      }
+    } else res = await once(false);
+    var j = null, st = res.status; try { j = JSON.parse(res.text); } catch (e) { }
+    function no(msg, o) { return Object.assign(new Error(msg), { miss: missOf(j) }, o); }
+    if (st === 401 || st === 404 || st === 501) throw no(st === 401 ? '받아쓰기 서버 인증 실패(401)' : st === 501 ? '받아쓰기 서버에 키가 설정되지 않았습니다(501)' : '받아쓰기 경로가 없습니다(404)', { fatal: true });
+    if (st === 429) throw no('오늘 받아쓰기 서버 한도를 넘었습니다(429)', { fatal: true, cap: true });
+    if ((st === 503 && j && j.error === 'stt-upstream-busy') || (st === 502 && /groq 429/i.test(res.text))) {
+      var full = busyOf(j), lim = L.sttLim(full.lim);
+      giveBack('stt');
+      throw no(lim ? '받아쓰기 업체의 한도(' + lim + ')를 다 썼습니다.' : '받아쓰기 서버가 붐빕니다.', { busy: true, retry: full.retry, lim: full.lim });   // 다음에 어떻게 되는지는 부르는 쪽이 덧붙인다(대기열은 이어서 받아쓰고, 시험 녹음은 다시 해야 한다)
+    }
+    if (st === 422 && j && j.error === 'stt-bad-audio') throw no('소리로 풀 수 없는 녹음 구간입니다(422)', { bad: true });
+    if (!res.ok) throw no('받아쓰기 서버 오류 ' + st + (j && typeof j.error === 'string' && j.error ? ' · ' + j.error.slice(0, 60) : ''));
+    if (!isObj(j)) throw no('받아쓰기 응답을 읽지 못했습니다');
+    if (j.v === 2) return heardV2(j);
+    return { text: L.cleanStt(j.text), turns: null, engine: 'whisper-large-v3-turbo(구)', dur: 0, v: 0 };
+  }
+
+  // ---------- 새 차례(eng=v5): Microsoft MAI → ElevenLabs → Groq ----------
+  // 이 기기가 받아쓰기에 대해 기억하는 것(회원에 관한 것은 없다):
+  //  wav = MAI 가 폰의 녹음 형식을 받지 않는 것을 안 때(그 뒤 7일은 WAV 로 바꿔 보낸다), raw = 반대로 녹음 그대로도 잘 읽는 것을 본 때, cmp = 두 가지를 견주어 본 때, bad = 바꾼 것도 잇달아 거절된 횟수, wf = 바꾼 파일이 잇달아 가지 못한 횟수, wo = 그때 녹음 그대로는 간 횟수(wt = 마지막으로 센 때), off = 그래서 바꾸기를 쉬는 때까지, no = 앞 엔진이 잇달아 받아쓰지 못한 정도(nt = 그 첫 번), tr = 앞 엔진을 못 쓰는 까닭(sttTrouble)
+  var own = {}, WAV_KEEP = 7 * 86400000, WAV_OFF = 86400000, WAV_MS = 20000, WAV_MAX = 20 * 1024 * 1024, WAV_PAUSE = 1800000, WAV_OLD = 6 * 3600000, NO_MS = 600000;
+  try { own = JSON.parse(g.localStorage.getItem('ngpt_stt') || '{}'); } catch (e) { }
+  if (!isObj(own)) own = {};
+  function saveOwn() { try { g.localStorage.setItem('ngpt_stt', JSON.stringify(own)); } catch (e) { } }
+  function isMai(id) { return /mai-transcribe/i.test(id); }
+  function engKey(id) { return isMai(id) ? 'mai' : /scribe/i.test(id) ? 'scribe' : /turbo/i.test(id) ? 'turbo' : id ? 'large' : ''; }
+
+  // ---- 소리 형식 ----
+  // 아이폰은 MP4, 안드로이드는 WebM 으로 녹음한다. MAI 가 그것을 받는지는 보내 보아야 안다. 그래서 녹음 그대로 먼저 보내고, 서버가 형식 때문에 거절된 것 같다고 하면(miss 의 fmt) 그때부터 이 기기는 WAV 로 바꿔 보낸다.
+  // WAV 는 3분에 6MB 쯤이라 녹음 그대로보다 여러 배 크다. 바꾸기나 올리기가 잘 안 되면 언제든 녹음 그대로 보낸다(다음 엔진이 받아쓴다): 글이 늦어지거나 사라지는 것보다 낫다.
+  var wavBusy = null, wavRest = 0;   // wavBusy = 지금 풀고 있는 것, wavRest = 매달린 것이 있어 새로 풀지 않는 때까지
+  function since(k, ms) { return Math.abs(Date.now() - (Number(own[k]) || 0)) < ms; }
+  function wavCan(blob) { return !/wav/i.test(blob.type) && !!NG.Rec && typeof NG.Rec.wav === 'function' && !(own.off > Date.now() && own.off < Date.now() + 2 * WAV_OFF); }
+  // 바꾼 파일을 보내도 되는가: 너무 크지 않고, 녹음한 시간(ms)에 견주어 뭉텅 잘리지 않았는가(앞부분만 풀렸는데 그것을 보내면 뒤의 말이 소리 없이 사라진다)
+  async function wavFit(w, ms) {
+    if (!w || !(w.size > 44) || w.size > WAV_MAX) return false;
+    if (!(ms > 0) || !w.slice || !w.arrayBuffer) return true;
+    var v = new DataView(await w.slice(0, 44).arrayBuffer());
+    return (w.size - 44) / (v.getUint32(28, true) || 32000) * 1000 >= ms * 0.7 - 2000;   // 28번째 칸 = 1초에 드는 바이트 수
+  }
+  // 녹음 → WAV. 바꾸지 못했거나 20초를 넘기면 null. 한 번에 하나만 푼다(3분을 풀면 메모리를 수십 MB 쓴다).
+  // 20초를 넘긴 것은 멈출 수 없다: 그것이 끝날 때까지, 끝내 끝나지 않으면 10분 동안 새로 풀지 않고 녹음 그대로 보낸다
+  function toWav(blob, ms) {
+    if (Date.now() < wavRest) return Promise.resolve(null);
+    return new Promise(function (res) {
+      var t = null, used = 0, last = Date.now(), mine = null;
+      function out(w) { clearInterval(t); res(w); }
+      function go() {
+        if (mine || wavBusy) return;
+        var me = mine = wavBusy = {};
+        Promise.resolve().then(function () { return NG.Rec.wav(blob); }).then(function (w) { return wavFit(w, ms).then(function (ok) { return ok ? w : null; }); }).catch(function () { return null; })
+          .then(function (w) { if (wavBusy === me) wavBusy = null; wavRest = 0; out(w); });
+      }
+      // 화면이 꺼져 폰이 앱을 재운 동안에는 바꾸기도 멈춘다. 그 시간까지 세어 버리지 않게, 한 번에 5초까지만 센다
+      t = setInterval(function () {
+        var now = Date.now(); used += Math.max(0, Math.min(now - last, 5000)); last = now;
+        if (used < WAV_MS) { go(); return; }
+        if (mine && wavBusy === mine) { wavBusy = null; wavRest = now + 600000; }
+        out(null);
+      }, 500);
+      go();
+    });
+  }
+  // WAV 로 보낸 뒤: MAI 가 받아썼으면 됐다. 까닭을 밝히지 않고 또 거절했으면 형식 때문이 아닐 수 있다 → 잇달아 세 번이면 하루 동안 바꾸지 않는다
+  function wavSaid(miss, engine) {
+    var m = miss.filter(function (x) { return x.k === 'mai'; })[0], was = Number(own.bad) || 0;
+    if (isMai(engine)) own.bad = 0;
+    else if (m && (m.st === 400 || m.st === 415 || m.st === 422) && !m.q && !m.w && !m.lim) own.bad = was + 1;
+    if (own.bad >= 3) { own.bad = 0; own.off = Date.now() + WAV_OFF; }
+    if (own.bad !== was) saveOwn();
+  }
+  // MAI 가 폰의 녹음을 제대로 읽지 못하고도 거절하지 않을 수 있다(빈 글, 앞부분만 읽은 글). 1분이 넘는 구간인데 읽은 길이가 녹음의 절반도 안 되거나 글이 거의 없으면 WAV 로 한 번 견주어 본다.
+  // 글이 거의 없는 것은 그냥 조용한 구간일 때가 많다: 이 기기의 녹음을 잘 읽는 것을 7일 안에 보았으면 견주지 않고, 견주더라도 하루에 한 번만 한다
+  function rawDoubt(r, ms) {
+    if (!isMai(r.engine) || !(ms >= 60000)) return false;
+    var part = r.dur > 0 && r.dur * 1000 < ms * 0.5, few = r.text.length < 15;
+    if (!part && !few) { if (!since('raw', 86400000)) { own.raw = Date.now(); saveOwn(); } return false; }
+    if ((!part && since('raw', WAV_KEEP)) || since('cmp', 86400000)) return false;
+    own.cmp = Date.now(); saveOwn(); return true;
+  }
+  // 앞 엔진을 쓰지 못한 까닭을 적거나(t) 지우고(null) 화면에 알린다. 같은 문제가 이어지면 언제 말했는지(told)는 남긴다
+  function setTr(t) { own.tr = t; saveOwn(); try { AI.onTrouble(AI.sttTrouble()); } catch (e) { } }
+  function trOf(x, w, by) { var was = isObj(own.tr) ? own.tr : null; return { k: x.k, w: w, by: by, at: Date.now(), told: was && was.k === x.k && was.w === w ? was.told || '' : isObj(own.sv) && own.sv.k === x.k && own.sv.w === w ? own.sv.told : '' }; }
+  // MAI·ElevenLabs 를 잔액(q)·열쇠에 건 한도(cap)·열쇠(key)·풀린 로그인(login) 때문에 건너뛰었으면 적어 둔다. 그 엔진이나 차례에서 더 앞인 엔진이 다시 받아쓰면 지운다
+  // 까닭이 그것이 아니어도, 그중 먼저 부르는 엔진이 잇달아 받아쓰지 못하면(거절은 세 번, 답이 없는 것은 여섯 번) 적는다(no): 예비 엔진만 쓰고 있는 것을 모르고 지나가지 않게.
+  // 밀린 구간을 한꺼번에 보내면 몇십 초 만에도 여섯 번이 된다. 잠깐의 장애를 문제로 적지 않게, 실패가 10분 넘게 이어졌을 때만 적는다
+  function sttNote(miss, engine) {
+    var o = v5Order(), was = isObj(own.tr) ? own.tr : null, i = o.indexOf(engKey(engine)), n = Number(own.no) || 0;
+    var t = miss.filter(function (x) { return (x.k === 'mai' || x.k === 'scribe') && (x.q || x.w === 'key' || x.w === 'login'); })[0];
+    var k = o.filter(function (x) { return x === 'mai' || x === 'scribe'; })[0], no = !t && miss.filter(function (x) { return x.k === k; })[0];
+    own.no = no ? Math.min(n + (no.st >= 400 && no.st < 500 && no.st !== 429 ? 2 : 1), 6) : k && k === engKey(engine) ? 0 : n;
+    if (no && !n) own.nt = Date.now();
+    srvOk(function (k) { return i >= 0 && i <= o.indexOf(k); });
+    if (t) setTr(trOf(t, t.cap ? 'cap' : t.q ? 'q' : t.w, engine));
+    else if (no && own.no >= 6 && !since('nt', NO_MS)) setTr(trOf(no, wavCuts() >= 2 ? 'big' : 'no', engine));   // big = 큰 파일(WAV)로 바꿔 보내야 하는데 그것이 가지 않는다
+    else if (was && i >= 0 && i <= Math.max(0, o.indexOf(was.k))) setTr(null);
+    else if (own.no !== n) saveOwn();
+  }
+  // 4판 회원의 길(eng 없음)에서는 풀린 로그인만 본다: 그 때문에 ElevenLabs 를 건너뛰었으면 적고, ElevenLabs 가 받아썼으면 지운다
+  async function stt4(blob) {
+    var x, gone = function (miss, by) { var t = miss.filter(function (y) { return y.w === 'login'; })[0]; if (t) setTr(trOf(t, 'login', by)); return !!t; };
+    try { x = await sttAsk('', blob); } catch (e) { gone(e.miss || [], ''); throw e; }
+    if (!gone(x.miss || [], x.engine) && isObj(own.tr) && own.tr.w === 'login' && engKey(x.engine) === 'scribe') setTr(null);
+    return x;
+  }
+  // 파일 크기와 상관없는 실패인가(엔진이 모두 붐빔, 설정·한도, 풀 수 없는 소리, 보내지 않기로 함)
+  function wavOther(e) { return !!(e.busy || e.fatal || e.budget || e.bad || e.stop); }
+  // 바꾼 큰 파일은 가지 못했는데 녹음 그대로는 갔다(느린 인터넷, 큰 요청을 끝까지 처리하지 못하는 서버). 한 번은 넘긴다: 마침 그때 인터넷이 돌아온 것일 수 있다.
+  // 두 번이면 바꾸기를 30분 쉬고, 쉬고 나서도 그러면 하루 쉰다. 마지막으로 그런 때(쉬었으면 그 쉼이 끝난 때)부터 6시간이 지나면 처음부터 다시 센다: 어제 두 번 그랬다고 오늘의 첫 번을 하루짜리로 만들지 않게
+  function wavCuts() { return Date.now() - Math.max(Number(own.wt) || 0, Number(own.off) || 0) < WAV_OLD ? Number(own.wo) || 0 : 0; }
+  function wavShy() { own.wo = wavCuts() + 1; own.wt = Date.now(); if (own.wo >= 2) own.off = Date.now() + (own.wo >= 3 ? WAV_OFF : WAV_PAUSE); saveOwn(); }
+  // 5판 동의 회원의 소리(와 트레이너의 시험 녹음). 구간은 몇 시간을 기다렸다 가기도 하므로, 서버가 이 차례를 아는지는 보낼 때 본다. 모르면 4판까지의 길로 보낸다
+  async function sttV5(blob, ms, stop) {
+    var o = v5Order(), r = null, er = null, w, r2;
+    if (!o.length) return stt4(blob);
+    async function send(b) {
+      if (stop && stop()) throw Object.assign(new Error('보내지 않음'), { stop: true });
+      var x; try { x = await sttAsk('&eng=v5', b); } catch (e) { sttNote(e.miss || [], ''); throw e; }
+      sttNote(x.miss || [], x.engine); return x;
+    }
+    async function sendWav(b) {
+      var x;
+      try { x = await send(b); } catch (e) {
+        wavSaid(e.miss || [], '');
+        if (!wavOther(e)) { own.wf = (Number(own.wf) || 0) + 1; saveOwn(); }
+        throw e;
+      }
+      if (own.wf || own.wo) { own.wf = own.wo = 0; saveOwn(); }
+      wavSaid(x.miss || [], x.engine); return x;
+    }
+    if (o[0] !== 'mai' || !wavCan(blob)) return send(blob);   // MAI 를 먼저 부르는 서버에서만 바꾼다: 다른 엔진은 폰의 녹음을 그대로 읽는다
+    // 이 기기는 WAV 로 보내야 하는 것을 안다: 처음부터 WAV 로. 다만 MAI 를 쓰지 못하고 있는 동안에는(잔액 없음 따위) 몇 배 큰 파일을 헛되이 올리지 않게 녹음 그대로 먼저 보내고, MAI 가 형식 때문에 거절하면(다시 쓸 수 있게 됐다) 아래에서 바꾼다
+    if (since('wav', WAV_KEEP) && !(isObj(own.tr) && own.tr.k === 'mai')) {
+      w = await toWav(blob, ms);
+      if (!w) return send(blob);
+      try { return await sendWav(w); }
+      catch (e1) {
+        if (e1.bad) {
+          own.off = Date.now() + WAV_OFF; saveOwn();   // 서버가 바꾼 파일을 소리로 풀지 못했다: 녹음이 아니라 바꾸기가 잘못된 것일 수 있다. 이 구간을 버리기 전에 녹음 그대로 보내 본다
+          return send(blob);
+        }
+        // 잇달아 두 번 가지 못했으면 이 구간을 녹음 그대로 보내 본다. 그것도 안 되면 크기 탓이 아니므로 대기열이 처음부터 다시 한다
+        if (wavOther(e1) || !(own.wf >= 2)) throw e1;
+        r = await send(blob); wavShy(); return r;
+      }
+    }
+    try { r = await send(blob); } catch (e2) { er = e2; }
+    var no = ((r || er).miss || []).some(function (x) { return x.k === 'mai' && x.fmt; });
+    if (no) { own.wav = Date.now(); saveOwn(); }
+    else if (er) throw er;
+    else if (!rawDoubt(r, ms)) return r;
+    w = await toWav(blob, ms);
+    if (w) {
+      // 글을 넘기기 전에 WAV 로 한 번 더. MAI 가 받아썼을 때만 그 글을 쓰고, 아니면 먼저 받은 글을 쓴다.
+      // 견주어 본 것이면(거절한 것은 아니다) 글이 뚜렷이 늘었을 때만 바꾸고, 그때부터 이 기기는 WAV 로 보낸다
+      try {
+        r2 = await sendWav(w);
+        if (!r || (isMai(r2.engine) && no && (r2.text || !r.text))) return r2;
+        if (isMai(r2.engine) && !no && r2.text.length >= r.text.length + 15) { own.wav = Date.now(); saveOwn(); return r2; }
+      } catch (e3) { if (r && !wavOther(e3)) wavShy(); if (er && !e3.bad) er = e3; }   // 둘 다 실패했으면 나중 것을 말한다. 다만 '못 쓰는 파일'이라는 말은 둘 다 그럴 때만 믿는다(대기열이 녹음을 지운다)
+    }
+    if (er) throw er;
+    return r;
+  }
+
   // 옛 서버(1.x)는 업체의 거절을 글 그대로 돌려준다: "... on seconds of audio per hour (ASPH): Limit 1800, ... Please try again in 5m40.5s"
   function busyOf(j) {
     var d = String((j && j.detail) || ''), m = /\(([A-Z]{3,5})\): Limit (\d+)/.exec(d), w = /try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/.exec(d);
@@ -579,9 +782,12 @@
     if (st >= 200 && st < 300) return '서버가 비교 기능을 모르는 판입니다. 서버 파일을 새로 올려 주세요.';
     if (st === 429) return '오늘 이 엔진을 비교할 수 있는 횟수를 다 썼습니다. 내일 다시 보내 보세요.';
     if (st === 401) return '받아쓰기 서버 인증 실패(401)';
+    if (st === 403 && j.error === 'stt-login') return '로그인이 풀려 이 엔진을 쓸 수 없습니다. 로그아웃했다가 다시 로그인한 뒤 보내 보세요.';
     if (st === 503) return '저장 서버가 잠시 바쁩니다. 조금 뒤 다시 보내 보세요.';
     if (!t) return '저장 서버 오류 ' + st;
     if (CMP_WHY[t.w]) return CMP_WHY[t.w];
+    if (t.w === 'login') return '로그인한 앱만 쓸 수 있는 엔진입니다. 로그아웃했다가 다시 로그인한 뒤 보내 보세요.';
+    if (t.cap) return 'OpenRouter 열쇠에 걸어 둔 한도를 다 썼습니다. openrouter.ai 의 API Keys 에서 한도를 올리세요.';
     // OpenRouter 를 거쳐 부른 엔진은 이름이 '회사/모델' 꼴이다. 충전과 열쇠는 그 회사가 아니라 OpenRouter 에서 본다
     var or = /\//.test(String(t.e)), lim = t.lim ? L.sttLim(t.lim) : '', again = ' 다시 보내 보세요.';
     if (lim) return '무료 한도(' + lim + ')를 다 썼습니다. ' + (/^(?:RPD|ASPD|CFDAY)/.test(t.lim) ? '내일' : /^RPM/.test(t.lim) ? '1분쯤 뒤에' : '한 시간쯤 뒤에') + again;
@@ -672,6 +878,7 @@
     setModelKey: function (k) { if (MODELS.some(function (m) { return m.k === k; })) { modelPick = k; try { g.localStorage.setItem('ngpt_model', k); } catch (e) { } } },
     // 서버가 할 수 있는 일(마지막으로 안 값). capsLoad 는 10분에 한 번만 실제로 묻는다(실패했으면 2분 뒤 다시). 실제로 물었을 때 now = 이번에 서버의 답을 들었는가("연결 확인"이 본다)
     caps: capsOut,
+    pushV: function () { return capsNow().push || 0; },   // 저장 서버에 녹음 끊김 알림 길이 있는가(판 번호, 없으면 0)
     capsLoad: function (force) {
       if (capsP && !force) return capsP;
       if (!force && capsNow().until > Date.now()) return Promise.resolve(capsOut());
@@ -701,6 +908,13 @@
         return { ok: r.ok, status: r.status, why: r.ok ? '' : r.status === 400 ? '저장 서버가 아직 운동일지 저장을 받지 않음(400)' : '저장 서버 오류 ' + r.status };
       } catch (e) { return { ok: false, status: 0, why: '인터넷 연결 확인' }; }
     },
+    // 올려 둔 운동일지를 그대로 읽는다(회원이 받은 주소만 알 때). page = 내용, 없으면 null
+    getLog: async function (rid) {
+      var c = cfg();
+      if (!c.stt) return { ok: false, status: 0 };
+      try { var r = await timed(c.stt + '/ptr/' + encodeURIComponent(rid) + '.json', { cache: 'no-store' }, 15000); return { ok: r.ok, status: r.status, page: r.ok ? await r.json() : null }; }
+      catch (e) { return { ok: false, status: 0 }; }
+    },
     delLog: async function (rid) {
       var c = cfg();
       if (!c.stt) return { ok: false, status: 0 };
@@ -713,46 +927,38 @@
       catch (e) { return false; }
     },
 
-    // 음성 → 글. opt.eng 가 'groq' 이면 서버가 ElevenLabs 를 쓰지 않는다(새 동의 전인 회원). 한 번 부르면 하루 한도 1회를 쓴다(되풀이는 대기열이 간격을 두고 한다).
-    // 돌려주는 값: { text, turns, engine, dur, v }. 옛 서버면 turns:null, v:0.
+    // 음성 → 글. opt.eng: 'v5' 서버가 정한 차례(Microsoft MAI 부터. 5판 동의 회원) · '' ElevenLabs, Groq(4판 동의) · 'groq' Groq 로만(그보다 앞선 동의). opt.ms = 들어 있어야 할 소리의 길이(알면), opt.stop() 이 참이면 더 보내지 않는다(WAV 로 바꾸는 사이에 동의를 철회했을 수 있다)
+    // 한 번 부르면 하루 한도 1회를 쓴다(되풀이는 대기열이 간격을 두고 한다. 소리 형식을 바꿔 한 번 더 보내면 2회).
+    // 돌려주는 값: { text, turns, engine, dur, v, miss, usd }. 옛 서버면 turns:null, v:0.
     // 던지는 오류의 표시: fatal(설정·한도 문제), cap(서버 하루 한도), busy + retry(초)(받아쓰기 업체가 붐빔), bad(소리로 풀 수 없는 파일), budget(이 기기 한도)
     stt: async function (blob, opt) {
-      var c = cfg(), eng = opt && opt.eng === 'groq' ? '&eng=groq' : '';
       // 1.7.3 의 app.js 는 이 칸 없이 부르고, 돌아온 것을 글자 그대로 저장한 뒤 녹음을 지운다. 옛 파일이 섞인 것이므로 보내기 전에 멈춘다(fatal 이면 1.7.3 도 녹음을 남긴다).
       if (!isObj(opt)) { var eo = new Error('새 버전을 다 받지 못했습니다. 앱을 닫았다가 다시 여세요. 녹음은 이 폰에 보관합니다.'); eo.fatal = true; throw eo; }
-      if (!c.stt) { var e0 = new Error('받아쓰기 서버 설정이 없습니다'); e0.fatal = true; throw e0; }
-      if (!(await take('stt'))) throw capErr('stt');
-      var once = function (useHint) { return sendSound(eng, blob, useHint ? { 'X-STT-Prompt': encodeURIComponent(L.STT_NEUTRAL) } : {}); };
-      var res;
-      if (!noHint) {
-        try { res = await once(true); hintOk = true; hintMiss = 0; }
-        catch (eh) {
-          // 서버가 힌트 헤더를 허용하지 않으면 브라우저가 요청을 통째로 막는다 → 힌트 없이 한 번 더.
-          // 힌트를 붙인 요청이 한 번이라도 응답을 받았으면 그 경우가 아니므로(그냥 통신 실패) 다시 보내지 않는다.
-          if (hintOk || !(eh instanceof TypeError)) throw eh;
-          res = await once(false);
-          // "힌트를 붙이면 막히고 빼면 된다"가 두 번 연달아 확인되면 이후로는 힌트를 뺀다(한 번은 잠깐의 통신 끊김일 수 있다)
-          if (++hintMiss >= 2) { noHint = true; try { g.sessionStorage.setItem('ngpt_nohint', '1'); } catch (x) { } }
-        }
-      } else res = await once(false);
-      var j = null, st = res.status, er; try { j = JSON.parse(res.text); } catch (e) { }
-      if (st === 401 || st === 404 || st === 501) {
-        er = new Error(st === 401 ? '받아쓰기 서버 인증 실패(401)' : st === 501 ? '받아쓰기 서버에 키가 설정되지 않았습니다(501)' : '받아쓰기 경로가 없습니다(404)');
-        er.fatal = true; throw er;
-      }
-      if (st === 429) { er = new Error('오늘 받아쓰기 서버 한도를 넘었습니다(429)'); er.fatal = true; er.cap = true; throw er; }
-      if ((st === 503 && j && j.error === 'stt-upstream-busy') || (st === 502 && /groq 429/i.test(res.text))) {
-        var full = busyOf(j), lim = L.sttLim(full.lim);
-        giveBack('stt');
-        er = new Error(lim ? '받아쓰기 업체의 한도(' + lim + ')를 다 썼습니다.' : '받아쓰기 서버가 붐빕니다.');   // 다음에 어떻게 되는지는 부르는 쪽이 덧붙인다(대기열은 이어서 받아쓰고, 시험 녹음은 다시 해야 한다)
-        er.busy = true; er.retry = full.retry; er.lim = full.lim; throw er;
-      }
-      if (st === 422 && j && j.error === 'stt-bad-audio') { er = new Error('소리로 풀 수 없는 녹음 구간입니다(422)'); er.bad = true; throw er; }
-      if (!res.ok) throw new Error('받아쓰기 서버 오류 ' + st + (j && typeof j.error === 'string' && j.error ? ' · ' + j.error.slice(0, 60) : ''));
-      if (!isObj(j)) throw new Error('받아쓰기 응답을 읽지 못했습니다');
-      if (j.v === 2) return heardV2(j);
-      return { text: L.cleanStt(j.text), turns: null, engine: 'whisper-large-v3-turbo(구)', dur: 0, v: 0 };
+      if (!cfg().stt) { var e0 = new Error('받아쓰기 서버 설정이 없습니다'); e0.fatal = true; throw e0; }
+      // 새 서버인지 알아야 로그인 표를 붙이고 차례를 정한다. 10분이 지난 답이면 다시 묻고, 아직 한 번도 듣지 못했으면 지금 바로 묻는다(앱을 켤 때 잠깐 끊겼을 수 있다)
+      await (capsP || AI.capsLoad(!capsNow().at));
+      if (opt.eng === 'groq') return sttAsk('&eng=groq', blob);
+      return opt.eng === 'v5' ? sttV5(blob, Number(opt.ms) || 0, opt.stop) : stt4(blob);
     },
+    // MAI·ElevenLabs 를 쓰지 못하고 있는가(마지막으로 받아쓴 때 기준). 아니면 null
+    // k = 그 엔진, w = 'q' 잔액 · 'cap' 열쇠에 건 한도 · 'key' 열쇠 · 'login' 이 폰의 로그인이 풀림 · 'no' 까닭 모르게 잇달아 받아쓰지 못함 · 'big' WAV 로 바꾼 큰 파일이 서버에 가지 못함, by = 대신 받아쓴 엔진('' = 아무도 못 함), or = OpenRouter 를 거치는가(충전과 열쇠를 거기서 본다), told = 알림 줄로 말한 날
+    // all = 이 폰의 녹음이 아니라 서버에서 알게 됨(다른 폰의 녹음에서 거절당했다)
+    sttTrouble: function () {
+      var st = capsNow().stt, t = own.tr, sv = st.bad, all;
+      function on(x) { return isObj(x) && (v5Order().indexOf(x.k) >= 0 || (x.k === 'scribe' && st.engines.indexOf('scribe') >= 0)); }   // 뒤의 것 = ElevenLabs 를 직접 부르는 서버: 차례에 없어도 4판 회원의 수업에 쓴다
+      if ((all = !on(t))) t = on(sv) ? { k: sv.k, w: sv.w, by: sv.by, at: sv.at, told: isObj(own.sv) && own.sv.k === sv.k && own.sv.w === sv.w ? own.sv.told : '' } : null;
+      if (!t) return null;
+      return { k: t.k, w: /^(?:cap|key|login|no|big)$/.test(t.w) ? t.w : 'q', by: String(t.by || ''), at: Number(t.at) || 0, told: String(t.told || ''), or: !(t.k === 'scribe' && st.engines.indexOf('scribe') >= 0), all: all };
+    },
+    sttTold: function (day) {
+      var t = AI.sttTrouble(); if (!t) return;
+      if (t.all) own.sv = { k: t.k, w: t.w, told: String(day || '') }; else own.tr.told = String(day || '');
+      saveOwn();
+    },
+    // 앞 엔진이 돈이나 열쇠 때문에 멈춰 있는가(하루 안에 본 것만). 그동안은 새 동의서에 서명해도 받아쓰기가 달라지지 않는다
+    sttDown: function () { var t = AI.sttTrouble(); return !!t && /^(?:q|cap|key)$/.test(t.w) && Math.abs(Date.now() - t.at) < 86400000; },
+    sttLogged: function () { if (isObj(own.tr) && own.tr.w === 'login') setTr(null); },   // 다시 로그인했다: 다음 녹음을 기다리지 않고 지운다
+    onTrouble: function () { },   // app.js 가 바꿔 넣는다. 위의 문제가 있는 채로 받아썼을 때마다, 그리고 나았을 때(null) 부른다
 
     // 받아쓰기 비교(설정): 소리 하나를 엔진 하나(id)로만 받아쓴다. 수업 녹음과 똑같이 다듬은 글을 돌려준다. ms = 그 엔진이 답한 시간.
     sttCmp: async function (blob, id) {
@@ -769,6 +975,8 @@
         er.bad = !!t.bad || ((t.st === 400 || t.st === 415 || t.st === 422) && !t.w && !t.q && !t.lim);
         throw er;
       }
+      srvOk(function (k) { return k === id; });
+      if (isObj(own.tr) && own.tr.k === id && own.tr.w !== 'big') { own.no = 0; setTr(null); }   // 그 엔진이 다시 답한다(충전했거나 장애가 끝났다). 짧은 녹음이 간 것으로 큰 파일까지 간다고 보지는 않는다
       o = heardV2(j); o.ms = Number(t.ms) || 0; o.rd = Number(t.rd) || 0; o.usd = Number(j.usd) || 0;   // rd = Groq 가 알려 준 하루 요청 한도(100이면 무료 요금제), usd = 이 녹음에 실제로 든 값
       return o;
     },
@@ -837,5 +1045,5 @@
       return AI.claude(sys, JSON.stringify(input), 600);
     }
   };
-  NG.F = NG.F || {}; NG.F.ai = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.ai = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

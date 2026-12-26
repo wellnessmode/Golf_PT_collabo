@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>틀</title>
+<script>
+// 틀(iframe) 안: 다리가 없어야 하고, 앱에 직접 말을 걸어도 답이 없어야 한다
+var out = { bridge: !!window.NGNative, handler: !!(window.webkit && webkit.messageHandlers && webkit.messageHandlers.NGNativeHost), answered: false };
+window.NGNative = { _in: function () { out.answered = true; } };
+try { webkit.messageHandlers.NGNativeHost.postMessage({ id: 1, m: 'info', a: {} }); } catch (e) { out.err = e.name; }
+setTimeout(function () { parent.postMessage(out, '*'); }, 2000);
+</script>

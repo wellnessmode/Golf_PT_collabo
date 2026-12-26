@@ -40,7 +40,7 @@ function one(f) {
   const t0 = Date.now(), q = flows.slice(), res = [];
   await Promise.all(Array.from({ length: Math.min(JOBS, q.length) }, async () => { while (q.length) res.push(await one(q.shift())); }));
   const n = (s) => res.filter((x) => x === s).length;
-  console.log('\n' + flows.length + ' flows, ' + n('ok') + ' passed, ' + n('FAIL') + ' failed' + (n('skip') ? ', ' + n('skip') + ' skipped(Playwright 없음)' : '') + ' · ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + OUT);
+  console.log('\n' + flows.length + ' flows, ' + n('ok') + ' passed, ' + n('FAIL') + ' failed' + (n('skip') ? ', ' + n('skip') + ' skipped(까닭은 위에)' : '') + ' · ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + OUT);
   if (n('skip') === flows.length) console.log('주의: 모두 건너뛰었습니다. 아무것도 확인하지 않은 것입니다.' + (process.env.PT_E2E_REQUIRE === '1' ? '' : ' (PT_E2E_REQUIRE=1 이면 실패로 끝납니다)'));
   process.exit(n('FAIL') || (n('skip') && process.env.PT_E2E_REQUIRE === '1') ? 1 : 0);
 })();

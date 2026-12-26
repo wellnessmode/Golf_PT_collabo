@@ -2989,7 +2989,9 @@
     return (d > 0 ? '+' : '') + d;
   };
 
-  L.CONSENT_VER = 4;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인), 3 = 회원 전용 운동일지 주소(서버 보관) 추가·한 번에 동의, 4 = 받아쓰기 업체(ElevenLabs) 추가
+  L.CONSENT_VER = 5;   // 동의 문구 판. 2 = 글 기록 기준(받아쓴 기록이 있어야 자동 확인), 3 = 회원 전용 운동일지 주소(서버 보관) 추가·한 번에 동의, 4 = 받아쓰기 업체(ElevenLabs) 추가, 5 = 받아쓰기 업체(Microsoft, OpenRouter) 추가
+  // 5판 문구(views.js V.consent 의 국외 처리 업체)에 적힌 업체로만 가는 받아쓰기 엔진. 서버의 차례에 이 밖의 엔진이 들어 있으면 앱은 그 차례를 쓰지 않는다. 문구의 업체를 바꾸면 여기도 함께 고친다
+  L.CONSENT_ENG = ['mai', 'scribe', 'large', 'turbo'];
   L.CONSENT_LEAD = '수업 녹음은 회원님의 정확한 운동 빈도와 강도 설정, 운동 목적에 맞춘 프로그램 구성, 부상 방지, 체력과 신체 능력 향상을 위해서만 사용됩니다. 녹음 파일은 글로 변환되어 내셔널짐의 업무용 기기와 저장 서버에 안전하게 보관되며, 정리된 수업 기록을 제외한 원본 녹음은 변환 즉시 파기됩니다.';
   // ---------- 회원 전용 운동일지 주소 ----------
   // 내셔널짐 주소(대표님이 도메인을 연결하면 열림). 열리기 전에는 지금 주소의 log.html 로 보낸다.
@@ -3292,8 +3294,8 @@
   // co = 소리가 가는 회사, usd = 소리 1시간 값, mo = 한 달에 50분 수업 500개일 때의 값(충전 수수료와 요금제 값을 더함), day = 무료로 하루에 받아쓸 수 있는 50분 수업 수
   // free = 무료로 쓸 수 있는 만큼, on = 켜는 방법(서버 안내 문서의 말과 같게), wav = 폰의 녹음 형식을 받지 않아 WAV 로 바꿔 보내야 하는 엔진
   L.STT_ENG = [
-    { id: 'turbo', n: 'Groq turbo', co: 'Groq', d: '지금까지 쓰던 엔진', usd: 0.04, mo: 17, day: 2, free: '무료로 하루 2수업쯤(골프 앱과 나눠 씀)', on: 'GROQ_API_KEY' },
-    { id: 'large', n: 'Groq large-v3', co: 'Groq', d: '새 서버의 기본 엔진', usd: 0.111, mo: 46, day: 2, free: '무료로 하루 2수업쯤', on: 'GROQ_API_KEY' },
+    { id: 'turbo', n: 'Groq turbo', co: 'Groq', d: 'Groq 의 두 엔진 가운데 빠르고 싼 쪽', usd: 0.04, mo: 17, day: 2, free: '무료로 하루 2수업쯤(골프 앱과 나눠 씀)', on: 'GROQ_API_KEY' },
+    { id: 'large', n: 'Groq large-v3', co: 'Groq', d: 'Groq 의 두 엔진 가운데 더 정확한 쪽', usd: 0.111, mo: 46, day: 2, free: '무료로 하루 2수업쯤', on: 'GROQ_API_KEY' },
     { id: 'cf', n: 'Cloudflare Whisper', co: 'Cloudflare', d: '말이 없는 구간을 잘라 내고 받아쓰는 엔진', usd: 0.031, mo: 18, day: 4, free: '무료로 하루 4수업쯤', on: 'AI 연결(가입과 열쇠 없음)' },
     { id: 'gemini', n: 'Google Gemini', co: 'Google', d: '구글의 받아쓰기 엔진', usd: 0.19, mo: 79, day: 0, free: '시험은 무료지만 받은 소리를 구글이 제품 개선에 쓸 수 있음', on: 'GEMINI_API_KEY(무료로 만듦)' },
     { id: 'mai', n: 'Microsoft MAI 2.5', co: 'Microsoft', d: '한국어 대화 시험에서 틀린 글자가 가장 적었던 엔진', usd: 0.1, mo: 44, day: 0, free: '', till: '2026년 12월 31일까지의 행사 값이고, 그 뒤의 값은 아직 발표되지 않았습니다', on: 'OPENROUTER_API_KEY(5달러 충전)', wav: true },
@@ -3417,5 +3419,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
-  NG.F = NG.F || {}; NG.F.logic = '2.1.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.logic = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

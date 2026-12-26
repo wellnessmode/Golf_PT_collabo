@@ -1,0 +1,164 @@
+# 설치형 PT 앱(아이폰 · 애플워치) 만들기와 시험.
+#   - native/ios · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
+#   - 저장소 내용을 읽기만 한다(contents: read). 앱스토어나 앱 주소에 아무것도 올리지 않는다.
+#   - 시험은 시뮬레이터에서 가짜 자료로만 한다. 보통은 잠근 채 5분 녹음하기와 앱이 갑자기 꺼졌을 때만 본다(15분 안팎).
+#     커밋 설명에 [full] 이 있으면 모든 시험(출시판 만들기와 진짜 수업일지 화면으로 수업 하나까지), [long] 이 있으면 50분 녹음, 둘 다 있으면 50분 녹음까지 모두, [ui:이름,이름] 이 있으면 그 시험만 한다.
+#     [ios27] 이 있으면 iOS 27 시뮬레이터가 있는 맥에서, [intel] 이 있으면 인텔 맥에서 한다.
+#   - 맥이 모자라 차례가 오지 않으면(15분) 저절로 다시 줄을 선다. 세 번째에는 차례가 잘 오는 인텔 맥에서 한다. 되었는지는 마지막 작업("맺음")이 정한다.
+name: Native iOS (build & test)
+
+on:
+  push:
+    paths:
+      - 'native/ios/**'
+      - 'native/shared/bridge.js'      # 앱에 들어가는 것만. 갤럭시 쪽 시험 화면이 바뀌었다고 도는 시험을 끊지 않게 한다.
+      - '.github/workflows/native-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  HOMEBREW_NO_ENV_HINTS: '1'
+
+jobs:
+  phone:
+    name: 흉내 낸 아이폰에서 녹음기 시험
+    # 시뮬레이터가 봐주는 것(화면 밖에서 마이크 켜기)을 아이폰처럼 거절하는 시험. 맥이 필요 없다.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version && python3 native/ios/tests/phone/phone.py
+  ios:
+    name: 만들기와 시뮬레이터 시험
+    # 이 계정은 맥을 한 번에 한 대만 빌릴 수 있어 여러 작업으로 나누지 않는다. 시뮬레이터를 켜는 동안 앱을 만들면 둘 다 몇 배로 느려지므로 차례대로 한다.
+    runs-on: &mac ${{ contains(github.event.head_commit.message, '[ios27]') && 'xcode-27' || contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || 'macos-latest' }}
+    timeout-minutes: 180
+    continue-on-error: true          # 맥이 오지 않은 것만으로 실패가 되지 않게. 시험이 틀리면 "맺음"이 실패한다
+    outputs: &told
+      began: ${{ steps.begin.outputs.began }}
+      ok: ${{ steps.done.outputs.ok }}
+    steps: &steps
+      - id: begin
+        run: echo began=1 >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - name: 준비
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python3 native/ios/tools/check.py
+          ruby -ryaml -e 'YAML.load_file(".github/workflows/native-ios-release.yml")["jobs"].each_value { |j| j["steps"].each { |s| next unless s["run"]; IO.popen(["/bin/bash", "-n"], "w") { |b| b.write s["run"] }; abort "올리는 작업의 글이 틀림: " + s["name"].to_s unless $?.success? } }; puts "올리는 작업의 글 확인됨"'
+          # iOS 27 용 맥에서는 가장 새 정식 Xcode 를 쓴다
+          new=$(ls -d /Applications/Xcode_27.2.app 2>/dev/null || true); if [ -n "$new" ]; then echo "DEVELOPER_DIR=$new" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$new"; fi
+          xcodebuild -version; sw_vers -productVersion; sysctl -n hw.ncpu hw.memsize
+          # 만들어져 있는 것을 받는다. brew 는 인텔 맥에서 처음부터 만드느라 10분이 걸린다.
+          if curl -fsSL -m 120 -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          then echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"; else brew install --quiet xcodegen; fi
+          t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground"; m=5; f=0
+          if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; f=1; fi
+          if printf '%s' "$MSG" | grep -q '\[long\]'; then m=50; if [ "$f" = 0 ]; then t="PTUITests/BackgroundTests"; fi; fi
+          w=0; if printf '%s' "$MSG" | grep -q '\[watch\]'; then t=""; w=1; fi
+          only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
+          if [ -n "$only" ]; then t=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
+          echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "NG_FULL=$f" >> "$GITHUB_ENV"; echo "NG_WATCH=$w" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분 · 워치 $w"
+      - name: 계산 꾸러미 시험(저장, 끊김, 알림 글, 주소)
+        run: swift test --package-path native/ios/Core 2>&1 | grep -E "error|warning|NG |Executed|failed" | head -60
+      - name: 시험판 만들기(아이폰 앱 · 카드 · 워치 앱)
+        run: |
+          cd native/ios && xcodegen
+          # 시험판도 출시판처럼 빠르게 돌게 만든다(-O). 그러지 않으면 화면 밖에서 소리 줄이는 셈이 소리보다 느려져 시험이 앱이 아니라 맥의 빠르기를 재게 된다.
+          xcodebuild build-for-testing -project PTLog.xcodeproj -scheme PTLog -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)" SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2 > build.log 2>&1 || { grep -nE "error:|fatal|\*\*" build.log | sort -u | head -60; tail -30 build.log; exit 1; }
+          grep -E "warning: " build.log | grep -v "appintents\|Metadata extraction" | sort -u | head -30 || true
+          grep -E "\*\* TEST BUILD" build.log
+      - name: 출시판 만들기(실제 폰·워치용, 서명 없이)
+        if: env.NG_FULL == '1'
+        run: |
+          bash native/ios/tools/archive.sh out/PTLog.xcarchive 7.1
+          # 애플 계정이 없으므로 여기서 멈추는 것이 맞다. 묶음과 설정이 올릴 수 있는 꼴인지(계정·인증서 말고 다른 잘못이 없는지)만 본다.
+          python3 native/ios/tools/export.py 0000000000 export out/export.plist
+          xcodebuild -exportArchive -archivePath out/PTLog.xcarchive -exportOptionsPlist out/export.plist -exportPath out/ipa 2>&1 | grep -E "error|\*\*" | sort -u | head -12 || true
+      - name: 시뮬레이터 켜고 앱 넣기
+        if: env.TESTS != ''
+        run: |
+          system_profiler SPAudioDataType | sed -n 1,40p
+          sudo mdutil -a -i off > /dev/null 2>&1 || true       # 맥의 찾기 색인은 시험에 필요 없다
+          bash native/ios/tools/sim.sh boot a
+          bash native/ios/tools/sim.sh ready a native/ios/build/Build/Products 8088
+      - name: 시뮬레이터 시험
+        if: env.TESTS != ''
+        run: bash native/ios/tools/sim.sh test a native/ios/build/Build/Products 8088 $TESTS
+      - name: 진짜 수업일지 화면으로 수업 하나(흉내 서버)
+        if: env.NG_FULL == '1' && !cancelled()
+        run: |
+          [ -f out/a/udid ] || exit 0
+          [ ! -f .github/e2e.patch ] || git apply .github/e2e.patch       # 전체 시험을 고치는 중이면 고친 글로(native-e2e.yml 과 같다)
+          export SIM="$(cat out/a/udid)"; code=0
+          xcrun simctl spawn "$SIM" defaults write kr.nationalgym.pt ngSynth 1       # 시뮬레이터의 마이크는 조용하므로 정해진 소리를 넣는다
+          node native/e2e/run.js ios 90 out/e2e || code=$?
+          xcrun simctl spawn "$SIM" defaults delete kr.nationalgym.pt ngSynth || true
+          curl -s -m 200 -X POST --data '' 'http://localhost:8088/do?w=board&n=e2e&secs=240' || true; echo      # 그동안 시스템이 화면(웹) 프로세스를 재웠는지
+          curl -s -m 60 -X POST --data '' 'http://localhost:8088/do?w=files' || true; echo                      # 앱이 폰에 둔 것(녹음, 웹 자료의 사본)
+          for f in out/e2e/*.png; do [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 60 --resampleHeight 1100 "$f" --out "${f%.png}.jpg" > /dev/null; bash native/tools/logfile.sh "${f%.png}.jpg" "e2e-$(basename "${f%.png}").jpg"; done
+          exit $code
+      - name: 짝지은 아이폰·애플워치 시뮬레이터에서 워치 앱 시험
+        if: env.NG_WATCH == '1' && !cancelled()
+        env:
+          NG_EXPLORE: '1'
+        run: |
+          xcrun simctl shutdown all || true          # 맥의 기억이 모자라 셋을 함께 켜지 못한다
+          python3 native/ios/tests/watch.py native/ios/build/Build/Products out/watch 8090
+      - name: 결과
+        if: always()
+        run: |
+          [ ! -f out/a/test.log ] || bash native/ios/tools/sim.sh show a
+          for f in out/watch/*.png; do [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 75 "$f" --out "${f%.png}.jpg" > /dev/null; bash native/tools/logfile.sh "${f%.png}.jpg" "watch-$(basename "${f%.png}").jpg"; done
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head
+      - id: done                     # 앞의 것이 모두 되었을 때만 여기까지 온다
+        run: echo ok=1 >> "$GITHUB_OUTPUT"
+  second:
+    name: 만들기와 시뮬레이터 시험(맥이 오지 않아 두 번째)
+    needs: ios
+    if: ${{ !cancelled() && needs.ios.outputs.began != '1' }}
+    runs-on: *mac
+    timeout-minutes: 180
+    continue-on-error: true
+    outputs: *told
+    steps: *steps
+  third:
+    name: 만들기와 시뮬레이터 시험(맥이 오지 않아 세 번째)
+    needs: [ios, second]
+    if: ${{ !cancelled() && needs.ios.outputs.began != '1' && needs.second.outputs.began != '1' }}
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios27]') && 'xcode-27' || 'macos-26-intel' }}
+    timeout-minutes: 180
+    continue-on-error: true
+    outputs: *told
+    steps: *steps
+  verdict:
+    name: 맺음
+    needs: [phone, ios, second, third]
+    if: ${{ !cancelled() }}          # 새로 올려 밀려난 실행은 맺지 않는다(실패가 아니라 취소다). 맥의 차례가 오지 않은 것은 실행의 취소가 아니라서 그대로 여기까지 온다.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PHONE: ${{ needs.phone.result }}
+          BEGAN: ${{ needs.ios.outputs.began }}${{ needs.second.outputs.began }}${{ needs.third.outputs.began }}
+          OK: ${{ needs.ios.outputs.ok }}${{ needs.second.outputs.ok }}${{ needs.third.outputs.ok }}
+        run: |
+          echo "흉내 낸 아이폰: $PHONE · 맥에서 시작함: ${BEGAN:-아니요} · 맥에서 모두 됨: ${OK:-아니요}"
+          [ -n "$BEGAN" ] || echo "::error::맥의 차례가 세 번 모두 오지 않았습니다. 코드의 잘못이 아닙니다. 조금 뒤에 다시 올리세요."
+          [ "$PHONE" = success ] && [ "$OK" = 1 ]
