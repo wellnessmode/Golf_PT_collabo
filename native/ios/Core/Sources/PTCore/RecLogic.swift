@@ -63,16 +63,19 @@ public final class RecLogic {
     public private(set) var gap = 0.0, backAt = 0.0         // 마지막으로 빠진 시간, 다시 이어진 때
     public private(set) var mute = false                    // 소리 없음
     private var over = false, deadAt = 0.0, soundAt = 0.0, from = 0.0       // from = 끊김 알림을 세기 시작한 때
+    private var died = 0.0                                  // 지난번 녹음이 앱이 갑자기 꺼져 끝났으면 마지막 소리의 때. 사람이 앱을 열면(seen) 0 이다
 
     public init() {}
 
-    /// 앱을 다시 켰을 때: 지난번 녹음이 어떻게 끝났는지만 되살린다
-    public func recall(rid: String, end: String) { guard !on else { return }; self.rid = rid; self.end = end }
+    /// 앱을 다시 켰을 때: 지난번 녹음이 어떻게 끝났는지만 되살린다. died = 앱이 갑자기 꺼졌으면 마지막 소리의 때
+    public func recall(rid: String, end: String, plan: Plan = Plan(), died: Double = 0) { guard !on else { return }; self.rid = rid; self.end = end; self.plan = plan; self.died = died }
     /// 지운 녹음은 더 말하지 않는다
-    public func forget(_ rid: String) { guard !on, self.rid == rid else { return }; self.rid = ""; end = ""; gap = 0; backAt = 0 }
+    public func forget(_ rid: String) { guard !on, self.rid == rid else { return }; self.rid = ""; end = ""; gap = 0; backAt = 0; died = 0 }
+    /// 사람이 앱을 열어 녹음이 꺼져 있는 것을 본다. 워치가 멈췄다고 하고 있으면 거둔다
+    public func seen() -> [Act] { guard !on, died > 0 else { return [] }; died = 0; return [.watch] }
 
     public func begin(_ rid: String, _ plan: Plan, now: Double) -> [Act] {
-        on = true; self.rid = rid; self.plan = plan; cut = ""; cutAt = 0; end = ""; gap = 0; backAt = 0
+        on = true; self.rid = rid; self.plan = plan; cut = ""; cutAt = 0; end = ""; gap = 0; backAt = 0; died = 0
         mute = false; soundAt = now; deadAt = now
         over = plan.endAt > 0 && now >= plan.endAt          // 이미 지난 끝 시각은 알리지 않는다
         return [.hush(RecLogic.ids), .say("dead", after: RecLogic.deadAfter, .cut("err")), .card, .tell, .watch]
@@ -166,12 +169,19 @@ public final class RecLogic {
         return a + [.card, .tell, .watch]
     }
 
-    /// 워치로 보내는 글(native/README.md). n 은 보낼 때마다 하나씩 는다.
-    public func news(n: Int, bar: Double, now: Double) -> [String: Any] {
+    /// 시계가 세기 시작하는 때: 수업이 시작된 때. 아직 시작 전이거나 모르면 첫 소리가 들어온 때(first). 카드와 워치가 함께 쓴다
+    public func origin(_ first: Double, now: Double) -> Double { plan.startAt > 0 && plan.startAt <= now ? plan.startAt : first }
+
+    /// 워치로 보내는 말(native/README.md). 차례와 소리 크기는 보낼 때 채운다(Beat).
+    /// 앱이 갑자기 꺼져 끝난 녹음은 사람이 앱을 열 때까지 멈춘 것이다. 수업이 끝날 때쯤 지나면 더 말하지 않는다.
+    public func word(first: Double, now: Double) -> Word {
         func i(_ x: Double) -> Int64 { Int64(x.rounded()) }
-        return ["v": 1, "n": n, "s": !on ? "off" : cut.isEmpty ? "rec" : "cut", "at": i(plan.startAt), "end": i(plan.endAt),
-                "cutAt": i(cutAt), "why": cut, "gap": i(gap), "backAt": i(backAt),
-                "lv": cut.isEmpty && on ? min(5, max(0, Int((bar * 5).rounded(.up)))) : 0, "dead": mute, "t": i(now)]
+        var w = Word(); let lost = !on && died > 0 && now < max(plan.endAt + 1_200_000, died + 1_800_000)
+        w.t = i(now); w.gap = i(gap); w.backAt = i(backAt); w.dead = mute
+        w.s = lost || on && !cut.isEmpty ? .cut : on ? .rec : .off
+        w.why = lost ? "err" : on ? cut : end
+        if w.s != .off { w.at = i(origin(first, now: now)); w.end = i(plan.endAt); w.cutAt = i(lost ? died : cutAt) }
+        return w
     }
 }
 

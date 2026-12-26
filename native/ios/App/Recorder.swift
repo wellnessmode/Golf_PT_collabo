@@ -23,8 +23,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
 
     /// 상태가 바뀔 때마다(웹 화면)
     var tell: ((RecState) -> Void)?
-    /// 바뀔 때와 15초마다(워치). 다음 작업에서 워치 연결이 여기에 붙는다.
-    var watch: (([String: Any]) -> Void)?
+    /// 바뀔 때와 15초마다(워치로 보낼 말). 받는 쪽은 Wrist 이고, 이 줄(core)을 잡아 두면 안 된다.
+    var watch: ((Word) -> Void)?
 
     private struct Ask { var rid: String; var plan: Plan; var at: Double; var done: [(Result<RecState, Oops>) -> Void] }
     private var ask: Ask?                          // 켜는 중(첫 소리를 기다린다)
@@ -43,7 +43,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private let slow = DispatchQueue(label: "ng.sync", qos: .utility)      // 디스크까지 밀어 넣는 일. 오래 걸려도 녹음을 막지 않는다.
     private var tickAt = 0.0, syncing = false, chasing = false
     private var syncO = 0, syncT = 0.0             // 마지막 시각 표시: syncO 번째 샘플이 syncT 에 들어왔다
-    private var syncAt = 0.0, diskAt = 0.0, newsAt = 0.0, newsN = 0, cardAt = 0.0, lookAt = 0.0, zeroTries = 0
+    private var syncAt = 0.0, diskAt = 0.0, cardAt = 0.0, lookAt = 0.0, zeroTries = 0
+    private var beat = Beat()                      // 워치에 말할 때
     private var l = [Float](repeating: 0, count: 9600), r = [Float](repeating: 0, count: 9600), m = [Float](repeating: 0, count: 9600)
     private var bg = UIBackgroundTaskIdentifier.invalid     // main 에서만
 
@@ -51,7 +52,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     /// 폰에 남은 공간(바이트): 이만큼은 있어야 켠다 · 이보다 적으면 멈춘다(1분에 2MB 씩 쓴다. 웹 앱이 수업을 마무리할 자리는 남긴다) · 이만큼 생기면 이어 간다
     static let roomStart = 80 << 20, roomLeast = 30 << 20, roomBack = 45 << 20
     private static let lookEvery = 5_000.0        // 지금 마이크를 견주는 간격(ms)
-    private static let last = "last"               // 앱이 갑자기 꺼졌는지 다음에 켤 때 알아보는 표시
+    private static let last = "last", lastPlan = "lastPlan"      // 앱이 갑자기 꺼졌는지 다음에 켤 때 알아보는 표시와 그 수업의 시각
 
     private override init() {
         if let s = try? RecStore(root: Files.place("rec")) { store = s } else {
@@ -60,7 +61,8 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         super.init()
         store.later = { [slow] in slow.async(execute: $0) }
         if let rid = UserDefaults.standard.string(forKey: Recorder.last) {      // 이 표시는 앱을 열 때 지운다(front). 시스템이 앱을 화면 밖에서 잠깐 켰다 끄는 일도 있다.
-            logic.recall(rid: rid, end: "err")
+            let p = UserDefaults.standard.array(forKey: Recorder.lastPlan) as? [Double] ?? [], i = store.info(rid)
+            logic.recall(rid: rid, end: "err", plan: p.count == 2 ? Plan(startAt: p[0], endAt: p[1]) : Plan(), died: i?.t1 ?? 0)
             Log.note("지난 녹음이 끝나기 전에 앱이 꺼졌음")
         }
         tidy()
@@ -110,7 +112,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private static let back = Oops(code: "back", msg: "앱이 화면에 없어 켤 수 없습니다")
     private func start2(_ rid: String, _ plan: Plan, _ want: String, _ again: Bool, _ done: @escaping (Result<RecState, Oops>) -> Void) {
         if logic.on, logic.rid == rid {            // 웹 화면이 다시 켜져 붙는 것
-            act(logic.change(plan, now: Self.ms()))
+            change(plan)
             self.want = want
             gear.rechoose(want) { r, ch in self.core.async { self.rerouted(r, ch) } }
             if !logic.cut.isEmpty { tries = 0; reopen(0) } else if again, !opening { Log.note("화면이 마이크를 새로 열라고 함"); drain(); open(anew: visible) }
@@ -137,8 +139,10 @@ final class Recorder: NSObject, CXCallObserverDelegate {
     private var want = ""
 
     func plan(rid: String, _ p: Plan, _ done: @escaping (RecState) -> Void) {
-        core.async { [self] in if logic.on, logic.rid == rid { act(logic.change(p, now: Self.ms())) }; done(snap()) }
+        core.async { [self] in if logic.on, logic.rid == rid { change(p) }; done(snap()) }
     }
+    private func change(_ p: Plan) { keep(p); act(logic.change(p, now: Self.ms())) }
+    private func keep(_ p: Plan) { UserDefaults.standard.set([p.startAt, p.endAt], forKey: Recorder.lastPlan) }
     func state(_ done: @escaping (RecState) -> Void) { core.async { done(self.snap()) } }
     func stop(rid: String, _ done: @escaping (RecState) -> Void) {
         core.async { [self] in
@@ -285,7 +289,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         } else if !full, mic != nil, !opening, retry == nil, now - openedAt > 2500 { again() }         // 잡았다고 했지만 소리가 오지 않음(저장할 자리가 없어 받지 않는 것이면 그대로 듣고 있는다)
         act(logic.tick(now: now))
         guard logic.on else { return }
-        if now - newsAt >= 15_000 { act([.watch]) }
+        if beat.due(logic.cut.isEmpty ? meter.lv : 0, now: now) { act([.watch]) }
         if now - cardAt >= 20_000 { act([.card]) }
         if now - lookAt >= Recorder.lookEvery { lookAt = now; compare() }
         if now - syncAt >= 10_000 { syncAt = now; flush() }
@@ -351,7 +355,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
                 let from = store.info(a.rid)?.total ?? 0
                 try pcm.withUnsafeBufferPointer { try store.append(a.rid, $0) }
                 ask = nil; lastAt = end; syncO = from; syncT = at; syncAt = now; diskAt = now
-                UserDefaults.standard.set(a.rid, forKey: Recorder.last)
+                UserDefaults.standard.set(a.rid, forKey: Recorder.last); keep(a.plan)
                 meter.since(now); pcm.withUnsafeBufferPointer { meter.add($0, at: at) }
                 act(logic.begin(a.rid, a.plan, now: now)); hold(false)
                 a.done.forEach { $0(.success(snap())) }
@@ -430,14 +434,20 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             case .hush(let ids): Notes.hush(ids)
             case .say(let id, let s, let n): Notes.say(id, after: s, n)
             case .tell: tell?(snap())
-            case .watch: newsAt = Self.ms(); newsN += 1; watch?(logic.news(n: newsN, bar: meter.lv, now: newsAt))
+            case .watch: watch?(news())
             case .card: cardAt = Self.ms(); card.show(logic.on ? face() : nil)
             case .finish(let why): finish(why)
             }
         }
     }
+    /// 워치에 지금 할 말. 차례가 하나 는다
+    private func news() -> Word {
+        let now = Self.ms(); return beat.fill(logic.word(first: store.info(logic.rid)?.t0 ?? now, now: now), bar: logic.on && logic.cut.isEmpty ? meter.lv : 0, now: now)
+    }
+    /// 워치가 물었거나 막 이어졌다
+    func news(_ done: @escaping (Word) -> Void) { core.async { done(self.news()) } }
     private func face() -> CardFace {
-        let first = store.info(logic.rid)?.t0 ?? Self.ms(), at = logic.plan.startAt > 0 && logic.plan.startAt <= Self.ms() ? logic.plan.startAt : first
+        let first = store.info(logic.rid)?.t0 ?? Self.ms(), at = logic.origin(first, now: Self.ms())
         // 끊긴 카드는 앱이 잠들어도 그대로 맞는 말이라 바뀌지 않게 한다. 녹음 중이면 화면을 나간 지 1분 뒤부터만 짧은 기한을 건다(까닭은 Card).
         let now = Self.ms(), far = !logic.cut.isEmpty || visible || now - outAt < 60_000
         return CardFace(at: at, end: logic.plan.endAt, cutAt: logic.cut.isEmpty ? 0 : logic.cutAt, now: now, until: far ? max(logic.plan.until + 300_000, now + 3_600_000) : 0)
@@ -463,7 +473,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             guard on else { outAt = Self.ms(); act(logic.away(now: outAt)); wake(); return }
             told = false
             // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
-            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil); tidy() }
+            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil); act(logic.seen()); tidy() }
             if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) } else if logic.on { turns = 0; gear.together(); look() }
         }
     }
@@ -476,7 +486,9 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             guard logic.on else { done.signal(); return }
             Log.note("녹음 중에 앱이 꺼짐")
             drain(); store.sync(logic.rid)
-            var f = face(); f.cutAt = f.now; f.until = f.now + 3 * 3_600_000; card.show(f)
+            var f = face(), w = news(); let since = logic.cut.isEmpty ? f.now : logic.cutAt      // 이미 멈춰 있었으면 그때부터 센다
+            f.cutAt = since; f.until = f.now + 3 * 3_600_000; card.show(f)
+            w.s = .cut; w.why = "err"; w.cutAt = Int64(since); w.lv = 0; w.dead = false; watch?(w)
             Notes.swap("dead", for: "cut1", .cut("err")) { done.signal() }
         }
         _ = done.wait(timeout: .now() + 3)

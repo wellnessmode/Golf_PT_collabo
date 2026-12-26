@@ -18,6 +18,16 @@ func rest(_ x: Double) { Thread.sleep(forTimeInterval: x) }
 func expect(_ ok: Bool, _ t: String) { if !ok { wrong += 1; print("틀림:", t) } }
 func onMain(_ f: @escaping () -> Void) { let d = DispatchSemaphore(value: 0); DispatchQueue.main.async { f(); d.signal() }; d.wait() }
 
+/// 워치로 보낸 말. 언제 보아도 폰의 상태와 같아야 하고 차례는 늘 커져야 한다
+let ears = NSLock(); var words = [Word]()
+rec.watch = { w in ears.lock(); if let o = words.last, w.n <= o.n { wrong += 1; print("틀림: 워치에 한 말의 차례 \(o.n) → \(w.n)") }; words.append(w); ears.unlock() }
+func word() -> Word { ears.lock(); defer { ears.unlock() }; return words.last ?? Word() }
+func wrist(_ x: RecState?) {
+    guard let x else { return }
+    let w = word(), t = Int64(Recorder.ms()); expect(w.s == (!x.on ? .off : x.cut.isEmpty ? .rec : .cut) && (x.cut.isEmpty || w.why == x.cut), "워치에는 \(w.s) \(w.why) 라고 했다")
+    if x.on { expect(t - w.t < 16_000, "워치에 \(t - w.t)ms 동안 말하지 않았다"); if x.cut.isEmpty { expect(w.lv > 0 || t - w.t < 3_500 || w.dead || fk.zero == 1 || fk.silent == 1 || what == "chaos", "소리가 들어오는데 워치의 막대가 비어 있다") } }
+}
+
 func start() -> Bool {
     let d = DispatchSemaphore(value: 0), n = Recorder.ms(); var ok = false
     rec.start(rid: "les1", plan: Plan(startAt: n, endAt: n + 3e6, until: n + 4.2e6), mic: "", again: false) { r in if case .success = r { ok = true } else { print(stamp(), "  켜지 못함 \(r)") }; d.signal() }
@@ -43,7 +53,7 @@ func line(_ x: RecState?) -> String {
 }
 /// 지금 녹음 중이고, 켠 때부터 지금까지 잃은 소리가 lost 초를 넘지 않는다
 func whole(_ lost: Double = 0, _ kinds: [String]? = ["start"]) {
-    let x = state(); print(stamp(), "  [지금]", line(x))
+    let x = state(); print(stamp(), "  [지금]", line(x)); wrist(x)
     guard let x, x.on, x.cut.isEmpty else { expect(false, "녹음이 이어지고 있지 않다"); return }
     let got = Double(x.total) / 16000, secs = (Recorder.ms() - (x.marks.first?.t ?? 0)) / 1000
     expect(got > secs - lost - 0.4 && got < secs + 0.1, String(format: "흐른 시간 %.1f초, 저장된 소리 %.1f초", secs, got))
@@ -108,7 +118,7 @@ func chaos(_ seed: UInt64) {
 s.strict = opt.contains("strict"); s.blank = opt.contains("blank"); s.otherPlaying = opt.contains("music"); let bg = opt.contains("bg")
 Sleep.watch()
 DispatchQueue.global().async {
-    rec.front(true)
+    if what != "after" { rec.front(true) }
     switch what {
     case "unplug":          // 수신기로 녹음하다 잠근 채 수신기가 빠진다. 듣던 유닛은 폰 마이크로 그대로 이어진다
         s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(2); pull(); rest(opt.contains("long") ? 38 : 8); whole()
@@ -166,9 +176,18 @@ DispatchQueue.global().async {
         Box.may = "ask"; expect(start(), "켜져야 한다"); rest(4); expect(Box.pending.isEmpty, "흉내가 바르지 않다"); let ok = !opt.contains("no")
         say(ok ? "알림을 허용함" : "알림을 거절함"); Box.answer(ok); rest(0.3); print("  예약한 알림 \(Box.pending)"); expect(Box.pending == (ok ? ["dead"] : []), "허용하면 바로, 거절하면 아무것도")
         rest(2); if ok { lock(); rest(1); ring(); rest(4); expect(Box.out == ["cut1"], "끊기면 알려야 한다"); hangUp(0.2); rest(3); whole(6, ["start", "back"]) } else { whole() }
+    case "dying":           // 녹음 중에 앱을 밀어서 끈다. 워치에도 멈췄다고 말한 뒤에 꺼진다
+        expect(start(), "켜져야 한다"); rest(2); lock(); rest(1); let at = Recorder.ms(); if opt.contains("cut") { ring(); rest(6) }
+        say("앱을 밀어서 끔"); rec.dying(); let w = word(); print("  워치에 한 말 \(w)"); expect(w.s == .cut && w.why == "err", "멈췄다고 말해야 한다"); expect(abs(Double(w.cutAt) - at) < 700, "멈춘 때가 \(Double(w.cutAt) - at)ms 다르다"); expect(w.at > 0 && w.end > w.at, "수업 시각이 빠졌다"); print("끝 워치에 \(w.s) \(w.why)"); exit(wrong == 0 ? 0 : 1)
+    case "crash":           // 아무 말 없이 꺼진다(다음 상황 "after" 의 앞 이야기)
+        expect(start(), "켜져야 한다"); rest(4); lock(); rest(12); UserDefaults.standard.synchronize(); print("끝 아무 말 없이 꺼짐"); fflush(stdout); _exit(0)
+    case "after":           // 갑자기 꺼진 뒤에 시스템이 앱을 화면 밖에서 켠다(워치가 물었다). 녹음 중이라고도 꺼졌다고도 하지 않고 멈췄다고 답한다
+        func ask() -> Word { let d = DispatchSemaphore(value: 0); var x = Word(); rec.news { x = $0; d.signal() }; d.wait(); return x }
+        let old = rec.store.info("les1"), a = ask(); print("  답 \(a)"); expect(a.s == .cut && a.why == "err", "멈췄다고 답해야 한다"); expect(abs(Double(a.cutAt) - (old?.t1 ?? 0)) < 50, "마지막 소리의 때여야 한다"); expect(a.end - a.at == 3_000_000, "수업 시각을 잊었다")
+        say("사람이 앱을 엶"); rec.front(true); rest(0.3); expect(word().s == .off, "연 뒤에는 꺼졌다고 말해야 한다"); expect(ask().s == .off, "다시 물어도 같아야 한다"); expect(start(), "켜져야 한다"); rest(3); whole(1e9, nil); expect(word().n > a.n, "차례")
     case "chaos": chaos(UInt64(num("SEED", 1)))
     default: expect(false, "모르는 상황 \(what)")
     }
-    print("끝 " + line(state())); exit(wrong == 0 ? 0 : 1)
+    let end = state(); wrist(end); print("끝 " + line(end)); exit(wrong == 0 ? 0 : 1)
 }
 dispatchMain()

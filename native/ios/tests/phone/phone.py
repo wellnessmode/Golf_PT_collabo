@@ -26,7 +26,7 @@ real('App/Recorder.swift', 'Sources/App/Recorder.swift', (r'^import AVFAudio\n',
 real('App/Gear.swift', 'Sources/App/Gear.swift', (r'^import AVFAudio\n', 'import AVFAudio\nimport CAudio\n', 1), (r'let e = error as NSError\n', 'let e = error as! NSError\n', 1), nserror)
 real('App/Notes.swift', 'Sources/App/Notes.swift', nserror)
 real('App/Mic.c', 'Sources/CAudio/Mic.c'); real('App/Mic.h', 'Sources/CAudio/include/Mic.h')
-for f in ('RecLogic', 'RecStore', 'Sound'): real(f'Core/Sources/PTCore/{f}.swift', f'Sources/PTCore/{f}.swift')
+for f in ('RecLogic', 'RecStore', 'Sound', 'Watch'): real(f'Core/Sources/PTCore/{f}.swift', f'Sources/PTCore/{f}.swift')
 for a, b in (('AVFAudio.swift', 'AVFAudio/s.swift'), ('CallKit.swift', 'CallKit/c.swift'), ('UIKit.swift', 'UIKit/u.swift'), ('UserNotifications.swift', 'UserNotifications/n.swift'), ('app.swift', 'App/app.swift'), ('main.swift', 'App/main.swift'),
              ('audio.c', 'CAudio/audio.c'), ('AudioToolbox.h', 'CAudio/include/AudioToolbox/AudioToolbox.h'), ('mach_time.h', 'CAudio/include/mach/mach_time.h')): fake(a, 'Sources/' + b)
 put('Sources/CAudio/include/module.modulemap', 'module CAudio { header "Mic.h" export * }\n')
@@ -59,13 +59,16 @@ add('꽂음-잠금-열기', 'plug', 'bg', 'strict', 'open', HARD='1'); add('폰�
 for k in ('0.2', '0.4'): add(f'켜는데{k}초', 'plugged', 'lazy', START=k); add(f'켜는데{k}초-도중', 'plug', 'lazy', START=k); add(f'켜는데{k}초-잠금', 'plug', 'lazy', 'bg', 'strict', START=k)
 for k in ('0', '0.2', '0.4'): add(f'마이크늦게바뀜-{k}', 'plugged', 'held', START=k); add(f'마이크늦게바뀜-조용히-{k}', 'plugged', 'held', 'hush', START=k); add(f'채널늦게-조용히-{k}', 'plugged', 'lazy', 'hush', START=k); add(f'채널늦게-조용히-도중-{k}', 'plug', 'lazy', 'hush', START=k)
 add('바꿔듣기-화면', 'swap'); add('새것이조용-화면', 'newdead', 'fg')
-add('도중에끔', 'stop'); add('첫소리기다리다끔', 'stop', 'mute'); add('늦은알림허용', 'notif'); add('알림거절', 'notif', 'no'); add('다른앱소리', 'video'); add('혼자쓰다다른앱소리', 'video', 'alone')
+add('도중에끔', 'stop'); add('첫소리기다리다끔', 'stop', 'mute'); add('늦은알림허용', 'notif'); add('알림거절', 'notif', 'no'); add('다른앱소리', 'video'); add('앱을밀어서끔', 'dying'); add('통화중에밀어서끔', 'dying', 'cut'); add('갑자기꺼진뒤', 'after', FIRST='crash'); add('혼자쓰다다른앱소리', 'video', 'alone')
 for k in [*range(1, 25), 59, 174, 747, 3189]: add(f'마구잡이-{k}', 'chaos', SEED=str(k))      # 온갖 일이 정해진 차례로 마구 겹친다(59·174·747·3189 는 잘못을 찾아낸 차례)
 if sys.argv[1:]: runs = [r for r in runs if any(x in r[0] or x in r[1] for x in sys.argv[1:])]
 
 def go(r):
     name, args, env = r; home = os.path.join(OUT, 'home', name); shutil.rmtree(home, ignore_errors=True); os.makedirs(home)
-    try: p = subprocess.run([os.path.join(PKG, '.build/release/App'), *args], env={**os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'HROOT': home, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=200); code, text = p.returncode, p.stdout.decode(errors='replace')
+    def run(*a): p = subprocess.run([os.path.join(PKG, '.build/release/App'), *a], env={**os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'HROOT': home, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=200); return p.returncode, p.stdout.decode(errors='replace')
+    try:
+        first = run(env['FIRST'])[1] if 'FIRST' in env else ''       # 앞 이야기: 같은 폰에서 앱이 먼저 한 번 돈다
+        code, text = run(*args); text = first + text
     except subprocess.TimeoutExpired as e: code, text = 'x', (e.stdout or b'').decode(errors='replace') + '\n틀림: 200초가 지나도 끝나지 않음\n'
     open(os.path.join(OUT, name + '.txt'), 'w', encoding='utf-8').write(text); return name, code, text
 bad = 0

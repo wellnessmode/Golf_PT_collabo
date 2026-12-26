@@ -12,7 +12,7 @@ public enum Box {
     public static func answer(_ ok: Bool) { may = ok ? "ok" : "no"; let a = asked; asked = []; a.forEach { $0(ok, nil) } }
 }
 public protocol UNUserNotificationCenterDelegate: AnyObject {}
-public final class UNMutableNotificationContent { public enum Level { case timeSensitive }; public init() {}; public var title = "", body = "", threadIdentifier = "", relevanceScore = 0.0, sound: UNNotificationSound?, interruptionLevel = Level.timeSensitive }
+public final class UNMutableNotificationContent { public enum Level { case timeSensitive }; public init() {}; public var title = "", body = "", threadIdentifier = "", relevanceScore = 0.0, userInfo = [AnyHashable: Any](), sound: UNNotificationSound?, interruptionLevel = Level.timeSensitive }
 public final class UNNotificationSound { public static let `default` = UNNotificationSound() }
 public final class UNTimeIntervalNotificationTrigger { let s: Double; public init(timeInterval: Double, repeats: Bool) { s = timeInterval } }
 public final class UNNotificationRequest { let id: String, s: Double; public init(identifier: String, content: UNMutableNotificationContent, trigger: UNTimeIntervalNotificationTrigger?) { id = identifier; s = trigger?.s ?? 0 } }

@@ -122,15 +122,13 @@ final class LogicTests: XCTestCase {
         l = RecLogic(); _ = l.begin("r", p, now: t0); XCTAssertEqual(says(l.broke("busy", at: t0 + 99_900, now: t0 + 100_100))["over"], 0); XCTAssertEqual(l.tick(now: t0 + 100_200), [])
     }
 
-    func testWatchNews() throws {
+    /// 워치에 하는 말은 카드와 같은 때부터 센다: 수업이 시작된 때, 아직 시작 전이거나 모르면 첫 소리가 들어온 때
+    func testWatchWord() {
         let l = RecLogic(); _ = l.begin("r", Plan(startAt: t0, endAt: t0 + 50, until: 0), now: t0)
-        var n = l.news(n: 3, bar: 0.41, now: t0 + 7)
-        XCTAssertEqual(n["s"] as? String, "rec"); XCTAssertEqual(n["lv"] as? Int, 3); XCTAssertEqual(n["at"] as? Int64, Int64(t0)); XCTAssertEqual(n["n"] as? Int, 3)
-        XCTAssertEqual(Set(n.keys), ["v", "n", "s", "at", "end", "cutAt", "why", "gap", "backAt", "lv", "dead", "t"])
-        _ = l.broke("route", at: t0 + 10, now: t0 + 10); n = l.news(n: 4, bar: 1, now: t0 + 20)
-        XCTAssertEqual(n["s"] as? String, "cut"); XCTAssertEqual(n["why"] as? String, "route"); XCTAssertEqual(n["lv"] as? Int, 0); XCTAssertEqual(n["cutAt"] as? Int64, Int64(t0) + 10)
-        _ = l.finish("user", now: t0 + 30); XCTAssertEqual(l.news(n: 5, bar: 1, now: t0)["s"] as? String, "off")
-        XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: n))
+        var w = l.word(first: t0 - 3, now: t0 + 7); XCTAssertEqual(w.s, .rec); XCTAssertEqual(w.at, Int64(t0)); XCTAssertEqual(w.end, Int64(t0) + 50); XCTAssertEqual(w.why, "")
+        _ = l.broke("route", at: t0 + 10, now: t0 + 10); w = l.word(first: t0, now: t0 + 20); XCTAssertEqual(w.s, .cut); XCTAssertEqual(w.why, "route"); XCTAssertEqual(w.cutAt, Int64(t0) + 10)
+        _ = l.finish("user", now: t0 + 30); w = l.word(first: t0, now: t0 + 31); XCTAssertEqual(w.s, .off); XCTAssertEqual(w.why, "user"); XCTAssertEqual(w.t, Int64(t0) + 31)
+        for start in [0, t0 + 600_000] { _ = l.begin("r", Plan(startAt: start), now: t0); XCTAssertEqual(l.word(first: t0 - 3, now: t0 + 7).at, Int64(t0) - 3, "모르거나 아직 오지 않은 시작"); _ = l.finish("user", now: t0) }
     }
 
     func testStateKeys() throws {
