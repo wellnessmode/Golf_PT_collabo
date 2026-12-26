@@ -49,12 +49,13 @@ final class WebTests: Base {
 
     func testLinksAndFrames() throws {
         launch(); try ready(); let born = try js("return T.start") as? Double
-        func same() throws { app.activate(); rest(1); XCTAssertEqual(try js("return T.start") as? Double, born, "앱 화면은 그대로여야 한다") }
-        for name in ["바깥 링크", "새 창"] {
-            app.webViews.links[name].tap(); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), name); try same()
-        }
-        try js("setTimeout(function () { location.href = 'https://example.com/moved'; }, 50); return 1"); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
-        try js("await N.call('open', { url: 'https://example.com/open' }); return 1", wait: 30); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15)); try same()
+        // 앱이 화면을 떠났는지, 다 돌아왔는지는 앱의 화면에 묻는다. 시험 도구가 아는 것은 느린 맥에서 늦을 때가 있어, 떠나는 중인 앱에 다음 일을 시키게 된다
+        func seen(_ want: String) throws -> Bool { for _ in 0 ..< 30 { if try js("return document.visibilityState") as? String == want { return true }; rest(0.5) }; return false }
+        func away(_ name: String) throws { XCTAssertTrue(try seen("hidden"), name); XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), name) }
+        func same() throws { app.activate(); XCTAssertTrue(try seen("visible")); rest(1); XCTAssertEqual(try js("return T.start") as? Double, born, "앱 화면은 그대로여야 한다") }
+        for name in ["바깥 링크", "새 창"] { app.webViews.links[name].tap(); try away(name); try same() }
+        try js("setTimeout(function () { location.href = 'https://example.com/moved'; }, 50); return 1"); try away("주소를 바꿈"); try same()
+        try js("await N.call('open', { url: 'https://example.com/open' }); return 1"); try away("open"); try same()
         XCTAssertEqual(err("return N.call('open', { url: 'javascript:1' })"), "err")
         // 폰에 없는 앱의 주소(시뮬레이터에는 카카오톡이 없다)는 열 수 없다고 말해 준다
         try js("setTimeout(function () { location.href = 'kakaotalk://test'; }, 50); return 1")

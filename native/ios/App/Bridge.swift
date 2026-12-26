@@ -194,15 +194,19 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 }
 
 extension UIApplication {
-    /// 주소를 폰에 맡긴다. 시스템은 앱이 화면에 다 뜬 뒤에만 받아 준다. 다른 앱에서 막 돌아왔으면 그때까지 기다리고(8초 안), 그래도 거절하면 0.7초 뒤에 다시 해 본다.
+    /// 주소를 폰에 맡긴다. 시스템은 앱이 화면에 있을 때만 받아 준다. 막 돌아오는 중이면 다 뜰 때까지 기다리고, 그래도 거절하면 0.7초 뒤에 다시 해 본다. 화면을 떠났으면 그만둔다(나중에 돌아왔을 때 느닷없이 열리지 않게).
     /// 웹 주소는 언제나 열 수 있는 것이라 몇 번 더 하고, 그 밖의 것은 열 앱이 없는 것일 수 있어 한 번만 더 한다.
-    static func hand(_ u: URL, _ done: @escaping (Bool) -> Void) { hand(u, u.scheme?.lowercased().hasPrefix("http") == true ? 9 : 1, 12, done) }
+    static func hand(_ u: URL, _ done: @escaping (Bool) -> Void) { hand(u, u.scheme?.lowercased().hasPrefix("http") == true ? 5 : 1, 12, done) }
     private static func hand(_ u: URL, _ more: Int, _ wait: Int, _ done: @escaping (Bool) -> Void) {
         func again(_ m: Int, _ w: Int) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { hand(u, m, w, done) } }
-        if shared.applicationState == .inactive, wait > 0 { again(more, wait - 1); return }
-        shared.open(u) { ok in
-            if !ok { Log.note("주소를 맡기지 못함, 앱 상태 \(shared.applicationState.rawValue)") }
-            if ok || more == 0 { done(ok) } else { again(more - 1, wait) }
+        switch shared.applicationState {
+        case .background: done(false)
+        case .inactive where wait > 0: again(more, wait - 1)
+        default:
+            shared.open(u) { ok in
+                if !ok { Log.note("주소를 맡기지 못함, 앱 상태 \(shared.applicationState.rawValue)") }
+                if ok || more == 0 { done(ok) } else { again(more - 1, wait) }
+            }
         }
     }
 }

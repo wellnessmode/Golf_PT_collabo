@@ -141,7 +141,7 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
     }
     private func out(_ u: URL) {
         UIApplication.hand(u) { [weak self] ok in
-            if !ok { self?.ask("이 링크를 열 수 있는 앱이 폰에 없습니다.") { $0.addAction(UIAlertAction(title: "확인", style: .default)) } }
+            if !ok, UIApplication.shared.applicationState != .background { self?.ask("이 링크를 열 수 있는 앱이 폰에 없습니다.") { $0.addAction(UIAlertAction(title: "확인", style: .default)) } }
         }
     }
 
