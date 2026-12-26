@@ -36,7 +36,7 @@ public final class RecStore {
     final class Rec {
         let rid: String, dir: String
         var pieces = [Piece](), kept = 0, marks = [Mark](), touched = 0.0
-        var fd: Int32 = -1, jfd: Int32 = -1
+        var fd: Int32 = -1, jfd: Int32 = -1, blind = false      // blind = log 가 있는데 읽지 못했다
         init(rid: String, dir: String) { self.rid = rid; self.dir = dir }
         var total: Int { max(kept, pieces.last.map { $0.o + $0.n } ?? 0) }
         var writing: Bool { fd >= 0 }
@@ -90,7 +90,7 @@ public final class RecStore {
                     RecStore.put(&r.marks, Mark(o: o, t: t, k: k))
                 }
             }
-        }
+        } else { var x = stat(); r.blind = stat(r.dir + "/log", &x) == 0 && x.st_size > 0 }
         // 지우다가 꺼졌으면 마저 지운다
         r.pieces.removeAll { p in
             guard p.o + p.n <= r.kept else { return false }
@@ -124,13 +124,15 @@ public final class RecStore {
 
     // ---- 알아보기 ----
 
+    /// 폰을 켠 뒤 처음 잠금을 풀기 전에는 log 를 읽을 수 없다. 그때 읽어 들인 것은 시각이 틀리므로 물을 때마다 다시 읽어 본다.
+    private func reread() { for (k, r) in recs where r.blind && !r.writing && r.jfd < 0 { recs[k] = load(k) } }
     public func info(_ rid: String) -> RecInfo? {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock(); defer { lock.unlock() }; reread()
         guard let r = recs[rid] else { return nil }
         return info(r)
     }
     public func list() -> [RecInfo] {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock(); defer { lock.unlock() }; reread()
         return recs.values.map { info($0) }.sorted { ($0.t0, $0.rid) < ($1.t0, $1.rid) }
     }
     private func info(_ r: Rec) -> RecInfo {
@@ -208,6 +210,7 @@ public final class RecStore {
     public func begin(_ rid: String) throws -> Int {
         guard RecStore.valid(rid) else { throw Fail.bad }
         lock.lock(); defer { lock.unlock() }
+        reread()
         let r: Rec
         if let have = recs[rid] { r = have } else {
             let dir = root + "/" + rid

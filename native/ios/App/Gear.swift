@@ -55,8 +55,8 @@ final class Gear {
         if s.category != .playAndRecord || s.mode != .default || s.categoryOptions != o { try s.setCategory(.playAndRecord, mode: .default, options: o) }
     }
     private func has(_ id: String) -> Bool { (s.availableInputs ?? []).contains { $0.uid == id } }
-    /// 고른 통화용 무선 헤드셋이 지금 보인다
-    private var blue: Bool { s.categoryOptions.contains(Gear.hfp) && (s.availableInputs ?? []).contains { $0.uid == want && $0.portType == .bluetoothHFP } }
+    /// 고른 것이 전에 본 통화용 무선 헤드셋이다. 잠깐 끊겨 보이지 않아도 그 기능을 켜 둔다: 끄면 다시 이어져도 시스템이 보여 주지 않는다
+    private var blue: Bool { known[want] != nil }
     /// 다른 앱의 소리와 함께 쓰지 않는 것으로 잡혀 있다
     private var lone: Bool { s.category == .playAndRecord && !s.categoryOptions.contains(.mixWithOthers) }
     private var count: Int { min(2, max(1, s.inputNumberOfChannels)) }
@@ -93,7 +93,7 @@ final class Gear {
     }
     private func grab(alone: Bool) throws -> Open {
         try category(blue: blue, alone: alone)       // 고른 무선 헤드셋으로 듣는 중이면 그 기능을 껐다 켜지 않는다(그사이 소리가 끊긴다)
-        if !want.isEmpty, !has(want) { try category(blue: true, alone: alone); if !has(want) { try category(blue: false, alone: alone) } }
+        if !want.isEmpty, !has(want) { try category(blue: true, alone: alone); if !has(want), known[want] == nil { try category(blue: false, alone: alone) } }
         // 전화가 와도 받기 전에는 끊기지 않게(배너로 뜰 때), 알림이 진동할 수 있게
         try? s.setPrefersNoInterruptionsFromSystemAlerts(true)
         try? s.setAllowHapticsAndSystemSoundsDuringRecording(true)

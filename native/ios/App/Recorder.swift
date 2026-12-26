@@ -135,7 +135,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         if visible { fail("busy", msg) } else { late(); fail("back", Recorder.back.msg) }
     }
     /// 방금 화면을 떠났을 때만 알린다(켜자마자 폰을 잠근 것). 시스템이 앱을 저 혼자 깨운 동안의 일은 알리지 않는다.
-    private func late() { if !told, Self.ms() - outAt < 60_000 { told = true; Log.note("화면을 떠나 켜지 못함"); Notes.say("late", after: 0, .late) } }
+    private func late() { if !told, Self.ms() - outAt < 60_000 { told = true; Log.note("화면을 떠나 켜지 못함"); for (id, s) in zip(RecLogic.lates, RecLogic.again) { Notes.say(id, after: s, .late) } } }      // 앱이 곧 잠들므로 되풀이도 지금 맡긴다
     private var want = ""
 
     func plan(rid: String, _ p: Plan, _ done: @escaping (RecState) -> Void) {
@@ -289,6 +289,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         } else if !full, mic != nil, !opening, retry == nil, now - openedAt > 2500 { again() }         // 잡았다고 했지만 소리가 오지 않음(저장할 자리가 없어 받지 않는 것이면 그대로 듣고 있는다)
         act(logic.tick(now: now))
         guard logic.on else { return }
+        if !route.id.isEmpty { act(logic.hears(ext: route.ext, seen: visible)) }
         if beat.due(logic.cut.isEmpty ? meter.lv : 0, now: now) { act([.watch]) }
         if now - cardAt >= 20_000 { act([.card]) }
         if now - lookAt >= Recorder.lookEvery { lookAt = now; compare() }
@@ -450,7 +451,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         let first = store.info(logic.rid)?.t0 ?? Self.ms(), at = logic.origin(first, now: Self.ms())
         // 끊긴 카드는 앱이 잠들어도 그대로 맞는 말이라 바뀌지 않게 한다. 녹음 중이면 화면을 나간 지 1분 뒤부터만 짧은 기한을 건다(까닭은 Card).
         let now = Self.ms(), far = !logic.cut.isEmpty || visible || now - outAt < 60_000
-        return CardFace(at: at, end: logic.plan.endAt, cutAt: logic.cut.isEmpty ? 0 : logic.cutAt, now: now, until: far ? max(logic.plan.until + 300_000, now + 3_600_000) : 0)
+        return CardFace(at: at, end: logic.plan.endAt, cutAt: logic.cut.isEmpty ? 0 : logic.cutAt, quiet: logic.mute, now: now, until: far ? max(logic.plan.until + 300_000, now + 3_600_000) : 0)
     }
 
     /// 끊긴 동안 시스템에 30초쯤 더 달라고 한다. 소리가 다시 들어오면 필요 없다. 앞서 부탁한 것이 있으면 새것으로 바꾼다(남은 시간이 얼마 없을 수 있다).
@@ -473,7 +474,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
             guard on else { outAt = Self.ms(); act(logic.away(now: outAt)); wake(); return }
             told = false
             // 앱을 열었으니 떠 있는 알림은 치운다. 녹음 중이 아니면 앱이 꺼졌을 때 남은 예약과 카드까지 치운다.
-            if logic.on { Notes.clear(); act([.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil); act(logic.seen()); tidy() }
+            if logic.on { Notes.clear(); act(logic.seen() + [.card]) } else if ask == nil { UserDefaults.standard.removeObject(forKey: Recorder.last); Notes.hush(RecLogic.ids); card.show(nil); act(logic.seen()); tidy() }
             if logic.on, !logic.cut.isEmpty { tries = 0; reopen(0) } else if logic.on { turns = 0; gear.together(); look() }
         }
     }

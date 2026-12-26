@@ -35,6 +35,7 @@ typedef struct {
     int running;           // 듣고 있는 유닛 수
     int silent;            // 유닛은 켜졌지만 소리를 주지 않는다
     int zero;              // 0 만 준다
+    double talk;           // 두 사람이 번갈아 말한다. 그 사이 다른 송신기의 잡음 크기(0 = 둘 다 늘 말한다)
     int mute;              // 0 이 아니면 이 번호보다 나중에 켠 유닛은 켜지기만 하고 소리를 주지 않는다
     int permit;            // 시스템이 끊었던 뒤라 화면 밖에서도 한 번은 다시 켤 수 있다
     double hwRate;         // 하드웨어의 빠르기

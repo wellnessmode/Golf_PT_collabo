@@ -3,6 +3,11 @@ import Foundation
 
 public let AVAudioSessionInterruptionTypeKey = "t", AVAudioSessionInterruptionReasonKey = "r", AVAudioSessionInterruptionOptionKey = "o"
 
+/// 상황을 만드는 줄과 녹음기의 줄들이 함께 건드리는 값. 진짜 AVAudioSession 은 여러 줄에서 불러도 되므로 흉내도 그래야 한다(잠그지 않으면 가끔 시험 도구가 죽는다)
+@propertyWrapper public final class Safe<T> {
+    private let l = NSLock(); private var v: T; public init(wrappedValue: T) { v = wrappedValue }
+    public var wrappedValue: T { get { l.lock(); defer { l.unlock() }; return v } set { l.lock(); let old = v; v = newValue; l.unlock(); withExtendedLifetime(old) {} } }
+}
 public final class AVAudioSessionPortDescription {
     public let uid: String, portName: String, portType: AVAudioSession.Port, most: Int
     public init(_ id: String, _ name: String, _ type: AVAudioSession.Port, _ most: Int) { uid = id; portName = name; portType = type; self.most = most }
@@ -25,20 +30,22 @@ public final class AVAudioSession {
 
     private static let one = AVAudioSession()
     public static func sharedInstance() -> AVAudioSession { one }
-    public private(set) var category = Category.soloAmbient, mode = Mode.default, categoryOptions = CategoryOptions()
+    @Safe public private(set) var category = Category.soloAmbient
+    @Safe public private(set) var mode = Mode.default
+    @Safe public private(set) var categoryOptions = CategoryOptions()
 
     // ---- 바깥 사정 ----
-    public var otherPlaying = false        // 다른 앱이 섞지 않는 소리를 내고 있다
-    public var inCall = false
-    public var strict = false              // 화면 밖에서 섞지 않는 세션을 켜는 것도 거절한다
-    public var lazy = false                // 채널 수를 바꿔 달라는 부탁이 0.3초 뒤에 이루어진다
-    public var hush = false                // 그러고도 아무 알림을 보내지 않는다
-    public var held: AVAudioSessionPortDescription?        // 마이크를 골라도 0.3초 동안은 아직 이것으로 듣는다
-    public var outRate: Double?            // 나가는 쪽(블루투스 스피커 따위)이 정하는 빠르기
-    public var ports = [AVAudioSessionPortDescription("phone", "아이폰 마이크", .builtInMic, 1)]
+    @Safe public var otherPlaying = false        // 다른 앱이 섞지 않는 소리를 내고 있다
+    @Safe public var inCall = false
+    @Safe public var strict = false              // 화면 밖에서 섞지 않는 세션을 켜는 것도 거절한다
+    @Safe public var lazy = false                // 채널 수를 바꿔 달라는 부탁이 0.3초 뒤에 이루어진다
+    @Safe public var hush = false                // 그러고도 아무 알림을 보내지 않는다
+    @Safe public var held: AVAudioSessionPortDescription? = nil        // 마이크를 골라도 0.3초 동안은 아직 이것으로 듣는다
+    @Safe public var outRate: Double? = nil            // 나가는 쪽(블루투스 스피커 따위)이 정하는 빠르기
+    @Safe public var ports = [AVAudioSessionPortDescription("phone", "아이폰 마이크", .builtInMic, 1)]
 
     private func fail(_ c: ErrorCode) -> NSError { NSError(domain: "NSOSStatusErrorDomain", code: c.rawValue) }
-    public func setCategory(_ c: Category, mode m: Mode, options o: CategoryOptions) throws { category = c; mode = m; categoryOptions = o; fk.mix = o.contains(.mixWithOthers) ? 1 : 0 }
+    public func setCategory(_ c: Category, mode m: Mode, options o: CategoryOptions) throws { let was = now?.uid; sets += 1; category = c; mode = m; categoryOptions = o; fk.mix = o.contains(.mixWithOthers) ? 1 : 0; if fk.active == 1, now?.uid != was { rerouted() } }
     public func setActive(_ on: Bool, options: SetActiveOptions = []) throws {
         if !on { fk.active = 0; return }
         if let d = ProcessInfo.processInfo.environment["SLOW"].flatMap(Double.init) { Thread.sleep(forTimeInterval: d) }       // 폰에서 소리 기능을 켜는 데 걸리는 시간
@@ -48,11 +55,15 @@ public final class AVAudioSession {
     }
     /// 마이크가 바뀔 때 하드웨어의 채널 수와 빠르기를 다시 정한다
     public func settle() { let most = now?.most ?? 0; fk.hwRate = outRate ?? 48000; fk.inCh = Int32(asked > 0 ? min(asked, most) : min(1, most)) }
-    private var asked = 0, preferred: AVAudioSessionPortDescription?
-    private var now: AVAudioSessionPortDescription? { held ?? ports.first { $0.uid == preferred?.uid } ?? ports.last }
+    @Safe private var asked = 0
+    @Safe private var preferred: AVAudioSessionPortDescription? = nil
+    private var now: AVAudioSessionPortDescription? { held ?? seen.first { $0.uid == preferred?.uid } ?? seen.last { $0.portType != .bluetoothHFP } }
     public var preferredInput: AVAudioSessionPortDescription? { preferred }
-    public var availableInputs: [AVAudioSessionPortDescription]? { ports }
-    public var blank = false               // 듣기 시작하기 전에는 어떤 마이크인지 알려 주지 않는다
+    /// 통화용 무선 헤드셋은 그 기능을 켜 둔 동안에만 보인다
+    private var seen: [AVAudioSessionPortDescription] { ports.filter { $0.portType != .bluetoothHFP || categoryOptions.contains(CategoryOptions(rawValue: 4)) } }
+    public var availableInputs: [AVAudioSessionPortDescription]? { seen }
+    @Safe public private(set) var sets = 0        // 쓰는 방식을 정한 횟수
+    @Safe public var blank = false               // 듣기 시작하기 전에는 어떤 마이크인지 알려 주지 않는다
     public var currentRoute: AVAudioSessionRouteDescription { AVAudioSessionRouteDescription(inputs: blank && fk.running == 0 ? [] : now.map { [$0] } ?? []) }
     public var maximumInputNumberOfChannels: Int { now?.most ?? 0 }
     public var inputNumberOfChannels: Int { Int(fk.inCh) }
