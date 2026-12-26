@@ -26,8 +26,10 @@ final class Wrist: NSObject, WCSessionDelegate {
         guard WCSession.isSupported() else { return }          // 아이패드. Phone.watch 는 처음부터 '워치 없음'이다
         Phone.watch = { [self] in lock.lock(); defer { lock.unlock() }; return known }
         Recorder.shared.watch = { [self] w in q.async { self.say(w) } }
-        s.delegate = self; s.activate()
+        s.delegate = self; link()
     }
+    /// 앱을 막 깔았을 때는 시스템이 답하지 않는 일이 있다(워치 쪽에서 보았다). 이어질 때까지 30초마다 다시 부탁한다
+    private func link() { s.activate(); q.asyncAfter(deadline: .now() + 30) { [self] in if s.activationState != .activated { link() } } }
 
     /// 앱이 꺼지기 직전: 방금 한 말이 워치에 닿을 때까지 잠깐 기다린다
     func flush() {
@@ -83,7 +85,7 @@ final class Wrist: NSObject, WCSessionDelegate {
 
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         q.async {
-            guard state == .activated else { Log.note("워치와 이을 수 없음 \((error as NSError?)?.code ?? 0)"); self.q.asyncAfter(deadline: .now() + 30) { s.activate() }; return }
+            guard state == .activated else { Log.note("워치와 이을 수 없음 \((error as NSError?)?.code ?? 0)"); return }
             self.kept = nil; self.look(); self.again()
         }
     }

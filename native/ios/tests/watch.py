@@ -121,7 +121,8 @@ def talk(p, w):
     # 주소는 켤 때 주지 않고 폰에 적어 둔다: 워치가 물어 시스템이 화면 밖에서 켠 앱도 시험 화면을 연다
     for k, v in (('ngURL', 'http://localhost:%d/t/page.html' % PORT), ('ngSynth', '1')): sim('spawn', p, 'defaults', 'write', PHONE, k, v)
     open_ = lambda **k: launch(p, PHONE, **k)
-    t = now(); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 300); say('워치', a)
+    t = now(); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 90); say('워치', a, '다시 이어 봄 %d번' % len(LW.since(t, '^다시 이어 봄')))
+    if not a: shot(w, 'never'); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 200); say('워치 앱을 다시 켬', a)      # 막 깔고 처음 켠 앱을 시스템이 알아보지 못한 때
     t = now(); say('폰', open_(fresh=True)[1][-120:]); ready = until(lambda: web("return window.NGNative ? 'ios' : ''", 6) == 'ios', 120)
     b = LP.wait(t, '^워치 있음$', 300); say('폰', LP.since(t, '^워치'))
     if not check(bool(ready), '폰의 앱이 뜸') or not check(bool(a and b), '폰이 워치와 워치 앱을 알아봄', '%s %s' % (a, b)): daemons(p, '폰', 12); daemons(w, '워치', 12); return
