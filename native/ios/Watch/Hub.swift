@@ -13,7 +13,7 @@ func mono() -> Int64 { Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1_000_
 final class Hub: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificationCenterDelegate {
     static let shared = Hub()
     private(set) var watch = Watch()
-    private var on = false, away = true, timer: Timer?, tried: Int64 = 0      // 화면이 켜져 있고 앱이 앞에 있다 · 앱을 떠나 있었다
+    private var on = false, away = true, timer: Timer?      // 화면이 켜져 있고 앱이 앞에 있다 · 앱을 떠나 있었다
     private var face = Face.none
     private var s: WCSession { .default }
 
@@ -22,11 +22,8 @@ final class Hub: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificati
         note("앱 시작 " + WKInterfaceDevice.current().systemVersion)
         UNUserNotificationCenter.current().delegate = self
         guard WCSession.isSupported() else { return }
-        s.delegate = self; link()
+        s.delegate = self; s.activate()
     }
-
-    /// 폰과 잇는다. 앱을 막 깔고 바로 열면 시스템이 아직 앱을 몰라 되었다는 답도 안 되었다는 답도 하지 않는다. 답이 없으면 5초마다 다시 부탁한다
-    private func link() { tried = mono(); s.activate() }
 
     /// 앱이 앞에 나왔다(active), 손목을 내려 어두워졌다(inactive), 앱을 떠났다(background)
     func turned(_ p: ScenePhase) {
@@ -46,7 +43,6 @@ final class Hub: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificati
     private func tick() {
         guard on else { return }
         let m = mono()
-        if s.activationState != .activated, m - tried >= 5_000 { note("다시 이어 봄"); link() }
         buzz(watch.tick(at: m))
         if watch.asks(at: m) { ask() }
         let f = watch.face(at: m)

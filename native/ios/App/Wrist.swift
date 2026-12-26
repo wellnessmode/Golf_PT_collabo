@@ -15,6 +15,7 @@ final class Wrist: NSObject, WCSessionDelegate {
     private var front: Bool { s.receivedApplicationContext["front"] as? Bool ?? false }      // 워치 앱이 앞에 있다(손목을 내려 어두워진 것도 앞이다). 워치가 놓아 둔 말이라 이 앱이 꺼졌다 켜져도 남아 있다
     private var busy = 0, fails = 0                // 답을 기다리는 말, 잇달아 닿지 못한 말
     private var idle: DispatchSemaphore?           // 기다리는 말이 없어지면 울린다(앱이 꺼지기 직전)
+    private var lastBad = 0                        // 놓아 두지 못한 까닭. 같은 것은 한 번만 적는다
     private var was = ""                           // 마지막으로 적은 연결 상태
 
     private let lock = NSLock()
@@ -26,10 +27,8 @@ final class Wrist: NSObject, WCSessionDelegate {
         guard WCSession.isSupported() else { return }          // 아이패드. Phone.watch 는 처음부터 '워치 없음'이다
         Phone.watch = { [self] in lock.lock(); defer { lock.unlock() }; return known }
         Recorder.shared.watch = { [self] w in q.async { self.say(w) } }
-        s.delegate = self; link()
+        s.delegate = self; s.activate()
     }
-    /// 앱을 막 깔았을 때는 시스템이 답하지 않는 일이 있다(워치 쪽에서 보았다). 이어질 때까지 30초마다 다시 부탁한다
-    private func link() { s.activate(); q.asyncAfter(deadline: .now() + 30) { [self] in if s.activationState != .activated { link() } } }
 
     /// 앱이 꺼지기 직전: 방금 한 말이 워치에 닿을 때까지 잠깐 기다린다
     func flush() {
@@ -40,13 +39,15 @@ final class Wrist: NSObject, WCSessionDelegate {
 
     // ---- 말하기(q 에서만) ----
 
+    /// 워치 앱이 있는가. 시스템은 깔려 있는 앱을 없다고 할 때가 있다(시뮬레이터에서 두 번 보았다). 방금 물었거나 답한 앱은 있는 것이다
+    private var there: Bool { let d = Recorder.ms() - seen; return s.isPaired && (s.isWatchAppInstalled || d >= 0 && d < 600_000) }
     private func say(_ w: Word) {
-        guard s.activationState == .activated, s.isPaired, s.isWatchAppInstalled else { return }       // 이어지면 again 이 지금 상태를 새로 묻는다
+        guard s.activationState == .activated, there else { return }       // 이어지면 again 이 지금 상태를 새로 묻는다
         let now = Recorder.ms(), near = s.isReachable
         // 손목을 내려 어두워진 워치에는 말이 닿지 않을 수 있다. 놓아 둔 것은 앱이 앞에 있으면 바로 건네진다(애플 설명). 그래서 그동안에는 녹음 중이면 30초마다 새로 놓는다. 그러지 않으면 어두운 화면이 금방 '확인 안 됨'이 된다.
         // 앱을 떠났으면 바뀔 때만 놓아 워치의 배터리를 아낀다. 떠났다는 소식을 놓쳤어도 한 시간이면 그만둔다(앱이 앞에 남아 있을 수 있는 시간이 길어야 한 시간이다).
         if !w.same(kept) || !near && front && w.s != .off && now - seen < 3_600_000 && now - keptAt >= 29_000 {
-            do { try s.updateApplicationContext(w.json); kept = w; keptAt = now; trace("놓음", w) } catch { Log.note("워치에 놓아 두지 못함 \((error as NSError).code)") }
+            do { try s.updateApplicationContext(w.json); kept = w; keptAt = now; lastBad = 0; trace("놓음", w) } catch { let c = (error as NSError).code; if c != lastBad { lastBad = c; Log.note("워치에 놓아 두지 못함 \(c)") } }
         }
         guard near else { return }
         busy += 1; trace("말함", w)
@@ -65,12 +66,12 @@ final class Wrist: NSObject, WCSessionDelegate {
     private func met() {
         let now = Recorder.ms(); seen = now
         if now - saved > 60_000 || now < saved { saved = now; UserDefaults.standard.set(now, forKey: Self.seenKey) }
-        look()
+        if look() { again() }
     }
     /// 워치가 있는지, 워치 앱이 깔려 있는지. 바뀌었으면 true
     @discardableResult private func look() -> Bool {
         guard s.activationState == .activated else { return false }
-        let pair = s.isPaired, app = pair && s.isWatchAppInstalled
+        let pair = s.isPaired, app = there
         lock.lock(); known = ["pair": pair, "app": app, "seen": Int64(seen)]; lock.unlock()
         let t = "워치 \(pair ? app ? "있음" : "있음(앱 없음)" : "없음")"; if t == was { return false }
         was = t; Log.note(t); return true
@@ -85,7 +86,7 @@ final class Wrist: NSObject, WCSessionDelegate {
 
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         q.async {
-            guard state == .activated else { Log.note("워치와 이을 수 없음 \((error as NSError?)?.code ?? 0)"); return }
+            guard state == .activated else { Log.note("워치와 이을 수 없음 \((error as NSError?)?.code ?? 0)"); self.q.asyncAfter(deadline: .now() + 30) { s.activate() }; return }
             self.kept = nil; self.look(); self.again()
         }
     }

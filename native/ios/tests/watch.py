@@ -121,8 +121,8 @@ def talk(p, w):
     # 주소는 켤 때 주지 않고 폰에 적어 둔다: 워치가 물어 시스템이 화면 밖에서 켠 앱도 시험 화면을 연다
     for k, v in (('ngURL', 'http://localhost:%d/t/page.html' % PORT), ('ngSynth', '1')): sim('spawn', p, 'defaults', 'write', PHONE, k, v)
     open_ = lambda **k: launch(p, PHONE, **k)
-    t = now(); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 90); say('워치', a, '다시 이어 봄 %d번' % len(LW.since(t, '^다시 이어 봄')))
-    if not a: shot(w, 'never'); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 200); say('워치 앱을 다시 켬', a)      # 막 깔고 처음 켠 앱을 시스템이 알아보지 못한 때
+    t = now(); launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 60); say('워치', a)
+    if not a: launch(w, WATCH, fresh=True); a = LW.wait(t, '^폰과 이음', 200); say('워치 앱을 다시 켬', a)      # 막 깔고 처음 켠 앱을 시스템이 알아보지 못한 때
     t = now(); say('폰', open_(fresh=True)[1][-120:]); ready = until(lambda: web("return window.NGNative ? 'ios' : ''", 6) == 'ios', 120)
     b = LP.wait(t, '^워치 있음$', 300); say('폰', LP.since(t, '^워치'))
     if not check(bool(ready), '폰의 앱이 뜸') or not check(bool(a and b), '폰이 워치와 워치 앱을 알아봄', '%s %s' % (a, b)): daemons(p, '폰', 12); daemons(w, '워치', 12); return
@@ -164,9 +164,18 @@ def talk(p, w):
     # 새 끝 시각이 5분 전보다 늦게 닿았으면 닿자마자 떨린다
     check(bool(y and k) and max(t + 2_000, k[0] - 100) <= y[0] < max(t + 5_500, k[0] + 1_500), '끝나기 5분 전에 떨림', '%s, 새 끝 시각이 닿음 %s' % (y and y[0] - t, k and k[0] - t))
 
+    # 워치 앱을 나중에 열어도 바로 보인다
+    web("return N.call('stop', { rid: 'w1' })"); sim('terminate', w, WATCH); time.sleep(3); until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
+    t = now(); web("return N.call('start', { rid: 'w2', startAt: Date.now() - 600000, endAt: Date.now() + 2400000, until: Date.now() + 4500000, mic: '' })", 40); x = LP.wait(t, '^워치에 놓음 rec', 30); time.sleep(20)
+    # 폰의 말이 워치 앱을 화면 밖에서 먼저 켜 놓기도 한다. 앱이 앞에 나온 때부터 센다
+    t = now(); launch(w, WATCH); a, y, z = LW.wait(t, '^화면 상태 active', 60), LW.wait(t, '^보임 rec', 60), LW.wait(t, '^답 ', 60); k = LW.since(t - 30_000, '^놓아 둔 것'); time.sleep(1); shot(w, 'live-later')
+    if check(bool(x and a and y), '나중에 연 워치 앱에도 바로 보임', '%s → %s, 놓아 둔 것 %s, 답 %s' % (a, y, k, z)): check(y[0] - a[0] < 3_000, '열고 보이기까지', '%dms' % (y[0] - a[0]))
+    t = now(); web("return N.call('stop', { rid: 'w2' })"); y = LW.wait(t, '^보임 none', 30); check(bool(y), '끄면 녹음 없음', y); shot(w, 'live-none')
+    web("return N.call('start', { rid: 'w3', startAt: Date.now() - 2400000, endAt: Date.now() + 1200000, until: Date.now() + 4500000, mic: '' })", 40); LW.wait(t, '^보임 rec', 60)
+
     # 폰의 앱이 멎음 → 묻고 → 45초에 확인 안 됨 → 다시 돌면 이어짐
     k = pid(p, PHONE); last = LW.since(0, '^(들음|답) ')[-1][0]; t = now(); os.kill(k, signal.SIGSTOP); say('폰의 앱을 멎게 함', k)
-    y, z = LW.wait(t, '^물음', 60), LW.wait(t, '^떨림 lost', 90); last = max([int(re.search(r't=(\d+)', b)[1]) if b[0] == '놓' else a for a, b in LW.since(0, '^(들음|답|놓아 둔 것) ') if '묵은' not in b and (z is None or a < z[0])])      # 놓아 둔 것은 폰이 적은 때의 소식이다; time.sleep(1); shot(w, 'live-lost')
+    y, z = LW.wait(t, '^물음', 60), LW.wait(t, '^떨림 lost', 90); last = max([int(re.search(r't=(\d+)', b)[1]) if b[0] == '놓' else a for a, b in LW.since(0, '^(들음|답|놓아 둔 것) ') if '묵은' not in b and (z is None or a < z[0])]); time.sleep(1); shot(w, 'live-lost')      # 놓아 둔 것은 폰이 적은 때의 소식이다
     if check(bool(y and z), '소식이 없으면 먼저 묻고 확인 안 됨', '%s → %s' % (y, z)): check(31_000 < y[0] - last < 36_000 and 44_000 < z[0] - last < 48_500, '32초에 묻고 45초에 떨림', '%d %d' % (y[0] - last, z[0] - last))
     t = now(); os.kill(k, signal.SIGCONT); y = LW.wait(t, '^보임 (rec|end)', 60); check(bool(y), '다시 돌면 이어서 보임', y)
 
@@ -176,13 +185,6 @@ def talk(p, w):
     check(bool(y and z and s), '폰의 앱이 없어지면 물어서 깨우고 멈췄다고 보임', '%s → %s → %s' % (y, z, s)) or woke(p)
     t = now(); open_(); y = LW.wait(t, '^보임 none', 60); check(bool(y), '앱을 열면 꺼진 것을 앎', y)
 
-    # 워치 앱을 나중에 열어도 바로 보인다
-    sim('terminate', w, WATCH); time.sleep(3); until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
-    web("return N.call('start', { rid: 'w2', startAt: Date.now() - 600000, endAt: Date.now() + 2400000, until: Date.now() + 4500000, mic: '' })", 40); x = LP.wait(t, '^워치에 놓음 rec', 30); time.sleep(20)
-    # 폰의 말이 워치 앱을 화면 밖에서 먼저 켜 놓기도 한다. 앱이 앞에 나온 때부터 센다
-    t = now(); launch(w, WATCH); a, y, z = LW.wait(t, '^화면 상태 active', 60), LW.wait(t, '^보임 rec', 60), LW.wait(t, '^답 ', 60); k = LW.since(t - 30_000, '^놓아 둔 것'); time.sleep(1); shot(w, 'live-later')
-    if check(bool(x and a and y), '나중에 연 워치 앱에도 바로 보임', '%s → %s, 놓아 둔 것 %s, 답 %s' % (a, y, k, z)): check(y[0] - a[0] < 3_000, '열고 보이기까지', '%dms' % (y[0] - a[0]))
-    t = now(); web("return N.call('stop', { rid: 'w2' })"); y = LW.wait(t, '^보임 none', 30); check(bool(y), '끄면 녹음 없음', y); shot(w, 'live-none')
     say('info', web("return N.call('info')"))
 
 def always(w):
