@@ -140,5 +140,5 @@
     resume: function () { return load().then(function () { if (on() && Object.keys(out).length) return flush(); }, function () { }); }
   };
   try { g.addEventListener('online', function () { if (NG.S && NG.S.ready) CRM.resume(); }); } catch (e) { }   // 자료를 되살리는 동안에는 저장소의 값을 읽지 않는다(앱이 다 열리면 스스로 잇는다)
-  NG.F = NG.F || {}; NG.F.crm = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.crm = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -18,14 +18,14 @@
   // SOON 새 줄·지운 줄은 이만큼 뒤에 · SLOW 같은 수업이 거듭 바뀔 때 · FULL 모든 자료를 다시 뜨는 간격 · PURGE 지운 것이 있을 때 · FAIL 되지 않았을 때 다시 해 보는 간격(점점 길게)
   var TM = { SOON: 3000, SLOW: 20000, FULL: 600000, PURGE: 60000, FAIL: 30000, FAIL_MAX: 600000 };
 
-  // o = { phone: { keep(이름, blob), kept(이름) }, db, ls, mem() 이 창의 자료, set() 설정, load() 저장소에서 다시 읽기, can() 지금 사본을 만들어도 되는가, live() 수업 중인가,
+  // o = { phone: { keep(이름, blob 또는 null 지우기), kept(이름), isKept(이름) }, db, ls, mem() 이 창의 자료, set() 설정, load() 저장소에서 다시 읽기, can() 지금 사본을 만들어도 되는가, live() 수업 중인가,
   //       say(넣은 줄 수, 모두) 되살리는 중, lost(how) 저장소에만 있던 것 챙기기 → { seg 잃은 녹음 구간, ph 잃은 사진 }. how: 'open' 켜 둔 동안 지워졌다 · 'gone' 꺼진 사이에 지워졌다 · 'late' 저장되지 않은 채 꺼졌다,
   //       show() 안내가 바뀌었다, uid(), now(), tm }
   function make(o) {
     var tm = Object.assign({}, TM, o.tm || {}), now = o.now || function () { return Date.now(); };
     // KP = { id 표식, v 적은 횟수, n 마지막 사본의 번호(늘 커진다. num), dn data 의 번호, dAt 그때, b 그 크기, mb more 의 크기, at 마지막 사본의 때, q data 뒤에 바뀐 줄, purge 지운 줄이 data 에 남아 있다,
     //        full 모두 다시 뜬다(1 뜨는 것이 좋다, 2 떠야 한다: q 를 믿을 수 없다), from 이 번호까지의 사본은 못 쓴다, h 자료를 통째로 바꾸는 중, m·s 회원·수업 수, wipe 지워진 때, was 안내할 것,
-    //        f 이 번호까지의 사본에 든 것은 저장소도 모두 받았다, w 아직 어느 사본에도 들지 못한 변화가 처음 생긴 때(없으면 0) }
+    //        no 적어 둔 data 가 폰에 없다(폰을 바꿨다), f 이 번호까지의 사본에 든 것은 저장소도 모두 받았다, w 아직 어느 사본에도 들지 못한 변화가 처음 생긴 때(없으면 0) }
     var KP = { q: {} }, kv = {}, kvOk = false, on = false, ready = false, hold = false, dirty = false, q1 = null, epoch = 0, line = Promise.resolve();
     var timer = null, dueAt = 0, lastAt = 0, bad = 0, next = 0, badAll = 0, nextAll = 0, seenAt = 0, noMore = 0, base = null, told = false, why = '';   // base = 저장소가 스스로 적어 둔 f(모르면 null) · why = boot 가 false 인 까닭
 
@@ -97,8 +97,9 @@
     // out: 앱에서 나가는 참이다. 바뀐 것은 때를 기다리지 않고 바로 둔다
     function tick(out) { return inLine(function () { return step(!!out); }); }
     function any() { var c = o.mem(); return c.members.length > 0 || c.sessions.length > 0 || !!(o.set() || {}).onboarded; }
-    // 모두 다시 뜰 때가 됐나: more 가 커졌거나, 지운 줄이 data 에 남아 있다. 수업 중에는 아주 커졌을 때만
+    // 모두 다시 뜰 때가 됐나: more 가 커졌거나, 지운 줄이 data 에 남아 있다. 수업 중에는 아주 커졌을 때만. data 가 폰에 없으면 바로(되지 않는 동안에도 more 는 이어서 둔다)
     function big(t) {
+      if (KP.no) return true;
       var live = o.live(), n = Object.keys(KP.q).length;
       if (Math.abs(t - (KP.dAt || 0)) < (KP.purge && !live ? tm.PURGE : Math.max(tm.FULL, (KP.b || 0) * 0.06))) return false;
       return live ? (KP.mb || 0) > 4e6 : !!KP.purge || !!KP.full || (KP.mb || 0) > 3e5 || n > 150;
@@ -140,6 +141,8 @@
           if (!r && KP.q[ks[i]] !== DEL) { if (out) { left = true; continue; } r = await o.db.get(s, id); }   // 이 창의 목록에 아직 없으면 저장소의 것
           if (r) put[s].push(r); else del[s].push(id);
         }
+        // 저장소에서 읽는 사이에 지운 줄: 사본의 번호가 적어 둔 것(q)보다 나중이면 되살릴 때 사본에 든 줄을 믿는다. 지운 회원이 남은 채로 두면 안 된다
+        TABLES.forEach(function (x) { put[x] = put[x].filter(function (y) { if (KP.q[x + ' ' + y.id] !== DEL) return true; del[x].push(y.id); return false; }); });
         b = new Blob([JSON.stringify({ app: 'ngpt', ver: 2, n: n, at: t, kv: kvRows(), put: put, del: del })]);
         if (ep !== epoch) return;   // 만드는 사이에 자료를 통째로 바꿨다
         await send('more', b, n);
@@ -157,20 +160,23 @@
     }
     // 모든 자료. 화면이 멈추지 않게 나누어 글로 바꾼다. 그 사이에 바뀐 줄은 q1 에 모여 이어서 두는 more 에 든다
     async function full() {
-      var n = (KP.n || 0) + 1, t = now(), ep = epoch, a = ['{"app":"ngpt","ver":2,"n":' + n + ',"at":' + t + ',"kv":' + JSON.stringify(kvRows()) + ',"from":' + (KP.from || 0) + ',"del":' + JSON.stringify(dels()) + ',"put":{'], i, j, l, b;
+      var n = (KP.n || 0) + 1, t = now(), ep = epoch, a = ['{"app":"ngpt","ver":2,"n":' + n + ',"at":' + t + ',"kv":' + JSON.stringify(kvRows()) + ',"from":' + (KP.from || 0) + ',"del":' + JSON.stringify(dels()) + ',"put":{'], i, j, l, b, z = new Blob(a).size;
+      function add(x) { x = new Blob([x]); z += x.size; a.push(x); }   // 크기는 만든 그때 적어 둔다. 글을 이 창이 다 들고 있지 않게 바로 맡긴다
       q1 = {};
       try {
         for (i = 0; i < TABLES.length; i++) {
-          l = o.mem()[TABLES[i]].slice(); a.push((i ? ',' : '') + '"' + TABLES[i] + '":[');
-          for (j = 0; j < l.length; j += STEP) { a.push(new Blob([(j ? ',' : '') + JSON.stringify(l.slice(j, j + STEP)).slice(1, -1)])); await pause(); }   // 글을 이 창이 다 들고 있지 않게 바로 맡긴다
-          a.push(']');
+          l = o.mem()[TABLES[i]].slice(); add((i ? ',' : '') + '"' + TABLES[i] + '":[');
+          for (j = 0; j < l.length; j += STEP) { add((j ? ',' : '') + JSON.stringify(l.slice(j, j + STEP)).slice(1, -1)); await pause(); }
+          add(']');
         }
-        a.push('}}'); b = new Blob(a); a = l = null;
+        add('}}'); b = new Blob(a); a = l = null;
+        if (b.size !== z) throw new Error('사본을 만들지 못했습니다');   // 만드는 사이에 폰이 웹 엔진의 저장 프로세스를 꺼 토막이 사라졌다: 멀쩡한 앞의 사본과 바꾸지 않는다
         if (ep !== epoch) return;
+        if (Object.keys(q1).some(function (x) { return q1[x] === DEL; })) { q1 = null; return; }   // 만드는 사이에 지운 줄이 든 것은 두지 않는다: 지운 것은 이어서 두는 more 가 말하고, 모두는 다시 뜬다
         await send('data', b, n);
       } catch (e) { q1 = null; throw e; }
       if (ep !== epoch) return;
-      KP.dn = n; KP.dAt = KP.at = t; KP.b = b.size; KP.q = q1; q1 = null; KP.full = 0; dirty = true;   // 앞의 more 도 바로 갈아 끼운다: 지운 회원의 글이 거기 남지 않게
+      KP.dn = n; KP.dAt = KP.at = t; KP.b = b.size; KP.q = q1; q1 = null; KP.full = KP.no = 0; dirty = true;   // 앞의 more 도 바로 갈아 끼운다: 지운 회원의 글이 거기 남지 않게
       KP.purge = Object.keys(KP.q).some(function (k) { return KP.q[k] === DEL && !/^ledger /.test(k); }); save();
     }
 
@@ -340,7 +346,11 @@
         if (w.late && KP.was !== w) KP.was.late = w.late;
         if (r || (gone && had)) KP.wipe = now();
         // 이제 화면에 있는 것이 맞다. 저장하지 못하고 꺼진 것까지 적혀 있을 수 있다(동의를 다시 받았는데 저장되지 않았다)
-        TABLES.forEach(function (t) { c[t].forEach(function (y) { var k = t + ' ' + y.id; if (KP.q[k]) KP.q[k] = 1 | (t === 'members' ? flags(y) : 0); }); });
+        x = {}; TABLES.forEach(function (t) { c[t].forEach(function (y) { var k = t + ' ' + y.id; x[k] = 1; if (KP.q[k]) KP.q[k] = 1 | (t === 'members' ? flags(y) : 0); }); });
+        // 적혀 있는데 화면에 없는 줄은 어디에도 남지 못한 것이다(취소했다가 다시 한 차감이 저장되지 않고 꺼졌다): 없다고 적어, 앞의 data 에 든 옛 줄이 나중에 되살아나지 않게 한다. 수업은 그대로 둔다: 폰에 남은 그 녹음을 지우면 안 된다(unsure)
+        Object.keys(KP.q).forEach(function (k) { if (!x[k] && !/^sessions /.test(k)) KP.q[k] = DEL; });
+        // 적어 둔 대로 data 가 정말 있는가: 폰을 새것으로 바꾸면 웹 자료(이 표식까지)만 백업으로 넘어오고 사본 파일은 넘어오지 않는다
+        if (KP.dn && KP.full !== 2) { try { KP.no = (await o.phone.isKept('data')) ? 0 : 1; } catch (e) { } }
         jump();
         ready = true; KP.m = c.members.length; KP.s = c.sessions.length; save();
         dirty = true; plan(true);   // 지난번에 두지 못하고 꺼진 것이 있을 수 있다
@@ -363,7 +373,7 @@
         var ok = false; try { ok = !!(await (why === 'late' ? both() : copies())); } catch (e) { } if (ok) return false;
         KP = { id: o.uid(), v: KP.v, n: KP.n, q: {}, full: 2, wipe: now() }; jump(); KP.from = KP.n; save();
         try { await mark('kpT', 1); await mark('kpId', KP.id); } catch (e) { }   // 폰이 꽉 차 적지 못했어도, 사본을 비웠으면 다음에 열린다
-        try { await o.phone.keep('data', new Blob([])); await o.phone.keep('more', new Blob([])); } catch (e) { }
+        try { await o.phone.keep('data', null); await o.phone.keep('more', null); } catch (e) { }
         return true;
       },
       // 안내를 보았다. late: 저장하지 못했던 것을 얹었다는 안내만
@@ -379,5 +389,5 @@
   }
 
   NG.Keep = { make: make };
-  NG.F = NG.F || {}; NG.F.keep = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.keep = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

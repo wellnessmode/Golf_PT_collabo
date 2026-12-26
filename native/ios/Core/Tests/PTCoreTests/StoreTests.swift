@@ -13,6 +13,17 @@ final class StoreTests: XCTestCase {
     func ints(_ d: Data) -> [Int16] { d.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) } }
     func add(_ s: RecStore, _ rid: String, _ from: Int, _ n: Int) throws { try wave(from, n).withUnsafeBufferPointer { try s.append(rid, $0) } }
 
+    /// 폰을 켠 뒤 처음 잠금을 풀기 전에 시스템이 앱을 깨우면 기록(log)을 읽지 못한다. 그 뒤에 읽게 되면 시각이 제대로 돌아와야 한다
+    func testLogUnreadableAtFirst() throws {
+        let s = try RecStore(root: dir, piece: 16000), log = dir.path + "/a/log", f = FileManager.default
+        _ = try s.begin("a"); try s.mark("a", t: 1_000_000, k: "start"); try add(s, "a", 0, 32000); try s.mark("a", t: 1_200_000, k: "back"); try add(s, "a", 32000, 32000); s.finish("a"); _ = try s.free("a", off: 16000)
+        let want = try XCTUnwrap(s.info("a")); try f.moveItem(atPath: log, toPath: log + "x"); try f.createDirectory(atPath: log, withIntermediateDirectories: false)
+        try Data([1]).write(to: URL(fileURLWithPath: log + "/x"))
+        let t = try RecStore(root: dir, piece: 16000); XCTAssertNotNil(t.info("a"))
+        try f.removeItem(atPath: log); try f.moveItem(atPath: log + "x", toPath: log)
+        XCTAssertEqual(t.info("a")?.marks, want.marks); XCTAssertEqual(t.info("a")?.kept, want.kept); XCTAssertEqual(t.list().first?.marks, want.marks)
+    }
+
     func testRoundTripAcrossPieces() throws {
         let s = try RecStore(root: dir, piece: 1000)
         XCTAssertEqual(try s.begin("a1"), 0)

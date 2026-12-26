@@ -39,11 +39,20 @@
     p.then(end, end);
     return p;
   }
-  function connect() {
+  // iOS 26.4 까지: 폰이 웹 엔진의 저장 프로세스를 끄면, 살아 있는 이 문서의 indexedDB 는 앱을 다시 열 때까지 열리지 않는다(WebKit 309386). 새 문서의 것은 열린다: 보이지 않는 빈 틀 하나를 두고 그 안의 것을 쓴다
+  var _idb = null, _frame = null;
+  function other() {
+    try {
+      var d = g.document, f = d.createElement('iframe'), i; f.hidden = true; d.documentElement.appendChild(f); i = f.contentWindow.indexedDB;
+      if (_frame) _frame.remove(); _frame = f; _idb = i || null;
+    } catch (e) { }
+  }
+  // two: 새 문서의 것으로 한 번 더 해 보는 참이다
+  function connect(two) {
     return new Promise(function (res, rej) {
       var rq;
       setTimeout(function () { rej(new Error('저장소가 열리지 않습니다')); }, OPEN_MS);   // 폰이 끝내 답하지 않으면 다음에 다시 해 본다
-      try { rq = g.indexedDB.open(DB_NAME, VER); } catch (e) { rej(e); return; }
+      try { rq = (_idb || g.indexedDB).open(DB_NAME, VER); } catch (e) { rej(e); return; }
       rq.onupgradeneeded = function () {
         var d = rq.result;
         if (!d.objectStoreNames.contains('members')) d.createObjectStore('members', { keyPath: 'id' });
@@ -60,7 +69,7 @@
         d.onclose = function () { drop(d); };   // 폰이 연결을 끊었다: 다음에 쓸 때 다시 맺는다
         res(d);
       };
-      rq.onerror = function () { rej(rq.error || new Error('idb')); };
+      rq.onerror = function () { if (_was && !two) { other(); connect(true).then(res, rej); return; } rej(rq.error || new Error('idb')); };   // 한 번 열렸던 저장소다
       rq.onblocked = function () { rej(new Error('blocked')); };
     });
   }
@@ -220,12 +229,18 @@
     pend.forEach(function (e) { rows = rows.filter(function (r) { return keyOf(s, r) !== e.k; }); if (!e.del) rows.push(e.o); });
     return rows;
   }
+  // 이 파일을 정말 읽을 수 있는가. 폰이 웹 엔진의 저장 프로세스를 끄면 들고 있던 파일은 오류도 없이 빈 것이 된다. 8초 동안 답이 없어도 읽지 못한 것으로 본다
+  async function alive(b) {
+    var w = null;
+    try { return !!(b && (!b.slice || !b.arrayBuffer || (await Promise.race([b.slice(0, 1).arrayBuffer(), new Promise(function (r) { w = setTimeout(function () { r({}); }, GET_MS); })])).byteLength)); }
+    catch (e) { return false; } finally { clearTimeout(w); }
+  }
   var DB = NG.DB = {
     memOnly: false, failing: false, full: false, frozen: false, onWrite: null, onData: null,   // failing: 아직 저장하지 못한 것이 있다 · full: 폰 공간이 모자라서 · frozen: 다른 창이 이어받았다
     open: function () { return open().then(function () { return true; }, function () { return false; }); },
     get: function (s, id) { return tx(s, 'readonly', function (st) { return st.get(id); }); },
     all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }, LIST_MS).then(function (r) { return r || []; }); },
-    fresh: fresh,
+    fresh: fresh, alive: alive,
     put: function (s, o) { if (held(s)) return Promise.resolve(); return write({ s: s, k: o ? keyOf(s, o) : '', o: o }); },
     del: function (s, id) { if (frozen) return Promise.resolve(); return write({ s: s, k: id, del: true }); },
     freeze: function () { frozen = DB.frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },
@@ -266,5 +281,5 @@
     merge: function (put, del) { return swap(put, del || {}); },
     wipe: function () { var data = {}; STORES.forEach(function (n) { data[n] = []; }); return swap(data); }
   };
-  NG.F = NG.F || {}; NG.F.db = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.db = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

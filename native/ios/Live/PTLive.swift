@@ -34,6 +34,7 @@ struct RecCard: Widget {
                 switch c.look {
                 case .rec: CardClock(from: c.s.at, size: 15).foregroundStyle(CardColor.white).frame(width: 52)
                 case .cut: CardClock(from: c.s.cutAt ?? c.s.at, size: 15).foregroundStyle(CardColor.orange).frame(width: 46)
+                case .quiet: Text("소리 없음").font(.system(size: 13, weight: .semibold)).foregroundStyle(CardColor.orange)
                 case .lost: Text("확인").font(.system(size: 14, weight: .semibold)).foregroundStyle(CardColor.gray)
                 }
             } minimal: {

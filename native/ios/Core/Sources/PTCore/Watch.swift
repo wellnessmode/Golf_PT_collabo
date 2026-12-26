@@ -133,7 +133,8 @@ public struct Watch {
     public mutating func kept(_ x: Word, at m: Int64, wall: Int64) -> Bool {
         if let o = w, x.n <= o.n { return false }
         // 폰의 말을 직접 듣기 전까지는 두 시계가 같다고 본다. 다만 적은 때보다 앞일 수는 없다
-        if !live { off = max(wall - m, x.t - m) }
+        // 들은 말이 모두 늦게 닿은 것이었으면 시계의 차이를 작게 알고 있다. 이것이 더 일찍 닿았으면 이것으로 고친다
+        if !live { off = max(wall - m, x.t - m) } else if x.t - m > off { off = x.t - m; offs.append((m, off)) }
         take(x, max(news, min(m, x.t - off)), m); return true
     }
 
@@ -188,6 +189,7 @@ public struct Watch {
 
     /// 지금 폰에 물어볼 때인가. true 를 돌려주면 물은 것으로 친다
     public mutating func asks(at m: Int64) -> Bool {
+        if since != nil, w == nil, m - asked >= Watch.again { asked = m; return true }       // 아직 아무 말도 듣지 못했다
         guard since != nil, face(at: m) != .none, m - news >= Watch.ask, m - asked >= (face(at: m) == .lost ? 15_000 : Watch.again) else { return false }
         asked = m; return true
     }
@@ -225,6 +227,10 @@ public struct Watch {
     /// 그래서 아직 오지 않은 때의 '소식 없음'은 단정하지 않는다: 녹음 중이라고도, 폰을 확인하라고도 하지 않고 손목을 들어 보라고 한다. 들면 앱이 폰에 물어 바로 안다.
     public func look(at m: Int64, dim: Bool = false, now: Int64? = nil) -> Look {
         var f = face(at: m), l = Look()
+        // 폰의 말을 한 번도 듣지 못했다(막 깔았거나 폰이 멀다). 모르는 것을 녹음이 없다고 하지 않는다
+        if w == nil, since != nil || dim {
+            return m < hold ? Look(face: .none, big: "확인 중", mid: "폰에 묻고 있습니다", say: "확인 중. 폰에 묻고 있습니다.") : Look(face: .lost, big: "확인 안 됨", mid: "폰을 확인하세요", say: "확인 안 됨. 폰을 확인하세요.")
+        }
         guard let x = w, f != .none else { return Look(face: .none, big: "녹음 없음", mid: "폰에서 녹음을 켜면", small: "여기에 보입니다", say: "녹음 없음. 폰에서 녹음을 켜면 여기에 보입니다.") }
         if dim, f == .lost, (now ?? m) < lostAt { l.unsure = x.s == .rec; f = x.s == .cut ? .cut : .rec }      // 멈춘 채로 소식이 없으면 멈춘 것이다
         if dim, f == .back { f = .rec }                                        // 1분에 한 번만 그려서 8초짜리를 보일 수 없다

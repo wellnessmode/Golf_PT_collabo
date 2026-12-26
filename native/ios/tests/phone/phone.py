@@ -2,7 +2,8 @@
 """진짜 녹음기(Recorder · Gear · Mic.c · RecLogic · RecStore)를 흉내 낸 아이폰 위에서 돌려, 수업 중에 있을 만한 일을 겪게 한다. 소리를 잃으면 틀린 것이다.
 시뮬레이터는 화면 밖에서도 마이크를 켜게 해 주지만 아이폰은 거절한다. 그 규칙(애플의 AudioSessionTypes.h 에 적힌 것)을 fake/ 가 흉내 낸다. 진짜 아이폰은 아니므로 마지막은 폰으로 확인한다.
 맥이 없어도 된다(리눅스의 Swift 로 2~3분).
-쓰는 법: python3 native/ios/tests/phone/phone.py [상황 이름 …]      자세한 기록: native/ios/out/phone/<상황>.txt"""
+쓰는 법: python3 native/ios/tests/phone/phone.py [상황 이름 …]      자세한 기록: native/ios/out/phone/<상황>.txt
+        NG_RACE=1 을 앞에 붙이면 두 줄이 같은 값을 함께 건드리는 곳까지 찾는다(몇 배 느리다)"""
 import os, re, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__)); IOS = os.path.dirname(os.path.dirname(HERE)); OUT = os.path.join(IOS, 'out/phone'); PKG = os.path.join(OUT, 'package')
@@ -37,10 +38,13 @@ let package = Package(name: "Phone", targets: [
     .executableTarget(name: "App", dependencies: ["CAudio", "AVFAudio", "CallKit", "UIKit", "UserNotifications", "PTCore"]),
 ])
 ''')
-t = time.time(); p = subprocess.run(['swift', 'build', '-c', 'release', '--package-path', PKG], capture_output=True, text=True)
+RACE = os.environ.get('NG_RACE') == '1'; BUILD = os.path.join(PKG, '.race' if RACE else '.build'); skip = os.path.join(OUT, 'race.txt')
+t = time.time(); p = subprocess.run(['swift', 'build', '-c', 'release', '--package-path', PKG, '--scratch-path', BUILD, *(['--sanitize=thread'] if RACE else [])], capture_output=True, text=True)
 if p.returncode: sys.exit('\n'.join(x for x in (p.stdout + p.stderr).splitlines() if ' error: ' in x)[:6000] or p.stdout[-3000:] + p.stderr[-3000:])
 print(f'만드는 데 {time.time() - t:.0f}초')
 
+# fk = 흉내 낸 하드웨어의 숫자들. 상황을 만드는 줄이 아무 때나 바꾸는 것이 하는 일이다. Mark = 값을 넘겨받은 배열을 다 쓴 뒤에 주인이 그 자리에 이어 쓰는 것(Mark · Piece. Swift 가 세는 수로 차례가 지켜지는데 도구가 그 셈을 보지 못한다).
+open(skip, 'w').write('race:^fk$\nrace:PTCore4Mark\nrace:RecStoreC5Piece\n')
 # strict = 화면 밖에서는 혼자 쓰는 것으로도 켜 주지 않는다. HARD = 듣고 있는 것이 있어도 하나 더 켜는 것을 거절한다. 아이폰이 어느 쪽인지 문서로는 알 수 없어 다 해 본다.
 runs = []
 def add(name, *args, **env): runs.append((name, args, env))
@@ -60,19 +64,21 @@ for k in ('0.2', '0.4'): add(f'켜는데{k}초', 'plugged', 'lazy', START=k); ad
 for k in ('0', '0.2', '0.4'): add(f'마이크늦게바뀜-{k}', 'plugged', 'held', START=k); add(f'마이크늦게바뀜-조용히-{k}', 'plugged', 'held', 'hush', START=k); add(f'채널늦게-조용히-{k}', 'plugged', 'lazy', 'hush', START=k); add(f'채널늦게-조용히-도중-{k}', 'plug', 'lazy', 'hush', START=k)
 add('바꿔듣기-화면', 'swap'); add('새것이조용-화면', 'newdead', 'fg')
 add('도중에끔', 'stop'); add('첫소리기다리다끔', 'stop', 'mute'); add('늦은알림허용', 'notif'); add('알림거절', 'notif', 'no'); add('다른앱소리', 'video'); add('앱을밀어서끔', 'dying'); add('통화중에밀어서끔', 'dying', 'cut'); add('갑자기꺼진뒤', 'after', FIRST='crash'); add('혼자쓰다다른앱소리', 'video', 'alone')
+for n, w in (('빠짐알림', 'slip'), ('빠지고통화', 'slipcall'), ('통화중폰마이크', 'callroute'), ('잠깐빠짐', 'loose'), ('다시꽂음', 'again'), ('빠짐알림-열기', 'slipopen'), ('화면에서빠짐', 'slipseen'), ('폰마이크만', 'phoneonly'), ('소리없음', 'mute'), ('켜자마자잠금', 'locked'), ('헤드셋없어짐', 'headsetgone'), ('헤드셋대신수신기', 'headsetusb')): add(n, w, 'strict')
+add('번갈아말함', 'talk'); add('번갈아말함-잠금', 'talk', 'bg', 'strict'); add('번갈아말함-잡음', 'talk', NOISE='0.0007'); add('헤드셋돌아옴', 'headset'); add('헤드셋돌아옴-알려줌', 'headset', 'tell')
 for k in [*range(1, 25), 59, 174, 747, 3189]: add(f'마구잡이-{k}', 'chaos', SEED=str(k))      # 온갖 일이 정해진 차례로 마구 겹친다(59·174·747·3189 는 잘못을 찾아낸 차례)
 if sys.argv[1:]: runs = [r for r in runs if any(x in r[0] or x in r[1] for x in sys.argv[1:])]
 
 def go(r):
     name, args, env = r; home = os.path.join(OUT, 'home', name); shutil.rmtree(home, ignore_errors=True); os.makedirs(home)
-    def run(*a): p = subprocess.run([os.path.join(PKG, '.build/release/App'), *a], env={**os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'HROOT': home, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=200); return p.returncode, p.stdout.decode(errors='replace')
+    def run(*a): p = subprocess.run([os.path.join(BUILD, 'release/App'), *a], env={**os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'HROOT': home, **env, **({'TSAN_OPTIONS': 'suppressions=' + skip} if RACE else {})}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=200); return p.returncode, p.stdout.decode(errors='replace')
     try:
         first = run(env['FIRST'])[1] if 'FIRST' in env else ''       # 앞 이야기: 같은 폰에서 앱이 먼저 한 번 돈다
         code, text = run(*args); text = first + text
     except subprocess.TimeoutExpired as e: code, text = 'x', (e.stdout or b'').decode(errors='replace') + '\n틀림: 200초가 지나도 끝나지 않음\n'
     open(os.path.join(OUT, name + '.txt'), 'w', encoding='utf-8').write(text); return name, code, text
 bad = 0
-with ThreadPoolExecutor(len(runs) or 1) as pool:       # 거의 모두 기다리는 시간이라 나란히 돌려도 처리기를 쓰지 않는다
+with ThreadPoolExecutor(3 * os.cpu_count() if RACE else len(runs) or 1) as pool:       # 거의 모두 기다리는 시간이라 나란히 돌려도 처리기를 쓰지 않는다
     for name, code, text in pool.map(go, runs):
         end = [x for x in text.splitlines() if x.startswith('끝')]; bad += code != 0
         print(('맞음 ' if code == 0 else '틀림 ') + name + ' · ' + (end[-1][2:] if end else f'끝까지 돌지 못함({code})'))

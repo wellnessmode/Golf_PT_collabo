@@ -215,7 +215,7 @@
     perm: 'PT 앱의 마이크 사용이 꺼져 녹음이 멈췄습니다. 폰 설정에서 켜 주세요.',
     sw: '폰 전체의 마이크가 꺼져 있어 녹음이 멈췄습니다. 화면 맨 위를 쓸어내려 빠른 설정에서 마이크를 켜 주세요.',   // sw·bat: 이 앱의 허용은 켜져 있다(code)
     bat: '폰이 이 앱의 배터리 사용을 제한하고 있어 화면이 꺼진 동안 녹음이 멈췄습니다. 배터리 사용을 “제한 없음”으로 바꿔 주세요.',
-    disk: '폰의 저장 공간이 모자라 녹음이 멈췄습니다. 사진이나 동영상을 지우면 저절로 이어집니다.',
+    disk: '폰의 저장 공간이 모자라 녹음이 멈췄습니다. 사진이나 동영상을 지우고 휴지통(최근 삭제된 항목)까지 비우면 저절로 이어집니다.',   // 휴지통에 있는 동안에는 자리가 나지 않는다
     err: '녹음이 멈췄습니다. 이 줄을 눌러 녹음을 이어가세요.'
   };
   var FAIL = {
@@ -223,7 +223,7 @@
     busy: '다른 앱이 마이크를 쓰고 있습니다. 통화·녹음 앱을 닫고 다시 켜세요.',
     back: '앱이 화면에 보일 때만 녹음을 켤 수 있습니다. 이 화면에서 다시 시도하세요.',
     wait: '폰의 녹음기가 답하지 않습니다. 앱을 완전히 닫았다가 다시 여세요.',
-    disk: '폰의 저장 공간이 모자라 녹음을 시작하지 못했습니다. 사진이나 동영상을 지운 뒤 다시 시도하세요.',
+    disk: '폰의 저장 공간이 모자라 녹음을 시작하지 못했습니다. 사진이나 동영상을 지우고 휴지통(최근 삭제된 항목)까지 비운 뒤 다시 시도하세요.',
     err: '녹음을 시작하지 못했습니다. 마이크 연결과 폰의 남은 저장 공간을 확인하세요.'
   };
   var ENDED = {
@@ -239,7 +239,7 @@
     var jobs = {};      // rid(수업 id) → 폰에 남아 있는 녹음. 지금 수업의 것과, 아직 다 받지 못한 지난 수업의 것
     var clip = null, clipLeft = null, packing = null;   // 수업 녹음 중의 말로 기록
     var st = { on: false, rid: '', o: null, S: null, at: 0, lateAt: 0, sAt: 0, err: '', errC: '', startP: null, stopReq: false, bootP: null, askP: null, pt: null, log: [], gapLast: 0,
-      pref: { id: '', label: '', raw: true }, mic: '', miss: false, fell: false, lab: '', ext: false, micAt: 0, swapAt: 0,   // miss: 고른 마이크가 아니다 · fell: 그래서 폰 마이크로 녹음한다
+      pref: { id: '', label: '', raw: true }, mic: '', miss: false, fell: false, lab: '', ext: false, micAt: 0, swapAt: 0, late: '',   // miss: 고른 마이크가 아니다 · fell: 그래서 폰 마이크로 녹음한다 · late: 화면이 꺼진 동안 폰 마이크로 바뀌었다. 화면이 켜지면 다시 할 말
       cut: '', why: '', cutAt: 0, told: false, tap: false, healAt: 0, visAt: Date.now(), hidAt: 0, woke: false, backAt: 0,   // hidAt: 화면이 꺼진 때 · woke: 한참 꺼져 있다가 막 다시 켜졌다. 폰의 상태를 듣고 돌아볼 때까지
       lvAt: 0, fastTill: 0, judgeAt: 0, pk: 0, rms: 0, sndAt: 0, spAt: 0, tkAt: 0, th: 0, noSp: 0, noSpOn: false, spWant: false, silent: false, deadFrom: 0, deadOn: false, clipQ: [], clipAt: 0,
       look: 0, lookAt: 0, lookP: null, lookM: false, lookR: '', lookO: null, want: false, wBusy: false, wMore: false, wT: null, wAt: 0, devF: null, front: [], aw: null, plan: '', info: null, infoAt: 0, seen: false };
@@ -344,7 +344,7 @@
     // ---- 상태가 바뀌었을 때 ----
     function watch(S, j, n, gap) {
       if (S.rid !== st.rid || S.on !== true) { ended(S); return; }
-      var cut = S.cut || '', ch = false, vis = !hidden(), lab = String(S.label || ''), tap;
+      var cut = S.cut || '', ch = false, vis = !hidden(), lab = String(S.label || ''), tap, was, wasExt;
       if ((gap > WAKE_MS || st.woke) && j && due(j)) lookBack(j);   // 자다 깨어났거나 꺼 둔 화면을 다시 켰는데 끝날 때가 됐다: 쌓인 소리에서 수업이 언제 끝났는지, 아직 이어지는지 찾는다
       st.woke = false;
       if (gap > 12000) { st.sndAt = Math.max(st.sndAt, n); st.judgeAt = 0; st.deadFrom = 0; }   // 듣지 못한 동안은 무음으로 세지 않는다
@@ -360,10 +360,11 @@
       // 화면이 보이는데 폰이 스스로 잇지 못하고 있으면 15초마다 한 번씩 다시 잡아 보게 한다
       if (cut && vis && cut !== 'perm' && cut !== 'disk' && n - Math.max(st.cutAt, st.visAt) > 5000 && n - st.healAt > 15000) again();
       if (!cut && lab && lab !== st.lab) {
-        var was = st.lab, wasExt = st.ext; st.lab = lab; st.ext = S.ext === true;
+        was = st.lab; wasExt = st.ext; st.lab = lab; st.ext = S.ext === true;
         if (was) { logAdd('input', lab); checkMic(n - st.swapAt > 8000, wasExt); if (st.devF) { try { st.devF(); } catch (e) { } } }
         ch = true;
       }
+      if (vis && st.late) { was = st.late; st.late = ''; if (!st.ext) alertApp(was); }   // 꺼진 화면에 띄운 말은 아무도 보지 못했다: 아직 폰 마이크로 듣고 있으면 다시 말한다
       if (st.miss && vis && n - st.micAt > 10000) micAgain();
       if (!cut) judge(S, n, vis);
       if (j && j.gapNew) { j.gapNew = false; ch = true; }
@@ -427,11 +428,14 @@
     async function pick() { var w = wanted(await micList()); return w ? w.id : ''; }
     // 마이크가 바뀌었다: 고른 마이크가 맞는지 다시 보고 알린다
     async function checkMic(tell, wasExt) {
-      var l = await micList(), c = l.filter(function (x) { return x.cur; })[0], w = wanted(l), was = st.fell, missed = st.miss;
+      var l = await micList(), c = l.filter(function (x) { return x.cur; })[0], w = wanted(l), was = st.fell, missed = st.miss, k;
       if (!st.on) return;
       st.miss = chosen(w) && !(w && c ? w.id === c.id : w ? w.label === st.lab : st.pref.label && st.pref.label === st.lab);
       st.fell = st.miss && !(c ? c.ext : st.ext);
-      if (tell) alertApp(st.fell && !was ? 'fell' : missed && !st.miss ? 'micback' : st.ext && !wasExt ? 'extmic' : 'changed');
+      if (tell) {
+        k = st.fell && !was ? 'fell' : missed && !st.miss ? 'micback' : st.ext && !wasExt ? 'extmic' : 'changed';
+        st.late = hidden() && !st.ext && (k === 'fell' || k === 'changed') ? k : ''; alertApp(k);
+      }
       emit();
     }
     // 고른 마이크가 다시 꽂혔으면 그쪽으로 돌아간다
@@ -979,20 +983,28 @@
       try {
         for (; !end; o += n) {
           n = Math.min(PART, blob.size - o); end = o + n >= blob.size;
-          await call('save', { name: name, type: blob.type || 'application/octet-stream', off: o, b64: n ? await b64Of(blob.slice(o, o + n)) : '', end: end }, end ? 0 : READ_WAIT); if (!end) await pause();
+          await call('save', { name: name, type: blob.type || 'application/octet-stream', off: o, b64: await b64Of(blob, o, n), end: end }, end ? 0 : READ_WAIT); if (!end) await pause();
         }
         return true;
       } catch (e) { if (e && e.code === 'cancel') return false; throw e; }
     };
 
     // 자료의 사본을 웹 저장소 밖(앱의 자기 파일)에 두고 읽는다. 언제 두고 언제 되살리는지는 app.js 가 정한다
-    function b64Of(blob) { return new Promise(function (ok, no) { var f = new FileReader(); f.onload = function () { ok(String(f.result).replace(/^[^,]*,/, '')); }; f.onerror = function () { no(f.error || new Error('read')); }; f.readAsDataURL(blob); }); }
+    // 폰이 웹 엔진의 저장 프로세스를 끄면 들고 있던 파일은 오류 없이 빈 것이 된다: 읽은 길이까지 맞아야 넘긴다
+    async function b64Of(blob, o, n) {
+      var x = !n ? '' : await new Promise(function (ok, no) { var f = new FileReader(); f.onload = function () { ok(String(f.result).replace(/^[^,]*,/, '')); }; f.onerror = function () { no(f.error || new Error('read')); }; f.readAsDataURL(blob.slice(o, o + n)); });
+      if (x.length !== 4 * Math.ceil(n / 3)) throw new Error('파일을 읽지 못했습니다'); return x;
+    }
+    // blob 이 null 이면 그 사본을 지운다. 빈 파일은 받지 않는다(폰은 0바이트를 지우라는 말로 듣는다)
     R.keep = async function (name, blob) {
-      for (var o = 0, n, end; !end; o += n) {
-        n = Math.min(PART, blob.size - o); end = o + n >= blob.size;
-        await call('keep', { name: name, off: o, b64: n ? await b64Of(blob.slice(o, o + n)) : '', end: end }, READ_WAIT); await pause();
+      var o = 0, all = blob ? blob.size : 0, n, end; if (blob && !all) throw new Error('빈 사본입니다');
+      for (; !end; o += n) {
+        n = Math.min(PART, all - o); end = o + n >= all;
+        await call('keep', { name: name, off: o, b64: await b64Of(blob, o, n), end: end }, READ_WAIT); await pause();
       }
     };
+    // 둔 사본이 정말 있는가. 첫 한 바이트만 물어본다
+    R.isKept = async function (name) { try { await call('kept', { name: name, off: 0, len: 1 }, SHORT); return true; } catch (e) { if (e && e.code === 'gone') return false; throw e; } };
     // { at 둔 때, blob }. 둔 것이 없으면 null
     R.kept = async function (name) {
       var a = [], o = 0, x, b;
@@ -1019,5 +1031,5 @@
     return R;
   }
   try { if (g.NGNative && Number(g.NGNative.v) >= 1 && typeof g.NGNative.call === 'function' && NG.Rec && !NG.Rec.native) NG.Rec = make(g.NGNative, NG.Rec); } catch (e) { try { g.console.error(e); } catch (e2) { } }
-  NG.F = NG.F || {}; NG.F.recnative = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.recnative = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

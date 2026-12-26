@@ -184,9 +184,7 @@ final class WebScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKD
     }
     func downloadDidFinish(_ d: WKDownload) {
         guard let f = files.removeValue(forKey: ObjectIdentifier(d)) else { return }
-        let v = UIActivityViewController(activityItems: [f], applicationActivities: nil)
-        v.completionWithItemsHandler = { _, _, _, _ in Files.sweep([f]) }
-        top.present(v, animated: true)
+        top.give([f])
     }
     func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) {
         files.removeValue(forKey: ObjectIdentifier(d))

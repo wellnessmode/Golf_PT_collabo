@@ -46,6 +46,16 @@ final class SoundTests: XCTestCase {
         XCTAssertEqual(mix(m, zero, one).last!, 0.4, accuracy: 0.21)               // 둘 다 조용하던 뒤에는 앞의 몫을 쓴다
     }
 
+    /// 두 사람이 3초씩 번갈아 말할 때 말머리가 빠지지 않는다(짧은 대답은 말머리가 전부다)
+    func testTurnsAreHeard() {
+        let m = Mixer(); var k = 0
+        for turn in 0 ..< 6 { for p in 0 ..< 300 {
+            let l = (0 ..< 480).map { Float(sin(2 * Double.pi * 500 * Double(k + $0) / 48000)) }; k += 480
+            let loud = l.map { $0 * 0.2 }, low = l.map { $0 * 0.0002 }, o = turn % 2 == 0 ? mix(m, loud, low) : mix(m, low, loud)
+            if p >= 10 { let rms = (o.reduce(0) { $0 + $1 * $1 } / 480).squareRoot(); if rms < 0.05 { XCTFail("\(turn)번째 사람이 말한 지 \(p * 10)ms 뒤의 크기 \(rms)"); break } }
+        } }
+    }
+
     func testMeterAndLevels() {
         let m = Meter(); m.since(500)
         let quiet = [Int16](repeating: 10, count: 16_000), loud = [Int16](repeating: 16_384, count: 1600), zero = [Int16](repeating: 0, count: 4000)

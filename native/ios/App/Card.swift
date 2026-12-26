@@ -1,8 +1,8 @@
 import ActivityKit
 import Foundation
 
-/// 카드에 보일 것(ms). end·cutAt 은 없으면 0. until = 이때까지 고치지 못해도 "확인 안 됨"으로 바꾸지 않는다(0 이면 짧게)
-struct CardFace: Equatable { var at: Double, end: Double, cutAt: Double, now: Double, until: Double }
+/// 카드에 보일 것(ms). end·cutAt 은 없으면 0. quiet = 소리가 들어오지 않는다. until = 이때까지 고치지 못해도 "확인 안 됨"으로 바꾸지 않는다(0 이면 짧게)
+struct CardFace: Equatable { var at: Double, end: Double, cutAt: Double, quiet: Bool, now: Double, until: Double }
 
 /// 잠금 화면·다이내믹 아일랜드·애플워치 스마트 스택에 뜨는 "녹음 중" 카드.
 /// 시계는 카드가 스스로 세므로 자주 고치지 않는다. 고칠 때마다 "이때까지 소식이 없으면 확인 안 됨"(staleDate)을 뒤로 미룬다.
@@ -45,7 +45,7 @@ final class Card {
     private func put(_ f: CardFace) async {
         func date(_ ms: Double) -> Date? { ms > 0 ? Date(timeIntervalSince1970: ms / 1000) : nil }
         let left = f.end > f.now ? Int(((f.end - f.now) / 60_000).rounded(.up)) : nil
-        let s = CardAttributes.ContentState(at: date(f.at) ?? Date(), end: date(f.end), cutAt: date(f.cutAt), left: left)
+        let s = CardAttributes.ContentState(at: date(f.at) ?? Date(), end: date(f.end), cutAt: date(f.cutAt), left: left, quiet: f.quiet ? true : nil)
         let short = f.until == 0, c = ActivityContent(state: s, staleDate: date(f.until) ?? Date().addingTimeInterval(Card.stale), relevanceScore: 100)
         if let a = now {
             // 손으로 치운 카드는 이번 녹음 동안 다시 띄우지 않는다

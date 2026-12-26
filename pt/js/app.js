@@ -790,11 +790,16 @@
       if (bad) onRecState();
     }, function () { it.tf = true; saveLater(); onRecState(); });
   }
+  async function putAgain(it) {
+    if (await readable(it)) { keepAudio(it); return; }
+    var i = Q.items.indexOf(it); if (lockLost) return;
+    if (i >= 0 && lostFile(it)) { Q.items.splice(i, 1); vanish(it); } else saveLater();
+  }
   // 녹음 구간과 그 글만 여기서 다시 넣는다. 그 밖의 것(수업·차감·회원·사진)은 db.js 가 저장될 때까지 다시 쓴다.
   function saveLater() { if (!Q.saveT) Q.saveT = setTimeout(saveAgain, 10000); }
   function saveAgain() {
     Q.saveT = null; if (lockLost) return;
-    Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []).forEach(function (x) { if (x.sv === -1) keepAudio(x); });
+    Q.items.concat(Q.chk, Q.cur ? [Q.cur] : []).forEach(function (x) { if (x.sv === -1) putAgain(x); });
     Q.txt.slice().forEach(function (x) { if (x.tf) keepText(x); });
   }
   // 지금 녹음이나 수업 기록을 이 폰에 저장하지 못하고 있는가(녹음 줄에 계속 띄운다)
@@ -845,13 +850,22 @@
     if (now >= up.at) { up.n = Math.min(up.n + 1, UP_MIN.length - 1); up.at = now + UP_MIN[up.n] * 60000; goOn(); }
     else if (back) goOn();
   }
-  // 저장해 둔 녹음 파일을 읽을 수 있는가. 앱이 오래 떠 있으면 파일이 읽히지 않을 때가 있어, 그때는 저장소에서 다시 꺼내 본다.
+  // 녹음 파일을 읽을 수 있는가. 앱이 오래 떠 있으면 들고 있던 파일이 읽히지 않을 때가 있어, 그때는 저장소에서 다시 꺼내 본다. gone = 저장소를 읽었는데 거기에도 없던 횟수(잇달아)
   async function readable(it) {
-    async function one(b) { try { return !!(b && (!b.slice || !b.arrayBuffer || (await Promise.race([b.slice(0, 1).arrayBuffer(), wait(8000, {})])).byteLength)); } catch (e) { return false; } }
-    if (await one(it.blob)) return true;
-    var row = null; try { row = await DB.get('audio', it.id); } catch (e) { }
-    if (row && await one(row.blob)) { it.blob = row.blob; return true; }
+    if (await DB.alive(it.blob)) { it.gone = 0; return true; }
+    var row; try { row = (await DB.get('audio', it.id)) || null; } catch (e) { return false; }   // 저장소를 아직 열지 못한다: 거기에 있는지 모른다
+    if (row && await DB.alive(row.blob)) { it.blob = row.blob; it.gone = 0; return true; }
+    it.gone = row ? 0 : (it.gone || 0) + 1;
     return false;
+  }
+  // 읽히지 않는 구간을 더 들고 있을 까닭이 없는가: 설치형 앱에서 아직 저장되지 않은 것(소리는 폰에 있다), 세 번 보아도 저장소에 없는 것
+  function lostFile(it) { return !!it.kept || it.gone > 2; }
+  // 저장하기 전에 파일이 사라진 구간을 놓는다. 폰이 웹 엔진의 저장 프로세스를 끄면 그렇게 된다. 설치형 앱이면 폰에서 다시 받고(sttRe 는 그래서 두 번 센 구간 번호), 웹이면 받아쓰지 못한 구간으로 센다
+  function vanish(it) {
+    var s = M.session(it.sessionId);
+    if (!it.kept) lose(it);
+    else { if (s) { s.sttRe = (s.sttRe || 0) + 1; M.touchSession(s); } kept(it, false); DB.del('audio', it.id).catch(function () { }); }
+    onRecState(); autoSweep();
   }
   // 남은 공간을 물어 상한(Q.max)을 정한다. 알려 주지 않는 브라우저에서는 기본값 그대로
   async function roomCheck() {
@@ -993,7 +1007,10 @@
     Q.busy = true; Q.last = now;
     var it = Q.items.splice(ix, 1)[0], got = false; Q.cur = it;
     try {
-      if (it.net && !(await readable(it))) { var ue = new Error('보관한 녹음 구간 하나를 읽지 못했습니다. 다음 구간을 먼저 받아쓰고 다시 해 봅니다.'); ue.net = true; throw ue; }
+      if (!(await readable(it)) && !lockLost) {   // 이대로 보내면 빈 것이 간다
+        if (lostFile(it)) { S.sttErr = ''; Q.cur = null; Q.busy = false; vanish(it); later(50); return; }
+        var ue = new Error('보관한 녹음 구간 하나를 읽지 못했습니다. 다음 구간을 먼저 받아쓰고 다시 해 봅니다.'); ue.net = true; throw ue;
+      }
       if (lockLost || !M.session(it.sessionId)) throw new Error('보내지 않음');   // 파일을 읽는 사이에 수업을 지웠거나 동의를 철회했다
       var r = sttRes(await AI.stt(it.blob, { eng: it.eng, ms: sndMs(it.info), stop: function () { return lockLost || gone(it); } }));
       if (lockLost) { Q.cur = null; Q.busy = false; return; }   // 다른 창이 이어받았다: 조각은 저장소에 남아 그 창이 처리한다
@@ -1470,17 +1487,17 @@
       for (i = 0; i < l.length; i++) {
         it = l[i];
         // 저장소에서 꺼낸 소리는 저장소와 함께 없어졌을 수 있다: 읽히는 것만 새로 담는다
-        try { b = await new Response(it.blob).arrayBuffer(); if (queued(it)) { it.blob = new Blob([b], { type: it.blob.type }); keepAudio(it); } }
+        try { b = await new Response(it.blob).arrayBuffer(); if (!b.byteLength || b.byteLength !== it.blob.size) throw new Error('빈 파일'); if (queued(it)) { it.blob = new Blob([b], { type: it.blob.type }); keepAudio(it); } }
         catch (e) {
           if (it === Q.cur || !queued(it)) continue;
-          [Q.items, Q.chk].forEach(function (q) { var k = q.indexOf(it); if (k >= 0) q.splice(k, 1); }); lose(it); seg++;
+          [Q.items, Q.chk].forEach(function (q) { var k = q.indexOf(it); if (k >= 0) q.splice(k, 1); }); if (!it.kept) seg++; vanish(it);
         }
       }
     } else if (how === 'gone') {
       (await DB.all('audio')).forEach(function (r) { have[r.sessionId] = (have[r.sessionId] || 0) + 1; });
       S.sessions.forEach(function (s) {
         if (s.imp || now - (s.endAt || s.startAt) > AUDIO_KEEP + 86400000) return;
-        var n = (s.seq || 0) - (s.sttOk || 0) - (s.sttBad || 0) - (s.sttDead || 0) - (s.sttLost || 0) - (have[s.id] || 0);
+        var n = (s.seq || 0) - (s.sttOk || 0) - (s.sttBad || 0) - (s.sttDead || 0) - (s.sttLost || 0) - (s.sttRe || 0) - (have[s.id] || 0);
         if (n > 0) { s.sttLost = (s.sttLost || 0) + n; seg += n; M.touchSession(s); }
       });
     }
@@ -3096,6 +3113,10 @@
     r.phase = 'stt'; r.err = ''; ui.recapBlob = { sid: r.sid, blob: blob };
     if (ui.recapS === r) recapRefresh();
     function drop() { if (ui.recapBlob && ui.recapBlob.blob === blob) ui.recapBlob = null; }
+    if (!(await DB.alive(blob))) {   // 들고 있던 녹음이 사라졌다: 빈 것을 보내지 않는다
+      drop(); r.phase = 'idle'; r.err = '방금 녹음이 폰에서 지워졌습니다. 다시 눌러 말하거나 아래 칸에 글로 적어 주세요.';
+      if (ui.recapS === r) recapRefresh(); return;
+    }
     try {
       var rs = M.session(r.sid), t = plainTx(sttRes(await AI.stt(blob, { eng: rs ? sttEng(M.member(rs.memberId)) : 'groq' })).text);
       drop();
@@ -4673,6 +4694,6 @@
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
     prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed, kpTick: kpTick, kp: function () { return kp; } };
-  NG.F = NG.F || {}; NG.F.app = '2.2.0';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
+  NG.F = NG.F || {}; NG.F.app = '2.2.1';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);
