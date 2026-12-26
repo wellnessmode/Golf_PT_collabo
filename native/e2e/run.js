@@ -25,7 +25,8 @@ const PHONE = {
     // 화면 쪽 프로세스만 꺼진다(메모리가 모자랄 때처럼). 녹음기는 다른 프로세스다. adb root 를 해 두어야 한다
     close: () => { const p = adb('shell', 'pidof', APP).split(/\s+/)[0]; adb('shell', 'kill', '-9', p); return '프로세스 ' + p; },
     reopen: () => { adb('shell', 'am', 'start', '-W', '-n', ACT, '-d', BASE + '/pt/'); },
-    shot: (f) => { adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', f); }
+    shot: (f) => { adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', f); },
+    small: (f, to) => sh('ffmpeg', ['-loglevel', 'error', '-y', '-i', f, '-vf', 'scale=36:-2', to])
   },
   ios: {
     open: () => { sim('privacy', UDID, 'grant', 'microphone', APP); sim('terminate', UDID, APP); sim('launch', UDID, APP, '-ngURL', BASE + '/__start', '-ngSynth', '1'); },   // GitHub 의 맥에는 마이크가 없다: 소리의 내용만 정해진 것으로 바꾼다
@@ -33,7 +34,8 @@ const PHONE = {
     show: () => { sim('launch', UDID, APP); },
     close: () => sim('terminate', UDID, APP),
     reopen: () => { sim('launch', UDID, APP, '-ngURL', BASE + '/pt/', '-ngSynth', '1'); },
-    shot: (f) => { sim('io', UDID, 'screenshot', f); }
+    shot: (f) => { sim('io', UDID, 'screenshot', f); },
+    small: (f, to) => sh('sips', ['--resampleWidth', '36', f, '--out', to])
   }
 }[os] || (process.env.E2E_PHONE && require(process.env.E2E_PHONE)({ BASE, os }));   // 이 시험을 폰 없이 돌려 볼 때만 쓰는 자리
 if (!PHONE) { console.error('android 또는 ios 를 적으세요'); process.exit(2); }
@@ -59,6 +61,8 @@ function ticks(dir) {
   const until = async (fn, ms, what) => { const end = Date.now() + ms; for (;;) { let s = null; try { s = await st(); } catch (e) { } const v = s && fn(s); if (v) return v; if (Date.now() > end) throw new Error(ms / 1000 + '초를 기다려도 오지 않음: ' + what + ' · 마지막 상태 ' + JSON.stringify(s && s.last)); await wait(500); } };
   const heard = (k) => (s) => s.says.find((x) => x.k === k), bad = (s) => { const f = s.says.find((x) => x.k === 'fail'); if (f) throw new Error('화면에서 실패: ' + JSON.stringify(f)); return null; };
   const shot = (n) => { try { PHONE.shot(path.join(OUT, os + '-' + n + '.png')); } catch (e) { } };
+  // 넘어진 때의 그림은 글자를 읽을 수 없게 줄여서만 남긴다. 작업 기록은 누구나 볼 수 있고, 그때 앱이 시험 주소가 아니라 진짜 주소를 열고 있으면 로그인 화면에 사람 이름이 보인다
+  const stuck = () => { const fs = require('fs'), f = path.join(OUT, os + '-fail.png'), t = path.join(OUT, 'fail-small.png'); shot('fail'); try { PHONE.small(f, t); } catch (e) { } fs.rmSync(f, { force: true }); if (fs.existsSync(t)) fs.renameSync(t, f); };
   try {
     await until((s) => s.now, 10000, '시험 서버'); PHONE.open();
     const r = await until((s) => heard('ready')(s) || bad(s), 90000, '앱 첫 화면'); ok(r.nat, '수업일지 화면이 앱의 녹음기를 알아본다', r.ua);
@@ -93,7 +97,7 @@ function ticks(dir) {
     PHONE.hide(); await wait(6000); PHONE.show(); await go('wipe'); const w = await until((x) => heard('wiped')(x) || bad(x), 90000, '저장소 비우기');
     if (ok(w.at > 0, '회원·수업 자료의 사본을 폰 안에 두었다', w)) { const b = await until((x) => x.says.find((y) => y.k === 'ready' && y.rt > w.rt) || bad(x), 60000, '비운 뒤 첫 화면'); await wait(1500); shot('kept'); ok(b.was && b.members === w.members && b.sessions === w.sessions && b.left === w.left, '웹 저장소가 지워져도 회원·수업·남은 회차가 되살아난다', [w.members, w.sessions, w.left, b.members, b.sessions, b.left]); }
     ok(!s.complaints.length, '저장 서버 흉내가 본 잘못된 요청이 없다', s.complaints); const err = (await st()).says.filter((x) => x.k === 'error'); ok(!err.length, '화면에 오류가 없다', err);
-  } catch (e) { failed++; console.log('  FAIL 멈춤: ' + e.message); shot('fail'); }
+  } catch (e) { failed++; console.log('  FAIL 멈춤: ' + e.message); stuck(); }
   srv.kill(); if (mic) mic.kill();
   console.log((failed ? 'FAILED ' : 'PASSED ') + os + ' · ' + total + ' checks, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
