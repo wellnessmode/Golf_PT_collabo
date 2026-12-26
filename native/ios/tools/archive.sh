@@ -19,5 +19,5 @@ for p in "$app" "$app/PlugIns/PTLive.appex" "$app/Watch/PTWatch.app"; do
   echo "$(plutil -extract CFBundleIdentifier raw "$p/Info.plist") $(plutil -extract CFBundleShortVersionString raw "$p/Info.plist") ($(plutil -extract CFBundleVersion raw "$p/Info.plist"))"
 done
 # 시험 도구와 시험용 주소는 출시판에 없어야 한다
-if grep -rqa "ngSynth\|localhost" "$app"; then echo "출시판에 시험 도구가 들어 있습니다"; exit 1; fi
+if grep -rqa "ngSynth\|ngFace\|localhost" "$app"; then echo "출시판에 시험 도구가 들어 있습니다"; exit 1; fi
 echo "여는 곳: $(plutil -extract WKAppBoundDomains json -o - "$app/Info.plist")"

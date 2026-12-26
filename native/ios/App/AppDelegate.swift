@@ -8,6 +8,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         Notes.setup(); Waker.setup()
         Files.sweepAll()
         _ = Recorder.shared
+        Wrist.shared.begin()                       // 워치가 물으면 시스템이 앱을 화면 밖에서 켠다. 그때도 여기서 이어야 답할 수 있다
         Phone.info { _ in }                        // 오래 걸릴 수 있는 것을 미리 알아 둔다
         #if DEBUG
         Probe.shared.begin()
@@ -19,7 +20,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         c.delegateClass = SceneDelegate.self
         return c
     }
-    func applicationWillTerminate(_ app: UIApplication) { Recorder.shared.dying() }
+    func applicationWillTerminate(_ app: UIApplication) { Recorder.shared.dying(); Wrist.shared.flush() }
 }
 
 /// 녹음의 기간(3일)이 끝날 때쯤 앱을 잠깐 깨워 지우게 한다.

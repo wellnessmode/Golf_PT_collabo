@@ -34,7 +34,7 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
             let k = UNMutableNotificationContent()
             k.title = n.title; k.body = n.body; k.sound = .default
             k.interruptionLevel = .timeSensitive; k.relevanceScore = 1
-            k.threadIdentifier = "rec"
+            k.threadIdentifier = "rec"; k.userInfo = ["id": id]      // 워치로 넘어간 알림이 어느 것인지 워치 앱이 알아본다(Hub)
             let left = when.timeIntervalSinceNow, t = after > 0 && left > 0.1 ? UNTimeIntervalNotificationTrigger(timeInterval: left, repeats: false) : nil
             c.add(UNNotificationRequest(identifier: id, content: k, trigger: t)) { e in
                 q.async { if e == nil, no { bad = ""; Log.note("알림 예약됨") }; no = e != nil }

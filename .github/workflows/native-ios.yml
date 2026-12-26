@@ -68,9 +68,10 @@ jobs:
           t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground"; m=5; f=0
           if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; f=1; fi
           if printf '%s' "$MSG" | grep -q '\[long\]'; then m=50; if [ "$f" = 0 ]; then t="PTUITests/BackgroundTests"; fi; fi
+          w=0; if printf '%s' "$MSG" | grep -q '\[watch\]'; then t=""; w=1; fi
           only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
           if [ -n "$only" ]; then t=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
-          echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "NG_FULL=$f" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분"
+          echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "NG_FULL=$f" >> "$GITHUB_ENV"; echo "NG_WATCH=$w" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분 · 워치 $w"
       - name: 계산 꾸러미 시험(저장, 끊김, 알림 글, 주소)
         run: swift test --package-path native/ios/Core 2>&1 | grep -E "error|warning|NG |Executed|failed" | head -60
       - name: 시험판 만들기(아이폰 앱 · 카드 · 워치 앱)
@@ -89,12 +90,14 @@ jobs:
           python3 native/ios/tools/export.py 0000000000 export out/export.plist
           xcodebuild -exportArchive -archivePath out/PTLog.xcarchive -exportOptionsPlist out/export.plist -exportPath out/ipa 2>&1 | grep -E "error|\*\*" | sort -u | head -12 || true
       - name: 시뮬레이터 켜고 앱 넣기
+        if: env.TESTS != ''
         run: |
           system_profiler SPAudioDataType | sed -n 1,40p
           sudo mdutil -a -i off > /dev/null 2>&1 || true       # 맥의 찾기 색인은 시험에 필요 없다
           bash native/ios/tools/sim.sh boot a
           bash native/ios/tools/sim.sh ready a native/ios/build/Build/Products 8088
       - name: 시뮬레이터 시험
+        if: env.TESTS != ''
         run: bash native/ios/tools/sim.sh test a native/ios/build/Build/Products 8088 $TESTS
       - name: 진짜 수업일지 화면으로 수업 하나(흉내 서버)
         if: env.NG_FULL == '1' && !cancelled()
@@ -110,10 +113,19 @@ jobs:
           for f in out/e2e/*.png; do [ -f "$f" ] || continue
             sips -s format jpeg -s formatOptions 60 --resampleHeight 1100 "$f" --out "${f%.png}.jpg" > /dev/null; bash native/tools/logfile.sh "${f%.png}.jpg" "e2e-$(basename "${f%.png}").jpg"; done
           exit $code
+      - name: 짝지은 아이폰·애플워치 시뮬레이터에서 워치 앱 시험
+        if: env.NG_WATCH == '1' && !cancelled()
+        env:
+          NG_EXPLORE: '1'
+        run: |
+          xcrun simctl shutdown all || true          # 맥의 기억이 모자라 셋을 함께 켜지 못한다
+          python3 native/ios/tests/watch.py native/ios/build/Build/Products out/watch 8090
       - name: 결과
         if: always()
         run: |
           [ ! -f out/a/test.log ] || bash native/ios/tools/sim.sh show a
+          for f in out/watch/*.png; do [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 75 "$f" --out "${f%.png}.jpg" > /dev/null; bash native/tools/logfile.sh "${f%.png}.jpg" "watch-$(basename "${f%.png}").jpg"; done
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head
       - id: done                     # 앞의 것이 모두 되었을 때만 여기까지 온다
         run: echo ok=1 >> "$GITHUB_OUTPUT"

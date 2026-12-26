@@ -68,6 +68,8 @@ targets:
     sources:
       - path: Watch
         excludes: ["*.plist"]
+    dependencies:
+      - package: PTCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: kr.nationalgym.pt.watchkitapp

@@ -9,7 +9,10 @@ final class WebTests: Base {
         let ua = try js("return navigator.userAgent") as? String ?? ""; say("사용자 에이전트 " + ua)
         XCTAssertTrue(ua.contains("Mobile/15E148 NGPT/1.0.0")); XCTAssertTrue(ua.contains("AppleWebKit"))
         let i = try js("return N.call('info')") as? [String: Any] ?? [:]; say("info " + String(data: try JSONSerialization.data(withJSONObject: i, options: .sortedKeys), encoding: .utf8)!)
-        XCTAssertEqual(i["mic"] as? String, "ok"); XCTAssertTrue(["ask", "ok"].contains(i["notif"] as? String ?? "")); XCTAssertTrue(i["watch"] is NSNull)
+        XCTAssertEqual(i["mic"] as? String, "ok"); XCTAssertTrue(["ask", "ok"].contains(i["notif"] as? String ?? ""))
+        // 짝지은 워치가 없는 폰이다. 워치와 잇는 일은 앱이 뜬 조금 뒤에 되고, 그 전에는 아직 모른다고 한다(없는 것)
+        var w: [String: Any]?; for _ in 0..<40 { w = try js("return (await N.call('info')).watch || null") as? [String: Any]; if w != nil { break }; rest(0.5) }
+        XCTAssertEqual(w?["pair"] as? Bool, false); XCTAssertEqual(w?["app"] as? Bool, false)
         XCTAssertGreaterThan((i["free"] as? NSNumber)?.doubleValue ?? 0, 1e9); say("info 가 걸린 시간 \(try js("var t = Date.now(); await N.call('info'); return Date.now() - t"))ms")
         say("마이크 \(try js("return N.call('mics')"))".replacingOccurrences(of: "\n", with: ""))
         let r = try js("""

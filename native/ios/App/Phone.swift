@@ -15,7 +15,7 @@ enum Phone {
         AVAudioApplication.requestRecordPermission { done($0) }
     }
 
-    /// 워치 상태 {pair, app, seen}. 워치 연결을 만들 때 채운다. 빈 것 = 워치 없음, nil = 아직 모름(그동안 웹 화면은 "확인 중"이라고 하고 다시 묻는다)
+    /// 워치 상태 {pair, app, seen}. 채우는 것은 Wrist 다. 빈 것 = 워치를 쓸 수 없는 기기, nil = 아직 모름(그동안 웹 화면은 "확인 중"이라고 하고 다시 묻는다)
     static var watch: () -> [String: Any]? = { [:] }
 
     /// 폰에 남은 저장 공간(바이트). 필요하면 시스템이 스스로 비워 주는 자리까지 센 값이다: 폰 설정에 보이는 것과 같고, 그것까지 모자랄 때만 사람이 지워야 한다. 모르면 nil

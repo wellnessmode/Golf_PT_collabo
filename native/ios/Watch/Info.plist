@@ -28,5 +28,7 @@
 	<true/>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>kr.nationalgym.pt</string>
+	<key>WKSupportsLiveActivityLaunchAttributeTypes</key>
+	<array/>
 </dict>
 </plist>
