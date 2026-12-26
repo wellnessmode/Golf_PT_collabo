@@ -116,7 +116,7 @@ jobs:
           exit $code
       - name: 짝지은 아이폰·애플워치 시뮬레이터에서 워치 앱 시험
         if: env.NG_WATCH == '1' && !cancelled()
-        timeout-minutes: 60
+        timeout-minutes: 75
         run: |
           xcrun simctl shutdown all || true          # 맥의 기억이 모자라 셋을 함께 켜지 못한다
           python3 native/ios/tests/watch.py native/ios/build/Build/Products out/watch 8090

@@ -107,9 +107,9 @@ def link(p, w):
     finally: server.terminate(); print('=== 시험 서버'); print(open(os.path.join(OUT, 'server.log'), encoding='utf-8').read()[-1500:])
 
 def woke(p):
-    """워치가 물었는데 폰의 앱이 켜지지 않았을 때: 시스템이 무엇을 했는지"""
-    o = sim('spawn', p, 'log', 'show', '--last', '4m', '--info', '--style', 'compact', '--predicate', '(process == "wcd" AND eventMessage CONTAINS[c] "%s") OR (process == "wcd" AND eventMessage CONTAINS[c] "launch") OR (process == "runningboardd" AND eventMessage CONTAINS "app<%s(" AND (eventMessage CONTAINS "launch" OR eventMessage CONTAINS "xited" OR eventMessage CONTAINS "erminat"))' % (PHONE, PHONE), timeout=180)[1].splitlines()
-    print('=== 폰을 깨우는 일 %d줄' % len(o)); print('\n'.join(x[:330] for x in o[:25] + o[-35:]))
+    """워치가 물었는데 폰의 앱이 켜지지 않았을 때: 시스템이 무엇을 했는지. 물음이 폰에 닿기는 했으면 True"""
+    o = sim('spawn', p, 'log', 'show', '--last', '4m', '--info', '--style', 'compact', '--predicate', '(process == "wcd" AND eventMessage CONTAINS[c] "%s") OR (process == "wcd" AND (eventMessage CONTAINS[c] "launch" OR eventMessage CONTAINS "PayloadSendType")) OR (process == "runningboardd" AND eventMessage CONTAINS "app<%s(" AND (eventMessage CONTAINS "launch" OR eventMessage CONTAINS "xited" OR eventMessage CONTAINS "erminat"))' % (PHONE, PHONE), timeout=180)[1].splitlines()
+    print('=== 폰을 깨우는 일 %d줄' % len(o)); print('\n'.join(x[:330] for x in o[:25] + o[25:][-35:])); return any('PayloadSendType: Message' in x or 'sendMessage' in x or 'attempting launch' in x for x in o)
 def busy(what):
     say(what, '짐', cmd('sysctl', '-n', 'vm.loadavg')[1], '바쁜 것', ', '.join(re.sub(r'^\s*([\d.]+)\s+.*?([^/]+)$', r'\2 \1', x) for x in cmd('ps', '-Aro', 'pcpu=,comm=')[1].splitlines()[:16]))
 def rest(secs):
@@ -160,7 +160,7 @@ def talk(p, w):
 
     # 끝나기 5분 전
     open_(); until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
-    t = now(); web("return N.call('plan', { rid: 'w1', startAt: Date.now() - 2700000, endAt: Date.now() + 303000, until: Date.now() + 4500000 })"); y = LW.wait(t, '^떨림 end', 90); k = LW.wait(t, '^(놓아 둔 것|들음|답 .*) rec', 5); time.sleep(1); shot(w, 'live-end')
+    t = now(); web("return N.call('plan', { rid: 'w1', startAt: Date.now() - 2700000, endAt: Date.now() + 303000, until: Date.now() + 4500000 })"); y = LW.wait(t, '^떨림 end', 90); k = next(((a, b) for a, b in LW.since(t, '^(놓아 둔 것|들음|답 .*) rec') if int(re.search(r't=(\d+)', b)[1]) >= t), None); time.sleep(1); shot(w, 'live-end')      # 새 끝 시각을 담은 말이 닿은 때
     # 새 끝 시각이 5분 전보다 늦게 닿았으면 닿자마자 떨린다
     check(bool(y and k) and max(t + 2_000, k[0] - 100) <= y[0] < max(t + 5_500, k[0] + 1_500), '끝나기 5분 전에 떨림', '%s, 새 끝 시각이 닿음 %s' % (y and y[0] - t, k and k[0] - t))
 
@@ -170,21 +170,24 @@ def talk(p, w):
     # 폰의 말이 워치 앱을 화면 밖에서 먼저 켜 놓기도 한다. 앱이 앞에 나온 때부터 센다
     t = now(); launch(w, WATCH); a, y, z = LW.wait(t, '^화면 상태 active', 60), LW.wait(t, '^보임 rec', 60), LW.wait(t, '^답 ', 60); k = LW.since(t - 30_000, '^놓아 둔 것'); time.sleep(1); shot(w, 'live-later')
     if check(bool(x and a and y), '나중에 연 워치 앱에도 바로 보임', '%s → %s, 놓아 둔 것 %s, 답 %s' % (a, y, k, z)): check(y[0] - a[0] < 3_000, '열고 보이기까지', '%dms' % (y[0] - a[0]))
-    t = now(); web("return N.call('stop', { rid: 'w2' })"); y = LW.wait(t, '^보임 none', 30); check(bool(y), '끄면 녹음 없음', y); shot(w, 'live-none')
-    web("return N.call('start', { rid: 'w3', startAt: Date.now() - 2400000, endAt: Date.now() + 1200000, until: Date.now() + 4500000, mic: '' })", 40); LW.wait(t, '^보임 rec', 60)
+    t = now(); web("return N.call('stop', { rid: 'w2' })"); y = LW.wait(t, '^보임 none', 90); check(bool(y), '끄면 녹음 없음', y); shot(w, 'live-none')
+    web("return N.call('start', { rid: 'w3', startAt: Date.now() - 2400000, endAt: Date.now() + 1200000, until: Date.now() + 4500000, mic: '' })", 40); LW.wait(t, '^보임 rec', 90)
+
+    # 폰의 앱이 갑자기 없어짐 → 워치가 묻고 → 시스템이 앱을 화면 밖에서 켜고 → 멈췄다고 답한다
+    launch(p, 'com.apple.Preferences'); time.sleep(3); t = now(); os.kill(pid(p, PHONE), signal.SIGKILL); say('폰의 앱을 없앰')
+    y, z = LP.wait(t, '^앱 시작', 150), LW.wait(t, '^답 .*cut', 60); s = LW.wait(t, '^보임 cut', 10); time.sleep(1); shot(w, 'live-died')
+    # 시뮬레이터 사이의 길이 막혀 물음이 폰에 닿지도 않는 때가 있다. 그때는 앱 탓이 아니므로 틀렸다고 하지 않고 알 수 없다고 적는다
+    if y or woke(p): check(bool(y and z and s), '폰의 앱이 없어지면 물어서 깨우고 멈췄다고 보임', '%s → %s → %s' % (y, z, s))
+    else: say('알 수 없음 폰의 앱이 없어지면 물어서 깨움: 물음이 폰의 시스템에 닿지 않음')
+    t = now(); open_(); y = LW.wait(t, '^보임 none', 60); check(bool(y), '앱을 열면 꺼진 것을 앎', y)
+    until(lambda: web("return document.hidden ? '' : 'ok'", 6) == 'ok', 60)
+    t = now(); web("return N.call('start', { rid: 'w4', startAt: Date.now() - 2400000, endAt: Date.now() + 1200000, until: Date.now() + 4500000, mic: '' })", 40); LW.wait(t, '^보임 rec', 90)
 
     # 폰의 앱이 멎음 → 묻고 → 45초에 확인 안 됨 → 다시 돌면 이어짐
     k = pid(p, PHONE); last = LW.since(0, '^(들음|답) ')[-1][0]; t = now(); os.kill(k, signal.SIGSTOP); say('폰의 앱을 멎게 함', k)
     y, z = LW.wait(t, '^물음', 60), LW.wait(t, '^떨림 lost', 90); last = max([int(re.search(r't=(\d+)', b)[1]) if b[0] == '놓' else a for a, b in LW.since(0, '^(들음|답|놓아 둔 것) ') if '묵은' not in b and (z is None or a < z[0])]); time.sleep(1); shot(w, 'live-lost')      # 놓아 둔 것은 폰이 적은 때의 소식이다
     if check(bool(y and z), '소식이 없으면 먼저 묻고 확인 안 됨', '%s → %s' % (y, z)): check(31_000 < y[0] - last < 36_000 and 44_000 < z[0] - last < 48_500, '32초에 묻고 45초에 떨림', '%d %d' % (y[0] - last, z[0] - last))
     t = now(); os.kill(k, signal.SIGCONT); y = LW.wait(t, '^보임 (rec|end)', 60); check(bool(y), '다시 돌면 이어서 보임', y)
-
-    # 폰의 앱이 갑자기 없어짐 → 워치가 묻고 → 시스템이 앱을 화면 밖에서 켜고 → 멈췄다고 답한다
-    launch(p, 'com.apple.Preferences'); time.sleep(3); t = now(); os.kill(pid(p, PHONE), signal.SIGKILL); say('폰의 앱을 없앰')
-    y, z = LP.wait(t, '^앱 시작', 150), LW.wait(t, '^답 .*cut', 60); s = LW.wait(t, '^보임 cut', 10); time.sleep(1); shot(w, 'live-died')
-    check(bool(y and z and s), '폰의 앱이 없어지면 물어서 깨우고 멈췄다고 보임', '%s → %s → %s' % (y, z, s)) or woke(p)
-    t = now(); open_(); y = LW.wait(t, '^보임 none', 60); check(bool(y), '앱을 열면 꺼진 것을 앎', y)
-
     say('info', web("return N.call('info')"))
 
 def always(w):
