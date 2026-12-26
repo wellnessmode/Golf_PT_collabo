@@ -45,6 +45,16 @@ class Base: XCTestCase {
         let p = XCUIScreen.main.screenshot().pngRepresentation
         if p.count > 20_000 { http("/shot?n=" + n, p.base64EncodedString()) } else { say("그림이 비어 맥에서 찍음 \(n) \(mac("shot", ["n": n]).prefix(80))") }
     }
+    /// 배너가 뜨는 자리(화면 위쪽, 섬 바로 아래)의 밝기 40×8칸. 글자를 찾는 것과 달리 화면이 움직이는 동안에도 기다리지 않는다.
+    func top() -> [UInt8] {
+        var b = [UInt8](repeating: 0, count: 320)
+        guard let i = XCUIScreen.main.screenshot().image.cgImage, let c = i.cropping(to: CGRect(x: 0, y: i.height * 7 / 100, width: i.width, height: i.height * 9 / 100)) else { return b }
+        b.withUnsafeMutableBytes {
+            CGContext(data: $0.baseAddress, width: 40, height: 8, bitsPerComponent: 8, bytesPerRow: 40, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(c, in: CGRect(x: 0, y: 0, width: 40, height: 8))
+        }
+        return b
+    }
     var macNow: Double { Double(mac("now")) ?? 0 }
     func probe() -> [String] { String(decoding: http("/probe"), as: UTF8.self).split(separator: "\n").map(String.init) }
 

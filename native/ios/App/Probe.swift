@@ -43,7 +43,7 @@ final class Probe {
         line("앱 시작 " + UIDevice.current.systemVersion + (ProcessInfo.processInfo.environment["ActivePrewarm"] == "1" ? " 미리 데움" : ""))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if UIApplication.shared.applicationState == .background { Probe.shared.line("화면 밖에서 켜짐") } }
         if UserDefaults.standard.bool(forKey: "ngBeat") { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in Probe.shared.line("박동") } }
-        for name in ["began", "ended", "endedno", "call", "hangup", "over", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live"] {
+        for name in ["began", "ended", "endedno", "call", "hangup", "over", "reset", "route", "plug", "unplug", "full", "roomy", "js", "killweb", "stats", "live", "say1", "say2", "say3", "say4", "say5", "say6"] {
             let c = CFNotificationCenterGetDarwinNotifyCenter()
             CFNotificationCenterAddObserver(c, nil, { _, _, n, _, _ in if let n { Probe.shared.told(String((n.rawValue as String).dropFirst(3))) } }, "ng.\(name)" as CFString, nil, .deliverImmediately)
         }
@@ -80,7 +80,17 @@ final class Probe {
             let c = UNUserNotificationCenter.current()
             c.getPendingNotificationRequests { p in c.getDeliveredNotifications { d in
                 Probe.shared.line("예약한 알림 \(p.map { $0.identifier }.sorted()) / 떠 있는 알림 \(d.map { $0.request.identifier }.sorted())")
+                if !d.isEmpty { Probe.shared.line("시스템이 적은 배달 때 " + d.map { "\($0.request.identifier)@\(Int64($0.date.timeIntervalSince1970 * 1000))" }.sorted().joined(separator: " ")) }
             } }
+        case "say1", "say2", "say3", "say4", "say5", "say6":
+            // 재기: 알림을 맡기고 화면에 뜰 때까지. 1 글만, 2 소리도, 3 긴급, 4·6 우리가 쓰는 그대로 곧바로, 5 그대로 3초 뒤(Notes.say 와 같은 꼴)
+            let k = UNMutableNotificationContent(), n = Int(what.suffix(1)) ?? 0, t = Recorder.ms()
+            k.title = "시험 알림 \(n)"; k.body = "글"
+            if n != 1 && n != 3 { k.sound = .default }
+            if n >= 3 { k.interruptionLevel = .timeSensitive }
+            if n >= 4 { k.relevanceScore = 1; k.threadIdentifier = "rec" }
+            let after = n == 5 ? UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false) : nil
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: what, content: k, trigger: after)) { e in Probe.shared.line("\(what) 받아들임 \(e == nil) \(Int(Recorder.ms() - t))ms") }
         case "live":
             let ask = """
             var n = navigator.serviceWorker, g = n ? await Promise.race([n.ready, new Promise(function (k) { setTimeout(k, 8000); })]) : null;

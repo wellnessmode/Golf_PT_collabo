@@ -125,6 +125,28 @@ final class BreakTests: Base {
         return s.components(separatedBy: " / ").first ?? ""
     }
 
+    /// 재기만 한다: 알림을 맡긴 때부터 배너가 화면에 그려질 때까지. 시뮬레이터에서는 언제나 10초쯤 늦는데, 우리 알림의 모양 탓인지,
+    /// 시뮬레이터가 늦게 그리는지, 글자를 찾는 쪽(banner)이 늦게 아는지 가린다. 그려진 때는 그림으로 본다.
+    func testAlertDelay() throws {
+        try open(["-ngSynth", "1"]); try record("al")
+        for on in [true, false] {
+            if !on { front(); try js("return N.call('stop', { rid: 'al' })") }
+            home(); rest(5); let bare = top()
+            for n in 1 ... 6 {
+                let t = macNow; var up = -1.0, gone = -1.0, shots = 0
+                func drawn() -> Bool { shots += 1; return zip(top(), bare).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) } > 15 * bare.count }
+                signal("say\(n)")
+                if n == 6 { if banner("시험 알림 6", 25) { up = (macNow - t) / 1000 - 0.7 } }
+                else { while up < 0 && macNow - t < 25_000 { if drawn() { up = (macNow - t) / 1000 } else { rest(0.2) } } }
+                while up >= 0 && gone < 0 && macNow - t < 60_000 { if drawn() { rest(0.3) } else { gone = (macNow - t) / 1000 } }
+                say(String(format: "[알림, %@, 모양 %d] 그려짐 %.1f초, 사라짐 %.1f초, 그림 %d장", on ? "녹음 중" : "녹음 끔", n, up, gone, shots)); signal("stats")
+                if n >= 4 { say("시스템의 기록 " + mac("alerts", ["secs": "\(Int((macNow - t) / 1000) + 2)", "n": "\(on ? "녹음 중" : "녹음 끔") \(n)"], wait: 130)) }
+                rest(2)
+            }
+        }
+        log("알림 재기")
+    }
+
     /// 통화가 끝났는데도 이어지지 않으면 그때부터 다시 알린다. 끊긴 채로 앱을 열었다가 나가도 그렇다.
     func testNotBackAfterCall() throws {
         try open(["-ngSynth", "1"]); try record("br10"); rest(2); home(); rest(2)
