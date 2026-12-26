@@ -8,7 +8,13 @@ final class BackgroundTests: Base {
         let t0 = macNow
         try record("bg1", end: mins * 60 + 600, until: mins * 60 + 1500)
         // 갓 넣은 앱은 알림을 녹음을 켠 뒤에 묻는다. 허용하면 "갑자기 꺼짐" 알림이 바로 예약되어야 한다(앞서 맡긴 것은 시스템이 받지 않는다).
-        rest(1); signal("stats"); rest(2); let set = probe().last { $0.contains("예약한 알림") } ?? ""; say(set); XCTAssertTrue(set.contains("[\"dead\"]")); shot("app-rec")
+        // 갓 켠 시뮬레이터는 몇 초씩 늦으므로 기다려 준다. 15초마다 다시 맡기는 것 덕분에 예약된 것이 아닌지는 앱이 적은 때로 가린다.
+        var set = ""
+        for _ in 0 ..< 10 where !set.contains("[\"dead\"]") { rest(1); signal("stats"); rest(1); set = probe().last { $0.contains("예약한 알림") } ?? "" }
+        let all = probe(); func at(_ s: String) -> Double? { all.first { $0.hasSuffix(s) }.flatMap { Double($0.prefix { $0 != " " }) } }
+        let ok = at(" 알림이 허용됨"); say(set); XCTAssertTrue(set.contains("[\"dead\"]")); XCTAssertTrue(ok != nil || !all.contains { $0.hasSuffix(" 허용 ask") }, "앱이 허용된 것을 몰랐다")
+        if let ok, let put = at(" 알림 예약됨") { say(String(format: "알림을 허용하고 %.2f초 뒤에 예약됨", (put - ok) / 1000)); XCTAssertLessThan(put - ok, 8000) }
+        shot("app-rec")
         let a = disk("bg1")
         home(); rest(10); shot("island")                      // 갓 켠 시뮬레이터는 카드를 처음 그리는 데 몇 초가 걸린다
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.036)).press(forDuration: 1); rest(3); shot("island-big")

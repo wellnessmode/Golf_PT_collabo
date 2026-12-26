@@ -13,7 +13,8 @@ class Base: XCTestCase {
     func log(_ why: String) {
         let all = probe(); if all.count < seen { seen = 0 }                  // 앱을 지웠다 다시 넣으면 기록도 새로 시작한다
         let new = all.dropFirst(seen).filter { !$0.hasSuffix("박동") }; seen = all.count
-        if !new.isEmpty { say("앱 기록(\(why))\n   " + new.suffix(60).joined(separator: "\n   ")) }
+        let cut = new.count > 90 ? new.prefix(30) + ["… \(new.count - 90)줄 줄임"] + new.suffix(60) : Array(new)     // 앞쪽도 남긴다(켠 바로 뒤의 일)
+        if !new.isEmpty { say("앱 기록(\(why))\n   " + cut.joined(separator: "\n   ")) }
     }
 
     // ---- 서버 ----

@@ -106,7 +106,7 @@ final class Recorder: NSObject, CXCallObserverDelegate {
         }
     }
     /// 녹음을 켠 뒤에야 알림이 허용됐다
-    func allowed() { core.async { [self] in act(logic.allowed(now: Self.ms())) } }
+    func allowed() { core.async { [self] in Log.note("알림이 허용됨"); act(logic.allowed(now: Self.ms())) } }
     private static let back = Oops(code: "back", msg: "앱이 화면에 없어 켤 수 없습니다")
     private func start2(_ rid: String, _ plan: Plan, _ want: String, _ again: Bool, _ done: @escaping (Result<RecState, Oops>) -> Void) {
         if logic.on, logic.rid == rid {            // 웹 화면이 다시 켜져 붙는 것
