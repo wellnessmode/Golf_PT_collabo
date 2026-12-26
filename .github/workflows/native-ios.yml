@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: python3 native/ios/tests/release.py        # 올리는 작업의 글을 흉내 낸 애플 도구로
       - run: swift --version && python3 native/ios/tests/phone/phone.py
   ios:
     name: 만들기와 시뮬레이터 시험

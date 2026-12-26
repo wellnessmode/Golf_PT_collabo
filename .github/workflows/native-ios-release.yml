@@ -3,6 +3,7 @@
 #   - 비밀값은 GitHub 저장소의 Settings > Secrets and variables > Actions 에만 둔다. 이 파일이나 저장소, 대화에 적지 않는다.
 #   - 애플 개발자 계정이 없으면 끝까지 돌려 볼 수 없다. 마지막 단계(서명과 올리기)는 아직 한 번도 실제로 돌려 보지 못했다.
 name: Native iOS (TestFlight 에 올리기)
+run-name: ${{ inputs.what }}
 
 on:
   workflow_dispatch:
@@ -37,31 +38,29 @@ jobs:
     name: 적은 것 확인
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.mac.outputs.mac }}
     steps:
+      - uses: actions/checkout@v4
       - name: 판 번호를 바르게 적었는지 확인
         env:
           VER: ${{ inputs.ver }}
         run: |
           if [ -n "$VER" ] && ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error title=올리지 않았습니다::판 번호는 1.0.1 처럼 점으로 나눈 숫자 세 개로 적으세요. 앱스토어에 정식으로 낸 적이 없으면 비워 두세요."; exit 1; fi
-      - name: 비밀값이 다 있는지 확인
+      - name: 비밀값이 다 있고 꼴이 맞는지 확인
         if: inputs.what == 'TestFlight 에 올리기'
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          none=()
-          for k in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do [ -n "${!k}" ] || none+=("$k"); done
-          if [ ${#none[@]} -gt 0 ]; then
-            echo "::error title=올리지 않았습니다::비밀값이 없습니다: ${none[*]}. GitHub 저장소의 Settings > Secrets and variables > Actions 에 넣은 뒤 다시 누르세요. 만드는 방법은 native/ios/올리기.md 에 있습니다."
-            exit 1
-          fi
-          case "$ASC_KEY_P8" in *"BEGIN PRIVATE KEY"*) ;; *) echo "::error title=올리지 않았습니다::ASC_KEY_P8 에는 내려받은 .p8 파일의 내용을 첫 줄(BEGIN PRIVATE KEY)부터 끝 줄까지 모두 넣으세요."; exit 1;; esac
+        run: bash native/ios/tools/keys.sh
+      - id: mac                       # 2027년 4월부터 애플은 iOS 27 도구로 만든 앱만 받는다. 3월부터는 그 도구가 있는 맥에서 만든다
+        run: if [ "$(date +%Y%m%d)" -ge 20270301 ]; then echo mac=xcode-27; else echo mac=macos-latest; fi >> "$GITHUB_OUTPUT"
   release:
-    name: 만들어서 올리기
+    name: ${{ inputs.what }}
     needs: check
-    runs-on: macos-latest
+    runs-on: ${{ needs.check.outputs.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +68,8 @@ jobs:
         env:
           VER: ${{ inputs.ver }}
         run: |
+          new=$(ls -d /Applications/Xcode_27.2.app 2>/dev/null || true); if [ -n "$new" ]; then echo "DEVELOPER_DIR=$new" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$new"; fi      # native-ios.yml 이 시험하는 것과 같은 판
+          xcodebuild -version
           python3 native/ios/tools/check.py
           brew install --quiet xcodegen
           bash native/ios/tools/archive.sh "$RUNNER_TEMP/PTLog.xcarchive" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" "$VER"
@@ -79,15 +80,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          key="$RUNNER_TEMP/key.p8"; trap 'rm -f "$key"' EXIT
-          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$key")
-          python3 native/ios/tools/export.py "$APPLE_TEAM_ID" upload "$RUNNER_TEMP/export.plist"
-          if ! xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/PTLog.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/out" \
-            -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/export.log" 2>&1; then
-            grep -E "error:|Error|\*\*" "$RUNNER_TEMP/export.log" | sort -u | head -40
-            echo "::error title=올리지 못했습니다::위의 까닭을 보세요. 열쇠의 권한(관리), 약관 동의, 앱 만들기(식별자 kr.nationalgym.pt), 판 번호(정식으로 낸 것보다 커야 합니다)를 native/ios/올리기.md 의 순서대로 확인하세요."
-            exit 1
-          fi
-          tail -5 "$RUNNER_TEMP/export.log"
-          echo "올렸습니다. 판 번호 $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT. 애플이 처리한 뒤 App Store Connect 의 TestFlight 에 나타나고, 끝나면 메일이 옵니다."
+        run: bash native/ios/tools/upload.sh "$RUNNER_TEMP/PTLog.xcarchive" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+      - name: 올리지 않았음
+        if: inputs.what != 'TestFlight 에 올리기'
+        run: echo "::warning title=애플에는 올리지 않았습니다::만들기만 했습니다. 올리려면 Run workflow 에서 TestFlight 에 올리기 를 고르세요."
