@@ -289,3 +289,4 @@ await t('명령이 SIGKILL 로 죽으면, 아직 배포하지 않은 일은 거�
 });
 process.exitCode = process.exitCode || 0;
 console.log(process.exitCode ? '\n실패가 있음 (통과 ' + count + ')' : '\nall ' + count + ' passed');
+process.exit();   // 실패한 시험이 닫지 못한 서버가 있어도 여기서 끝난다
