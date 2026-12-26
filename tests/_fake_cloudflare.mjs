@@ -37,7 +37,7 @@ export async function fake(first) {
   }
   const isSecret = (b) => /^secret/.test(b.type);
   const view = (b) => (isSecret(b) ? { name: b.name, type: b.type } : b);
-  const detail = (v) => ({ id: v.id, number: v.n, metadata: { created_on: new Date(1.79e12 + v.n * 6e4).toISOString(), source: v.source, author_email: 'MARK-EMAIL@example.com' }, annotations: v.tag ? { 'workers/tag': v.tag } : {},
+  const detail = (v) => ({ id: v.id, number: v.n, metadata: { created_on: new Date(1.79e12 + v.n * 6e4).toISOString(), source: v.source, author_email: 'MARK-EMAIL@example.com' }, annotations: v.tag ? { 'workers/tag': v.tag, 'workers/message': v.message } : {},
     resources: { bindings: v.bindings.map(view), script: { etag: 'e' + Buffer.from(v.code).toString('base64').length + v.code.length, handlers: v.handlers }, script_runtime: { compatibility_date: v.date, ...(v.flags.length ? { compatibility_flags: v.flags } : {}), usage_model: v.usage, limits: v.limits } } });
 
   const server = http.createServer(async (req, res) => {
@@ -57,10 +57,11 @@ export async function fake(first) {
     }
     const p = url.pathname.replace(/^\/client\/v4/, ''), key = req.method + ' ' + p.replace('/accounts/' + ACC, '').replace('/golf-pt-storage', '');
     F.log.push({ key, query: url.search, auth: req.headers.authorization });
-    // 시험이 끼어드는 자리. 'cut' = 답 없이 끊음, 'cut-after' = 처리한 뒤 답 없이 끊음, [status, code, message, headers] = 오류
-    const h = F.hook && F.hook(key, F.log.filter((x) => x.key === key).length, body);
+    // 시험이 끼어드는 자리. 'cut' = 답 없이 끊음, 'cut-after' = 처리한 뒤 답 없이 끊음, [status, code, message, headers] = 오류, { result } = 이 답(목록이 잠깐 옛것을 보여 줄 때)
+    const h = F.hook && await F.hook(key, F.log.filter((x) => x.key === key).length, body);
     if (h === 'cut' || (h === 'cut-after' && req.method === 'GET')) return req.socket.destroy();
     if (Array.isArray(h)) return bad(...h);
+    if (h && h.result) return good(h.result);
     const finish = (result) => (h === 'cut-after' ? req.socket.destroy() : good(result));
     if (key === 'GET /accounts') return good([{ id: ACC, name: 'MARK-ACCOUNT-NAME' }]);
     if (!p.startsWith('/accounts/' + ACC + '/')) return bad(403, 10000, 'Authentication error');
@@ -103,7 +104,7 @@ export async function fake(first) {
       }
       if (miss.length && url.searchParams.get('bindings_inherit') === 'strict') return bad(400, 10057, miss.map((n) => `inherit binding '${n}' is invalid MARK-VALUE`).join('\n'));
       F.uploads++; F.lastMeta = meta;
-      const v = F.addVersion({ code, bindings: out, source: 'api', main: meta.main_module, tag: (meta.annotations || {})['workers/tag'], date: meta.compatibility_date || '2021-11-02', flags: meta.compatibility_flags || [], usage: meta.usage_model || 'standard', limits: meta.limits, placement: meta.placement, handlers: /async scheduled\(/.test(code) ? ['fetch', 'scheduled'] : ['fetch'], ...(F.twist || {}) });
+      const v = F.addVersion({ code, bindings: out, source: 'api', main: meta.main_module, tag: (meta.annotations || {})['workers/tag'], message: (meta.annotations || {})['workers/message'], date: meta.compatibility_date || '2021-11-02', flags: meta.compatibility_flags || [], usage: meta.usage_model || 'standard', limits: meta.limits, placement: meta.placement, handlers: /async scheduled\(/.test(code) ? ['fetch', 'scheduled'] : ['fetch'], ...(F.twist || {}) });
       return finish({ id: v.id, number: v.n, startup_time_ms: 5 });
     }
     if (key === 'POST /workers/scripts/deployments') {

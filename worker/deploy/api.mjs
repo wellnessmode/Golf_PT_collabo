@@ -7,7 +7,7 @@
 
 export const WORKER = 'golf-pt-storage';
 const BASE = 'https://api.cloudflare.com/client/v4';
-const NOT_YET = 100146;   // 방금 올린 버전이 아직 안 보임. 몇 초 동안 보였다 안 보였다 할 수 있다
+export const NOT_YET = 100146;   // 방금 올린 버전이 아직 안 보임. 몇 초 동안 보였다 안 보였다 할 수 있다
 
 // 사람에게 그대로 보여도 되는 글로 멈춘다
 export class Stop extends Error { constructor(msg, more) { super(msg); Object.assign(this, more || {}); } }
@@ -122,7 +122,8 @@ export function makeWorker(api, account, sleep) {
     },
 
     // 새 버전을 서비스에 쓰지 않는 상태로 올린다.
-    // 답을 못 받았으면 이 실행의 표시(tag)로 먼저 찾아보고, 없을 때만 다시 보낸다. 그래서 같은 것이 두 번 올라가지 않는다.
+    // 답을 못 받았으면 이 실행의 표시(tag)로 찾아본다. 찾지 못해도 다시 보내지 않고 멈춘다. 늦게 나타나면 같은 것이 둘이 되기 때문이다.
+    // 다시 보내는 것은 클라우드플레어가 "너무 많아 처리하지 않았다"(429)고 분명히 답했을 때뿐이다.
     //
     // 길을 고른 까닭: "PUT …/content" 는 설정을 건드리지 않지만 올리는 순간 서비스가 바뀌어 미리 확인할 수 없다.
     //   버전으로 올리면 설정마다 "앞 버전 것을 그대로"(inherit)를 적고, 하나라도 못 이으면 strict 가 거절하며(10057),
@@ -142,48 +143,57 @@ export function makeWorker(api, account, sleep) {
         return api.once('POST', S + '/versions?bindings_inherit=strict', { ms: 180000, body: form });
       };
       for (let t = 0; ; t++) {
-        let wait = 0;
+        let busy = null;
         try { const r = (await send()).result; if (r && r.id) return r.id; } catch (e) {
           if (!(e instanceof ApiError) || e.sure) throw e;
-          wait = e.wait;
+          if (e.kind === 'busy') busy = e;
         }
-        for (let look = 0; look < 6; look++) {   // 목록에 늦게 나타날 수 있어 20초 남짓 살펴본다
+        for (let look = 0; look < (busy ? 1 : 15); look++) {   // 목록에 늦게 나타날 수 있어 1분쯤 살펴본다
           await sleep(look ? 4000 : 1500);
           const hit = (await me.versions()).find((v) => me.tagOf(v) === tag);
           if (hit) return hit.id;
         }
-        if (t >= 2) throw new Stop('올리기 요청의 답을 받지 못했고, 새 버전도 보이지 않습니다. 서비스 중인 서버는 그대로입니다. 잠시 뒤 다시 실행하세요.');
+        if (!busy) throw new Stop('올리기 요청의 답을 받지 못했고, 새 버전도 아직 보이지 않습니다. 두 번 올리지 않으려고 멈춥니다. 잠시 뒤 다시 실행하세요.');
+        if (t >= 3) throw busy;
         if (onRetry) onRetry();
-        await sleep(wait);
+        await sleep(busy.wait || 5000 * (t + 1));
       }
     },
     tagOf(v) { const a = (v && (v.annotations || (v.metadata && v.metadata.annotations))) || {}; return String(a['workers/tag'] || ''); },
 
     // 트래픽 100% 를 한 버전에 준다. 배포는 요청 하나로 한꺼번에 바뀌므로 중간 상태가 없다.
-    // from = 지금 서비스 중이어야 하는 배포의 id. 그 사이 다른 사람이 배포를 바꿨으면 덮어쓰지 않는다.
-    async deploy(id, { from, message, force, tries = 4 }) {
-      const check = async () => {   // 이미 됐으면 그 배포, 아직이면 null
-        const now = await me.active();
-        if (alone(now) === id) return now;
-        if (now.id !== from) throw new Stop('그 사이 다른 배포가 생겼습니다(대시보드 등). 덮어쓰지 않고 멈춥니다.', { foreign: true });
+    //   from  = 지금 서비스 중이어야 하는 배포의 id. 그 사이 다른 사람이 배포를 바꿨으면 덮어쓰지 않는다.
+    //   undo  = (되돌릴 때) 걷어 낼 버전. 그 버전이 서비스 중이면 배포 id 가 달라도 우리 것이다. 답을 못 받은 앞의 요청이 늦게 처리되면 배포가 하나 더 생긴다.
+    //   stale = 이미 지나간 배포의 id 들. 목록이 잠깐 옛것을 보여 줄 수 있어서, 이 배포가 보이는 것은 "됐다"는 증거가 아니다.
+    // 돌려주는 것: { id, seen } — seen 이 false 면 받아들였다는 답은 받았지만 배포 목록에서는 아직 못 봤다
+    async deploy(id, { from, undo, stale = [], message, force, tries = 4 }) {
+      const check = async () => {   // 됐으면 그 배포, 아직이면 null
+        const now = await me.active(), v = alone(now);
+        if (stale.indexOf(now.id) !== -1) return null;
+        if (v === id) return { id: now.id, seen: true };
+        if (undo ? v !== undo : now.id !== from) throw new Stop('그 사이 다른 배포가 생겼습니다(대시보드 등). 덮어쓰지 않고 멈춥니다.', { foreign: true });
         return null;
       };
       for (let t = 0; ; t++) {
         const already = await check(); if (already) return already;   // 보내기 바로 앞에 본다. 앞의 요청이 늦게 처리됐을 때 두 번 배포하지 않게도 한다
-        let err = null;
+        let err = null, made = null;
         try {
-          await api.once('POST', S + '/deployments' + (force ? '?force=true' : ''), { json: { strategy: 'percentage', versions: [{ version_id: id, percentage: 100 }], annotations: { 'workers/message': message } } });
+          const r = (await api.once('POST', S + '/deployments' + (force ? '?force=true' : ''), { json: { strategy: 'percentage', versions: [{ version_id: id, percentage: 100 }], annotations: { 'workers/message': message } } })).result;
+          if (r && r.id && Array.isArray(r.versions) && alone(r) === id) made = { id: r.id, seen: false };   // 답에 든 배포가 "만들어졌다"는 증거다
         } catch (e) {
-          if (!(e instanceof ApiError) || e.sure) throw e;
+          if (!(e instanceof ApiError) || (e.sure && !e.has(NOT_YET))) throw e;   // 방금 올린 버전이 아직 안 보인다는 답이면 기다렸다 다시 보낸다
           err = e;
         }
-        for (let look = 0; look < (err ? 5 : 15); look++) {   // 답을 받았든 못 받았든, 정말 바뀌었는지는 배포 목록이 말해 준다
-          const now = await check(); if (now) return now;
+        for (let look = 0; look < (made ? 6 : err ? 5 : 15); look++) {
+          let now = null;
+          try { now = await check(); } catch (e) { if (made && e instanceof ApiError) return made; throw e; }
+          if (now) return now;
           await sleep(2000);
         }
-        if (!err) throw new Stop('배포했다는 답은 받았지만 배포 목록이 바뀌지 않습니다. look 으로 다시 확인하세요.');   // 받아들여진 요청은 다시 보내지 않는다
-        if (t >= tries - 1) throw new Stop('배포 요청이 처리되지 않았습니다. 서비스는 앞의 버전 그대로입니다.', { same: true });
-        await sleep(err ? err.wait : 0);
+        if (made) return made;
+        if (!err) throw new Stop('배포했다는 답은 받았지만 배포 목록이 바뀌지 않습니다.');   // 받아들여진 요청은 다시 보내지 않는다
+        if (t >= tries - 1) throw err.has(NOT_YET) ? new Stop('방금 올린 버전이 클라우드플레어에 아직 보이지 않아 배포하지 못했습니다(번호 ' + NOT_YET + '). 잠시 뒤 다시 실행하세요.', { refused: true }) : new Stop('배포 요청이 처리되지 않았습니다.', { same: true });
+        await sleep(err.wait || (err.has(NOT_YET) ? 4000 : 0));
       }
     },
   };
