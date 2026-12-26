@@ -138,7 +138,7 @@ jobs:
   verdict:
     name: 맺음
     needs: [phone, ios, second, third]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}          # 새로 올려 밀려난 실행은 맺지 않는다(실패가 아니라 취소다). 맥의 차례가 오지 않은 것은 실행의 취소가 아니라서 그대로 여기까지 온다.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
