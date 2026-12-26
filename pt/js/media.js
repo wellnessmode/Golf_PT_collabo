@@ -94,6 +94,7 @@
 
   // 올리기 ----------------------------------------------------------
   var local = {};      // 키 → 이 기기의 사진·영상(아직 못 올렸을 때 미리보기용 주소)
+  var gone = {};       // 키 → 파일이 읽히지 않고 저장소에도 없던 횟수(잇달아)
   var busy = false, more = false, left = 1;   // left: 아직 못 올린 것의 수(대기열을 읽기 전과 읽지 못했을 때는 있다고 본다)
   function extOf(type) { return /mp4/.test(type) ? 'mp4' : /webm/.test(type) ? 'webm' : 'jpg'; }
   // 회원마다 한 번 만드는 임의 글자(주소를 짐작할 수 없게)
@@ -151,6 +152,16 @@
           if (g.navigator && navigator.onLine === false) break;
           if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) { left--; continue; }   // 차례를 기다리는 사이에 지웠다
           if (!(await named(v.k))) continue;   // 그 수업이 저장되면 올린다(app.js 의 onStore 와 upTick 이 다시 부른다)
+          // 읽히지 않는 파일을 보내면 서버에는 빈 사진이 남고, 앱은 올렸다고 보아 하나뿐인 것을 지운다. 저장소의 것으로 다시 해 보고, 그것도 읽히지 않으면 그대로 두고 다음 것부터
+          if (!(await DB.alive(v.blob))) {
+            var key = rows[i].key, row = null, no = false; try { row = await DB.get('kv', key); no = !row; } catch (e) { }
+            if (row && row.val && await DB.alive(row.val.blob)) v = row.val;
+            else {
+              gone[key] = no ? (gone[key] || 0) + 1 : 0;
+              if (gone[key] > 2) { await DB.del('kv', key).catch(function () { }); done.push('!' + v.k); left--; }   // 저장하기 전에 사라졌다(세 번 보아도 저장소에 없다): 실패로 보여 다시 찍을 수 있게 한다
+              continue;
+            }
+          }
           var r = await putOne(v.k, v.blob);
           // 올리는 사이에 지웠다: 서버에 남지 않게 지울 것으로 적는다
           if (!(await waiting(rows[i].key)) || (NG.Live && NG.Live.binned(v.k))) { left--; if (NG.Live) NG.Live.trash([v.k]); continue; }
@@ -182,5 +193,5 @@
     countSession: function (s) { var n = 0; ((s && s.entries) || []).forEach(function (e) { n += (e.media || []).length; }); return n; }
   };
   try { g.addEventListener('online', function () { if (!NG.S || NG.S.ready) Media.flush(); }); } catch (e) { }   // 자료를 다 읽기 전에는 하지 않는다: 올렸다는 것을 옛 줄에 적게 된다(다 열리면 app.js 가 부른다)
-  NG.F = NG.F || {}; NG.F.media = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.media = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const WANT_VER = '2.2.0';
+const WANT_VER = '2.2.1';
 const PT = path.resolve(process.env.PT_DIR || path.join(__dirname, '../../pt'));
 const JS = path.join(PT, 'js');
 let failed = 0, total = 0;

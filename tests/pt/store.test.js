@@ -141,7 +141,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   // ---------- 버전·서비스 워커 목록 ----------
   (function () {
     const ver = NG.VER;
-    assert.strictEqual(ver, '2.2.0');
+    assert.strictEqual(ver, '2.2.1');
     const sw = fs.readFileSync(PT + 'sw.js', 'utf8');
     assert(sw.indexOf("var VER = '" + ver + "';") >= 0, 'sw.js VER');
     const core = eval('(function(){ var VER = ' + JSON.stringify(ver) + '; return ' + /var CORE = (\[[\s\S]*?\]);/.exec(sw)[1] + '; })()');
@@ -156,7 +156,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert((html.match(/\?v=[\w.]+/g) || []).every((x) => x === '?v=' + ver), f + ' 에 다른 버전이 남아 있다');
     });
     core.filter((u) => /^(js|css)\//.test(u)).forEach((u) => assert(fs.existsSync(PT + u.split('?')[0]), 'CORE 의 ' + u + ' 파일이 없다'));
-    ok('버전 2.2.0 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
+    ok('버전 2.2.1 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
   })();
 
   // ---------- 설정 기본값 ----------

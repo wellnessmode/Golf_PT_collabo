@@ -223,7 +223,7 @@
   function gb(n) { return (Math.round(n / 1e8) / 10).toFixed(1) + 'GB'; }
   // 폰의 빈 공간이 모자란가. 안드로이드는 2GB 쯤 아래로 내려가면 이 앱의 웹 저장소를 지울 수 있다
   function lowOf(x) { return !!(x && x.free != null && Number(x.free) >= 0 && Number(x.free) < (nat().os === 'ios' ? 1e9 : 3e9)); }
-  // 첫 화면 맨 위(#nat-home): 폰이 지웠거나 저장하지 못한 자료를 되살렸다 · 사본을 두지 못하고 있다 · 빈 공간이 모자라다 · 배터리 사용이 제한돼 있다
+  // 첫 화면 맨 위(#nat-home): 폰이 지웠거나 저장하지 못한 자료를 되살렸다 · 사본을 두지 못하고 있다 · 빈 공간이 모자라다 · 알림이 꺼져 있다 · 배터리 사용이 제한돼 있다
   V.natHome = function () {
     if (!nat()) return '';
     var kept = NG.kept ? NG.kept() : {}, w = kept.was, x = ui.nat, h = '', n;
@@ -246,7 +246,8 @@
     }
     if (kept.stale) h += '<section class="card warn-card" id="nat-stale"><h2>자료의 사본을 두지 못하고 있습니다</h2><p>하루 넘게 사본을 새로 두지 못했습니다. 이대로 폰이 이 앱의 자료를 지우면 그동안의 수업을 되살릴 수 없습니다. ' + (lowOf(x) ? '' : '폰의 빈 공간을 ' + (nat().os === 'ios' ? '1' : '3') + 'GB 넘게 비우세요. ') + '이 안내가 계속 보이면 백업 파일을 저장해 두세요.</p>' +
       '<div class="btn-row"><button class="btn tonal" data-act="exportData">백업 파일 저장</button></div></section>';
-    if (lowOf(x)) h += '<section class="card warn-card" id="nat-low"><h2>폰의 빈 공간이 모자랍니다</h2><p>남은 공간이 ' + gb(x.free) + '입니다. ' + (nat().os === 'ios' ? '공간이 다 차면 녹음이 멈춥니다. 사진이나 동영상을 지워 1GB 넘게 비워 두세요.' : '모자라면 폰이 이 앱의 자료를 지우거나 녹음을 멈출 수 있습니다. 사진이나 동영상을 지워 3GB 넘게 비워 두세요.') + '</p></section>';
+    if (lowOf(x)) h += '<section class="card warn-card" id="nat-low"><h2>폰의 빈 공간이 모자랍니다</h2><p>남은 공간이 ' + gb(x.free) + '입니다. ' + (nat().os === 'ios' ? '공간이 다 차면 녹음이 멈춥니다. 사진이나 동영상을 지우고 “최근 삭제된 항목”까지 비워 1GB 넘게 남겨 두세요.' : '모자라면 폰이 이 앱의 자료를 지우거나 녹음을 멈출 수 있습니다. 사진이나 동영상을 지우고 휴지통까지 비워 3GB 넘게 남겨 두세요.') + '</p></section>';
+    if (x && x.notif === 'no') h += '<section class="card warn-card" id="nat-notif"><h2>알림이 꺼져 있습니다</h2><p>녹음이 멈춰도 폰과 워치로 알리지 못합니다.</p><div class="btn-row"><button class="btn tonal" data-act="natSet" data-v="notif">알림 켜기</button></div></section>';
     if (nat().limited()) h += '<section class="card warn-card" id="nat-bat"><h2>화면을 끄면 녹음이 멈춥니다</h2><p>폰이 이 앱의 배터리 사용을 제한하고 있습니다. 배터리 사용을 “제한 없음”으로 바꾸세요.</p><div class="btn-row"><button class="btn tonal" data-act="natSet" data-v="bat">배터리 설정 열기</button></div></section>';
     return '<div id="nat-home">' + h + '</div>';
   };
@@ -1417,5 +1418,5 @@
   };
 
   V.notFound = function () { return topSub('찾을 수 없음', '#/') + '<main class="page"><section class="card"><p class="empty">이 화면의 자료를 찾지 못했습니다.</p><a class="btn tonal" href="#/">오늘 화면으로</a></section></main>'; };
-  NG.F = NG.F || {}; NG.F.views = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.views = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

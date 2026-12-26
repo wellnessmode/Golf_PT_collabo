@@ -8,7 +8,9 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const SRC = fs.readFileSync(process.env.KEEP_JS || path.join(__dirname, '../../pt/js/keep.js'), 'utf8');
 const T0 = 1798000000000, SEC = 1000, MIN = 60000, clone = (x) => JSON.parse(JSON.stringify(x));
 const TABLES = ['members', 'sessions', 'inbody', 'ledger'];
-class FBlob { constructor(p) { this.s = p.map((x) => (x && x.s != null ? x.s : String(x))).join(''); } get size() { return Buffer.byteLength(this.s); } text() { return Promise.resolve(this.s); } }
+class FBlob { constructor(p) { this.s = p.map((x) => (x && x.s != null ? x.s : String(x))).join(''); if (FBlob.made) FBlob.made(this); } get size() { return Buffer.byteLength(this.s); } text() { return Promise.resolve(this.s); } }
+// 폰이 웹 엔진의 저장 프로세스를 끈다: 그때까지 만들어 둔 파일이 오류도 없이 모두 빈 것이 된다. 모든 자료를 뜨다가 n 번째 토막을 만드는 참에
+FBlob.lose = (n) => { const l = []; let k = 0; FBlob.made = (b) => { if (!k && !/"put":\{$/.test(b.s)) return; l.push(b); if (++k === n) { l.slice(0, -1).forEach((x) => { x.s = ''; }); FBlob.made = null; } }; };
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 /* 폰 하나. 앱은 kill() 로 꺼지고 open() 으로 다시 켜진다. 꺼지면 그 앱이 맡겨 둔 타이머와 아직 저장소에 닿지 않은 쓰기는 사라진다. */
@@ -75,7 +77,8 @@ class App {
       fill: (s, l) => { const c = l.map(clone); return app.after(() => { if (w.writeErr) throw new Error('full'); c.forEach((r) => w.db[s].set(s === 'kv' ? r.key : r.id, r)); }); }
     };
     const phone = {
-      keep: (n, b) => { w.calls++; return w.io(() => { if (w.unknown) throw new Error('unknown'); if (w.keepErr) throw new Error(w.keepErr); if (b.size) w.files[n] = { s: b.s, at: w.t }; else delete w.files[n]; }, 200); },
+      keep: (n, b) => { w.calls++; return w.io(() => { if (w.unknown) throw new Error('unknown'); if (w.keepErr) throw new Error(w.keepErr); if (!b) { delete w.files[n]; return; } assert.ok(b.size, '빈 파일을 사본이라고 건넸다'); w.files[n] = { s: b.s, at: w.t }; }, 200); },
+      isKept: (n) => w.io(() => { if (w.unknown || w.keptErr[n]) throw new Error('unknown'); return !!w.files[n]; }, 100),
       kept: (n) => w.io(() => { if (w.unknown) throw new Error('unknown'); if (w.keptErr[n]) { if (w.keptErr[n] > 0) w.keptErr[n]--; throw new Error('read'); } return w.files[n] ? { at: w.files[n].at, blob: new FBlob([w.files[n].s]) } : null; }, 100)
     };
     this.K = win.NG.Keep.make({ phone, db: this.DB, ls, mem: () => app.S, set: () => app.set, load: () => app.load(true), can: () => app.ready && !app.stop, live: () => app.S.sessions.some((s) => s.live), say: (n, a) => app.said.push([n, a]),
@@ -411,11 +414,11 @@ test('저장소가 돌아가 번호를 잊었어도, 모두 다시 뜬 사본 �
   w.kill(); w.db = Object.fromEntries(Object.entries(db).map(([k, l]) => [k, new Map(l)])); w.keptErr = { data: -1, more: -1 }; assert.strictEqual(await w.open({ lsLag: 1e9 }), true); assert.deepStrictEqual(ids(w, 'members'), ['m1']); w.keptErr = {}; const n = w.file('data').n; w.A.K._kp().full = 2; for (let i = 0; i < 5000 && w.file('data').n === n; i++) await w.run(5); assert.ok(w.file('data').n > n && w.file('more').put.members.some((r) => r.id === 'm2'));
   assert.strictEqual(await again(w, true), true); assert.deepStrictEqual(ids(w, 'members'), ['m1'], '그 폰의 화면에 있던 것만');
 });
-test('모든 자료를 뜨는 사이에 지운 회원: 그 사본을 막 두고 앱이 꺼지고 저장소까지 지워져도 돌아오지 않는다', async () => {
-  const w = await fresh(75, { lsLag: 0 }); w.lat = 2; w.A.put('members', mem('m1')); w.A.put('members', mem('m2')); for (let i = 0; i < 150; i++) w.A.put('sessions', ses('s' + i, 'm1')); await w.run(12 * MIN); let n = 0; const was = w.file('data').n, timer = w.timer, io = w.io;
-  // 수업을 옮기는 차례(회원은 이미 옮겼다)에 지운다. 폰은 사본을 두었는데 답이 오기 전에 꺼진다
-  w.A.K._kp().full = 2; w.timer = function (f, ms, app) { if (ms === 0 && f.length === 1 && ++n === 1) w.A.delMember('m2'); return timer.call(w, f, ms, app); }; w.io = (eff, ms) => (ms === 200 ? io.call(w, eff, 1).then(() => new Promise(() => { })) : io.call(w, eff, ms)); w.A.put('members', mem('m3')); await w.run(3200);
-  assert.ok(n > 2 && w.file('data').n > was && w.file('data').put.members.some((r) => r.id === 'm2')); w.timer = timer; w.io = io; assert.strictEqual(await again(w, true), true); assert.deepStrictEqual(ids(w, 'members'), ['m1', 'm3']);
+test('모든 자료를 폰에 넘기는 사이에 지운 회원: 그 사본을 막 두고 앱이 꺼지고 저장소까지 지워져도 돌아오지 않는다', async () => {
+  const w = await fresh(75, { lsLag: 0 }); w.lat = 2; w.A.put('members', mem('m1')); w.A.put('members', mem('m2')); for (let i = 0; i < 150; i++) w.A.put('sessions', ses('s' + i, 'm1')); await w.run(12 * MIN); let n = 0; const was = w.file('data').n, io = w.io;
+  // 그 회원이 든 사본을 폰이 적는 동안에 지운다. 폰은 사본을 두었는데 답이 오기 전에 꺼진다
+  w.A.K._kp().full = 2; w.io = (eff, ms) => { if (ms !== 200) return io.call(w, eff, ms); const p = io.call(w, eff, 1).then(() => new Promise(() => { })); if (++n === 1) w.A.delMember('m2'); return p; }; w.A.put('members', mem('m3')); await w.run(3200);
+  assert.ok(n > 0 && w.file('data').n > was && w.file('data').put.members.some((r) => r.id === 'm2')); w.io = io; assert.strictEqual(await again(w, true), true); assert.deepStrictEqual(ids(w, 'members'), ['m1', 'm3']);
 });
 test('백업을 막 가져온 참에 꺼졌다: 저장되지 않던 앞의 자료가 사본에서 섞여 들어오지 않는다', async () => {
   const w = await fresh(76); w.A.put('members', mem('m1')); await w.run(50 * SEC); w.writeErr = true; w.A.put('members', mem('m2')); await w.run(4 * SEC); assert.ok(w.copy()['members m2']); w.writeErr = false; w.A.todo.set('members m2', Object.assign(() => { throw new Error('full'); }, { s: 'members', k: 'm2', live: mem('m2') }));
@@ -454,6 +457,14 @@ test('적어 둔 것(q)을 저장소에서 읽지 못했거나 다른 저장소�
 test('동의를 다시 받았는데 저장되지 않고 꺼졌다: 거둔 옛 동의가 되살아나지 않는다', async () => {
   const w = await fresh(39, { lsLag: 0 }), m = w.A.put('members', mem('m1')); await w.run(50 * SEC); w.keepErr = 'disk'; m.consent = null; w.A.put('members', m); await w.run(5 * SEC); w.writeErr = true; m.consent = { at: 2 }; w.A.put('members', m); await w.run(5 * SEC); w.kill(); w.writeErr = false;
   assert.strictEqual(await w.open({ lsLag: 0 }), true); assert.strictEqual(rowOf(w, 'members', 'm1').consent, null); await w.run(5 * SEC); assert.strictEqual(await again(w, true), true); assert.strictEqual(rowOf(w, 'members', 'm1').consent, null);
+});
+test('차감을 취소했다가 다시 했는데 저장되지 않고 꺼졌다: 그 뒤 앱에서 나가며 급히 둔 사본만 남아도, 앞의 사본에 든 옛 차감이 되살아나지 않는다', async () => {
+  const w = await fresh(46, { lsLag: 0 }), led = { id: 'use_s1', memberId: 'm1', sessionId: 's1', qty: -1 }; w.A.put('members', mem('m1')); w.A.put('sessions', ses('s1', 'm1', { confirm: { led: 1 } })); w.A.put('ledger', clone(led)); await w.run(12 * MIN); assert.ok(w.file('data').put.ledger.length);
+  const s = rowOf(w, 'sessions', 's1'); s.confirm = null; w.A.del('ledger', 'use_s1'); w.A.put('sessions', s); await w.run(30 * SEC); assert.ok(w.file('more').del.ledger.includes('use_s1'));
+  w.writeErr = 'put'; w.keepErr = 'disk'; s.confirm = { led: 1 }; w.A.put('ledger', clone(led)); w.A.put('sessions', s); await w.run(30 * SEC); w.kill(); w.wipe(); w.writeErr = false; assert.strictEqual(await w.open({ lsLag: 0 }), true); assert.deepStrictEqual([ids(w, 'ledger'), rowOf(w, 'sessions', 's1').confirm], [[], null]);
+  await w.run(10 * SEC); const n = w.file('more').n; w.keepErr = ''; await during(w, w.A.K.tick(true)); assert.ok(w.file('more').n > n); w.keepErr = 'disk'; await w.run(MIN); assert.strictEqual(await again(w, true, { lsLag: 0 }), true); assert.deepStrictEqual([ids(w, 'ledger'), rowOf(w, 'sessions', 's1').confirm], [[], null]);
+  // 사본에 들지 못한 수업은 지운 것으로 보지 않는다: 폰에 남은 그 녹음을 지우지 않는다
+  w.keepErr = 'disk'; w.A.put('sessions', ses('s2', 'm1')); await w.run(2 * SEC); assert.strictEqual(await again(w, true, { lsLag: 0 }), true); assert.deepStrictEqual([ids(w, 'sessions'), w.A.K.unsure('s2')], [['s1'], true]);
 });
 test('저장소가 지워졌는데 저장도 되지 않는 동안에도 사본은 이어서 둔다', async () => {
   const w = await fresh(40); w.A.put('members', mem('m1')); w.A.DB.kvSet('crm', { url: 'x' }); await w.run(50 * SEC); assert.strictEqual(await again(w, false), true); w.wipe(); w.writeErr = true; w.A.put('members', mem('m2')); await w.run(3 * MIN); assert.deepStrictEqual([Object.keys(w.copy()).sort(), w.file('more').kv.some((r) => r.key === 'crm')], [['members m1', 'members m2'], true]);
@@ -495,6 +506,33 @@ test('바뀐 줄이 많이 쌓이면 모든 자료를 다시 뜬다(수업이 �
   const w = await fresh(26); w.A.put('members', mem('m1')); await w.run(MIN); const n = w.file('data').n; for (let i = 0; i < 200; i++) w.A.put('inbody', { id: 'i' + i, memberId: 'm1' }); await w.run(5 * MIN); assert.strictEqual(w.file('data').n, n); assert.strictEqual(Object.keys(w.copy()).length, 201); await w.run(6 * MIN); assert.ok(w.file('data').n > n); assert.strictEqual(w.file('more').put.inbody.length, 0);
 });
 
+test('폰을 새것으로 바꿨다: 표식까지 웹 자료만 넘어오고 사본 파일은 없다. 곧 모두 다시 떠서, 그 뒤에 지워져도 모두 돌아온다', async () => {
+  const w = await fresh(40); for (let i = 0; i < 5; i++) w.A.put('members', mem('m' + i)); await w.run(12 * MIN); w.kill(); w.files = {}; assert.strictEqual(await w.open(), true); assert.deepStrictEqual(ids(w, 'members'), ['m0', 'm1', 'm2', 'm3', 'm4']);
+  await w.run(20 * SEC); assert.strictEqual(Object.keys(w.copy() || {}).length, 5, '바뀐 것이 없어도 새 폰에 사본을 뜬다'); assert.strictEqual(await again(w, true), true); assert.deepStrictEqual(ids(w, 'members'), ['m0', 'm1', 'm2', 'm3', 'm4']); assert.ok(w.A.said.length);
+  // 막 뜬 참이었어도, 수업 중이어도, 모두 다시 뜨는 것이 좋다고 적혀 있었어도 기다리지 않는다. 뜨지 못하는 동안에도 바뀐 것은 따로 둔다
+  const u = await fresh(43); for (let i = 0; i < 60; i++) u.A.put('members', mem('m' + i)); u.A.put('sessions', ses('s1', 'm1', { live: true })); await u.run(MIN); u.A.K._kp().full = 1; u.A.put('sessions', rowOf(u, 'sessions', 's1')); await u.run(30 * SEC); u.kill(); u.files = {}; assert.strictEqual(await u.open(), true); await u.run(20 * SEC); assert.strictEqual(Object.keys(u.copy() || {}).length, 61);
+  u.kill(); u.files = {}; assert.strictEqual(await u.open(), true); u.keepErr = 'disk'; await u.run(20 * SEC); assert.strictEqual(u.copy(), null); u.A.put('members', mem('new')); await u.run(20 * SEC); u.keepErr = ''; await u.run(3 * MIN); assert.strictEqual(Object.keys(u.copy() || {}).length, 62);
+  const dn = u.file('data').n; for (let i = 0; i < 6; i++) { rowOf(u, 'sessions', 's1').tx.push(i); u.A.put('sessions', rowOf(u, 'sessions', 's1')); await u.run(30 * SEC); } assert.strictEqual(u.file('data').n, dn, '한 번 뜬 뒤로는 바뀐 것만 둔다'); assert.strictEqual(u.copy()['sessions s1'].tx.length, 6);
+  // 폰이 그 물음에 답하지 못하면 있는 것으로 본다. 사본이 그대로 있으면 켤 때마다 모두 다시 뜨지 않는다
+  const v = await fresh(41); v.A.put('members', mem('m1')); await v.run(12 * MIN); const n = v.file('data').n; v.kill(); v.keptErr = { data: 1 }; assert.strictEqual(await v.open(), true); v.keptErr = {}; await v.run(MIN); assert.strictEqual(v.file('data').n, n);
+});
+test('모든 자료를 뜨는 사이에 폰이 앞의 토막들을 잃었다: 반쪽 사본을 멀쩡한 사본과 바꾸지 않고, 조금 뒤에 다시 뜬다', async () => {
+  for (const at of [3, 5, 9, 12]) {
+    const w = await fresh(42); for (let i = 0; i < 700; i++) w.A.put('inbody', { id: 'i' + i, memberId: 'm1' }); w.A.put('members', mem('m1')); await w.run(MIN); const n = w.file('data').n, s = w.files.data.s; w.A.put('members', mem('m2')); w.A.del('members', 'm1');
+    FBlob.lose(at); for (let i = 0; i < 300 && FBlob.made; i++) await w.run(500); assert.strictEqual(FBlob.made, null, '토막을 만들고 있었다 ' + at); await w.run(5 * SEC); assert.ok(w.files.data.s === s, '반쪽을 두지 않았다 ' + at);
+    await w.run(3 * MIN); assert.ok(w.file('data').n > n, '다시 떴다'); assert.deepStrictEqual([w.file('data').put.inbody.length, w.file('data').put.members.map((m) => m.id)], [700, ['m2']]);
+  }
+});
+
+test('사본을 만드는 사이에 지운 회원은 그 사본에 들지 않는다: 바로 꺼지고 저장소까지 지워져도 돌아오지 않는다', async () => {
+  // 바뀐 것만: 이 창에 없는 줄을 저장소에서 읽는 동안(오래 걸린다)
+  const w = await fresh(44); w.lat = 900; for (let i = 0; i < 4; i++) w.A.put('members', mem('m' + i)); await w.run(12 * MIN); w.A.put('members', rowOf(w, 'members', 'm2')); for (let i = 0; i < 8; i++) w.A.K._kp().q['inbody x' + i] = 1; const n = w.file('more').n; await w.run(3400); assert.strictEqual(w.file('more').n, n, '아직 만드는 중이다'); w.A.delMember('m2');
+  for (let i = 0; i < 400 && w.file('more').n === n; i++) await w.run(50); assert.notStrictEqual(w.file('more').n, n); assert.deepStrictEqual([w.file('more').put.members.map((m) => m.id), w.file('more').del.members], [[], ['m2']]);
+  // 모든 자료: 그 회원이 든 토막을 막 만든 참에
+  const v = await fresh(45); for (let i = 0; i < 700; i++) v.A.put('inbody', { id: 'i' + i, memberId: 'm1' }); v.A.put('members', mem('m1')); v.A.put('members', mem('m2')); let c = 0; FBlob.made = (b) => { if (/"put":\{$/.test(b.s)) c = 1; else if (c && /"id":"m2"/.test(b.s)) { FBlob.made = null; v.A.delMember('m2'); } };
+  for (let i = 0; i < 100 && FBlob.made; i++) await v.run(500); assert.strictEqual(FBlob.made, null); await v.run(2500); assert.ok(!v.file('data') || !v.file('data').put.members.some((m) => m.id === 'm2')); await v.run(MIN); assert.deepStrictEqual(v.file('data').put.members.map((m) => m.id), ['m1']); assert.strictEqual(v.file('data').put.inbody.length, 700);
+});
+
 /* ---------- 무작위 ----------
  * 앱이 아는 것(truth)을 따로 적어 두고, 지워진 뒤에 켤 때마다 견준다:
  *  - 사본에 있던 줄은 그만큼 새것이거나 더 새것으로 돌아온다   - 사본을 둘 수 있었던 동안의 것은 LIM 보다 오래된 변화가 빠지지 않는다
@@ -503,7 +541,7 @@ test('바뀐 줄이 많이 쌓이면 모든 자료를 다시 뜬다(수업이 �
 async function random(seed) {
   const w = new World(seed), R = w.r, pick = (l) => l[Math.floor(R() * l.length)], hist = {}, top = {}, cut = {}, wish = {}, ghost = {}, out = []; w.lat = pick([2, 20, 120, 400]);
   const say = (...a) => { out.push(((w.t - T0) / 1000).toFixed(1) + ' ' + a.join(' ')); if (process.env.KEEP_LOG) console.log(out[out.length - 1]); };
-  let no = 0, okSince = w.t, lossy = false, checks = 0, badSince = 0, holdAt = -1e9, half = 0, killedAt = -1e9; const conf = {}, odd = {};
+  let no = 0, okSince = w.t, lossy = false, checks = 0, badSince = 0, holdAt = -1e9, half = 0, killedAt = -1e9, skewAt = -1e9; const conf = {}, odd = {};
   const opt = () => ({ lsLag: pick([0, 3000, 30000, 90000]) });
   const key = (s, r) => s + ' ' + r.id, seen = (s, r, gone) => { const k = key(s, r); if (/^ledger use_/.test(k)) return; cut[k] = !!gone; if (r && !gone && !wish[k]) wish[k] = { con: !!r.consent, rid: !!r.rid }; top[k] = Math.max(top[k] || 0, r._v || 0); (hist[k] = hist[k] || []).push({ t: w.t, v: gone ? -1 : r._v, con: !!(r && r.consent), rid: !!(r && r.rid) }); };
   const put = (s, r) => { r._v = (r._v || 0) + 1; if (s === 'sessions') r.updatedAt = w.t; w.A.put(s, r); seen(s, r); return r; };
@@ -529,7 +567,8 @@ async function random(seed) {
   for (let step = 0; step < 60; step++) {
     const A = w.A, m = pick(A.S.members), s = pick(A.S.sessions), x = R();
     if (s && R() < 0.12) {   // 확인하기·되돌리기
-      const l = A.S.ledger.filter((y) => y.sessionId === s.id); conf[s.id] = w.t; delete odd[s.id]; if (!s.confirm) { s.confirm = { led: 1 }; if (!l.length) w.A.put('ledger', { id: 'use_' + s.id, memberId: s.memberId, sessionId: s.id, qty: -1 }); } else { s.confirm = null; l.forEach((y) => A.del('ledger', y.id)); } put('sessions', s); say(s.confirm ? '확인' : '되돌림', s.id, s._v);
+      const l = A.S.ledger.filter((y) => y.sessionId === s.id); conf[s.id] = w.t; if (!(w.writeErr && w.keepErr)) delete odd[s.id];   // 저장소도 사본도 받지 못하면 앞의 반쪽이 그대로 남는다
+      if (!s.confirm) { s.confirm = { led: 1 }; if (!l.length) w.A.put('ledger', { id: 'use_' + s.id, memberId: s.memberId, sessionId: s.id, qty: -1 }); } else { s.confirm = null; l.forEach((y) => A.del('ledger', y.id)); } put('sessions', s); say(s.confirm ? '확인' : '되돌림', s.id, s._v);
     }
     else if (x < 0.1 || !m) { const id = 'm' + (++no); put('members', mem(id, { consent: R() < 0.7 ? { at: 1 } : null, rid: R() < 0.7 ? 'r' : undefined })); put('ledger', led('l' + id, id)); say('회원', id); }
     else if (x < 0.2) { const id = 's' + (++no); if (!A.S.sessions.some((y) => y.live)) { put('sessions', ses(id, m.id, { live: true, big: R() < 0.05 ? 'x'.repeat(400000) : '' })); say('수업', id); } }
@@ -549,7 +588,7 @@ async function random(seed) {
     else if (x < 0.69) { w.keepErr = w.keepErr ? '' : 'disk'; okSince = w.t; say('폰 꽉 참', w.keepErr); }
     else if (x < 0.71) { w.writeErr = w.writeErr ? false : R() < 0.8 ? 'put' : true; if (w.writeErr) badSince = badSince || w.t; say('쓰기 실패', w.writeErr); }
     else if (x < 0.73) { A.win.document.visibilityState = 'hidden'; A.K.tick(true); await w.run(R() * 2000); if (w.A) w.A.win.document.visibilityState = 'visible'; say('나갔다 옴'); }
-    else if (x < 0.74) { w.skew += Math.round((R() - 0.5) * 4 * 60 * MIN); say('시계', w.skew / MIN); }
+    else if (x < 0.74) { w.skew += Math.round((R() - 0.5) * 4 * 60 * MIN); skewAt = w.t; say('시계', w.skew / MIN); }
     else if (x < 0.78) {   // 켜 둔 동안 지워졌다. 번호(id)가 없으면: 처음 켤 때 폰이 사본에 대해 끝내 답하지 않아 이번에는 사본 없이 쓴다
       say('켜 둔 채 지워짐'); w.wipe(); if (w.writeErr) { w.writeErr = false; } await w.run(R() < 0.4 ? R() * 30 * SEC : 45 * SEC);
       if (w.t - w.wiped >= 45 * SEC && !Object.keys(w.keptErr).length && A.K._kp().id) { TABLES.forEach((t) => { const a = A.S[t].map((r) => r.id + ' ' + r._v).sort(), b = Array.from(w.db[t].values()).map((r) => r.id + ' ' + r._v).sort(); assert.deepStrictEqual(b, a, '켜 둔 동안 지워진 자료가 모두 다시 들어간다: ' + t); }); assert.ok(w.db.kv.has('kpId')); checks++; }
@@ -559,12 +598,14 @@ async function random(seed) {
       // 사본을 읽는 일이 몇 번 되지 않거나(그래도 열린다) 아주 되지 않는다: 거기에만 있는 것이 있으면 열리지 않아야 한다. 다만 사본을 둔 것이 어디에도 적히지 못했으면(적자마자 꺼졌다) 모른다
       const kq = (w.db.kv.get('kpQ') || { val: {} }).val, know = (lsn.v || 0) > (kq.v || 0) ? lsn : kq, sd = (w.db.kv.get('settings') || { val: {} }).val.v || 0, sc = setOf(g, f, lsn, kq), files = clone(w.files), mark = w.db.kv.has('kpId') && w.db.kv.has('kpT'); let ne = R() < 0.25 ? pick([1, 2, 3, -1]) : 0; if (ne) { w.keptErr = { [pick(['more', 'data'])]: ne }; say('사본 읽기 실패', JSON.stringify(w.keptErr)); }
       const d = {}; TABLES.forEach((t) => w.db[t].forEach((r) => { d[key(t, r)] = r; })); let up = await boot(opt());
-      if (!up && ne === -1) { assert.strictEqual(w.A.K.why(), mark ? 'late' : 'read'); assert.deepStrictEqual(clone(w.files), files, '사본을 그대로 둔다'); w.kill(); w.keptErr = {}; ne = 0; up = await boot(opt()); } w.keptErr = {}; assert.strictEqual(up, true, '그냥 껐다 켰다'); if (ne === -1 && (!mark || !((know.n || 0) > (kq.f || 0)))) lossy = true; const now = truth();   // 지워졌는데 more 를 못 읽었으면 data 만으로 되살리고 그렇게 말한다
+      if (!up && ne === -1) { assert.strictEqual(w.A.K.why(), mark ? 'late' : 'read'); assert.deepStrictEqual(clone(w.files), files, '사본을 그대로 둔다'); w.kill(); w.keptErr = {}; ne = 0; up = await boot(opt()); } w.keptErr = {}; assert.strictEqual(up, true, '그냥 껐다 켰다'); if (ne === -1 && (!mark || !((know.n || 0) > (kq.f || 0)))) lossy = true; const now = truth(); if (!w.A.K._kp().id) Object.keys(hist).forEach((k) => { const e = hist[k][hist[k].length - 1]; if (e.v === -1) e.app = true; });   // 처음 켜는 앱으로 알고 사본 없이 시작했다(표식이 어디에도 남지 못했다): 그 사본에 남은 줄은 나중에 돌아온다
+        // 지워졌는데 more 를 못 읽었으면 data 만으로 되살리고 그렇게 말한다
       // 견주지 않는 때: 통째로 바꾸거나 합치다 꺼진 것으로 적혀 있다(localStorage 는 늦게 적힌다) · data 를 막 쓰고 이어서 쓰는 more 를 쓰기 전에 꺼진 적이 있다(큰 data 를 켤 때마다 읽어 보지는 않는다)
       const fair = !lossy && w.t - holdAt > 100000 && !(g && g.n === half); if (fair && w.A.set.v < Math.max(sc, sd)) assert.fail('설정이 옛것이다 ' + w.A.set.v + ' < ' + sd + ' · ' + sc);
+      // 폰의 시계를 옮긴 바로 뒤에는 모두 다시 뜨는 사이가 1분이 못 될 수 있다: 그때 전원까지 꺼지면, 지웠다는 말이 앞의 사본과 함께 사라진다
       if (fair) Object.keys(hist).forEach((k) => {
         const last = hist[k][hist[k].length - 1], r = now[k]; if (last.app) return;
-        if (last.v === -1) { if (r && !c[k] && last.t < made) assert.fail('지운 줄이 저장소에서 돌아왔다 ' + k); return; }
+        if (last.v === -1) { if (r && !c[k] && last.t < made && !(pw && w.t - skewAt < 30000)) assert.fail('지운 줄이 저장소에서 돌아왔다 ' + k); return; }
         const n = Math.max(d[k] ? d[k]._v : 0, c[k] ? c[k]._v : 0); if (n && (!r || r._v < n) && !(cut[k] || ghost[k])) assert.fail('저장소나 사본에 있던 것보다 옛것이다 ' + k + ' ' + (r && r._v) + ' < ' + (d[k] && d[k]._v) + ' · ' + (c[k] && c[k]._v));
         if (r && r._v > top[k]) assert.fail('없던 판이다 ' + k);
       });
@@ -591,6 +632,9 @@ async function random(seed) {
       });
       checks++; if (!lossy || calm) lossy = false; resync();
     }
+    else if (x < 0.905) { say('새 폰으로 바꿈');   // 저장소에만 있던 것으로 연다. 저장되지 않는 동안 확인한 수업은 반쪽만 저장소에 있을 수 있고, 나머지 반쪽은 앞의 폰에 두고 온 사본에만 있다
+      if (badSince) Object.keys(conf).forEach((k) => { if (conf[k] > badSince - 100 * w.lat - 8000) odd[k] = 1; });
+      kill(); w.files = {}; okSince = w.t; half = 0; const d = {}; TABLES.forEach((t) => w.db[t].forEach((r) => { d[key(t, r)] = r; })); assert.strictEqual(await boot(opt()), true); const now = truth(); Object.keys(d).forEach((k) => { if (!now[k] || now[k]._v < d[k]._v) if (hist[k] && !cut[k] && !ghost[k]) assert.fail('새 폰에서 줄이 없어졌다 ' + k); }); resync(); }
     else await w.run(pick([500, 4000, 25000, MIN, 5 * MIN, 12 * MIN]) * (0.5 + R()));
     if (w.reopen) { w.reopen = false; say('다시 엶'); kill(); assert.strictEqual(await boot(opt()), true, '합치거나 가져온 뒤 다시 열지 못했다'); resync(); }
     await w.run(R() * 3000); if (w.keepErr) okSince = w.t;
