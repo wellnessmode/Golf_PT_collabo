@@ -18,7 +18,7 @@ final class CardTests: XCTestCase {
         try png.write(to: URL.documentsDirectory.appendingPathComponent("cards.png"))
         XCTAssertEqual(all.map { "\($0.look)" }, ["rec", "cut", "lost", "rec", "quiet"])
         // 앞 판의 앱이 띄워 둔 카드에는 quiet 가 없다. 그래도 읽혀야 한다
-        let old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rec)) as! [String: Any]; XCTAssertNil(old["quiet"])
-        XCTAssertEqual(try JSONDecoder().decode(CardAttributes.ContentState.self, from: JSONSerialization.data(withJSONObject: old)), rec)
+        let old = try JSONEncoder().encode(rec); XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("quiet"))
+        XCTAssertEqual(try JSONDecoder().decode(CardAttributes.ContentState.self, from: old), rec)
     }
 }

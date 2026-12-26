@@ -116,6 +116,24 @@ final class WebTests: Base {
         say("고른 파일 \(got)"); XCTAssertEqual(got.last as? String, "{\"test\":\"회원A\"}")
     }
 
+    /// "파일에 저장"을 골랐다가 취소하면 창은 그대로 남는다. 그 창에서 다시 저장할 수 있어야 하고, 웹 화면은 창이 정말 끝난 뒤에 한 번만 답을 들어야 한다
+    func testSaveAfterCancel() throws {
+        launch(); try ready()
+        let list = app.otherElements["ActivityListView"], pick = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'파일에 저장', 'Save to Files'}")).firstMatch
+        try js("T.saved = ''; N.call('save', { name: '다시 저장.csv', type: 'text/csv', b64: btoa('a,b') }).then(function (x) { T.saved = 'ok ' + x.size; }, function (e) { T.saved = e.code; }); return 1")
+        XCTAssertTrue(list.waitForExistence(timeout: 15)); rest(1)
+        if !pick.waitForExistence(timeout: 5) || !pick.isHittable { app.swipeUp(); rest(1) }
+        XCTAssertTrue(pick.exists, "파일에 저장 " + app.debugDescription.suffix(3000)); pick.tap()
+        let no = app.buttons.matching(NSPredicate(format: "label IN {'취소', 'Cancel'}")).firstMatch
+        XCTAssertTrue(no.waitForExistence(timeout: 30), "저장할 곳을 고르는 화면 " + app.debugDescription.suffix(3000)); rest(1); shot("save-where"); no.tap(); rest(3); shot("save-cancelled")
+        let still = list.exists; say("취소한 뒤 창이 남아 있음 \(still) · 답 '\(try js("return T.saved") ?? "")'")
+        guard still else { XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 5000)") as? String, "cancel", "창이 닫혔으면 답해야 한다"); return }
+        XCTAssertEqual(try js("return T.saved") as? String, "", "창이 남아 있는데 답했다")
+        rest(65); XCTAssertTrue(pick.waitForExistence(timeout: 5)); pick.tap(); XCTAssertTrue(no.waitForExistence(timeout: 30)); rest(1)
+        app.buttons.matching(NSPredicate(format: "label IN {'저장', 'Save'}")).firstMatch.tap(); rest(2); shot("save-again")
+        XCTAssertEqual(try js("return T.until(function () { return T.saved; }, 15000)") as? String, "ok 3", "다시 저장한 것을 알려야 한다")
+    }
+
     /// 녹음하는 동안 화면이 영상·소리·마이크·카메라를 써도 녹음은 끊기지 않는다
     func testPageMediaWhileRecording() throws {
         launch(["-ngSynth", "1"]); try ready(); try record("w1"); rest(2); let a = disk("w1")
