@@ -51,6 +51,10 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   step('숫자를 고친 칸에서 모두 맞음으로 바로 옮겨 누른다'); await open('s_c'); await page.evaluate(() => { const d = document.querySelector('#entries .ex:not(.need) details.need-ed'); if (d) d.open = true; });
   await page.locator('#entries [data-inp="setw"][data-e]').first().fill('22.5'); await down('#undone [data-act="aiOkAll"]'); await t.sleep(60); eq(await still(), true, '칸을 떠나며 바뀐 것이 있어도 단추가 그대로 있다'); await up(); eq([await names('s_c'), (await t.s('s_c')).entries[0].sets[0].w], [['스쿼트', '런지'], 22.5], '한 번에 확인된다');
 
+  // 그 숫자를 따라 다음 수업 계획이 바뀌어도, 직접 적은 것이므로 새로 들어온 내용이라고 다시 묻지 않는다(누름이 긴 마우스에서도)
+  const w0 = (await plan()).length; await page.evaluate(() => { const d = document.querySelector('#entries .ex details.need-ed'); if (d) d.open = true; }); await page.locator('#entries [data-inp="setw"][data-e]').first().fill('32.5'); await down('[data-act="finalize"]'); await t.sleep(150); await up(500);
+  const pw = (await t.s('s_c')).next.items.filter((x) => x.name === '스쿼트').map((x) => x.w); ok(w0 > 0 && pw[0] > 30, '적은 숫자를 따라 계획이 바뀌었다', [w0, pw]); eq([/새로 들어온 내용이 있습니다/.test(await toast()), (await t.s('s_c')).status], [false, 'done'], '한 번에 확정된다');
+
   step('사진이 올라갔다: 그 표시만 바뀌고 적던 칸은 그대로다'); t.okNet.push([await page.evaluate((k) => window.NG.Media.url(k), PH), 503]); await open('s_p'); await page.evaluate(() => { document.querySelectorAll('#entries details').forEach((d) => { d.open = true; }); }); eq(await page.locator('#entries .mst').count(), 1, '올리는 중');
   await page.locator('#entries [data-inp="setw"]').first().focus(); await page.evaluate(() => { window.__f = document.activeElement; }); await page.evaluate((k) => window.NG.Media.onDone([k]), PH); await t.sleep(100);
   eq([await page.locator('#entries .mst').count(), await page.evaluate(() => document.activeElement === window.__f && document.contains(window.__f)), (await t.s('s_p')).entries[0].media[0].up], [0, true, 1], '표시가 없어지고 커서가 그대로 있다');

@@ -2472,7 +2472,8 @@
   // 숫자를 고친 칸에서 계획 칸으로 바로 옮겨 누를 때, 누르는 사이에 그 칸을 갈아 끼우면 첫 누름이 헛돈다. 누름이 끝난 뒤에 그린다(이미 계획 칸에 들어가 있으면 그 칸을 떠날 때)
   function planLate(s) {
     if (curSession() !== s) return;
-    if (inside('plan-edit')) ui.staleReview = ui.unseen = true; else refreshPlan(s);
+    if (inside('plan-edit')) ui.staleReview = ui.unseen = true;
+    else if (!calm('all', drawLate)) refreshPlan(s);   // 누르는 중이면 나중에 그린다. 방금 직접 적은 숫자를 따라간 것이라, 새로 들어온 내용(ui.unseen)으로 보고 확정을 막지 않는다
   }
   // 1.7 의 AI가 쓴 메모는 손대지 않은 운동의 것만 알 수 있다. 숫자를 고쳐 손댄 표시가 붙기 전에 그 글을 적어 둔다(logic.js 의 oldNums 가 본다)
   function touch(s, e) {
