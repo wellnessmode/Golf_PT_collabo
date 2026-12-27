@@ -170,6 +170,10 @@
     if (!press) return; clearTimeout(press); press = 0;
     setTimeout(function () { var l = after; after = {}; Object.keys(l).forEach(function (k) { try { l[k](); } catch (e) { } }); }, 0);   // 누른 일을 먼저 한다
   }
+  // 누르는 사이에 글을 바꾼 칸의 커서를 글 끝에 다시 놓는다. 사파리 계열은 그 칸을 누르는 중에 글이 바뀌면 커서를 잃어, 자판이 떠도 적는 글이 들어가지 않는다
+  function caret(el) {
+    if (pressIn) setTimeout(function () { if (document.activeElement === el) { try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { } } }, 0);
+  }
   NG.calm = calm;
   // 누르는 중이면 화면을 나중에 그린다(true). 보이는 것과 기록이 달라졌으면 그때까지 못 본 것이 있는 것으로 둔다(ui.unseen): 확정이나 맞음을 누른 것이면 먼저 보여 준다
   function lateAll() {
@@ -2406,7 +2410,7 @@
       var el = fieldEl(f), v = fieldVal(s, f); if (!el) return;
       if (el.value === v) return;
       if (el === act) { ui.staleReview = ui.unseen = true; return; }
-      el.value = v; fitArea(el);
+      el.value = v; fitArea(el); caret(el);
     });
   }
   // 검토 화면을 새로 그린다. 글을 치는 중이거나 창이 떠 있으면 치는 칸이 아닌 부분만 바꾸고 나머지는 입력이 끝난 뒤에 그린다.
@@ -2497,7 +2501,7 @@
       [['[data-inp="efb"][data-k="w"]', f.w], ['[data-inp="efb"][data-k="f"]', f.f], ['[data-inp="enote"]', e.note]].forEach(function (x) {
         var el = document.querySelector('#entries ' + x[0] + '[data-e="' + e.id + '"]'), v = x[1] == null ? '' : String(x[1]);
         if (!el || el === document.activeElement || el.value.trim() === v.trim()) return;
-        el.value = v; fitArea(el); ch = true;
+        el.value = v; fitArea(el); caret(el); ch = true;
       });
       if (ch) V.needSumTick(e.id);
     });
@@ -2573,7 +2577,7 @@
           if (!after && (x.done || (k === 'r' && xv != null))) continue;
           if (xv != null && xv !== old) continue;
           x[k] = v;
-          var inp = document.querySelector('input[data-inp="set' + k + '"][data-e="' + e.id + '"][data-i="' + j + '"]'); if (inp) inp.value = U.fnum(v);
+          var inp = document.querySelector('input[data-inp="set' + k + '"][data-e="' + e.id + '"][data-i="' + j + '"]'); if (inp) { inp.value = U.fnum(v); caret(inp); }
         }
         if (e.cut) delete e.cut[k];
       } else if (old != null) { e.cut = e.cut || {}; e.cut[k] = 1; }   // 숫자를 지웠다: 그 숫자를 말하는 글도 맞지 않는다
