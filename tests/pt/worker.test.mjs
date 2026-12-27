@@ -407,8 +407,8 @@ async function ptSttTests() {
     // 일곱 엔진을 한꺼번에 불러도 서로 밀리지 않는다(R2 는 한 키에 1초 한 번만 쓸 수 있다). 엔진 하나는 하루 300번까지
     const day = env.BUCKET.keys('__meta/stt-cmp-large/')[0], w2 = await loadNew(); await env.BUCKET.put(day, JSON.stringify({ n: 300 }));
     const full = await ptStt({ worker: w2, envObj: env, path: '/stt?app=pt&v=2&cmp=large' }); assert.deepEqual([full.r.status, full.r.json.error, full.calls.length], [429, 'daily-cap', 0]);
-    const no = await ptStt({ path: '/stt?app=pt&v=2&cmp=turbo', headers: { 'Content-Type': 'audio/mp4' } });
-    assert.deepEqual([no.r.status, no.calls.length], [401, 0], '열쇠 없는 요청은 막힌다');
+    const no = await ptStt({ path: '/stt?app=pt&v=2&cmp=turbo', headers: { 'Content-Type': 'audio/mp4' }, login: '' });
+    assert.deepEqual([no.r.status, no.calls.length], [401, 0], '열쇠도 PT 토큰도 없는 요청은 막힌다');
   });
   // ── 비교에 더한 엔진: Cloudflare(AI 바인딩), 구글(열쇠), OpenRouter 를 거치는 유료 셋(열쇠) ──
   const OR = 'test-openrouter-key', GEM = 'test-gemini-key', orUrl = 'openrouter.ai', gemUrl = 'generativelanguage.googleapis.com', B64 = Buffer.from(M4A()).toString('base64');
@@ -743,7 +743,7 @@ async function ptSttTests() {
   });
   await t('PT stt: 인증·방식·열쇠·빈 본문·크기 확인 순서', async () => {
     assert.equal((await ptStt({ method: 'GET', body: null, headers: {} })).r.status, 405);
-    assert.equal((await ptStt({ headers: { 'Content-Type': 'audio/mp4' } })).r.status, 401);
+    assert.equal((await ptStt({ headers: { 'Content-Type': 'audio/mp4' }, login: '' })).r.status, 401, '열쇠도 PT 토큰도 없음');   // PT 토큰만 있는 경우는 lock_ready.test.mjs
     const none = await ptStt({ env: { GROQ_API_KEY: undefined }, body: new Uint8Array(0) });
     assert.equal(none.r.status, 501); assert.deepEqual(none.r.json, { error: 'stt-not-configured' });
     const empty = await ptStt({ env: { PT_STT_DAILY_CAP: '0' }, body: new Uint8Array(0) });
@@ -1133,15 +1133,16 @@ async function v2Setup(envPatch) {
 }
 
 async function claudeV2Tests() {
-  await t('claude v2: 새 모델인데 PT 토큰 없음·틀림 → 400 model not allowed', async () => {
+  await t('claude v2: 새 모델인데 PT 토큰 없음·틀림 → 400 model not allowed · PT 토큰만이면 통과', async () => {
     const s = await v2Setup();
     for (const h of [{ 'X-API-Key': KEY, 'Content-Type': 'application/json' }, { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': s.token.slice(0, -3) + 'AAA' }, { 'X-API-Key': KEY, 'Content-Type': 'application/json', 'X-PT-Token': 'not-a-token' }]) {
       const x = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))], h);
       assert.equal(x.r.status, 400); assert.equal(x.r.json.error, 'model not allowed'); assert.equal(x.r.json.detail, '허용 모델: claude-haiku-4-5'); assert.equal(x.calls.length, 0);
     }
-    const noKey = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))], { 'Content-Type': 'application/json', 'X-PT-Token': s.token });
-    assert.equal(noKey.r.status, 401, 'PT 토큰만으로는 안 됨 — 기존 인증(공용 열쇠·직원 토큰)도 필요');
     assert.equal(s.env.BUCKET.keys('__meta/ai').length, 0, '거절된 요청은 횟수에 세지 않음');
+    // 공용 열쇠 없이 PT 토큰만: 잠금 마지막 단계(LEGACY_KEY_OFF=1) 뒤에도 PT 앱이 쓰도록 PT 토큰만으로 받는다 (tests/pt/lock_ready.test.mjs)
+    const noKey = await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))], { 'Content-Type': 'application/json', 'X-PT-Token': s.token });
+    assert.equal(noKey.r.status, 200, 'PT 토큰만으로 됨'); assert.equal(noKey.calls.length, 1);
   });
   await t('claude v2: 맞는 PT 토큰 → 새 모양으로 조립 (output_config·fallbacks·beta, temperature 없음, 미리 채운 답 버림)', async () => {
     const s = await v2Setup();

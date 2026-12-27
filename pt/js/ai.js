@@ -35,6 +35,9 @@
   async function authed(url, init, key, ms, kind) {
     var h = Object.assign({}, init.headers || {});
     if (key) h['X-API-Key'] = key;
+    // 저장 서버에는 PT 로그인 토큰도 함께 — 서버가 공용 열쇠를 끈 뒤(잠금 마지막 단계)에도 이 앱의 받아쓰기·운동일지가 되게
+    var pt = NG.Auth && NG.Auth.token ? NG.Auth.token() : '', sb = cfg().stt;
+    if (pt && sb && String(url).indexOf(sb + '/') === 0 && !h['X-PT-Token']) h['X-PT-Token'] = pt;
     var r = await timed(url, Object.assign({}, init, { headers: h }), ms);
     if (r.status === 401) {
       var tok = staffToken();
