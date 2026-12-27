@@ -159,9 +159,12 @@
   function blurOut() { var a = document.activeElement; if (a && a !== document.body && a.blur) { try { a.blur(); } catch (e) { } } }
   // 단추를 누르고 있는 사이에 그 자리를 다시 그리면 누르던 단추가 없어진다: 아이폰은 그 누름을 버리고, 안드로이드는 그 자리에 새로 온 단추를 누른다.
   // 그래서 뒤에서 온 변화(AI 답, 받아쓰기, 올리기)를 그리는 일은 누름이 끝난 뒤로 미룬다(calm 이 true). 손가락을 대고만 있어도 1.5초 뒤에는 그린다
-  var press = 0, after = {};
+  var press = 0, pressIn = false, after = {};   // pressIn = 누르는 것이 단추가 아니라 글을 적는 칸이다
   function calm(k, f) { if (press) after[k] = f; return !!press; }
-  function pressOn(ev) { var el = ev.target; if (el && el.closest && el.closest('button,a,input,select,textarea,summary,label,[data-act]')) { clearTimeout(press); press = setTimeout(pressOff, 1500); } }
+  function pressOn(ev) {
+    var el = ev.target, b = el && el.closest && el.closest('button,a,input,select,textarea,summary,label,[data-act]'); if (!b) return;
+    pressIn = /^(INPUT|SELECT|TEXTAREA)$/.test(b.tagName); clearTimeout(press); press = setTimeout(pressOff, 1500);
+  }
   function pressUp() { if (press) { clearTimeout(press); press = setTimeout(pressOff, 400); } }   // 손을 뗀 뒤 누름(click)이 오기까지
   function pressOff() {
     if (!press) return; clearTimeout(press); press = 0;
@@ -175,13 +178,15 @@
     if (s && !(shown('entries', V.entriesHtml(s)) && shown('plan-edit', V.planEditHtml(s)) && TEXT_F.every(function (f) { var el = fieldEl(f); return !el || el.value === fieldVal(s, f); }))) ui.unseen = true;
     return true;
   }
+  // 직접 고친 숫자를 따라 그리려고 미뤄 둔 것(own)은 누름이 끝났으니 바로 그린다. 그래야 누른 줄이 그 사이에 바뀌었는지(moved) 견줄 때 직접 고친 것이 걸리지 않는다
+  function ownNow() { Object.keys(after).forEach(function (k) { if (k.indexOf('own') !== 0) return; var f = after[k]; delete after[k]; try { f(); } catch (e) { } }); }
   // 미뤄 둔 화면을 그린다. 그사이 창이 열렸거나 글을 치기 시작했으면 그에 맞게
   function drawLate() {
     var s = cur.name === 'review' && curSession();
     if (s) { ui.unseen = false; refreshReview(s); } else if (!typing()) render(true); else if (cur.name === 'lesson' && !inside('entries') && (s = curSession())) refreshEntries(s);
   }
   // 누르는 사이에 바뀐 것을 아직 그리지 못했다(after): 누른 단추(el)가 든 줄이 새 자료에서 없어졌거나 달라졌는가. 줄 번호로 찾는 단추는 다른 줄에 떨어진다
-  // 이름이 own 으로 시작하는 것(확인 안 한 운동 줄, 카드의 요약 줄)은 직접 고친 것을 따라간 것이다: 숫자를 고치고 바로 단추를 눌렀을 뿐이니 견주지 않는다
+  // 이름이 own 으로 시작하는 것(확인 안 한 운동 줄, 카드의 요약 줄, 그 숫자를 말하던 글)은 직접 고친 것을 따라간 것이다: 숫자를 고치고 바로 단추를 눌렀을 뿐이니 견주지 않는다
   function moved(el) {
     var s = cur.name === 'review' && Object.keys(after).some(function (k) { return k.indexOf('own') !== 0; }) ? curSession() : null, row = s && el.closest('#ai-card .sus, #entries .ex, #plan-edit .plan-row'), t, b;
     if (!row) return false;
@@ -965,7 +970,7 @@
     return n;
   };
   // 폰에 이 수업의 녹음이 아직 있다(다 받아서 지웠다는 말을 듣지 못했다)
-  function natRest(s) { return !!(Nat && s && s.recN && !s.recN.done); }
+  function natRest(s) { return !!(Nat && s && s.recN && !s.recN.done && !s.far); }   // far: 그 소리는 다른 폰에 있다
   // 폰이 답하지 않아 예정 시각 뒤에 수업이 이어졌는지 모른다
   function natDim(s) { return !!Nat && (Nat.unsure(s.id) || (natRest(s) && !Nat.has(s.id))); }
   // 선생님이 정한 예정 종료. 설치형 앱이 말소리를 듣고 저절로 늘린 시간(softMin)은 뺀다: 잠깐 열어 본 것만으로 끝을 찾는 기준이 뒤로 밀리지 않게. 웹에서는 plannedEnd 와 같다
@@ -1502,11 +1507,11 @@
   // 앱을 켰을 때 폰에 있는 녹음들(l). 받다 만 녹음이 거기 없으면 폰이 지운 것이다(3일이 지났다): 받아쓰지 못한 구간으로 센다. 어디까지 받았는지는 그대로 둔다
   function natSeen(l) {
     S.sessions.forEach(function (s) {
-      var n = s.recN, now = Date.now(), end; if (!n || n.done || l[s.id]) return;
+      var n = s.recN, now = Date.now(), end; if (!n || n.done || s.far || l[s.id]) return;
       end = s.endAt || M.plannedEnd(s); if (!n.end && now < end) return;   // 아직 하는 수업이고 받은 소리도 없다: 막 켜서 폰에도 아직 소리가 없는 것이다
       n.done = 1;
       if (s.rec !== false && Math.min(now, end) - (n.end || s.startAt) > 10000) s.sttLost = (s.sttLost || 0) + 1;
-      M.touchSession(s);
+      M.noteSession(s);   // 앱이 센 것이다: 다른 폰이 나중에 고친 내용보다 새것으로 보이지 않게
     });
     autoSweep();
   }
@@ -2467,9 +2472,12 @@
     if (s.imp || s.status === 'live') return;
     composeAi(s); ruleCond(s); ruleSum(s);
     if (end && numPlan(s, e)) setTimeout(function () { planLate(s); }, 0);
-    syncFields(s); syncFb(s);
+    syncOwn(s);
     if (end && !quiet) tellNum(s, e);
   }
+  // 고친 숫자를 말하던 글이 빠지면 그 칸이 짧아져 아래 단추가 올라간다. 누르는 사이에 그러면 누름이 빗나가므로 누름이 끝난 뒤에 맞춘다.
+  // 글 칸을 누르는 중이면 바로 맞춘다: 옛 숫자가 든 글에 이어서 적지 않게
+  function syncOwn(s) { if (!pressIn && hold('own:f', s, syncOwn)) return; syncFields(s); syncFb(s); }
   // 숫자를 고친 칸에서 계획 칸으로 바로 옮겨 누를 때, 누르는 사이에 그 칸을 갈아 끼우면 첫 누름이 헛돈다. 누름이 끝난 뒤에 그린다(이미 계획 칸에 들어가 있으면 그 칸을 떠날 때)
   function planLate(s) {
     if (curSession() !== s) return;
@@ -2548,6 +2556,7 @@
     var e = entryOf(s, el.getAttribute('data-e')), i = +el.getAttribute('data-i'), st = e && e.sets[i]; if (!st) { deadBox(); return; }
     var v = U.num(el.value), after = s.status !== 'live', end = !!(ev && ev.type === 'change'), id = [s.id, e.id, k, i].join('|'), was = ui.setWas;
     if (!was || was.id !== id) {   // 이 칸을 고치기 시작할 때의 값과 완료 표시
+      if (end && U.num(st[k]) === v) return;   // 단추를 누를 때 이미 마무리한 숫자다(numEnd). 칸을 떠날 때 뒤늦게 온 change 가 그 단추로 끈 완료 표시를 다시 켜지 않게
       var f = L.filledSets(e), dn = f.filter(function (x) { return x.done; }).length;
       was = ui.setWas = { id: id, v: st[k], part: dn > 0 && dn < f.length && !e.late && e.src !== 'ai' };
     }
@@ -4376,6 +4385,7 @@
     if (history) a.push('지난 수업: 새로 ' + t.sAdd + '건' + (t.sUpd ? ', 다시 들여와 바꿈 ' + t.sUpd + '건' : ''));
     else a.push('수업: 새로 ' + t.sAdd + '건' + (t.sUpd ? ', 파일 쪽이 최신이라 바꿈 ' + t.sUpd + '건' : '') + (t.sKeep ? ', 이 기기 쪽이 최신이라 그대로 ' + t.sKeep + '건' : ''));
     if (t.tAdd) a.push('받아쓴 글: 이 기기에 없던 ' + t.tAdd + '구간 더함');
+    if (t.segN) a.push('받아쓰지 못한 구간 표시: 녹음한 폰에 맞춤 ' + t.segN + '건');
     if (t.iAdd) a.push('인바디: 새로 ' + t.iAdd + '건');
     if (t.lAdd || t.lDel) a.push('횟수 기록: 새로 ' + t.lAdd + '건' + (t.lDel ? ', 되돌림 ' + t.lDel + '건' : ''));
     if (history && res.put.members.length) w.push('이 기기에 같은 이름이 없어 새 회원으로 추가: ' + res.put.members.slice(0, 8).map(function (m) { return m.name; }).join(', ') + (res.put.members.length > 8 ? ' 외 ' + (res.put.members.length - 8) + '명' : '') + '. 이름이 조금 달라서 새로 생긴 것이면 취소하고 표의 이름을 앱과 같게 고쳐 주세요.');
@@ -4423,11 +4433,11 @@
   }
   // 자료를 통째로 바꾸거나 합치기 전에: 켜 둔 동안 폰이 저장소를 지웠으면 먼저 다시 채우고, 사본 만들기를 멈춘다
   async function kpHold() { if (kp) { await kp.watch(); await kp.hold(); } }
-  // 이 폰이 그 수업에 대해 아는 것(L.fromFile): 여기서 녹음했는지, 글이 되지 않은 구간의 수, 올리지 못한 사진, 이미 올렸거나 잃은 사진. 파일의 수업에 남아 있어도 이 폰의 것은 다른 폰의 것이 아니다
+  // 이 폰이 그 수업에 대해 아는 것(L.fromFile): 여기서 녹음했는지, 글이 되지 않은 구간의 수, 올리지 못한 사진, 이미 올렸거나 잃은 사진, 자동 확인을 기다리는지. 파일의 수업에 남아 있어도 이 폰의 것은 다른 폰의 것이 아니다
   async function hereNow() {
     var ph = has(NG.Media, 'pendingKeys') ? await NG.Media.pendingKeys() : null, md = {};
     S.sessions.forEach(function (s) { (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && (x.up || x.bad)) md[x.k] = { up: x.up, bad: x.bad }; }); }); });
-    return function (id) { var h = M.session(id); return { own: !!h && !h.far, seg: NG.pendingOf(id), ph: ph || [], md: md }; };
+    return function (id) { var h = M.session(id); return { own: !!h && !h.far, seg: NG.pendingOf(id), ph: ph || [], md: md, wait: !!h && !!h.autoWait, un: (h && h.unAt) || 0 }; };
   }
   // 파일의 수업이 들어왔다: 이 폰의 수업에서 하다 만 정리를 잇고(L.fromFile 이 다른 폰의 것은 멈춰 두었다), 올라갔는지 모르는 사진은 서버에 묻는다
   function fileIn(t) { toast(t); render(false); recoverAi(); lookMedia().catch(function () { }); }
@@ -4554,8 +4564,10 @@
       var ms = Array.isArray(dump.data.members) ? dump.data.members.filter(Boolean) : [], n = ms.length, k = (dump.data.sessions || []).length;
       var mine = S.members.filter(function (m) { return !m.sample; }), only = mine.filter(function (m) { return !ms.some(function (r) { return r.id === m.id; }); }).length;
       var back = mine.length ? ms.filter(function (r) { return !r.sample && !M.member(r.id); }).length : 0;
+      var gone = L.lostBy(S.sessions.filter(function (s) { return !(M.member(s.memberId) || {}).sample; }), dump.data.sessions);
       confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.' +
-        (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 다시 지워 주세요.' : ''), '가져오기', async function () {
+        (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 다시 지워 주세요.' : '') +
+        (gone ? ' 이 기기에만 있거나 파일을 만든 뒤에 바뀐 수업 ' + gone + '건은 받아쓴 글과 수업 확인까지 사라지고 되살릴 수 없습니다. 남기려면 취소하고 “백업 파일 합치기”를 누르세요.' : ''), '가져오기', async function () {
         M.flush(); await kpHold();
         M.carryOver(ms, Date.parse(dump.at) || 0);
         // 파일의 수업에 든 사진이 이 폰에서 아직 올라가기를 기다리면 지우지 않는다: 그 사진은 여기에만 있다
@@ -4605,6 +4617,7 @@
     if (strayTap(an, ev)) { ev.preventDefault(); return; }
     if (an !== 'finalize') numEnd(document.activeElement);   // 확정은 바뀐 숫자를 먼저 보여 준다(A.finalize)
     if (ui.sumE) { if (has(V, 'needSumTick')) V.needSumTick(ui.sumE); ui.sumE = null; }   // 방금 적은 숫자가 요약 줄에도 보인 뒤에 누른 일을 한다: “모두 맞음”은 요약 줄과 견준다
+    ownNow();
     if (moved(el)) { ev.preventDefault(); redraw('그 사이에 새로 정리한 내용이 들어왔습니다. 확인한 뒤 다시 눌러 주세요.'); return; }
     ui.inpAt = Date.now();
     if (el.tagName !== 'A') ev.preventDefault();

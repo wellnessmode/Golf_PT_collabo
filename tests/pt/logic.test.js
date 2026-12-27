@@ -2217,6 +2217,16 @@ test('파일로 들어온 수업: 다른 폰에 남은 녹음과 사진을 이 �
   const busy = () => ({ far: 1, seq: 2, aiState: 'wait', planState: 'run', autoWait: true, entries: [{ media: ['a', 'b', 'c', 'd'].map((k) => ({ k, up: 0, far: 1 })) }] }), md = { a: { up: 1 }, b: { bad: 1 } };
   const o = L.fromFile(busy(), { own: true, seg: 2, ph: ['c'], md }); eq([o.far, o.aiState, o.planState, o.autoWait, o.entries[0].media], [undefined, 'wait', 'run', true, [{ k: 'a', up: 1 }, { k: 'b', up: 0, bad: 1 }, { k: 'c', up: 0 }, { k: 'd', up: 0, far: 1 }]]);
   eq(L.fromFile(busy(), { seg: 1 }).aiState, 'wait'); eq(L.fromFile(busy(), { md }).aiState, 'fail');   // 소리가 이 폰에 있으면 이 폰의 수업이다
+  // 다른 폰이 멈춰 둔 정리와 자동 확인: 녹음한 폰으로 돌아오면 다시 잇는다. 그 폰에서 확인했거나 취소했거나 확정했으면 잇지 않고, 다른 까닭의 실패는 그대로 둔다
+  const away = (o) => Object.assign(L.fromFile({ status: 'draft', seq: 2, aiState: 'wait', autoWait: true, confirm: null, unAt: 0, entries: [] }), o), home = (o, h) => { const x = L.fromFile(away(o), Object.assign({ own: true, seg: 2, wait: true, un: 0 }, h)); return [x.aiState, x.aiErr, x.aiTry, !!x.autoWait, x.far]; }, on = ['wait', '', 0, true, undefined], off = on.map((x, i) => (i === 3 ? false : x));
+  eq([away().aiState, away().autoWait, home(), home({}, { seg: 0 }), home({}, { wait: false }), home({ confirm: { m: 'sign', at: 9 } }), home({ unAt: 9 }), home({ unAt: 9 }, { un: 9 })], ['fail', undefined, on, on, off, off, off, on]);
+  eq([home({ status: 'done' }).slice(0, 4), home({ aiErr: '크레딧이 없습니다' }).slice(0, 4), home({ aiState: 'ok', aiErr: '' }).slice(0, 4)], [['fail', away().aiErr, undefined, false], ['fail', '크레딧이 없습니다', undefined, true], ['ok', '', undefined, true]]);
+  // 다른 폰이 서버에 물었을 때 아직 없어서 잃은 것(bad)으로 적힌 사진: 여기서 올렸거나 올리려고 들고 있으면 잃은 것이 아니다. 여기서도 모르면 그대로 둔다
+  eq(L.fromFile({ entries: [{ media: ['a', 'c', 'd', 'b'].map((k) => ({ k, up: 0, bad: 1 })) }] }, { own: true, ph: ['c'], md }).entries[0].media, [{ k: 'a', up: 1 }, { k: 'c', up: 0 }, { k: 'd', up: 0, bad: 1 }, { k: 'b', up: 0, bad: 1 }]);
+});
+test('백업 가져오기: 바꾸면 이 기기에서 사라지는 수업을 센다', () => {
+  const s = (id, updatedAt, n) => ({ id, updatedAt, tx: n ? Array(n).fill({}) : undefined }), n = (l, inc) => L.lostBy(l, inc);
+  eq([n([s('a', 5, 2)], [s('a', 5, 2)]), n([s('a', 5, 2)], []), n([s('a', 6, 2)], [s('a', 5, 2)]), n([s('a', 5, 3)], [s('a', 5, 2)]), n([s('a', 5, 2)], [s('a', 9, 4), s('b', 1)]), n([s('a', 5), s('b', 5), s('c', 7)], [null, s('a', 5), s('c', 6)]), n([], [s('a', 5)]), n([s('a', 5)], null)], [0, 1, 1, 1, 0, 2, 0, 1]);
 });
 test('백업 합치기: 같은 수업은 더 나중에 고친 쪽이 남고, 진행 중인 수업은 들이지 않는다', () => {
   const m = [{ id: 'm1', name: '김회원' }], s = (id, at, o) => Object.assign({ id, memberId: 'm1', status: 'done', updatedAt: at, seq: 2, sttOk: 1, entries: [] }, o), dump = (l) => ({ members: m, sessions: l, inbody: [], ledger: [] });
@@ -2237,7 +2247,11 @@ test('백업 합치기: 더 나중에 고친 쪽을 남겨도, 다른 쪽에만 
   [[a.put.sessions[0], dump(half())], [b.put.sessions[0], dump(full(), use())]].forEach(([s, inc]) => { const r = run(dump(s, use()), inc); eq([r.put.sessions.length, r.put.ledger.length, r.del.ledger.length], [0, 0, 0]); });
   // 검토 중인 수업은 “다시 정리” 를 권하고(aiLate), 몇 마디뿐인 글은 넣기만 하고 권하지 않는다
   eq(run(dump(full({ status: 'draft' }), use()), dump(half({ status: 'draft' }))).put.sessions[0].aiLate, true);
-  const bit = run(dump(full({ tx: tx(1, 2).concat({ q: 3, t: '네 좋아요', at: 3000 }) }), use()), dump(half())).put.sessions[0]; eq([qs(bit), bit.txLate, bit.aiLate], [[1, 2, 3], undefined, undefined]);
+  const bit = run(dump(full({ tx: tx(1, 2).concat({ q: 3, t: '네 좋아요', at: 3000 }) }), use()), dump(half())).put.sessions[0]; eq([qs(bit), bit.txLate, bit.aiLate, bit.aiTx], [[1, 2, 3], undefined, undefined, 3]);   // aiTx: 정리가 다 본 것으로 친다. 아니면 화면이 “늦게 온 글이 있다”고 한다
+  eq([Array(4).fill('A: 네\nB: 네').join('\n'), 'B: 무릎은 발끝 방향으로 두고 천천히 내려가세요\nA: 네'].map((t) => run(dump(full({ tx: tx(1, 2).concat({ q: 3, t, at: 3000 }) }), use()), dump(half())).put.sessions[0].txLate), [undefined, 1]);   // 누가 말했는지 붙인 표시는 글자 수에 넣지 않는다
+  // 구간이 어떻게 됐는지만 다르다: 더 많이 아는 쪽의 수를 따르고, 아는 수가 같으면 글이 된 것이 많은 쪽을 따른다(고친 폰은 남의 구간을 잃은 것으로 세었다)
+  const seg = (o, f) => { const h = half(Object.assign({ confirm: { m: 'trainer', at: 40 }, tx: tx(1, 2, 3), aiTx: 3 }, o)), g = full(Object.assign({ tx: tx(1, 2, 3) }, f)), r = run(dump(h, use()), dump(g, use())), q = run(dump(g, use()), dump(h, use())), x = r.put.sessions[0] || h; eq(run(dump(x, use()), dump(g, use())).put.sessions, []); return [r.put.sessions.length, r.stat.segN, r.stat.tAdd].concat([x, q.put.sessions[0]].map((y) => [y.coaching, y.sttOk, y.sttBad, y.sttLost, y.sttCut])); };
+  eq([seg({ sttOk: 3, sttCut: 1 }, {}), seg({ sttOk: 3, sttCut: 0, sttLost: 1 }, { sttOk: 4, sttBad: 0 }), seg({ sttOk: 4, sttCut: 0 }, {})].map(String), [[1, 1, 0, ['나중 코칭', 3, 1, undefined, undefined], ['나중 코칭', 3, 1, undefined, undefined]], [1, 1, 0, ['나중 코칭', 4, 0, undefined, undefined], ['나중 코칭', 4, 0, undefined, undefined]], [0, 0, 0, ['나중 코칭', 4, undefined, undefined, 0], ['나중 코칭', 4, undefined, undefined, 0]]].map(String));
   // 확인과 취소는 나중 것을 따른다. 글을 다 받은 뒤에 옮겨 간 사본이어도, 취소한 적이 없으면(0) 확인이 남는다
   const un = (o) => full(Object.assign({ coaching: '나중 코칭', updatedAt: 90, confirm: null, far: 1 }, o)), cf = (r) => [r.put.sessions[0] && r.put.sessions[0].confirm && r.put.sessions[0].confirm.m, r.del.ledger, r.put.ledger.map((l) => l.id)], sign = { m: 'sign', at: 60 }, auto = { m: 'auto', at: 60 };
   eq([0, 80, 30].map((unAt) => cf(run(dump(full(), use()), dump(un({ unAt }))))), [['trainer', [], []], [null, ['use_s'], []], ['trainer', [], []]]);

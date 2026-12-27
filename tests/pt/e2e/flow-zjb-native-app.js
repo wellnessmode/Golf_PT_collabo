@@ -28,10 +28,11 @@ require('./lib').flow('zjb-native-app', '설치형 앱: 권한 · 마이크 · �
 
   step('백업 파일을 가져온다');
   const done = D.session17('s_done', 'm_a', at, { entries: [D.entry17('스쿼트', '하체', [[20, 10], [20, 10]])], summary: '하체 위주로 진행했습니다.', confirm: { m: 'trainer', at, by: '박트레이너' } });
+  const away = D.session17('s_away', 'm_a', at - D.DAY, { entries: [D.entry17('런지', '하체', [[10, 10]])], confirm: null, seq: 3, sttOk: 2, rec: true, recN: { o: 1920000, end: at - D.DAY + 120000 } });   // 설치형 앱을 쓰는 다른 폰이 아직 소리를 받는 중이던 수업
   const dump = await page.evaluate(async (a) => { const d = await window.NG.DB.exportAll(); Object.assign(d.data, a); Object.assign(d.data.kv.filter((r) => r.key === 'settings')[0].val, { micId: 'web-mic-0123', micLabel: 'USB Audio', lessonMin: 40 }); return d; },
-    { members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: [done], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at), D.usedBy(done)] });
+    { members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: [done, away], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at), D.usedBy(done)] });
   await t.go('#/settings'); await page.setInputFiles('#imp-file', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dump)) });
-  await t.sheet(/회원 2명, 수업 1건/); await page.locator('#sheet-root button', { hasText: '가져오기' }).last().click(); await t.wait(() => window.NG.S.members.length === 2, null, 8000, '회원 2명');
+  await t.sheet(/회원 2명, 수업 2건/); await page.locator('#sheet-root button', { hasText: '가져오기' }).last().click(); await t.wait(() => window.NG.S.members.length === 2, null, 8000, '회원 2명');
   await t.go('#/'); ok(!(await page.locator('#nat-bring').count()), '자료가 들어오면 안내는 사라진다'); eq(await page.evaluate(() => [window.NG.S.set.lessonMin, window.NG.S.set.micId, window.NG.S.set.micLabel]), [40, '', ''], '설정도 넘어오고, 웹에서 고른 마이크만 자동으로 되돌린다');
 
   step('마이크 사용이 꺼진 채 수업을 시작한다');
@@ -68,6 +69,7 @@ require('./lib').flow('zjb-native-app', '설치형 앱: 권한 · 마이크 · �
   await phone.back(); await phone.jump(35000); await phone.drain(s2); q = await t.s(s2); eq([q.tx.length, q.recN.off > 0, q.recN.done], [1, true, undefined], '첫 구간을 받아썼다');
   q = await again(60000, () => page.evaluate((id) => { const d = window.__phone.d; delete d.recs[id]; d.cur = ''; window.__phone.save(); }, s2)); eq([q.sttLost, q.recN.done, q.tx.length], [1, undefined, 1], '사라진 녹음은 잃은 구간으로 한 번 센다');
   await phone.jump(35000); await phone.drain(s2); q = await t.s(s2); eq([q.sttLost, q.tx.length, q.tx[1].at > q.tx[0].at + 60000, (await phone.sent(s2)).map((x) => x.off)], [1, 2, true, [0, 0]], '새 녹음의 첫 구간도 받아썼다');
+  q = await t.s('s_away'); eq([q.far, q.sttCut, q.sttLost || 0, q.recN.done, q.updatedAt === away.updatedAt], [1, 1, 0, undefined, true], '다른 폰에서 녹음한 수업은 이 폰에 그 소리가 없어도 잃은 것으로 세지 않는다');
   await page.evaluate(() => window.NG.A.cancelLesson()); await t.sheet(/이 수업의 기록과 녹음을 지웁니다/); await page.locator('#sheet-root button', { hasText: '수업 취소' }).last().click(); await t.wait(() => !window.NG.M.live(), null, 9000, '수업 취소'); await t.until(async () => !(await phone.rec(s2)), 6000, '폰의 녹음을 지움');
 
   step('공유 창과 저장 창은 폰의 것을 쓴다');

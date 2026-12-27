@@ -3098,30 +3098,37 @@
 
   // ---------- 자료 합치기 ----------
   var SEG = ['sttOk', 'sttBad', 'sttDead', 'sttLost', 'sttRe'];   // 녹음 구간이 어떻게 됐는지 센 수. 다른 폰에 있거나 일부러 지운 것은 sttCut
+  var FAR_AI = '이 수업을 녹음한 폰에서 정리하는 중에 옮긴 기록입니다.';   // 다른 폰에서 AI 정리를 멈춰 둔 까닭. 그 폰으로 돌아오면 다시 잇는다
   function segEnd(s) { return SEG.reduce(function (n, k) { return n + (Number(s[k]) || 0); }, 0); }
   function take(c, o, l) { l.forEach(function (k) { if (o[k] == null) delete c[k]; else c[k] = o[k]; }); }
   // 번호는 받았는데 글로도, 버린 것으로도 적히지 않은 녹음 구간의 수(기다리는 구간도 들어 있다)
   L.openSeg = function (s) { return (Number(s.seq) || 0) - segEnd(s) - (Number(s.sttCut) || 0); };
   // 파일로 들어온 수업: 아직 글이 되지 않은 구간과 올리지 못한 사진·영상은 그 파일을 만든 폰에 있다. 이 폰이 잃은 것으로 세지 않게 적어 둔다(sttCut · far)
   // 그 폰이 하던 AI 정리와 자동 확인도 이 폰이 스스로 이어서 하지 않는다: 덜 받아쓴 글로 정리한 사본이 더 나중 것이 되어, 그 폰에서 마친 일지를 덮는다. “다시 시도”를 누르면 정리한다
-  // here = 이 폰이 그 수업에 대해 아는 것 { own: 이 폰에서 녹음한 수업(far 표시가 없다), seg: 기다리는 구간 수, ph: [기다리는 사진 이름], md: { 사진 이름: 이미 올렸거나 잃은 사진 } }.
-  // 이 폰에서 만든 파일을 되돌리거나, 다른 폰에 보냈던 수업이 돌아올 때다: 이 폰의 것을 다른 폰의 것으로 적지 않는다
+  // here = 이 폰이 그 수업에 대해 아는 것 { own: 이 폰에서 녹음한 수업(far 표시가 없다), seg: 기다리는 구간 수, ph: [기다리는 사진 이름], md: { 사진 이름: 이미 올렸거나 잃은 사진 }, wait: 자동 확인을 기다리는가, un: 확인을 취소한 때 }.
+  // 이 폰에서 만든 파일을 되돌리거나, 다른 폰에 보냈던 수업이 돌아올 때다: 이 폰의 것을 다른 폰의 것으로 적지 않고, 그 폰이 멈춰 둔 AI 정리와 자동 확인을 다시 잇는다(확인 없이 확정했거나 그 폰에서 취소했으면 잇지 않는다)
   L.fromFile = function (s, here) {
     here = here || {};
     var n = L.openSeg(s) - (here.seg || 0), cut = Number(s.sttCut) || 0, ph = here.ph || [], md = here.md || {};
     if (n > 0 || cut) s.sttCut = Math.max(0, cut + n);
-    if (here.own || here.seg) delete s.far;
-    else {
+    if (here.own || here.seg) {
+      delete s.far;
+      if (s.status === 'draft' && s.aiState === 'fail' && s.aiErr === FAR_AI) { s.aiState = 'wait'; s.aiErr = ''; s.aiTry = 0; }
+      if (s.status === 'draft' && here.wait && !s.confirm && !(Number(s.unAt) > (here.un || 0))) s.autoWait = true;
+    } else {
       s.far = 1;
-      if (s.aiState === 'run' || s.aiState === 'wait') { s.aiState = 'fail'; s.aiErr = '이 수업을 녹음한 폰에서 정리하는 중에 옮긴 기록입니다.'; }
+      if (s.aiState === 'run' || s.aiState === 'wait') { s.aiState = 'fail'; s.aiErr = FAR_AI; }
       if (s.planState === 'run') s.planState = '';
       delete s.autoWait;
     }
     (Array.isArray(s.entries) ? s.entries : []).forEach(function (e) {
       ((e && Array.isArray(e.media) && e.media) || []).forEach(function (x) {
-        if (!x || !x.k || x.up || x.bad) return;
-        var m = md[x.k]; delete x.far;
-        if (m && m.up) x.up = 1; else if (m && m.bad) x.bad = 1; else if (ph.indexOf(x.k) < 0) x.far = 1;
+        if (!x || !x.k || x.up) return;
+        var m = md[x.k];
+        if (m && m.up) x.up = 1;
+        if (x.up || ph.indexOf(x.k) >= 0) { delete x.far; delete x.bad; return; }   // 여기서 올렸거나 올리려고 들고 있다: 다른 폰이 서버에 물었을 때 아직 없었을 뿐이다
+        if (x.bad) return;
+        delete x.far; if (m && m.bad) x.bad = 1; else x.far = 1;
       });
     });
     return s;
@@ -3137,18 +3144,24 @@
   // · 받아쓴 글: 소리는 글이 되면 지운다. 정리에는 아직 들어가지 않은 글이므로 늦게 온 글로 적는다(aiLate · txLate). 몇 마디뿐인 글은 알리지 않는다(app.js 의 realTx)
   // · 수업 확인: cfFrom. 확인하기 전에 옮겨 간 사본에 확인이 없는 것은 취소가 아니다
   L.keepBoth = function (w, o) {
-    var c = Object.assign({}, w), q = {}, more = segEnd(o) > segEnd(w), add, n, cf;
+    var ok = function (s) { return Number(s.sttOk) || 0; }, c = Object.assign({}, w), q = {}, more = segEnd(o) > segEnd(w) || (segEnd(o) === segEnd(w) && ok(o) > ok(w)), add, n, cf;
     (Array.isArray(w.tx) ? w.tx : []).forEach(function (x) { if (x) q[x.q] = 1; });
     add = (Array.isArray(o.tx) ? o.tx : []).filter(function (x) { return x && x.t && !q[x.q]; });
     if (add.length) {
       c.tx = (Array.isArray(w.tx) ? w.tx : []).concat(add);
-      n = add.filter(function (x) { return L.evNorm(x.t).length >= 15; }).length;
-      if (n && c.status === 'done') c.txLate = (Number(c.txLate) || 0) + n; else if (n) c.aiLate = true;
+      n = add.filter(function (x) { return L.evNorm(String(x.t).replace(/(^|\s)[A-Z]:\s/g, '$1')).length >= 15; }).length;
+      if (n && c.status === 'done') c.txLate = (Number(c.txLate) || 0) + n; else if (n) c.aiLate = true; else if (c.aiTx != null) c.aiTx += add.length;
     }
-    if (more) take(c, o, ['seq', 'sttCut', 'sttEmpty'].concat(SEG));   // 구간이 어떻게 됐는지는 더 많이 아는 쪽(녹음한 폰)의 수를 따른다
+    if (more) take(c, o, ['seq', 'sttCut', 'sttEmpty'].concat(SEG));   // 구간이 어떻게 됐는지는 더 많이 아는 쪽(녹음한 폰)의 수를 따른다. 아는 수가 같으면 글이 된 구간이 많은 쪽이다: 다른 쪽은 남의 구간을 잃은 것으로 세었다
     cf = cfFrom(o, w, more || add.length > 0);
     if (cf) { take(c, o, ['no', 'tot', 'unAt']); c.confirm = o.confirm || null; if (c.confirm) { delete c.autoWait; delete c.autoMiss; } }
-    return { s: c, tx: add.length, cf: cf };
+    return { s: c, tx: add.length, cf: cf, more: more };
+  };
+  // 백업 파일의 자료로 모두 바꾸면(백업 파일 가져오기) 이 기기에서 사라지는 수업의 수: 파일에 없거나, 파일을 만든 뒤에 고쳤거나, 글이 더 들어온 수업
+  L.lostBy = function (l, inc) {
+    var by = {}, n = function (s) { return Array.isArray(s.tx) ? s.tx.length : 0; };
+    (Array.isArray(inc) ? inc : []).forEach(function (s) { if (s) by[s.id] = s; });
+    return l.filter(function (s) { var f = by[s.id]; return !f || (s.updatedAt || 0) > (f.updatedAt || 0) || n(s) > n(f); }).length;
   };
   // cur·inc = { members, sessions, inbody, ledger }. 이 기기의 자료(cur)는 지우지 않고 들어오는 자료(inc)를 더한다.
   // 백업 합치기: 번호(id)가 같은 것끼리만 같은 것으로 본다. 같은 수업은 더 나중에 고친 쪽을 남긴다(다른 쪽에만 있는 받아쓴 글과 수업 확인은 옮겨 담는다: L.keepBoth).
@@ -3157,7 +3170,7 @@
   L.mergeDump = function (cur, inc, opt) {
     opt = opt || {}; cur = cur || {}; inc = inc || {};
     var put = { members: [], sessions: [], inbody: [], ledger: [] }, del = { ledger: [] };
-    var st = { mAdd: 0, mSame: 0, mDup: 0, sAdd: 0, sUpd: 0, sKeep: 0, sLive: 0, sLost: 0, tAdd: 0, iAdd: 0, lAdd: 0, lDel: 0, amb: [] };
+    var st = { mAdd: 0, mSame: 0, mDup: 0, sAdd: 0, sUpd: 0, sKeep: 0, sLive: 0, sLost: 0, tAdd: 0, segN: 0, iAdd: 0, lAdd: 0, lDel: 0, amb: [] };
     var mById = {}, mByName = {}, idmap = {};
     function nameKey(m) { return String((m && m.name) || '').trim(); }
     (cur.members || []).forEach(function (m) { mById[m.id] = m; var k = nameKey(m); (mByName[k] = mByName[k] || []).push(m); });
@@ -3182,7 +3195,7 @@
         if (have.status === 'live') { st.sKeep++; return; }
         if (!((s.updatedAt || 0) > (have.updatedAt || 0))) {
           st.sKeep++; r = opt.history || have.imp ? null : L.keepBoth(have, s);
-          if (r && (r.tx || r.cf)) { st.tAdd += r.tx; put.sessions.push(r.s); fin[s.id] = r.s; }
+          if (r && (r.tx || r.cf || r.more)) { st.tAdd += r.tx; if (!r.tx && !r.cf) st.segN++; put.sessions.push(r.s); fin[s.id] = r.s; }
           return;
         }
         st.sUpd++; if (!opt.history && !have.imp) c = L.keepBoth(s, have).s;
