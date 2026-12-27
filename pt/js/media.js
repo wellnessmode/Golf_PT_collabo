@@ -106,10 +106,13 @@
   }
   function keyFor(m, sid, eid, type) { return 'ptm/' + scopeOf(m) + '/' + safe(sid) + '/' + safe(eid) + '_' + Date.now().toString(36) + rand(4) + '.' + extOf(type); }
   function url(k) { var c = cfg(); return c.base && KEY_RE.test(String(k || '')) ? c.base + '/' + k : ''; }
+  // PT 로그인 토큰을 함께 보낸다 — 저장 서버가 공용 열쇠를 끈 뒤(잠금 마지막 단계)에도 사진·영상을 올리고 지울 수 있게
+  function ptTok(h) { var t = NG.Auth && NG.Auth.token ? NG.Auth.token() : ''; if (t) h['X-PT-Token'] = t; return h; }
   async function putOne(k, blob) {
     var c = cfg(); if (!c.base) return { ok: false, why: '저장 서버 설정 없음' };
     var h = { 'Content-Type': blob.type || 'application/octet-stream' }, ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (c.key) h['X-API-Key'] = c.key;
+    ptTok(h);
     var t = ac ? setTimeout(function () { ac.abort(); }, PUT_MS) : null;
     try {
       var r = await fetch(c.base + '/' + k, Object.assign({ method: 'PUT', headers: h, body: blob }, ac ? { signal: ac.signal } : {}));
@@ -122,6 +125,7 @@
     var c = cfg(); if (!KEY_RE.test(k)) return { ok: true, status: 0 };   // 우리가 올린 파일이 아니다
     if (!c.base) return { ok: false, status: 0 };
     var h = {}, ac = typeof AbortController !== 'undefined' ? new AbortController() : null; if (c.key) h['X-API-Key'] = c.key;
+    ptTok(h);
     var t = ac ? setTimeout(function () { ac.abort(); }, 15000) : null;
     try { var r = await fetch(c.base + '/' + k, Object.assign({ method: 'DELETE', headers: h }, ac ? { signal: ac.signal } : {})); return { ok: r.ok, status: r.status }; }
     catch (e) { return { ok: false, status: 0 }; }
