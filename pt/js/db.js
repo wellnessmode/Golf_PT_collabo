@@ -183,30 +183,31 @@
   // 저장소를 통째로 바꾼다. data = { 저장소: [줄…] }. 한 번에 묶어 쓰므로, 도중에 꺼지거나 공간이 모자라면 예전 자료가 그대로 남는다.
   // 백업을 가져오거나 자료를 지워도 이 기기의 값(DEVICE_KV)은 그대로 둔다(오늘 사용량의 한도를 되돌리는 길이 되지 않게).
   // del = { 저장소: [번호…] } 를 주면 비우지 않고, 그 줄만 지우고 data 를 더한다(백업 합치기).
-  async function swap(data, del) {
+  async function swap(data, del, stay) {   // stay: 남길 kv 줄인가(아직 올리지 못한 사진)
     var names = Object.keys(data); if (frozen || !names.length) return;
+    function ours(k) { k = String(k); return DEVICE_KV.indexOf(k) >= 0 || !!(stay && stay(k)); }
     await DB.open();
     if (_mem) {
       names.forEach(function (n) {
-        var m = _mem[n], keep = n === 'kv' ? DEVICE_KV.map(function (k) { return m.get(k); }).filter(Boolean) : [];
-        if (del) (del[n] || []).forEach(function (k) { m.delete(k); }); else m.clear();
-        data[n].concat(del ? [] : keep).forEach(function (o) { m.set(keyOf(n, o), o); });
+        var m = _mem[n];
+        (del ? del[n] || [] : Array.from(m.keys()).filter(function (k) { return n !== 'kv' || !ours(k); })).forEach(function (k) { m.delete(k); });
+        data[n].forEach(function (o) { m.set(keyOf(n, o), o); });
       });
       return;
     }
     var d = await open(); if (del) names.forEach(function (n) { data[n].forEach(function (o) { stamp(n, o); }); });
-    try { await swapOn(d, names, data, del); }
-    catch (e) { if (!e || !e._again) throw e; drop(d); await swapOn(await open(), names, data, del); }
+    try { await swapOn(d, names, data, del, ours); }
+    catch (e) { if (!e || !e._again) throw e; drop(d); await swapOn(await open(), names, data, del, ours); }
     tellData(del ? [].concat.apply([], names.map(function (n) { return (del[n] || []).map(function (k) { return [n, k, true]; }).concat(data[n].map(function (o) { return [n, keyOf(n, o), false, o]; })); })) : null);
     if (del) {   // 방금 쓴 줄의 못 쓴 옛것만 버린다
       names.forEach(function (n) { data[n].map(function (o) { return keyOf(n, o); }).concat(del[n] || []).forEach(function (k) { delete todo[n + ' ' + k]; delete newest[n + ' ' + k]; }); });
       tell(); return;
     }
     // 바꾸기 전 자료의 못 쓴 줄은 버린다(되살아나지 않게)
-    [todo, newest].forEach(function (l) { Object.keys(l).forEach(function (id) { var n = id.split(' ')[0]; if (data[n] && !(n === 'kv' && DEVICE_KV.indexOf(id.slice(3)) >= 0)) delete l[id]; }); });
+    [todo, newest].forEach(function (l) { Object.keys(l).forEach(function (id) { var n = id.split(' ')[0]; if (data[n] && !(n === 'kv' && ours(id.slice(3)))) delete l[id]; }); });
     tell();
   }
-  function swapOn(d, names, data, del) {
+  function swapOn(d, names, data, del, ours) {
     return new Promise(function (res, rej) {
       var t, err = null, w = null;
       try { t = d.transaction(names, 'readwrite'); } catch (e) { e = e || new Error('tx'); try { e._again = true; } catch (x) { } rej(e); return; }
@@ -214,14 +215,13 @@
       w = setTimeout(function () { stop(new Error('저장이 끝나지 않습니다')); }, ALL_MS);
       t.oncomplete = function () { clearTimeout(w); res(); };
       t.onerror = t.onabort = function () { clearTimeout(w); rej(err || t.error || new Error('tx')); };
-      function fill(n, keep) {
-        try { var st = t.objectStore(n); if (del) (del[n] || []).forEach(function (k) { st.delete(k); }); else st.clear(); data[n].concat(keep).forEach(function (o) { st.put(o); }); } catch (e) { stop(e); }
+      function fill(n, keys) {   // keys: 그 저장소의 모든 이름(골라 지울 때)
+        try { var st = t.objectStore(n); if (del) (del[n] || []).forEach(function (k) { st.delete(k); }); else if (keys) keys.forEach(function (k) { if (!ours(k)) st.delete(k); }); else st.clear(); data[n].forEach(function (o) { st.put(o); }); } catch (e) { stop(e); }
       }
       try {
         names.forEach(function (n) {
-          if (n !== 'kv' || del) { fill(n, []); return; }
-          var keep = [], left = DEVICE_KV.length;
-          DEVICE_KV.forEach(function (k) { var q = t.objectStore('kv').get(k); q.onsuccess = function () { if (q.result) keep.push(q.result); if (!--left) fill('kv', keep); }; });
+          if (n !== 'kv' || del) { fill(n); return; }
+          var q = t.objectStore('kv').getAllKeys(); q.onsuccess = function () { fill('kv', q.result); };
         });
       } catch (e) { stop(e); }
     });
@@ -278,12 +278,12 @@
       out.data.kv = out.data.kv.filter(function (r) { return r && DEVICE_KV.indexOf(r.key) < 0 && !/^mq:/.test(String(r.key)); });
       return out;
     },
-    importAll: async function (dump) {
+    importAll: async function (dump, stay) {
       if (!dump || dump.app !== 'ngpt' || !dump.data) throw new Error('이 앱의 백업 파일이 아닙니다');
       var names = ['members', 'sessions', 'inbody', 'ledger', 'kv'];
       var data = {};
-      names.forEach(function (n) { if (Array.isArray(dump.data[n])) data[n] = dump.data[n].filter(function (r) { return r && keyOf(n, r) != null && !(n === 'kv' && DEVICE_KV.indexOf(r.key) >= 0); }); });
-      await swap(data);
+      names.forEach(function (n) { if (Array.isArray(dump.data[n])) data[n] = dump.data[n].filter(function (r) { return r && keyOf(n, r) != null && !(n === 'kv' && (DEVICE_KV.indexOf(r.key) >= 0 || /^mq:/.test(String(r.key)))); }); });
+      await swap(data, null, stay);
       return true;
     },
     // 여러 저장소에 한 번에 더하고 지운다: 모두 저장되거나 하나도 저장되지 않는다

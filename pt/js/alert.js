@@ -352,6 +352,7 @@
   function openAll(id) { var l = document.querySelectorAll('#' + id + ' details'), o = [], i; for (i = 0; i < l.length; i++) o.push(l[i].open); return o; }
   // 떠 있는 화면에서 이 기능의 칸만 다시 그린다(설정 화면을 통째로 그리면 저장 전인 칸이 지워진다). 펼쳐 둔 설명은 그대로 둔다
   function draw() {
+    if (NG.calm && NG.calm('alert', draw)) return;   // 단추를 누르고 있다(app.js)
     [['alert-card', setCard], ['alert-home', homeCard], ['alert-bar', barLine]].forEach(function (x) {
       var el = document.getElementById(x[0]), o; if (!el) return;
       o = openAll(x[0]); el.outerHTML = x[1]();
@@ -369,11 +370,13 @@
     return '<div id="alert-home">' + h + '</div>';
   }
   function later() { put(can() === 'install' ? { noi: 1 } : { no: 1 }); draw(); }
+  // 화면을 꺼도 녹음이 이어지는 폰에서는 꺼진 동안 서버가 지켜보지 않는다(left): 그때 폰이 아무 신호 없이 앱을 닫으면 알릴 길이 없다
+  var DARK = '화면을 끈 동안 폰이 앱을 멈추거나 닫으면 알림이 오지 않을 수 있습니다.';
   // 수업 화면, 녹음 줄 아래 한 줄
   function barLine() {
     var h = '';
     if (nat()) h = '';
-    else if (set()) h = '끊기면 알림: ' + (live() && !/^(perm|sw|sub|login|server)$/.test(health) ? '켜짐' : '확인 필요 · <a class="link" href="#/settings">설정 보기</a>');
+    else if (set()) h = '끊기면 알림: ' + (live() && !/^(perm|sw|sub|login|server)$/.test(health) ? '켜짐' + (lit() ? '. ' + DARK : '') : '확인 필요 · <a class="link" href="#/settings">설정 보기</a>');
     else if (can() === 'ok') h = '<button class="link" data-act="alertOn">끊기면 알림 받기</button>';
     return '<div id="alert-bar">' + (h ? '<p class="rec-note">' + h + '</p>' : '') + '</div>';
   }
@@ -387,7 +390,7 @@
       if (srv() === 0 || health === 'server') return ['bad', '확인 필요', MSG.server];
       if (health === 'login') return ['bad', '확인 필요', '로그인이 풀렸습니다. 다시 로그인하면 이어집니다.'];
       if (health === 'sw' || health === 'sub' || health === 'perm') return ['bad', '확인 필요', '이 폰의 알림 연결이 끊어졌습니다. 앱을 닫았다 다시 열고, 그대로면 끄기를 누른 뒤 다시 켜세요.'];
-      return ['good', '켜짐', health === 'net' ? '지금은 저장 서버에 연결하지 못해 확인하지 못했습니다.' : ''];
+      return ['good', '켜짐', health === 'net' ? '지금은 저장 서버에 연결하지 못해 확인하지 못했습니다.' : lit() ? DARK : ''];
     }
     if (s === 'ok') return ['off', '꺼짐', ''];
     if (s === 'denied') return ['bad', '폰이 막고 있음', unblock()];

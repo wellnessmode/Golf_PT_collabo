@@ -97,6 +97,8 @@
     if (s.status === 'done') liveMark(s.memberId);
     return DB.put('sessions', s).catch(function () { });
   };
+  // 앱이 스스로 적는 표시(잃은 구간 수, 사진·영상이 올라갔는지 …): 고친 때(updatedAt)는 그대로 둔다. 백업을 합치면 더 나중에 고친 쪽이 남는데, 열기만 한 다른 폰의 옛 사본이 이기지 않게
+  M.noteSession = function (s) { return DB.put('sessions', s).catch(function () { }); };
   // 입력 중에는 0.5초 모아서 저장
   M.touchSession = function (s) {
     s.updatedAt = Date.now(); dirty[s.id] = true;

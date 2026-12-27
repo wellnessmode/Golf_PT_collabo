@@ -3097,6 +3097,19 @@
   };
 
   // ---------- 자료 합치기 ----------
+  // 번호는 받았는데 글로도, 버린 것으로도 적히지 않은 녹음 구간의 수(기다리는 구간도 들어 있다)
+  L.openSeg = function (s) { return ['sttOk', 'sttBad', 'sttDead', 'sttLost', 'sttRe', 'sttCut'].reduce(function (n, k) { return n - (Number(s[k]) || 0); }, Number(s.seq) || 0); };
+  // 파일로 들어온 수업: 아직 글이 되지 않은 구간과 올리지 못한 사진·영상은 그 파일을 만든 폰에 있다. 이 폰이 잃은 것으로 세지 않게 적어 둔다(sttCut · far)
+  // here = 이 폰에 아직 기다리는 것 { seg: 구간 수, ph: [사진 이름] }: 이 폰에서 만든 파일을 되돌릴 때는 다른 폰의 것이 아니다
+  // 그 폰이 하던 AI 정리와 자동 확인도 이 폰이 스스로 이어서 하지 않는다: 덜 받아쓴 글로 정리한 사본이 더 나중 것이 되어, 그 폰에서 마친 일지를 덮는다. “다시 시도”를 누르면 정리한다
+  L.fromFile = function (s, here) {
+    var n = L.openSeg(s) - ((here && here.seg) || 0), ph = (here && here.ph) || []; if (n > 0) s.sttCut = (Number(s.sttCut) || 0) + n;
+    if (s.aiState === 'run' || s.aiState === 'wait') { s.aiState = 'fail'; s.aiErr = '이 수업을 녹음한 폰에서 정리하는 중에 옮긴 기록입니다.'; }
+    if (s.planState === 'run') s.planState = '';
+    delete s.autoWait;
+    (Array.isArray(s.entries) ? s.entries : []).forEach(function (e) { ((e && Array.isArray(e.media) && e.media) || []).forEach(function (x) { if (!x || !x.k || x.up || x.bad) return; if (ph.indexOf(x.k) < 0) x.far = 1; else delete x.far; }); });
+    return s;
+  };
   // cur·inc = { members, sessions, inbody, ledger }. 이 기기의 자료(cur)는 지우지 않고 들어오는 자료(inc)를 더한다.
   // 백업 합치기: 번호(id)가 같은 것끼리만 같은 것으로 본다. 같은 수업은 더 나중에 고친 쪽을 남긴다.
   // 지난 기록 옮기기(opt.history): 이름이 같은 회원이 한 명이면 그 회원에 붙이고, 수업은 '옮긴 기록'으로만 넣는다(수업 확인·횟수 차감 없음).

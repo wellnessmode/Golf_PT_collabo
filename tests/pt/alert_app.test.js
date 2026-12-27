@@ -396,6 +396,7 @@ async function lesson(o) {
     S.sent = []; S.hide(); S.fire('pagehide', true); assert.deepStrictEqual(ops(), ['end', 'hid:hide'], '앱이 닫히거나 폰이 앱을 재우면 알린다');
   }
   { const C = (dark) => phone({ ua: UA.safari, noPush: true, store: {}, dark }).A.homeCard(); assert(/홈 화면에 추가/.test(C(0))); assert.strictEqual(C(1766500000000), '<div id="alert-home"></div>', '사파리에서 이어지는 것을 본 아이폰에는 홈 화면 앱을 권하지 않는다'); }
+  { const see = (dark) => { const A = phone({ store: ON, dark }).A; return [/끊기면 알림: 켜짐/.test(A.barLine()), /알림이 오지 않을 수 있습니다/.test(A.barLine()), /화면을 끈 동안 폰이 앱을 멈추거나 닫으면/.test(A.setCard())]; }; assert.deepStrictEqual([see(0), see(1766500000000)], [[true, false, false], [true, true, true]], '화면이 꺼진 동안은 서버가 지켜보지 않으므로 알림이 오지 않을 수 있다고 말한다'); }
   ok('화면을 꺼도 녹음이 이어지는 것을 본 폰: 화면이 꺼질 때는 알리지 않고, 소리가 끊기거나 앱이 닫힐 때 알린다');
 
   // ---------- 화면 ----------

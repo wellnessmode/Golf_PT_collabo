@@ -2202,5 +2202,21 @@ test('받아쓰기 비교: 우연으로도 벌어질 만한 차이는 차이로 
   eq([top(11, [11, 0], [8, 0], [7, 0]), top(34, [34, 0], [31, 0], [30, 0]), top(34, [34, 0], [32, 1], [32, 2]), top(136, [130, 0], [123, 0], [122, 0]), top(11, [3, 0]), L.cmpTop([]).length], [2, 2, 2, 2, 1, 0]);
 });
 
+test('파일로 들어온 수업: 다른 폰에 남은 녹음과 사진을 이 폰이 잃은 것으로 보지 않고, 그 폰이 하던 일을 이어서 하지 않는다', () => {
+  eq([L.openSeg({}), L.openSeg({ seq: 9, sttOk: 3, sttBad: 1, sttDead: 1, sttLost: 1, sttRe: 1, sttCut: 1 }), L.openSeg({ seq: 2, sttOk: 3 })], [0, 1, -1]);
+  const s = L.fromFile({ id: 's', status: 'draft', seq: 4, sttOk: 2, aiState: 'wait', planState: 'run', autoWait: true, updatedAt: 5, entries: [null, { media: [{ k: 'a', up: 0 }, { k: 'b', up: 1 }, { k: 'c', bad: 1 }, null] }, {}] });
+  eq([s.sttCut, L.openSeg(s), s.aiState, /정리하는 중에 옮긴/.test(s.aiErr), s.planState, 'autoWait' in s, s.updatedAt, s.entries[1].media.map((x) => (x && x.far) || 0)], [2, 0, 'fail', true, '', false, 5, [1, 0, 0, 0]]);
+  const d = { id: 'd', status: 'done', seq: 3, sttOk: 3, aiState: 'ok', planState: 'ok', updatedAt: 9, entries: [] }; eq(L.fromFile(JSON.parse(JSON.stringify(d))), d);   // 다 끝난 수업은 그대로다
+  eq(L.fromFile(L.fromFile({ seq: 4, sttOk: 1, entries: [] })).sttCut, 3);   // 두 번 옮겨도 한 번만 센다
+  // 이 폰에 아직 기다리는 구간과 사진은 다른 폰의 것이 아니다. 다른 폰에서 “다른 폰” 것으로 적혀 왔어도 되돌린다
+  const h = L.fromFile({ seq: 5, sttOk: 2, entries: [{ media: [{ k: 'a', far: 1 }, { k: 'b' }] }] }, { seg: 2, ph: ['a'] }); eq([h.sttCut, h.entries[0].media], [1, [{ k: 'a' }, { k: 'b', far: 1 }]]);
+  eq('sttCut' in L.fromFile({ seq: 5, sttOk: 2, sttCut: 0, entries: [] }, { seg: 4, ph: [] }) && L.fromFile({ seq: 5, sttOk: 2, entries: [] }, { seg: 4 }).sttCut, undefined);
+});
+test('백업 합치기: 같은 수업은 더 나중에 고친 쪽이 남고, 진행 중인 수업은 들이지 않는다', () => {
+  const m = [{ id: 'm1', name: '김회원' }], s = (id, at, o) => Object.assign({ id, memberId: 'm1', status: 'done', updatedAt: at, seq: 2, sttOk: 1, entries: [] }, o), dump = (l) => ({ members: m, sessions: l, inbody: [], ledger: [] });
+  const r = L.mergeDump(dump([s('old', 5), s('new', 9), s('run', 1, { status: 'live' })]), dump([s('old', 7), s('new', 8), s('run', 9), s('add', 3), s('live', 9, { status: 'live' })]));
+  eq([r.put.sessions.map((x) => [x.id, x.updatedAt]), r.stat.sUpd, r.stat.sKeep, r.stat.sAdd, r.stat.sLive], [[['old', 7], ['add', 3]], 1, 2, 1, 1]);
+});
+
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');
 process.exit(bad.length ? 1 : 0);

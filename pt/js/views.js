@@ -655,7 +655,7 @@
   V.mediaHtml = function (s, e) {
     var Md = NG.Media; if (!Md || s.imp) return '';
     var items = (e.media || []).map(function (x) {
-      var src = Md.local(x.k) || Md.url(x.k), st = x.bad ? '<i class="mst bad">실패</i>' : x.up ? '' : '<i class="mst">올리는 중</i>';
+      var src = Md.local(x.k) || Md.url(x.k), st = x.bad ? '<i class="mst bad">실패</i>' : x.up ? '' : '<i class="mst">' + (x.far ? '다른 폰' : '올리는 중') + '</i>';   // far: 파일로 들어온 수업의 사진. 그것을 찍은 폰에 있다
       var th = x.t === 'v' ? '<video src="' + esc(src) + '#t=0.1" muted playsinline preload="metadata"></video><b class="mv">▶</b>' : '<img src="' + esc(src) + '" alt="" loading="lazy">';
       return '<span class="mth"><button class="mth-b" data-act="mediaView" data-k="' + esc(x.k) + '" data-t="' + x.t + '" aria-label="' + (x.t === 'v' ? '영상 보기' : '사진 보기') + '">' + th + st + '</button><button class="mth-x" data-act="mediaDel" data-e="' + e.id + '" data-k="' + esc(x.k) + '" aria-label="지우기">×</button></span>';
     }).join('');
@@ -762,7 +762,7 @@
       var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap') || !!cutText();   // 멈춘 동안에는 REC 로 보이지 않게
       html = '<div class="rec on rec-live">' + recWarnHtml() +
         '<div class="rec-top">' + (halt ? '<span class="rec-badge halt">녹음 멈춤</span>' : '<span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span>') + '<b class="rec-clock' + (halt ? ' halt' : '') + '" id="rec-clock">' + (t0 ? mmss(now - t0) : '00:00') + '</b>' +
-        '<button class="btn ghost sm" data-act="recToggle">녹음 끄기</button></div>' +
+        '<button class="btn ghost sm" data-act="recToggle" data-v="off">녹음 끄기</button></div>' +
         '<span class="lv big' + ll.cls + '" title="들어오는 소리 크기"><i id="rec-lv"></i></span>' +
         '<p class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</p>' + (halt ? '' : !nat() ? (NG.darkOk() ? '<p class="rec-note">이 폰은 화면을 꺼도 녹음이 이어집니다. ' + U.mdw(NG.darkOk()) + ' 수업에서 확인했습니다.</p>' : '') : nat().limited() ? '<button class="rec-warn tap" data-act="natSet" data-v="bat"><i class="rw-i">!</i><span class="rw-t">폰이 이 앱의 배터리 사용을 제한하고 있어, 화면을 끄면 녹음이 멈춥니다.</span><span class="rw-go">눌러서 “제한 없음”으로 바꾸기</span></button>' : '<p class="rec-note">화면을 꺼도 녹음이 이어집니다.</p>') +
         '<p class="rec-in live"><span class="rec-in-t">입력: <b>' + esc(label || '기본 마이크') + '</b>' + (raw ? ' · ' + raw : '') + (rc('fellBack', false) ? ' (고른 마이크를 찾지 못해 폰 마이크로 녹음 중)' : '') + '</span>' +
@@ -783,7 +783,7 @@
         '</div>';
     } else {
       var lo = s.status === 'live';   // 수업 중인데 녹음이 꺼져 있다: 눈에 띄게 알린다
-      html = '<div class="rec off' + (lo ? ' warn' : '') + '"><span class="rec-l"><i class="dot ' + (lo ? 'bad' : 'off') + '"></i>녹음 꺼짐</span><span class="rec-s">' + (lo ? '지금은 수업이 녹음되지 않습니다.' + (chars ? ' 지금까지 받아쓴 글 ' + chars.toLocaleString() + '자' : '') : chars ? '받아쓴 글 ' + chars.toLocaleString() + '자' : '녹음을 켜면 수업 내용을 받아씁니다.') + (pend ? ' · 전송 대기 ' + pend + '구간' : '') + '</span><button class="btn primary sm" data-act="recToggle">녹음 켜기</button></div>' +
+      html = '<div class="rec off' + (lo ? ' warn' : '') + '"><span class="rec-l"><i class="dot ' + (lo ? 'bad' : 'off') + '"></i>녹음 꺼짐</span><span class="rec-s">' + (lo ? '지금은 수업이 녹음되지 않습니다.' + (chars ? ' 지금까지 받아쓴 글 ' + chars.toLocaleString() + '자' : '') : chars ? '받아쓴 글 ' + chars.toLocaleString() + '자' : '녹음을 켜면 수업 내용을 받아씁니다.') + (pend ? ' · 전송 대기 ' + pend + '구간' : '') + '</span><button class="btn primary sm" data-act="recToggle" data-v="on">녹음 켜기</button></div>' +
         '<p class="rec-in"><span class="rec-in-t">입력: ' + (S.set.micId || S.set.micLabel ? esc(S.set.micLabel || '고른 마이크') : '자동(무선 마이크를 찾으면 그쪽으로)') + '</span><button class="link" data-act="micSheet">마이크 고르기·시험</button></p>' +
         (chars ? '<p class="rec-in"><span class="rec-in-t">' + (s.sttDead ? '받아쓰지 않은 무음 구간 ' + s.sttDead + '개' : '') + '</span><button class="link" data-act="txSheet">받아쓴 글 보기</button></p>' : '');
       if (sttLeft <= 0) html += '<p class="rec-err">' + esc(capMsg()) + '</p>';

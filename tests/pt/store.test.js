@@ -454,6 +454,8 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     s.status = 'draft'; s.reopened = true; s.pubKeep = M.reportPayload(s);
     M.putSession(s); assert.deepStrictEqual(marks, ['m1']);                 // 다시 고치는 동안에는 올리지 않는다(회원 화면에 '새 기록' 표시가 잘못 뜨지 않게)
     M.deleteSession('r1'); assert.deepStrictEqual(marks, ['m1', 'm1']);     // 그 수업을 지우면 운동일지에서도 빠져야 하므로 올린다
+    // 앱이 스스로 적는 표시: 고친 때를 바꾸지 않고(백업을 합칠 때 열기만 한 폰이 이기지 않게), 운동일지도 올리지 않는다
+    { const n = oldSession('r3', 'm1', T0 + 14 * DAY, [], { no: 8 }); n.updatedAt = 777; S.sessions.push(n); marks.length = 0; n.sttLost = 2; M.noteSession(n); assert.deepStrictEqual([n.updatedAt, marks], [777, []]); M.putSession(n); assert(n.updatedAt > 777 && marks.length === 1); M.deleteSession('r3'); marks.length = 0; marks.push('m1', 'm1'); }
     const d = oldSession('r2', 'm1', T0 + 13 * DAY, [], { status: 'draft', confirm: null });
     M.putSession(d); M.deleteSession('r2'); assert.deepStrictEqual(marks, ['m1', 'm1']);   // 확정한 적 없는 수업은 상관없다
     delete NG.Live;
