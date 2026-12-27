@@ -67,9 +67,12 @@ require('./lib').flow('zjb-native-app', '설치형 앱: 권한 · 마이크 · �
   const again = async (ms, fn) => { await phone.reopen(ms, fn); await t.until(async () => (await phone.calls('list')).length > 0 && await page.evaluate(() => window.NG.Rec.isOn()), 9000, '폰의 녹음을 살피고 이어서 녹음함'); await t.sleep(300); return t.s(s2); };
   await phone.cut('', 0, 0); const s2 = await t.startLesson('m_b'); await phone.jump(15000); let q = await again(0); eq([q.recN, q.sttLost], [{}, undefined], '막 켠 녹음을 지워진 것으로 보지 않는다');
   await phone.back(); await phone.jump(35000); await phone.drain(s2); q = await t.s(s2); eq([q.tx.length, q.recN.off > 0, q.recN.done], [1, true, undefined], '첫 구간을 받아썼다');
+  const mine = Object.assign({}, away, { id: 's_mine' });   // 이 폰에서 녹음했고, 소리를 다 받기 전에 폰이 지운 지난 수업
+  await page.evaluate((m) => window.NG.DB.put('sessions', m), mine);
   q = await again(60000, () => page.evaluate((id) => { const d = window.__phone.d; delete d.recs[id]; d.cur = ''; window.__phone.save(); }, s2)); eq([q.sttLost, q.recN.done, q.tx.length], [1, undefined, 1], '사라진 녹음은 잃은 구간으로 한 번 센다');
   await phone.jump(35000); await phone.drain(s2); q = await t.s(s2); eq([q.sttLost, q.tx.length, q.tx[1].at > q.tx[0].at + 60000, (await phone.sent(s2)).map((x) => x.off)], [1, 2, true, [0, 0]], '새 녹음의 첫 구간도 받아썼다');
   q = await t.s('s_away'); eq([q.far, q.sttCut, q.sttLost || 0, q.recN.done, q.updatedAt === away.updatedAt], [1, 1, 0, undefined, true], '다른 폰에서 녹음한 수업은 이 폰에 그 소리가 없어도 잃은 것으로 세지 않는다');
+  q = await t.s('s_mine'); eq([q.far, q.sttLost, q.recN.done, q.updatedAt === mine.updatedAt], [undefined, 1, 1, true], '이 폰에서 녹음한 지난 수업은 한 구간을 세되, 고친 수업으로 적지 않는다');
   await page.evaluate(() => window.NG.A.cancelLesson()); await t.sheet(/이 수업의 기록과 녹음을 지웁니다/); await page.locator('#sheet-root button', { hasText: '수업 취소' }).last().click(); await t.wait(() => !window.NG.M.live(), null, 9000, '수업 취소'); await t.until(async () => !(await phone.rec(s2)), 6000, '폰의 녹음을 지움');
 
   step('공유 창과 저장 창은 폰의 것을 쓴다');

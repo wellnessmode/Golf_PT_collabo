@@ -190,9 +190,9 @@
     if (s) { ui.unseen = false; refreshReview(s); } else if (!typing()) render(true); else if (cur.name === 'lesson' && !inside('entries') && (s = curSession())) refreshEntries(s);
   }
   // 누르는 사이에 바뀐 것을 아직 그리지 못했다(after): 누른 단추(el)가 든 줄이 새 자료에서 없어졌거나 달라졌는가. 줄 번호로 찾는 단추는 다른 줄에 떨어진다
-  // 이름이 own 으로 시작하는 것(확인 안 한 운동 줄, 카드의 요약 줄, 그 숫자를 말하던 글)은 직접 고친 것을 따라간 것이다: 숫자를 고치고 바로 단추를 눌렀을 뿐이니 견주지 않는다
+  // 직접 고친 숫자를 따라가는 것(own)은 바로 앞에서 ownNow 가 그렸다
   function moved(el) {
-    var s = cur.name === 'review' && Object.keys(after).some(function (k) { return k.indexOf('own') !== 0; }) ? curSession() : null, row = s && el.closest('#ai-card .sus, #entries .ex, #plan-edit .plan-row'), t, b;
+    var s = cur.name === 'review' && Object.keys(after).length ? curSession() : null, row = s && el.closest('#ai-card .sus, #entries .ex, #plan-edit .plan-row'), t, b;
     if (!row) return false;
     t = document.createElement('div'); t.innerHTML = V.aiCardHtml(s) + V.entriesHtml(s) + V.planEditHtml(s);
     b = [].filter.call(t.querySelectorAll('[data-act]'), function (x) { return ['data-act', 'data-e', 'data-i', 'data-k'].every(function (k) { return x.getAttribute(k) === el.getAttribute(k); }); })[0];
