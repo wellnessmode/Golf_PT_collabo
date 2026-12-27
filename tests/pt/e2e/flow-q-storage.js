@@ -58,7 +58,8 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   const saf = await page.evaluate(() => !/Chrome/.test(navigator.userAgent)), leave = async () => { if (saf) await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); }); await t.reload(); };
   await page.evaluate(() => { const M = window.NG.M, s = M.session('s_c'); s.memo = '닫기 직전에 적은 글'; M.touchSession(s); return window.NG.DB.put('ledger', { id: 'zz0', type: 'add', qty: 0, memberId: 'm_p', at: 1 }); }); await leave();
   eq((await t.db('sessions')).find((s) => s.id === 's_c').memo, '닫기 직전에 적은 글', '0.5초 모아 쓰는 글이 남았다');
-  await page.evaluate((e) => (e === 'pagehide' ? window : document).addEventListener(e, () => { window.NG.S.set.e2eLast = 1; window.NG.M.saveSet(); window.NG.DB.del('ledger', 'zz0'); }), saf ? 'visibilitychange' : 'pagehide'); await leave();
+  // 크롬은 바쁠 때, 닫히는 순간에 잇달아 보낸 둘째 쓰기를 처리하기 전에 화면을 없애기도 한다(앱이 막을 수 없다). 보낸 것이 닿을 틈만 준다: 그동안 화면은 멈춰 있어 저장소의 답은 여전히 듣지 못한다
+  await page.evaluate((e) => { const w = e === 'pagehide' ? window : document; w.addEventListener(e, () => { window.NG.S.set.e2eLast = 1; window.NG.M.saveSet(); window.NG.DB.del('ledger', 'zz0'); }); w.addEventListener(e, () => { for (const t0 = Date.now(); Date.now() - t0 < 200;); }); }, saf ? 'visibilitychange' : 'pagehide'); await leave();
   eq([await page.evaluate(() => window.NG.S.set.e2eLast), (await t.db('ledger')).some((l) => l.id === 'zz0')], [1, false], '바꾼 설정과 지운 줄도 그대로다'); await page.evaluate(() => { delete window.NG.S.set.e2eLast; return window.NG.M.saveSet(); });
 
   step('백업 불러오기와 전체 지우기가 중간에 끊긴다');
