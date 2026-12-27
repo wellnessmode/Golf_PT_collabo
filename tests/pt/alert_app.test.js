@@ -81,6 +81,7 @@ function phone(o) {
   Object.assign(box.NG, {
     Auth: { token: () => S.token }, M: { live: () => S.live }, ui: { swReg: reg, inapp: !!o.inapp, recSid: null },
     AI: { pushV: () => (o.push > 0 ? o.push : 0), caps: () => ({ at: o.push < 0 ? 0 : 1 }), capsLoad: async () => { S.asks = (S.asks || 0) + 1; if (S.old) o.push = 0; return {}; } },
+    darkOk: o.dark == null ? undefined : () => o.dark,
     Rec: { native: !!o.native, isOn: () => rec.on, needTap: () => rec.tap, gapMs: () => rec.gap + (rec.since ? S.now - rec.since : 0) }
   });
   S.token = o.token; S.box = box; S.o = o;
@@ -384,6 +385,18 @@ async function lesson(o) {
     S.live = { id: 's1', rec: true }; S.sent = []; const g = await S.A.test(); assert(!g.ok && /수업 중에는/.test(g.msg)); assert.strictEqual(S.sent.length, 0);
     ok('시험 알림: 10초 뒤로 부탁하고, 돌아와서 결과를 적는다. 수업 중에는 하지 않는다');
   }
+
+  // ---------- 화면을 꺼도 녹음이 이어지는 것을 앞선 수업에서 본 폰 ----------
+  for (const o of [{}, { ua: UA.iphone, alone: true }]) {
+    const S = await lesson(Object.assign({ dark: 1766500000000 }, o)), first = S.st().run, ops = () => S.sent.map((x) => x.op + (x.why ? ':' + x.why : '')), droid = !o.ua;
+    S.hide(); await S.adv(120000); assert.deepStrictEqual([ops(), S.sent[0].run === first, S.shown.length], [['end'], true, 0], '화면이 꺼졌다고 멈췄다고 하지 않는다. 서버는 쉬게 한다'); assert.notStrictEqual(S.st().run, first, '그 뒤의 일은 새 이름으로 알린다');
+    S.sent = []; S.mute(); await S.adv(7000); assert.deepStrictEqual(ops(), []); await S.adv(60000); assert.deepStrictEqual([ops(), S.sent[0].run === S.st().run, S.shown.length], [['hid:mute'], true, droid ? 1 : 0], '소리가 정말 끊기면 한 번 알린다');
+    S.sent = []; S.unmute(); await S.adv(5000); assert.deepStrictEqual([ops(), S.shown.length], [['end'], 0], '소리가 돌아오면 그 알림을 치우고 다시 지켜본다');
+    S.sent = []; S.show(); await S.adv(21000); assert(S.ops('beat').length >= 2 && S.ops('beat').every((x) => x.st === 'rec' && x.run === S.st().run), '화면이 돌아오면 다시 10초마다 신호를 보낸다'); assert.strictEqual(S.ops('hid').length, 0);
+    S.sent = []; S.hide(); S.fire('pagehide', true); assert.deepStrictEqual(ops(), ['end', 'hid:hide'], '앱이 닫히거나 폰이 앱을 재우면 알린다');
+  }
+  { const C = (dark) => phone({ ua: UA.safari, noPush: true, store: {}, dark }).A.homeCard(); assert(/홈 화면에 추가/.test(C(0))); assert.strictEqual(C(1766500000000), '<div id="alert-home"></div>', '사파리에서 이어지는 것을 본 아이폰에는 홈 화면 앱을 권하지 않는다'); }
+  ok('화면을 꺼도 녹음이 이어지는 것을 본 폰: 화면이 꺼질 때는 알리지 않고, 소리가 끊기거나 앱이 닫힐 때 알린다');
 
   // ---------- 화면 ----------
   {

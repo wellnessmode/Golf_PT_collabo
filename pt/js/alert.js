@@ -163,7 +163,7 @@
   }
 
   // ---------- 녹음 한 번(run) ----------
-  // { id, n 몇 번째 끊김, q 신호 번호, open 아직 이어지지 않은 끊김, hid 화면이 사라짐, ok 지금 소리가 들어옴, good·bad 그렇게 된 때, told 화면이 보이는 채 멈춘 것을 알림, due 이어졌다고 알릴 끊김 … }
+  // { id, n 몇 번째 끊김, q 신호 번호, open 아직 이어지지 않은 끊김, hid 화면이 사라짐, ok 지금 소리가 들어옴, good·bad 그렇게 된 때, told 화면이 보이는 채 멈춘 것을 알림, due 이어졌다고 알릴 끊김, eye 화면을 꺼도 녹음이 이어지는 폰이라 알리지 않고 지켜보는 중 … }
   var run = null;
   function hidden() { return document.visibilityState === 'hidden'; }
   // 지금 정말 녹음되고 있는가: 켜져 있고, 화면을 눌러야 이어지는 상태가 아니고, 방금 사이에 녹음 공백이 늘지 않았다.
@@ -175,18 +175,26 @@
     return on && !R.needTap() && was;
   }
   // 끊겼다고 알린다
-  function cut(why) { var r = run; r.n++; r.open = r.n; r.due = 0; say('hid', { run: r.id, n: r.n, why: why }); }
-  // 화면이 사라졌다. 무엇보다 먼저 알린다: 아이폰은 잠기는 순간부터 몇 초 안에 앱을 재운다
-  function left() {
-    var r = run; if (!r || r.hid) return;
-    r.hid = true; cut('hide');
-    clearTimeout(r.lt); if (phone() === 'android') r.lt = setTimeout(function () { local(r); }, LOCAL);
+  function cut(why) {
+    var r = run; r.n++; r.open = r.n; r.due = 0; say('hid', { run: r.id, n: r.n, why: why });
+    clearTimeout(r.lt); if (hidden() && phone() === 'android') r.lt = setTimeout(function () { local(r); }, LOCAL);
+  }
+  function lit() { return !!(NG.darkOk && NG.darkOk()); }
+  // 서버에 이 녹음을 그만 지켜보라고 한다. 그 뒤의 일은 새 이름으로 알린다
+  function hush(r) { var id = r.id; say('end', { run: id }); r.id = rnd(8); r.n = r.q = r.open = r.due = 0; put({ run: r.id }); sweep(id); }
+  // 화면이 사라졌다. 무엇보다 먼저 알린다: 아이폰은 잠기는 순간부터 몇 초 안에 앱을 재운다.
+  // 화면을 꺼도 녹음이 이어지는 것을 앞선 수업에서 본 폰(NG.darkOk)이면 멈췄다고 하지 않고 앱이 소리를 지켜본다. 숨은 화면의 시계는 느려져 10초마다 신호를 보낼 수 없으므로 서버는 쉬게 한다.
+  // 그런 폰도 앱이 닫히거나 폰이 앱을 재우면(ev) 알린다
+  function left(ev) {
+    var r = run; if (!r || (r.hid && !(ev && r.eye))) return;
+    r.hid = true; r.eye = !ev && lit();
+    if (!r.eye) cut('hide'); else if (!r.open) hush(r);
   }
   // 안드로이드는 숨은 화면도 한동안 돈다: 인터넷이 없어도 앱이 스스로 띄운다. 뒤에 오는 서버의 알림은 tag 가 같아 이것을 바꿔 놓기만 한다(sw.js)
   function local(r) {
-    if (run !== r || !r.hid || !hidden() || !NG.Rec.isOn()) return;
+    if (run !== r || !r.open || !hidden() || !NG.Rec.isOn()) return;
     mine().then(function (reg) {
-      if (reg && run === r && r.hid) return reg.showNotification(CUT[0], { body: CUT[1], tag: 'rec-' + r.id, renotify: true, requireInteraction: true, lang: 'ko', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { kind: 'cut', local: true, at: Date.now(), url: '#rec' } });
+      if (reg && run === r && r.open && hidden()) return reg.showNotification(CUT[0], { body: CUT[1], tag: 'rec-' + r.id, renotify: true, requireInteraction: true, lang: 'ko', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { kind: 'cut', local: true, at: Date.now(), url: '#rec' } });
     }).catch(function () { });
   }
   // 이 녹음의 알림을 치운다: 지금, 그리고 늦게 오는 것까지 한 번 더. 시험 알림과 다른 앱의 알림은 두고, 그사이 다시 끊겼으면 치우지 않는다
@@ -222,12 +230,13 @@
   }
   function step() {
     var r = run, now = Date.now(); if (!r) return;
-    if (hidden()) { left(); return; }   // 화면이 사라진 것을 알림 없이 놓쳤을 때를 위해
-    if (r.hid) { r.hid = r.told = false; r.good = r.bad = 0; clearTimeout(r.lt); }
+    if (hidden()) { left(); if (!r.eye) return; }   // 화면이 사라진 것을 알림 없이 놓쳤을 때를 위해
+    else if (r.hid) { r.hid = r.eye = r.told = false; r.good = r.bad = 0; clearTimeout(r.lt); }
     r.ok = sound(now);
     if (r.ok) { r.bad = 0; if (!r.good) r.good = now; } else { r.good = 0; if (!r.bad) r.bad = now; }
-    if (r.open && r.ok && now - r.good >= FLOW) { r.due = r.open; r.open = r.dueAt = r.tries = 0; r.told = false; sweep(r.id); }
+    if (r.open && r.ok && now - r.good >= FLOW) { r.told = false; if (r.eye) hush(r); else { r.due = r.open; r.open = r.dueAt = r.tries = 0; sweep(r.id); } }
     if (!r.ok && !r.told && now - r.bad >= BAD) { r.told = true; cut('mute'); }
+    if (r.eye) return;
     if (r.due && now >= r.dueAt) tellBack(r);
     if (now - r.beatAt >= BEAT) beat(r, now);
   }
@@ -236,7 +245,7 @@
     if (!live()) return;
     if (run || st.run) end();
     var now = Date.now();
-    run = { id: rnd(8), n: 0, q: 0, open: 0, hid: false, ok: true, good: 0, bad: 0, told: false, due: 0, dueAt: 0, tries: 0, beatAt: 0, busy: false, at: now, gap: Number(NG.Rec.gapMs()) || 0 };
+    run = { id: rnd(8), n: 0, q: 0, open: 0, hid: false, eye: false, ok: true, good: 0, bad: 0, told: false, due: 0, dueAt: 0, tries: 0, beatAt: 0, busy: false, at: now, gap: Number(NG.Rec.gapMs()) || 0 };
     put({ run: run.id });
     if (known !== tok()) sync();   // 앱을 연 뒤에 로그인했거나, 열 때 인터넷이 없었다
     tick();
@@ -355,7 +364,7 @@
   function homeCard() {
     var c = nat() || set() || NG.M.live() ? '' : can(), h = '<section class="card"><h2>녹음이 끊기면 알려 드립니다</h2><p class="sub">';
     if (c === 'ok' && !st.no) h += '수업 중 화면이 꺼지거나 다른 앱으로 넘어가 녹음이 멈추면 이 폰으로 알림을 보내며, 차고 있는 워치에도 뜰 수 있습니다.</p>' + sams('설정의 “녹음 끊김 알림”에') + '<div class="btn-row"><button class="btn tonal" data-act="alertOn">알림 켜기</button><button class="btn ghost" data-act="alertLater">나중에</button></div></section>';
-    else if (c === 'install' && !st.noi) h += '아이폰은 공유 버튼 → “홈 화면에 추가”로 만든 아이콘으로 열어야 알림을 켤 수 있습니다.</p><p class="hint">사파리에서 쓰던 자료는 넘어가지 않습니다. 먼저 설정에서 백업 파일을 내보내 새 앱에서 가져오세요.</p><div class="btn-row"><button class="btn ghost" data-act="alertLater">닫기</button></div></section>';
+    else if (c === 'install' && !st.noi && !lit()) h += '아이폰은 공유 버튼 → “홈 화면에 추가”로 만든 아이콘으로 열어야 알림을 켤 수 있습니다.</p><p class="hint">사파리에서 쓰던 자료는 넘어가지 않습니다. 먼저 설정에서 백업 파일을 내보내 새 앱에서 가져오세요.</p><div class="btn-row"><button class="btn ghost" data-act="alertLater">닫기</button></div></section>';
     else h = '';
     return '<div id="alert-home">' + h + '</div>';
   }

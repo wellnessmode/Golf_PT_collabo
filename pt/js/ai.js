@@ -563,6 +563,8 @@
   // 소리 한 덩이를 받아쓰기 서버로 보낸다. 열쇠가 거절되면(401) 직원 로그인 표를 붙여 한 번 더 보낸다
   // 돈이 드는 엔진은 로그인한 앱만 쓸 수 있어 PT 로그인 표를 함께 낸다. 그 표를 아는 서버에만 붙인다: 옛 서버로 가면 브라우저가 요청을 통째로 막는다
   async function sendSound(query, blob, more) {
+    // 보내려는 사이에 폰이 파일을 잃었으면(웹 엔진의 저장 프로세스가 꺼짐) 빈 것이 간다: 보내지 않는다. 대기열은 다음 차례에 저장소의 것으로 다시 보낸다
+    if (NG.DB && NG.DB.alive && !(await NG.DB.alive(blob))) throw Object.assign(new Error('녹음을 읽지 못해 보내지 않았습니다.'), { net: true });
     var c = cfg(), pt = capsNow().stt.v >= 2 && NG.Auth && NG.Auth.token ? NG.Auth.token() : '';
     var h = Object.assign({ 'Content-Type': blob.type || 'application/octet-stream' }, pt ? { 'X-PT-Token': pt } : {}, more), url = c.stt + '/stt?app=pt&v=2' + query;
     if (c.sttKey) h['X-API-Key'] = c.sttKey;

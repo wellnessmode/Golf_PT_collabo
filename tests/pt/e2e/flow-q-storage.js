@@ -13,11 +13,11 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   b.entries[0].media = [{ k: PH('e1'), t: 'p', at, up: 1 }];
   const ups = []; let block = false;
   await t.ctx.route('**/ptm/**', (r) => { const m = r.request().method(), k = new URL(r.request().url()).pathname.replace(/^.*\/ptm\//, 'ptm/'); if (m === 'PUT') { if (block) return r.fulfill({ status: 503, body: '{}' }); ups.push(k); } return r.fulfill(m === 'GET' ? { status: 200, contentType: 'image/png', body: PNG } : { status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
-  // 저장만 막는다: __dead = 1 이면 연결이 죽은 것처럼, 'full' 이면 폰이 가득 찬 것처럼. __cut 은 그 저장소에 쓰는 도중에 묶음을 끊는다
+  // 저장만 막는다: __dead = 1 이면 연결이 죽은 것처럼, 'full' 이면 폰이 가득 찬 것처럼. __cut 은 그 저장소에 쓰는 도중에 묶음을 끊는다. __saf = 가득 찼을 때의 사파리: 까닭을 요청에만 적고 묶음에는 적지 않는다
   await t.ctx.addInitScript(() => {
     const tr = IDBDatabase.prototype.transaction, put = IDBObjectStore.prototype.put;
     IDBDatabase.prototype.transaction = function (s, m) { if (window.__dead && m === 'readwrite') throw new DOMException('x', window.__dead === 'full' ? 'QuotaExceededError' : 'InvalidStateError'); return tr.apply(this, arguments); };
-    IDBObjectStore.prototype.put = function () { const r = put.apply(this, arguments); if (window.__cut === this.name) { window.__cut = ''; this.transaction.abort(); } return r; };
+    IDBObjectStore.prototype.put = function () { const r = put.apply(this, arguments); if (window.__cut === this.name) { window.__cut = ''; this.transaction.abort(); } if (window.__saf) { Object.defineProperty(r, 'error', { get: () => new DOMException('x', 'QuotaExceededError') }); this.transaction.abort(); } return r; };
   });
   await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_q', '김회원', { consent: D.consent(4, at), rid: RID, ridSharedAt: at, ridUp: at }), D.member17('m_p', '김회원', { consent: D.consent(4, at) })], sessions: [a, b, c],
     ledger: [D.added('m_q', 20, at), D.usedBy(a), D.usedBy(b), D.added('m_p', 20, at)] });
@@ -45,15 +45,20 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   await t.until(() => ups.indexOf(big) >= 0, 8000, '사진만 거절된 때 올리기'); await t.until(async () => (await t.db('sessions')).find((s) => s.id === 's_a').entries[0].media.every((x) => x.up), 8000, '올렸다고 폰에 적음');
   eq((await t.db('kv')).some((r) => r.key === 'mq:' + big), false, '그 사진은 폰에 없었다'); await page.evaluate((k) => { IDBObjectStore.prototype.put = window.__put; const M = window.NG.M, s = M.session('s_a'); window.NG.Live.cutMedia(s, k); return M.putSession(s); }, big);
 
+  await page.evaluate(() => { window.__saf = true; window.NG.M.putMember(window.NG.M.member('m_p')); }); await t.wait((s) => (document.getElementById('store-bad') || {}).textContent === s, TXT + ' 저장 공간을 비워 주세요.', 8000, '사파리의 저장 공간 안내');
+  await page.evaluate(() => { window.__saf = false; }); await t.wait(() => !document.getElementById('store-bad'), null, 12000, '줄이 사라짐');
+
   step('차감 줄을 쓰기 전에 꺼졌던 수업');
   await page.evaluate(() => window.NG.DB.del('ledger', 'use_s_c')); await t.reload();
   eq([(await t.pack('m_p')).used, await use('s_c')], [1, 1], '앱을 열 때 차감 줄을 되살린다');
 
   step('고치자마자 앱이 닫힌다: 닫히는 순간에 쓴 것도 남는다');
   // 닫히는 화면은 저장소의 답을 듣지 못한다. 더 쓸 것이 없다고 바로 알려 두지 않으면 그 저장은 통째로 버려진다
-  await page.evaluate(() => { const M = window.NG.M, s = M.session('s_c'); s.memo = '닫기 직전에 적은 글'; M.touchSession(s); return window.NG.DB.put('ledger', { id: 'zz0', type: 'add', qty: 0, memberId: 'm_p', at: 1 }); }); await t.reload();
+  // 사파리 계열은 닫히는 순간(pagehide)에 보낸 쓰기를 웹 엔진이 버린다(앱이 막을 수 없다). 아이폰은 닫기 전에 화면이 꺼졌다고 먼저 알리고 앱은 그때 적어 두므로, 그 차례대로 본다
+  const saf = await page.evaluate(() => !/Chrome/.test(navigator.userAgent)), leave = async () => { if (saf) await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); }); await t.reload(); };
+  await page.evaluate(() => { const M = window.NG.M, s = M.session('s_c'); s.memo = '닫기 직전에 적은 글'; M.touchSession(s); return window.NG.DB.put('ledger', { id: 'zz0', type: 'add', qty: 0, memberId: 'm_p', at: 1 }); }); await leave();
   eq((await t.db('sessions')).find((s) => s.id === 's_c').memo, '닫기 직전에 적은 글', '0.5초 모아 쓰는 글이 남았다');
-  await page.evaluate(() => window.addEventListener('pagehide', () => { window.NG.S.set.e2eLast = 1; window.NG.M.saveSet(); window.NG.DB.del('ledger', 'zz0'); })); await t.reload();
+  await page.evaluate((e) => (e === 'pagehide' ? window : document).addEventListener(e, () => { window.NG.S.set.e2eLast = 1; window.NG.M.saveSet(); window.NG.DB.del('ledger', 'zz0'); }), saf ? 'visibilitychange' : 'pagehide'); await leave();
   eq([await page.evaluate(() => window.NG.S.set.e2eLast), (await t.db('ledger')).some((l) => l.id === 'zz0')], [1, false], '바꾼 설정과 지운 줄도 그대로다'); await page.evaluate(() => { delete window.NG.S.set.e2eLast; return window.NG.M.saveSet(); });
 
   step('백업 불러오기와 전체 지우기가 중간에 끊긴다');

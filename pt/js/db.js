@@ -88,9 +88,9 @@
       else w = setTimeout(function () { var e = new Error('저장소가 답하지 않습니다'); e._again = true; drop(d); no(e); }, ms || GET_MS);
       t.oncomplete = function () { clearTimeout(w); res(out && typeof out === 'object' && 'result' in out ? out.result : out); };
       t.onerror = t.onabort = function () {
-        var e = t.error || new Error('tx');
+        var e = t.error; if (!e) { try { e = out.error; } catch (x0) { } } e = e || new Error('tx');   // 사파리는 까닭을 요청(out)에만 적어 둔다
         // 연결이 끊겨 멈춘 것이면 다시 맺어 볼 만하다(공간 부족 등은 다시 해도 같다)
-        try { if (!t.error || /^(UnknownError|InvalidStateError|AbortError)$/.test(e.name)) e._again = true; } catch (x) { }
+        try { if (/^(Error|UnknownError|InvalidStateError|AbortError)$/.test(e.name)) e._again = true; } catch (x) { }
         no(e);
       };
     });
@@ -179,7 +179,7 @@
   }
 
   // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함)
-  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ'];
+  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ', 'dark'];
   // 저장소를 통째로 바꾼다. data = { 저장소: [줄…] }. 한 번에 묶어 쓰므로, 도중에 꺼지거나 공간이 모자라면 예전 자료가 그대로 남는다.
   // 백업을 가져오거나 자료를 지워도 이 기기의 값(DEVICE_KV)은 그대로 둔다(오늘 사용량의 한도를 되돌리는 길이 되지 않게).
   // del = { 저장소: [번호…] } 를 주면 비우지 않고, 그 줄만 지우고 data 를 더한다(백업 합치기).
@@ -238,12 +238,18 @@
     try { return !!(b && (!b.slice || !b.arrayBuffer || (await Promise.race([b.slice(0, 1).arrayBuffer(), new Promise(function (r) { w = setTimeout(function () { r({}); }, GET_MS); })])).byteLength)); }
     catch (e) { return false; } finally { clearTimeout(w); }
   }
+  // 저장소에 넣기 전의 파일은 웹 엔진의 저장 프로세스 안에만 있다: 그사이 폰이 그것을 끄면 넣던 것도 들고 있던 것도 함께 사라진다. 들어갈 때까지 내용을 따로 들고 있다가 파일을 다시 만든다(again)
+  function hold(b) {
+    var raw = null;
+    if (b && b.arrayBuffer) b.arrayBuffer().then(function (x) { if (x.byteLength === b.size) raw = x; }, function () { });
+    return { again: function () { return raw && raw.byteLength ? new Blob([raw], { type: b.type }) : null; } };
+  }
   var DB = NG.DB = {
     memOnly: false, failing: false, full: false, frozen: false, onWrite: null, onData: null,   // failing: 아직 저장하지 못한 것이 있다 · full: 폰 공간이 모자라서 · frozen: 다른 창이 이어받았다
     open: function () { return open().then(function () { return true; }, function () { return false; }); },
     get: function (s, id) { return tx(s, 'readonly', function (st) { return st.get(id); }); },
     all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }, LIST_MS).then(function (r) { return r || []; }); },
-    fresh: fresh, alive: alive,
+    fresh: fresh, alive: alive, hold: hold,
     put: function (s, o) { if (held(s)) return Promise.resolve(); return write({ s: s, k: o ? keyOf(s, o) : '', o: o }); },
     del: function (s, id) { if (frozen) return Promise.resolve(); return write({ s: s, k: id, del: true }); },
     freeze: function () { frozen = DB.frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },

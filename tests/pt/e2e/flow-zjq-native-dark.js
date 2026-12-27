@@ -15,8 +15,8 @@ require('./lib').flow('zjq-native-dark', '설치형 앱: 꺼진 화면에서 예
   await ask('extend'); await t.sleep(1500); eq([(await live(sid))[0], await sheet()], ['live', ''], '계속 수업을 누르면 이어진다'); ok((await t.s(sid)).extraMin >= 13, '지금보다 뒤로 늘렸다', (await t.s(sid)).extraMin); s = await stop(sid); eq([s.sttLost || 0, s.gapMs || 0], [0, 0], '잃은 구간이 없다');
 
   step('화면이 꺼진 채 예정 시각이 됐다. 말하고 있으면 시간을 늘리고, 끝났으면 켤 때까지 그대로 둔다');
-  sid = await begin('m_b', []); await phone.hide(true); await phone.jump(50.2 * MIN); await t.until(async () => (await t.s(sid)).extraMin > 0, 15000, '꺼진 화면에서 시간을 늘린다'); s = await t.s(sid); const more = s.extraMin; eq([s.softMin, more >= 5 && more <= 6, await sheet()], [more, true, ''], '저절로 늘린 것으로 적고, 묻는 창은 띄우지 않는다');
-  await phone.scene('quiet'); await phone.jump(9 * MIN); await t.sleep(6000); eq([(await live(sid))[0], (await t.s(sid)).extraMin, await sheet()], ['live', more, ''], '조용해졌어도 꺼진 화면에서는 끝내지 않는다');
+  sid = await begin('m_b', [[50.25, 'quiet']]); await phone.hide(true); await phone.jump(50.2 * MIN); await t.until(async () => (await t.s(sid)).extraMin > 0, 15000, '꺼진 화면에서 시간을 늘린다'); s = await t.s(sid); const more = s.extraMin; eq([s.softMin, more >= 5 && more <= 6, await sheet()], [more, true, ''], '저절로 늘린 것으로 적고, 묻는 창은 띄우지 않는다');
+  await phone.jump(9 * MIN); await t.sleep(6000); eq([(await live(sid))[0], (await t.s(sid)).extraMin, await sheet()], ['live', more, ''], '조용해졌어도 꺼진 화면에서는 끝내지 않는다');
   await phone.hide(false); s = await ended(sid); ok(end(s) >= 50 && end(s) <= 51.1, '켜면 바로 마무리한다: 말이 끊긴 때까지다', end(s)); eq([s.endedBy, s.extraMin || 0, s.autoExt || 0], ['auto', end(s) - 50, end(s) - 50], '쓰지 않은 연장은 되돌린다'); await done(sid); ok((await sentTo(sid)) < 51.3, '조용한 9분은 보내지 않는다', await sentTo(sid)); await said();
 
   step('예정 시각을 넘겨 하는 수업에서 51분 20초부터 말없이 운동한다. 53분 50초에 켠다: 바로 끝내지 않고 10초를 세며 묻는다');

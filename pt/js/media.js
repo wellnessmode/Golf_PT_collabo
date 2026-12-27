@@ -73,17 +73,19 @@
       if (!cam.stream) { rej(new Error('카메라가 꺼져 있습니다.')); return; }
       var mime = videoMime();
       if (!mime) { rej(new Error('이 폰 브라우저는 영상 녹화를 지원하지 않습니다. 사진으로 남겨 주세요.')); return; }
-      var chunks = [], r, t0 = Date.now();
+      var chunks = [], sum = 0, r, t0 = Date.now();
       try { r = new MediaRecorder(cam.stream, { mimeType: mime, videoBitsPerSecond: VIDEO_BPS }); }
       catch (e) { try { r = new MediaRecorder(cam.stream, { mimeType: mime }); } catch (e2) { rej(new Error('영상 녹화를 시작하지 못했습니다.')); return; } }
       cam.rec = r;
-      r.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      r.ondataavailable = function (ev) { if (ev.data && ev.data.size) { chunks.push(ev.data); sum += ev.data.size; } };
       r.onstop = function () {
         clearTimeout(cam.timer); clearInterval(cam.tick);
         var type = (r.mimeType || mime).split(';')[0];
         var b = new Blob(chunks, { type: type });
         b.ms = Date.now() - t0;
-        if (!b.size) rej(new Error('녹화된 내용이 없습니다.')); else res(b);
+        if (!b.size) rej(new Error('녹화된 내용이 없습니다.'));
+        else if (b.size !== sum) rej(new Error('녹화한 영상의 일부가 폰에서 사라졌습니다. 다시 찍어 주세요.'));   // 찍는 사이에 폰이 저장 프로세스를 끄면 앞부분이 소리 없이 빠진다
+        else res(b);
       };
       try { r.start(500); } catch (e) { rej(new Error('영상 녹화를 시작하지 못했습니다.')); return; }
       cam.tick = setInterval(function () { if (onTick) onTick(Math.max(0, VIDEO_MAX_MS - (Date.now() - t0))); }, 200);
@@ -94,7 +96,7 @@
 
   // 올리기 ----------------------------------------------------------
   var local = {};      // 키 → 이 기기의 사진·영상(아직 못 올렸을 때 미리보기용 주소)
-  var gone = {};       // 키 → 파일이 읽히지 않고 저장소에도 없던 횟수(잇달아)
+  var gone = {};       // 키 → 파일이 읽히지 않고 저장소에도 없던 횟수(줄만 있고 그 파일이 읽히지 않으면 반씩 센다. 지우면 되돌릴 수 없으니 더 여러 번 본다)
   var busy = false, more = false, left = 1;   // left: 아직 못 올린 것의 수(대기열을 읽기 전과 읽지 못했을 때는 있다고 본다)
   function extOf(type) { return /mp4/.test(type) ? 'mp4' : /webm/.test(type) ? 'webm' : 'jpg'; }
   // 회원마다 한 번 만드는 임의 글자(주소를 짐작할 수 없게)
@@ -125,10 +127,20 @@
     catch (e) { return { ok: false, status: 0 }; }
     finally { clearTimeout(t); }
   }
+  // 저장 서버에 있는가: true · false · null 모름(인터넷이 없거나 서버가 답하지 못함)
+  async function has(k) {
+    var u = url(k); if (!u) return null;
+    try { var r = await fetch(u, { method: 'HEAD', cache: 'no-store' }); return r.ok ? true : r.status === 404 ? false : null; } catch (e) { return null; }
+  }
+  function show(k, blob) { local[k] = (g.URL && URL.createObjectURL) ? URL.createObjectURL(blob) : ''; }
   // 대기열: kv 저장소의 'mq:<키>' 로 둔다(백업 파일에는 담지 않는다)
   async function enqueue(k, blob) {
-    local[k] = (g.URL && URL.createObjectURL) ? URL.createObjectURL(blob) : '';
-    try { await DB.kvSet('mq:' + k, { k: k, blob: blob, at: Date.now() }); } catch (e) { }
+    var h = DB.hold(blob), b; show(k, blob);
+    try { await DB.kvSet('mq:' + k, { k: k, blob: blob, at: Date.now() }); }
+    catch (e) {   // 넣는 사이에 저장 프로세스가 꺼져 파일이 사라졌으면 들고 있던 내용으로 다시 넣는다
+      b = (await DB.alive(blob)) ? null : h.again();
+      if (b) { show(k, b); try { await DB.kvSet('mq:' + k, { k: k, blob: b, at: Date.now() }); } catch (e2) { } }
+    }
     return flush();
   }
   async function waiting(key) { try { return (await DB.kvGet(key)) !== undefined; } catch (e) { return true; } }
@@ -157,8 +169,8 @@
             var key = rows[i].key, row = null, no = false; try { row = await DB.get('kv', key); no = !row; } catch (e) { }
             if (row && row.val && await DB.alive(row.val.blob)) v = row.val;
             else {
-              gone[key] = no ? (gone[key] || 0) + 1 : 0;
-              if (gone[key] > 2) { await DB.del('kv', key).catch(function () { }); done.push('!' + v.k); left--; }   // 저장하기 전에 사라졌다(세 번 보아도 저장소에 없다): 실패로 보여 다시 찍을 수 있게 한다
+              gone[key] = (gone[key] || 0) + (no ? 1 : row ? 0.5 : 0);
+              if (gone[key] > 2) { await DB.del('kv', key).catch(function () { }); done.push('!' + v.k); left--; }   // 저장하기 전에 사라졌다: 실패로 보여 다시 찍을 수 있게 한다
               continue;
             }
           }
@@ -186,7 +198,7 @@
     VIDEO_MAX_MS: VIDEO_MAX_MS, MAX_BYTES: MAX_BYTES, PER_SESSION: PER_SESSION, KEY_RE: KEY_RE,
     supported: supported, canVideo: function () { return !!videoMime(); },
     startCam: startCam, stopCam: stopCam, flip: flip, photo: photo, record: record, stopRecord: stopRecord,
-    keyFor: keyFor, url: url, local: function (k) { return local[k] || ''; },
+    keyFor: keyFor, url: url, has: has, local: function (k) { return local[k] || ''; }, forget: function (k) { delete local[k]; },
     enqueue: enqueue, flush: flush, waiting: function () { return left; }, del: delOne, pendingKeys: pendingKeys,
     onDone: null,
     // 한 종목의 사진·영상 수 / 한 수업 전체 수
