@@ -10,7 +10,7 @@ require('./lib').flow('zo-dark', '사파리로 열어 폰을 잠근 채 하는 �
   const SAY = ['무릎은 발끝 방향으로 두고 천천히 내려가겠습니다', '허리를 세우고 배에 힘을 주세요', '올라올 때 숨을 내쉽니다', '어깨가 올라가지 않게 내려 두세요', '발바닥 전체로 바닥을 밀어 봅니다', '이번에는 무게를 조금 올려 보겠습니다', '팔꿈치는 몸 옆에 붙여 주세요', '마지막 세트는 여덟 번만 하겠습니다', '엉덩이를 뒤로 빼면서 앉으세요', '시선은 정면을 보세요', '쉬는 시간은 일 분입니다', '반대쪽도 똑같이 해 보겠습니다', '손목이 꺾이지 않게 잡으세요', '등을 바닥에 붙이고 시작합니다', '아주 잘하셨습니다 물 한 모금 드세요'].join('. ');
   const long = (n) => { if (n > SAY.length) throw new Error('글이 모자람'); return SAY.slice(0, n); }; t.secrets.texts = SAY.split('. '); t.script.sttDefault = { text: '' };
   await t.ctx.addInitScript((ua) => {
-    Object.defineProperty(navigator, 'userAgent', { get: () => ua }); Object.defineProperty(navigator, 'storage', { value: { persist: async () => false } });   // 사파리가 저장소 보호를 켜 주지 않은 때
+    Object.defineProperty(navigator, 'userAgent', { get: () => ua }); Object.defineProperty(navigator, 'storage', { value: { persist: async () => true } });   // 저장소 보호를 켜 주어도, 오래 열지 않은 곳의 자료를 지우는 일은 막지 못한다
     window.__hide = (h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); };
   }, UA);
   await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at)] });
@@ -24,7 +24,7 @@ require('./lib').flow('zo-dark', '사파리로 열어 폰을 잠근 채 하는 �
 
   step('아직 모르는 폰: 이어진다고 하지 않는다');
   await t.go('#/'); ok(/“홈 화면에 추가”로 만든 아이콘으로 열어야 알림을 켤 수 있습니다/.test(await t.text('#alert-home')), '오늘 화면은 알림을 받는 길을 권한다', await t.text('#alert-home'));
-  await t.go('#/settings'); await t.until(async () => /사파리는 7일 동안 열지 않은 앱의 자료를 지울 수 있습니다/.test(await t.text('#app')), 4000, '저장소 보호가 꺼진 사파리에서만 하는 말'); ok(/홈 화면에 추가한 뒤 그 아이콘으로 연 앱에서만 쓰세요/.test(await t.text('#app')), '쓰던 안내 그대로');
+  await t.go('#/settings'); await t.until(async () => /사파리는 7일 동안 열지 않은 앱의 자료를 지울 수 있습니다/.test(await t.text('#app')), 4000, '사파리로 연 화면에서 하는 말'); ok(/저장소 보호 켜짐/.test(await t.text('#app')), '저장소 보호가 켜져 있어도 말한다'); ok(/홈 화면에 추가한 뒤 그 아이콘으로 연 앱에서만 쓰세요/.test(await t.text('#app')), '쓰던 안내 그대로');
   sid = await t.startLesson('m_a'); ok(!NOTE.test(await bar()), '녹음 줄에 아무 말이 없다', await bar());
 
   step('이것만으로는 알 수 없다');

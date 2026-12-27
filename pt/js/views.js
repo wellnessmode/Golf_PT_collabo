@@ -1356,7 +1356,7 @@
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
       '<input type="file" id="imp-file" accept="application/json,.json" hidden><input type="file" id="mrg-file" accept="application/json,.json" hidden>' +
       '<p class="hint">가져오기는 이 기기의 자료를 백업 파일 내용으로 바꿉니다. 합치기는 이 기기의 자료를 그대로 두고 백업 파일의 회원과 수업을 더합니다. 표로 가져오기는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다.</p><p class="hint">' + (nat() ? '이 앱은 자료의 사본을 폰 안에 따로 두고, 폰이 자료를 지우면 그것으로 되살립니다. 폰을 바꾸거나 이 앱을 지우면 사본까지 사라지니 주 1회 백업 파일을 내보내 두세요. 브라우저나 홈 화면 앱에서 쓰던 자료는 저절로 넘어오지 않습니다. 쓰던 앱에서 백업 파일을 내보낸 뒤 여기서 가져오세요.'
-        : '폰을 바꾸거나 브라우저 자료를 지우면 기록이 사라집니다. 주 1회 백업 파일을 내보내 두세요. 아이폰은 사파리와 홈 화면 앱의 자료가 따로 저장되니, ' + (NG.darkOk() ? '지금 연 이 앱에서만 쓰세요.' : '홈 화면에 추가한 뒤 그 아이콘으로 연 앱에서만 쓰세요.') + (ui.saf && ui.persisted === false ? ' 사파리는 7일 동안 열지 않은 앱의 자료를 지울 수 있습니다.' : '')) + '</p></section>' +
+        : '폰을 바꾸거나 브라우저 자료를 지우면 기록이 사라집니다. 주 1회 백업 파일을 내보내 두세요. 아이폰은 사파리와 홈 화면 앱의 자료가 따로 저장되니, ' + (NG.darkOk() ? '지금 연 이 앱에서만 쓰세요.' : '홈 화면에 추가한 뒤 그 아이콘으로 연 앱에서만 쓰세요.') + (ui.saf ? ' 사파리는 7일 동안 열지 않은 앱의 자료를 지울 수 있습니다.' : '')) + '</p></section>' +
       '<section class="card"><h2>앱</h2><p class="sub">내셔널짐 PT 수업일지 v' + NG.VER + '</p>' + V.natCard(ui.nat) + '<div class="btn-col"><a class="btn tonal" href="#/help">사용법</a><button class="btn ghost" data-act="updateCheck">새 버전 확인</button></div></section>' +
       '</main>' + tabs('settings');
   };
