@@ -33,6 +33,7 @@ require('./lib').flow('zp-two-phones', '두 폰에 나뉜 수업과 일부러 �
   step('그 폰이 AI로 정리하는 중에 만든 파일: 이 폰이 덜 받아쓴 글로 스스로 정리하거나 확인·차감하지 않는다'); there = true; await fresh();
   const calls = () => t.requests('claude').length, uses = async () => (await t.db('ledger')).filter((l) => l.type === 'use').length, half = les('draft', 2, 1, '', T1, { aiState: 'wait', planState: 'run', autoWait: true, confirm: null, summary: '' }), n0 = calls();
   eq(await merge(half), 1, '들어왔다'); eq((await look(1500)).slice(0, 4), [false, false, false, 0], '열기만 했다'); let h = await t.s('s_x'); eq([calls() - n0, await uses(), h.aiState, h.planState, 'autoWait' in h, !!h.confirm], [0, 0, 'fail', '', false, false], 'AI를 부르지 않았고 확인도 차감도 하지 않았다');
+  eq(await merge(les('draft', 3, 1, '', T1 + 60000, { aiState: 'wait', planState: 'run', autoWait: true, confirm: null, summary: '' })), 1, '조금 뒤에 만든 파일도 들어왔다'); await t.sleep(900); h = await t.s('s_x'); eq([h.tx.length, calls() - n0, await uses(), h.aiState, 'autoWait' in h], [3, 0, 0, 'fail', false], '이미 이 폰에 있는 수업이어도 다른 폰의 수업이다');
   await t.go('#/review/s_x'); ok(/이 수업을 녹음한 폰에서 정리하는 중에 옮긴 기록입니다/.test(await t.text('#ai-st')) && await page.locator('#ai-st [data-act="reorganize"]').count() === 1, '까닭과 다시 시도 단추가 보인다', await t.text('#ai-st'));
   eq(await merge(full('done')), 1, '그 폰에서 마친 일지가 들어온다'); h = await t.s('s_x'); eq([h.status, h.tx.length, h.aiState], ['done', 4, 'ok'], '마친 그대로');
 

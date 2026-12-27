@@ -178,11 +178,12 @@
   // 미뤄 둔 화면을 그린다. 그사이 창이 열렸거나 글을 치기 시작했으면 그에 맞게
   function drawLate() {
     var s = cur.name === 'review' && curSession();
-    if (s) { ui.unseen = false; refreshReview(s); } else if (!typing()) render(true);
+    if (s) { ui.unseen = false; refreshReview(s); } else if (!typing()) render(true); else if (cur.name === 'lesson' && !inside('entries') && (s = curSession())) refreshEntries(s);
   }
   // 누르는 사이에 바뀐 것을 아직 그리지 못했다(after): 누른 단추(el)가 든 줄이 새 자료에서 없어졌거나 달라졌는가. 줄 번호로 찾는 단추는 다른 줄에 떨어진다
+  // 이름이 own 으로 시작하는 것(확인 안 한 운동 줄, 카드의 요약 줄)은 직접 고친 것을 따라간 것이다: 숫자를 고치고 바로 단추를 눌렀을 뿐이니 견주지 않는다
   function moved(el) {
-    var s = cur.name === 'review' && Object.keys(after).length ? curSession() : null, row = s && el.closest('#ai-card .sus, #entries .ex, #plan-edit .plan-row'), t, b;
+    var s = cur.name === 'review' && Object.keys(after).some(function (k) { return k.indexOf('own') !== 0; }) ? curSession() : null, row = s && el.closest('#ai-card .sus, #entries .ex, #plan-edit .plan-row'), t, b;
     if (!row) return false;
     t = document.createElement('div'); t.innerHTML = V.aiCardHtml(s) + V.entriesHtml(s) + V.planEditHtml(s);
     b = [].filter.call(t.querySelectorAll('[data-act]'), function (x) { return ['data-act', 'data-e', 'data-i', 'data-k'].every(function (k) { return x.getAttribute(k) === el.getAttribute(k); }); })[0];
@@ -2459,7 +2460,7 @@
     var t = $('vol-total'); if (t) t.innerHTML = V.volTotalHtml(s);
     undone(s);
   }
-  function undone(s) { if (hold('undone', s, undone)) return; var u = $('undone'); if (u) u.innerHTML = V.undoneHtml(s); }   // 숫자를 적던 칸에서 이 안의 “모두 맞음”으로 바로 옮겨 누를 때도 그 단추가 남아 있게
+  function undone(s) { if (hold('own', s, undone)) return; var u = $('undone'); if (u) u.innerHTML = V.undoneHtml(s); }   // 숫자를 적던 칸에서 이 안의 “모두 맞음”으로 바로 옮겨 누를 때도 그 단추가 남아 있게
   // 숫자·완료 표시·세트 수를 고친 뒤(수업이 끝난 일지): 고치기 전 숫자를 말하는 문장을 글에서 뺀다(1.7 이 정리한 일지와 확정한 일지도). 확정한 일지는 저장하면 바로 회원에게 올라가므로 저장하기 전에 부른다.
   // end = 다 고쳤을 때(칸을 떠남·단추를 누름). 치는 중에는 되돌릴 수 있는 글만 맞춘다. quiet = 직접 고친 칸 알림을 하지 않는다
   function numSync(s, e, end, quiet) {
@@ -2572,6 +2573,12 @@
     numSync(s, e, end);
     M.touchSession(s);
     refreshMarks(s, e);
+    if (end) ui.sumE = e.id;
+  }
+  // 적던 숫자 칸(el)을 떠났는데 마무리(change: 아래 세트에 이어 채우기 · 계획)가 아직이면 여기서 한다. 커서를 그 칸에 둔 채 단추가 눌리거나, 칸을 떠나도 change 가 오지 않는 폰이 있다
+  function numEnd(el) {
+    var d = el && el.getAttribute ? el.getAttribute('data-inp') : '', k = d === 'setw' ? 'w' : d === 'setr' ? 'r' : '', w = k && ui.setWas;
+    if (w && w.id === [cur.id, el.getAttribute('data-e'), k, +el.getAttribute('data-i')].join('|')) setVal(el, k, { type: 'change' });
   }
   I.setw = function (el, ev) { setVal(el, 'w', ev); };
   I.setr = function (el, ev) { setVal(el, 'r', ev); };
@@ -2903,7 +2910,7 @@
       var bad = k0.charAt(0) === '!', k = bad ? k0.slice(1) : k0;
       S.sessions.forEach(function (s) {
         (s.entries || []).forEach(function (e) {
-          (e.media || []).forEach(function (x) { if (x.k === k) { if (bad) x.bad = 1; else { x.up = 1; if (!x.far) mine[s.memberId] = 1; } delete x.far; changed[s.id] = s; } });
+          (e.media || []).forEach(function (x) { if (x.k === k) { if (bad) x.bad = 1; else { x.up = 1; delete x.bad; if (!x.far) mine[s.memberId] = 1; } delete x.far; changed[s.id] = s; } });
         });
       });
     });
@@ -2917,10 +2924,10 @@
     if (keys.some(function (k) { return k.charAt(0) === '!'; })) toast('올리지 못한 사진·영상이 있습니다. 다시 찍어 주세요.', 'warn', 5000);
   };
   // 이 폰에 기다리는 것이 없는데 “올리는 중”으로 남은 사진·영상: 저장하기 전에 앱이 꺼졌거나, 올리고 나서 적기 전에 꺼진 것이다. 저장 서버에 있는지 물어 그대로 적는다
-  // 파일로 들어온 수업의 것(far)은 그 파일을 만든 폰이 아직 들고 있을 수 있다: 서버에 있을 때만 적고, 한 달이 지나면 더 묻지 않는다
+  // 파일로 들어온 수업의 것(far)은 그 파일을 만든 폰이 아직 들고 있을 수 있다: 서버에 있을 때만 적고, 한 달이 지나면 더 묻지 않는다. 설치형 앱은 far 만 묻는다(제 사진은 폰에 둔 사본에서 되살린다)
   async function lookMedia() {
     var l = has(Media, 'has') ? await Media.pendingKeys() : null, ks = [], done = [], i, r; if (!l) return;
-    S.sessions.forEach(function (s) { (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && !x.up && !x.bad && l.indexOf(x.k) < 0 && !Media.local(x.k) && !(x.far && Date.now() - (x.at || 0) > 30 * 86400000)) ks.push(x); }); }); });
+    S.sessions.forEach(function (s) { (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && !x.up && !x.bad && l.indexOf(x.k) < 0 && !Media.local(x.k) && (x.far ? Date.now() - (x.at || 0) < 30 * 86400000 : !Nat)) ks.push(x); }); }); });
     for (i = 0; i < ks.length; i++) { r = await Media.has(ks[i].k); if (r != null && (r || !ks[i].far)) done.push((r ? '' : '!') + ks[i].k); }
     if (done.length && !lockLost) Media.onDone(done);
   }
@@ -3095,7 +3102,7 @@
     if (ui.voice === v) voiceRefresh();
   };
   A.voiceParse = function () {
-    var v = ui.voice; if (!v || v.phase === 'rec' || v.phase === 'stt') return;
+    var v = ui.voice; if (!v || after.voice || v.phase === 'rec' || v.phase === 'stt') return;   // after.voice: 누르는 사이에 받아쓴 글이 왔다. 곧 그 글과 읽은 결과를 그린다
     v.text = $('voice-text') ? $('voice-text').value : v.text;
     if (!v.text.trim()) { toast('글을 입력하세요.', 'warn'); return; }
     v.items = L.parseVoice(v.text); v.phase = 'result'; v.err = ''; voiceRefresh();
@@ -4368,6 +4375,7 @@
     a.push('회원: 새로 추가 ' + t.mAdd + '명' + (t.mSame ? ', 이미 있는 회원 ' + t.mSame + '명' : ''));
     if (history) a.push('지난 수업: 새로 ' + t.sAdd + '건' + (t.sUpd ? ', 다시 들여와 바꿈 ' + t.sUpd + '건' : ''));
     else a.push('수업: 새로 ' + t.sAdd + '건' + (t.sUpd ? ', 파일 쪽이 최신이라 바꿈 ' + t.sUpd + '건' : '') + (t.sKeep ? ', 이 기기 쪽이 최신이라 그대로 ' + t.sKeep + '건' : ''));
+    if (t.tAdd) a.push('받아쓴 글: 이 기기에 없던 ' + t.tAdd + '구간 더함');
     if (t.iAdd) a.push('인바디: 새로 ' + t.iAdd + '건');
     if (t.lAdd || t.lDel) a.push('횟수 기록: 새로 ' + t.lAdd + '건' + (t.lDel ? ', 되돌림 ' + t.lDel + '건' : ''));
     if (history && res.put.members.length) w.push('이 기기에 같은 이름이 없어 새 회원으로 추가: ' + res.put.members.slice(0, 8).map(function (m) { return m.name; }).join(', ') + (res.put.members.length > 8 ? ' 외 ' + (res.put.members.length - 8) + '명' : '') + '. 이름이 조금 달라서 새로 생긴 것이면 취소하고 표의 이름을 앱과 같게 고쳐 주세요.');
@@ -4415,17 +4423,22 @@
   }
   // 자료를 통째로 바꾸거나 합치기 전에: 켜 둔 동안 폰이 저장소를 지웠으면 먼저 다시 채우고, 사본 만들기를 멈춘다
   async function kpHold() { if (kp) { await kp.watch(); await kp.hold(); } }
-  // 이 폰에 아직 기다리는 것: 글이 되지 않은 구간의 수와 올리지 못한 사진(L.fromFile). 파일의 수업에 남아 있어도 이 폰에 있으면 다른 폰의 것이 아니다
-  async function hereNow() { var ph = has(NG.Media, 'pendingKeys') ? await NG.Media.pendingKeys() : null; return function (id) { return { seg: NG.pendingOf(id), ph: ph || [] }; }; }
+  // 이 폰이 그 수업에 대해 아는 것(L.fromFile): 여기서 녹음했는지, 글이 되지 않은 구간의 수, 올리지 못한 사진, 이미 올렸거나 잃은 사진. 파일의 수업에 남아 있어도 이 폰의 것은 다른 폰의 것이 아니다
+  async function hereNow() {
+    var ph = has(NG.Media, 'pendingKeys') ? await NG.Media.pendingKeys() : null, md = {};
+    S.sessions.forEach(function (s) { (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && (x.up || x.bad)) md[x.k] = { up: x.up, bad: x.bad }; }); }); });
+    return function (id) { var h = M.session(id); return { own: !!h && !h.far, seg: NG.pendingOf(id), ph: ph || [], md: md }; };
+  }
+  // 파일의 수업이 들어왔다: 이 폰의 수업에서 하다 만 정리를 잇고(L.fromFile 이 다른 폰의 것은 멈춰 두었다), 올라갔는지 모르는 사진은 서버에 묻는다
+  function fileIn(t) { toast(t); render(false); recoverAi(); lookMedia().catch(function () { }); }
   async function mergeIn(res) { await kpHold(); var ok = await M.applyMerge(res); if (kp && !(await kp.free(ok))) location.reload(); return ok; }
   function notMerged() { toast('저장하지 못해 합치지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); }
   A.mergeGo = async function () {
     var r = ui.mergeIn, here, res; ui.mergeIn = null; closeSheet();
     if (!r || !noLive()) return;
-    here = await hereNow(); M.flush(); res = L.mergeDump(M.current(), r.data, r.opt);   // 창을 읽는 사이에 이 폰의 수업에 글이 더 들어왔을 수 있다: 지금 것과 다시 견준다
-    res.put.sessions.forEach(function (s) { L.fromFile(s, here(s.id)); });
+    here = await hereNow(); M.flush(); res = L.mergeDump(M.current(), r.data, Object.assign({ here: here }, r.opt));   // 창을 읽는 사이에 이 폰의 수업에 글이 더 들어왔을 수 있다: 지금 것과 다시 견준다
     if (!(await mergeIn(res))) { notMerged(); return; }
-    toast('합쳤습니다.'); render(false);
+    fileIn('합쳤습니다.');
   };
   A.tableSheet = function () {
     if (!noLive()) return;
@@ -4554,7 +4567,7 @@
         if (kp && !(await kp.free(true))) { location.reload(); return; }
         if (Nat) { natMic(); Nat.sweep(); }
         if (NG.IB) NG.IB.moved();
-        toast('백업을 가져왔습니다.'); render(false);
+        fileIn('백업을 가져왔습니다.');
       }, true);
     };
     rd.readAsText(file);
@@ -4590,6 +4603,8 @@
     if (!el || el.disabled) return;
     var an = el.getAttribute('data-act'), f = A[an]; if (!f) return;
     if (strayTap(an, ev)) { ev.preventDefault(); return; }
+    if (an !== 'finalize') numEnd(document.activeElement);   // 확정은 바뀐 숫자를 먼저 보여 준다(A.finalize)
+    if (ui.sumE) { if (has(V, 'needSumTick')) V.needSumTick(ui.sumE); ui.sumE = null; }   // 방금 적은 숫자가 요약 줄에도 보인 뒤에 누른 일을 한다: “모두 맞음”은 요약 줄과 견준다
     if (moved(el)) { ev.preventDefault(); redraw('그 사이에 새로 정리한 내용이 들어왔습니다. 확인한 뒤 다시 눌러 주세요.'); return; }
     ui.inpAt = Date.now();
     if (el.tagName !== 'A') ev.preventDefault();
@@ -4624,7 +4639,7 @@
   }
   document.addEventListener('input', onInp);
   document.addEventListener('change', onInp);
-  document.addEventListener('focusout', function () { if (ui.staleReview) setTimeout(flushStale, 200); });
+  document.addEventListener('focusout', function (ev) { if (document.activeElement !== ev.target) numEnd(ev.target); if (ui.staleReview) setTimeout(flushStale, 200); });
   g.addEventListener('hashchange', function () { if (recHash()) return; blurOut(); M.flush(); closeSheet(); ui.staleReview = false; render(false); });
   // 화면을 떠날 때: 열어 둔 "말로 정리하기" 창에 적던 글까지 담고 저장한다(뒤에 있는 앱은 아무 말 없이 꺼질 수 있다)
   function leaveSave() {
@@ -4802,7 +4817,7 @@
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
     NG.Live.probe(false).then(function (ok) { if (ok && location.origin !== L.PUBLIC_BASE && (cur.name === 'home' || cur.name === 'settings') && !sheetOpen && !typing()) render(true); }, function () { });
     if (S.members.some(function (m) { return m.rid; })) NG.Live.resume();
-    try { NG.Media.flush(); if (!Nat) lookMedia().catch(function () { }); } catch (e) { }
+    try { NG.Media.flush(); lookMedia().catch(function () { }); } catch (e) { }
   }
   NG.boot = boot; NG._flushStale = flushStale;
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,

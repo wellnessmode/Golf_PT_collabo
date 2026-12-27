@@ -3097,26 +3097,67 @@
   };
 
   // ---------- 자료 합치기 ----------
+  var SEG = ['sttOk', 'sttBad', 'sttDead', 'sttLost', 'sttRe'];   // 녹음 구간이 어떻게 됐는지 센 수. 다른 폰에 있거나 일부러 지운 것은 sttCut
+  function segEnd(s) { return SEG.reduce(function (n, k) { return n + (Number(s[k]) || 0); }, 0); }
+  function take(c, o, l) { l.forEach(function (k) { if (o[k] == null) delete c[k]; else c[k] = o[k]; }); }
   // 번호는 받았는데 글로도, 버린 것으로도 적히지 않은 녹음 구간의 수(기다리는 구간도 들어 있다)
-  L.openSeg = function (s) { return ['sttOk', 'sttBad', 'sttDead', 'sttLost', 'sttRe', 'sttCut'].reduce(function (n, k) { return n - (Number(s[k]) || 0); }, Number(s.seq) || 0); };
+  L.openSeg = function (s) { return (Number(s.seq) || 0) - segEnd(s) - (Number(s.sttCut) || 0); };
   // 파일로 들어온 수업: 아직 글이 되지 않은 구간과 올리지 못한 사진·영상은 그 파일을 만든 폰에 있다. 이 폰이 잃은 것으로 세지 않게 적어 둔다(sttCut · far)
-  // here = 이 폰에 아직 기다리는 것 { seg: 구간 수, ph: [사진 이름] }: 이 폰에서 만든 파일을 되돌릴 때는 다른 폰의 것이 아니다
   // 그 폰이 하던 AI 정리와 자동 확인도 이 폰이 스스로 이어서 하지 않는다: 덜 받아쓴 글로 정리한 사본이 더 나중 것이 되어, 그 폰에서 마친 일지를 덮는다. “다시 시도”를 누르면 정리한다
+  // here = 이 폰이 그 수업에 대해 아는 것 { own: 이 폰에서 녹음한 수업(far 표시가 없다), seg: 기다리는 구간 수, ph: [기다리는 사진 이름], md: { 사진 이름: 이미 올렸거나 잃은 사진 } }.
+  // 이 폰에서 만든 파일을 되돌리거나, 다른 폰에 보냈던 수업이 돌아올 때다: 이 폰의 것을 다른 폰의 것으로 적지 않는다
   L.fromFile = function (s, here) {
-    var n = L.openSeg(s) - ((here && here.seg) || 0), ph = (here && here.ph) || []; if (n > 0) s.sttCut = (Number(s.sttCut) || 0) + n;
-    if (s.aiState === 'run' || s.aiState === 'wait') { s.aiState = 'fail'; s.aiErr = '이 수업을 녹음한 폰에서 정리하는 중에 옮긴 기록입니다.'; }
-    if (s.planState === 'run') s.planState = '';
-    delete s.autoWait;
-    (Array.isArray(s.entries) ? s.entries : []).forEach(function (e) { ((e && Array.isArray(e.media) && e.media) || []).forEach(function (x) { if (!x || !x.k || x.up || x.bad) return; if (ph.indexOf(x.k) < 0) x.far = 1; else delete x.far; }); });
+    here = here || {};
+    var n = L.openSeg(s) - (here.seg || 0), cut = Number(s.sttCut) || 0, ph = here.ph || [], md = here.md || {};
+    if (n > 0 || cut) s.sttCut = Math.max(0, cut + n);
+    if (here.own || here.seg) delete s.far;
+    else {
+      s.far = 1;
+      if (s.aiState === 'run' || s.aiState === 'wait') { s.aiState = 'fail'; s.aiErr = '이 수업을 녹음한 폰에서 정리하는 중에 옮긴 기록입니다.'; }
+      if (s.planState === 'run') s.planState = '';
+      delete s.autoWait;
+    }
+    (Array.isArray(s.entries) ? s.entries : []).forEach(function (e) {
+      ((e && Array.isArray(e.media) && e.media) || []).forEach(function (x) {
+        if (!x || !x.k || x.up || x.bad) return;
+        var m = md[x.k]; delete x.far;
+        if (m && m.up) x.up = 1; else if (m && m.bad) x.bad = 1; else if (ph.indexOf(x.k) < 0) x.far = 1;
+      });
+    });
     return s;
   };
+  // 수업 확인을 다른 사본(o)의 것으로 바꿀까: 확인과 취소 가운데 나중 것을 따른다(취소한 때 = unAt, 확인한 적이 없으면 0). 둘 다 확인했으면 앱이 저절로 남긴 확인보다 서명이 앞선다(M.confirm 과 같다).
+  // 2.2.0 까지 시작한 수업에는 unAt 이 없어, 확인이 없는 것이 취소한 것인지 확인하기 전에 옮겨 간 것인지 모른다: 덜 받아쓴 사본(less)일 때만 다른 쪽의 확인을 따른다
+  function cfFrom(o, w, less) {
+    if (!o.confirm === !w.confirm) return !!o.confirm && w.confirm.m === 'auto' && o.confirm.m !== 'auto';
+    var at = function (s) { return Number(s.confirm ? s.confirm.at || 1 : s.unAt) || 0; };
+    return at(o) > at(w) && (!!w.confirm || w.unAt != null || less);
+  }
+  // 양쪽에 있는 같은 수업: 더 나중에 고친 쪽(w)을 남기되, 다른 쪽(o)에만 있고 잃으면 되살릴 수 없는 것은 옮겨 담은 사본을 돌려준다 { s, tx: 더한 구간 수, cf: 수업 확인이 달라졌는가 }
+  // · 받아쓴 글: 소리는 글이 되면 지운다. 정리에는 아직 들어가지 않은 글이므로 늦게 온 글로 적는다(aiLate · txLate). 몇 마디뿐인 글은 알리지 않는다(app.js 의 realTx)
+  // · 수업 확인: cfFrom. 확인하기 전에 옮겨 간 사본에 확인이 없는 것은 취소가 아니다
+  L.keepBoth = function (w, o) {
+    var c = Object.assign({}, w), q = {}, more = segEnd(o) > segEnd(w), add, n, cf;
+    (Array.isArray(w.tx) ? w.tx : []).forEach(function (x) { if (x) q[x.q] = 1; });
+    add = (Array.isArray(o.tx) ? o.tx : []).filter(function (x) { return x && x.t && !q[x.q]; });
+    if (add.length) {
+      c.tx = (Array.isArray(w.tx) ? w.tx : []).concat(add);
+      n = add.filter(function (x) { return L.evNorm(x.t).length >= 15; }).length;
+      if (n && c.status === 'done') c.txLate = (Number(c.txLate) || 0) + n; else if (n) c.aiLate = true;
+    }
+    if (more) take(c, o, ['seq', 'sttCut', 'sttEmpty'].concat(SEG));   // 구간이 어떻게 됐는지는 더 많이 아는 쪽(녹음한 폰)의 수를 따른다
+    cf = cfFrom(o, w, more || add.length > 0);
+    if (cf) { take(c, o, ['no', 'tot', 'unAt']); c.confirm = o.confirm || null; if (c.confirm) { delete c.autoWait; delete c.autoMiss; } }
+    return { s: c, tx: add.length, cf: cf };
+  };
   // cur·inc = { members, sessions, inbody, ledger }. 이 기기의 자료(cur)는 지우지 않고 들어오는 자료(inc)를 더한다.
-  // 백업 합치기: 번호(id)가 같은 것끼리만 같은 것으로 본다. 같은 수업은 더 나중에 고친 쪽을 남긴다.
+  // 백업 합치기: 번호(id)가 같은 것끼리만 같은 것으로 본다. 같은 수업은 더 나중에 고친 쪽을 남긴다(다른 쪽에만 있는 받아쓴 글과 수업 확인은 옮겨 담는다: L.keepBoth).
+  // opt.here(수업 번호) = 그 수업에 대해 이 폰이 아는 것(L.fromFile). 합치면 어떻게 되는지 미리 볼 때는 없어도 된다
   // 지난 기록 옮기기(opt.history): 이름이 같은 회원이 한 명이면 그 회원에 붙이고, 수업은 '옮긴 기록'으로만 넣는다(수업 확인·횟수 차감 없음).
   L.mergeDump = function (cur, inc, opt) {
     opt = opt || {}; cur = cur || {}; inc = inc || {};
     var put = { members: [], sessions: [], inbody: [], ledger: [] }, del = { ledger: [] };
-    var st = { mAdd: 0, mSame: 0, mDup: 0, sAdd: 0, sUpd: 0, sKeep: 0, sLive: 0, sLost: 0, iAdd: 0, lAdd: 0, lDel: 0, amb: [] };
+    var st = { mAdd: 0, mSame: 0, mDup: 0, sAdd: 0, sUpd: 0, sKeep: 0, sLive: 0, sLost: 0, tAdd: 0, iAdd: 0, lAdd: 0, lDel: 0, amb: [] };
     var mById = {}, mByName = {}, idmap = {};
     function nameKey(m) { return String((m && m.name) || '').trim(); }
     (cur.members || []).forEach(function (m) { mById[m.id] = m; var k = nameKey(m); (mByName[k] = mByName[k] || []).push(m); });
@@ -3135,13 +3176,18 @@
       if (!s || !s.id) return;
       var mid = idmap[s.memberId]; if (!mid) { st.sLost++; return; }
       if (s.status === 'live') { st.sLive++; return; }
-      var have = sById[s.id];
+      if (opt.here && !opt.history) s = L.fromFile(Object.assign({}, s), opt.here(s.id));
+      var have = sById[s.id], c = s, r;
       if (have) {
-        if (have.status === 'live' || !((s.updatedAt || 0) > (have.updatedAt || 0))) { st.sKeep++; return; }
-        st.sUpd++;
+        if (have.status === 'live') { st.sKeep++; return; }
+        if (!((s.updatedAt || 0) > (have.updatedAt || 0))) {
+          st.sKeep++; r = opt.history || have.imp ? null : L.keepBoth(have, s);
+          if (r && (r.tx || r.cf)) { st.tAdd += r.tx; put.sessions.push(r.s); fin[s.id] = r.s; }
+          return;
+        }
+        st.sUpd++; if (!opt.history && !have.imp) c = L.keepBoth(s, have).s;
       } else st.sAdd++;
-      var c = s;
-      if (mid !== s.memberId || opt.history) { c = Object.assign({}, s, { memberId: mid }); if (opt.history) { c.imp = true; c.confirm = null; c.status = 'done'; } }
+      if (mid !== s.memberId || opt.history) { c = Object.assign({}, c, { memberId: mid }); if (opt.history) { c.imp = true; c.confirm = null; c.status = 'done'; } }
       put.sessions.push(c); fin[c.id] = c;
     });
     var iKey = {};
@@ -3154,15 +3200,16 @@
       put.inbody.push(mid === r.memberId ? r : Object.assign({}, r, { memberId: mid })); st.iAdd++;
     });
     if (!opt.history) {
-      var lById = {};
-      (cur.ledger || []).forEach(function (l) { lById[l.id] = l; });
+      var lById = {}, used = {};
+      (cur.ledger || []).forEach(function (l) { lById[l.id] = l; if (l.type === 'use' && l.sessionId) used[l.sessionId] = 1; });
       (inc.ledger || []).forEach(function (l) {
         if (!l || !l.id || lById[l.id]) return;
         var mid = idmap[l.memberId]; if (!mid) return;
         if (l.type === 'use' && l.sessionId) {
-          // 차감은 합친 뒤의 그 수업이 확인된 상태일 때만 들여온다
+          // 차감은 합친 뒤의 그 수업이 확인된 상태일 때만 들여온다. 두 폰이 따로 확인한 수업도 1회만 차감한다
           var s = fin[l.sessionId] || sById[l.sessionId];
-          if (!s || !s.confirm) return;
+          if (!s || !s.confirm || used[l.sessionId]) return;
+          used[l.sessionId] = 1;
         }
         lById[l.id] = l; put.ledger.push(l); st.lAdd++;
       });

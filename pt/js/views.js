@@ -589,10 +589,12 @@
         var x = ev.target, id = x && x.getAttribute && x.getAttribute('data-ned'); if (!id) return;
         if (x.open) ui.needOpen[id] = 1; else delete ui.needOpen[id];
       }, true);
+      // 단추를 누르고 있으면 누름이 끝난 뒤에: 요약이 두 줄에서 한 줄로 줄면 그 아래 단추가 손가락 밑에서 올라가 누름이 빗나간다
+      var sumLate = function (id) { try { if (!(NG.calm && NG.calm('own:' + id, function () { sumLate(id); }))) V.needSumTick(id); } catch (x) { } };
       var onEdit = function (ev) {
         var c = ev.target && ev.target.closest ? ev.target.closest('.ex.need, .ex.okd, .ex.asks') : null; if (!c) return;
         if (ev.type === 'click' && !ev.target.closest('[data-act="setDone"]')) return;
-        setTimeout(function () { try { V.needSumTick(c.getAttribute('data-e')); } catch (x) { } }, 0);   // app.js 가 값을 넣은 뒤에
+        setTimeout(function () { sumLate(c.getAttribute('data-e')); }, 0);   // app.js 가 값을 넣은 뒤에
       };
       g.document.addEventListener('input', onEdit);
       g.document.addEventListener('change', onEdit);   // 첫 세트를 고치고 칸을 떠나면 나머지 세트도 따라 바뀐다

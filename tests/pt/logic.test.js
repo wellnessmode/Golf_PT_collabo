@@ -2206,16 +2206,54 @@ test('파일로 들어온 수업: 다른 폰에 남은 녹음과 사진을 이 �
   eq([L.openSeg({}), L.openSeg({ seq: 9, sttOk: 3, sttBad: 1, sttDead: 1, sttLost: 1, sttRe: 1, sttCut: 1 }), L.openSeg({ seq: 2, sttOk: 3 })], [0, 1, -1]);
   const s = L.fromFile({ id: 's', status: 'draft', seq: 4, sttOk: 2, aiState: 'wait', planState: 'run', autoWait: true, updatedAt: 5, entries: [null, { media: [{ k: 'a', up: 0 }, { k: 'b', up: 1 }, { k: 'c', bad: 1 }, null] }, {}] });
   eq([s.sttCut, L.openSeg(s), s.aiState, /정리하는 중에 옮긴/.test(s.aiErr), s.planState, 'autoWait' in s, s.updatedAt, s.entries[1].media.map((x) => (x && x.far) || 0)], [2, 0, 'fail', true, '', false, 5, [1, 0, 0, 0]]);
-  const d = { id: 'd', status: 'done', seq: 3, sttOk: 3, aiState: 'ok', planState: 'ok', updatedAt: 9, entries: [] }; eq(L.fromFile(JSON.parse(JSON.stringify(d))), d);   // 다 끝난 수업은 그대로다
+  const d = { id: 'd', status: 'done', seq: 3, sttOk: 3, aiState: 'ok', planState: 'ok', updatedAt: 9, entries: [] }, copy = (x) => JSON.parse(JSON.stringify(x)); eq([L.fromFile(copy(d)), L.fromFile(copy(d), { own: true })], [Object.assign({ far: 1 }, d), d]);   // 다 끝난 수업은 그대로다. 다른 폰의 수업이라는 표시만 한다
   eq(L.fromFile(L.fromFile({ seq: 4, sttOk: 1, entries: [] })).sttCut, 3);   // 두 번 옮겨도 한 번만 센다
   // 이 폰에 아직 기다리는 구간과 사진은 다른 폰의 것이 아니다. 다른 폰에서 “다른 폰” 것으로 적혀 왔어도 되돌린다
   const h = L.fromFile({ seq: 5, sttOk: 2, entries: [{ media: [{ k: 'a', far: 1 }, { k: 'b' }] }] }, { seg: 2, ph: ['a'] }); eq([h.sttCut, h.entries[0].media], [1, [{ k: 'a' }, { k: 'b', far: 1 }]]);
   eq('sttCut' in L.fromFile({ seq: 5, sttOk: 2, sttCut: 0, entries: [] }, { seg: 4, ph: [] }) && L.fromFile({ seq: 5, sttOk: 2, entries: [] }, { seg: 4 }).sttCut, undefined);
+  // 다른 폰에 보내며 “다른 폰” 것으로 적힌 구간이, 녹음한 폰으로 돌아왔다: 아직 기다리는 만큼은 다른 폰의 것이 아니다
+  eq([0, 1, 2, 3].map((seg) => L.fromFile({ seq: 4, sttOk: 2, sttCut: 2, entries: [] }, { own: true, seg }).sttCut), [2, 1, 0, 0]);
+  // 이 폰에서 녹음한 수업이 돌아왔다: 하던 정리와 자동 확인을 그만두지 않고, 이미 올렸거나 잃은 사진을 다른 폰의 것으로 적지 않는다
+  const busy = () => ({ far: 1, seq: 2, aiState: 'wait', planState: 'run', autoWait: true, entries: [{ media: ['a', 'b', 'c', 'd'].map((k) => ({ k, up: 0, far: 1 })) }] }), md = { a: { up: 1 }, b: { bad: 1 } };
+  const o = L.fromFile(busy(), { own: true, seg: 2, ph: ['c'], md }); eq([o.far, o.aiState, o.planState, o.autoWait, o.entries[0].media], [undefined, 'wait', 'run', true, [{ k: 'a', up: 1 }, { k: 'b', up: 0, bad: 1 }, { k: 'c', up: 0 }, { k: 'd', up: 0, far: 1 }]]);
+  eq(L.fromFile(busy(), { seg: 1 }).aiState, 'wait'); eq(L.fromFile(busy(), { md }).aiState, 'fail');   // 소리가 이 폰에 있으면 이 폰의 수업이다
 });
 test('백업 합치기: 같은 수업은 더 나중에 고친 쪽이 남고, 진행 중인 수업은 들이지 않는다', () => {
   const m = [{ id: 'm1', name: '김회원' }], s = (id, at, o) => Object.assign({ id, memberId: 'm1', status: 'done', updatedAt: at, seq: 2, sttOk: 1, entries: [] }, o), dump = (l) => ({ members: m, sessions: l, inbody: [], ledger: [] });
   const r = L.mergeDump(dump([s('old', 5), s('new', 9), s('run', 1, { status: 'live' })]), dump([s('old', 7), s('new', 8), s('run', 9), s('add', 3), s('live', 9, { status: 'live' })]));
   eq([r.put.sessions.map((x) => [x.id, x.updatedAt]), r.stat.sUpd, r.stat.sKeep, r.stat.sAdd, r.stat.sLive], [[['old', 7], ['add', 3]], 1, 2, 1, 1]);
+});
+test('백업 합치기: 더 나중에 고친 쪽을 남겨도, 다른 쪽에만 있는 받아쓴 글과 수업 확인은 잃지 않는다', () => {
+  const tx = (...q) => q.map((n) => ({ q: n, t: n + '번째 구간의 온전한 글입니다. 천천히 내려갑니다.', at: n * 1000 })), copy = (x) => JSON.parse(JSON.stringify(x)), qs = (s) => s.tx.map((x) => x.q);
+  // 녹음한 폰: 넷을 다 받아썼고 수업을 확인해 1회를 뺐다 · 다른 폰: 둘만 받아쓴 사본을 가져가 더 나중에 고쳤다
+  const full = (o) => Object.assign({ id: 's', memberId: 'm1', status: 'done', updatedAt: 50, seq: 4, sttOk: 3, sttBad: 1, tx: tx(1, 2, 3, 4), aiTx: 4, entries: [], coaching: '처음 코칭', confirm: { m: 'trainer', at: 40 }, no: 7, tot: 20 }, o);
+  const half = (o) => Object.assign({ id: 's', memberId: 'm1', status: 'done', updatedAt: 90, seq: 4, sttOk: 2, sttCut: 2, tx: tx(1, 2), aiTx: 2, entries: [], coaching: '나중 코칭', confirm: null, no: 7, tot: 20, autoWait: true, far: 1 }, o);   // 회차(no)는 수업을 시작할 때 적힌다: 확인했다는 뜻이 아니다
+  const use = (id) => ({ id: id || 'use_s', memberId: 'm1', type: 'use', qty: -1, sessionId: 's', at: 40 }), dump = (s, ...l) => ({ members: [{ id: 'm1', name: '김회원' }], sessions: [].concat(s), inbody: [], ledger: l });
+  const run = (cur, inc, o) => { const a = copy(cur), b = copy(inc), r = L.mergeDump(cur, inc, o); eq([cur, inc], [a, b]); return r; };   // 미리 보기도 이 함수를 쓴다: 지금 자료를 바꾸지 않는다
+  const both = (r) => { const s = r.put.sessions[0]; return [s.coaching, qs(s), s.aiTx, s.seq, s.sttOk, s.sttBad, s.sttCut, s.confirm, s.no, s.tot, 'autoWait' in s, s.updatedAt]; }, want = ['나중 코칭', [1, 2, 3, 4], 2, 4, 3, 1, undefined, { m: 'trainer', at: 40 }, 7, 20, false, 90];
+  const a = run(dump(full(), use()), dump(half())); eq([both(a), a.put.sessions[0].txLate, a.del.ledger, a.stat.sUpd, a.stat.tAdd], [want, 2, [], 1, 0]);   // 녹음한 폰에 사본이 돌아왔다
+  const b = run(dump(half()), dump(full(), use())); eq([both(b), b.put.sessions[0].txLate, b.put.ledger.map((l) => l.id), b.stat.sKeep, b.stat.tAdd], [want, 2, ['use_s'], 1, 2]);   // 고친 폰에 녹음한 폰의 파일이 왔다
+  // 두 번 합쳐도 한 번과 같다
+  [[a.put.sessions[0], dump(half())], [b.put.sessions[0], dump(full(), use())]].forEach(([s, inc]) => { const r = run(dump(s, use()), inc); eq([r.put.sessions.length, r.put.ledger.length, r.del.ledger.length], [0, 0, 0]); });
+  // 검토 중인 수업은 “다시 정리” 를 권하고(aiLate), 몇 마디뿐인 글은 넣기만 하고 권하지 않는다
+  eq(run(dump(full({ status: 'draft' }), use()), dump(half({ status: 'draft' }))).put.sessions[0].aiLate, true);
+  const bit = run(dump(full({ tx: tx(1, 2).concat({ q: 3, t: '네 좋아요', at: 3000 }) }), use()), dump(half())).put.sessions[0]; eq([qs(bit), bit.txLate, bit.aiLate], [[1, 2, 3], undefined, undefined]);
+  // 확인과 취소는 나중 것을 따른다. 글을 다 받은 뒤에 옮겨 간 사본이어도, 취소한 적이 없으면(0) 확인이 남는다
+  const un = (o) => full(Object.assign({ coaching: '나중 코칭', updatedAt: 90, confirm: null, far: 1 }, o)), cf = (r) => [r.put.sessions[0] && r.put.sessions[0].confirm && r.put.sessions[0].confirm.m, r.del.ledger, r.put.ledger.map((l) => l.id)], sign = { m: 'sign', at: 60 }, auto = { m: 'auto', at: 60 };
+  eq([0, 80, 30].map((unAt) => cf(run(dump(full(), use()), dump(un({ unAt }))))), [['trainer', [], []], [null, ['use_s'], []], ['trainer', [], []]]);
+  eq([0, 80, 30].map((unAt) => cf(run(dump(un({ unAt })), dump(full(), use())))), [['trainer', [], ['use_s']], [undefined, [], []], ['trainer', [], ['use_s']]]);
+  eq(cf(run(dump(half({ confirm: { m: 'sign', at: 20 } }), use()), dump(full({ confirm: null, unAt: 45 })))), [null, ['use_s'], []]);   // 더 옛 사본에서 취소했어도 그 취소가 확인보다 나중이다
+  // 2.2.0 까지 시작한 수업에는 취소한 때가 없다: 글이 같으면 취소한 것일 수 있으니 전처럼 더 나중에 고친 쪽을 따른다
+  eq([cf(run(dump(full(), use()), dump(un()))), cf(run(dump(un()), dump(full(), use())))], [[null, ['use_s'], []], [undefined, [], []]]);
+  // 두 쪽 다 확인했다: 서명이 앱이 저절로 남긴 확인보다 앞서고, 나머지는 더 나중에 고친 쪽 그대로다
+  eq([[auto, sign], [sign, auto], [sign, { m: 'paper', at: 70 }], [auto, { m: 'auto', at: 70 }]].map(([w, o]) => run(dump(full({ confirm: o }), use()), dump(un({ confirm: w }), use())).put.sessions[0].confirm), [sign, sign, sign, auto]);
+  // 두 폰이 따로 확인한 수업: 1회만 뺀다(2.2.0 까지는 차감 줄의 번호가 폰마다 달랐다)
+  eq(run(dump(full(), use('l_a')), dump(half({ confirm: { m: 'sign', at: 60 } }), use('l_b'))).put.ledger, []); eq(run(dump(half({ confirm: { m: 'sign', at: 60 } }), use('l_b'), use('l_c')), dump(full(), use('l_a'), use('l_d'))).put.ledger, []);
+  eq(run(dump([], { id: 'add', memberId: 'm1', type: 'add', qty: 20, at: 1 }), dump(full(), use('l_a'), use('l_d'))).put.ledger.map((l) => l.id), ['l_a']);
+  // 옮긴 기록은 다시 들여온 것으로 바꿀 뿐이다
+  const h = run(dump(full({ imp: true, confirm: null })), dump(half()), { history: true }).put.sessions[0]; eq([qs(h), h.confirm, h.txLate], [[1, 2], null, undefined]);
+  // 어느 폰의 것인지는 앱이 알려 준다(opt.here): 새로 들어온 것과 바뀐 것에 적힌다
+  const far = L.mergeDump(dump([]), dump(half({ far: undefined, sttCut: 0 })), { here: () => ({}) }).put.sessions[0], own = L.mergeDump(dump(full(), use()), dump(half()), { here: (id) => ({ own: id === 's', seg: 1 }) }).put.sessions[0]; eq([far.far, far.sttCut, own.far, own.autoWait, own.sttCut], [1, 2, undefined, undefined, undefined]);
 });
 
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');

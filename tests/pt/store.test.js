@@ -533,8 +533,8 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     assert.strictEqual(M.confirm(s, 'trainer'), true); assert.deepStrictEqual([uses(), M.pack(m.id).remain, s.no], [1, 9, 1]);
     assert.strictEqual(M.confirm(s, 'auto'), false); assert.deepStrictEqual([uses(), s.confirm.m], [1, 'trainer']);      // 이미 확인한 수업
     s.confirm = null; M.confirm(s, 'sign', 'x'); assert.deepStrictEqual([uses(), M.pack(m.id).remain], [1, 9]);          // 차감 줄만 남은 수업(저장이 어긋난 뒤)
-    M.unconfirm(s); assert.deepStrictEqual([uses(), M.pack(m.id).remain], [0, 10]);
-    M.confirm(s, 'paper'); assert.strictEqual(uses(), 1);
+    const t0 = Date.now(); M.unconfirm(s); assert.deepStrictEqual([uses(), M.pack(m.id).remain, s.unAt >= t0], [0, 10, true]);   // 취소한 때를 적는다: 백업을 합칠 때 확인과 취소 가운데 나중 것을 가린다
+    M.confirm(s, 'paper'); assert.strictEqual(uses(), 1); assert.strictEqual(M.startLesson(m.id).unAt, 0);   // 취소한 적이 없는 수업
     reset();
     ok('수업 확인을 몇 번 해도 차감은 한 번이고, 취소하면 돌아온다');
   })();

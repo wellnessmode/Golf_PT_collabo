@@ -154,7 +154,7 @@
       entries: L.planToEntries(m && m.nextPlan), planFocus: (m && m.nextPlan && m.nextPlan.focus) || '',
       tx: [], memos: [], feel: '', pain: '', rec: false,
       coaching: '', cond: '', homework: '', summary: '', high: '', tnote: '', next: null, uncertain: [], edited: {},
-      aiState: '', confirm: null, createdAt: now, updatedAt: now
+      aiState: '', confirm: null, unAt: 0, createdAt: now, updatedAt: now
     };
     M.putSession(s);
     return s;
@@ -305,7 +305,7 @@
     var had = S.ledger.some(function (l) { return l.sessionId === s.id && l.type === 'use'; });
     S.ledger.filter(function (l) { return l.sessionId === s.id && l.type === 'use'; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
     S.ledger = S.ledger.filter(function (l) { return !(l.sessionId === s.id && l.type === 'use'); });
-    s.confirm = null;
+    s.confirm = null; s.unAt = Date.now();   // 취소한 때: 다른 폰의 백업을 합칠 때 확인과 취소 가운데 나중 것을 따른다(logic.js 의 cfFrom)
     M.putSession(s);
     if (had) liveMark(s.memberId);
     if (had && NG.CRM) NG.CRM.lesson(s, false);
