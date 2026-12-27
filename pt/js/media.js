@@ -97,7 +97,7 @@
   // 올리기 ----------------------------------------------------------
   var local = {};      // 키 → 이 기기의 사진·영상(아직 못 올렸을 때 미리보기용 주소)
   var gone = {};       // 키 → 파일이 읽히지 않고 저장소에도 없던 횟수(줄만 있고 그 파일이 읽히지 않으면 반씩 센다. 지우면 되돌릴 수 없으니 더 여러 번 본다)
-  var busy = false, more = false, left = 1;   // left: 아직 못 올린 것의 수(대기열을 읽기 전과 읽지 못했을 때는 있다고 본다)
+  var busy = false, more = false, lookT = null, left = 1;   // left: 아직 못 올린 것의 수(대기열을 읽기 전과 읽지 못했을 때는 있다고 본다)
   function extOf(type) { return /mp4/.test(type) ? 'mp4' : /webm/.test(type) ? 'webm' : 'jpg'; }
   // 회원마다 한 번 만드는 임의 글자(주소를 짐작할 수 없게)
   function scopeOf(m) {
@@ -157,7 +157,7 @@
     if (DB.frozen) return;   // 다른 창이 이어받았다: 그 창이 올린다
     if (busy) { more = true; return; }   // 올리는 사이에 찍은 것은 이어서 올린다
     busy = true;
-    var done = [];
+    var done = [], soon = false;
     try {
       do {
         more = false;
@@ -175,6 +175,7 @@
             else {
               gone[key] = (gone[key] || 0) + (no ? 1 : row ? 0.5 : 0);
               if (gone[key] > 2) { await DB.del('kv', key).catch(function () { }); done.push('!' + v.k); left--; }   // 저장하기 전에 사라졌다: 실패로 보여 다시 찍을 수 있게 한다
+              else if (no && !DB.onData) soon = true;   // 이 화면에도 저장소에도 없다: 몇 초 뒤에 또 보고 바로 알린다. 수업 중이면 그 자리에서 다시 찍을 수 있다
               continue;
             }
           }
@@ -189,6 +190,7 @@
         }
       } while (more);
     } finally { busy = false; }
+    clearTimeout(lookT); if (soon) lookT = setTimeout(flush, 4000);
     if (Media.onDone && done.length) { try { Media.onDone(done); } catch (e) { } }
     return done;
   }

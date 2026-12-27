@@ -102,7 +102,7 @@ require('./lib').flow('zn-lost-files', '폰이 저장 프로세스를 끈 뒤', 
     await N.Media.enqueue(a, pic(3001)); window.__noPhoto = true; await N.Media.enqueue(b, pic(3002));   // 두 번째 것은 저장되지 않는다
   }, [PH('one'), PH('two')]);
   await t.until(async () => (await disk('kv')).some((r) => r.key === 'mq:' + PH('one')), 5000, '사진 하나가 폰에 저장됨'); block = false;
-  for (let i = 0; i < 4; i++) { await page.evaluate(() => window.NG.Media.flush()); await t.sleep(150); }
+  const from = Date.now(); await page.evaluate(() => window.NG.Media.flush()); await t.until(async () => (await t.s('s_p')).entries[0].media[1].bad, 15000, '어디에도 없는 사진을 몇 초 간격으로 다시 봄'); const took = Date.now() - from; ok(took > 5000 && took < 12000, '한 번 보고 놓지 않되 10초 안팎에 알린다', took);
   s = await t.s('s_p'); eq([ups, s.entries[0].media.map((x) => [x.up || 0, x.bad || 0])], [[['one.jpg', 3001]], [[1, 0], [0, 1]]], '저장된 사진은 온전한 것이 올라갔고, 사라진 사진은 올렸다고 하지 않는다');
   ok(/올리지 못한 사진·영상이 있습니다\. 다시 찍어 주세요\./.test(await t.text('#toast-root')), '다시 찍으라고 알린다', await t.text('#toast-root')); await page.evaluate(() => { window.NG.DB.fresh = window.__fresh; window.__noPhoto = false; });
   await page.evaluate(async (k) => { const N = window.NG, s = N.M.session('s_p'); s.entries[0].media.push({ k, t: 'p', at: Date.now() }); await N.M.putSession(s); window.__cutIn = 'kv'; await N.Media.enqueue(k, new Blob([new Uint8Array(3003)], { type: 'image/jpeg' })); }, PH('three'));
