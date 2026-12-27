@@ -12,6 +12,7 @@
 --        본인이 아니면: 앱 관리자 화면 [직원 비밀번호 초기화]로 임시 비밀번호를 정해 그 직원에게 직접 알려 주기
 --        안 쓰는 계정(퇴사 등): select private.disable_account('계정 이름');
 --   4) 타석 PC 마다 타석 토큰을 config.json 에 넣고 에이전트를 새 버전으로 업데이트했다
+--   4-2) 인바디 PC 에 인바디 PC 토큰을 넣었다:  select private.issue_inbody_token('피티앤골프');  (넣는 방법은 agent/inbody/README.md)
 --        토큰 발급: select private.issue_agent_token('bay3');   (넣는 방법은 supabase_tokens.sql 맨 위)
 --   5) 고객 리포트 링크는 report.nationalgym.kr/r/... 주소로 보낸다
 --        (예전 github.io 의 report.html?id=... 링크는 잠근 뒤 열리지 않습니다)
@@ -27,6 +28,9 @@
 --          → Settings → Variables 에 LEGACY_KEY_OFF=1 과 REC_REQUIRE_AUTH=1 추가 → Deploy.
 --          ⚠️ 3단계 전까지는 녹음·전사 백업(rec/)과 모든 영상 파일이 공개된 키로 여전히 열려 있습니다 (DB 만 잠김).
 --          REC_REQUIRE_AUTH=1 은 모든 기기 앱이 녹음 복구에 토큰을 보내는 새 버전이 된 뒤에만 넣으세요.
+--          LEGACY_KEY_OFF=1 전 확인: 저장 워커가 PT 로그인 토큰을 받는 판(tests/pt/lock_ready.test.mjs 가 있는 판)으로 올라가 있고,
+--          선생님 폰의 PT 앱이 PT 로그인 토큰을 함께 보내는 판이다 → Logs 에서 "k":"ptm/" 줄이 "auth":"pt" 로 찍힘.
+--          인바디 PC → PT 앱 받은편지함(pti/)은 PT 앱에 그 PC 의 연결 코드가 등록돼 있어야 올라감(워커가 그 코드로 암호를 풀어 봄).
 --  · 공개된 초기 비밀번호(ng2026 등) 그대로인 계정이 있으면 [강제 잠금]으로도 잠그지 않습니다.
 --  · [강제 잠금] = true: 나머지 점검(⚠️)을 건너뜀 — 꼭 지금 잠가야 할 때만. 이때도 [잠금 확인]은 '잠금' 이어야 함.
 --  · 'lock timeout' 오류가 나면: 앱이 표를 쓰는 중이라 기다리다 멈춘 것 — 아무것도 바뀌지 않았으니 1분 뒤 다시 실행.
@@ -69,7 +73,7 @@ begin
     raise exception '먼저 worker/supabase_tokens.sql 을 실행하세요 — 지금은 아무것도 바뀌지 않았습니다.';
   end if;
   if to_regprocedure('private.gpt_hash_is_public(text)') is null or to_regprocedure('private.disable_account(text)') is null
-     or to_regprocedure('public.gpt_refresh()') is null then
+     or to_regprocedure('public.gpt_refresh()') is null or to_regprocedure('public.gpt_is_inbody()') is null then
     raise exception 'supabase_tokens.sql 이 옛 버전입니다 — 최신 worker/supabase_tokens.sql 을 한 번 더 실행한 뒤 이 파일을 실행하세요 (아무것도 바뀌지 않았습니다)';
   end if;
   if not exists (select 1 from private.app_secrets where name = 'token_hmac') then
@@ -276,7 +280,7 @@ begin
                               where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
              and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
              and p.proname || '(' || oidvectortypes(p.proargtypes) || ')' not in (
-                   'gpt_claims()', 'gpt_is_staff()', 'gpt_is_agent()', 'gpt_agent_bay()', 'gpt_whoami()',
+                   'gpt_claims()', 'gpt_is_staff()', 'gpt_is_agent()', 'gpt_agent_bay()', 'gpt_is_inbody()', 'gpt_whoami()',
                    'gpt_audit_recent(integer)', 'gpt_refresh()', 'pw_login(text, text)', 'pw_change(text, text, text)',
                    'pw_admin_reset(text, text, text)')) as x;
   if v_list is not null then
@@ -285,6 +289,29 @@ begin
   v_rows := v_rows || jsonb_build_array(jsonb_build_object('g', 4, 'o', 6, 'k', '점검', 't', '',
               'i', '잠금을 비켜 가는 뷰·함수 (public)', 'w', '', 'c', '',
               'j', case when v_list is null then '✅ 없음' else '⚠️ ' || v_list || ' — 개발자에게 알려 주세요' end));
+
+  -- 5-2) 인바디 PC: 최근 30일 안에 인바디 기록이 들어왔으면, 인바디 PC 토큰으로 들어온 적이 있어야 함
+  --      (없으면 잠근 뒤 인바디 자동 올리기가 멈춤 — 토큰 넣는 방법은 agent/inbody/README.md)
+  v_cnt := 0; v_last := null;
+  if to_regclass('public.assessments') is not null then
+    begin
+      execute 'select count(*), max(updated_at) from public.assessments '
+              'where left(item_key, 7) = ''inbody_'' and updated_at > now() - interval ''30 days'''
+         into v_cnt, v_last;
+    exception when others then
+      v_cnt := 0; v_last := null;
+    end;
+  end if;
+  select to_char(max(s.last_at) at time zone 'Asia/Seoul', 'MM-DD HH24:MI') into v_who from private.token_seen s where s.r = 'inbody';
+  if v_cnt > 0 and v_who is null then
+    v_soft := array_append(v_soft, ('최근 30일 인바디 기록 ' || v_cnt || '건이 있는데 인바디 PC 토큰으로 들어온 적이 없습니다 — '
+                         || 'select private.issue_inbody_token(''피티앤골프''); 로 받은 토큰을 인바디 PC config.json INBODY_TOKEN 에 넣고 측정 1건 뒤 다시 실행')::text);
+  end if;
+  v_rows := v_rows || jsonb_build_array(jsonb_build_object('g', 4, 'o', 7, 'k', '점검', 't', '',
+              'i', '인바디 PC 토큰 (최근 30일 인바디 기록이 있을 때)', 'w', '', 'c', '',
+              'j', case when v_cnt = 0 then '✅ 해당 없음 (최근 30일 인바디 기록 없음)'
+                        when v_who is not null then '✅ 인바디 PC 토큰 사용 중 (마지막 ' || v_who || ')'
+                        else '⚠️ 인바디 PC 에 토큰이 없음 — agent/inbody/README.md 대로 넣기' end));
 
   -- 6) 1단계(점검만) → 아무것도 바꾸지 않고 표만 보여 줌
   if btrim(coalesce(v_confirm, '')) <> '잠금' then
@@ -343,6 +370,22 @@ begin
             'using ((select public.gpt_is_agent()))';
   end if;
 
+  -- 8-2) 지점 인바디 PC 규칙: 회원 목록 읽기 / 인바디 기록('inbody_…') 읽기·넣기 / 인바디 대기함('ibx_…') 넣기 — 고치기·지우기 불가
+  if to_regclass('public.members') is not null then
+    execute 'create policy members_inbody_select on public.members for select to anon, authenticated '
+            'using ((select public.gpt_is_inbody()))';
+  end if;
+  if to_regclass('public.assessments') is not null then
+    execute 'create policy assessments_inbody_select on public.assessments for select to anon, authenticated '
+            'using ((select public.gpt_is_inbody()) and left(item_key, 7) = ''inbody_'')';
+    execute 'create policy assessments_inbody_insert on public.assessments for insert to anon, authenticated '
+            'with check ((select public.gpt_is_inbody()) and left(item_key, 7) = ''inbody_'' and result = ''인바디'')';
+  end if;
+  if to_regclass('public.reports') is not null then
+    execute 'create policy reports_inbody_insert on public.reports for insert to anon, authenticated '
+            'with check ((select public.gpt_is_inbody()) and member_id = ''inbody_inbox'' and left(id, 4) = ''ibx_'')';
+  end if;
+
   -- 9) 잠금 표시 (앱이 gpt_whoami 로 확인)
   insert into private.app_settings (name, value, updated_at)
        values ('mode', 'locked', now())
@@ -364,7 +407,9 @@ with st as (
   select tbl, tbl || '_staff_all' from t
   union all values ('shot_events', 'shot_events_agent_select'), ('shot_events', 'shot_events_agent_insert'),
                    ('shot_events', 'shot_events_agent_update'), ('active_sessions', 'active_sessions_agent_select'),
-                   ('bays', 'bays_agent_select')
+                   ('bays', 'bays_agent_select'),
+                   ('members', 'members_inbody_select'), ('assessments', 'assessments_inbody_select'),
+                   ('assessments', 'assessments_inbody_insert'), ('reports', 'reports_inbody_insert')
 ), report as (
   select 0 as grp, 0 as ord, '안내' as "구분", '' as "표",
          case when st.step = 'locked' then 'DB 를 잠갔습니다'

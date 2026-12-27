@@ -25,6 +25,8 @@
 //
 // ── 인증 (요청 헤더) ──────────────────────────────────────────────────────────────
 //   X-API-Key     공용 열쇠(legacy) = env.APP_API_KEY. LEGACY_KEY_OFF=1 이면 무시.
+//   X-PT-Token    PT 수업일지 앱 로그인 토큰 — ptm/·ptr/ 올리기·지우기, /stt?app=pt, /claude 에서 공용 열쇠 대신 받음(LEGACY_KEY_OFF=1 뒤에도)
+//   pti/<id>.json 올리기 — 공용 열쇠가 없으면, /pt-ib 로 등록된 연결 코드(같은 id)의 열쇠로 풀리는 암호문만 받음(지점 인바디 PC)
 //   X-Staff-Token 직원/타석PC 토큰 "gpt1.<payload>.<서명>" (worker/S1 스펙). 서명 비밀값은
 //                 Supabase RPC gpt_worker_secret(서비스 키, 10분 캐시), 폐기 목록은
 //                 gpt_worker_revocations(5분 캐시). RPC 가 없거나 실패하면 토큰 인증만 꺼지고
@@ -299,8 +301,13 @@ async function handleClaude(request, env, ctx, L) {
   if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
   const A = await authFor(request, env, L);
   const how = (A.tok && isStaff(A.tok)) ? 'token' : (A.legacy ? 'legacy' : '');
-  if (!how) return authFail(L);
-  setAuth(L, A, how);
+  if (how) setAuth(L, A, how);
+  else {
+    // 공용 열쇠를 끈 뒤(LEGACY_KEY_OFF=1)에도 PT 앱은 로그인 토큰(X-PT-Token)으로 쓴다
+    const p = await ptAuthHow(request, env, L);
+    if (p === null) return capBusy(L);
+    if (!p) return authFail(L);
+  }
   if (!env.ANTHROPIC_API_KEY) {
     return json({ error: 'ANTHROPIC_API_KEY secret not set' }, 500);
   }
@@ -723,8 +730,13 @@ async function handleStt(request, env, ctx, L, url) {
   if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
   const A = await authFor(request, env, L);
   const how = (A.tok && isStaff(A.tok)) ? 'token' : (A.legacy ? 'legacy' : '');
-  if (!how) return authFail(L);
-  setAuth(L, A, how);
+  if (how) setAuth(L, A, how);
+  else {
+    // 공용 열쇠를 끈 뒤에도 PT 앱(?app=pt)은 로그인 토큰(X-PT-Token)으로 쓴다. 골프 앱 받아쓰기는 예전 그대로
+    const p = (url && url.searchParams.get('app') === 'pt') ? await ptAuthHow(request, env, L) : '';
+    if (p === null) return capBusy(L);
+    if (!p) return authFail(L);
+  }
   // PT 수업일지 앱(주소에 ?app=pt)만 새 길로. 골프 앱은 이 표시를 보내지 않으므로 아래 기존 코드 그대로.
   if (url && url.searchParams.get('app') === 'pt') return handleSttPt(request, env, ctx, L, url);
   if (!env.GROQ_API_KEY) {
@@ -1494,13 +1506,31 @@ async function handleObject(request, env, ctx, url, L) {
   if (m === 'GET' || m === 'HEAD') return getObject(request, env, ctx, url, key, L);
   // 쓰기 계열 — v1 과 같이 인증부터 (실패하면 401 — 토큰 확인 서버가 잠시 안 되면 503, 타석 PC 토큰이 남의 경로·삭제면 403)
   const A = await authFor(request, env, L);
+  // PT 앱(ptm/·ptr/)은 로그인 토큰을 먼저 본다 — 기록에 'pt' 로 남아, 공용 열쇠를 끄기 전 로그로 확인할 수 있다
+  if (request.headers.get('X-PT-Token') && !(A.tok && isStaff(A.tok)) && (key.indexOf('ptm/') === 0 || key.indexOf('ptr/') === 0)) {
+    const p0 = await ptWriteDecision(request, env, key, m, L);
+    if (p0.ok) {
+      L.auth = p0.how;
+      if (m === 'PUT') return putObject(request, env, ctx, url, key, L);
+      if (m === 'DELETE') return deleteObject(env, url, key, L, false);
+    }
+    if (L.e === 'pt-token') L.e = '';
+  }
   const d = writeDecision(A, key, m);
   if (!d.ok) {
     if (d.forbidden) {
       L.e = 'agent-scope';
       return json({ error: 'forbidden', detail: '타석 PC 토큰은 자기 타석 경로(<bay>/, orig/<bay>/, hb/<bay>.json)에 올리기와, 방금 올린 자기 타석 영상 지우기만 할 수 있습니다' }, 403);
     }
-    return authFail(L);
+    // 공용 열쇠를 끈 뒤(LEGACY_KEY_OFF=1)에도 PT 앱·지점 인바디 PC 가 자기 경로만 쓸 수 있게 (잠금 준비)
+    //   ptm/·ptr/ = PT 앱 로그인 토큰(X-PT-Token) / pti/<id>.json = 등록된 연결 코드의 열쇠로 암호화된 본문만
+    const pd = await ptWriteDecision(request, env, key, m, L);
+    if (pd.busy) return capBusy(L);
+    if (!pd.ok) return authFail(L);
+    L.auth = pd.how;
+    if (m === 'PUT') return putObject(pd.request || request, env, ctx, url, key, L);
+    if (m === 'DELETE') return deleteObject(env, url, key, L, false);
+    return json({ error: 'method not allowed' }, 405);
   }
   setAuth(L, A, d.how);
   if (m === 'PUT') return putObject(request, env, ctx, url, key, L);
@@ -1761,6 +1791,63 @@ function writeDecision(A, key, method) {
   if (A.legacy) return { ok: true, how: 'legacy' };
   if (A.tok && A.tok.r === 'agent') return { ok: false, forbidden: true };
   return { ok: false };
+}
+// ── PT 앱·인바디 PC 의 쓰기 (공용 열쇠·직원 토큰이 없을 때만 본다) ──────────
+// ptm/(사진·영상)·ptr/(운동일지): 맞는 PT 로그인 토큰이면 올리기·지우기 허용.
+// pti/<id>.json(인바디 받은편지함): PT 앱이 /pt-ib 로 등록한 연결 코드 중 같은 id 의 열쇠로 풀리는(AES-GCM 인증 통과) 본문만 올리기 허용.
+// → {ok, how, request?} | {ok:false} | {busy:true}(로그인·코드 저장소를 잠시 못 읽음)
+const PTI_PUT_RE = /^pti\/([A-Za-z0-9_-]{24})\.json$/;
+const PTI_BODY_MAX = 4 * 1024 * 1024;
+async function ptWriteDecision(request, env, key, method, L) {
+  if ((key.indexOf('ptm/') === 0 || key.indexOf('ptr/') === 0) && (method === 'PUT' || method === 'DELETE')) {
+    const t = request.headers.get('X-PT-Token');
+    if (!t) return { ok: false };
+    let c = null;
+    try { c = await ptVerify(env, t); } catch (e) { return { busy: true }; }
+    if (!c) { L.e = 'pt-token'; return { ok: false }; }
+    L.u = c.u;
+    return { ok: true, how: 'pt' };
+  }
+  const m = PTI_PUT_RE.exec(key);
+  if (m && method === 'PUT') {
+    const buf = await readBodyLimited(request, PTI_BODY_MAX);
+    if (buf === null) { L.e = 'too-large'; return { ok: false }; }
+    let ok = false;
+    try { ok = await ptiSealedByCode(env, m[1], buf); } catch (e) { return { busy: true }; }
+    if (!ok) { L.e = 'pti-seal'; return { ok: false }; }
+    return { ok: true, how: 'pti-code', request: new Request(request.url, { method: 'PUT', headers: request.headers, body: buf }) };
+  }
+  return { ok: false };
+}
+async function ptiSealedByCode(env, id, buf) {
+  const r = await ptReadJson(env, '__meta/ptib.json');   // 못 읽으면 던진다(→ 503, 잠시 뒤 다시)
+  const codes = (r.j && Array.isArray(r.j.codes)) ? r.j.codes : [];
+  let raw = null;
+  for (const x of codes) {
+    const mm = typeof x === 'string' ? PT_IB_RE.exec(x) : null;
+    if (mm && mm[1] === id) raw = b64ToBytes(mm[2]);
+  }
+  if (!raw || raw.length !== 32) return false;
+  let box = null;
+  try { box = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buf)); } catch (e) { return false; }
+  if (!box || box.v !== 1 || typeof box.iv !== 'string' || typeof box.ct !== 'string') return false;
+  const iv = b64ToBytes(box.iv), ct = b64ToBytes(box.ct);
+  if (!iv || iv.length !== 12 || !ct || ct.length < 17) return false;
+  try {
+    const k = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt']);
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv, additionalData: new TextEncoder().encode('NGIB1:' + id), tagLength: 128 }, k, ct);
+    return true;
+  } catch (e) { return false; }
+}
+// /claude·/stt: 공용 열쇠·직원 토큰이 없으면 PT 로그인 토큰으로 → 'pt' | '' | null(로그인 저장소를 잠시 못 읽음)
+async function ptAuthHow(request, env, L) {
+  const t = request.headers.get('X-PT-Token');
+  if (!t) return '';
+  let c = null;
+  try { c = await ptVerify(env, t); } catch (e) { return null; }
+  if (!c) return '';
+  L.auth = 'pt'; L.u = c.u;
+  return 'pt';
 }
 // 인증 실패 응답. 토큰을 냈는데 확인 서버(Supabase RPC)가 잠시 응답하지 않은 경우(tk 'unavailable')는
 // 401(영구 실패로 처리됨) 대신 503 + Retry-After → 앱·타석 PC 가 잠시 뒤 다시 시도

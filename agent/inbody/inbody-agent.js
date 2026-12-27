@@ -220,7 +220,7 @@ function readFileRows(file, override){
 function Server(cfg){
   this.url = String(cfg.SUPABASE_URL || '').replace(/\/+$/, '');
   this.key = keyOrEmpty(cfg.SUPABASE_ANON_KEY);
-  this.token = keyOrEmpty(cfg.STAFF_TOKEN);
+  this.token = keyOrEmpty(cfg.INBODY_TOKEN || cfg.STAFF_TOKEN);   // 잠금 뒤: SQL 의 private.issue_inbody_token() 으로 받은 인바디 PC 토큰(400일). 예전 이름 STAFF_TOKEN 도 읽음
 }
 Server.prototype.h = function(extra){
   var h = {'apikey':this.key, 'Authorization':'Bearer ' + this.key, 'Content-Type':'application/json'};

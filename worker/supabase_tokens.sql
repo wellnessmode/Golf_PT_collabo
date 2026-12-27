@@ -36,6 +36,8 @@
 --  퇴사·안 쓰는 계정 막기:   select private.disable_account('홍태양 프로');
 --      ⚠️ private.app_passwords 에서 행을 지우지 마세요 — 비밀번호 SQL 을 다시 돌리면 공개 초기 비밀번호로 되살아납니다.
 --      다시 쓰게 하려면: 앱 관리자 화면 [직원 비밀번호 초기화]로 임시 비밀번호를 정해 직접 알려 주기
+--  인바디 PC 토큰 발급(잠그기 전에):   select private.issue_inbody_token('피티앤골프');
+--      → 나온 글자를 인바디 PC 의 config.json "INBODY_TOKEN" 에 넣고 저장 (agent/inbody/README.md). 바꾸기: revoke_tokens('inbody:피티앤골프') 뒤 다시 발급
 --  모든 토큰 무효(비상, 전원 다시 로그인):   select private.revoke_tokens('*');
 --  누가 일부러 틀려서 잠긴 계정 풀기:   update private.app_passwords set failed = 0, locked_until = null where key = '정우진 프로';
 --  계정 이름은 띄어쓰기까지 똑같이 — 틀리면 아무것도 안 바뀌고 있는 이름 목록을 알려 줍니다.
@@ -267,7 +269,7 @@ declare
   v_n   text   := encode(extensions.gen_random_bytes(8), 'hex');
 begin
   if coalesce(p_u, '') = '' or length(p_u) > 64 or p_r is null
-     or p_r not in ('admin', 'infodesk', 'staff', 'agent')
+     or p_r not in ('admin', 'infodesk', 'staff', 'agent', 'inbody')
      or (p_r = 'agent' and coalesce(p_b, '') = '')
      or p_secs is null or p_secs < 60 then
     raise exception 'gpt_issue: 잘못된 값';
@@ -335,7 +337,7 @@ begin
      or jsonb_typeof(v_p -> 'iat') is distinct from 'number'
      or jsonb_typeof(v_p -> 'u') is distinct from 'string'
      or coalesce(v_p ->> 'u', '') = ''
-     or coalesce(v_p ->> 'r', '') not in ('admin', 'infodesk', 'staff', 'agent') then
+     or coalesce(v_p ->> 'r', '') not in ('admin', 'infodesk', 'staff', 'agent', 'inbody') then
     return null;
   end if;
   if (v_p ->> 'exp')::numeric <= extract(epoch from now()) then
@@ -408,6 +410,17 @@ declare v_c jsonb := public.gpt_claims();   -- 토큰 확인은 한 번만
 begin
   return case when v_c ->> 'r' = 'agent' then v_c ->> 'b' end;
 end;
+$$;
+
+-- 지점 인바디 PC(agent/inbody) 토큰인지 — 잠근 뒤 이 토큰은 회원 목록 읽기와 인바디 기록 넣기만 (supabase_lock.sql 의 inbody 규칙)
+create or replace function public.gpt_is_inbody()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((public.gpt_claims() ->> 'r') = 'inbody', false);
 $$;
 
 -- 앱이 켜질 때 확인: {ok, u, r, b, exp, mode}  (mode = 'locked' 이면 토큰 없이는 아무것도 안 보임)
@@ -804,6 +817,31 @@ begin
 end;
 $$;
 
+-- 인바디 PC 토큰 발급: select private.issue_inbody_token('피티앤골프');  → 나온 글자를 그 PC 의 config.json INBODY_TOKEN 에
+--   계정 이름은 'inbody:<이름>'. 잠근 뒤 이 토큰으로 되는 일: 회원 목록(members) 읽기, 인바디 기록(assessments 'inbody_…') 읽기·넣기,
+--   인바디 대기함(reports 'ibx_…', member_id 'inbody_inbox') 넣기. 고치기·지우기·다른 표는 안 됨.
+create or replace function private.issue_inbody_token(p_name text default '피티앤골프', p_days integer default 400)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare v jsonb;
+begin
+  if p_name is null or btrim(p_name) !~ '^[A-Za-z0-9_가-힣-]{1,20}$' then
+    raise exception 'PC 이름이 올바르지 않습니다: % (한글·영문·숫자 1~20자, 예: 피티앤골프)', coalesce(p_name, '(비어 있음)');
+  end if;
+  if p_days is null or p_days < 1 or p_days > 3650 then
+    raise exception '유효 기간(일)은 1~3650 사이로 넣으세요: %', p_days;
+  end if;
+  v := private.gpt_issue('inbody:' || btrim(p_name), 'inbody', null, p_days * 86400);
+  perform private.gpt_audit_write(session_user::text, 'sql', 'token', 'issue_inbody', 'inbody:' || btrim(p_name),
+                                  jsonb_build_object('exp', v -> 'exp', 'n', v -> 'n', 'days', p_days));
+  return v ->> 'token';
+end;
+$$;
+
 -- 토큰 무효: select private.revoke_tokens('정우진 프로');  /  'agent:bay3'  /  '*'(전체)
 -- 이 실행 시각(초 단위 올림) 전에 발급된 그 계정의 토큰은 모두 무효. 다시 로그인하면 새 토큰이 나옴
 -- (퇴사자는 비밀번호를 알고 있으니 revoke 가 아니라 disable_account). 없는 이름이면 아무것도 안 바꾸고 목록을 보여 줌.
@@ -828,6 +866,12 @@ begin
   end if;
   if v_in = '*' then
     v_u := '*';
+  elsif v_in like 'inbody:%' then
+    if exists (select 1 from private.token_seen s where s.u = v_in)
+       or exists (select 1 from private.audit_log a
+                   where a.tbl = 'token' and a.op = 'issue_inbody' and a.row_id = v_in) then
+      v_u := v_in;
+    end if;
   elsif v_in like 'agent:%' then
     v_bay := substr(v_in, 7);
     if v_bay ~ '^bay[A-Za-z0-9_-]{1,29}$' then
@@ -1125,7 +1169,8 @@ begin
       'private.gpt_verify(text)', 'private.gpt_who()', 'private.gpt_audit_write(text, text, text, text, text, jsonb)',
       'private.gpt_audit_auth(text, text, text, jsonb)', 'private.gpt_audit_row()', 'private.gpt_audit_del_stmt()',
       'private.gpt_seen_stmt()', 'private.gpt_audit_pw()', 'private.gpt_account_key(text)',
-      'private.issue_agent_token(text, integer)', 'private.revoke_tokens(text)', 'private.disable_account(text)',
+      'private.issue_agent_token(text, integer)', 'private.issue_inbody_token(text, integer)',
+      'private.revoke_tokens(text)', 'private.disable_account(text)',
       'public.gpt_worker_secret()', 'public.gpt_worker_revocations()'] loop
     execute format('revoke all on function %s from public', v_f);
     foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
@@ -1140,7 +1185,7 @@ begin
   end if;
   foreach v_f in array array[
       'public.gpt_claims()', 'public.gpt_is_staff()', 'public.gpt_is_agent()', 'public.gpt_agent_bay()',
-      'public.gpt_whoami()', 'public.gpt_audit_recent(integer)'] loop
+      'public.gpt_is_inbody()', 'public.gpt_whoami()', 'public.gpt_audit_recent(integer)'] loop
     execute format('revoke all on function %s from public', v_f);
     foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
       if exists (select 1 from pg_roles where rolname = v_role) then
@@ -1184,6 +1229,10 @@ select '비밀번호 바뀌면 예전 토큰 무효 + 공개 비밀번호 거절
                           where tgrelid = 'private.app_passwords'::regclass and tgname = 'gpt_audit_pw'
                             and tgenabled <> 'D' and not tgisinternal)
             then '정상' else '⚠️ 없음 — 이 파일을 다시 실행' end
+union all
+select '인바디 PC 토큰 (gpt_is_inbody · issue_inbody_token)',
+       case when to_regprocedure('public.gpt_is_inbody()') is not null
+             and to_regprocedure('private.issue_inbody_token(text, integer)') is not null then '정상' else '⚠️ 없음' end
 union all
 select '토큰 갱신 (gpt_refresh)',
        case when to_regprocedure('public.gpt_refresh()') is not null then '정상' else '⚠️ 없음' end

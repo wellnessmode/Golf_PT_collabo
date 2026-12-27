@@ -75,7 +75,12 @@ PT 수업일지 앱으로 보내는 방법은 아래 "PT 수업일지 앱으로 
 4. 다음 인바디 측정 1건 뒤 이 폴더의 inbody-agent.log 에 "회원 기록" 또는 "대기함" 줄이 생기는지 확인.
 
 다른 매장·다른 폴더라면 config.json 의 watchDir 을 고칩니다(경로의 \ 는 \\ 로 두 번).
-서버 잠금(worker/supabase_lock.sql)을 켠 뒤에는 STAFF_TOKEN 에 직원 토큰을 넣어야 올라갑니다.
+서버 잠금(worker/supabase_lock.sql)을 켜기 전에 인바디 PC 토큰을 넣어 둡니다(안 넣으면 잠근 뒤 피티앤골프 앱으로 안 올라감).
+1. Supabase → SQL Editor 에서 `select private.issue_inbody_token('피티앤골프');` (400일짜리, 회원 목록 읽기와 인바디 기록 넣기만 됨)
+2. 나온 글자 전체를 이 폴더 config.json 의 `"INBODY_TOKEN": ""` 따옴표 사이에 넣고 저장(예전 config 는 `STAFF_TOKEN` 칸에 넣어도 됨)
+3. PC 를 다시 켜거나 인바디_설치_자동시작.bat 를 다시 실행 → 다음 측정 뒤 inbody-agent.log 에 '회원 기록' 줄 확인
+- PC 교체·유출: `select private.revoke_tokens('inbody:피티앤골프');` 뒤 1번부터 다시.
+- PT 앱 받은편지함(pti/)은 토큰이 필요 없습니다 — 저장 서버가 PT 앱에 등록된 연결 코드로 암호를 풀어 보고 받습니다.
 칸을 못 읽는 CSV 는 `node inbody-agent.js --test "CSV파일경로"` 로 확인합니다. 서버에 보내지 않고 읽은 칸과 최근 측정 5건을 보여 줍니다.
 칸이 (없음)으로 나오면 config.json 의 columns 에 실제 칸 이름을 적습니다. 예:
 `"columns": {"w": "Weight(kg)", "smm": "SMM", "datetime": "Test Date"}`
