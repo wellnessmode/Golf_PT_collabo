@@ -49,6 +49,13 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   await page.evaluate(() => window.NG.DB.del('ledger', 'use_s_c')); await t.reload();
   eq([(await t.pack('m_p')).used, await use('s_c')], [1, 1], '앱을 열 때 차감 줄을 되살린다');
 
+  step('고치자마자 앱이 닫힌다: 닫히는 순간에 쓴 것도 남는다');
+  // 닫히는 화면은 저장소의 답을 듣지 못한다. 더 쓸 것이 없다고 바로 알려 두지 않으면 그 저장은 통째로 버려진다
+  await page.evaluate(() => { const M = window.NG.M, s = M.session('s_c'); s.memo = '닫기 직전에 적은 글'; M.touchSession(s); return window.NG.DB.put('ledger', { id: 'zz0', type: 'add', qty: 0, memberId: 'm_p', at: 1 }); }); await t.reload();
+  eq((await t.db('sessions')).find((s) => s.id === 's_c').memo, '닫기 직전에 적은 글', '0.5초 모아 쓰는 글이 남았다');
+  await page.evaluate(() => window.addEventListener('pagehide', () => { window.NG.S.set.e2eLast = 1; window.NG.M.saveSet(); window.NG.DB.del('ledger', 'zz0'); })); await t.reload();
+  eq([await page.evaluate(() => window.NG.S.set.e2eLast), (await t.db('ledger')).some((l) => l.id === 'zz0')], [1, false], '바꾼 설정과 지운 줄도 그대로다'); await page.evaluate(() => { delete window.NG.S.set.e2eLast; return window.NG.M.saveSet(); });
+
   step('백업 불러오기와 전체 지우기가 중간에 끊긴다');
   const all = async () => JSON.stringify([await t.db('members'), await t.db('sessions'), await t.db('ledger')]), was = await all();
   const r = await page.evaluate(async () => { const d = await window.NG.DB.exportAll(), o = []; d.data.members = [{ id: 'm_new', name: '이회원' }]; d.data.sessions = []; window.__cut = 'ledger'; try { await window.NG.DB.importAll(d); o.push('ok'); } catch (e) { o.push('fail'); } window.__dead = 1; try { await window.NG.DB.wipe(); o.push('ok'); } catch (e) { o.push('fail'); } window.__dead = 0; return o; });

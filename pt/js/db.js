@@ -80,7 +80,10 @@
       function no(e) { clearTimeout(w); rej(e); }
       try { t = d.transaction(store, mode); } catch (e) { e = e || new Error('tx'); try { e._again = e.name !== 'NotFoundError'; } catch (x) { } no(e); return; }
       try { out = fn(t.objectStore(store)); } catch (e2) { try { e2._never = /^(DataError|DataCloneError)$/.test(e2.name); } catch (x) { } no(e2); return; }
-      if (mode === 'readwrite') w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, ms || WRITE_MS);
+      if (mode === 'readwrite') {
+        if (t.commit) { try { t.commit(); } catch (e3) { } }   // 더 쓸 것이 없다고 바로 알린다: 누르자마자 앱을 닫아도 이 한 건이 남는다(알리지 않으면 화면이 답을 받은 뒤에야 끝난다)
+        w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, ms || WRITE_MS);
+      }
       // 읽기도 끝없이 기다리지 않는다: 답이 없으면 그 연결을 버리고 새로 맺어 한 번 더 읽는다(그래도 없으면 실패로 알린다)
       else w = setTimeout(function () { var e = new Error('저장소가 답하지 않습니다'); e._again = true; drop(d); no(e); }, ms || GET_MS);
       t.oncomplete = function () { clearTimeout(w); res(out && typeof out === 'object' && 'result' in out ? out.result : out); };

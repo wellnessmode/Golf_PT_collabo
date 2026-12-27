@@ -2830,7 +2830,7 @@
       });
     });
     Object.keys(changed).forEach(function (id) { var s = changed[id]; M.putSession(s); if (NG.Live) NG.Live.mark(s.memberId); if (curSession() && curSession().id === id) refreshEntries(s); });
-    if (keys.some(function (k) { return k.charAt(0) === '!'; })) toast('저장 서버가 받지 않은 사진·영상이 있습니다. 다시 찍어 주세요.', 'warn', 5000);
+    if (keys.some(function (k) { return k.charAt(0) === '!'; })) toast('올리지 못한 사진·영상이 있습니다. 다시 찍어 주세요.', 'warn', 5000);
   };
   A.mediaDel = function (el) {
     var s = curSession(), e = s && entryOf(s, el.getAttribute('data-e')), k = el.getAttribute('data-k'); if (!e || !k) return;
