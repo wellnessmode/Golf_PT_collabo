@@ -657,6 +657,15 @@ test('organize: 횟수와 세트 수는 시작하면서 말한 것이 기준이�
   assert.ok(r.indexOf('시작하면서 말하지 않은 숫자만 세는 소리로 적습니다.') > r.indexOf('트레이너가 말로 바꿨을 때만')); assert.ok(s.indexOf('횟수를 세는 소리가 있으면') < 0);
   assert.ok(/\n9\. [^\n]*그 숫자까지 한 토막에 담습니다\./.test(s)); assert.ok(/\n10\. [^\n]*part 에는 그 운동을 주로 하는 부위를 적습니다\./.test(s));
 });
+test('organize: 잡담과 남의 이야기는 어느 칸에도 적지 않고, 잘못 들린 이름은 앞뒤 말이 분명할 때만 바로잡고, 이어서 한 운동을 다음 수업으로 보지 않는다고 시킨다', async () => {
+  fresh({ on: () => msg(RAW) });
+  await AI.organize(INPUT); const s = calls[0].body.system, rule = (n) => new RegExp('\\n' + n + '\\. ([^\\n]+)').exec(s)[1], has = (n, ...t) => t.forEach((x) => assert.ok(rule(n).indexOf(x) >= 0, n + ': ' + x));
+  has(4, '운동과 상관없는 잡담', '트레이너 자신이나 다른 사람의 이야기', '어느 칸에도 적지 않습니다.');
+  has(17, '회원이 자기 몸을 두고 말한', '분명하지 않으면 비워 둡니다'); has(15, '병, 약, 주사, 치료에 대한 의견'); has(21, '한두 문장으로'); has(22, '한 문장으로 묶고', '여섯 개까지만', '잡담에 대한 것은 적지 않습니다.');
+  has(2, '분명히 가리킬 때만 바로잡아 읽습니다.'); has(10, 'said_as 는 원문 그대로', '원문에서 알 수 없는 기구나 손잡이를 지어 붙이지 않습니다.');
+  has(8, '바로 이어서 하겠다는 뜻일 때가 많습니다.', '오늘 한 운동("done")입니다.', '"mentioned" 입니다. 오늘 한 운동이 아닙니다.'); has(9, '이름이 가장 온전하게 들리는 토막을 고릅니다.');
+  has(11, '원문 표현과 함께 uncertain 에 적습니다.', '앞 무게를 알 때만 더해서 적습니다.', '합쳐서 한 세트이고');
+});
 test('organize: 옛 저장 서버면 AI 전용 서버로(허용된 두 머리말만, stream 없음)', async () => {
   fresh({ ver: null, on: () => msg(RAW) });
   const r = await AI.organize(INPUT);

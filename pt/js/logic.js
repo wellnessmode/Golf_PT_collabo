@@ -14,19 +14,37 @@
     });
     _exByKey = {};
     _ex.forEach(function (x) { if (!_exByKey[x.k]) _exByKey[x.k] = x; });
-    _ex.forEach(function (x) { var k = U.norm(koWords(x.n)); if (!_exByKey[k]) _exByKey[k] = x; });   // 목록 이름에 든 영어(BOX 흉추 신전)는 한글로 바꾼 표기로도 찾는다
+    // 목록 이름에 든 영어(BOX 흉추 신전)는 한글로 바꾼 표기로도, 목록 이름을 달리 부르는 말(싱글 암 머신 로우 ← 한 팔 머신 로우)은 아래 표기 규칙을 거친 꼴로도 찾는다
+    [function (n) { return U.norm(koWords(n)); }, spokenKey].forEach(function (f) { _ex.forEach(function (x) { var k = f(x.n); if (k.length > 2 && !_exByKey[k]) _exByKey[k] = x; }); });
     return _ex;
   };
   L.PARTS = ['하체', '가슴', '등', '어깨', '팔', '코어', '전신', '유산소', '가동성', '교정', '상체', '기타'];
 
   // 말로 부를 때 자주 달라지는 표기 → 목록 표기
+  function pushdown(k) {
+    var tri = /트라이셉|삼두/.test(k), g = /언더/.test(k) ? '언더그립트라이셉푸쉬다운' : /리버스/.test(k) ? '리버스그립푸쉬다운' : /로프/.test(k) ? '로프푸쉬다운' : '';
+    return /푸쉬다운|프레스다운/.test(k) || (tri && /풀다운/.test(k)) ? g || '트라이셉푸쉬다운' : g && tri ? g : k;
+  }
   var SPOKEN = [
-    [/푸시|푸싱/g, '푸쉬'], [/레터럴/g, '래터럴'], [/사[레래]{2}/g, '사이드래터럴레이즈'], [/스퀏|스쿼드/g, '스쿼트'],
+    // 받아쓰기가 자주 틀리게 적는 이름. 목록의 다른 이름과 겹치지 않는 꼴만 둔다
+    [/언더(?:브릭|그릭|그맆)/g, '언더그립'], [/인[버벌](?:티드|디드|트드?)(?=로우)/g, '인버티드'], [/벤[드트]오[버바브]/g, '벤트오버'], [/(?:앞을|앞풀|암플|암을)다운/g, '암풀다운'], [/티[발파빠](?=로우)/g, '티바'],
+    [/(?:레이|러|레|래|리)[니네너][게개]이?[드트]?(?=로우|$)/g, '레니게이드'], [/^(덤벨)?레니게이드$/, '$1레니게이드로우'], [/이지바/g, 'ez바'], [/티알엑스/g, 'trx'],
+    [/푸시|푸싱/g, '푸쉬'], [/레터럴/g, '래터럴'], [/사[레래]{2}/g, '사이드래터럴레이즈'], [/스퀏|스쿼드/g, '스쿼트'], [/브리지/g, '브릿지'], [/[프후]라이$/, '플라이'],
     [/밴치/g, '벤치'], [/rdl|알디엘/g, '루마니안데드리프트'], [/롱풀(?:로우)?(?!다운)/g, '시티드로우'],
     [/렛풀다운|랫플다운|렛플다운/g, '랫풀다운'], [/레그익스텐션|레그익스텐숀/g, '레그익스텐션'], [/힙스러스트|힙쓰러스트|힙트러스트/g, '힙쓰러스트'],
     [/데드리프트|데드맆트/g, '데드리프트'], [/밴치프레스|벤치프래스/g, '벤치프레스'], [/숄더프래스|쇼울더프레스/g, '숄더프레스'],
     [/런닝머신|러닝머신|트레드밀/g, '러닝머신'], [/(?:실내)?(?:사이클|자전거)/g, '실내사이클'], [/천국의계단|스텝밀/g, '스텝밀'],
-    [/암컬|이두컬|바이셉컬|바이셉스컬/g, '덤벨컬'], [/(?:트라이셉스?|삼두|케이블)?푸쉬다운/g, '트라이셉푸쉬다운'],
+    [/암컬|이두컬|바이셉컬|바이셉스컬/g, '덤벨컬'], [/(?:트라이셉스?|삼두|케이블)?푸쉬다운/g, function (m, at, k) { return /^(?:리버스그립|로프)푸쉬다운$/.test(k) ? m : '트라이셉푸쉬다운'; }],
+    // 푸쉬다운: 케이블·삼두·프레스다운이라고도 부르고, 붙이는 차례도 제각각이다. 손잡이(언더그립·리버스 그립·로프)만 다른 운동으로 본다
+    [/^(?:(?:언더(?:핸드)?|리버스)그립(?:으로)?|로프|케이블|트라이셉스?|삼두|(?:푸쉬|프레스|풀)다운)+$/, pushdown],
+    [/트라이셉스|삼두(?=익스텐션)/g, '트라이셉'], [/^(?:케이블|벤트오버|스트레이트)*암풀다운$/, function (k) { return (!/벤트오버/.test(k) ? '스트레이트' : /케이블/.test(k) ? '케이블벤트오버' : '벤트오버') + '암풀다운'; }], [/^(?:케이블벤트오버|벤트오버케이블)풀다운$/, '케이블벤트오버암풀다운'], [/^덤벨오버헤드(?:트라이셉)?익스텐션$/, '오버헤드덤벨익스텐션'],
+    // 한 팔·한 다리로 하는 것: 부르는 말이 여럿이다("한 팔로", "한쪽 손", "원 핸드", "한 다리로", "외발")
+    [/^(?:원핸드|싱글암|(?:한쪽?|외)(?:팔|손))(?:으?로(?!우))?(?=.)/, '원암'], [/^(?:원레그|(?:원|싱글)렉|(?:한쪽?|외)(?:다리|발))(?:로(?!우))?(?=.)/, '싱글레그'], [/^싱글레그프레스$/, '싱글레그레그프레스'], [/^싱글레그(?:힙|글루트)브릿지$/, '싱글레그브릿지'],
+    [/^덤벨원암로우$/, '원암덤벨로우'], [/^벤트오버(바벨|덤벨)로우$/, '$1벤트오버로우'], [/^시티드케이블로우$/, '케이블시티드로우'],
+    [/^(?:덤벨)?플랭크(?:덤벨)?로우$/, '플랭크위드로우'], [/^인버티드로우(?:앤드?|하고|위드|플러스)?(?:암|팔)(?:익스텐(?:션|드|디드)|펴기)$/, '인버티드로우앤암익스텐션'],
+    [/^메도우로우$/, '메도우스로우'], [/^벤트오버(?:사이드래터럴|사이드)?레이즈$|^벤트오버사이드래터럴레이즈$/, '벤트오버래터럴레이즈'], [/^와이드(?=랫풀다운)/, '와이드그립'], [/^사이드밴드워크$/, '래터럴밴드워크'], [/^스미스(?=(?:스쿼트|런지)$)/, '스미스머신'], [/동키/g, '덩키'],
+    [/^노르딕컬$/, '노르딕햄스트링'], [/^케이블힙킥백$/, '케이블킥백'], [/^파머스캐리$/, '파머스워크'], [/^(?:ab|에이비|복근)(?:슬라이드|휠|롤러|롤아웃|휠슬라이드)$|^롤아웃$/, 'ab휠롤아웃'], [/^v업$/, '브이업'], [/^[할홀]로우?바디(?:홀드)?$/, '할로우홀드'],
+    [/^캣카우(?:스트레[칭치])?$/, '캣카우호흡'], [/^(?:피죤포즈|비둘기(?:자세|포즈))$/, '피죤포즈스트레치'], [/디스로케이션/g, '디스로케이트'],
     [/윗몸일으키기/g, '싯업'], [/턱걸이/g, '풀업'], [/팔굽혀펴기/g, '푸쉬업'],
     [/고블[렛랫]/g, '고블릿'], [/t바/g, '티바'], [/^불가리안(?:스쿼트)?$/, '불가리안스플릿스쿼트'], [/^컨벤(?:셔널)?데드(?:리프트)?$/, '컨벤셔널데드리프트'], [/데드$/, '데드리프트'],
     [/(?:이너|인너|인어)(?:[싸사]이|타이(?:머신)?)|^(?:힙)?어덕션머신$/g, '이너타이'], [/아(?:우터|웃터|웃)[타싸사]이(?:머신)?|^(?:힙)?어브덕션머신$/g, '아우터타이'],
@@ -38,23 +56,23 @@
   ];
   // 영어로 부른 운동은 받아쓴 글에도 영어로 적힌다("pelvic internal rotation exercise with band"). 낱말마다 목록에서 쓰는 한글 표기로 바꾼 뒤 위의 표기 규칙을 쓴다. 여기 없는 영어는 그대로 둔다
   var EN = Object.create(null);
-  ('exercise: ex: position: with:위드 supine:수파인 prone:프론 lying:라잉 seated:시티드 sitting:시티드 standing:스탠딩 kneeling:닐링 half:하프 tall:톨 side:사이드 single:싱글 double:더블 arm:암 leg:레그 knee:니 hip:힙 pelvic:골반 pelvis:골반 thoracic:흉추 spine:스파인 spinal:스파이널 body:바디 ' +
-    'internal:인터널 external:익스터널 rotation:로테이션 rotational:로테이셔널 abduction:어브덕션 adduction:어덕션 inner:이너 outer:아우터 thigh:타이 flexion:플렉션 flexor:플렉서 extension:익스텐션 ' +
-    'band:밴드 banded:밴드 dumbbell:덤벨 dumbell:덤벨 barbell:바벨 kettlebell:케틀벨 cable:케이블 machine:머신 smith:스미스 bench:벤치 box:박스 ball:볼 medicine:메디신 plate:플레이트 landmine:랜드마인 trap:트랩 bar:바 rope:로프 sled:슬레드 foam:폼 roller:롤러 weighted:웨이티드 ' +
+  ('exercise: ex: position: with:위드 supine:수파인 prone:프론 lying:라잉 seated:시티드 sitting:시티드 standing:스탠딩 kneeling:닐링 half:하프 tall:톨 side:사이드 single:싱글 double:더블 arm:암 straight:스트레이트 under:언더 underhand:언더핸드 leg:레그 knee:니 hip:힙 pelvic:골반 pelvis:골반 thoracic:흉추 spine:스파인 spinal:스파이널 body:바디 ' +
+    'internal:인터널 external:익스터널 rotation:로테이션 rotational:로테이셔널 abduction:어브덕션 adduction:어덕션 inner:이너 outer:아우터 thigh:타이 flexion:플렉션 flexor:플렉서 extension:익스텐션 extend:익스텐드 ' +
+    'band:밴드 banded:밴드 dumbbell:덤벨 dumbell:덤벨 db:덤벨 barbell:바벨 bb:바벨 kettlebell:케틀벨 kb:케틀벨 cable:케이블 machine:머신 smith:스미스 bench:벤치 box:박스 ball:볼 medicine:메디신 plate:플레이트 landmine:랜드마인 trap:트랩 bar:바 rope:로프 sled:슬레드 foam:폼 roller:롤러 weighted:웨이티드 ' +
     'wide:와이드 close:클로즈 grip:그립 sumo:스모 goblet:고블릿 split:스플릿 bulgarian:불가리안 romanian:루마니안 conventional:컨벤셔널 stiff:스티프 incline:인클라인 decline:디클라인 inverted:인버티드 reverse:리버스 front:프론트 rear:리어 delt:델트 lateral:래터럴 overhead:오버헤드 hammer:해머 walking:워킹 jump:점프 cross:크로스 crossover:크로스오버 ' +
     'bent:벤트 over:오버 upright:업라이트 arnold:아놀드 preacher:프리처 concentration:컨센트레이션 military:밀리터리 hack:핵 pistol:피스톨 cossack:코삭 nordic:노르딕 jefferson:제퍼슨 diamond:다이아몬드 alternating:얼터네이팅 assisted:어시스트 deficit:디피싯 hanging:행잉 high:하이 low:로우 ' +
-    'squat:스쿼트 lunge:런지 dead:데드 deadlift:데드리프트 lift:리프트 press:프레스 chest:체스트 shoulder:숄더 row:로우 rowing:로잉 lat:랫 pull:풀 pulldown:풀다운 pullup:풀업 pullover:풀오버 push:푸쉬 pushup:푸쉬업 pushdown:푸쉬다운 chin:친 up:업 down:다운 curl:컬 biceps:바이셉 bicep:바이셉 triceps:트라이셉 tricep:트라이셉 raise:레이즈 fly:플라이 flye:플라이 face:페이스 shrug:슈러그 dip:딥 dips:딥스 ' +
+    'squat:스쿼트 lunge:런지 dead:데드 deadlift:데드리프트 lift:리프트 press:프레스 chest:체스트 shoulder:숄더 row:로우 rowing:로잉 lat:랫 pull:풀 pulldown:풀다운 pullup:풀업 pullover:풀오버 push:푸쉬 pushup:푸쉬업 pushdown:푸쉬다운 pressdown:프레스다운 pec:펙 deck:덱 hamstring:햄스트링 ankle:앵클 pendlay:펜들레이 renegade:레니게이드 chin:친 up:업 down:다운 curl:컬 biceps:바이셉 bicep:바이셉 triceps:트라이셉 tricep:트라이셉 raise:레이즈 fly:플라이 flye:플라이 face:페이스 shrug:슈러그 dip:딥 dips:딥스 ' +
     'glute:글루트 bridge:브릿지 thrust:쓰러스트 thruster:스러스터 kick:킥 kickback:킥백 donkey:덩키 back:백 hyper:하이퍼 calf:카프 clam:클램 shell:셸 clamshell:클램셸 monster:몬스터 walk:워크 step:스텝 stepup:스텝업 hinge:힌지 good:굿 morning:모닝 plank:플랭크 crunch:크런치 sit:싯 situp:싯업 twist:트위스트 russian:러시안 hollow:할로우 hold:홀드 rollout:롤아웃 ' +
     'bird:버드 dog:독 bug:버그 deadbug:데드버그 cat:캣 cow:카우 child:차일드 pose:포즈 pigeon:피죤 cobra:코브라 four:포 point:포인트 quadruped:쿼드러페드 stretching:스트레칭 stretch:스트레치 mobility:모빌리티 open:오픈 book:북 reach:리치 wall:월 slide:슬라이드 angel:엔젤 rolling:롤링 bear:베어 crawl:크롤 airplane:에어플레인 pike:파이크 ' +
     'swing:스윙 clean:클린 snatch:스내치 jerk:저크 burpee:버피 mountain:마운틴 climber:클라이머 superman:슈퍼맨 turkish:터키시 get:겟 getup:겟업 farmer:파머스 farmers:파머스 carry:캐리 suitcase:수트케이스 pallof:팔로프 chop:찹 slam:슬램 battle:배틀 windmill:윈드밀 halo:헤일로 skull:스컬 crusher:크러셔 skip:스킵 hop:홉 tap:탭 touch:터치 march:마치').split(' ').forEach(function (x) { x = x.split(':'); EN[x[0]] = x[1]; });
   function enKo(w) { var k = w.toLowerCase(), v = EN[k]; if (v == null) v = EN[k.replace(/s$/, '')]; return v == null ? w : v; }
-  function koWords(t) { t = String(t == null ? '' : t); return /[a-z]{2}/i.test(t) ? t.replace(/\bone(?=[\s-]*(?:arm|leg))/gi, '원').replace(/[a-z]{2,}/gi, enKo).replace(/[^\S\n]+/g, ' ').trim() : t; }   // one 은 one arm·one leg 일 때만(one more, one minute 은 이름이 아니다)
+  function koWords(t) { t = String(t == null ? '' : t); return /[a-z]{2}/i.test(t) ? t.replace(/\bone(?=[\s-]*(?:arm|leg))/gi, '원').replace(/\b(clean|row)\s+and(?=\s+(?:jerk|press|arm)\b)/gi, '$1 앤').replace(/[a-z]{2,}/gi, enKo).replace(/[^\S\n]+/g, ' ').trim() : t; }   // one 은 one arm·one leg 일 때만(one more, one minute 은 이름이 아니다). and 도 한 운동의 이름일 때만(squat and lunge 는 두 운동이다)
   function spokenKey(name) {
     var k = U.norm(koWords(name));
     SPOKEN.forEach(function (p) { k = k.replace(p[0], p[1]); });
     return k || U.norm(name);   // "포지션", "exercise" 뿐인 말. 빈 글자는 어느 이름에나 들어 있는 것이 되므로 말한 그대로 돌려준다
   }
-  var SHORT = { '벤치': '벤치프레스', '브릿지': '글루트브릿지', '스모': '스모데드리프트' };
+  var SHORT = { '익스텐션': '레그익스텐션', '체스트': '체스트프레스', '벤치': '벤치프레스', '브릿지': '글루트브릿지', '스모': '스모데드리프트' };
   // 이름으로 목록에서 찾기. 없으면 null. 받아쓴 글의 낱말마다 물으므로 답을 기억해 둔다(목록은 바뀌지 않는다)
   var exMemo = Object.create(null), exCount = 0;
   L.matchExercise = function (name) {
@@ -102,8 +120,9 @@
       if (!k) { out.push(x); continue; }
       if (cho ? x.c.indexOf(k) >= 0 : at(x) >= 0) out.push(x);
     }
-    if (k && !cho) out.sort(function (a, b) { return (at(a) - at(b)) || (a.k.length - b.k.length) || (a.i - b.i); });
-    return out;
+    if (!k || cho) return out;
+    var top = exExact(q) || _exByKey[SHORT[k]];   // 친 말이 그대로 부르는 이름("푸쉬다운", "체스트")이면 그 운동을 맨 위에
+    return out.sort(function (a, b) { return ((b === top) - (a === top)) || (at(a) - at(b)) || (a.k.length - b.k.length) || (a.i - b.i); });
   };
 
   // ---------- 한글 숫자 → 숫자 ----------
@@ -191,18 +210,20 @@
   // 낱말들 → { all: 운동들 [{ name, part, u, known }], full: 남는 낱말 없이 모두 이름이다 }
   function voiceNames(ws) {
     var name = ws.join(' '), k = U.norm(name), i, j, n, x, got = [], best = null, pre, post;
-    var hit = function (x) { return { name: x.n, part: x.p, u: x.u, known: true }; }, as = function (nm, x) { return { name: nm.replace(/\s*[(\[]+$/, '').slice(0, 40), part: x ? x.p : '기타', u: x ? x.u : 'rep', known: false }; };
+    var hit = function (x) { return { name: x.n, part: x.p, u: x.u, known: true }; }, as = function (nm, x) { return { name: nm.replace(/\s*[(\[]+$/, '').slice(0, 40), part: x ? x.p : tailPart(nm), u: x ? x.u : 'rep', known: false }; };
     if (!name) return { all: [], full: true };
     exIndex();
     if (VOICE_SHORT[k] && (x = exExact(VOICE_SHORT[k]))) return { all: [hit(x)], full: true };
     if ((x = exExact(name))) return { all: [hit(x)], full: true };
-    for (n = ws.length; n > 1 && (VOICE_EQ.test(ws[n - 1]) || ws[n - 1] === '위드');) if ((x = exExact(ws.slice(0, --n).join(' ')))) return { all: [hit(x)], full: true };   // "사이드 벤드 케틀벨"
     for (i = 0; i < ws.length; i += n) {   // 쉼표 없이 이어 부른 이름들
       for (n = Math.min(6, ws.length - i), x = null; n > 0 && !(x = exExact(ws.slice(i, i + n).join(' '))); n--);
       if (!x) break;
       got.push(hit(x));
     }
     if (i >= ws.length && got.length > 1) return { all: got, full: true };
+    // 뒤에 붙여 부른 말은 앞으로 옮겨 찾고("덤벨 프레스 인클라인" → 인클라인 덤벨 프레스), 그런 이름이 없으면 기구 이름만 떼고 찾는다("사이드 플랭크 매트")
+    for (n = ws.length - 1; n > 0 && ws.length < 6; n--) if ((x = exExact(ws.slice(n).concat(ws.slice(0, n)).join(' ')))) return { all: [hit(x)], full: true };
+    for (n = ws.length; n > 1 && (VOICE_EQ.test(ws[n - 1]) || ws[n - 1] === '위드');) if ((x = exExact(ws.slice(0, --n).join(' ')))) return { all: [hit(x)], full: true };
     if (_exBare[k]) return { all: [as(name, _exBare[k])], full: true };   // 목록에는 "힙 어덕션 (케이블)"뿐인데 "힙 어덕션"이라고만 했다: 말한 이름 그대로
     // 목록의 이름을 품은 말. 둘레의 말이 운동 이름에 쓰는 낱말이면 함께 이름으로 남기고("덤벨 해머 컬"), 아니면 그 이름만 쓴다. 여럿이면 숫자에 가까운 뒤쪽
     for (j = ws.length; j > 0 && !best; j--) for (i = Math.max(0, j - 6); i < j && !best; i++) if ((x = exExact(ws.slice(i, j).join(' '))) && x.k.length >= 2) best = { i: i, j: j, x: x };
@@ -238,7 +259,7 @@
     }
     // 숫자와 숫자 사이의 말을 토막(쉼표·문장·이어 주는 말)으로 나눠 새 운동을 찾는다. num = 이 말 뒤에 숫자가 온다
     function between(s, num) {
-      var parts = s.split(/[,;\n]+|·(?=\s*[가-힣])(?![^()]*\))|[.!?](?=\s|$)|(?:^|\s)(?:하고|그리고|이어서|다음(?:에는|에|은|으로)?|그\s?다음(?:에는|에|은|으로)?|그\s?담에)(?=\s|$)/), bw = /맨몸|체중으로|자중/.test(s), hint = null;
+      var parts = s.split(/[,;\n]+|·(?=\s*[가-힣])(?![^()]*\))|[.!?](?=\s|$)|(?:^|\s)(?:하고|그리고|and|이어서|다음(?:에는|에|은|으로)?|그\s?다음(?:에는|에|은|으로)?|그\s?담에)(?=\s|$)/), bw = /맨몸|체중으로|자중/.test(s), hint = null;
       parts.forEach(function (p, i) {
         var near = num && i === parts.length - 1, whole = exExact(p.trim()), bare = p.replace(/(?:맨몸|체중|자중)으로|(?:맨몸|체중|자중)(?!\s?[가-힣])/g, ' '), v = whole ? { ws: [whole.n], verb: false } : voiceWords(bare), ws = v.ws, g = voiceNames(ws);
         if (!g.all.length || (g.weak && !near && i === 0 && cur)) {   // 쉼표나 줄로 떼어 적은 짧은 말, 맨 처음에 부른 말은 모르는 이름이라도 운동이다
@@ -1007,13 +1028,18 @@
     var ws = String(a).split(/\s+/).map(key).filter(Boolean), k = key(b);
     return ws.length >= 2 && k.indexOf(key(a)) < 0 && ws.every(function (w) { return w.length >= 2 && k.indexOf(w) >= 0; });
   }
+  // 목록에 없는 이름의 부위: 끝말로 분명한 것만("언더그립 풀다운" → 등)
+  function tailPart(name) {
+    var k = spokenKey(name);
+    return /(?:로우|풀다운)$/.test(k) ? '등' : /컬$/.test(k) && !/레그|렉|햄|볼|슬라이|노르딕|제퍼슨/.test(k) ? '팔' : /플라이$/.test(k) ? '가슴' : '기타';
+  }
   function nameOf(raw) {
     var name = cut(raw, 40); if (!name) return null;
     var kn = U.norm(name), x = exExact(name);
     if (x) return { name: x.n, part: x.p, u: x.u, x: x, keys: [x.k, kn] };
     var m = L.matchExercise(name);
     if (m && m.k.length >= 3 && (kn.indexOf(m.k) >= 0 || spokenKey(name).indexOf(m.k) >= 0)) return { name: name, part: m.p, u: m.u, x: null, keys: [kn, m.k], base: m.n };
-    return { name: name, part: '기타', u: 'rep', x: null, keys: [kn] };
+    return { name: name, part: tailPart(name), u: 'rep', x: null, keys: [kn] };
   }
   function jamo(s) {
     var o = '';
@@ -1060,7 +1086,7 @@
   // part = 몸 부위를 부르는 말: "이두 할게요", "종아리 스무 개"처럼 운동으로 부른 말일 때만이다("이두에 힘 들어가죠"는 운동 이름이 아니다)
   var SAID_SHORT = [
     { re: /^이두(?:근|운동)?$/, to: /이두|바이셉|^(?!.*(?:레그|리스트|햄스트링|슬라이더|제퍼슨|노르딕|티컬|스컬)).*컬/, part: 1 },
-    { re: /^삼두(?:근|운동)?$/, to: /삼두|트라이셉|푸[쉬시]다운|프레스다운|^킥백|^딥스|스컬크러셔|클로즈그립(?:벤치|푸[쉬시]업)|오버헤드(?:덤벨|케이블|ez바)?익스텐션/, part: 1 },
+    { re: /^(?:삼두|상도)(?:근|운동)?$/, to: /삼두|트라이셉|푸[쉬시]다운|프레스다운|^킥백|^딥스|스컬크러셔|클로즈그립(?:벤치|푸[쉬시]업)|오버헤드(?:덤벨|케이블|ez바)?익스텐션/, part: 1 },
     { re: /^종아리(?:운동)?$/, to: /카프|종아리|발뒤꿈치/, part: 1 },
     { re: /^(?:오버헤드프레스|오헤프|ohp|오에이치피|밀프)$/, to: /숄더프레스|오버헤드프레스|밀리터리프레스/ },
     { re: /^런닝$/, to: /러닝머신|런닝머신|트레드밀/ },
@@ -1095,20 +1121,29 @@
     { re: /^(?:이두|암|바이셉스?)컬$/, to: /이두|바이셉|^(?!.*(?:레그|리스트|햄스트링|슬라이더|제퍼슨|노르딕|티컬|스컬)).*컬/ }
   ].concat(['인클라인', '시티드', '라잉', '원암', '스미스', '와이드', '사이드', '프론트'].map(function (w) { return { re: new RegExp('^' + w + '$'), to: new RegExp('^(?!.*사이드라잉).*' + w), part: 2 }; }));   // 꾸밈말만 부른 것: "인클라인 할게요"
   var PART_DO = /^\s*(?:운동|도|은|는|을|부터|한\s?번|먼저|마지막|\s)*(?:할게|할\s?거|하겠|하고|하자|합시|합니다|해\s?볼|해\s?봅|갈게|가겠|가자|갑시|갑니다|들어가|들어갈|시작|\d|(?:[일이삼사오육칠팔구십백]+)\s?(?:킬로|키로|회|세트|초)|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무|스물|서른)[가-힣\s]{0,3}\s?(?:개|번|세트|셋트))/;
+  var PART_LEAD = /^(?:(?:[케테]이블|덤벨|바벨|머신|기구|밴드|로프|맨몸)(?:으?로)?\s+|(?:먼저|이제|자|우선|일단)\s+)+(?=\S)/;   // "케이블로 먼저 삼두(부터 할게요)": 부위 앞에 붙는 기구와 말머리
   var PART_END = /^(?:이?요)?\s*(?:[.,?!]|$)|^(?:이?랑|하고)\s/;   // "벤치프레스하고 인클라인이요."
   function isShort(t) { var k = L.evNorm(t); return SAID_SHORT.some(function (x) { return !x.part && x.re.test(k); }); }
   // 그 말 하나로 운동을 부르는 말(말끝을 뗀 꼴). 목록에는 "앉아 흉추 회전", "템포 런", "계단"처럼 보통 말이 든 이름도 많아서, 목록에 있는 낱말이라고 다 운동을 부른 것은 아니다
   // (목록에 있는 이름을 그대로 부른 것은 namesOf 가 찾는다. 여기에는 줄이거나 붙여 부른 말만 둔다)
   var CALL_WORD = /^(?:[랫렛]|데드|데드행|벤프|힙쓰|(?:[레래]그|렉|백|하이퍼)익스|백익|힙어브|밀리터리|러시안|팔로프|우드찹|파머스(?:캐리)?|겟업|롤아웃|볼슬램|슬램볼|코펜하겐|플러터킥|홀로우바디|밴드워크|노르딕|어썰트|루마니안|불가리안|스플릿|컨벤셔널|해머|티바|러닝|로잉|스내치|스커트|펙덱|[레래]그[프익]|점핑잭|배틀로프|[돈덩]키킥|카프|리어델트|스티프|슈퍼맨|바이크|스쿼|인버티드|업라이트|아놀드|벤트오버|행잉[레래]그|암풀|마운틴)$|(?:벤치|프레스|데드리프트|스쿼트|(?:^|[^그이저])런지|레이즈|익스텐션|[쓰스]러스트|브[릿리]지|풀다운|푸[쉬시](?:업|다운)|플라이|어브?덕[션터]|풀오버|크로스오버|(?:^|[^슬쓰스플홀내])로우|(?:^|[^티로지디])컬)$/;
   var OTHER = /^(?:인터벌|달리기|뛰기|조깅|타바타|매달리기|폼롤러|[서써]킷|슬레드|줄넘기|복싱|수영|요가|필라테스|등산|스피닝|크로스핏|체력\s?측정|인바디|측정|마사지)$/, BY_WAY = /^(?:벤치에|(?:인터벌|타바타|폼롤러)로|[서써]킷으로)$/, BY_NEXT = /^(?:위|위에서?|전에|후에|뒤에|매트|깔고|풀고|밴드)$/;   // 운동 목록에 없지만 다음에 할 일을 부르는 말
+  // 목록에 따로 있지만 같은 운동을 달리 부르는 이름들. 부른 말과 모델이 적은 이름이 한 줄 안에서 갈리면 다른 운동으로 보지 않는다. 기구나 손잡이를 다르게 말한 것(원암 덤벨·원암 케이블, 로프·언더그립)은 한 줄에 두지 않는다
+  var TWIN = [/^(?:바벨|벤트오버|펜들레이)+로우$/, /^(?:덤벨벤트오버|덤벨)로우$/, /^원암(?:덤벨)?로우$/, /^원암(?:케이블)?로우$/, /^(?:케이블|케이블시티드|시티드)로우$/, /^(?:언더그립|리버스그립|케이블|트라이셉)*(?:푸쉬|프레스)다운$/, /^(?:로프|케이블|트라이셉)*(?:푸쉬|프레스)다운$/, /^덤벨(?:벤치)?프레스$/, /^(?:바벨|시티드|스탠딩)?(?:오버헤드|숄더|밀리터리)프레스$/, /^(?:리버스플라이|리어델트플라이|벤트오버래터럴레이즈)$/];
+  // 목록 이름이 꾸밈말을 앞에 붙인 것일 때의 본래 이름(라잉 레그 컬 → 레그 컬). 없으면 ''
+  function baseOf(x) {
+    for (var j = 1, b; x.b == null && j <= x.k.length - 3; j++) if ((b = _exByKey[x.k.slice(j)])) x.b = b.k;
+    return x.b || (x.b = '');
+  }
+  function twin(a, B) { return TWIN.some(function (re) { return re.test(a) && B.some(function (b) { return re.test(b); }); }); }
   function saidFits(said, nm, rawName, quote) {
     said = koWords(said); quote = koWords(quote); rawName = koWords(rawName);   // 영어로 부른 말도 아래 규칙(부위·꾸밈말은 이름이 아니다 …)을 똑같이 거친다
     var a0 = L.evNorm(said), a = L.evNorm(spokenKey(said)), b = L.evNorm(nm.name), b1 = L.evNorm(rawName), b2 = L.evNorm(spokenKey(rawName));
     if (a0.length < 2) return 0;
     if (/골반내회전/.test(a) && /골반내회전/.test(b2)) return a === b || a === b2 ? 2 : 1;   // 누워서 했는지, 밴드를 썼는지까지 말하기도 하고 빼기도 한다. 모두 한 운동이다
-    var same = a === b || a === b2 || a0 === b || a0 === b1;
+    var same = a === b || a === b2 || a0 === b || a0 === b1, tail = said.replace(PART_LEAD, ''), t0 = L.evNorm(tail);
     for (var i = 0; i < SAID_SHORT.length; i++) {
-      var sh = SAID_SHORT[i]; if (!sh.re.test(a0) || (!sh.part && same)) continue;
+      var sh = SAID_SHORT[i]; if (!sh.re.test(sh.part === 1 ? t0 : a0) || (!sh.part && same)) continue;
       if (sh.part) {
         var q = stripSpk(quote).replace(/\s+/g, ' '), p = q.indexOf(said), z = q.slice(p + said.length);
         if (p < 0 || !(PART_DO.test(z) || (sh.part > 1 && PART_END.test(z)))) return 0;
@@ -1123,16 +1158,16 @@
     if (B.some(function (x) { return x.length >= 2 && (x.indexOf(a) >= 0 || x.indexOf(a0) >= 0 || (!NOT_NAME.test(x) && (a.indexOf(x) >= 0 || a0.indexOf(x) >= 0))); })) return 1;
     // 둘 다 목록에 있는 이름인데 서로 다르면 다른 운동이다(글자가 비슷해도: 풀업·푸쉬업)
     var xs = exExact(said);
-    if (xs && nm.x) return xs.i === nm.x.i ? 2 : -1;
+    if (xs && nm.x) return xs.i === nm.x.i ? 2 : twin(xs.k, [nm.x.k]) ? 1 : -1;
     var ms = a0.length >= 3 ? L.matchExercise(said) : null, mn = ms && L.matchExercise(rawName);
     if (ms && mn && ms.i === mn.i) return 1;
-    if (B.some(function (x) { return similar(a, x, 0.7) || similar(a0, x, 0.7); })) return 1;
+    if (B.concat(xs || !nm.x ? [] : baseOf(nm.x) || []).some(function (x) { return similar(a, x, 0.7) || similar(a0, x, 0.7); })) return 1;   // 목록에 있는 이름(라잉 레그 컬)도, 부른 말이 목록에 없는 오타일 때는("렉 컬") 본래 이름과 견준다
     // 가운데 말을 줄여 부른 것: "원암 로우"(원 암 덤벨 로우). 부른 낱말이 모두 그 이름 안에 있고, 꾸밈말이 아닌 낱말이 하나는 있어야 한다
-    var ws = String(said).replace(/(^|\s)(\S)\s+(?=\S)/g, '$1$2').split(/\s+/).map(L.evNorm).filter(Boolean);
+    var ws = String(said).replace(/(^|\s)(\S)\s+(?=\S)/g, '$1$2').split(/\s+/).map(function (w) { return L.evNorm(w.length > 3 ? w.replace(/으로$/, '') : w); }).filter(Boolean);   // "언더그립으로 프레스"
     if (!xs && ws.length >= 2 && ws.some(function (w) { return !NOT_NAME.test(w); }) && B.some(function (x) { return ws.every(function (w) { return w.length >= 2 && (x.indexOf(w) >= 0 || x.indexOf(L.evNorm(spokenKey(w))) >= 0); }); })) return 1;
     // 목록에 없는 영어 이름("jefferson curl" → "제퍼슨 컬"): 남은 영어는 견줄 수 없으므로 한글로 바뀐 낱말이 모두 그 이름 안에 있으면 맞는 것으로 본다
     if (!nm.x && /[a-z]{3}/i.test(said)) { ws = said.split(/\s+/).filter(function (w) { return !/[a-z]/i.test(w); }).map(L.evNorm); if (ws.some(function (w) { return w && !NOT_NAME.test(w); }) && ws.every(function (w) { return b.indexOf(w) >= 0; })) return 1; }
-    return xs ? -1 : 0;
+    return xs ? (twin(xs.k, B) ? 1 : -1) : 0;
   }
   // 이 운동을 부르는 말이 그 글에 있는가(정식 이름·줄임말·받아쓰기 오타). 세 낱말까지 붙여 견준다
   var CALL_JOSA = /(?:부터|까지|이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만|요|에요|예요|입니다|죠|고요|이고|이?라고|이라서?|니까|인데|네요|쪽)$/, CALL_DO = /^(?:하|할|합|해|했)[가-힣]{0,5}$/;
