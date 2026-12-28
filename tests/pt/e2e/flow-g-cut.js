@@ -64,13 +64,15 @@ require('./lib').flow('g-cut', '정리 답이 중간에 끊김 → 저절로 다
   await page.locator('#ai-st button').first().click();
   await t.wait(() => window.NG.M.session('s_g3').aiState === 'run', null, 8000, '정리 시작'); await page.evaluate(() => window.__hide(true));
   await t.wait(() => { const x = window.NG.M.session('s_g3'); return x.aiState === 'wait' && x.aiTry === 1; }, null, 15000, '끊긴 뒤 기다리는 상태');
-  t.script.cutAll = false; t.script.plan = [{ abort: true }, { abort: true }, { json: D.PLAN }]; const k1 = t.aiCalls('organize').length, p1 = t.aiCalls('plan').length; await t.sleep(5000);
+  t.script.cutAll = false; t.script.plan = [{ abort: true }]; const k1 = t.aiCalls('organize').length, p1 = t.aiCalls('plan').length; await t.sleep(5000);
   eq([t.aiCalls('organize').length - k1, (await t.s('s_g3')).aiState], [0, 'wait'], '화면이 꺼진 동안은 묻지 않는다(또 끊겨 헛돈이 든다)');
   await page.evaluate(() => window.__hide(false));
   s = await t.waitAi('s_g3', 'ok', 15000); ok(opus(t.aiCalls('organize').slice(k)) && t.aiCalls('organize').length === k1 + 1, '화면을 켜자마자 한 번 물어 끝났다', t.aiCalls('organize').slice(k).map((r) => [r.json.model, r.status, r.note]));
   eq(s.entries.map((e) => e.name), ['스쿼트', '런지'], '온전한 답의 운동');
-  await t.waitPlan('s_g3');
-  eq([t.aiCalls('plan').slice(p1).map((r) => r.status || r.note), opus(t.aiCalls('plan').slice(p1)), (await t.s('s_g3')).next.items.length > 0], [['abort', 'abort', 200], true, true], '다음 수업 계획도 끊기면 스스로 한 번 더 받아 온다');
+  // 끊긴 요청을 크롬은 그 자리에서 스스로 한 번 더 보내고 사파리는 보내지 않는다. 앱이 3초 뒤에 다시 묻기 전까지 온 것은 모두 끊는다
+  await t.until(async () => t.aiCalls('plan').length > p1, 8000, '계획을 묻는다'); await t.sleep(1000); const cut = t.aiCalls('plan').length - p1; t.script.plan = [{ json: D.PLAN }];
+  await t.waitPlan('s_g3'); const pl = t.aiCalls('plan').slice(p1);
+  eq([pl.slice(0, cut).every((r) => r.note === 'abort'), pl.slice(cut).map((r) => r.status), opus(pl), (await t.s('s_g3')).next.items.length > 0], [true, [200], true, true], '다음 수업 계획도 끊기면 스스로 한 번 더 받아 온다');
   await t.go('#/review/s_g2');
 
   step('확인하지 않은 제안이 남은 채로 확정');
