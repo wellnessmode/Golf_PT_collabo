@@ -34,7 +34,8 @@
     var has = {}; S.ledger.forEach(function (l) { if (l && l.type === 'use' && l.sessionId) has[l.sessionId] = 1; });
     S.sessions.forEach(function (s) {
       if (!s || s.imp || !s.confirm || s.confirm.led !== 1 || has[s.id]) return;
-      var l = { id: 'use_' + s.id, memberId: s.memberId, type: 'use', qty: -1, note: '', at: s.endAt || s.confirm.at || s.startAt, sessionId: s.id };
+      var l = { id: 'use_' + s.id, memberId: s.memberId, type: 'use', qty: -1, note: '', at: s.endAt || s.confirm.at || s.startAt, sessionId: s.id }, f = L.lastFix(M.ledgerOf(s.memberId));
+      if (f && s.confirm.at > f.at) l.fx = f.id;
       S.ledger.push(l); DB.put('ledger', l).catch(function () { });
     });
   };
@@ -137,19 +138,36 @@
   };
 
   M.addLedger = function (mid, type, qty, note, sessionId, at) {
-    var l = { id: (type === 'use' && sessionId) ? 'use_' + sessionId : U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() };
+    var l = { id: (type === 'use' && sessionId) ? 'use_' + sessionId : U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() }, f = L.lastFix(M.ledgerOf(mid));
     if (sessionId) l.sessionId = sessionId;
+    if (f) l.fx = f.id;   // 횟수를 고친 뒤에 적은 줄이다: 차감 줄의 시각은 수업이 끝난 때라서 고친 때보다 앞설 수 있다
     S.ledger.push(l);
     DB.put('ledger', l).catch(function () { });
     liveMark(mid);
     return l;
+  };
+  // 수업의 차감 줄을 지운다(취소·삭제). 횟수를 고칠 때 적은 수에 들어 있던 수업이면 취소했다는 줄을 먼저 남긴다 → 차감 줄이 있었는지
+  function dropUse(sid) {
+    var cut = S.ledger.filter(function (l) { return l.sessionId === sid && l.type !== 'undo'; });
+    cut.forEach(function (l) {
+      var u = L.undoRow(M.ledgerOf(l.memberId), l, Date.now());
+      if (u && !S.ledger.some(function (x) { return x.id === u.id; })) { S.ledger.push(u); DB.put('ledger', u).catch(function () { }); }
+      DB.del('ledger', l.id).catch(function () { });
+    });
+    S.ledger = S.ledger.filter(function (l) { return cut.indexOf(l) < 0; });
+    return cut.some(function (l) { return l.type === 'use'; });
+  }
+  // 아직 차감하지 않은 수업(진행 중·검토 중인 것과, 확인 없이 확정한 것). 횟수를 고칠 때 빼고 적게 하고, 확인하면 그때 더한다
+  M.waitUse = function (mid) {
+    var got = {}; S.ledger.forEach(function (l) { if (l.type === 'use' && l.sessionId) got[l.sessionId] = 1; });
+    return M.sessionsOf(mid).filter(function (s) { return !s.imp && !s.confirm && !got[s.id]; });
   };
   // 횟수 고치기: 전체 등록 횟수와 진행한 회차를 맞는 수로 바꾼다. 앞의 줄은 지우지 않고, 고치기 앞뒤의 수·이유·고친 사람을 한 줄로 남긴다.
   // 마지막에 고친 줄이 쓰이므로(L.packInfo), 폰의 시계가 뒤로 간 때에도 앞서 고친 줄보다 나중 시각으로 적는다
   M.fixCount = function (mid, total, used, why) {
     var led = M.ledgerOf(mid), at = Date.now(), by = (NG.Auth && NG.Auth.user && NG.Auth.user()) || S.set.trainer || '';
     led.forEach(function (l) { if (l.type === 'fix' && l.at >= at) at = l.at + 1; });
-    var l = Object.assign({ id: U.uid('l'), memberId: mid, note: String(why || '').trim(), by: by, at: at }, L.countFix(led, total, used));
+    var l = Object.assign({ id: U.uid('l'), memberId: mid, note: String(why || '').trim(), by: by }, L.countFix(led, total, used, at, M.waitUse(mid).map(function (s) { return s.id; })));
     S.ledger.push(l);
     DB.put('ledger', l).catch(function () { });
     liveMark(mid);
@@ -167,7 +185,7 @@
   // 횟수를 처음 적는다: 등록한 횟수와, 이 앱을 쓰기 전에 이미 진행한 횟수
   M.addPack = function (mid, packQty, doneQty) {
     if (!(packQty > 0)) return;
-    var done = Math.min(doneQty || 0, packQty);
+    var done = doneQty || 0;
     M.addLedger(mid, 'add', packQty, 'PT ' + packQty + '회 등록');
     if (done > 0) M.addLedger(mid, 'prior', -done, '이 앱 쓰기 전 ' + done + '회 진행');
   };
@@ -210,8 +228,7 @@
   M.deleteSession = function (sid) {
     var was = M.session(sid), used = S.ledger.some(function (l) { return l.sessionId === sid && l.type === 'use'; }), put = null;
     if (was && NG.CRM && used) NG.CRM.lesson(was, false);
-    S.ledger.filter(function (l) { return l.sessionId === sid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
-    S.ledger = S.ledger.filter(function (l) { return l.sessionId !== sid; });
+    dropUse(sid);
     S.sessions = S.sessions.filter(function (s) { return s.id !== sid; });
     delete dirty[sid];
     // 확정한 수업, 그리고 확정했다가 다시 고치던 수업(운동일지에 예전 내용이 올라가 있다)을 지우면 운동일지도 새로 올린다. 차감된 수업이면 회차가 바뀐다.
@@ -350,9 +367,7 @@
     return true;
   };
   M.unconfirm = function (s) {
-    var had = S.ledger.some(function (l) { return l.sessionId === s.id && l.type === 'use'; });
-    S.ledger.filter(function (l) { return l.sessionId === s.id && l.type === 'use'; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
-    S.ledger = S.ledger.filter(function (l) { return !(l.sessionId === s.id && l.type === 'use'); });
+    var had = dropUse(s.id);
     s.confirm = null; s.unAt = Date.now();   // 취소한 때: 다른 폰의 백업을 합칠 때 확인과 취소 가운데 나중 것을 따른다(logic.js 의 cfFrom)
     M.putSession(s);
     if (had) liveMark(s.memberId);
@@ -643,14 +658,17 @@
     r.sm = stayText(r.sm, f.sm); r.cd = stayText(r.cd, f.cd);
     ['cp', 'hw', 'hl'].forEach(function (k) { if (r[k]) r[k] = stay(r[k], f[k]); });
     if (r.np) { r.np = f.np ? { f: stayText(r.np.f, f.np.f), it: stay(r.np.it, f.np.it) } : null; if (r.np && !r.np.it.length && !r.np.f) r.np = null; }
-    r.no = r.no && f.no ? Math.min(r.no, f.no) : null;
   }
   // 지운 것을 page 에서 뺀다. 바뀌었으면(다시 올려야 하면) true
   M.logTrim = function (m) {
     var w = m.consentWas, made = !w.page, pg = w.page = w.page || pageOf(m, w.offAt), was = JSON.stringify(pg);
-    pg.ss = pg.ss.filter(function (x) {
+    pg.ss = pg.ss.filter(function (x, i) {
       var s = M.session(x.s), on = !!s && onPage(s);
-      if (x.u && !(s && deducted(s))) { x.u = 0; pg.h.used = Math.max(0, pg.h.used - 1); }
+      // 차감이 취소된 수업은 회차가 없어지고, 그 뒤에 한 수업들의 회차가 하나씩 당겨진다(ss 는 새것부터다). 그 뒤에 횟수를 고친 것은 여기에 옮기지 않는다
+      if (x.u && !(s && deducted(s))) {
+        x.u = 0; pg.h.used = Math.max(0, pg.h.used - 1); if (x.r) x.r.no = null;
+        pg.ss.slice(0, i).forEach(function (y) { if (y.u && y.r && y.r.no > 1) y.r.no -= 1; });
+      }
       if (on && x.r) trimRow(x, s);
       return on;
     });

@@ -451,7 +451,9 @@
       list.slice().reverse().map(function (r) { return '<tr><td>' + esc(r.date) + '</td><td>' + U.fnum(r.weight) + '</td><td>' + U.fnum(r.smm) + '</td><td>' + U.fnum(r.fatPct) + '</td><td><button class="link" data-act="inbodyForm" data-id="' + m.id + '" data-rid="' + r.id + '">수정</button></td></tr>'; }).join('') + '</tbody></table></div>';
     return html;
   }
-  function ledgerLabel(l) { return l.type === 'add' ? '등록' : l.type === 'use' ? '수업 차감' : l.type === 'prior' ? '이전 진행' : l.type === 'fix' ? '고침' : '정정'; }
+  function ledgerLabel(l) { return l.type === 'add' ? '등록' : l.type === 'use' ? '수업 차감' : l.type === 'prior' ? '이전 진행' : l.type === 'fix' ? '고침' : l.type === 'undo' ? '차감 취소' : '정정'; }
+  // 횟수 칸: 남은 횟수가 바뀐 만큼. 고친 줄은 고치기 앞뒤의 남은 횟수로, 고친 수에 들어 있던 수업의 취소는 +1 로 보인다
+  function ledgerQty(l) { var n = l.type === 'fix' && l.was && l.to ? l.to.r - l.was.r : l.type === 'undo' ? 1 : l.qty; return n > 0 ? '+' + n : l.type === 'fix' && !n ? '-' : n; }
   // 횟수를 고친 줄은 고치기 앞뒤의 수, 이유, 고친 사람을 함께 보인다
   function ledgerNote(l) {
     if (l.type !== 'fix' || !l.was || !l.to) return l.note || '';
@@ -522,7 +524,7 @@
     html += '<section class="card"><div class="card-h"><h2>인바디</h2><button class="btn ghost sm" data-act="inbodyForm" data-id="' + m.id + '">입력</button></div>' + inbodyHtml(m) + '</section>';
     html += '<section class="card"><div class="card-h"><h2>횟수 내역</h2><button class="btn ghost sm" data-act="ledgerForm" data-id="' + m.id + '">등록 추가</button></div>' +
       (led.length ? '<div class="tbl-wrap"><table class="tbl led"><thead><tr><th>일자</th><th>구분</th><th>횟수</th><th>내용</th></tr></thead><tbody>' + led.filter(function (l, i) { return i < 40 || l.type === 'fix'; }).map(function (l) {   // 고친 줄은 오래되어도 보인다
-        return '<tr><td>' + U.ymd(l.at) + '</td><td>' + ledgerLabel(l) + '</td><td>' + (l.qty > 0 ? '+' : '') + (l.type === 'fix' && !l.qty ? '-' : l.qty) + '</td><td>' + esc(ledgerNote(l)) + '</td></tr>';
+        return '<tr><td>' + U.ymd(l.at) + '</td><td>' + ledgerLabel(l) + '</td><td>' + ledgerQty(l) + '</td><td>' + esc(ledgerNote(l)) + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="empty">적은 횟수가 없습니다. 이 화면 위쪽의 “횟수 적기”에서 전체 등록 횟수와 이미 진행한 횟수를 적으세요.</p>') + '</section>';
     html += '<section class="card"><button class="link danger" data-act="delMember" data-id="' + m.id + '">이 회원과 모든 기록 삭제</button></section>';
     html += '</main>';

@@ -639,6 +639,23 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       same('n1', 20, 40, '다시 고침'); assert.deepStrictEqual(nos('n1'), [19, 20]);
       M.unconfirm(c); same('n1', 19, 40, '고친 뒤 취소'); M.confirm(c, 'trainer'); same('n1', 20, 40, '취소하고 다시'); assert.deepStrictEqual(nos('n1'), [19, 20]);
       M.addLedger('n1', 'add', 10, ''); same('n1', 20, 50, '고친 뒤 재등록'); }
+    // 고칠 때 아직 차감하지 않은 수업: 검토 중인 것과 확인 없이 확정한 것(옮긴 기록은 아니다). 빼고 적었으므로, 고치기 전에 끝난 수업이라도 확인하면 그때 더한다
+    { const w1 = lesson('w1', 'n1', 7, { status: 'draft' }), w2 = lesson('w2', 'n1', 8), w0 = lesson('w0', 'n1', 6, { imp: 1 }); assert.deepStrictEqual(M.waitUse('n1').map((s) => s.id), ['w2', 'w1']); assert.ok(w0.imp);
+      const x = M.fixCount('n1', 50, 22, '종이 일지와 맞춤'); assert.deepStrictEqual([x.w, x.k], [['w2', 'w1'], []]); same('n1', 22, 50, '빼고 적은 수'); assert.ok(w1.endAt < x.at);
+      M.confirm(w1, 'trainer'); same('n1', 23, 50, '알린 수업을 확인'); M.unconfirm(w1); same('n1', 22, 50, '그 확인을 취소'); assert.strictEqual(M.ledgerOf('n1').filter((l) => l.type === 'undo').length, 1, '앞에서 취소한 c 의 줄뿐이다'); M.confirm(w1, 'sign', 'x'); M.confirm(w2, 'trainer'); same('n1', 24, 50, '둘 다 확인'); assert.deepStrictEqual([b, c, w1, w2].map((s) => M.lessonNo(s).no), [21, 22, 23, 24]);
+      // 고친 수에 들어 있던 수업의 취소·삭제: 취소했다는 줄을 먼저 저장하고 차감 줄을 지운다. 다시 확인하면 되돌아온다
+      const put = DB.put, del = DB.del, log = []; DB.put = function (n, r) { log.push('put ' + n + ' ' + (r.type || '')); return put.apply(DB, arguments); }; DB.del = function (n, id) { log.push('del ' + n); return del.apply(DB, arguments); };
+      try { M.unconfirm(c); } finally { DB.put = put; DB.del = del; } same('n1', 23, 50, '들어 있던 수업을 취소'); assert.deepStrictEqual(log.slice(0, 2), ['put ledger undo', 'del ledger']);
+      const u = M.ledgerOf('n1').find((l) => l.type === 'undo' && l.fx === x.id); assert.deepStrictEqual([u.sessionId, u.qty, u.note], ['nc', 0, U.mdw(c.endAt) + ' 수업']); M.confirm(c, 'trainer'); same('n1', 24, 50, '다시 확인'); M.unconfirm(c); same('n1', 23, 50, '또 취소'); assert.strictEqual(M.ledgerOf('n1').filter((l) => l.type === 'undo' && l.fx === x.id).length, 1);
+      // 다른 폰의 자료로 그 차감 줄이 되돌아왔다가 다시 취소되어도, 취소했다는 줄은 하나다
+      S.ledger.push({ id: 'use_nc', memberId: 'n1', type: 'use', qty: -1, note: '', at: c.endAt, sessionId: 'nc' }); same('n1', 24, 50, '차감 줄이 되돌아왔다'); M.unconfirm(c); same('n1', 23, 50, '또 취소'); assert.strictEqual(M.ledgerOf('n1').filter((l) => l.type === 'undo' && l.fx === x.id).length, 1);
+      // 취소한 채로 다시 고치면 그 수업은 이제 빼고 적은 수업이다: 앞의 취소를 두 번 빼지 않고, 확인하면 더하고, 또 취소해도 줄을 남길 것이 없다
+      { const y = M.fixCount('n1', 50, 23, '다시 맞춤'); assert.deepStrictEqual(y.w, ['nc']); same('n1', 23, 50, '취소한 뒤 다시 고침'); M.confirm(c, 'trainer'); same('n1', 24, 50, '그 수업을 확인'); M.unconfirm(c); same('n1', 23, 50, '그 확인을 취소'); assert.ok(!M.ledgerOf('n1').some((l) => l.type === 'undo' && l.fx === y.id)); }
+      await M.deleteSession('nc'); same('n1', 23, 50, '취소한 수업을 삭제'); await M.deleteSession('nb'); same('n1', 22, 50, '들어 있던 수업을 삭제'); await M.deleteSession('w2'); same('n1', 21, 50, '고친 뒤에 확인한 수업을 삭제'); assert.deepStrictEqual(S.ledger.filter((l) => l.type === 'use').map((l) => l.sessionId), ['w1']);
+      // 저장하지 못해 빠진 차감 줄을 되살릴 때: 고친 뒤에 확인한 수업만 더한다(w1 은 끝난 때가 고친 때보다 앞이라 시각만으로는 알 수 없다)
+      const l0 = S.ledger.slice(), f = M.fixCount('n1', 50, 21, '다시 셈'); S.ledger = S.ledger.filter((l) => l.id !== 'use_w1'); w1.confirm.at = f.at - 5; M.ledAgain(); same('n1', 21, 50, '고치기 전에 확인한 수업'); S.ledger = S.ledger.filter((l) => l.id !== 'use_w1'); w1.confirm.at = f.at + 5; M.ledAgain(); same('n1', 22, 50, '고친 뒤에 확인한 수업'); S.ledger = l0; }
+    // 등록한 것보다 더 진행한 회원으로도 고칠 수 있다
+    S.members.push({ id: 'n5', name: '김회원' }); M.addPack('n5', 10, 12); assert.deepStrictEqual(M.pack('n5'), { total: 10, remain: -2, used: 12 }); M.fixCount('n5', 10, 13, '재등록 전'); assert.deepStrictEqual(M.pack('n5'), { total: 10, remain: -3, used: 13 });
     // 횟수를 처음 적을 때
     S.members.push({ id: 'n3', name: '김회원' }); M.addPack('n3', 30, 12); assert.deepStrictEqual([M.pack('n3'), M.ledgerOf('n3').map((l) => l.type).sort()], [{ total: 30, remain: 18, used: 12 }, ['add', 'prior']]);
     M.addPack('n4', 0, 5); assert.strictEqual(M.ledgerOf('n4').length, 0);
@@ -933,6 +950,15 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       a.summary = '첫 문장입니다. 둘째 문장입니다. 새로 쓴 문장입니다.'; a.entries[0].sets.push(set(20, 9)); a.next.items.push({ name: '데드리프트', part: '등', unit: 'rep', sets: 3, reps: 5, w: 60, note: '' }); a.homework += '\n새 과제';
       M.setNextPlan && (m.nextPlan = { focus: '새 계획', items: [] }); marks = 0; NG.Live.mark(m.id);
       assert.strictEqual(marks, 0, '빠질 것이 없으면 올리지 않는다'); assert.deepStrictEqual(M.livePayload(m.id), p0);
+      // 철회 뒤에 횟수를 고쳐도(잘못 적었다가 바로잡아도) 나가 있는 회차는 그대로다
+      M.fixCount(m.id, 30, 40, '잘못 적음'); M.fixCount(m.id, 30, 4, '바로잡음'); NG.Live.mark(m.id); assert.deepStrictEqual([marks, M.livePayload(m.id)], [0, p0]); assert.deepStrictEqual(p0.ss.map((x) => x.no), [3, 2, 1]);
+      M.fixCount(m.id, 30, 14, '다시'); NG.Live.mark(m.id); assert.deepStrictEqual([marks, M.livePayload(m.id)], [0, p0]);
+      // 차감을 취소한 수업은 회차가 없어지고 그 뒤에 한 수업만 하나씩 당겨진다. 다시 확인해도 늘지 않는다(나머지를 그대로 볼 수 있게 되돌려 놓는다)
+      { const w0 = JSON.stringify(m.consentWas); M.unconfirm(b); let q = M.livePayload(m.id); assert.deepStrictEqual([q.ss.map((x) => x.no), q.st.done], [[2, null, 1], 2]); M.confirm(b, 'trainer'); q = M.livePayload(m.id); assert.deepStrictEqual([q.ss.map((x) => x.no), q.st.done], [[2, null, 1], 2]); m.consentWas = JSON.parse(w0); marks = 0; }
+      // 이 앱을 쓰기 전에 진행한 것이 있는 회원: 철회 뒤에 진행을 더 작은 수로 고쳐도 나가 있는 회차는 따라 줄지 않는다
+      { const m2 = await M.addMember({ name: '이회원' }, 30, 10); m2.rid = 'testRid0123456789abcdefh'; m2.consent = { v: 3, rec: true, media: true, at: now - 30 * DAY };
+        const z = oldSession('z-a', m2.id, now - 4 * DAY, [entry('스쿼트', '하체', [set(20, 10)])], { confirm: null, no: null, tot: null }); S.sessions.push(z); M.confirm(z, 'trainer'); M.withdraw(m2); const z0 = M.livePayload(m2.id);
+        M.fixCount(m2.id, 30, 3, '적게'); marks = 0; NG.Live.mark(m2.id); assert.deepStrictEqual([z0.ss[0].no, M.lessonNo(z).no, marks, M.livePayload(m2.id)], [11, 3, 0, z0]); marks = 0; cut = 1; }
       // 지운 운동·글·사진·수업은 빠진다
       a.entries.splice(1, 1); a.summary = '첫 문장입니다.'; NG.Live.mark(m.id); let p = M.livePayload(m.id);
       assert.deepStrictEqual([marks, p.ss.length, p.ss[2].ex.map((x) => x[0]), p.ss[2].sm, p.ss[2].ex[0][2]], [1, 3, ['스쿼트'], '첫 문장입니다.', p0.ss[2].ex[0][2]]);
