@@ -638,7 +638,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       const now = Date.now; try { Date.now = () => x.at - 3 * DAY; const y = M.fixCount('n1', 40, 20, '다시 셈'); assert.ok(y.at > x.at, '폰의 시계가 뒤로 가 있어도 나중에 고친 것이 쓰인다'); } finally { Date.now = now; }
       same('n1', 20, 40, '다시 고침'); assert.deepStrictEqual(nos('n1'), [19, 20]);
       M.unconfirm(c); same('n1', 19, 40, '고친 뒤 취소'); M.confirm(c, 'trainer'); same('n1', 20, 40, '취소하고 다시'); assert.deepStrictEqual(nos('n1'), [19, 20]);
-      M.addLedger('n1', 'add', 10, ''); same('n1', 20, 50, '고친 뒤 재등록'); }
+      try { Date.now = () => x.at - 3 * DAY; M.addLedger('n1', 'add', 10, ''); } finally { Date.now = now; } same('n1', 20, 50, '고친 뒤 재등록: 폰의 시계가 뒤로 가 있어도 고친 뒤에 적은 줄이다'); }
     // 고칠 때 아직 차감하지 않은 수업: 검토 중인 것과 확인 없이 확정한 것(옮긴 기록은 아니다). 빼고 적었으므로, 고치기 전에 끝난 수업이라도 확인하면 그때 더한다
     { const w1 = lesson('w1', 'n1', 7, { status: 'draft' }), w2 = lesson('w2', 'n1', 8), w0 = lesson('w0', 'n1', 6, { imp: 1 }); assert.deepStrictEqual(M.waitUse('n1').map((s) => s.id), ['w2', 'w1']); assert.ok(w0.imp);
       const x = M.fixCount('n1', 50, 22, '종이 일지와 맞춤'); assert.deepStrictEqual([x.w, x.k], [['w2', 'w1'], []]); same('n1', 22, 50, '빼고 적은 수'); assert.ok(w1.endAt < x.at);
