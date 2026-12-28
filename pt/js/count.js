@@ -9,9 +9,9 @@
   var NG = g.NG = g.NG || {};
   var DB = NG.DB, M = NG.M, S = NG.S, U = NG.U;
   var st = null;        // 서버에서 들은 잠금 { on, at 들은 때 }. 이 값이 있으면 서버에 이 길이 있다
-  var q = [];           // 아직 보내지 못한 것(POST 본문 그대로), 앞에서부터 차례대로
+  var q = [];           // 아직 보내지 못한 것(POST 본문과, 그것을 만든 계정 u), 앞에서부터 차례대로
   var box = null;       // 대표 계정: 서버에 있는 요청 모두
-  var loaded = null, run = null, again = false, flying = null, timer = null, fails = 0, asked = 0, syncP = null;
+  var loaded = null, read = false, run = null, again = false, flying = null, timer = null, fails = 0, asked = 0, syncP = null, told = 0;
   var RETRY = [30000, 120000, 300000];                       // 보내지 못했을 때 다시 해 보는 간격
   var NEAR = 20000, OFTEN = 180000, RARE = 1800000;          // 서버에 묻는 간격: 앱으로 돌아왔을 때 · 기다리는 것이 있거나 대표 계정일 때 · 그 밖
 
@@ -21,12 +21,13 @@
       var p = loaded = Promise.all([DB.kvGet('cnt'), DB.kvGet('cntQ')]).then(function (v) {
         if (!st && v[0] && typeof v[0] === 'object') st = v[0];
         if (Array.isArray(v[1])) q = v[1].filter(function (x) { return x && x.op; }).concat(q);
+        read = true;
       });
       p.catch(function () { if (loaded === p) loaded = null; });
     }
     return loaded;
   }
-  function saveQ() { return load().then(function () { return DB.kvSet('cntQ', q); }).catch(function () { }); }
+  function saveQ() { return (read ? DB.kvSet('cntQ', q) : load().then(function () { return DB.kvSet('cntQ', q); })).catch(function () { }); }
   function base() { var c = g.APP_CONFIG || {}; return String(c.R2_WORKER_URL || '').replace(/\/+$/, ''); }
   function token() { return (NG.Auth && NG.Auth.token && NG.Auth.token()) || ''; }
   function admin() { return !!(NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin()); }
@@ -34,6 +35,9 @@
   function locked() { return ready() && !(st && st.on === false); }
   function waits() { return S.members.filter(function (m) { return m.cr && m.cr.st === 'wait'; }); }
   function queued(id) { return q.some(function (x) { return x.op === 'ask' && x.id === id; }); }
+  function who() { return (NG.Auth && NG.Auth.user && NG.Auth.user()) || ''; }
+  function mine(x) { return !x.u || x.u === who(); }   // 한 폰에서 계정을 바꿔 로그인해도, 보내지 못한 것은 그것을 만든 계정으로만 보낸다
+  function fixed(id) { return S.ledger.some(function (l) { return l.id === 'fix_' + id; }); }   // 이 요청대로 이 폰의 횟수를 고쳤는가
   function pair(p) { var n = function (v) { return Math.max(0, Math.round(Number(v) || 0)); }; return { t: n(p.t), u: n(p.u) }; }
 
   async function req(method, query, body) {
@@ -64,8 +68,8 @@
     }
     waits().forEach(function (m) {
       var c = m.cr, x = by[c.id];
-      if (!x) { if (all && !queued(c.id) && !admin()) { send(askOf(m)); later(500); } return; }
-      if (x.st === 'ok') { M.applyCount(m, x.auto ? 0 : x.dAt || Date.now()); w.ok.push(m); if (!x.done) { send({ op: 'done', id: x.id }); later(500); } }
+      if (!x) { if (all && !queued(c.id) && !admin() && (!c.by || c.by === who())) { send(askOf(m)); later(500); } return; }
+      if (x.st === 'ok') { if (!x.done) { send({ op: 'done', id: x.id }); later(500); } M.applyCount(m, x.auto ? 0 : x.dAt || Date.now()); w.ok.push(m); }   // 알림을 먼저 적어 둔다: 고치는 사이에 앱이 꺼져도 다음에 알리고 고친다
       else if (x.st === 'no') { c.st = 'no'; c.re = String(x.re || ''); M.putMember(m); w.no.push(m); }
       else if (x.st === 'cx') { delete m.cr; M.putMember(m); moved = true; }
     });
@@ -75,7 +79,12 @@
     var c = m.cr, r = c.row;
     return { op: 'ask', id: c.id, mkey: m.id, name: String(m.name || '').slice(0, 30), was: pair(r.was), to: pair(r.to), why: c.why, at: r.at };
   }
-  function send(it) { q.push(it); saveQ(); }
+  function send(it) { q.push(Object.assign({ u: who() }, it)); saveQ(); }
+  // 보낸 요청을 거둔다. 아직 보내지 못한 요청은 보내지 않되 거두었다고는 알린다: 요청은 닿았는데 답만 끊겼을 수 있다
+  function drop(id) {
+    q = q.filter(function (x) { return x === flying || x.op !== 'ask' || x.id !== id; });
+    send({ op: 'cancel', id: id }); later(300);
+  }
 
   // 모아 둔 것을 차례대로 보낸다. 끝까지 보냈거나 더 보낼 수 없으면 끝난다
   function flush() {
@@ -83,23 +92,24 @@
     return (run = go());
   }
   async function go() {
+    var it, r, skip = [], next = function () { return q.filter(function (x) { return mine(x) && skip.indexOf(x) < 0; })[0]; };
     try {
       await load();   // 여기서 반드시 한 번 쉰다: run 이 정해진 뒤에 끝난다
       do {
         again = false;
-        while (q.length && token() && ready() && !DB.frozen) {
-          var it = q[0], r; flying = it;
-          r = await req('POST', '', it); flying = null;
+        while (token() && ready() && !DB.frozen && (it = next())) {
+          flying = it; r = await req('POST', '', Object.assign({}, it, { u: undefined })); flying = null;
+          if (r.status === 429) { skip.push(it); later(RETRY[2]); continue; }   // 답을 기다리는 요청이 너무 많다: 나중에 다시 보내고, 뒤에 있는 것(거두기, 고쳤다는 알림)은 지금 보낸다
           if (!r.ok && !(r.status === 400 || r.status === 403 || r.status === 413)) {   // 연결이 안 되거나 서버가 바쁘거나 로그인이 풀렸다: 그대로 두고 나중에
             if (r.status === 404 || r.status === 405) gone(); else if (r.status !== 401) later(RETRY[Math.min(fails++, 2)]);
             return false;
           }
-          fails = 0; q.shift(); saveQ();
+          fails = 0; q.splice(q.indexOf(it), 1); saveQ();
           if (r.ok) take(r.j, it.op === 'ask' ? false : undefined);
           else if (it.op === 'ask') waits().forEach(function (m) { if (m.cr.id === it.id) { m.cr.st = 'bad'; M.putMember(m); } });
         }
       } while (again);
-      return !q.length;
+      return !q.some(mine);
     } catch (e) { return false; }
     finally { flying = null; run = null; }
   }
@@ -116,16 +126,16 @@
       if (!ready() && NG.AI && NG.AI.capsLoad) await NG.AI.capsLoad(false);
       if (!ready() || !token() || DB.frozen || !base()) return false;
       await flush();
-      var ids = waits().map(function (m) { return m.cr.id; }), r = await req('GET', admin() || !ids.length ? '' : '?ids=' + ids.map(encodeURIComponent).join(','));
+      var n = told, ids = waits().map(function (m) { return m.cr.id; }), r = await req('GET', admin() || !ids.length ? '' : '?ids=' + ids.map(encodeURIComponent).join(','));
       if (!r.ok) { if (r.status === 404 || r.status === 405) gone(); return false; }
-      take(r.j, true);
+      if (n === told) take(r.j, true);   // 묻는 사이에 대표가 누른 것의 답이 왔으면, 이 답은 누르기 전의 것이다
       return true;
     })().catch(function () { return false; });
     return syncP.then(function (v) { syncP = null; return v; });
   }
 
   // 대표 계정이 누른 것: 바로 보내고 되었는지 돌려준다(모아 두지 않는다)
-  async function tell(body) { var r = await req('POST', '', body); if (r.ok) take(r.j, false); return r.ok; }
+  async function tell(body) { var r = await req('POST', '', body); if (r.ok) { told++; take(r.j, false); } return r.ok; }
 
   var Cnt = NG.Cnt = {
     onChange: null,   // app.js 가 단다. { ok: 횟수가 바뀐 회원들, no: 거절된 회원들, fresh: 새로 들어온 요청 수(대표), lock: 잠금이 바뀌었는가 }
@@ -137,40 +147,39 @@
     look: function (back) {
       if (!S.ready || M.live() || (g.navigator && navigator.onLine === false) || (g.document && document.visibilityState === 'hidden')) return;
       var t = Date.now() - asked;
-      if (t > (back ? NEAR : q.length || waits().length || admin() ? OFTEN : RARE)) sync();
+      if (t > (!ready() ? RARE : back ? NEAR : q.length || waits().length || admin() ? OFTEN : RARE)) sync();   // 승인 길이 없는 서버면 새 서버가 되었는지만 드물게 본다
     },
-    // 횟수를 고쳐 달라고 요청한다 → 'ok' 바로 고쳤다(잠금이 풀려 있다) · 'wait' 대표의 답을 기다린다 · 'off' 아직 보내지 못했다 · 'bad' 서버가 받지 않았다
+    // 횟수를 고쳐 달라고 요청한다 → 'ok' 바로 고쳤다(잠금이 풀려 있다) · 'wait' 대표의 답을 기다린다 · 'off' 아직 보내지 못했다 · 'bad' 서버가 받지 않았다 · '' 보내는 사이에 거두었거나 다시 요청했다
     ask: async function (m, total, used, why) {
       Cnt.cancel(m);
       var id = M.askCount(m.id, total, used, why).id;
       send(askOf(m)); await flush();
-      return !m.cr || m.cr.id !== id ? 'ok' : m.cr.st !== 'wait' ? m.cr.st : queued(id) ? 'off' : 'wait';
+      return fixed(id) ? 'ok' : !m.cr || m.cr.id !== id ? '' : m.cr.st !== 'wait' ? m.cr.st : queued(id) ? 'off' : 'wait';
     },
     // 기다리는 요청을 거두거나, 거절된 요청을 치운다
     cancel: function (m) {
       var c = m && m.cr; if (!c) return;
       delete m.cr; M.putMember(m);
-      if (c.st !== 'wait') return;
-      var at = q.findIndex(function (x) { return x.op === 'ask' && x.id === c.id; });
-      if (at >= 0 && q[at] !== flying) { q.splice(at, 1); saveQ(); return; }   // 아직 보내지 않았다
-      send({ op: 'cancel', id: c.id }); later(300);
+      if (c.st === 'wait') drop(c.id);
     },
-    // 횟수가 달라진 일을 적어 보낸다. k = add 등록 추가 · undo 차감 취소 · conf 서명도 녹음도 없이 확인 · reg 처음 적은 횟수 · del 회원 삭제 · fix 바로 고침 · imp 백업 파일로 바뀜
+    // 횟수가 달라진 일을 적어 보낸다. k = add 등록 추가 · undo 차감 취소 · conf 서명도 녹음도 없이 확인 · reg 처음 적은 횟수 · del 회원 삭제 · fix 바로 고침 · imp 백업 파일로 바뀜 · crm CRM 의 횟수에 맞춤
     log: function (k, m, o) {
       if (!ready() || !m || m.sample) return;
       var it = Object.assign({ id: U.uid('e'), k: k, mkey: m.id, name: String(m.name || '').slice(0, 30), at: Date.now() }, o), last = q[q.length - 1];
       ['was', 'to'].forEach(function (x) { if (it[x]) it[x] = pair(it[x]); });
       if (it.why) it.why = String(it.why).slice(0, 60);
-      if (last && last.op === 'log' && last !== flying && last.items.length < 20 && JSON.stringify(last).length < 2200) { last.items.push(it); saveQ(); } else send({ op: 'log', items: [it] });   // 서버는 한 번에 스무 줄, 8KB 까지 받는다
+      if (last && last.op === 'log' && last !== flying && mine(last) && last.items.length < 20 && JSON.stringify(last).length < 2200) { last.items.push(it); saveQ(); } else send({ op: 'log', items: [it] });   // 서버는 한 번에 스무 줄, 8KB 까지 받는다
       later(1500);
     },
-    // 자료를 통째로 바꾸거나 합치기 전에 부르고, 끝난 뒤 돌려받은 함수를 부르면 횟수가 달라지거나 없어진 회원을 적는다
+    // 자료를 통째로 바꾸거나 합치기 전에 부르고, 끝난 뒤 돌려받은 함수를 부르면 횟수가 달라지거나 없어진 회원을 적고, 바꾼 자료에 없는 요청은 거둔다(승인해도 고칠 회원이 없다)
     watch: function () {
-      var l = S.members.map(function (m) { return { m: m, n: Cnt.now(m.id) }; }).filter(function (x) { return x.n.t || x.n.u; });
+      var l = S.members.map(function (m) { return { m: m, n: Cnt.now(m.id), cr: m.cr }; });
       return function () {
         l.forEach(function (x) {
-          var b = Cnt.now(x.m.id);
-          if (!M.member(x.m.id)) Cnt.log('del', x.m, { was: x.n }); else if (x.n.t !== b.t || x.n.u !== b.u) Cnt.log('imp', x.m, { was: x.n, to: b });
+          var b = Cnt.now(x.m.id), m = M.member(x.m.id), c = x.cr;
+          if (c && c.st === 'wait' && !(m && m.cr && m.cr.id === c.id) && !fixed(c.id)) drop(c.id);
+          if (!x.n.t && !x.n.u) return;
+          if (!m) Cnt.log('del', x.m, { was: x.n }); else if (x.n.t !== b.t || x.n.u !== b.u) Cnt.log('imp', x.m, { was: x.n, to: b });
         });
       };
     },

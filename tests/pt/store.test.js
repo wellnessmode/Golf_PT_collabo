@@ -781,6 +781,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert.deepStrictEqual(pick(carry({ rid: 'B', ridSharedAt: at + 6 }, {})), [0, 0, 'B', at + 6], '파일을 만든 뒤에 처음 보낸 주소');
       assert.deepStrictEqual([carry({ ridOffAt: at - 5 }, { rid: 'A', ridSharedAt: at - 1 }).rid, carry({ rid: 'A', ridSharedAt: at - 9 }, { ridOffAt: at - 3 }).rid, carry({}, { rid: 'A' }).rid, carry(null, { rid: 'A' }).rid], ['A', undefined, 'A', 'A'], '파일이 더 새것이면 파일대로');
       assert.deepStrictEqual([carry({ noMedia: { at: at + 1 } }, {}).noMedia, carry({ noMedia: { at: at - 1 } }, {}).noMedia], [{ at: at + 1 }, undefined]);
+      const cr = (t, st) => ({ id: 'c_' + t, st: st || 'wait', row: { at: t } }), crOf = (a, b) => (carry({ cr: a }, b ? { cr: b } : {}).cr || {}).id; assert.deepStrictEqual([crOf(cr(at + 1)), crOf(cr(at - 1)), crOf(cr(at + 1, 'no')), crOf(cr(at + 1), cr(7)), crOf(cr(at + 1), cr(at + 2))], ['c_' + (at + 1), undefined, undefined, 'c_' + (at + 1), 'c_' + (at + 2)], '파일을 만든 뒤에 보낸 횟수 요청은 답을 마저 받는다. 파일에도 요청이 있으면 나중 것');
       reset(); ok('백업 가져오기: 철회한 동의와 끈 주소는 되살아나지 않는다');
 
       // 올리는 사이에 지운 사진은 서버에 남지 않는다. 올리는 사이에 찍은 사진은 이어서 올린다.
@@ -990,6 +991,16 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       const o = await kAll.call(DB, 'crmOut'); assert.deepStrictEqual([Object.keys(o).sort(), o.s_new.body.used, o.s_new.body.lesson_no, CRM.pendingCount()], [['s_new', 's_old'], true, 4, 2]);
     } finally { DB.kvGet = kAll; delete NG.CRM; reset(); }
     ok('CRM: 저장해 둔 목록을 읽기 전에 생긴 차감도 함께 남는다');
+
+    // CRM 의 등록 횟수에 맞추면 그 일을 기록으로 보낸다(대표가 본다). 이미 같으면 보내지 않는다
+    const f0 = globalThis.fetch, c0 = NG.Cnt, logs = []; let total = 35; await DB.kvSet('crmOut', {}); await DB.kvSet('crm', { url: 'https://crm.test', key: 'k' });
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ total, used: 3, remaining: total - 3 }) }); NG.Cnt = { log: (k, m, o) => { logs.push([k, m.id, o]); }, now: (id) => { const p = M.pack(id); return { t: p.total, u: p.used }; } };
+    try {
+      delete require.cache[require.resolve(P + 'crm.js')]; require(P + 'crm.js'); const CRM = NG.CRM; S.ready = true; S.members.push({ id: 'c1', name: '김회원', crmId: 'C-1' }); M.addPack('c1', 30, 3);
+      await CRM.pull('c1', true); await CRM.pull('c1', true); assert.deepStrictEqual([logs, M.pack('c1').total], [[['crm', 'c1', { was: { t: 30, u: 3 }, to: { t: 35, u: 3 } }]], 35]);
+      delete NG.Cnt; total = 20; await CRM.pull('c1', true); assert.strictEqual(M.pack('c1').total, 20, '기록하는 파일이 없어도 맞춘다');
+    } finally { globalThis.fetch = f0; if (c0) NG.Cnt = c0; else delete NG.Cnt; delete NG.CRM; await DB.kvSet('crm', { url: '', key: '' }); reset(); }
+    ok('CRM: 등록 횟수를 맞추면 한 번만 기록한다');
 
     // 저장소 하나를 읽지 못하면 던지고, 들고 있던 자료는 하나도 바꾸지 않는다(빈 목록으로 보거나 새것과 옛것을 섞지 않는다)
     reset(); const all0 = DB.all; S.members.push({ id: 'keep', name: '김회원' }); S.ready = true;

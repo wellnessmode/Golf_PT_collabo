@@ -10,7 +10,7 @@ const opt = (o) => Object.assign({ mode: 'scribe', channel: 'chromium', ctx: { s
 // 앱을 열기 전에 부른다. keys = 이 폰의 알림 열쇠 { p256dh, auth }(base64url)
 async function install(t, keys) {
   // 시험에서는 흉내 서버가 앱과 같은 주소라 서비스 워커가 GET 요청을 머리말 없이 다시 보낸다(진짜 저장 서버는 주소가 달라 그대로 지나간다)
-  t.okNet.push(['/pt-ib', 401]);
+  t.okNet.push(['/pt-ib', 401], ['/pt-count', 401]);
   await t.ctx.addInitScript((a) => {
     window.__did = []; const did = (x) => window.__did.push(x);
     // 맡겨 보내는 것(sendBeacon)도 흉내 서버로 돌린다

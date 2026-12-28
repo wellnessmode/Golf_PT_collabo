@@ -140,9 +140,10 @@
   };
 
   M.addLedger = function (mid, type, qty, note, sessionId, at) {
-    var l = { id: (type === 'use' && sessionId) ? 'use_' + sessionId : U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() }, f = L.lastFix(M.ledgerOf(mid));
+    var l = { id: (type === 'use' && sessionId) ? 'use_' + sessionId : U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() }, f = L.lastFix(M.ledgerOf(mid)), c = (M.member(mid) || {}).cr;
     if (sessionId) l.sessionId = sessionId;
     if (f) l.fx = f.id;   // 횟수를 고친 뒤에 적은 줄이다: 차감 줄의 시각은 수업이 끝난 때라서 고친 때보다 앞설 수 있다
+    if (c) l.cq = 'fix_' + c.id;   // 승인을 기다리는 사이에 적은 줄이다: 승인되면 적은 수에 더해진다
     S.ledger.push(l);
     DB.put('ledger', l).catch(function () { });
     liveMark(mid);
@@ -159,7 +160,7 @@
     cut.forEach(function (l) {
       var m = M.member(l.memberId), c = m && m.cr;
       undo(l);
-      if (c && c.st === 'wait' && !L.afterFix(Object.assign({ id: 'fix_' + c.id }, c.row), l)) { c.un.push(l); M.putMember(m); }   // 승인을 기다리는 수에도 들어 있다: 승인되면 그때 하나 뺀다
+      if (c) { c.un.push(l); M.putMember(m); }   // 승인을 기다리는 수에도 들어 있던 수업이면 승인될 때 하나 뺀다(M.applyCount)
       DB.del('ledger', l.id).catch(function () { });
     });
     S.ledger = S.ledger.filter(function (l) { return cut.indexOf(l) < 0; });
@@ -172,14 +173,15 @@
   };
   // 횟수 고치기: 전체 등록 횟수와 진행한 회차를 맞는 수로 바꾼다. 앞의 줄은 지우지 않고, 고치기 앞뒤의 수·이유·고친 사람을 한 줄로 남긴다.
   // 마지막에 고친 줄이 쓰이므로(L.packInfo), 폰의 시계가 뒤로 간 때에도 앞서 고친 줄보다 나중 시각으로 적는다
-  M.fixCount = function (mid, total, used, why) { return putFix(U.uid('l'), mid, why, fixRow(mid, total, used)); };
+  M.fixCount = function (mid, total, used, why) { return putFix(U.uid('l'), mid, why, me(), fixRow(mid, total, used)); };
+  function me() { return (NG.Auth && NG.Auth.user && NG.Auth.user()) || S.set.trainer || ''; }
   function fixRow(mid, total, used) {
     var led = M.ledgerOf(mid), at = Date.now();
     led.forEach(function (l) { if (l.type === 'fix' && l.at >= at) at = l.at + 1; });
     return L.countFix(led, total, used, at, M.waitUse(mid).map(function (s) { return s.id; }));
   }
-  function putFix(id, mid, why, row, ok) {
-    var l = Object.assign({ id: id, memberId: mid, note: String(why || '').trim(), by: (NG.Auth && NG.Auth.user && NG.Auth.user()) || S.set.trainer || '' }, row);
+  function putFix(id, mid, why, by, row, ok) {
+    var l = Object.assign({ id: id, memberId: mid, note: String(why || '').trim(), by: by }, row);
     if (ok) l.ok = ok;   // 대표가 승인한 때
     S.ledger.push(l);
     DB.put('ledger', l).catch(function () { });
@@ -187,18 +189,23 @@
     return l;
   }
   // 횟수 승인(count.js): 바로 고치지 않고 회원에 적어 둔다. 대표가 승인하면 M.applyCount 가 요청한 때의 맞는 수로 넣고, 요청한 뒤에 한 수업과 등록은 거기에 더해진다
-  // m.cr = { id, why, row: 고치는 줄의 내용(at = 요청한 때), un: 기다리는 사이에 취소한 수업의 차감 줄, st: 'wait' 기다림 · 'no' 거절됨, re: 거절한 이유 }
+  // m.cr = { id, why, by: 요청한 사람, row: 고치는 줄의 내용(at = 요청한 때), un: 요청한 뒤에 취소한 수업의 차감 줄, st: 'wait' 기다림 · 'no' 거절됨 · 'bad' 서버가 받지 않음, re: 거절한 이유 }
   M.askCount = function (mid, total, used, why) {
     var m = M.member(mid);
-    m.cr = { id: U.uid('c'), why: String(why || '').trim(), row: fixRow(mid, total, used), un: [], st: 'wait' };
+    m.cr = { id: U.uid('c'), why: String(why || '').trim(), by: me(), row: fixRow(mid, total, used), un: [], st: 'wait' };
     M.putMember(m);
     return m.cr;
   };
+  // 이 요청이 지금 승인되면 될 횟수 { t, u }: 요청한 뒤에 한 수업·등록·취소까지 셈한 수. 다시 요청할 때 이 수를 먼저 적어 둔다
+  M.crNow = function (m) {
+    var c = m.cr, led = M.ledgerOf(m.id).concat(Object.assign({ id: 'fix_' + c.id, memberId: m.id }, c.row));
+    var p = L.packInfo(led.concat(c.un.map(function (l) { return L.undoRow(led, l, 0); }).filter(Boolean)));
+    return { t: p.total, u: p.used };
+  };
   M.applyCount = function (m, ok) {
     var c = m.cr, id = 'fix_' + c.id;
-    if (!S.ledger.some(function (l) { return l.id === id; })) putFix(id, m.id, c.why, c.row, ok);
-    // 취소한 뒤에 다시 확인한 수업은 요청한 수에 든 그대로다
-    if (L.lastFix(M.ledgerOf(m.id)).id === id) c.un.forEach(function (l) { if (!S.ledger.some(function (x) { return x.type === 'use' && x.sessionId === l.sessionId; })) undo(l); });
+    if (!S.ledger.some(function (l) { return l.id === id; })) putFix(id, m.id, c.why, c.by, c.row, ok);
+    if (L.lastFix(M.ledgerOf(m.id)).id === id) c.un.forEach(undo);   // 취소한 뒤에 다시 확인한 수업은 새 차감 줄이 도로 하나를 더한다
     delete m.cr; M.putMember(m);
   };
   M.addMember = function (d, packQty, doneQty) {
@@ -319,7 +326,7 @@
         ['rid', 'ridSharedAt', 'ridUp', 'ridErr', 'ridOffAt'].forEach(function (k) { if (c[k] === undefined) delete r[k]; else r[k] = c[k]; });
       }
       if (c.noMedia && !r.noMedia && c.noMedia.at > at) r.noMedia = c.noMedia;
-      if (c.cr && c.cr.st === 'wait' && c.cr.row.at > at && !r.cr) r.cr = c.cr;   // 파일을 만든 뒤에 보낸 횟수 요청: 대표의 답을 마저 받는다
+      if (c.cr && c.cr.st === 'wait' && c.cr.row.at > at && !(r.cr && r.cr.row.at >= c.cr.row.at)) r.cr = c.cr;   // 파일을 만든 뒤에 보낸 횟수 요청: 대표의 답을 마저 받는다
     });
   };
   // ---- AI에 보내는 글에서 회원 이름 가리기 ----

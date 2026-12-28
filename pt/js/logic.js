@@ -348,11 +348,11 @@
   L.lastFix = function (ledger) {
     return (ledger || []).reduce(function (f, l) { return l && l.type === 'fix' && l.to && (!f || l.at > f.at || (l.at === f.at && String(l.id) > String(f.id))) ? l : f; }, null);
   };
-  // 횟수를 고칠 때 적은 수는 그때의 맞는 수이므로, 그 뒤에 생긴 줄만 더한다: 고친 뒤 이 앱이 적은 줄(fx), 시각이 더 나중인 줄(그때 이미 있던 줄 k 는 빼고), 빼고 적으라고 알린 수업(w)의 차감.
+  // 횟수를 고칠 때 적은 수는 그때의 맞는 수이므로, 그 뒤에 생긴 줄만 더한다: 고친 뒤 이 앱이 적은 줄(fx, 승인을 기다리는 사이에 적은 줄은 cq), 시각이 더 나중인 줄(그때 이미 있던 줄 k 는 빼고), 빼고 적으라고 알린 수업(w)의 차감.
   // 나머지 줄은 적은 수에 이미 들어 있다. 그래서 다른 폰의 자료를 합쳐 앞의 수업이 더 들어와도, 두 폰에서 저마다 고쳤어도 고친 수가 부풀지 않는다
   L.afterFix = function (f, l) {
     if (l.sessionId && (f.w || []).indexOf(l.sessionId) >= 0) return l.type !== 'undo';
-    return l.fx === f.id || (l.at > f.at && (f.k || []).indexOf(l.id) < 0);
+    return l.fx === f.id || l.cq === f.id || (l.at > f.at && (f.k || []).indexOf(l.id) < 0);
   };
   // 고친 수에 들어 있던 수업의 차감 줄(l)을 지울 때 함께 남길 줄. 들어 있지 않던 수업이면 null(차감 줄을 지우는 것으로 충분하다)
   L.undoRow = function (ledger, l, at) {
@@ -3369,6 +3369,25 @@
       if (u && u.at > f.at && !has[u.id]) { has[u.id] = 1; put.push(u); if (!inCur[l.sessionId]) st.lDel++; }
     });
   }
+  // 대표의 승인을 기다리는 횟수 요청(m.cr)
+  // · 파일에만 있으면 이 기기의 회원에도 적는다. 이미 고친 요청이면 적지 않고, 거절을 들은 요청은 그대로 둔다
+  // · 요청한 뒤에 어느 폰에서 취소한 수업의 차감 줄을 요청에 적어 둔다: 승인될 때 하나씩 빠진다(store.js 의 M.applyCount)
+  function crMerge(cur, inc, put, del, ses) {
+    var use = function (l) { return l && l.type === 'use' && l.sessionId; };
+    var all = (cur.ledger || []).concat(put.ledger).filter(function (l) { return l && del.indexOf(l.id) < 0; }), left = {};
+    all.filter(use).forEach(function (l) { left[l.sessionId] = 1; });
+    (cur.members || []).forEach(function (h) {
+      var m = (inc.members || []).filter(function (x) { return x && x.id === h.id; })[0], a = h.cr, b = m && m.cr && m.cr.st === 'wait' ? m.cr : null, c = a || b; if (!m || !c) return;
+      if (all.some(function (l) { return l.id === 'fix_' + c.id; })) return;
+      var un = c.un.slice(), add = function (l) { if (!un.some(function (x) { return x.sessionId === l.sessionId && x.cq === l.cq; })) un.push(l); };   // cq: 두 폰에서 저마다 확인한 수업이면 요청 앞의 차감과 뒤의 차감을 가린다
+      if (a && b && a.id === b.id) b.un.forEach(add);
+      (cur.ledger || []).concat(inc.ledger || []).forEach(function (l) {
+        var s = use(l) && l.memberId === h.id && !left[l.sessionId] && ses(l.sessionId);
+        if (s && (s.unAt || s.updatedAt || 0) > c.row.at) add(l);
+      });
+      if (!a || un.length > c.un.length) put.members.push(Object.assign({}, h, { cr: Object.assign({}, c, { un: un }) }));
+    });
+  }
   L.mergeDump = function (cur, inc, opt) {
     opt = opt || {}; cur = cur || {}; inc = inc || {};
     var put = { members: [], sessions: [], inbody: [], ledger: [] }, del = { ledger: [] };
@@ -3433,11 +3452,7 @@
         if (l.type === 'use' && l.sessionId && fin[l.sessionId] && !fin[l.sessionId].confirm) { del.ledger.push(l.id); st.lDel++; }
       });
       fixMerge(cur.ledger || [], inc.ledger || [], put.ledger, del.ledger, function (id) { return fin[id] || sById[id]; }, st);
-      // 대표의 승인을 기다리는 횟수 요청(m.cr): 파일에만 있으면 이 기기의 회원에도 적는다. 이미 고친 요청이면 적지 않는다
-      (inc.members || []).forEach(function (m) {
-        var h = m && m.cr && m.cr.st === 'wait' && (cur.members || []).filter(function (x) { return x.id === m.id; })[0];
-        if (h && !h.cr && !lById['fix_' + m.cr.id]) put.members.push(Object.assign({}, h, { cr: m.cr }));
-      });
+      crMerge(cur, inc, put, del.ledger, function (id) { return fin[id] || sById[id]; });
     }
     return { put: put, del: del, stat: st };
   };

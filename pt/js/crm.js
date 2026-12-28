@@ -132,7 +132,10 @@
       if (!r.ok || !d || typeof d !== 'object' || !isFinite(d.total)) { m.crm = Object.assign({}, m.crm || {}, { err: why(r.ok ? 422 : r.status), at: Date.now() }); M.putMember(m); return m.crm; }
       var total = Math.max(0, Math.min(10000, Math.round(+d.total))), used = isFinite(d.used) ? Math.round(+d.used) : null, remain = isFinite(d.remaining) ? Math.round(+d.remaining) : null;
       var p = M.pack(mid);
-      if (total !== p.total) M.addLedger(mid, 'add', total - p.total, 'CRM 등록 횟수에 맞춤(' + p.total + '→' + total + ')');
+      if (total !== p.total) {
+        M.addLedger(mid, 'add', total - p.total, 'CRM 등록 횟수에 맞춤(' + p.total + '→' + total + ')');
+        if (NG.Cnt) NG.Cnt.log('crm', m, { was: { t: p.total, u: p.used }, to: NG.Cnt.now(mid) });   // 대표가 한자리에서 본다(count.js)
+      }
       m.crm = { total: total, used: used, remain: remain, at: Date.now() };
       M.putMember(m);
       return m.crm;

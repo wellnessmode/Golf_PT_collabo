@@ -53,7 +53,7 @@ require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.r
   step('지난달 기록을 이어 본다. 연결이 안 되면 다시 누를 수 있다');
   const ym = await boss.page.evaluate(() => [window.NG.Cnt.ym(), window.NG.Cnt.ym(1), window.NG.Cnt.ym(12)]), kst = (b) => { const x = new Date(Date.now() + 32400000), n = x.getUTCFullYear() * 12 + x.getUTCMonth() - b; return Math.floor(n / 12) + String(n % 12 + 1).padStart(2, '0'); }; eq(ym, [kst(0), kst(1), kst(12)], '한국시간의 달');
   await bucket.put('__meta/ptcount/log/' + ym[1] + '.json', JSON.stringify({ log: [{ id: 'old1', k: 'add', u: '선생님', mk: 'm_q', n: '강회원', at: now - 40 * D.DAY, rv: now - 40 * D.DAY, q: 20, to: { t: 40, u: 12 } }] })); eq(await boss.text('[data-act="cntMore"]'), Number(ym[1].slice(4)) + '월 기록 보기');
-  await boss.act('cntMore').click(); await has(/강회원/); eq([(await rows()).pop(), (await rows()).length], ['강회원 | 등록 추가 · +20회 · 전체 40회, 진행 12회', 13]);
+  await boss.page.evaluate(() => Promise.all([window.NG.A.cntMore(), window.NG.A.cntMore()])); await has(/강회원/); eq([(await rows()).pop(), (await rows()).length, await boss.text('[data-act="cntMore"]')], ['강회원 | 등록 추가 · +20회 · 전체 40회, 진행 12회', 13, Number(kst(2).slice(4)) + '월 기록 보기'], '두 번 눌러도 한 달만 더 보인다');
 
   step('회원 한 명의 기록을 서버에서 지운다. 기다리는 요청은 남는다');
   await boss.page.locator('[data-act="cntRow"]').filter({ hasText: '박회원' }).first().click(); await boss.sheetAct('cntWipe').click(); await boss.sheet(/이 회원의 이름과 횟수 기록을 저장 서버에서 모두 지웁니다/); await boss.sheetAct('confirmOk').click(); await boss.toast(/지웠습니다/); await boss.sleep(300);

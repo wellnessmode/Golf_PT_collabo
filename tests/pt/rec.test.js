@@ -505,14 +505,14 @@ test('저장소: 다시 맺지 못해도 임시 저장으로 넘어가지 않고
   F.hang = true; await assert.rejects(F.run(F.DB.put('audio', { id: 'a4' }))); assert.strictEqual(F.DB.failing, true); F.hang = false; await F.run(F.DB.put('audio', { id: 'a4' })); assert.strictEqual(F.DB.failing, true, 'a3 은 아직 저장되지 않았다'); await F.run(F.DB.put('audio', { id: 'a3' })); assert.strictEqual(F.DB.failing, false);
 });
 test('저장소: 백업을 되돌려도 이 기기의 값과, 이 폰에서 아직 올라가기를 기다리는 사진은 남는다', async () => {
-  const dump = () => ({ app: 'ngpt', data: { members: [{ id: 'm_new' }], kv: [{ key: 'settings', val: 2 }, { key: 'budget', val: 99 }, { key: 'mq:here', val: '파일의 것' }, null] } }), stay = (k) => k === 'mq:here' || k === 'mq:full';
-  const left = async (F) => [(await F.run(F.DB.all('kv'))).map((x) => [x.key, x.val]).sort(), (await F.run(F.DB.all('members'))).map((x) => x.id)], set = async (F) => { await F.run(F.DB.put('members', { id: 'm_old' })); for (const k of ['settings', 'budget', 'mq:here', 'mq:none', 'x']) await F.run(F.DB.kvSet(k, 1)); };
-  const want = [[['budget', 1], ['mq:here', 1], ['settings', 2]], ['m_new']];
-  const F = idb(); await set(F); await F.run(F.DB.importAll(dump(), stay)); assert.deepStrictEqual(await left(F), want); await set(F); await F.run(F.DB.importAll(dump())); assert.deepStrictEqual(await left(F), [[['budget', 1], ['settings', 2]], ['m_new']], '남기라고 하지 않은 사진은 지운다');
+  const dump = () => ({ app: 'ngpt', data: { members: [{ id: 'm_new' }], kv: [{ key: 'settings', val: 2 }, { key: 'budget', val: 99 }, { key: 'cntQ', val: 99 }, { key: 'mq:here', val: '파일의 것' }, null] } }), stay = (k) => k === 'mq:here' || k === 'mq:full';
+  const left = async (F) => [(await F.run(F.DB.all('kv'))).map((x) => [x.key, x.val]).sort(), (await F.run(F.DB.all('members'))).map((x) => x.id)], set = async (F) => { await F.run(F.DB.put('members', { id: 'm_old' })); for (const k of ['settings', 'budget', 'cnt', 'cntQ', 'mq:here', 'mq:none', 'x']) await F.run(F.DB.kvSet(k, 1)); };
+  const want = [[['budget', 1], ['cnt', 1], ['cntQ', 1], ['mq:here', 1], ['settings', 2]], ['m_new']];
+  const F = idb(); await set(F); await F.run(F.DB.importAll(dump(), stay)); assert.deepStrictEqual(await left(F), want); await set(F); await F.run(F.DB.importAll(dump())); assert.deepStrictEqual(await left(F), [[['budget', 1], ['cnt', 1], ['cntQ', 1], ['settings', 2]], ['m_new']], '남기라고 하지 않은 사진은 지운다');
   // 폰이 꽉 차 저장하지 못한 사진도 남아, 자리가 나면 들어간다. 되돌리기 전 자료의 못 쓴 줄은 되살아나지 않는다
   const G2 = idb(), no = (p) => assert.rejects(G2.run(p)); await set(G2); G2.putFail = 'QuotaExceededError'; await no(G2.DB.kvSet('mq:full', 7)); await no(G2.DB.kvSet('mq:gone', 7)); await no(G2.DB.put('members', { id: 'm_late' })); G2.putFail = '';
-  await G2.run(G2.DB.importAll(dump(), stay)); await adv(6000); assert.deepStrictEqual(await left(G2), [[['budget', 1], ['mq:full', 7], ['mq:here', 1], ['settings', 2]], ['m_new']]);
-  await G2.run(G2.DB.wipe()); assert.deepStrictEqual(await left(G2), [[['budget', 1]], []], '모두 지우면 사진도 지운다');
+  await G2.run(G2.DB.importAll(dump(), stay)); await adv(6000); assert.deepStrictEqual(await left(G2), [[['budget', 1], ['cnt', 1], ['cntQ', 1], ['mq:full', 7], ['mq:here', 1], ['settings', 2]], ['m_new']]);
+  await G2.run(G2.DB.wipe()); assert.deepStrictEqual(await left(G2), [[['budget', 1], ['cnt', 1], ['cntQ', 1]], []], '모두 지우면 사진도 지운다');
   const M = idb(); M.openFail = true; await set(M); assert.strictEqual(M.DB.memOnly, true); await M.run(M.DB.importAll(dump(), stay)); assert.deepStrictEqual(await left(M), want, '저장소를 열지 못해 임시로 쓰는 중에도 같다');
 });
 test('저장소: 못 쓴 것은 모두 저장될 때까지 5초마다 다시 쓰고, 그동안 failing 이 켜져 있다', async () => {

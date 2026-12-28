@@ -83,6 +83,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
 
   step('계획 칸은 지금 상태를 바르게 말한다');
   t.okNet.push(['/claude', 500]); await open('fail'); t.script.plan = [{ status: 500, body: { error: 'mock' } }]; await t.act('planAi').click(); await t.waitPlan('fail'); await t.sleep(300); ok(/앞서 만든 계획을 그대로 둡니다/.test(await line()) && !/규칙 초안/.test(await line()), 'AI로 다시 짜기가 실패하면 앞의 AI 계획이 남아 있다고 한다', await line());
-  await open('load'); t.script.plan = [{ json: D.PLAN, delay: 3000 }]; await t.act('planAi').click(); await t.sleep(700); ok(/짜는 중/.test(await line()), '(만드는 중)'); t.okNet.push(['/claude', 'net']); await page.reload(); await page.waitForSelector('#plan-edit'); await t.sleep(1200);
-  eq([/짜는 중/.test(await line()), await t.act('planAi').count()], [false, 1], '만드는 중에 새로 고치면 멈춘 계획을 만드는 중이라고 하지 않는다', await line());
+  await open('load'); t.script.plan = [{ json: D.PLAN, delay: 3000 }]; await t.act('planAi').click(); await t.sleep(700); ok(/짜는 중/.test(await line()), '(만드는 중)'); t.okNet.push(['/claude', 'net']); await page.reload(); await page.waitForSelector('#plan-edit');
+  await t.wait(() => { const s = window.NG.M.session('load'); return s.planState === 'ok' && !window.NG.ui.planBusy.load; }, null, 9000, '새로 고친 뒤 계획을 이어서 만든다'); await t.sleep(300);
+  eq([/짜는 중/.test(await line()), await t.act('planAi').count()], [false, 1], '만드는 중에 새로 고치면 이어서 다시 만들고, 다 만들면 만드는 중이라고 하지 않는다', await line());
 });

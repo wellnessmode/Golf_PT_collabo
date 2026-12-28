@@ -2355,7 +2355,7 @@ async function handlePtIb(request, env, url, L) {
 // 저장하는 것(R2 '__meta/ptcount/' 아래. 밖에서 읽기·쓰기·지우기 불가): 회원 이름, 바꾸기 앞뒤의 횟수, 이유, 누가·언제.
 //   open.json 잠금과 요청(답한 요청은 60일 뒤 지운다) · log/<연월>.json 그 달의 기록(12달 뒤 지운다)
 const PTC_DIR = '__meta/ptcount/';
-const PTC_KINDS = ['fix', 'add', 'undo', 'conf', 'reg', 'del', 'imp'];   // 고침 · 등록 추가 · 차감 취소 · 서명도 녹음도 없이 확인 · 회원 등록 · 회원 삭제 · 백업 파일로 자료를 바꿈
+const PTC_KINDS = ['fix', 'add', 'undo', 'conf', 'reg', 'del', 'imp', 'crm'];   // 고침 · 등록 추가 · 차감 취소 · 서명도 녹음도 없이 확인 · 회원 등록 · 회원 삭제 · 백업 파일로 자료를 바꿈 · CRM 의 횟수에 맞춤
 const PTC_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const PTC_KEEP_MS = 60 * 86400000;       // 답한 요청을 두는 기간
 const PTC_KEEP_MONTHS = 12;              // 기록을 두는 달 수(이번 달은 빼고)

@@ -77,6 +77,7 @@ await t('폰이 고쳤다고 알리면, 요청에 적힌 값으로 그 달의 �
   const l = s.logs(); assert.equal(l.length, 1); assert.equal(l[0][0], month(NOW())); assert.equal(l[0][1].length, 1);
   const e = l[0][1][0]; assert.deepEqual([e.id, e.k, e.n, e.was, e.to, e.why, e.u === ACC.staff[0], e.by === ACC.admin], ['l_1', 'fix', '김회원', { t: 30, u: 14 }, { t: 40, u: 21 }, '종이 일지와 맞춤', true, true]); assert.ok(s.open().req[0].done > 0);
   assert.equal((await s.post('kim', { op: 'done', id: 'l_none' })).status, 200, '없는 요청이면 할 일이 없다');
+  await s.post('kim', ask('l_2')); await s.post('admin', { op: 'decide', ids: ['l_2'], yes: false }); for (const id of ['l_1', 'l_2']) await s.post('kim', { op: 'cancel', id }); assert.deepEqual(s.open().req.map((x) => [x.st, x.n]), [['ok', '김회원'], ['no', '김회원']], '이미 고쳤거나 거절된 요청은 거둘 것이 없다');
 });
 await t('기록을 남기지 못했으면 고쳤다는 표시도 남기지 않고, 다시 알리면 된다', async () => {
   const s = await setup(), C = fakeClock(); try {
@@ -108,6 +109,7 @@ await t('횟수가 달라진 다른 일을 모아 적고, 대표만 달마다 �
   assert.deepEqual(g.json.log.map((x) => x.id), ['l_1', 'un_1', 'd_1', 'r_1'], '같은 id 는 한 번만'); assert.deepEqual([g.json.log[3].to, g.json.log[3].q], [{ t: 20, u: 3 }, undefined]);
   assert.equal((await s.get('kim', '?log=' + m)).status, 403); for (const x of ['2026', '202613', '../x', '']) assert.equal((await s.get('admin', '?log=' + encodeURIComponent(x))).status, 400); assert.deepEqual((await s.get('admin', '?log=202001')).json.log, []);
   assert.equal((await s.post('kim', { op: 'log', items: [] })).status, 400);
+  const kinds = ['add', 'undo', 'conf', 'reg', 'del', 'imp', 'crm', 'fix']; await s.post('lee', { op: 'log', items: kinds.map((k) => item('k_' + k, k, { to: { t: 20, u: 3 } })) }); assert.deepEqual((await s.get('admin', '?log=' + m)).json.log.slice(4).map((x) => [x.id, x.k]), kinds.map((k) => ['k_' + k, k]), '앱이 보내는 갈래를 모두 받는다');
 });
 await t('답한 요청은 60일, 기록은 12달이 지나면 지운다. 답을 기다리는 요청은 지우지 않는다', async () => {
   const s = await setup(), real = Date.now, DAY = 86400000, t0 = Date.UTC(2026, 11, 28, 3); let now = t0; Date.now = () => now;
@@ -120,7 +122,8 @@ await t('답한 요청은 60일, 기록은 12달이 지나면 지운다. 답을 
     now = t0 + 61 * DAY; await again(); await post('kim', ask('l_4')); assert.deepEqual(s.open().req.map((x) => x.id), ['l_2', 'l_3', 'l_4']);
     for (let i = 1; i <= 13; i++) { now = Date.UTC(2026, 11 + i, 5, 3); await again(); await post('kim', { op: 'log', items: [item('a_' + i, 'add', { q: 1 })] }); if (i === 12) assert.equal(s.logs()[0][0], '202612', '12달 앞까지는 남는다'); }
     assert.deepEqual([s.logs()[0][0], s.logs().length, s.logs().pop()[0]], ['202701', 13, '202801']);
-    now = Date.UTC(2027, 0, 31, 16); assert.equal(month(now), '202702', '달은 한국시간으로 나눈다');
+    now = Date.UTC(2028, 0, 31, 16); await again(); await post('kim', { op: 'log', items: [item('a_k', 'add', { q: 1 })] }); assert.deepEqual(s.logs().pop().map((x) => x[0].id || x), ['202802', 'a_k'], '달은 한국시간으로 나눈다');
+    s.env.BUCKET._store.get('__meta/ptcount/log/202802.json').buf = Buffer.from(JSON.stringify({ log: Array.from({ length: 4000 }, (x, i) => ({ id: 'o_' + i })) })); await post('kim', { op: 'log', items: [item('a_n', 'add', { q: 1 })] }); const l = s.logs().pop()[1]; assert.deepEqual([l.length, l[0].id, l[3999].id], [4000, 'o_1', 'a_n'], '한 달에 4,000줄까지. 넘으면 오래된 것부터 지운다');
   } finally { Date.now = real; }
 });
 await t('두 폰이 함께 보내도 하나도 잃지 않는다(같은 키는 1초에 한 번만 쓸 수 있다)', async () => {
@@ -129,6 +132,10 @@ await t('두 폰이 함께 보내도 하나도 잃지 않는다(같은 키는 1�
     const l = [s.post('kim', ask('l_1')), s.post('lee', ask('l_2')), s.post('kim', ask('l_3')), s.post('lee', { op: 'log', items: [item('a_1', 'add', { q: 1 })] }), s.post('kim', { op: 'log', items: [item('a_2', 'add', { q: 1 })] })]; await C.run(30000);
     assert.deepEqual((await Promise.all(l)).map((r) => r.status), [200, 200, 200, 200, 200]); assert.deepEqual(s.open().req.map((x) => x.id).sort(), ['l_1', 'l_2', 'l_3']); assert.deepEqual(s.logs()[0][1].map((x) => x.id).sort(), ['a_1', 'a_2']);
     s.env.BUCKET.fail = (what, key) => (what === 'put' && key === OPEN ? 'down' : ''); const p = s.post('kim', ask('l_4')); await C.run(30000); assert.equal((await p).status, 503); assert.equal(s.open().req.length, 3);
+    // 1초 제한이 없어도, 같은 내용을 읽고 저마다 고쳐 쓴 것 가운데 늦은 쪽은 다시 읽고 쓴다
+    const S2 = setup(); await C.run(60000); const s2 = await S2, B = s2.env.BUCKET, get = B.get; let n = 0, go; const all = new Promise((r) => { go = r; });
+    B.get = async function (k) { const x = await get.apply(B, arguments); if (k === OPEN && n < 3) { if (++n === 3) go(); await all; } return x; };   // 셋이 모두 읽은 다음에야 쓰기가 시작된다
+    const l2 = ['b_1', 'b_2', 'b_3'].map((id, i) => s2.post(i ? 'kim' : 'lee', ask(id))); await C.run(30000); assert.deepEqual((await Promise.all(l2)).map((r) => r.status), [200, 200, 200]); assert.deepEqual(s2.open().req.map((x) => x.id).sort(), ['b_1', 'b_2', 'b_3']);
   } finally { C.restore(); }
 });
 await t('기다리는 요청이 너무 많으면 더 받지 않는다', async () => {

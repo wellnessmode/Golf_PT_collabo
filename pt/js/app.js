@@ -559,11 +559,13 @@
   function openCount(m, keep) {
     var id = m.id, led = M.ledgerOf(id), first = !led.length, p = M.pack(id), c = L.countNow(led), crm = crmTotal(m), w = V.countWord(id), wait = M.waitUse(id);   // wait: 여기에 넣어 적으면 확인할 때 한 번 더 더해진다
     var ask = !first && NG.Cnt.asks(m) && NG.Cnt.locked(), on = m.cr;   // ask: 대표의 승인을 받아야 바뀐다(count.js) · on: 보내 둔 요청
-    if (on && !keep) keep = { t: on.row.to.t || '', u: on.row.to.u, why: on.why };
+    var x = on && M.crNow(m), more = on && !keep && (x.t !== on.row.to.t || x.u !== on.row.to.u);   // more: 요청한 뒤에 수업이나 등록이 있었다
+    if (on && !keep) keep = { t: x.t || '', u: x.u, why: on.why };
     ui.cfBase = cfBase(m);
     openSheet('count', w, (on && on.st === 'wait' ? '<p class="hint warn-t">대표님 승인을 기다리는 요청이 있습니다. 다시 보내면 앞의 요청은 거두고 새 요청으로 바뀝니다.</p>' : '') + '<p class="sub">' + (first ? '전체 등록 횟수와 이미 진행한 횟수를 적으세요.' : '지금은 ' + (p.total ? '전체 ' + p.total + '회 중 ' : '') + p.used + '회를 진행한 것으로 적혀 있습니다. 맞는 수로 바꿔 적으세요.') + '</p>' +
       '<div class="grid2">' + fld('전체 등록 횟수', '<input id="nf-total" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 30" value="' + esc(crm ? p.total : keep ? keep.t : c.total || '') + '"' + (crm ? ' disabled' : '') + '>') +
       fld('지금까지 진행한 회차', '<input id="nf-used" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 12" value="' + esc(keep ? keep.u : first ? '' : crm ? p.used : c.used) + '">') + '</div>' +
+      (more ? '<p class="hint" id="nf-more">앞서 요청한 수에, 그 뒤에 한 수업과 등록까지 더해 두었습니다.</p>' : '') +
       (c.uses ? '<p class="hint">진행한 회차에는 이 앱에서 차감한 수업 ' + c.uses + '회가 들어 있습니다. 그 전에 한 수업까지 모두 더한 수를 적으세요.</p>' : '') +
       (wait.length ? '<p class="hint" id="nf-wait">아직 차감하지 않은 수업 ' + wait.length + '회(' + wait.slice(0, 3).map(function (s) { return U.mdw(s.startAt); }).join(', ') + (wait.length > 3 ? ' 등' : '') + ')는 빼고 적으세요. 그 수업을 확인하면 그때 더해집니다.</p>' : '') +
       (crm ? '<p class="hint">전체 등록 횟수는 CRM에서 가져옵니다. 틀렸으면 CRM에서 고치세요.</p>' : c.adj ? '<p class="hint">남은 횟수를 따로 정정한 ' + Math.abs(c.adj) + '회를 ' + (c.adj > 0 ? '전체 등록 횟수' : '진행한 회차') + '에 넣어 두었습니다.</p>' : '') +
@@ -601,6 +603,7 @@
     var C = NG.Cnt, r;
     toast(C.locked() ? '대표님에게 승인 요청을 보내는 중입니다.' : '저장하는 중입니다.', '', 20000);
     ui.cntAsk = m.id; r = await C.ask(m, v.t, v.u, why); ui.cntAsk = '';
+    if (!r) return;   // 보내는 사이에 거두었거나 다시 요청했다: 그때 알렸다
     if (r === 'ok') toast(said, '', 4000);
     else if (r === 'wait') toast('대표님에게 승인 요청을 보냈습니다. 승인되면 이 폰에서 저절로 바뀝니다.', '', 6000);
     else if (r === 'off') toast('아직 보내지 못했습니다. 인터넷이 이어지면 앱이 저절로 보냅니다.', 'warn', 6000);
@@ -658,8 +661,8 @@
   }
   A.cntAgain = function () { var p = cntOpen(); render(true); return p; };
   A.cntMore = async function () {
-    var l = ui.cntLog, got = await NG.Cnt.month(NG.Cnt.ym(l.length));
-    if (l !== ui.cntLog) return;   // 그 사이에 화면을 나갔다 들어왔다
+    var l = ui.cntLog, n = l.length, got = await NG.Cnt.month(NG.Cnt.ym(n));
+    if (l !== ui.cntLog || l.length !== n) return;   // 그 사이에 화면을 나갔다 들어왔거나, 두 번 눌러 이미 받았다
     ui.cntSt = got ? '' : 'fail'; if (got) l.push(got); else if (l.length) cntOff();
     if (cur.name === 'counts') render(true);
   };

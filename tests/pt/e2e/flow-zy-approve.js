@@ -47,6 +47,9 @@ require('./lib').flow('zy-approve', '횟수 변경 요청과 대표 승인', { r
   await boss.wait(() => /거절했습니다/.test(document.querySelector('#cnt-req').textContent), null, 9000, '거절했습니다'); await t.quiet(); await t.sync(); await t.toast(/대표님이 박회원 회원의 횟수 변경을 거절했습니다\. 회원 화면에서 이유를 확인하세요/);
   eq([await t.count(), await t.see('.cr-t'), await t.see('.cr .hint'), await t.see('.cr .btn-row')], ['5 / 20회', '대표님이 횟수 변경을 거절했습니다', '거절한 이유: 종이 일지와 다릅니다', '확인다시 요청']); await t.shot('5-no');
   await t.go('#/home'); ok(/박회원 ?진행 5회 → 9회 ?거절됨/.test(await t.see('#app'))); await t.go('#/member/m_b'); await t.page.locator('.cr [data-act="countForm"]').click(); eq([await t.page.inputValue('#nf-total'), await t.page.inputValue('#nf-used'), await t.page.inputValue('#nf-why')], ['20', '9', '잘못 적음'], '적었던 값');
+  eq(await t.page.locator('#nf-more').count(), 0); await t.closeSheet();
+  await t.page.evaluate(() => { const M = window.NG.M; M.addLedger('m_b', 'add', 10, '재등록'); window.NG.A.sheetClose(); }); await t.go('#/home'); await t.go('#/member/m_b'); await t.page.locator('.cr [data-act="countForm"]').click(); eq([await t.page.inputValue('#nf-total'), await t.page.inputValue('#nf-used'), await t.see('#nf-more')], ['30', '9', '앞서 요청한 수에, 그 뒤에 한 수업과 등록까지 더해 두었습니다.'], '거절된 뒤에 등록한 10회가 더해져 있다');
+  await t.closeSheet(); await t.page.evaluate(() => { const S = window.NG.S, l = S.ledger.filter((x) => x.memberId === 'm_b' && x.note === '재등록')[0]; S.ledger.splice(S.ledger.indexOf(l), 1); return window.NG.DB.del('ledger', l.id); }); await t.go('#/home'); await t.go('#/member/m_b'); await t.page.locator('.cr [data-act="countForm"]').click();
   await t.page.fill('#nf-used', '8'); await t.quiet(); await send(/승인 요청을 보냈습니다/); eq([await t.see('.cr-t'), await t.see('.cr-n')], ['횟수 변경 · 대표님 승인 대기', '진행 5회 → 8회']);
 
   step('거두면 횟수는 그대로이고 대표의 화면에서도 없어진다');
@@ -60,7 +63,8 @@ require('./lib').flow('zy-approve', '횟수 변경 요청과 대표 승인', { r
   down(false); await t.page.evaluate(() => window.dispatchEvent(new Event('online'))); await t.until(() => open().req.some((x) => x.st === 'wait'), 9000, '저절로 보낸다'); await t.go('#/member/m_b'); ok(/에 보냈습니다\. 승인되면 이 화면의 횟수가 저절로 바뀝니다/.test(await t.see('.cr .hint')), '보냈다', await t.see('.cr .hint'));
   // 대표는 연결이 없으면 눌러도 그대로이고, 다시 누를 수 있다
   await boss.sync(); await boss.go('#/counts'); await boss.go('#/home'); down(true); await boss.act('cntYes').click(); await boss.toast(/저장 서버에 보내지 못했습니다/); eq([await boss.text('[data-act="cntYes"]'), await boss.act('cntYes').evaluate((b) => b.disabled), open().req.filter((x) => x.st === 'wait').length], ['승인', false, 1]);
-  down(false); await boss.sleep(500); await boss.act('cntYes').click(); await boss.wait(() => /승인했습니다/.test(document.querySelector('#cnt-req').textContent), null, 9000, '승인했습니다'); await t.sync(); eq(await t.count(), '7 / 30회');
+  down(false); await boss.sleep(500); await boss.act('cntYes').click(); await boss.wait(() => /승인했습니다/.test(document.querySelector('#cnt-req').textContent), null, 9000, '승인했습니다');
+  await t.act('memberForm').click(); await t.page.waitForSelector('#sheet-root input'); await t.quiet(); await t.sync(); await t.toast(/대표님이 승인해 박회원/); eq(await t.count(), '5 / 20회', '창을 열어 둔 동안에는 뒤의 화면을 건드리지 않는다'); await t.closeSheet(); await t.wait(() => /7 ?\/ ?30회/.test(document.querySelector('#app').textContent.replace(/\s+/g, ' ')), null, 5000, '창을 닫으면 바뀐 횟수가 보인다'); eq(await t.count(), '7 / 30회');
 
   step('선생님에게는 이름과 횟수를 돌려주지 않는다. 다른 서버로는 아무것도 가지 않는다');
   { const l = t.requests().filter((r) => /^\/pt-count/.test(r.path)), mine = l.filter((r) => r.answer && JSON.parse(r.answer).admin === false); ok(mine.length > 5 && mine.every((r) => !/회원|"was"|"to"|"why"/.test(r.answer)), '선생님이 받은 답 ' + mine.length + '개'); ok(l.every((r) => r.host === t.hosts.store), '저장 서버로만'); }
