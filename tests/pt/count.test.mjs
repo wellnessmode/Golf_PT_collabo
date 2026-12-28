@@ -86,11 +86,14 @@ await t('기록을 남기지 못했으면 고쳤다는 표시도 남기지 않�
     s.env.BUCKET.fail = null; assert.equal((await p('kim', { op: 'done', id: 'l_1' })).status, 200); assert.ok(s.open().req[0].done > 0); assert.equal(s.logs()[0][1].length, 1);
   } finally { C.restore(); }
 });
-await t('거둔 요청은 사라진다. 승인한 뒤에 거두면 고치지 않은 것으로 남는다', async () => {
+await t('거둔 요청은 이름·횟수·이유를 지우고 거두었다는 표시만 남긴다: 같은 자료를 가진 다른 폰이 다시 보내도 살아나지 않는다. 승인한 뒤에 거두면 고치지 않은 것으로 남는다', async () => {
   const s = await setup(); await s.post('kim', ask('l_1')); await s.post('kim', ask('l_2'));
-  assert.deepEqual((await s.post('kim', { op: 'cancel', id: 'l_1' })).json.req, []); assert.equal((await s.post('kim', { op: 'cancel', id: 'l_1' })).status, 200, '두 번 거두어도 괜찮다');
-  await s.post('admin', { op: 'decide', ids: ['l_2'], yes: true }); assert.deepEqual((await s.post('kim', { op: 'cancel', id: 'l_2' })).json.req.map((x) => x.st), ['cx']);
-  await s.post('kim', { op: 'done', id: 'l_2' }); assert.deepEqual(s.logs(), []); assert.deepEqual(s.open().req.map((x) => [x.id, x.st]), [['l_2', 'cx']]);
+  assert.deepEqual((await s.post('kim', { op: 'cancel', id: 'l_1' })).json.req.map((x) => [x.id, x.st]), [['l_1', 'cx']]); assert.equal((await s.post('kim', { op: 'cancel', id: 'l_1' })).status, 200, '두 번 거두어도 괜찮다');
+  assert.deepEqual(Object.keys(s.open().req[0]).sort(), ['dAt', 'id', 'mk', 'st', 'u']); assert.deepEqual((await s.post('kim', ask('l_1'))).json.req.map((x) => x.st), ['cx']);
+  assert.equal((await s.post('admin', { op: 'decide', ids: ['l_1', 'l_2'], yes: true })).json.req[0].st, 'cx', '거둔 요청은 승인되지 않는다');
+  assert.deepEqual((await s.post('kim', { op: 'cancel', id: 'l_2' })).json.req.map((x) => x.st), ['cx']);
+  await s.post('kim', { op: 'done', id: 'l_2' }); assert.deepEqual(s.logs(), []); assert.deepEqual(s.open().req.map((x) => [x.id, x.st, x.n]), [['l_1', 'cx', undefined], ['l_2', 'cx', undefined]]);
+  assert.deepEqual((await s.post('kim', { op: 'cancel', id: 'nope' })).json.req, []);
 });
 await t('잠금을 풀면 요청이 바로 승인된 것이 되고, 앞서 온 요청은 대표의 답을 기다린다. 대표 폰의 요청도 바로 승인이다', async () => {
   const s = await setup(); await s.post('kim', ask('l_1')); const r = await s.post('admin', { op: 'lock', on: false }); assert.equal(r.json.lock.on, false); assert.equal((await s.get('kim')).json.lock.on, false);

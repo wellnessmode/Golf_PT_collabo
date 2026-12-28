@@ -2463,8 +2463,8 @@ async function handlePtCount(request, env, url, L) {
     const o = await ptcOpenEdit(env, now, function (x) {
       const q = x.req.find(function (y) { return y.id === id; });
       if (!q || q.done || (q.st !== 'wait' && q.st !== 'ok')) return false;
-      if (q.st === 'wait') x.req = x.req.filter(function (y) { return y !== q; });
-      else q.st = 'cx';   // 승인한 뒤에 거두었다: 폰은 고치지 않는다
+      // 이름·횟수·이유는 지우고 거두었다는 것만 남긴다(답한 요청처럼 60일): 같은 자료를 가진 다른 폰이 그 요청을 다시 보내지 않게
+      x.req[x.req.indexOf(q)] = { id: id, u: q.u, mk: q.mk, st: 'cx', dAt: now };
       return true;
     });
     return o ? view(o, [id]) : busy();

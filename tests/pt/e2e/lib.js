@@ -55,21 +55,27 @@ async function open(name, opt, pw) {
   const server = await serve.start({ root, aiHost: hosts.ai && hosts.ai !== hosts.store ? hosts.ai : '', real: opt.real });
   Object.assign(server.state.script, { mode: opt.mode || 'scribe', aiHost: opt.aiHost || '' });
   const browser = await pw.chromium.launch({ channel: opt.channel, headless: process.env.PT_E2E_HEADED !== '1', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--proxy-server=http://127.0.0.1:9'] });   // 9번 포트에는 아무것도 없다: 막지 못한 요청이 있어도 밖으로 못 나간다
-  const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'], serviceWorkers: 'block' }, opt.ctx || {}));
-  await ctx.addInitScript(shim, { hosts: Object.values(hosts).filter(Boolean) });
   const t = {
-    name, root, out, server, browser, ctx, hosts, cfg, base: server.base, app: server.base + '/pt/', script: server.state.script, requests: server.requests,
+    name, root, out, server, browser, hosts, cfg, base: server.base, app: server.base + '/pt/', script: server.state.script, requests: server.requests,
     failed: 0, total: 0, blocked: [], pageErrors: [], consoleAll: [], okNet: [['/__ok', 404]], secrets: { names: ['김회원', '이회원', '010-0000-0000'], texts: [], priv: [] }
   };
-  await ctx.route((u) => u.origin !== server.base, (route) => { const r = route.request(); t.blocked.push(r.method() + ' ' + r.url().slice(0, 160)); return route.abort('blockedbyclient').catch(() => { }); });
-  ctx.on('page', (p) => {
-    p.on('console', (m) => { t.consoleAll.push({ type: m.type(), text: m.text(), url: (m.location() || {}).url || '' }); if (process.env.PT_E2E_VERBOSE === '1') console.log('  [' + m.type() + '] ' + m.text()); });
-    p.on('pageerror', (e) => { t.pageErrors.push(String((e && e.stack) || e)); });
-  });
-  t.page = await ctx.newPage();
-  await pace(t.page);
-  helpers(t);
-  return t;
+  // 폰 하나: 저장소가 따로인 창
+  const phone = async (t) => {
+    const ctx = t.ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'], serviceWorkers: 'block' }, opt.ctx || {}));
+    await ctx.addInitScript(shim, { hosts: Object.values(hosts).filter(Boolean) });
+    await ctx.route((u) => u.origin !== server.base, (route) => { const r = route.request(); t.blocked.push(r.method() + ' ' + r.url().slice(0, 160)); return route.abort('blockedbyclient').catch(() => { }); });
+    ctx.on('page', (p) => {
+      p.on('console', (m) => { t.consoleAll.push({ type: m.type(), text: m.text(), url: (m.location() || {}).url || '' }); if (process.env.PT_E2E_VERBOSE === '1') console.log('  [' + m.type() + '] ' + m.text()); });
+      p.on('pageerror', (e) => { t.pageErrors.push(String((e && e.stack) || e)); });
+    });
+    t.page = await ctx.newPage();
+    await pace(t.page);
+    helpers(t);
+    return t;
+  };
+  // 다른 사람의 폰을 하나 더 켠다. 같은 도구를 그 폰에 대고 쓰고, 검사 수와 오류는 함께 센다
+  t.another = async () => Object.assign(await phone(Object.create(t)), { ok: t.ok, eq: t.eq, step: t.step });
+  return phone(t);
 }
 
 // 사람처럼 누른다: 앱은 같은 자리에서 0.45초 안에 이어진 "다른" 버튼 누름을 두 번 톡톡 누른 것으로 보고 무시한다(app.js strayTap).

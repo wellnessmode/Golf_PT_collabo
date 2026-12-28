@@ -221,6 +221,7 @@
     // bad = 앞 엔진이 돈이나 열쇠 때문에 멈춰 있음(어느 폰의 녹음에서 알았든. null = 아님, 없으면 모름), cmp = 받아쓰기 비교에서 고를 수 있는 엔진, order = 5판 동의 회원의 녹음(eng=v5)을 받아쓰는 차례(그 기능이 없는 서버면 빈 목록)
     o.claude = { v: Number(a.v) >= 2 ? 2 : 0, models: strs(a.models), stream: a.stream === true };
     o.push = Number(j && j.push && (j.push.v || j.push)) || 0;   // 녹음 끊김 알림(alert.js). 저장해 둔 값에서 읽을 때는 숫자다
+    o.count = Number(j && j.count && (j.count.v || j.count)) || 0;   // 횟수 승인(count.js)
     return o;
   }
   function capsNow() {
@@ -889,6 +890,7 @@
     // 서버가 할 수 있는 일(마지막으로 안 값). capsLoad 는 10분에 한 번만 실제로 묻는다(실패했으면 2분 뒤 다시). 실제로 물었을 때 now = 이번에 서버의 답을 들었는가("연결 확인"이 본다)
     caps: capsOut,
     pushV: function () { return capsNow().push || 0; },   // 저장 서버에 녹음 끊김 알림 길이 있는가(판 번호, 없으면 0)
+    countV: function () { return capsNow().count || 0; },   // 횟수 승인 길이 있는가
     capsLoad: function (force) {
       if (capsP && !force) return capsP;
       if (!force && capsNow().until > Date.now()) return Promise.resolve(capsOut());

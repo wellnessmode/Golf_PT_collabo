@@ -200,6 +200,17 @@ input::placeholder, textarea::placeholder { color: var(--ph); }
 .mf-cnt { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 15px; }
 .nf-view { background: var(--in); border-radius: var(--r-s); padding: 10px 12px; margin: 10px 0 12px; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .nf-view .off { color: var(--ac); font-weight: 600; }
+/* 횟수 승인: 회원 화면의 보낸 요청(cr), 대표가 답할 요청 한 건(cq) */
+.cr { margin-top: 12px; padding: 12px; border: 1px solid var(--ac-d); border-radius: var(--r-s); }
+.cr-t { font-size: 14.5px; font-weight: 800; color: var(--ac); }
+.cr-n { margin-top: 4px; font-size: 16px; font-weight: 800; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.cr .hint, .cq .hint { margin-top: 4px; }
+.cq { padding: 14px 0; border-top: 1px solid var(--line); }
+.cq-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+.cq-h b { font-size: 16px; font-weight: 800; }
+.cq-h span { font-size: 12.5px; color: var(--tx-3); }
+.cq .btn-row { min-height: 50px; align-items: center; }
+.cq-a { font-size: 14px; font-weight: 700; color: var(--tx-2); }
 
 /* ---------- 처음 화면 ---------- */
 .page.onboard { padding-top: calc(28px + env(safe-area-inset-top, 0px)); }

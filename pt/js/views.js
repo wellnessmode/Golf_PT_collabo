@@ -292,7 +292,7 @@
       (newSttOn() && !mai ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
       (app ? '<li>수업은 운동 목록이 빈 채로 시작합니다. 지난번에 세운 계획은 수업 화면의 “지난번에 세운 계획 보기”에 따로 있고, “넣기”를 누른 운동만 들어갑니다.</li>' +
         '<li>AI가 찾은 운동은 수업에서 한 순서대로 나옵니다. 횟수와 세트 수는 운동을 시작하면서 말한 대로 적습니다.</li>' +
-        '<li>적어 둔 횟수가 틀린 회원은 지우지 말고, 회원 화면 위쪽의 “횟수 고치기”에서 바로잡으세요.</li>' : '') +
+        '<li>적어 둔 횟수가 틀린 회원은 지우지 말고, 회원 화면 위쪽의 “횟수 고치기”에서 바로잡으세요.' + (!NG.Cnt.ready() ? '' : NG.Cnt.admin() ? ' 다른 선생님이 고치면 대표님에게 승인 요청이 옵니다. 이 화면이나 설정의 “횟수 관리”에서 승인하세요.' : ' 이유를 적어 보내면 대표님이 승인한 뒤에 바뀝니다.') + '</li>' : '') +
       (mai ? '<li>받아쓰기를 더 정확한 엔진(Microsoft MAI)으로 바꿨습니다. 새 동의서에 서명한 회원부터 씁니다. 수업을 시작할 때 서명을 한 번 더 받아 주세요.</li>' : '') +
       (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '') +
       '</ol><div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
@@ -324,7 +324,7 @@
     if (NG.DB.memOnly) html += nat() ? '<section class="card warn-card"><h2>자료를 저장하지 못하고 있습니다</h2><p>이 앱을 닫으면 방금 넣은 자료가 사라집니다. 폰의 남은 저장 공간을 확인하고, 앱을 완전히 닫았다가 다시 여세요.</p></section>'
       : '<section class="card warn-card"><h2>저장이 안 되는 브라우저입니다</h2><p>사생활 보호 모드이거나 저장소가 막혀 있습니다. 이 화면을 닫으면 자료가 사라집니다. 크롬이나 사파리의 일반 창에서 여세요.</p></section>';
     html += V.natHome() + moveCard() + bringCard();
-    if (!live) html += newsCard();   // 수업 중에는 가리지 않는다
+    if (!live) html += newsCard() + reqCard();   // 수업 중에는 가리지 않는다
     html += statStrip();
     if (ui.inapp) html += '<section class="card warn-card"><h2>카카오톡 안에서 열렸습니다</h2><p>이 화면에서는 녹음이 되지 않을 수 있습니다. 오른쪽 위 메뉴에서 “다른 브라우저로 열기”를 눌러 크롬이나 사파리로 여세요.</p></section>';
     if (live) {
@@ -333,6 +333,7 @@
     html += '<div id="q-wait">' + V.queueCard() + '</div>';
     html += '<section class="card start-card"><h2 class="eyebrow">수업 시작</h2><p class="hero-n">' + (S.set.lessonMin || 50) + ':00<small>타이머</small></p><p class="sub">회원을 고르면 ' + (S.set.lessonMin || 50) + '분 타이머가 시작됩니다. 시간이 끝나면 수업 확인과 일지 초안이 자동으로 만들어집니다.</p>' +
       '<button class="btn primary big wide" data-act="pickMember"' + (live ? ' disabled' : '') + '>수업 시작</button>' + (live ? '<p class="hint">진행 중인 수업을 먼저 종료하세요.</p>' : '') + '</section>';
+    html += crCard();
     html += al('homeCard');
     html += ibInbox();
     var drafts = S.sessions.filter(function (s) { return s.status === 'draft'; }).sort(function (a, b) { return b.startAt - a.startAt; });
@@ -459,8 +460,80 @@
     if (l.type !== 'fix' || !l.was || !l.to) return l.note || '';
     var o = [['t', '전체'], ['u', '진행']].filter(function (k) { return l.was[k[0]] !== l.to[k[0]]; });
     if (!o.length) o = [['r', '남은']];
-    return o.map(function (k) { return k[1] + ' ' + l.was[k[0]] + '→' + l.to[k[0]] + '회'; }).join(', ') + (l.note ? ' · ' + l.note : '') + (l.by ? ' · ' + l.by : '');
+    return o.map(function (k) { return k[1] + ' ' + l.was[k[0]] + '→' + l.to[k[0]] + '회'; }).join(', ') + (l.note ? ' · ' + l.note : '') + (l.by ? ' · ' + l.by : '') + (l.ok ? ' · 대표님 승인' : '');
   }
+  // 고치기 앞뒤의 횟수(글자). 앞뒤가 같은 칸은 빼고, 둘 다 같으면 ''
+  function cntDiff(was, to) {
+    return [['t', '전체'], ['u', '진행']].filter(function (k) { return was && to && was[k[0]] !== to[k[0]]; }).map(function (k) { return k[1] + ' ' + was[k[0]] + '회 → ' + to[k[0]] + '회'; });
+  }
+  function when(at) { return U.mdw(at) + ' ' + U.hm(at); }
+  // ---- 횟수 승인(count.js) ----
+  // 대표에게 보낸 요청 하나(m.cr)의 지금 상태. 승인되기 전에는 고치기 전 횟수가 그대로 쓰인다
+  function crState(c) {
+    return c.st === 'no' ? ['warn', '거절됨'] : c.st === 'bad' ? ['warn', '보내지 못함'] : NG.Cnt.queued(c.id) ? ['warn', '보내기 전'] : ['', '승인 대기'];
+  }
+  function crBox(m) {
+    var c = m.cr; if (!c) return '';
+    var off = c.st !== 'wait', wait = !off && NG.Cnt.queued(c.id);
+    return '<div class="cr"><p class="cr-t">' + (c.st === 'no' ? '대표님이 횟수 변경을 거절했습니다' : c.st === 'bad' ? '횟수 변경 요청을 보내지 못했습니다' : '횟수 변경 · 대표님 승인 대기') + '</p>' +
+      '<p class="cr-n">' + (cntDiff(c.row.was, c.row.to).join('<br>') || '남은 횟수 ' + c.row.was.r + '회 → ' + c.row.to.r + '회') + '</p>' +
+      '<p class="hint">' + (c.st === 'no' ? '거절한 이유: ' + (c.re ? esc(c.re) : '적혀 있지 않습니다.') : c.st === 'bad' ? '저장 서버가 이 요청을 받지 않았습니다. 횟수와 이유를 확인하고 다시 보내세요.' :
+        wait ? '아직 보내지 못했습니다. 인터넷이 이어지면 앱이 저절로 보냅니다.' : when(c.row.at) + '에 보냈습니다. 승인되면 이 화면의 횟수가 저절로 바뀝니다. 그 전에도 수업은 평소대로 하세요.') + '</p>' +
+      '<div class="btn-row"><button class="btn ghost" data-act="crOff" data-id="' + m.id + '">' + (off ? '확인' : '요청 거두기') + '</button>' + (off ? '<button class="btn tonal" data-act="countForm" data-id="' + m.id + '">다시 요청</button>' : '') + '</div></div>';
+  }
+  // 첫 화면(트레이너): 답을 기다리거나 거절된 요청이 있는 회원
+  function crCard() {
+    var l = S.members.filter(function (m) { return m.cr; }); if (!l.length) return '';
+    return '<section class="card"><div class="card-h"><h2>보낸 횟수 변경 요청</h2><span class="count">' + l.length + '</span></div><div class="rows">' + l.map(function (m) {
+      var x = crState(m.cr);
+      return '<a class="row" href="#/member/' + m.id + '"><span class="row-main"><span class="row-t">' + esc(m.name) + '</span><span class="row-s">' + (cntDiff(m.cr.row.was, m.cr.row.to).join(', ') || '남은 횟수') + '</span></span><span class="row-r ' + x[0] + '">' + x[1] + '</span></a>';
+    }).join('') + '</div></section>';
+  }
+  // 대표: 답할 요청들. 이 화면에서 답한 것(ui.cntAns)은 화면을 떠날 때까지 제자리에 둔다: 줄이 올라오면 다음 줄의 단추를 잘못 누른다
+  function reqList() { return NG.Cnt.all().filter(function (x) { return x.st === 'wait' || (ui.cntAns || {})[x.id]; }); }
+  function reqRow(x) {
+    var a = (ui.cntAns || {})[x.id], id = esc(x.id);
+    return '<div class="cq"><p class="cq-h"><b>' + esc(x.n) + '</b><span>' + esc(x.u) + ' · ' + when(x.rv) + '</span></p><p class="cr-n">' + (cntDiff(x.was, x.to).join('<br>') || '남은 횟수만 바로잡음') + '</p><p class="hint">이유: ' + esc(x.why) + '</p>' +
+      '<div class="btn-row">' + (a && x.st !== 'wait' ? '<p class="cq-a">' + (x.st === 'no' ? '거절했습니다.' : '승인했습니다.') + '</p>' :
+        '<button class="btn ghost" data-act="cntNo" data-id="' + id + '"' + (a ? ' disabled' : '') + '>거절</button><button class="btn primary" data-act="cntYes" data-id="' + id + '"' + (a ? ' disabled' : '') + '>' + (a ? '보내는 중' : '승인') + '</button>') + '</div></div>';
+  }
+  function reqCard() {
+    var l = NG.Cnt.admin() ? reqList() : [], n = l.filter(function (x) { return x.st === 'wait'; }).length; if (!l.length) return '';
+    return '<section class="card" id="cnt-req"><div class="card-h"><h2>횟수 승인 요청</h2><span class="count' + (n ? ' warn' : '') + '">' + n + '</span></div>' + l.slice(0, 3).map(reqRow).join('') + '<a class="more" href="#/counts">' + (l.length > 3 ? '모두 보기 (' + n + '건)' : '횟수 관리') + '</a></section>';
+  }
+  var CNT_K = { fix: '횟수 고침', add: '등록 추가', undo: '차감 취소', conf: '서명도 녹음도 없이 확인', reg: '횟수 처음 적음', del: '회원 삭제', imp: '백업 파일로 바뀜' };
+  // 달라진 횟수 한 줄의 내용
+  function cntWhat(x) {
+    var now = function (p) { return p ? '전체 ' + p.t + '회, 진행 ' + p.u + '회' : ''; };
+    return (x.k === 'add' ? ['+' + (x.q || 0) + '회', now(x.to)] : x.k === 'reg' ? [now(x.to)] : x.k === 'del' ? [x.was && x.was.t + x.was.u ? now(x.was) + '이던 회원' : '적은 횟수 없던 회원'] : x.k === 'undo' || x.k === 'conf' ? [x.why, now(x.to)] :
+      [cntDiff(x.was, x.to).join(', ') || '남은 횟수만 바로잡음']).filter(Boolean).join(' · ');
+  }
+  V.cntWhat = cntWhat; V.cntKind = function (x) { return CNT_K[x.k] || ''; }; V.cntDiff = cntDiff; V.cntWhen = when;
+  function monthName(back) { return Number(NG.Cnt.ym(back).slice(4)) + '월'; }
+  V.counts = function () {
+    var C = NG.Cnt, h = topSub('횟수 관리', '#/settings') + '<main class="page">';
+    if (!C.admin()) return h + '<section class="card"><p class="empty">대표님 계정에서만 볼 수 있는 화면입니다.</p></section></main>';
+    if (!C.heard()) return h + '<section class="card"><p class="empty">' + (ui.cntSt === 'fail' ? '저장 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.</p><button class="btn tonal" data-act="cntAgain">다시 시도</button>' : '불러오는 중입니다.</p>') + '</section></main>';
+    var l = reqList(), n = l.filter(function (x) { return x.st === 'wait'; }).length, late = C.all().filter(function (x) { return x.st === 'ok' && !x.done; }), on = C.locked();
+    h += '<section class="card"><h2>횟수 잠그기</h2><div class="tog"><span>대표님 승인을 받아야 고침<small>켜면 다른 선생님이 회원의 횟수를 고칠 때 이유를 적어 요청하고, 여기서 승인해야 바뀝니다. 끄면 이유만 적고 바로 고칩니다. 어느 쪽이든 고친 것은 아래에 남습니다.</small></span><button class="switch' + (on ? ' on' : '') + '" data-act="cntLock" role="switch" aria-checked="' + on + '" aria-label="횟수 잠그기"><i></i></button></div></section>';
+    h += '<section class="card" id="cnt-req"><div class="card-h"><h2>승인을 기다리는 요청</h2><span class="count' + (n ? ' warn' : '') + '">' + n + '</span></div>' + (l.length ? l.map(reqRow).join('') : '<p class="empty">기다리는 요청이 없습니다.</p>') +
+      (n > 1 ? '<div class="btn-col"><button class="btn tonal" data-act="cntAll">모두 승인 (' + n + '건)</button></div>' : '') +
+      (late.length ? '<p class="hint">승인했고 아직 선생님 폰에서 바뀌지 않은 것 ' + late.length + '건: ' + late.slice(0, 5).map(function (x) { return esc(x.n) + '(' + esc(x.u) + ')'; }).join(', ') + (late.length > 5 ? ' 등' : '') + '. 그 선생님이 앱을 열면 바뀝니다.</p>' : '') + '</section>';
+    var months = ui.cntLog || [], rows = [];
+    months.forEach(function (l) { rows = rows.concat(l.slice().sort(function (a, b) { return b.rv - a.rv; })); });
+    h += '<section class="card"><div class="card-h"><h2>최근 횟수 변경</h2></div><p class="sub">고친 것 말고도 등록 추가, 차감 취소, 회원 삭제처럼 횟수가 달라지는 일을 모두 적습니다. 누르면 자세히 봅니다.</p>' +
+      (rows.length ? '<div class="rows">' + rows.map(function (x) {
+        return '<button class="row" data-act="cntRow" data-id="' + esc(x.id) + '"><span class="row-main"><span class="row-t">' + esc(x.n || '이름 없음') + '</span><span class="row-s">' + (CNT_K[x.k] || '') + ' · ' + esc(cntWhat(x)) + '</span><span class="row-s">' + esc(x.u) + ' · ' + when(x.at) + '</span></span></button>';
+      }).join('') + '</div>' : '<p class="empty">' + (months.length ? (months.length > 1 ? monthName(months.length - 1) + '부터 ' : '이번 달에 ') + '달라진 횟수가 없습니다.' : ui.cntSt === 'fail' ? '불러오지 못했습니다. 아래를 눌러 다시 시도하세요.' : '불러오는 중입니다.') + '</p>') +
+      (months.length < 13 && (months.length || ui.cntSt === 'fail') ? '<div class="btn-col"><button class="btn ghost" data-act="cntMore">' + (months.length ? monthName(months.length) + ' 기록 보기' : '다시 시도') + '</button></div>' : '') + '</section>';
+    return h + '</main>';
+  };
+  // 설정 화면의 칸(대표 계정에만). 이 칸만 다시 그릴 수 있게 늘 자리를 둔다
+  V.cntCard = function () {
+    var C = NG.Cnt; if (!C.admin() || !C.ready()) return '<div id="cnt-card" hidden></div>';
+    var n = C.all().filter(function (x) { return x.st === 'wait'; }).length;
+    return '<section class="card" id="cnt-card"><div class="card-h"><h2>횟수 관리</h2>' + (n ? '<span class="count warn">' + n + '</span>' : '') + '</div><p class="sub">' + (C.locked() ? '다른 선생님이 회원의 횟수를 고치려면 대표님 승인을 받아야 합니다.' : '횟수 잠그기가 꺼져 있습니다. 선생님들이 이유만 적고 바로 고칩니다.') + (n ? ' 기다리는 요청이 ' + n + '건 있습니다.' : '') + '</p><div class="btn-col"><a class="btn tonal" href="#/counts">횟수 관리 열기</a></div></section>';
+  };
   // 횟수를 한 번도 적지 않은 회원에게는 고칠 것이 없다
   V.countWord = function (mid) { return S.ledger.some(function (l) { return l.memberId === mid; }) ? '횟수 고치기' : '횟수 적기'; };
   // 회원 전용 운동일지 주소: 한 번 보내면 확정한 수업이 같은 주소에 계속 올라간다
@@ -508,7 +581,7 @@
     var pct = p.total ? Math.max(0, Math.min(100, Math.round(p.used / p.total * 100))) : 0;
     html += '<section class="card remain-card"><div class="card-h"><h2 class="eyebrow">진행한 회차</h2><button class="btn ghost sm" data-act="countForm" data-id="' + m.id + '">' + V.countWord(m.id) + '</button></div><div class="remain-row"><span class="remain-n">' + (p.total || p.used ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
       (p.total ? '<span class="remain-note' + (p.remain <= 3 ? ' warn' : '') + '">남은 ' + p.remain + '회</span>' : '') + '</div>' +
-      '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + (p.total && p.remain > 0 ? '다음 수업 ' + (p.used + 1) + '회차' : p.total ? '등록 횟수를 다 썼습니다' : '') + '</span><span>등록 ' + p.total + '회</span></div>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + (p.total && p.remain > 0 ? '다음 수업 ' + (p.used + 1) + '회차' : p.total ? '등록 횟수를 다 썼습니다' : '') + '</span><span>등록 ' + p.total + '회</span></div>' + crBox(m) +
       '<button class="btn primary big wide" data-act="startFor" data-id="' + m.id + '"' + (live ? ' disabled' : '') + '>수업 시작</button>' +
       '<div class="btn-row"><button class="btn tonal" data-act="inbodyForm" data-id="' + m.id + '">인바디 입력</button><a class="btn tonal" href="#/period/' + m.id + '">기간 리포트</a></div>' +
       crmRow(m, p) +
@@ -1389,7 +1462,7 @@
       '<p class="hint">무선 마이크를 쓸 때: 수신기를 폰에 꽂고 “고르기·시험”에서 “녹음 품질 점검(8초)”으로 소리 크기와 받아쓴 결과를 확인하세요. ' + (nat() ? '화면을 꺼도 녹음이 이어집니다.' : '“폰 소음 제거 쓰기”는 꺼 둡니다. 수업 중에는 폰을 한 곳에 두고 이 앱 화면을 켜 둡니다.') + ' 수업 화면의 “입력”에 지금 녹음 중인 마이크 이름이 나옵니다.</p></section>' +
       connCard() +
       al('setCard') +
-      crmCard() + ibCard() +
+      V.cntCard() + crmCard() + ibCard() +
       '<section class="card"><h2>자료</h2><p class="sub">회원 ' + S.members.length + '명 · 수업 ' + S.sessions.length + '건 · 이 기기에 저장됨' + (ui.persisted === true ? ' · 저장소 보호 켜짐' : ui.persisted === false ? ' · 저장소 보호 꺼짐' : '') + '</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><button class="btn tonal" data-act="importData">백업 파일 가져오기</button><button class="btn tonal" data-act="mergeData">백업 파일 합치기</button><button class="btn tonal" data-act="tableSheet">표로 지난 기록 가져오기</button><button class="btn tonal" data-act="oldAddr">받은 주소로 운동일지 끄기</button>' +
       (hasSample ? '<button class="btn ghost" data-act="sampleRemove">샘플 회원 지우기</button>' : '<button class="btn ghost" data-act="sampleLoad">샘플 회원 불러오기</button>') + '</div>' +
@@ -1410,7 +1483,9 @@
       sec('말로 정리하기', ['수업이 끝난 뒤 검토 화면의 AI 정리 칸에서 “말로 정리하기”를 누르고, 오늘 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말합니다.', '예: “스쿼트 20킬로 12개 3세트, 런지 맨몸 10개 2세트. 스쿼트 깊이가 좋아졌고 무릎이 안으로 모이는 건 다음에 더 봅니다.”', 'AI는 이 정리를 수업 중 받아쓴 글보다 먼저 믿습니다. 받아쓴 글이 비었거나 상태가 좋지 않을 때 이것만으로 일지를 만들 수 있습니다.', '말 대신 같은 내용을 글자로 쳐도 됩니다.', '이미 확정한 일지에 내용이 비어 있으면 검토 화면 아래의 “일지 다시 고치기”로 연 뒤 말로 정리해 채웁니다. 수업 확인과 차감은 그대로입니다.']) +
       sec('말로 기록(수업 중)', ['수업 화면의 “말로 기록”은 운동을 바로 넣는 기능입니다. “벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동을 이어 말해도 되고(한 번에 90초까지), 종이에 적은 목록을 그대로 읽어도 됩니다. 이름만 말한 운동은 무게·횟수 없이 남습니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 이미 오늘 운동에 있는 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
       sec('수업 확인 방식', ['자동 확인: 회원이 처음 한 번 동의서에 서명하면, 이후 녹음하며 진행한 수업이 끝날 때 앱이 자동으로 기록합니다. 받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않습니다.', '회원 직접 서명: 수업이 끝난 뒤 검토 화면에서 회원이 화면에 서명합니다.', '종이 서명: 종이 수업일지에 서명을 받고, 검토 화면에서 “종이 서명으로 기록”을 누릅니다. 동의하지 않은 회원은 이 방식으로 합니다.', '트레이너 확인: 서명 없이 트레이너가 확인 처리합니다.', '네 방식은 기록과 리포트에 서로 다른 이름으로 남습니다.']) +
-      sec('수업 횟수', ['회원을 추가할 때 전체 등록 횟수와 이미 진행한 횟수를 적습니다. 재등록하면 회원 화면의 횟수 내역에서 “등록 추가”를 누르고 결제한 횟수를 더합니다.', '적어 둔 횟수가 틀렸으면 회원을 지우지 말고, 회원 화면 위쪽의 “횟수 고치기”에서 전체 등록 횟수와 지금까지 진행한 회차를 맞는 수로 바꿉니다. 저장하기 전에 남은 횟수와 다음 수업의 회차가 보입니다.', '고치기 전과 뒤의 수, 이유, 고친 사람은 횟수 내역에 남습니다. 그날 수업을 잘못 차감한 것이면 그 수업을 열고 “확인 취소(차감 되돌리기)”를 누릅니다.']) +
+      sec('수업 횟수', ['회원을 추가할 때 전체 등록 횟수와 이미 진행한 횟수를 적습니다. 재등록하면 회원 화면의 횟수 내역에서 “등록 추가”를 누르고 결제한 횟수를 더합니다.', '적어 둔 횟수가 틀렸으면 회원을 지우지 말고, 회원 화면 위쪽의 “횟수 고치기”에서 전체 등록 횟수와 지금까지 진행한 회차를 맞는 수로 바꿉니다. 저장하기 전에 남은 횟수와 다음 수업의 회차가 보입니다.', '고치기 전과 뒤의 수, 이유, 고친 사람은 횟수 내역에 남습니다. 그날 수업을 잘못 차감한 것이면 그 수업을 열고 “확인 취소(차감 되돌리기)”를 누릅니다.'].concat(!NG.Cnt.ready() ? [] : NG.Cnt.admin() ?
+        ['다른 선생님이 횟수를 고치려면 이유를 적어 승인 요청을 보냅니다. 요청은 대표님의 첫 화면과 설정 → 횟수 관리에 나옵니다. 앱을 열어 두었거나 다시 열 때 들어오고, 앱을 닫아 두면 알림은 오지 않습니다.', '승인하면 그 선생님이 앱을 열 때 그 폰에서 바뀝니다. 그 사이에 한 수업은 고친 횟수에 더해집니다.', '처음에 여러 회원의 횟수를 한꺼번에 맞출 때는 횟수 관리에서 “모두 승인”을 누르거나 “횟수 잠그기”를 잠시 꺼 두면 됩니다. 등록 추가, 차감 취소, 회원 삭제는 막지 않고 횟수 관리에 적어 둡니다.', '대표님 계정에서 고치는 것은 바로 바뀝니다.'] :
+        ['횟수를 고치려면 대표님 승인이 필요합니다. 맞는 횟수와 이유를 적고 “승인 요청”을 누르면 대표님에게 갑니다. 승인되면 앱을 열어 둔 이 폰에서 저절로 바뀌고, 그 사이에 한 수업은 거기에 더해집니다.', '요청이 어떻게 됐는지는 첫 화면과 그 회원 화면에 나옵니다. 잘못 보냈으면 회원 화면에서 “요청 거두기”를 누릅니다.'])) +
       sec('무선 마이크', ['수신기를 폰에 꽂고 수업을 시작합니다. 마이크를 “자동”으로 두면 꽂힌 무선 마이크를 찾아 그쪽으로 녹음합니다. 수업 화면의 “입력”에 그 마이크 이름이 나오는지 확인합니다.', '다른 이름이 나오면 설정 → 마이크 → “고르기·시험”에서 목록에 나온 무선 마이크를 직접 고릅니다. 목록에 없으면 그 폰이 수신기를 받지 못하는 것이고, 이때는 폰 마이크로 녹음됩니다.', '처음 쓰는 마이크이거나 자리를 바꿨으면 “녹음 품질 점검(8초)”을 누르고 화면의 문장을 읽습니다. 소리 크기, 깨짐, 실제로 받아쓴 글을 보여 줍니다.', '받아쓰기 엔진이 어떤 것이 나은지 보려면 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽습니다. 같은 녹음을 무료·유료 엔진들이 받아쓴 결과와 점수가 나란히 나옵니다(저장 서버를 새로 올린 뒤).', nat() ? '무선 마이크의 소리는 폰이 고치지 않고 그대로 녹음합니다.' : '“폰 소음 제거 쓰기”는 꺼 둡니다. 무선 마이크는 소리를 그대로 받는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.', '수업 중 “소리가 너무 커서 깨집니다”가 뜨면 마이크를 입에서 조금 떼어 답니다.', '송신기 전원이 꺼지거나 음소거가 되면 “마이크에서 소리가 전혀 들어오지 않습니다”가 소리와 함께 뜹니다. 송신기 전원·음소거·수신기 연결을 확인합니다.', nat() ? '전화가 오면 녹음이 멈췄다가 통화가 끝나면 이어집니다. “눌러서 녹음 이어가기” 줄이 보이면 그 줄을 누릅니다.' : '전화가 오거나 다른 앱을 쓴 뒤 “녹음이 멈췄습니다” 줄이 보이면 그 줄을 눌러 녹음을 이어갑니다.', '폰에서 멀리 있으면 알림을 못 들을 수 있으니, 운동 사이에 화면을 한 번 확인하세요.']) +
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', (nat() ? ['이 앱의 마이크와 알림을 허용합니다. 설정 화면 맨 아래의 “설치형 앱” 줄에 꺼진 것이 있으면 적힌 단추를 눌러 켭니다.', '수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다. 통화 중이거나 다른 앱이 마이크를 쓰는 동안에는 멈추고, 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.']
@@ -1418,7 +1493,7 @@
       sec('로그인', ['이름을 고르고 비밀번호를 넣습니다. 처음에는 이름을 누르면 바로 비밀번호를 정하는 화면이 나옵니다.', '비밀번호를 잊으면 대표님 계정의 설정 → 로그인 → 선생님 비밀번호 초기화로 풀고, 다음 로그인 때 새로 정합니다.', '한 번 로그인하면 30일 동안 다시 묻지 않습니다. 앱을 열 때마다 기간이 다시 늘어납니다.', '비밀번호를 10번 틀리면 10분 동안 그 이름으로 로그인할 수 없습니다.', '비밀번호는 설정 → 로그인 → 비밀번호 바꾸기에서 바꿉니다. 바꾸면 다른 폰에 로그인해 둔 것은 풀립니다.', '로그아웃해도 이 폰의 자료는 지워지지 않습니다.']) +
       sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 로그인한 폰 한 대에서 설정 → 인바디 자동 받기에 지점 연결 코드(NGIB1. 로 시작)를 한 번 넣으면, 로그인한 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 휴대폰 번호와 숫자가 같으면 같은 회원으로 봅니다.', '번호가 같은 회원이 있으면 그 회원 인바디 기록에 바로 들어가고, 없으면 그 사람을 회원으로 자동 등록합니다. 자동 등록한 사람은 회원 목록에 “인바디 등록” 표시가 붙고, 수업을 하거나 횟수를 등록하면 수업 회원으로 옮겨집니다.', '같은 번호 회원이 여러 명이거나, 이 폰에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 모입니다. “회원 고르기”로 넣거나 새로 등록하고, “숨기기”로 치웁니다.', '앱을 열 때, 오늘·회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 기록이나 자동 등록한 회원을 지우면 다시 들어오지 않습니다.']) +
       (nat() ? sec('쓰던 앱의 자료 옮기기', ['브라우저나 홈 화면 앱에서 쓰던 자료는 이 앱으로 저절로 넘어오지 않습니다.', '쓰던 앱의 설정에서 “백업 파일 내보내기”를 눌러 파일을 저장합니다.', '이 앱의 설정에서 “백업 파일 가져오기”를 누르고 그 파일을 고릅니다.', '회원과 수업이 보이면 그 뒤로는 이 앱에서만 씁니다.', '며칠 써 보고 빠진 것이 없으면 홈 화면에 있던 예전 아이콘과 폰의 “다운로드”에 남은 백업 파일을 지웁니다. 백업 파일에는 서명과 회원 자료가 들어 있습니다.']) : sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”.', '아이폰 사파리: 아래 공유 버튼 → “홈 화면에 추가”.', '홈 화면 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰은 사파리에서 쓰던 자료가 홈 화면 앱으로 넘어오지 않습니다. 처음부터 홈 화면 아이콘으로 열어 시작하세요. 이미 사파리에서 입력했다면 설정 → 백업 파일 내보내기 후, 홈 화면 앱에서 가져오기를 하면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.'])) +
-      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에 저장됩니다. 다른 폰에서는 보이지 않습니다. 저장 서버에 올라가는 것은 둘입니다: 운동일지 주소를 보낸 회원의 확정한 수업 최근 ' + L.LOG_MAX + '개, 수업 중에 찍은 사진·영상(주소를 아는 사람만 열람).', '인바디 자동 받기를 켜면 측정한 사람의 이름, 휴대폰 번호, 측정값이 로그인한 모든 선생님 폰에 들어갑니다. 저장 서버의 잠근 상자에도 최근 60일 치가 있습니다. 한 폰에서 회원을 지워도 다른 폰과 상자에는 남습니다.', '폰을 잃어버렸거나 회원을 지워서 앱에 주소가 없으면, 설정 → “받은 주소로 운동일지 끄기”에 회원이 받은 주소를 붙여 넣어 끕니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
+      sec('자료 보관', ['회원과 수업 자료는 이 기기 안에 저장됩니다. 다른 폰에서는 보이지 않습니다. 저장 서버에 올라가는 것은 ' + (NG.Cnt.ready() ? '셋' : '둘') + '입니다: 운동일지 주소를 보낸 회원의 확정한 수업 최근 ' + L.LOG_MAX + '개, 수업 중에 찍은 사진·영상(주소를 아는 사람만 열람)' + (NG.Cnt.ready() ? ', 횟수를 고치거나 되돌린 기록(회원 이름, 바뀐 횟수, 이유. 대표님만 보고 열두 달 뒤 지워짐)' : '') + '.', '인바디 자동 받기를 켜면 측정한 사람의 이름, 휴대폰 번호, 측정값이 로그인한 모든 선생님 폰에 들어갑니다. 저장 서버의 잠근 상자에도 최근 60일 치가 있습니다. 한 폰에서 회원을 지워도 다른 폰과 상자에는 남습니다.', '폰을 잃어버렸거나 회원을 지워서 앱에 주소가 없으면, 설정 → “받은 주소로 운동일지 끄기”에 회원이 받은 주소를 붙여 넣어 끕니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
       '</main>';
   };
 

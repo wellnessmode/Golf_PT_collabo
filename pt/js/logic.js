@@ -3433,6 +3433,11 @@
         if (l.type === 'use' && l.sessionId && fin[l.sessionId] && !fin[l.sessionId].confirm) { del.ledger.push(l.id); st.lDel++; }
       });
       fixMerge(cur.ledger || [], inc.ledger || [], put.ledger, del.ledger, function (id) { return fin[id] || sById[id]; }, st);
+      // 대표의 승인을 기다리는 횟수 요청(m.cr): 파일에만 있으면 이 기기의 회원에도 적는다. 이미 고친 요청이면 적지 않는다
+      (inc.members || []).forEach(function (m) {
+        var h = m && m.cr && m.cr.st === 'wait' && (cur.members || []).filter(function (x) { return x.id === m.id; })[0];
+        if (h && !h.cr && !lById['fix_' + m.cr.id]) put.members.push(Object.assign({}, h, { cr: m.cr }));
+      });
     }
     return { put: put, del: del, stat: st };
   };

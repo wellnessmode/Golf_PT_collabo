@@ -132,6 +132,7 @@
     $('sheet-root').innerHTML = '';
     document.body.classList.remove('has-sheet');
     if (ui.staleReview) setTimeout(function () { if (NG._flushStale) NG._flushStale(); }, 50);
+    if (ui.cntLate) setTimeout(cntDraw, 50);
     if (ui.finO) { ui.finO = null; setTimeout(autoSweep, 50); }   // 확정을 그만두었으면 미뤄 둔 자동 확인을 다시 본다
   }
   A.sheetClose = function () { closeSheet(); };
@@ -207,6 +208,7 @@
     if (!NG.Auth.ok()) { cur = { name: 'login', id: '' }; app.innerHTML = V.login(); document.body.className = 'no-tabs'; return; }
     if (!S.set.onboarded) { cur = { name: 'onboard', id: '' }; app.innerHTML = V.onboard(); document.body.className = 'no-tabs'; return; }
     var same = cur.name === r.name && cur.id === r.id && (cur.sub || '') === (r.sub || '');
+    if (!same) ui.cntAns = {};
     switch (r.name) {
       case 'home': html = V.home(); if (!same && NG.IB.on()) NG.IB.fetch(false); break;
       case 'members': html = V.members(); break;
@@ -223,6 +225,7 @@
         html = m ? V.consent(m) : V.notFound(); break;
       case 'settings': html = V.settings(); if (!same) { capsFresh(); natCard(); } break;
       case 'help': html = V.help(); break;
+      case 'counts': html = V.counts(); if (!same && NG.Cnt.admin()) cntOpen(); break;
       default: r = { name: 'home', id: '', sub: '' }; html = V.home();
     }
     cur = r;
@@ -342,6 +345,7 @@
     if (msg) toast(msg, '', 5000);
     if (has(AI, 'sttLogged')) AI.sttLogged();   // "로그인이 풀려 예비 엔진으로 받아쓰고 있습니다"는 말을 지운다. 남아 있으면 로그아웃을 되풀이하게 된다
     ibSync();
+    NG.Cnt.sync();
     al('boot');
   }
   // 로그인한 폰끼리 인바디 지점 연결 코드를 맞춘다
@@ -491,6 +495,7 @@
       if (dn && !q) { toast('이미 진행한 횟수를 넣으려면 등록 횟수도 넣으세요.', 'warn'); return; }
       if (dn > q) { toast('이미 진행한 횟수가 등록 횟수(' + q + '회)보다 많습니다.', 'warn'); return; }
       var nm = M.addMember(d, q, dn);
+      if (q) NG.Cnt.log('reg', nm, { to: { t: q, u: dn } });
       closeSheet(); toast(name + ' 회원을 추가했습니다.'); go('#/member/' + nm.id);
     }
   };
@@ -506,6 +511,8 @@
     confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다.' + (m.rid || M.sessionsOf(id).some(function (s) { return NG.Live.mediaKeys(s).length; }) ? ' 저장 서버에 올린 운동일지와 사진·영상도 지웁니다.' : '') + ' 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다. 다른 선생님 폰과 인바디 상자(최근 60일)에 있는 측정값은 그대로 남습니다.' : '') +
       (M.sessionsOf(id).some(function (s) { return s.status === 'done'; }) ? ' 따로 보낸 리포트 링크(기간 리포트 등)는 내용이 링크 안에 들어 있어 지울 수 없습니다.' : ''), '삭제', function () {
       if (NG.IB) NG.IB.dropMember(m);
+      NG.Cnt.cancel(m);
+      if (M.ledgerOf(id).length || M.sessionsOf(id).length) NG.Cnt.log('del', m, { was: NG.Cnt.now(id) });
       return M.deleteMember(id).then(function () { if (Nat) Nat.sweep(); deleted(); go('#/members'); });
     }, true);
   };
@@ -523,6 +530,7 @@
     var id = el.getAttribute('data-id'), q = parseInt(val('lf-qty'), 10) || 0;
     if (q <= 0 || q > 500) { toast('횟수를 1 이상으로 입력하세요.', 'warn'); return; }
     M.addLedger(id, 'add', q, val('lf-note') || 'PT ' + q + '회 등록');
+    NG.Cnt.log('add', M.member(id), { q: q, why: val('lf-note'), to: NG.Cnt.now(id) });
     closeSheet(); toast('저장했습니다.'); render(true);
   };
 
@@ -550,8 +558,10 @@
   // keep = 다시 그릴 때 이어서 보일, 적던 값 { t, u, why }
   function openCount(m, keep) {
     var id = m.id, led = M.ledgerOf(id), first = !led.length, p = M.pack(id), c = L.countNow(led), crm = crmTotal(m), w = V.countWord(id), wait = M.waitUse(id);   // wait: 여기에 넣어 적으면 확인할 때 한 번 더 더해진다
+    var ask = !first && NG.Cnt.asks(m) && NG.Cnt.locked(), on = m.cr;   // ask: 대표의 승인을 받아야 바뀐다(count.js) · on: 보내 둔 요청
+    if (on && !keep) keep = { t: on.row.to.t || '', u: on.row.to.u, why: on.why };
     ui.cfBase = cfBase(m);
-    openSheet('count', w, '<p class="sub">' + (first ? '전체 등록 횟수와 이미 진행한 횟수를 적으세요.' : '지금은 ' + (p.total ? '전체 ' + p.total + '회 중 ' : '') + p.used + '회를 진행한 것으로 적혀 있습니다. 맞는 수로 바꿔 적으세요.') + '</p>' +
+    openSheet('count', w, (on && on.st === 'wait' ? '<p class="hint warn-t">대표님 승인을 기다리는 요청이 있습니다. 다시 보내면 앞의 요청은 거두고 새 요청으로 바뀝니다.</p>' : '') + '<p class="sub">' + (first ? '전체 등록 횟수와 이미 진행한 횟수를 적으세요.' : '지금은 ' + (p.total ? '전체 ' + p.total + '회 중 ' : '') + p.used + '회를 진행한 것으로 적혀 있습니다. 맞는 수로 바꿔 적으세요.') + '</p>' +
       '<div class="grid2">' + fld('전체 등록 횟수', '<input id="nf-total" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 30" value="' + esc(crm ? p.total : keep ? keep.t : c.total || '') + '"' + (crm ? ' disabled' : '') + '>') +
       fld('지금까지 진행한 회차', '<input id="nf-used" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 12" value="' + esc(keep ? keep.u : first ? '' : crm ? p.used : c.used) + '">') + '</div>' +
       (c.uses ? '<p class="hint">진행한 회차에는 이 앱에서 차감한 수업 ' + c.uses + '회가 들어 있습니다. 그 전에 한 수업까지 모두 더한 수를 적으세요.</p>' : '') +
@@ -560,8 +570,8 @@
       '<p class="nf-view" id="nf-view" data-id="' + m.id + '" aria-live="polite"></p>' +
       (first ? '' : '<div class="fld"><span>고치는 이유</span><input id="nf-why" type="text" maxlength="60" placeholder="아래에서 고르거나 적으세요" value="' + esc(keep ? keep.why : '') + '"><div class="chips">' +
         (p.total ? CF_WHY : ['등록 횟수를 안 적었음'].concat(CF_WHY.slice(1, 2), CF_WHY.slice(3))).map(function (t) { return '<button class="chip" data-act="cfWhy" data-v="' + t + '">' + t + '</button>'; }).join('') + '</div></div>' +
-        '<p class="hint">고치기 전과 뒤의 수, 이유, 고친 사람이 횟수 내역에 남습니다. 회원의 운동일지에 보이는 회차도 함께 바뀝니다.</p>'),
-      '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="countSave" data-id="' + m.id + '">저장</button>');
+        '<p class="hint">' + (ask ? '횟수는 대표님이 승인해야 바뀝니다. 고치기 전과 뒤의 수와 이유가 대표님에게 갑니다. 승인되면 이 폰에서 저절로 바뀌고, 회원의 운동일지에도 고친 횟수가 한 줄로 보입니다.' : '고치기 전과 뒤의 수, 이유, 고친 사람이 횟수 내역에 남습니다. 회원의 운동일지에 보이는 회차도 함께 바뀝니다.') + '</p>'),
+      '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="countSave" data-id="' + m.id + '">' + (ask ? '승인 요청' : '저장') + '</button>');
     I.cfix();
   }
   I.cfix = function () { var b = $('nf-view'), m = b && M.member(b.getAttribute('data-id')); if (m) { b.innerHTML = cfView(m); ui.cfOver = ''; } };
@@ -578,9 +588,95 @@
       if (v.t === p.total && v.u === p.used && (!v.t || v.t - v.u === p.remain)) { toast('지금 적혀 있는 횟수와 같습니다.', 'warn'); return; }
       if (why.length < 2) { toast('고치는 이유를 고르거나 적으세요.', 'warn'); return; }
     }
-    if (over && ui.cfOver !== over) { ui.cfOver = over; toast(over + ' 재등록 전에 더 진행한 것이 맞으면 “저장”을 한 번 더 누르세요.', 'warn', 8000); return; }
-    if (led.length) M.fixCount(id, v.t, v.u, why); else M.addPack(id, v.t, v.u);
-    closeSheet(); toast((v.t ? '전체 ' + v.t + '회 중 ' : '') + v.u + '회 진행으로 저장했습니다.', '', 4000); render(true);
+    if (over && ui.cfOver !== over) { ui.cfOver = over; toast(over + ' 재등록 전에 더 진행한 것이 맞으면 “' + el.textContent + '”을 한 번 더 누르세요.', 'warn', 8000); return; }
+    var said = (v.t ? '전체 ' + v.t + '회 중 ' : '') + v.u + '회 진행으로 저장했습니다.';
+    closeSheet();
+    if (led.length && NG.Cnt.asks(m)) return askCount(m, v, why, said);
+    if (!led.length) { M.addPack(id, v.t, v.u); NG.Cnt.log('reg', m, { to: NG.Cnt.now(id) }); }
+    else { NG.Cnt.cancel(m); var f = M.fixCount(id, v.t, v.u, why); NG.Cnt.log('fix', m, { was: f.was, to: f.to, why: why }); }
+    toast(said, '', 4000); render(true);
+  };
+  // 횟수를 고쳐 달라고 요청한다. 잠금이 풀려 있으면 서버가 바로 승인으로 답해 그 자리에서 바뀐다
+  async function askCount(m, v, why, said) {
+    var C = NG.Cnt, r;
+    toast(C.locked() ? '대표님에게 승인 요청을 보내는 중입니다.' : '저장하는 중입니다.', '', 20000);
+    ui.cntAsk = m.id; r = await C.ask(m, v.t, v.u, why); ui.cntAsk = '';
+    if (r === 'ok') toast(said, '', 4000);
+    else if (r === 'wait') toast('대표님에게 승인 요청을 보냈습니다. 승인되면 이 폰에서 저절로 바뀝니다.', '', 6000);
+    else if (r === 'off') toast('아직 보내지 못했습니다. 인터넷이 이어지면 앱이 저절로 보냅니다.', 'warn', 6000);
+    else toast('요청을 보내지 못했습니다. 회원 화면에서 이유를 확인하세요.', 'warn', 6000);
+    cntDraw();
+  }
+  A.crOff = function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!m || !m.cr) return;
+    if (m.cr.st !== 'wait') { NG.Cnt.cancel(m); render(true); return; }
+    confirmSheet('요청 거두기', '대표님에게 보낸 횟수 변경 요청을 거둡니다. 횟수는 지금 그대로 둡니다.', '요청 거두기', function () {
+      var had = !!(m.cr && m.cr.st === 'wait'); if (had) NG.Cnt.cancel(m);
+      toast(had ? '요청을 거두었습니다.' : '그 사이에 대표님이 답했습니다.', had ? '' : 'warn'); render(true);
+    });
+  };
+
+  // ---------- 횟수 승인: 대표 계정 ----------
+  // 요청·답·잠금이 바뀌었다. 설정 화면은 저장 전인 칸이 지워지지 않게 그 칸만 다시 그린다
+  function cntDraw() {
+    if (cur.name === 'settings') { if (calm('cnt', cntDraw)) return; var c = $('cnt-card'); if (c) c.outerHTML = V.cntCard(); }
+    else if (/^(home|member|counts)$/.test(cur.name)) { ui.cntLate = !!(sheetOpen || typing()); if (!ui.cntLate) render(true); }   // 창을 열어 두었으면 닫을 때 그린다(closeSheet)
+  }
+  function cntOff() { toast('저장 서버에 보내지 못했습니다. 인터넷 연결을 확인하고 다시 누르세요.', 'warn', 6000); }
+  async function cntTell(ids, yes, why) {
+    ids.forEach(function (id) { ui.cntAns[id] = 1; }); render(true);
+    if (!(await NG.Cnt.decide(ids, yes, why))) { ids.forEach(function (id) { delete ui.cntAns[id]; }); cntOff(); }
+    cntDraw();
+  }
+  function cntReq(id) { return NG.Cnt.all().filter(function (x) { return x.id === id; })[0]; }
+  A.cntYes = function (el) { return cntTell([el.getAttribute('data-id')], true); };
+  A.cntNo = function (el) {
+    var x = cntReq(el.getAttribute('data-id')); if (!x) return;
+    openSheet('cntno', '횟수 변경 거절', '<p class="sub">' + esc(x.n) + ' 회원 · ' + (V.cntDiff(x.was, x.to).join(', ') || '남은 횟수') + '</p>' + fld('거절하는 이유 (선택)', '<input id="cq-why" type="text" maxlength="100" placeholder="예: 종이 일지와 다릅니다">') +
+      '<p class="hint">횟수는 지금 그대로 둡니다. 적은 이유는 요청한 선생님 화면에 보입니다.</p>', '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="cntNoGo" data-id="' + esc(x.id) + '">거절</button>');
+  };
+  A.cntNoGo = function (el) { var why = val('cq-why'); closeSheet(); return cntTell([el.getAttribute('data-id')], false, why); };
+  A.cntAll = function () {
+    var l = NG.Cnt.all().filter(function (x) { return x.st === 'wait'; }); if (!l.length) return;
+    confirmSheet('모두 승인', '기다리는 요청 ' + l.length + '건을 모두 승인합니다: ' + l.slice(0, 12).map(function (x) { return x.n; }).join(', ') + (l.length > 12 ? ' 외 ' + (l.length - 12) + '명' : '') + '. 선생님이 앱을 열면 그 폰에서 바뀝니다.', '모두 승인', function () { return cntTell(l.map(function (x) { return x.id; }), true); });
+  };
+  A.cntLock = function () {
+    var on = !NG.Cnt.locked(), go = async function () {
+      if (await NG.Cnt.lock(on)) toast(on ? '횟수를 잠갔습니다. 이제 대표님이 승인해야 바뀝니다.' : '잠금을 풀었습니다. 다시 켜기 전까지는 이유만 적고 바로 고칩니다.', '', 5000); else cntOff();
+      cntDraw();
+    };
+    if (on) return go();
+    confirmSheet('횟수 잠금 풀기', '다시 켜기 전까지 선생님들이 이유만 적고 횟수를 바로 고칠 수 있습니다. 고친 것은 이 화면에 남습니다. 이미 와 있는 요청은 따로 답해 주세요.', '잠금 풀기', go);
+  };
+  // 횟수 관리 화면에 들어왔다: 요청을 새로 받고 이번 달 기록을 읽는다
+  async function cntOpen() {
+    ui.cntLog = []; ui.cntSt = '';
+    await NG.Cnt.sync();
+    if (cur.name !== 'counts') return;
+    if (NG.Cnt.heard()) return A.cntMore();
+    ui.cntSt = 'fail'; render(true);
+  }
+  A.cntAgain = function () { var p = cntOpen(); render(true); return p; };
+  A.cntMore = async function () {
+    var l = ui.cntLog, got = await NG.Cnt.month(NG.Cnt.ym(l.length));
+    if (l !== ui.cntLog) return;   // 그 사이에 화면을 나갔다 들어왔다
+    ui.cntSt = got ? '' : 'fail'; if (got) l.push(got); else if (l.length) cntOff();
+    if (cur.name === 'counts') render(true);
+  };
+  A.cntRow = function (el) {
+    var id = el.getAttribute('data-id'), x = [].concat.apply([], ui.cntLog).filter(function (y) { return y.id === id; })[0]; if (!x) return;
+    var row = function (k, v) { return v ? '<div><dt>' + k + '</dt><dd>' + esc(v) + '</dd></div>' : ''; };
+    openSheet('cntrow', x.n || '이름 없음', '<dl class="kv">' + row('한 일', V.cntKind(x)) + row('내용', V.cntWhat(x)) + row(x.k === 'add' ? '메모' : '이유', x.k === 'undo' || x.k === 'conf' ? '' : x.why) + row('선생님', x.u) + row('한 때', V.cntWhen(x.at)) +
+      (x.k === 'fix' ? row('승인', x.by ? V.cntWhen(x.dAt) + '에 승인함' : x.auto ? '잠금이 꺼져 있어 바로 고침' : '대표님 계정에서 바로 고침') : '') + '</dl><p class="hint">기록은 열두 달이 지나면 저절로 지워집니다.</p>' +
+      (x.mk ? '<button class="link danger" data-act="cntWipe" data-id="' + esc(x.mk) + '">이 회원의 횟수 기록 지우기</button>' : ''));
+  };
+  A.cntWipe = function (el) {
+    var mk = el.getAttribute('data-id');
+    confirmSheet('횟수 기록 지우기', '이 회원의 이름과 횟수 기록을 저장 서버에서 모두 지웁니다. 회원이 지워 달라고 했을 때 쓰세요. 선생님 폰에 있는 횟수는 그대로입니다. 되돌릴 수 없습니다.', '지우기', async function () {
+      if (!(await NG.Cnt.wipe(mk))) { cntOff(); return; }
+      ui.cntLog = ui.cntLog.map(function (l) { return l.filter(function (x) { return x.mk !== mk; }); });
+      toast('지웠습니다.'); cntDraw();
+    }, true);
   };
 
   // 인바디
@@ -945,6 +1041,7 @@
     var now = Date.now(), n = 0;
     if (lockLost || !S.ready || (!back && now - up.look < 5000)) return;
     up.look = now;
+    NG.Cnt.look(back);
     try { n = NG.Live.waiting() + NG.Media.waiting() + NG.CRM.waiting(); } catch (e) { }
     if (!n) { up.at = 0; return; }
     if (back || !up.at || n < up.left) { up.n = 0; up.at = now + UP_MIN[0] * 60000; }
@@ -3466,6 +3563,7 @@
   function cfDone(s, method, sig, label, fin) {
     var had = S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; });
     if (!M.confirm(s, method, sig)) { toast('이미 수업 확인이 있어 새로 기록하지 않았습니다.', 'warn', 4000); render(true); return; }
+    if (!had && method === 'trainer' && M.textRecord(s).ch < M.TEXT_MIN) NG.Cnt.log('conf', M.member(s.memberId), { why: U.mdw(s.startAt) + ' 수업', to: NG.Cnt.now(s.memberId) });   // 서명도 받아쓴 글도 없이 차감했다
     var msg = label + (had ? ' 기록했습니다. 횟수는 이미 1회 차감되어 있습니다.' : ' 기록하고 1회 차감했습니다.');
     toast(msg, '', 3500); render(true);
     if (fin) finalizeNext(s, { msg: msg });
@@ -3497,8 +3595,14 @@
   };
   A.unconfirm = function () {
     var s = curSession(); if (!s || !s.confirm) return;
-    confirmSheet('확인 취소', '수업 확인 기록을 지우고 차감한 1회를 되돌립니다.', '확인 취소', function () { M.unconfirm(s); toast('확인을 취소하고 1회를 되돌렸습니다.'); render(true); }, true);
+    confirmSheet('확인 취소', '수업 확인 기록을 지우고 차감한 1회를 되돌립니다.', '확인 취소', function () { cntBack(s, '확인 취소', function () { M.unconfirm(s); }); toast('확인을 취소하고 1회를 되돌렸습니다.'); render(true); }, true);
   };
+  // 차감을 되돌리는 일(go)을 하고, 되돌린 것이 있으면 적는다(횟수 승인: count.js)
+  function cntBack(s, what, go) {
+    var had = S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; }), r = go();
+    if (had) NG.Cnt.log('undo', M.member(s.memberId), { q: 1, why: U.mdw(s.startAt) + ' 수업 ' + what, to: NG.Cnt.now(s.memberId) });
+    return r;
+  }
   // ---- 확정한 일지 다시 고치기: 수업 확인과 차감은 그대로 두고, 다시 확정할 때까지 회원 운동일지에는 확정했던 내용(pubKeep)이 그대로 나간다
   var REOPEN_T = '확정한 일지를 다시 고칩니다', REOPEN_X = '수업 확인과 차감은 그대로 둡니다. 다시 확정할 때까지 회원 운동일지에는 지금 내용이 그대로 보입니다.';
   function reopen(s) {
@@ -3938,7 +4042,7 @@
       dropQueue(s.id);
       var m = M.member(s.memberId);
       if (m && m.nextPlan && m.nextPlan.from === s.id) { delete m.nextPlan.from; M.putMember(m); }
-      return M.deleteSession(s.id).then(function () {
+      return cntBack(s, '기록 삭제', function () { return M.deleteSession(s.id); }).then(function () {
         deleted(); go('#/log');
       });
     }, true);
@@ -4558,7 +4662,7 @@
   }
   // 파일의 수업이 들어왔다: 이 폰의 수업에서 하다 만 정리를 잇고(L.fromFile 이 다른 폰의 것은 멈춰 두었다), 올라갔는지 모르는 사진은 서버에 묻는다
   function fileIn(t) { toast(t); render(false); recoverAi(); lookMedia().catch(function () { }); }
-  async function mergeIn(res) { await kpHold(); var ok = await M.applyMerge(res); if (kp && !(await kp.free(ok))) location.reload(); return ok; }
+  async function mergeIn(res) { await kpHold(); var seen = NG.Cnt.watch(), ok = await M.applyMerge(res); if (ok) seen(); if (kp && !(await kp.free(ok))) location.reload(); return ok; }
   function notMerged() { toast('저장하지 못해 합치지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); }
   A.mergeGo = async function () {
     var r = ui.mergeIn, here, res; ui.mergeIn = null; closeSheet();
@@ -4690,9 +4794,11 @@
         // 파일의 수업에 든 사진이 이 폰에서 아직 올라가기를 기다리면 지우지 않는다: 그 사진은 여기에만 있다
         var here = await hereNow(), ph = {};
         (Array.isArray(dump.data.sessions) ? dump.data.sessions : []).forEach(function (s) { if (!s) return; L.fromFile(s, here(s.id)); NG.Live.mediaKeys(s).forEach(function (k) { ph['mq:' + k] = 1; }); });
+        var seen = NG.Cnt.watch();
         try { await DB.importAll(dump, function (k) { return !!ph[k]; }); }
         catch (e) { if (kp) kp.free(); toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
         try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
+        seen();
         if (kp && !(await kp.free(true))) { location.reload(); return; }
         if (Nat) { natMic(); Nat.sweep(); }
         if (NG.IB) NG.IB.moved();
@@ -4944,6 +5050,15 @@
     // (CRM 주소만 저장해 둔 때도: 빈칸으로 두면 열쇠만 적어 저장할 때 먼저 저장한 주소가 지워진다)
     NG.IB.load().then(function () { if (!NG.IB.on()) return; if (cur.name === 'settings') ibRefresh(); NG.IB.fetch(true); }, function () { });
     NG.CRM.load().then(function () { var on = NG.CRM.on(); if (on) NG.CRM.resume(); if (cur.name === 'settings' ? on || NG.CRM.conf().url : on && cur.name === 'member') render(true); }, function () { });
+    // 횟수 승인: 보낸 요청의 답(트레이너), 들어온 요청(대표). 방금 이 폰에서 보낸 것의 답은 그 자리에서 알린다(askCount)
+    NG.Cnt.onChange = function (w) {
+      var names = function (l) { l = l.filter(function (m) { return m.id !== ui.cntAsk; }); return l.length && l.slice(0, 3).map(function (m) { return m.name; }).join(', ') + (l.length > 3 ? ' 외 ' + (l.length - 3) + '명' : '') + ' 회원의 '; }, ok = names(w.ok), no = names(w.no);
+      if (ok) toast('대표님이 승인해 ' + ok + '횟수를 바꿨습니다.', '', 6000);
+      else if (no) toast('대표님이 ' + no + '횟수 변경을 거절했습니다. 회원 화면에서 이유를 확인하세요.', 'warn', 8000);
+      else if (w.fresh && cur.name !== 'counts') toast('횟수 승인 요청이 ' + w.fresh + '건 들어왔습니다.', '', 5000);
+      if (!ui.cntAsk) cntDraw();
+    };
+    NG.Cnt.load().then(function () { cntDraw(); return NG.Cnt.sync(); }).catch(function () { });
     // 내셔널짐 주소가 열렸는지 확인(12시간에 한 번). 옛 주소에서 연 앱이면 이사 안내를 띄운다.
     NG.Live.probe(false).then(function (ok) { if (ok && location.origin !== L.PUBLIC_BASE && (cur.name === 'home' || cur.name === 'settings') && !sheetOpen && !typing()) render(true); }, function () { });
     if (S.members.some(function (m) { return m.rid; })) NG.Live.resume();
