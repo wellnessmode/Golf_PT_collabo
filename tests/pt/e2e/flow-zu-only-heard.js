@@ -33,7 +33,7 @@ require('./lib').flow('zu-only-heard', '일지에는 그날 한 운동만, 한 �
   const sid = await t.startLesson('m_b'); eq([await cards(), await ref()], [[], [false, '지난번에 세운 계획 보기 (2개)', ['레그 프레스:넣기', '버드독:넣기']]], '운동 카드는 없다'); ok(/끝난 뒤 AI가 찾은 운동이 한 순서대로 들어오고/.test(await t.text('#entries')), '손으로 적지 않아도 된다고 알린다', await t.text('#entries')); await t.shot('1-lesson');
 
   step('두 번째 구간 가운데(케틀벨을 시작한 뒤)에 버드독을 “넣기”로 넣는다');
-  await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 1, sid, 25000, '첫 구간 받아쓰기'); await t.segAge(5000); await page.locator('#plan-ref summary').click(); await t.shot('2-plan'); await page.locator('#plan-ref [data-act="planPut"][data-n="버드독"]').click(); await t.sleep(300);
+  await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 1, sid, 25000, '첫 구간 받아쓰기'); await t.segAge(5000); await page.locator('#plan-ref summary').click(); await t.shot('2-plan'); await page.locator('#plan-ref [data-act="planPut"][data-n="버드독"]').click(); await t.sleep(300); await page.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-n', '버드독'); window.NG.A.planPut(b); });   // 이미 넣은 운동은 두 번 들어가지 않는다
   eq([await cards(), await ref(), (await t.s(sid)).entries.map((e) => [e.src, e.sets.map((x) => [x.r, x.done]), e.addAt > 0])], [['버드독'], [true, '지난번에 세운 계획 보기 (2개)', ['레그 프레스:넣기', '버드독:넣음']], [['manual', [[10, false], [10, false]], true]]], '누른 것만 완료 표시 없이 들어가고, 펼친 칸은 그대로 열려 있다');
   await page.locator('#entries [data-act="setDone"]').first().click(); await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 2, sid, 25000, '두 번째 구간 받아쓰기'); await t.segAge(4000);
 

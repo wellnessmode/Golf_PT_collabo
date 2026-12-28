@@ -2062,6 +2062,7 @@ test('영어로 부른 운동과 누워서 하는 골반 운동: 목록의 이�
   { const H = '하프 닐링 로테이션 엑서사이즈 할게요. 케이블 5킬로로 10개씩 2세트. 다음은 스쿼트 갈게요 하나 둘 셋.', two = { sets: [{ w: 5, r: 10 }, { w: 5, r: 10 }] }, names = (n, said, q) => gate(row(n, said, q, two), { segs: segsOf(H) }).exercises.map((e) => e.name);
     eq(names('하프 닐링 케이블 몸통 회전', '하프 닐링 로테이션 엑서사이즈', '하프 닐링 로테이션 엑서사이즈 할게요. 케이블 5킬로로 10개씩 2세트'), ['하프 닐링 로테이션']);
     eq(names('케이블 스쿼트', '스쿼트', '다음은 스쿼트 갈게요 하나 둘 셋'), ['케이블 스쿼트']); }
+  { const B = '벤치 딥스 갈게요. 발은 의자에 올리고 15개씩 3세트.', g = gate(row('발 올린 벤치 딥스', '벤치 딥스', '벤치 딥스 갈게요. 발은 의자에 올리고 15개씩 3세트', n3), { segs: segsOf(B) }); eq(g.exercises.map((e) => e.name), ['발 올린 벤치 딥스'], '두 낱말 이름 앞에 붙은 꾸밈말도 그대로'); }
   // 하지 않은 다른 운동의 이름을 붙이면 여전히 올라오지 않는다
   eq(verdict(row('랫풀다운', 'pelvic internal rotation exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
   eq(verdict(row('데드버그', 'exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
@@ -2092,6 +2093,8 @@ test('횟수 고치기: 전체·진행을 맞는 수로, 그 뒤의 등록·차�
   // 두 폰에서 따로 고친 자료를 합쳐도 고친 만큼이 두 번 더해지지 않는다. 다른 폰에서 한 수업은 더해진다
   const p1 = base.concat(fix(base, 30, 20, 5)), p2 = base.concat(use('z', 4)), g = fix(p2, 30, 21, 6);
   eq(say(p1.concat(p2.concat(g).filter((x) => !p1.some((y) => y.id === x.id)))), [30, 21, 9]);
+  // 같은 때에 고친 두 줄도 어느 차례로 와도 같은 값이 나온다(두 폰에 다른 수가 보이지 않게)
+  { const x = fix(base, 30, 20, 5), y = fix(base, 30, 22, 5); eq(say(base.concat(x, y)), say(base.concat(y, x))); }
   // 고친 줄을 모르는 앞 버전(2.2.0)도 줄마다 qty 를 더하므로 남은 횟수는 맞게 보인다
   eq(c.concat(use('d', 9)).reduce((o, x) => o + x.qty, 0), 20);
   // 예전에 '정정'으로 남은 횟수만 바꾼 회원: 더한 것은 전체에, 뺀 것은 진행에 넣어 보인다(그대로 저장해도 남은 횟수가 같다)
