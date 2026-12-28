@@ -18,6 +18,7 @@
 //   GET    /r/{id}   → 고객용 성과 리포트 페이지 (서버에서 데이터 주입 — 페이지에 키 0개)
 //   POST   /pt-auth  → PT 수업일지 앱 로그인·비밀번호 변경·토큰 갱신·준비 확인 (오경석·이하은·최현승·이상렬)
 //   GET·PUT·DELETE /pt-ib → PT 앱 지점 인바디 연결 코드 (로그인한 PT 앱만 읽고 씀)
+//   GET·POST /pt-count → PT 앱 회원 횟수 고치기의 승인 요청과, 횟수가 달라진 기록 (PT 로그인 토큰 필수, 아래 '횟수 승인')
 //   GET    /pt-usage → AI 정리 토큰 사용량(앱별·날짜별, 최근 31일). PT 앱 최현승 계정 또는 관리자 열쇠
 //   POST   /pt-usage → 흘려보낸 정리의 토큰 수를 PT 앱이 알려 줌 (PT 로그인 토큰 필수, 사용량 표시에만 쓰임)
 //   POST   /pt-push  → PT 앱 녹음 끊김 알림: 앱이 화면이 가려졌다고 알리면, 잠깐 기다렸다가 그 폰으로 알림을 보냄 (PT 로그인 토큰 필수, 아래 '녹음 끊김 알림')
@@ -81,7 +82,7 @@
 //   PT_AI_MODELS         PT 앱에 허용할 새 AI 모델, 쉼표로 구분 (기본 claude-opus-5-6, claude-opus-5-5, claude-sonnet-5-6, claude-haiku-5-5)
 //   PT_AI_MAX_TOKENS     PT 앱 새 AI 모델 출력 토큰 상한 (기본 32000. 앱이 더 적게 요청하면 그 값)
 //   ※ PT 앱 계정·토큰 서명 열쇠는 R2 '__meta/ptacct/<번호>.json'·'__meta/ptkey.json' 에, 인바디 연결 코드는
-//     '__meta/ptib.json' 에, AI 토큰 사용량은 '__meta/aiuse/<날짜>.json' 에, 알림 열쇠 한 쌍은 '__meta/pt-vapid.json' 에, 받아쓰기 앞 엔진의 마지막 거절은 '__meta/stt-bad.json' 에 둡니다(모두 공개 GET·PUT 불가).
+//     '__meta/ptib.json' 에, 횟수 승인 요청과 기록은 '__meta/ptcount/' 아래에, AI 토큰 사용량은 '__meta/aiuse/<날짜>.json' 에, 알림 열쇠 한 쌍은 '__meta/pt-vapid.json' 에, 받아쓰기 앞 엔진의 마지막 거절은 '__meta/stt-bad.json' 에 둡니다(모두 공개 GET·PUT 불가).
 //     녹음 끊김 알림이 잠깐 쓰는 것(폰의 등록, 녹음 신호)은 '__live/' 아래에 두고 하루가 지나면 지웁니다(읽기·쓰기·삭제·목록 보기 불가. 폰의 등록만 앱을 넉 달 동안 열지 않으면 지움).
 //   ※ 하루 상한은 한국시간 날짜 기준이며, R2 의 '__meta/ai/<날짜>'·'__meta/stt/<날짜>' 에 횟수를 적습니다.
 //     (PT 2.0 전용 횟수는 '__meta/ai-pt/<날짜>'·'__meta/stt-pt/<날짜>' 에, 받아쓰기 비교는 엔진마다 '__meta/stt-cmp-<엔진>/<날짜>' 에 따로 적습니다.)
@@ -170,7 +171,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122604;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122801;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -286,6 +287,7 @@ async function handle(request, env, ctx, L) {
   if (p === '/stt') { L.route = 'stt'; return handleStt(request, env, ctx, L, url); }
   if (p === '/pt-auth') { L.route = 'pt-auth'; L.force = true; return handlePtAuth(request, env, ctx, L); }
   if (p === '/pt-ib') { L.route = 'pt-ib'; L.force = true; return handlePtIb(request, env, url, L); }
+  if (p === '/pt-count') { L.route = 'pt-count'; L.force = true; return handlePtCount(request, env, url, L); }
   if (p === '/pt-usage') { L.route = 'pt-usage'; L.force = true; return handlePtUsage(request, env, L); }
   if (p === '/pt-push') { L.route = 'pt-push'; return handlePtPush(request, env, ctx, L); }
   if (p === '/__list') { L.route = '__list'; L.force = true; return handleList(request, env, url, L); }
@@ -1407,6 +1409,7 @@ async function handleVer(request, env) {
     stt: { v: 2, engines: engines, cmp: sttCmpList(env), order: order, bad: await sttBad(env, order) },   // order = 새 동의서 회원(eng=v5)의 차례, bad = 그 앞 엔진이 멈춰 있는가
     claude: { v: 2, models: ptModels(env), stream: true },
     push: { v: 1 },   // 녹음 끊김 알림(/pt-push)
+    count: { v: 1 },   // 횟수 승인(/pt-count). 이 값이 없는 서버면 앱은 예전처럼 폰에서 바로 고친다
   }, 200, { 'cache-control': 'no-store' });
 }
 // ────────────────────────────────────────────────────────
@@ -2336,6 +2339,191 @@ async function handlePtIb(request, env, url, L) {
     await new Promise(function (res) { setTimeout(res, 40 + Math.floor(Math.random() * 120)); });
   }
   return json({ error: 'busy', detail: '잠시 후 다시 해 주세요.' }, 503, { 'Retry-After': '3' });
+}
+
+// ── 횟수 승인 (/pt-count) ─────────────────────────────────────────────────
+// 회원의 전체 등록 횟수와 진행한 회차는 선생님 폰 안에만 있다. 잠가 두면(처음부터 잠겨 있다) 선생님은 이유를 적어 요청을 보내고, 대표가 승인하면 요청한 폰이 고친다.
+// 횟수가 달라지는 다른 일(등록 추가, 확인 취소, 회원 삭제 …)은 막지 않고, 대표가 한자리에서 볼 수 있게 적어 둔다.
+//   GET [?ids=a,b] → {ok, v, admin, lock:{on, at}, req}   대표에게는 모든 요청. 선생님에게는 물어본 id 의 상태만(모르는 id 는 빠진다 → 그 폰이 다시 보낸다)
+//   GET ?log=202612 → {ok, m, log}             그 달(한국시간)에 달라진 횟수. 대표만
+//   POST 본문은 JSON, 언제나 op 가 있다
+//   ask {id, mkey, name, was, to, why, at}     승인 요청. was·to = {t 전체 등록, u 진행}. 같은 id 를 다시 보내면 지금 상태만 답한다. 잠금이 꺼져 있으면 바로 승인된 것이 된다
+//   cancel {id}                                요청을 거둔다
+//   done {id}                                  승인된 대로 폰이 고쳤다 → 그때 기록에 남긴다(폰이 부른 값이 아니라 요청에 적힌 값으로)
+//   log {items:[{id, k, mkey, name, at, …}]}   횟수가 달라진 다른 일. k = PTC_KINDS, 같은 id 는 한 번만 적는다
+//   decide {ids, yes, why} · lock {on} · wipe {mkey}   대표만: 승인·거절 / 잠그기·풀기 / 그 회원의 끝난 요청과 기록을 모두 지우기(회원이 지워 달라고 했을 때)
+// 저장하는 것(R2 '__meta/ptcount/' 아래. 밖에서 읽기·쓰기·지우기 불가): 회원 이름, 바꾸기 앞뒤의 횟수, 이유, 누가·언제.
+//   open.json 잠금과 요청(답한 요청은 60일 뒤 지운다) · log/<연월>.json 그 달의 기록(12달 뒤 지운다)
+const PTC_DIR = '__meta/ptcount/';
+const PTC_KINDS = ['fix', 'add', 'undo', 'conf', 'reg', 'del', 'imp'];   // 고침 · 등록 추가 · 차감 취소 · 서명도 녹음도 없이 확인 · 회원 등록 · 회원 삭제 · 백업 파일로 자료를 바꿈
+const PTC_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const PTC_KEEP_MS = 60 * 86400000;       // 답한 요청을 두는 기간
+const PTC_KEEP_MONTHS = 12;              // 기록을 두는 달 수(이번 달은 빼고)
+const PTC_WAIT_MAX = 300;                // 답을 기다리는 요청의 상한
+const PTC_LOG_MAX = 4000;                // 한 달 기록의 상한. 넘으면 오래된 것부터 지운다
+function ptcId(v) { return typeof v === 'string' && PTC_ID_RE.test(v) ? v : ''; }
+function ptcStr(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
+function ptcPair(v) {
+  const ok = function (n) { return Number.isInteger(n) && n >= 0 && n <= 9999; };
+  return v && ok(v.t) && ok(v.u) ? { t: v.t, u: v.u } : null;
+}
+function ptcAt(v, now) { return Number.isFinite(v) && v > 1.7e12 && v < now + 2 * 86400000 ? Math.round(v) : now; }   // 폰의 시계가 크게 틀리면 받은 때로
+function ptcMonth(now, back) {   // 한국시간의 연월(back 달 앞) '202612'
+  const d = kstDay(now), n = Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1 - (back || 0);
+  return Math.floor(n / 12) + String(n % 12 + 1).padStart(2, '0');
+}
+function ptcLogKey(m) { return PTC_DIR + 'log/' + m + '.json'; }
+function ptcLog(j) { return (j && Array.isArray(j.log) ? j.log : []).filter(function (x) { return x && typeof x.id === 'string'; }); }
+function ptcOpen(j) {
+  const l = j && j.lock && typeof j.lock === 'object' ? j.lock : {};
+  return {
+    lock: { on: l.on !== false, at: Number(l.at) || 0, by: typeof l.by === 'string' ? l.by : '' },
+    req: (j && Array.isArray(j.req) ? j.req : []).filter(function (x) { return x && typeof x.id === 'string'; }),
+  };
+}
+// 파일 하나를 읽고 고쳐 쓴다. fix(지금 내용)가 null 을 돌려주면 쓸 것이 없는 것이다. 그 사이 다른 요청이 썼거나 같은 키를 1초 안에 또 쓰면 다시 읽고 해 본다. 끝내 못 쓰면 null
+async function ptcEdit(env, key, fix) {
+  for (let i = 0; i < 8; i++) {
+    const r = await ptReadJson(env, key), next = fix(r.j);
+    if (!next) return { j: r.j, first: false };
+    let put = null;
+    try {
+      put = await env.BUCKET.put(key, JSON.stringify(next), {
+        httpMetadata: { contentType: 'application/json' },
+        onlyIf: r.o ? { etagMatches: r.o.etag } : new Headers({ 'If-None-Match': '*' }),
+      });
+    } catch (e) { put = null; }
+    if (put) return { j: next, first: !r.o };
+    await new Promise(function (res) { setTimeout(res, 150 + 120 * i + Math.floor(Math.random() * 150)); });
+  }
+  return null;
+}
+// 잠금과 요청을 고친다. fix 가 false 를 돌려주면 그대로 둔다. → 고친 뒤의 내용, 쓰지 못했으면 null
+async function ptcOpenEdit(env, now, fix) {
+  const r = await ptcEdit(env, PTC_DIR + 'open.json', function (j) {
+    const o = ptcOpen(j);
+    if (fix(o) === false) return null;
+    o.req = o.req.filter(function (x) { return x.st === 'wait' || now - (x.done || x.dAt || 0) < PTC_KEEP_MS; });
+    return o;
+  });
+  return r && ptcOpen(r.j);
+}
+async function ptcLogAdd(env, now, items) {
+  const r = await ptcEdit(env, ptcLogKey(ptcMonth(now)), function (j) {
+    const log = ptcLog(j), had = new Set(log.map(function (x) { return x.id; })), add = items.filter(function (x) { return !had.has(x.id) && had.add(x.id); });
+    return add.length ? { log: log.concat(add).slice(-PTC_LOG_MAX) } : null;
+  });
+  // 달이 바뀌어 새 파일을 만들었으면 오래된 달을 지운다(지난번에 못 지운 것까지 몇 달치)
+  for (let b = 1; r && r.first && b <= 6; b++) { try { await env.BUCKET.delete(ptcLogKey(ptcMonth(now, PTC_KEEP_MONTHS + b))); } catch (e) { } }
+  return !!r;
+}
+async function handlePtCount(request, env, url, L) {
+  const c = await ptVerify(env, request.headers.get('X-PT-Token'));
+  if (!c) { L.e = 'pt-token'; return json({ error: 'unauthorized' }, 401); }
+  L.u = c.u; L.auth = 'pt';
+  const admin = c.u === PT_ADMIN_USER, now = Date.now(), noStore = { 'cache-control': 'no-store' };
+  const bad = function (why) { L.e = 'bad-request'; return json({ error: 'bad request', detail: why }, 400); };
+  const busy = function () { L.e = 'busy'; return json({ error: 'busy', detail: '잠시 후 다시 해 주세요.' }, 503, { 'Retry-After': '3' }); };
+  const forbid = function () { L.e = 'forbidden'; return json({ error: 'forbidden' }, 403); };
+  // 선생님에게는 이름과 횟수를 돌려주지 않는다: 그 폰이 이미 갖고 있다
+  const view = function (o, ids) {
+    const req = admin ? o.req : o.req.filter(function (x) { return ids.indexOf(x.id) !== -1; }).map(function (x) { return { id: x.id, st: x.st, at: x.at, dAt: x.dAt, re: x.re, auto: x.auto, done: x.done }; });
+    return json({ ok: true, v: 1, admin: admin, lock: { on: o.lock.on, at: o.lock.at }, req: req }, 200, noStore);
+  };
+  if (request.method === 'GET') {
+    const m = url.searchParams.get('log');
+    if (m != null) {
+      if (!admin) return forbid();
+      if (!/^20\d\d(?:0[1-9]|1[0-2])$/.test(m)) return bad('log');
+      return json({ ok: true, m: m, log: ptcLog((await ptReadJson(env, ptcLogKey(m))).j) }, 200, noStore);
+    }
+    return view(ptcOpen((await ptReadJson(env, PTC_DIR + 'open.json')).j), String(url.searchParams.get('ids') || '').split(','));
+  }
+  if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+  const b = await ptBody(request);
+  if (!b) return json({ error: 'bad json' }, 400);
+  const op = String(b.op || ''), id = ptcId(b.id);
+  if (op === 'ask') {
+    const q = { id: id, u: c.u, mk: ptcId(b.mkey), n: ptcStr(b.name, 30), was: ptcPair(b.was), to: ptcPair(b.to), why: ptcStr(b.why, 200), at: ptcAt(b.at, now), rv: now, st: 'wait' };
+    if (!id || !q.mk || !q.n || !q.was || !q.to || !q.why) return bad('ask');
+    let full = false;
+    const o = await ptcOpenEdit(env, now, function (x) {
+      full = false;
+      if (x.req.some(function (y) { return y.id === id; })) return false;
+      if (admin || !x.lock.on) { x.req.push(Object.assign({}, q, { st: 'ok', dAt: now, auto: 1 })); return true; }
+      if (x.req.filter(function (y) { return y.st === 'wait'; }).length >= PTC_WAIT_MAX) { full = true; return false; }
+      x.req.push(q); return true;
+    });
+    if (!o) return busy();
+    if (full) { L.e = 'too-many'; return json({ error: 'too many', detail: '답을 기다리는 요청이 너무 많습니다.' }, 429, { 'Retry-After': '3600' }); }
+    return view(o, [id]);
+  }
+  if (op === 'cancel') {
+    if (!id) return bad('id');
+    const o = await ptcOpenEdit(env, now, function (x) {
+      const q = x.req.find(function (y) { return y.id === id; });
+      if (!q || q.done || (q.st !== 'wait' && q.st !== 'ok')) return false;
+      if (q.st === 'wait') x.req = x.req.filter(function (y) { return y !== q; });
+      else q.st = 'cx';   // 승인한 뒤에 거두었다: 폰은 고치지 않는다
+      return true;
+    });
+    return o ? view(o, [id]) : busy();
+  }
+  if (op === 'done') {
+    if (!id) return bad('id');
+    const q = ptcOpen((await ptReadJson(env, PTC_DIR + 'open.json')).j).req.find(function (y) { return y.id === id; });
+    if (!q || q.st !== 'ok' || q.done) return json({ ok: true });
+    // 기록을 먼저 남긴다: 뒤의 쓰기가 안 되면 폰이 다시 부르고, 같은 id 는 한 번만 적힌다
+    if (!(await ptcLogAdd(env, now, [{ id: id, k: 'fix', u: q.u, mk: q.mk, n: q.n, was: q.was, to: q.to, why: q.why, at: q.at, rv: now, by: q.by || '', dAt: q.dAt, auto: q.auto }]))) return busy();
+    const o = await ptcOpenEdit(env, now, function (x) {
+      const y = x.req.find(function (z) { return z.id === id; });
+      if (!y || y.done) return false;
+      y.done = now; return true;
+    });
+    return o ? json({ ok: true }) : busy();
+  }
+  if (op === 'log') {
+    const items = (Array.isArray(b.items) ? b.items : []).slice(0, 20).map(function (x) {
+      if (!x || typeof x !== 'object' || !ptcId(x.id) || PTC_KINDS.indexOf(x.k) === -1) return null;
+      const e = { id: x.id, k: x.k, u: c.u, mk: ptcId(x.mkey), n: ptcStr(x.name, 30), at: ptcAt(x.at, now), rv: now }, was = ptcPair(x.was), to = ptcPair(x.to), why = ptcStr(x.why, 200);
+      if (was) e.was = was;
+      if (to) e.to = to;
+      if (why) e.why = why;
+      if (Number.isInteger(x.q) && Math.abs(x.q) <= 9999) e.q = x.q;
+      return e;
+    }).filter(Boolean);
+    if (!items.length) return bad('items');
+    return (await ptcLogAdd(env, now, items)) ? json({ ok: true, n: items.length }) : busy();
+  }
+  if (op !== 'decide' && op !== 'lock' && op !== 'wipe') return json({ error: 'bad op' }, 400);
+  if (!admin) return forbid();
+  if (op === 'decide') {
+    const ids = (Array.isArray(b.ids) ? b.ids : []).filter(ptcId), re = ptcStr(b.why, 200);
+    if (!ids.length || typeof b.yes !== 'boolean') return bad('ids');
+    const o = await ptcOpenEdit(env, now, function (x) {
+      const l = x.req.filter(function (y) { return y.st === 'wait' && ids.indexOf(y.id) !== -1; });
+      l.forEach(function (y) { y.st = b.yes ? 'ok' : 'no'; y.dAt = now; y.by = c.u; if (!b.yes && re) y.re = re; });
+      return l.length > 0;
+    });
+    return o ? view(o, []) : busy();
+  }
+  if (op === 'lock') {
+    if (typeof b.on !== 'boolean') return bad('on');
+    const o = await ptcOpenEdit(env, now, function (x) { if (x.lock.on === b.on) return false; x.lock = { on: b.on, at: now, by: c.u }; return true; });
+    return o ? view(o, []) : busy();
+  }
+  const mk = ptcId(b.mkey);
+  if (!mk) return bad('mkey');
+  for (let i = 0; i <= PTC_KEEP_MONTHS; i++) {
+    const r = await ptcEdit(env, ptcLogKey(ptcMonth(now, i)), function (j) { const log = ptcLog(j), left = log.filter(function (x) { return x.mk !== mk; }); return left.length < log.length ? { log: left } : null; });
+    if (!r) return busy();
+  }
+  const o = await ptcOpenEdit(env, now, function (x) {   // 답을 기다리거나 폰이 아직 고치지 않은 요청은 남긴다
+    const left = x.req.filter(function (y) { return y.mk !== mk || y.st === 'wait' || (y.st === 'ok' && !y.done); });
+    if (left.length === x.req.length) return false;
+    x.req = left; return true;
+  });
+  return o ? view(o, []) : busy();
 }
 
 // ── 녹음 끊김 알림 (/pt-push) ─────────────────────────────────────────────

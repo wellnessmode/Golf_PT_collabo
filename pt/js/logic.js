@@ -1136,6 +1136,15 @@
     return x.b || (x.b = '');
   }
   function twin(a, B) { return TWIN.some(function (re) { return re.test(a) && B.some(function (b) { return re.test(b); }); }); }
+  // 부른 말은 잘못 받아써서 알 수 없지만("언더브릭으로 프레스") 같은 근거 문장에서 그 부위의 운동을 하겠다고 했는가("케이블로 먼저 삼두부터 해볼 건데"). names = 모델이 적은 이름의 여러 꼴
+  function partCall(quote, names) {
+    var q = stripSpk(quote).replace(/\s+/g, ' ');
+    return SAID_SHORT.some(function (x) {
+      if (x.part !== 1 || !names.some(function (n) { return x.to.test(n); })) return false;
+      for (var re = /[가-힣]+/g, m; (m = re.exec(q));) for (var n = m[0].length; n >= 2; n--) if (x.re.test(m[0].slice(0, n)) && PART_DO.test(q.slice(m.index + n))) return true;
+      return false;
+    });
+  }
   function saidFits(said, nm, rawName, quote) {
     said = koWords(said); quote = koWords(quote); rawName = koWords(rawName);   // 영어로 부른 말도 아래 규칙(부위·꾸밈말은 이름이 아니다 …)을 똑같이 거친다
     var a0 = L.evNorm(said), a = L.evNorm(spokenKey(said)), b = L.evNorm(nm.name), b1 = L.evNorm(rawName), b2 = L.evNorm(spokenKey(rawName));
@@ -1167,7 +1176,7 @@
     if (!xs && ws.length >= 2 && ws.some(function (w) { return !NOT_NAME.test(w); }) && B.some(function (x) { return ws.every(function (w) { return w.length >= 2 && (x.indexOf(w) >= 0 || x.indexOf(L.evNorm(spokenKey(w))) >= 0); }); })) return 1;
     // 목록에 없는 영어 이름("jefferson curl" → "제퍼슨 컬"): 남은 영어는 견줄 수 없으므로 한글로 바뀐 낱말이 모두 그 이름 안에 있으면 맞는 것으로 본다
     if (!nm.x && /[a-z]{3}/i.test(said)) { ws = said.split(/\s+/).filter(function (w) { return !/[a-z]/i.test(w); }).map(L.evNorm); if (ws.some(function (w) { return w && !NOT_NAME.test(w); }) && ws.every(function (w) { return b.indexOf(w) >= 0; })) return 1; }
-    return xs ? (twin(xs.k, B) ? 1 : -1) : 0;
+    return xs ? (twin(xs.k, B) ? 1 : -1) : partCall(quote, B) ? 1 : 0;
   }
   // 이 운동을 부르는 말이 그 글에 있는가(정식 이름·줄임말·받아쓰기 오타). 세 낱말까지 붙여 견준다
   var CALL_JOSA = /(?:부터|까지|이랑|랑|하고|으로|로|은|는|을|를|도|이|가|와|과|에서|에|만|요|에요|예요|입니다|죠|고요|이고|이?라고|이라서?|니까|인데|네요|쪽)$/, CALL_DO = /^(?:하|할|합|해|했)[가-힣]{0,5}$/;
