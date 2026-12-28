@@ -647,6 +647,16 @@ test('organize: 저장 서버 v2 — 요청 모양, 근거 관문, 모델 표시
   assert.deepStrictEqual([r.model, r.mode, AI.lastModel, AI.lastMode], ['claude-opus-5-6', 'v2', 'claude-opus-5-6', 'v2']);
   assert.strictEqual(AI.usage().ai, 1);
 });
+test('organize: 횟수와 세트 수는 시작하면서 말한 것이 기준이고, 세는 소리로 바꾸지 않는다고 시킨다', async () => {
+  fresh({ on: () => msg(RAW) });
+  await AI.organize(INPUT); const s = calls[0].body.system, r = /\n11\. ([^\n]+)\n12\. /.exec(s)[1];
+  assert.ok(r.indexOf('횟수와 세트 수는 트레이너가 그 운동을 시작하면서 말한 것이 기준입니다.') > 0);
+  assert.ok(r.indexOf('하나, 둘 하고 세는 소리로 이 숫자를 바꾸지 않습니다.') > 0);
+  assert.ok(r.indexOf('트레이너가 말로 바꿨을 때만 그 말대로 바꿉니다') > 0); assert.ok(r.indexOf('"하나만 더", "두 개 더"는 바꾼 말이 아닙니다.') > 0);
+  // 세는 소리는 말하지 않은 숫자를 채울 때만 쓴다(예전에는 "횟수를 세는 소리가 있으면 마지막으로 센 수가 횟수"여서 15개가 14개로 바뀌었다)
+  assert.ok(r.indexOf('시작하면서 말하지 않은 숫자만 세는 소리로 적습니다.') > r.indexOf('트레이너가 말로 바꿨을 때만')); assert.ok(s.indexOf('횟수를 세는 소리가 있으면') < 0);
+  assert.ok(/\n9\. [^\n]*그 숫자까지 한 토막에 담습니다\./.test(s)); assert.ok(/\n10\. [^\n]*part 에는 그 운동을 주로 하는 부위를 적습니다\./.test(s));
+});
 test('organize: 옛 저장 서버면 AI 전용 서버로(허용된 두 머리말만, stream 없음)', async () => {
   fresh({ ver: null, on: () => msg(RAW) });
   const r = await AI.organize(INPUT);

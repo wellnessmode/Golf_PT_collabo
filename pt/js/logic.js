@@ -51,6 +51,7 @@
     if (_exByKey[k0]) return _exByKey[k0];
     var k = spokenKey(name);
     if (_exByKey[k]) return _exByKey[k];
+    if (k === '벤치' || k === '브릿지') return _exByKey[k === '벤치' ? '벤치프레스' : '글루트브릿지'] || null;   // 짧게 부르는 말. 아래처럼 찾으면 이름이 더 짧은 벤치 딥스·힙 브릿지가 된다
     var keys = k === k0 ? [k0] : [k, k0], best = null, i, j, x;
     // 목록 이름이 말한 이름을 포함 → 가장 짧은 것
     for (j = 0; j < keys.length && !best; j++) {
@@ -878,7 +879,7 @@
       transcript_quality: sEnum(['good', 'partial', 'unusable']),
       quality_note: sStr(),
       exercises: sArr(sObj({
-        name: sStr(), said_as: sStr(), status: sEnum(['done', 'next_time', 'mentioned']), quote: sStr(), seg: { type: 'integer' },
+        name: sStr(), said_as: sStr(), part: sEnum(L.PARTS), status: sEnum(['done', 'next_time', 'mentioned']), quote: sStr(), seg: { type: 'integer' },
         confidence: sEnum(['high', 'medium', 'low']), unit: sEnum(['rep', 'sec', 'min']),
         sets: sArr(sObj({ w: sNum(), r: sNum() })), well: sStr(), fix: sStr(), cues: sArr(sStr())
       })),
@@ -1831,6 +1832,7 @@
       return { w: ok(w) ? w : '', f: ok(f) ? f : '', c: c };
     }
     function hasFb(fb) { return !!(fb.w || fb.f || fb.c.length); }
+    function partOf(nm, e) { return nm.part === '기타' && L.PARTS.indexOf(e.part) >= 0 ? e.part : nm.part; }   // 목록에서 부위를 알 수 없는 운동은 모델이 적은 부위를 쓴다
 
     // ---- 운동 ----
     var byName = {}, spans = {}, alias = {}, notes = [], known = [], fixes = [], left = [];   // left: 다음 수업 운동으로 적혔지만 넣지 않은 것 { name, why } · fixes: 이미 넣은 운동인데 말로 정리한 글에서 숫자를 다르게 말했다고 모델이 적은 것 · known: 모델이 exercises 에 적은 모든 운동(상태와 관계없이) — 글에서 운동 이름을 찾을 때 쓴다
@@ -1838,7 +1840,7 @@
       if (res.suspects.length >= 12) return;
       if (res.suspects.some(function (x) { return U.norm(x.name) === U.norm(nm.name); })) return;
       var fb = fbOf(e);
-      res.suspects.push({ name: nm.name, part: nm.part, why: why, q: cut(q, 120), seg: seg, said: cut(e.said_as, 40), unit: unitOf(e.unit, nm.u), sets: gateSets(e.sets), fb: fb });
+      res.suspects.push({ name: nm.name, part: partOf(nm, e), why: why, q: cut(q, 120), seg: seg, said: cut(e.said_as, 40), unit: unitOf(e.unit, nm.u), sets: gateSets(e.sets), fb: fb });
     }
     // 다음 수업에 하겠다고 말한 것을 올린다. 같은 운동이 운동 줄과 next_said 두 곳으로 오면(안내문이 두 곳에 적게 한다) 설명은 어느 쪽에 있든 남긴다.
     // via[이름] = 그 운동을 올린 { 모델이 적은 이름, 근거 글 } 들(아래 left 를 정리할 때 본다) · td = 근거 문장에 이름은 없고 오늘 한 운동이라서 받아들인 것. 그 운동이 빠지면 계획에서도 빠진다(L.composeAi)
@@ -1981,7 +1983,7 @@
       }
       if (res.exercises.length >= 20) return;
       var en = {
-        id: U.uid('e'), name: nm.name, part: nm.part, unit: unitOf(e.unit, nm.u), sets: sets, note: '', src: 'ai', aiNew: true, need: true,
+        id: U.uid('e'), name: nm.name, part: partOf(nm, e), unit: unitOf(e.unit, nm.u), sets: sets, note: '', src: 'ai', aiNew: true, need: true,
         ai: { q: cut(quote, 120), seg: pf.seg, conf: e.confidence === 'high' && fit === 2 && pf.exact ? 'high' : 'medium', said: said }, fb: fb
       };
       byName[k] = en; spans[k] = [pf.seg]; res.exercises.push(en);

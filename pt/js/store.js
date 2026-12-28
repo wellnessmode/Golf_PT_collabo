@@ -21,6 +21,7 @@
     S.members = ms;
     S.sessions = ss;
     S.sessions.forEach(oldDraft);
+    S.sessions.forEach(M.listPart);
     S.inbody = ib;
     S.ledger = led;
     if (part) return;
@@ -51,6 +52,16 @@
       e.sets.forEach(function (x) { x.done = false; });
       e.ai = { q: '', seg: -1, conf: '', said: '' };
       if (e.note) e.ai.note = e.note;
+    });
+  };
+  // 부위를 몰라 '기타'로 적힌 운동이 그 뒤 운동 목록에 들어왔으면(벤치 딥스) 목록의 부위로 본다. 지난 기록에서 가져오는 새 운동과 다음 계획도 그 부위가 된다.
+  // 이름이 목록과 같을 때만이고, 여러 번 읽어도 결과가 같다(여기서 저장하지는 않는다).
+  M.listPart = function (s) {
+    [s && s.entries, s && s.next && s.next.items, s && s.ai2 && s.ai2.suspects].forEach(function (l) {
+      (Array.isArray(l) ? l : []).forEach(function (e) {
+        if (!e || typeof e !== 'object' || !e.name || (e.part && e.part !== '기타')) return;
+        var x = L.matchExercise(e.name); if (x && U.norm(x.n) === U.norm(e.name)) e.part = x.p;
+      });
     });
   };
   // 다른 창에서 바뀐 자료를 다시 읽기 전에, 이 창에 남은 저장 예약을 버린다

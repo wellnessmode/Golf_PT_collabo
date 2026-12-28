@@ -1764,6 +1764,34 @@ test('gateAi: 어떤 응답이 와도 예외가 없다', () => {
     ['segs', 'recap', 'memos', 'manual', 'rejected', 'healthOk'].forEach((k) => gate(row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩'), { segs: SEG, [k]: j }));
   });
 });
+test('운동 목록: 벤치 딥스와 자주 부르는 이름들. "벤치"만 부르면 여전히 벤치프레스다', () => {
+  const raw = globalThis.NG.EX_RAW, src = require('fs').readFileSync(P + 'exdata.js', 'utf8'), m = (n) => { const x = L.matchExercise(n); return x && [x.n, x.p]; };
+  eq(raw.length, Number(/운동 목록 \((\d+)개\)/.exec(src.split('\n')[0])[1]), '첫 줄에 적은 개수');
+  eq(raw.map((r) => U.norm(r[0])).filter((k, i, l) => l.indexOf(k) !== i), [], '같은 이름이 두 번 없다');
+  ok(raw.every((r) => r.length === 5 && L.PARTS.includes(r[1]) && ['rep', 'sec', 'min'].includes(r[2]) && r[3] > 0 && r[4] > 0));
+  ['벤치 딥스', '벤치딥스', ' 벤치  딥스 '].forEach((n) => eq(m(n), ['벤치 딥스', '팔'], n));
+  eq([m('체어 딥스'), m('머신딥스'), m('어시스트 딥스'), m('딥스')].map((x) => x[1]), ['팔', '팔', '팔', '팔']);
+  eq([m('힙 브릿지'), m('덩키킥'), m('덤벨 킥백'), m('할로우 홀드')], [['힙 브릿지', '하체'], ['덩키 킥', '하체'], ['덤벨 킥백', '팔'], ['할로우 홀드', '코어']]);
+  // 이름이 짧은 벤치 딥스·힙 브릿지가 들어와도 그냥 "벤치"는 벤치프레스, "브릿지"는 글루트 브릿지다
+  ['벤치', '밴치', '벤 치', '벤치프레스', '벤치 프레스'].forEach((n) => eq(m(n), ['벤치프레스', '가슴'], n));
+  eq(m('브릿지'), ['글루트 브릿지', '하체']);
+  eq(L.parseVoice('벤치 40킬로 10개 3세트').map((x) => [x.name, x.part, x.sets.length]), [['벤치프레스', '가슴', 3]]);
+  eq(L.parseVoice('벤치딥스 15개 3세트').map((x) => [x.name, x.part, x.sets.map((s) => s.r)]), [['벤치 딥스', '팔', [15, 15, 15]]]);
+  ok(L.callsEx('벤치딥스 15개씩 3세트 하겠습니다', '벤치 딥스') && !L.callsEx('벤치딥스 15개씩 3세트 하겠습니다', '벤치프레스'));
+});
+test('gateAi: 시작하면서 말한 횟수·세트 수는 이름과 다른 구간에 있어도 "찾지 못한 숫자"로 표시하지 않는다', () => {
+  // 이름을 먼저 부르고, 숫자는 자세를 잡아 준 뒤에 말한다. 셋째 세트는 열넷까지 세고 "오케이"로 끝난다
+  const S = segsOf('우리 벤치 딥스를 하는데 요 벤치를 옆으로 가져가서 하겠습니다. 여기 손 짚으시고요.', '15개씩 3세트 갈게요. 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열 열하나 열둘 열셋 열넷 열다섯 좋아요.', '하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열 열하나 열둘 열셋 열넷 오케이 수고하셨어요.');
+  const e = gate(row('벤치 딥스', '벤치 딥스', '우리 벤치 딥스를 하는데 요 벤치를 옆으로 가져가서 하겠습니다', { sets: [{ w: null, r: 15 }, { w: null, r: 15 }, { w: null, r: 15 }] }), { segs: S }).exercises[0];
+  eq([e.name, e.part, e.sets.map((x) => x.r), L.numMiss(e), e.ai.conf], ['벤치 딥스', '팔', [15, 15, 15], [], 'high']);
+});
+test('gateAi: 목록에 없는 운동의 부위는 모델이 적은 부위를 쓴다. 목록에 있는 운동의 부위는 바꾸지 않는다', () => {
+  const Q = '짐스틱 크로스 워크 할게요 열두 개', S = segsOf(Q + ' 하나 둘 셋', '스쿼트 20킬로로 열 개씩 할게요 하나 둘'), part = (o) => gate(row('짐스틱 크로스 워크', '짐스틱 크로스 워크', Q, o), { segs: S }).exercises[0].part;
+  eq(L.matchExercise('짐스틱 크로스 워크'), null);
+  eq([part({ part: '하체' }), part({ part: '전신' }), part({ part: '몰라' }), part({ part: 3 }), part({})], ['하체', '전신', '기타', '기타', '기타']);
+  eq(gate(row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩 할게요', { part: '팔', seg: 2 }), { segs: S }).exercises[0].part, '하체');
+  const g = gate(row('짐스틱 크로스 워크', '짐스틱 크로스 워크', Q, { part: '하체', confidence: 'low' }), { segs: S }); eq(g.suspects.map((x) => [x.name, x.part]), [['짐스틱 크로스 워크', '하체']]);
+});
 test('aiSchema·planSchema: 구조화 출력이 받는 형식', () => {
   const walk = (s) => { if (s.type === 'object') { eq(s.additionalProperties, false); eq(s.required, Object.keys(s.properties)); Object.values(s.properties).forEach(walk); } else if (s.type === 'array') walk(s.items); ok(!Object.keys(s).some((k) => /^(min|max|pattern)/.test(k))); };
   walk(L.aiSchema()); walk(L.planSchema());

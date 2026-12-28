@@ -2788,13 +2788,14 @@
     } else {
       var mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), seg = evSeg(s, x.q);
       if (!sets.length) sets.push({ w: null, r: null, done: false });
-      ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : '기타', unit: x.unit || (hit ? mx.u : '') || 'rep', sets: sets, note: x.note || '', src: 'ai', did: true, touched: true };
+      ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : susPart(x), unit: x.unit || (hit ? mx.u : '') || 'rep', sets: sets, note: x.note || '', src: 'ai', did: true, touched: true };
       if (seg >= 0) ex.ai = { q: String(x.q), seg: seg, conf: 'low', said: '' };   // 원문에서 찾은 글만 근거로 남긴다
       if (fb) ex.fb = fb;
       s.entries = s.entries || []; s.entries.push(ex);
     }
     return ex;
   }
+  function susPart(x) { return L.PARTS.indexOf(x.part) >= 0 ? x.part : '기타'; }   // 목록에 없는 운동은 정리할 때 적어 둔 부위를 쓴다
   // 받아쓴 글에서 찾지 못한 숫자나 문장이 든 항목은 확인 전 카드로만 올린다(맞음을 눌러야 회원에게 나간다)
   function susCard(s, i) {
     var x = s.ai2.suspects.splice(i, 1)[0], k = U.norm(x.name), mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), ex = sameEntry(s, x.name);
@@ -2803,7 +2804,7 @@
     if (x.miss && x.miss.length) ai.miss = x.miss;
     s.entries = s.entries || [];
     if (ex) { toNeed(ex, x.sets, x.unit, ai, fb); ex.want = 1; return; }
-    ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : '기타', note: x.note || '', want: 1 }; s.entries.push(ex);
+    ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : susPart(x), note: x.note || '', want: 1 }; s.entries.push(ex);
     ex.unit = x.unit || (hit ? mx.u : '') || ex.unit || 'rep'; ex.sets = aiSets(x.sets); ex.src = 'ai'; ex.aiNew = true; ex.need = true; ex.ai = ai; ex.fb = fb;
   }
   A.susDrop = function (el) {

@@ -817,6 +817,14 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     const o2 = { ai2: {}, entries: [entry(LAT, '등', [set(30, 12)], { src: 'ai' })] }; M.askOld(o2); assert(!o2.entries[0].need); M.askOld(null);
     ok('1.7 확정본 다시 고치기: 트레이너가 손대지 않은 AI 운동만 맞음/아님을 다시 묻는다');
 
+    // 부위를 몰라 '기타'로 남은 운동이 목록에 들어오면 목록의 부위로 본다. 정해 둔 부위와 목록에 없는 이름은 그대로 둔다
+    const pt = { id: 'pp', status: 'done', updatedAt: 7, entries: [entry('벤치 딥스', '기타', [set(null, 15)]), entry('벤치딥스', '', [set(null, 14)]), entry('벤치 딥스', '가슴', [set(null, 12)]), entry('벤치', '기타', [set(40, 10)]), entry('짐스틱 크로스 워크', '기타', [set(null, 12)]), null, { part: '기타' }],
+      next: { items: [{ name: '벤치 딥스', part: '기타' }, { name: '스쿼트', part: '하체' }] }, ai2: { suspects: [{ name: '덩키 킥', part: '기타' }] } };
+    for (let i = 0; i < 2; i++) M.listPart(pt);
+    assert.deepStrictEqual([pt.entries.map((e) => e && e.part), pt.next.items.map((x) => x.part), pt.ai2.suspects[0].part, pt.updatedAt, pt.entries[1].name], [['팔', '팔', '가슴', '기타', '기타', null, '기타'], ['팔', '하체'], '하체', 7, '벤치딥스']);
+    [null, {}, { entries: 'x', next: 3, ai2: null }, { entries: [1, 'x', [], { name: 5 }] }].forEach((x) => M.listPart(x));
+    ok("부위가 '기타'로 남은 운동은 목록에 들어온 이름이면 목록의 부위로 보인다(정한 부위·수정 시각은 바꾸지 않는다)");
+
     // 지난번 기록: 지난 수업을 나중에 채울 때 그 뒤의 수업을 지난번으로 보이지 않는다
     [['p1', 1, 20], ['p2', 5, 25], ['p3', 9, 30]].forEach((x) => S.sessions.push({ id: x[0], memberId: 'mr', status: 'done', startAt: T1 + x[1] * D1, entries: [entry('스쿼트', '하체', [set(x[2], 12)])] }));
     assert.deepStrictEqual(['p1', 'p2', 'p3', undefined].map((id) => (M.prevRecord('mr', '스쿼트', id) || {}).at), [undefined, T1 + D1, T1 + 5 * D1, T1 + 9 * D1]);
