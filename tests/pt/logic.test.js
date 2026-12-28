@@ -285,7 +285,7 @@ test('gateAi: 진짜 근거가 있으면 확인을 기다리는 제안이 된다
   const g = gate(row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩 세 세트 할게요', { sets: [{ w: 20, r: 10 }, { w: -5, r: 99999 }, { w: '25', r: null }], well: '깊이가 좋아졌습니다.', cues: ['배에 힘을 줍니다.'] }), { segs: SEG });
   const e = g.exercises[0];
   ok(e.id); delete e.id;
-  eq(e, { name: '스쿼트', part: '하체', unit: 'rep', sets: [{ w: 20, r: 10, done: false }, { w: null, r: null, done: false }, { w: 25, r: null, done: false }], note: '', src: 'ai', aiNew: true, need: true,
+  eq(e, { name: '스쿼트', part: '하체', unit: 'rep', sets: [{ w: 20, r: 10, done: false }, { w: null, r: null, done: false }, { w: 25, r: null, done: false }], note: '', src: 'ai', aiNew: true, need: true, sq: 0,
     ai: { q: '스쿼트 20킬로로 열 개씩 세 세트 할게요', seg: 1, conf: 'high', said: '스쿼트', miss: [{ k: 'w', v: 25 }] }, fb: { w: '깊이가 좋아졌습니다.', f: '', c: ['배에 힘을 줍니다.'] } });
   eq([g.v, g.quality, g.suspects.length], [2, 'good', 0]);
   ok(!L.performed(g.exercises[0]), '확인 전에는 한 운동이 아니다');
@@ -1999,13 +1999,73 @@ test('prevSets · memberStats', () => {
   eq(st, { done: 25, tot: 60, m4: 2, since: now - 40 * D, parts: [['하체', 4]], lifts: [['스쿼트', 'kg', '15kg × 10회', '25kg × 10회', 3, [15, 20, 25]]] });
   eq(L.memberStats([]), null); eq(L.memberStats(null), null);
 });
-test('다음 계획: 못 한 운동은 한 번만 넘기고, 확인 전 제안은 넣지 않는다', () => {
+test('다음 계획: 오늘 한 운동만으로 만들고, 하지 않은 운동은 넘기지 않는다', () => {
   const undone = { name: '런지', unit: 'rep', part: '하체', sets: [{ w: 10, r: 10, done: false }], src: 'plan' };
-  const p1 = L.nextPlanFromSession({ entries: [did('스쿼트'), undone, did('랫풀다운', { need: true })] });
-  eq(p1.items.map((x) => [x.name, x.carry || 0]), [['스쿼트', 0], ['런지', 1]]);
-  const en = L.planToEntries(p1); eq(en.map((e) => e.carry || 0), [0, 1]); ok(en.every((e) => !L.performed(e)));
-  eq(L.nextPlanFromSession({ entries: en }).items.map((x) => x.name), ['스쿼트']);          // 두 번째에도 못 하면 뺀다
-  en[1].sets[0].done = true; eq(L.nextPlanFromSession({ entries: en }).items.map((x) => [x.name, x.carry || 0]), [['스쿼트', 1], ['런지', 0]]);
+  eq(L.nextPlanFromSession({ entries: [did('스쿼트'), undone, Object.assign({}, undone, { name: '레그 컬', src: 'manual' }), did('랫풀다운', { need: true })] }).items.map((x) => [x.name, 'carry' in x]), [['스쿼트', false]]);
+  eq(L.nextPlanFromSession({ entries: [undone] }).items, []);
+  // 저장된 계획을 보여 줄 때: 2.2.0 까지가 넘겨 둔 운동(carry)은 뺀다. 보일 것이 없으면 null
+  const it = (n, o) => Object.assign({ name: n, part: '하체', unit: 'rep', sets: 3, reps: 12, w: 20, note: '지난번과 동일' }, o || {}), old = it('랫풀다운', { carry: 1, note: '지난 수업에서 하지 못함 → 다시 계획' });
+  eq(L.planShow({ focus: ' 하체 ', items: [it('스쿼트'), old, null, { sets: 3 }], by: 'rule' }), { focus: '하체', items: [it('스쿼트')] });
+  eq([L.planShow({ focus: '', items: [old] }), L.planShow({ focus: ' ' }), L.planShow(null)], [null, null, null]); eq(L.planShow({ focus: '하체', items: [old] }), { focus: '하체', items: [] });
+  // “넣기”를 누르면 손으로 넣은 운동과 같은 줄이 된다(완료 표시 없음)
+  const e = L.planRow(it('스쿼트', { sets: 2 })); ok(e.id); delete e.id;
+  eq(e, { name: '스쿼트', part: '하체', unit: 'rep', sets: [{ w: 20, r: 12, done: false }, { w: 20, r: 12, done: false }], note: '', src: 'manual' }); ok(!L.performed(e));
+  eq(L.planRow({ name: '플랭크', part: '코어', unit: 'sec', sets: '', reps: '', w: '' }).sets, [{ w: null, r: null, done: false }]);
+});
+test('운동의 차례: 수업에서 한 차례대로 놓는다', () => {
+  // 1분마다 한 구간. 구간 글에서 운동을 부른 자리로 시작한 때를 안다
+  const s = (entries, o) => Object.assign({ id: 's', startAt: 1e12, tx: [{ q: 1, at: 0, dur: 60000, t: '누워서 밴드 골반 내회전부터 할게요. 좋아요. 이제 와이드 스쿼트 갈게요.' }, { q: 2, at: 60000, dur: 60000, t: '랫풀다운 하겠습니다. 마지막으로 플랭크 갈게요.' }], entries }, o || {});
+  const ai = (n, sq, seg, q) => ({ id: 'e-' + n, name: n, src: 'ai', need: true, sq, ai: { seg, q } }), hand = (n, o) => Object.assign({ id: 'e-' + n, name: n, src: 'manual' }, o || {});
+  const A = () => ai('밴드 골반 내회전', 0, 1, '누워서 밴드 골반 내회전부터 할게요'), B = () => ai('와이드 스쿼트', 1, 1, '이제 와이드 스쿼트 갈게요'), C = () => ai('랫풀다운', 2, 2, '랫풀다운 하겠습니다'), D = () => ai('플랭크', 3, 2, '마지막으로 플랭크 갈게요');
+  const run = (x, was) => { L.orderEntries(x, was || x.entries.map((e) => e.id)); return x.entries.map((e) => e.name); }, ALL = ['밴드 골반 내회전', '와이드 스쿼트', '랫풀다운', '플랭크'];
+  eq(run(s([]), []), []);
+  eq(run(s([D(), B(), C(), A()])), ALL, '정리가 적은 차례');
+  // 수업 중에 손으로 넣은 운동: 그때 하던 운동의 바로 뒤. 같은 구간 안에서도 부른 자리로 견준다
+  eq(run(s([hand('런지', { addAt: 1e12 + 20000 }), A(), B(), C(), D()])), [ALL[0], '런지', ALL[1], ALL[2], ALL[3]]);
+  eq(run(s([hand('런지', { addAt: 1e12 + 70000 }), A(), B(), C(), D()])), [ALL[0], ALL[1], ALL[2], '런지', ALL[3]]);
+  eq(run(s([hand('런지', { addAt: 1e12 - 1 }), A(), B()])), ['런지', ALL[0], ALL[1]], '첫 운동보다 먼저 넣은 것');
+  eq(run(s([hand('런지', { addAt: 1e12 + 20000 }), hand('레그 컬', { addAt: 1e12 + 21000 }), A(), B()])), [ALL[0], '런지', '레그 컬', ALL[1]], '손으로 넣은 것끼리의 차례');
+  // 구간의 시각을 모르는 글(1.7)이나 글이 없는 수업: 전에 놓인 자리를 지킨다
+  eq(run(s([A(), B(), hand('런지', { addAt: 1e12 + 70000 })], { tx: [] })), [ALL[0], ALL[1], '런지']);
+  // 언제 했는지 모르는 줄: 전에 바로 앞에 있던 줄의 뒤에 붙어 다닌다. 맨 앞에 있던 것은 맨 앞에 남는다
+  eq(run(s([hand('준비 운동'), B(), hand('런지'), A()])), ['준비 운동', ALL[0], ALL[1], '런지']);
+  // 이미 맞음을 누른 운동은 정리가 다시 적지 않는다: 근거 문장이 글에 나오는 자리로 차례를 안다
+  const old = (e) => { delete e.sq; delete e.need; e.did = true; return e; };
+  eq(run(s([old(C()), old(A()), D(), B()])), ALL); eq(run(s([old(D()), old(B()), old(C()), old(A())])), ALL, '모두 확인한 일지를 다시 정리해도 한 차례대로');
+  // 말로 정리한 글(recap)에서만 나온 운동과는 견줄 것이 없다: 있던 줄은 그대로 앞에 둔다
+  const said = (n, sq) => ai(n, sq, 0, n + ' 했습니다'); eq(run(s([old(A()), old(B()), said('사이드 플랭크', 0)])), [ALL[0], ALL[1], '사이드 플랭크']); eq(run(s([old(B()), said('사이드 플랭크', 0)])), [ALL[1], '사이드 플랭크']);
+  // 새로 들어온 줄만 있고 나머지는 그대로일 때(다시 정리)
+  { const x = s([A(), hand('런지'), C()]), was = x.entries.map((e) => e.id); x.entries.push(B()); eq(run(x, was), [ALL[0], '런지', ALL[1], ALL[2]]); }
+  // 트레이너가 직접 옮긴 차례는 다시 정리해도 지킨다. 새로 찾은 운동만 제자리에 끼운다
+  { const x = s([B(), A(), D()], { edited: { order: true } }), was = x.entries.map((e) => e.id); x.entries.push(C()); eq(run(x, was), [ALL[1], ALL[2], ALL[0], ALL[3]]); eq(run(x), [ALL[1], ALL[2], ALL[0], ALL[3]], '한 번 더 해도 같다'); }
+  // 줄 하나 끼우기: 의심 항목을 올릴 때
+  const put = (rows, e) => { const x = s(rows); L.placeEntry(x, e); return x.entries.map((y) => y.name); };
+  eq(put([A(), C(), D()], B()), ALL); eq(put([B(), C()], A()), ALL.slice(0, 3)); eq(put([A(), B()], D()), [ALL[0], ALL[1], ALL[3]]); eq(put([], A()), [ALL[0]]);
+  eq(put([hand('런지'), Object.assign(A(), { sq: null })], Object.assign(C(), { sq: null })), ['런지', ALL[0], ALL[2]], '차례를 모르면 시작한 때로');
+  eq(put([hand('준비 운동'), old(C())], Object.assign(A(), { sq: null })), ['준비 운동', ALL[0], ALL[2]], '언제 했는지 모르는 앞줄은 그대로 앞에');
+  eq(put([hand('런지'), hand('레그 컬')], Object.assign(C(), { sq: null })), ['런지', '레그 컬', ALL[2]], '견줄 것이 없으면 끝에');
+  // 관문이 차례를 적는다. 의심 항목도 같은 차례 위에 있다
+  const g = gate([row('랫풀다운', '랫풀다운', '랫풀다운 하겠습니다 하나 둘 셋'), row('런지', '런지', '이 글은 어디에도 없습니다 런지 갑니다'), row('플랭크', '플랭크', '마지막으로 플랭크 갈게요 삼십 초')], { segs: segsOf('랫풀다운 하겠습니다 하나 둘 셋. 마지막으로 플랭크 갈게요 삼십 초.') });
+  eq([g.exercises.map((e) => [e.name, e.sq]), g.suspects.map((e) => [e.name, e.sq])], [[['랫풀다운', 0], ['플랭크', 2]], [['런지', 1]]]);
+});
+test('영어로 부른 운동과 누워서 하는 골반 운동: 목록의 이름으로 알아듣는다', () => {
+  const nm = (t) => { const x = L.matchExercise(t); return x ? x.n : null; };
+  Object.entries({ 'pelvic internal rotation exercise with band': '밴드 골반 내회전', 'supine position pelvic internal rotation': '수파인 골반 내회전', '슈파인 포지션 펠빅 인터널 로테이션 액서사이즈 위드 밴드': '밴드 수파인 골반 내회전', '누워서 밴드 골반 내회전': '밴드 수파인 골반 내회전', '골반 안쪽으로 돌리기': '골반 내회전',
+    'Bench Press': '벤치프레스', 'bird dog': '버드독', 'Bulgarian split squats': '불가리안 스플릿 스쿼트', '캐틀벨 와이드 스쿼트': '케틀벨 와이드 스쿼트', 'kettlebell sumo squat': '케틀벨 스모 스쿼트', '스모': '스모 데드리프트', 'BOX 흉추 신전': 'BOX 흉추 신전', '박스 흉추 신전': 'BOX 흉추 신전' }).forEach(([k, v]) => eq(nm(k), v, k));
+  // 이름이 아닌 말은 아무 운동도 아니다(빈 글자가 되어 아무 이름에나 맞지 않게)
+  ['exercise', '포지션', 'position'].forEach((k) => eq(nm(k), null, k));
+  // 관문: 받아쓴 글에 영어로 적힌 말을 근거로 한 한국어 이름이 제안으로 올라온다
+  const T = '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다. 하나 둘 셋. 다음은 캐틀벨 와이드 스쿼트 12킬로로 15개씩 3세트 갈게요.', n3 = { sets: [{ w: null, r: 15 }, { w: null, r: 15 }, { w: null, r: 15 }] };
+  ['밴드 골반 내회전', '골반 내회전', '밴드 수파인 골반 내회전'].forEach((n) => { const g = gate(row(n, 'pelvic internal rotation exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다', n3), { segs: segsOf(T) }); eq([g.exercises.map((e) => e.name), g.suspects.length], [[n], 0], n); });
+  eq(gate(row('케틀벨 스모 스쿼트', '캐틀벨 와이드 스쿼트', '다음은 캐틀벨 와이드 스쿼트 12킬로로 15개씩 3세트 갈게요', n3), { segs: segsOf(T) }).exercises.map((e) => e.name), ['케틀벨 와이드 스쿼트'], '같은 운동의 두 이름은 부른 쪽으로');
+  // 하지 않은 다른 운동의 이름을 붙이면 여전히 올라오지 않는다
+  eq(verdict(row('랫풀다운', 'pelvic internal rotation exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
+  eq(verdict(row('데드버그', 'exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
+  // 목록에 없는 영어 이름
+  eq(gate(row('제퍼슨 컬', 'jefferson curl', '이번에는 jefferson curl 갈게요 하나 둘 셋'), { segs: segsOf('이번에는 jefferson curl 갈게요 하나 둘 셋.') }).exercises.map((e) => e.name), ['제퍼슨 컬']);
+  // 손으로 찾을 때와 말로 기록할 때
+  ok(L.searchExercise('pelvic').some((x) => x.n === '밴드 골반 내회전')); eq(L.searchExercise('bench press')[0].n, '벤치프레스');
+  eq(L.parseVoice('bench press 60kg 10회 3세트\nkettlebell wide squat 12kg 15회').map((x) => [x.name, x.sets.length, x.sets[0].w, x.sets[0].r]), [['벤치프레스', 3, 60, 10], ['케틀벨 와이드 스쿼트', 1, 12, 15]], '줄을 바꿔 적은 두 운동');
 });
 test('planInput · normalizePlan: 건강 동의가 없으면 주의사항이 나가지 않는다', () => {
   const s = { id: 's', startAt: 1.7e12, entries: [did('스쿼트'), did('런지', { need: true, sets: [{ w: null, r: 12, done: false }] })], ai2: ai2({ said: [{ name: '랫풀다운', detail: '어깨 통증이 나으면' }] }) };

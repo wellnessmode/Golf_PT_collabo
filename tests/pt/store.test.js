@@ -220,8 +220,8 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     M.addTx(s.id, 1, '스쿼트 스무 킬로 열두 개 갑니다');
     assert.deepStrictEqual(s.tx[0], { q: 1, t: '스쿼트 스무 킬로 열두 개 갑니다' });            // meta 없이 부르면 1.7 과 같은 모양
     const turns = [{ s: 0, e: 3.2, sp: 0, t: '하나 둘 셋' }, { s: 3.4, e: 4, sp: 1, t: '네' }];
-    const row = M.addTx(s.id, 2, 'A: 하나 둘 셋 B: 네', { at: 181000, dur: 179.6, eng: 'scribe_v3', turns: turns });
-    assert.deepStrictEqual(s.tx[1], { q: 2, t: 'A: 하나 둘 셋 B: 네', at: 181000, dur: 179.6, eng: 'scribe_v3', turns: turns });
+    const row = M.addTx(s.id, 2, 'A: 하나 둘 셋 B: 네', { at: 181000, dur: 179600, eng: 'scribe_v3', turns: turns });
+    assert.deepStrictEqual(s.tx[1], { q: 2, t: 'A: 하나 둘 셋 B: 네', at: 181000, dur: 179600, eng: 'scribe_v3', turns: turns });
     assert.strictEqual(row, s.tx[1]);
     M.addTx(s.id, 3, '글', { at: 'x', dur: NaN, eng: '', turns: [] });
     assert.deepStrictEqual(s.tx[2], { q: 3, t: '글' });                                          // 쓸 수 없는 값은 붙이지 않는다
@@ -462,20 +462,59 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     ok('다시 고치는 수업: 저장할 때는 올리지 않고, 지울 때는 운동일지를 새로 올린다');
   })();
 
-  // ---------- startLesson: 계획 → 종목, prevRecord ----------
+  // ---------- startLesson: 빈 목록으로 시작, 지난 계획은 참고로만, prevRecord ----------
   (function () {
     reset();
-    const plan = { focus: '하체', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: '지난번과 동일', carry: 1 }, { name: '플랭크', part: '코어', unit: 'sec', sets: 2, reps: 40, w: null, note: '' }] };
+    const plan = { focus: '하체', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: '지난번과 동일' }, { name: '랫풀다운', part: '등', unit: 'rep', sets: 3, reps: 12, w: 30, note: '지난 수업에서 하지 못함 → 다시 계획', carry: 1 }, { name: '플랭크', part: '코어', unit: 'sec', sets: 2, reps: 40, w: null, note: '' }], from: 'p1' };
     S.members.push({ id: 'm1', name: '김회원', consent: null, nextPlan: plan });
-    S.sessions.push(oldSession('p1', 'm1', T0, [entry('스쿼트', '하체', [set(20, 12)]), entry('런지', '하체', [set(null, 10)], { need: true })]));
+    const p1 = oldSession('p1', 'm1', T0, [entry('스쿼트', '하체', [set(20, 12)]), entry('런지', '하체', [set(null, 10)], { need: true })]); S.sessions.push(p1);
     const s = M.startLesson('m1');
-    assert.deepStrictEqual(s.entries.map((e) => [e.name, e.src, e.sets.length, e.sets[0].done]), [['스쿼트', 'plan', 3, false], ['플랭크', 'plan', 2, false]]);
-    assert.strictEqual(s.planFocus, '하체');
-    assert.strictEqual(s.entries[0].carry, L.planToEntries(plan)[0].carry);
-    assert.deepStrictEqual(M.reportPayload(s).ex, []);                                               // 계획만 있는 수업은 회원에게 보일 운동이 없다
+    assert.deepStrictEqual([s.entries, 'planFocus' in s], [[], false]);                              // 하지 않은 운동이 새 수업에 미리 들어가지 않는다
+    assert.deepStrictEqual(M.planFor(s), { focus: '하체', items: [plan.items[0], plan.items[2]] });    // 참고로 보는 계획. "하지 못해 넘어온 운동"은 뺀다
+    // 계획이 나온 그 수업, 그보다 앞선 수업, 옮긴 기록에서는 보이지 않는다. 나온 수업을 지웠거나 모르면 보인다
+    const later = oldSession('p2', 'm1', T0 + 3 * DAY, []), first = oldSession('p0', 'm1', T0 - 3 * DAY, [], { status: 'draft' });
+    S.sessions.push(later, first);
+    assert.deepStrictEqual([M.planFor(p1), M.planFor(first), M.planFor(Object.assign({}, s, { imp: true })), M.planFor(null)], [null, null, null, null]);
+    delete plan.from; assert.strictEqual(M.planFor(first).items.length, 2); plan.from = '없는 수업'; assert.strictEqual(M.planFor(s).items.length, 2);
+    S.members[0].nextPlan = null; assert.strictEqual(M.planFor(s), null);
+    assert.deepStrictEqual(M.reportPayload(s).ex, []);
     assert.deepStrictEqual(M.prevRecord('m1', '스쿼트', s.id), { text: '20kg × 12회 × 1세트', at: T0 });
     assert.strictEqual(M.prevRecord('m1', '런지', s.id), null);                                       // 확인 전 제안은 지난 기록이 아니다
-    ok('startLesson: 계획이 종목으로 들어오고(완료 표시 없음), 회원 리포트에는 한 운동만 나간다');
+    ok('startLesson: 운동 없이 시작하고, 지난번에 세운 계획은 참고로만 보여 준다');
+  })();
+
+  // ---------- 2.2.0 까지가 새 수업에 미리 넣어 둔 계획 줄 ----------
+  await (async function () {
+    reset();
+    const FAIL = '지난 수업에서 하지 못함 → 다시 계획', off = (id, name, o) => entry(name, '하체', [set(20, 12, false), set(20, 12, false)], Object.assign({ id, src: 'plan', planNote: '지난번과 동일' }, o || {}));
+    const rows = () => [
+      off('p-carry', '랫풀다운', { carry: 1, planNote: FAIL }), off('p-plain', '런지'), off('p-empty', '레그 컬', { sets: [] }),
+      off('k-done', '스쿼트', { sets: [set(20, 12), set(20, 12, false)] }), off('k-did', '힙 브릿지', { did: true, sets: [] }), off('k-touch', '레그 프레스', { touched: true }),
+      off('k-note', '카프 레이즈', { note: '발목 확인' }), off('k-shot', '플랭크', { media: [{ k: 'ptm/a/b.jpg', t: 'p' }] }), off('k-say', '크런치', { say: { q: '스무 개' } }),
+      entry('바벨 로우', '등', [set(30, 10, false)], { id: 'k-hand', src: 'manual' }),
+      off('k-need', '데드리프트', { src: 'ai', need: true, ai: { q: '데드리프트 갈게요', seg: 1, conf: 'high' }, was: { sets: [set(40, 5, false)], unit: 'rep', src: 'plan' } }),
+      off('k-was', '벤치프레스', { src: 'ai', need: true, ai: { q: '벤치 갈게요', seg: 1, conf: 'high' }, was: { sets: [set(40, 5, false)], unit: 'rep', src: 'plan', touched: true } })
+    ];
+    const plan = () => ({ focus: '하체', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 20, note: '지난번과 동일' }, { name: '랫풀다운', part: '등', unit: 'rep', sets: 3, reps: 12, w: 30, note: FAIL, carry: 1 }] });
+    await DB.put('members', { id: 'm18', name: '김회원', createdAt: T0, updatedAt: T0 });
+    await DB.put('sessions', oldSession('q-live', 'm18', T0 + DAY, rows(), { status: 'live', endAt: null, ai2: { at: T0 } }));
+    await DB.put('sessions', oldSession('q-draft', 'm18', T0, rows(), { status: 'draft', next: plan(), ai2: { at: T0 } }));
+    await DB.put('sessions', oldSession('q-own', 'm18', T0 - DAY, [], { status: 'draft', next: plan(), edited: { next: true }, ai2: { at: T0 } }));
+    await DB.put('sessions', oldSession('q-done', 'm18', T0 - 2 * DAY, rows(), { next: plan() }));
+    const put = DB.put; let wrote = 0; DB.put = function () { wrote++; return put.apply(DB, arguments); };
+    await M.load(); DB.put = put;
+    assert.strictEqual(wrote, 0);                                                                    // 여는 것만으로 저장하지 않는다(두 폰의 고친 때가 바뀌지 않게)
+    const KEEP = ['k-done', 'k-did', 'k-touch', 'k-note', 'k-shot', 'k-say', 'k-hand', 'k-need', 'k-was'], idsOf = (id) => M.session(id).entries.map((e) => e.id);
+    ['q-live', 'q-draft', 'q-done'].forEach((id) => assert.deepStrictEqual(idsOf(id), KEEP, id));       // 하지도 않고 손대지도 않은 계획 줄만 빠진다
+    const of = (id) => M.session('q-draft').entries.filter((e) => e.id === id)[0];
+    assert.deepStrictEqual(['was' in of('k-need'), of('k-was').was.src], [false, 'plan']);             // 제안이 빠질 때 되돌아갈 계획 줄이 없다. 손댄 것은 되돌린다
+    assert.deepStrictEqual([M.session('q-draft').next.items.map((x) => x.name), M.session('q-own').next.items.map((x) => [x.name, x.note, 'carry' in x])], [['스쿼트'], [['스쿼트', '지난번과 동일', false], ['랫풀다운', '', false]]]);
+    assert.deepStrictEqual(M.session('q-done').next, plan());                                          // 확정한 일지의 계획은 회원이 본 그대로
+    const once = JSON.stringify(M.session('q-draft')); await DB.put('sessions', JSON.parse(once)); await M.load(); assert.strictEqual(JSON.stringify(M.session('q-draft')), once);
+    [null, {}, { status: 'draft', entries: null, next: { items: null } }, { entries: [null, { src: 'plan', media: 3 }], next: null }].forEach((x) => M.dropPlan(x));   // 모양이 어긋난 자료에도 멈추지 않는다
+    for (const id of ['q-live', 'q-draft', 'q-own', 'q-done']) await DB.del('sessions', id);
+    await DB.del('members', 'm18'); reset();
+    ok('지난 계획에서 미리 들어와 있던 운동: 하지 않은 것은 빼고, 했거나 손댄 것은 그대로 둔다');
   })();
 
   // ---------- 1.7 이 만든 검토 중 일지: 확인 안 한 AI 운동이 회원에게 나가지 않는다 ----------
@@ -505,7 +544,8 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert.deepStrictEqual(e(id).sets.map((x) => [x.w, x.r, x.done]), [[30, 10, false], [30, 10, false]], id);   // 적힌 숫자는 그대로, 완료만 지운다
       assert.deepStrictEqual(e(id).ai, { q: '', seg: -1, conf: '', said: '' });
     });
-    ['e-touch', 'e-man', 'e-voice', 'e-left'].forEach((id) => { assert(!e(id).need && !e(id).ai, id); });
+    ['e-touch', 'e-man', 'e-voice'].forEach((id) => { assert(!e(id).need && !e(id).ai, id); });
+    assert.strictEqual(e('e-left'), undefined);                                                      // 하지 않은 계획 줄은 뺀다
     assert.strictEqual(e('e-touch').sets[0].done, true);
     ids.slice(1).forEach((id) => { M.session(id).entries.forEach((x) => { assert(!x.need && x.sets[0].done === true, id + ' ' + x.name); }); });
     const once = JSON.stringify(s);

@@ -403,8 +403,8 @@
       (rest.length ? '<details><summary>나머지 ' + rest.length + '개 종목</summary><div class="rows">' + rest.map(function (x) { return exRow(m, x); }).join('') + '</div></details>' : '') + '</section>';
   }
   function planHtml(plan) {
-    var items = (plan && plan.items) || [];
-    if (!items.length && !(plan && plan.focus)) return '<p class="empty">수업 일지를 확정하면 다음 수업 계획이 여기에 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p>';
+    plan = L.planShow(plan); var items = plan ? plan.items : [];
+    if (!plan) return '<p class="empty">수업 일지를 확정하면 다음 수업 계획이 여기에 저장됩니다. 다음 수업 화면에서 참고로 볼 수 있습니다.</p>';
     return (plan.focus ? '<p class="focus">초점: ' + esc(plan.focus) + '</p>' : '') + (items.length ? '<ol class="plan">' + items.map(function (it) {
       return '<li><span class="p-n">' + esc(it.name) + '</span><span class="p-v">' + esc(L.planItemText(it)) + '</span>' + (it.note ? '<span class="p-s">' + esc(it.note) + '</span>' : '') + '</li>';
     }).join('') + '</ol>' : '');
@@ -611,7 +611,7 @@
       '<button class="btn primary big" data-act="aiOk" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 맞음">맞음</button>' +
       '<button class="btn ghost big" data-act="aiNo" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 아님">아님</button></div></div>' +
       '<details class="need-ed" data-ned="' + e.id + '"' + (ui.needOpen[e.id] ? ' open' : '') + '><summary>무게·횟수·피드백 고치기</summary>' +
-      p.plan + p.sets + p.links + p.note + (s.imp ? '' : fbHtml(s, e)) + '</details></div>';
+      p.sets + p.links + p.note + (s.imp ? '' : fbHtml(s, e)) + '</details></div>';
   }
   // 확인한 AI 운동의 한 줄: 회원에게 나가는 세트(완료한 것)만
   function okSum(e) {
@@ -625,18 +625,18 @@
       tag + '<span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span></div><button class="link danger" data-act="delEntry" data-e="' + e.id + '">삭제</button></div>' +
       '<p class="need-sum" id="nsum-' + e.id + '">' + okSum(e) + '</p>' + sayHtml(s, e) + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' + (shot ? media : '') +
       '<details class="need-ed" data-ned="' + id + '"' + (ui.needOpen[id] ? ' open' : '') + '><summary>무게·횟수·피드백 고치기</summary>' +
-      evHtml(e, true) + p.prev + p.plan + p.sets + p.links + p.note + fbHtml(s, e) + (shot ? '' : media) + '</details></div>';
+      evHtml(e, true) + p.prev + p.sets + p.links + p.note + fbHtml(s, e) + (shot ? '' : media) + '</details></div>';
   }
   // 두 가지 운동 카드가 함께 쓰는 조각
   function parts(s, e) {
     var prev = tryFn(function () { return M.prevRecord(s.memberId, e.name, s.id); }, null), ul = L.unitLabel(e.unit), sets = e.sets || [];
     return {
       prev: prev ? '<div class="ex-prev">지난번(' + U.mdw(prev.at) + ') ' + esc(prev.text) + '</div>' : '',
-      plan: e.planNote ? '<div class="ex-prev">계획 근거: ' + esc(e.planNote) + '</div>' : '',
       sets: (sets.length ? '<div class="sets-h"><span>세트</span><span>무게 kg</span><span>' + (ul === '회' ? '횟수' : '시간 ' + ul) + '</span><span>완료</span></div>' : '') +
         sets.map(function (st, i) { return setRow(s, e, st, i); }).join('') +
         '<div class="ex-f"><button class="link" data-act="addSet" data-e="' + e.id + '">+ 세트 추가</button>' + (sets.length > 1 ? '<button class="link" data-act="delSet" data-e="' + e.id + '">마지막 세트 삭제</button>' : '') + '<span class="ex-vol" id="vol-' + e.id + '">' + V.volText(e) + '</span></div>',
-      links: '<div class="ex-links"><a class="link" href="#/ex/' + s.memberId + '/' + encodeURIComponent(e.name) + '">지난 기록·그래프</a><button class="link" data-act="renameEx" data-e="' + e.id + '">이름 수정</button></div>',
+      links: '<div class="ex-links"><a class="link" href="#/ex/' + s.memberId + '/' + encodeURIComponent(e.name) + '">지난 기록·그래프</a><button class="link" data-act="renameEx" data-e="' + e.id + '">이름 수정</button>' +
+        (s.status === 'draft' && s.entries && s.entries[0] !== e ? '<button class="link" data-act="exUp" data-e="' + e.id + '">위로 옮기기</button>' : '') + '</div>',
       note: '<input class="ex-note" type="text" data-inp="enote" data-s="' + esc(s.id) + '" data-e="' + e.id + '" value="' + esc(e.note || '') + '" placeholder="이 운동 메모 (예: 무릎이 안쪽으로 모임)" aria-label="운동 메모">'
     };
   }
@@ -648,8 +648,7 @@
     var noNum = e.did === true && !filled(e).length, ask = sayHtml(s, e);
     return '<div class="ex' + (ask ? ' asks' : '') + '" data-e="' + e.id + '"><div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) +
       tag + '<span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span></div><button class="link danger" data-act="delEntry" data-e="' + e.id + '">삭제</button></div>' +
-      ask + (okAi ? evHtml(e, true) : '') + p.prev + p.plan +
-      (e.carry && e.src === 'plan' ? '<div class="ex-prev">지난 수업에서 하지 못해 넘어온 운동입니다.</div>' : '') + p.sets +
+      ask + (okAi ? evHtml(e, true) : '') + p.prev + p.sets +
       (noNum ? '<p class="hint">무게·횟수 없이 “한 운동”으로 회원 운동일지에 나갑니다. 숫자를 알면 “세트 추가”로 적어 주세요.</p>' : '') +
       p.links + p.note + (s.imp ? '' : fbHtml(s, e)) + V.mediaHtml(s, e) + '</div>';
   };
@@ -681,10 +680,24 @@
   };
   V.entriesHtml = function (s) {
     if (!s.entries || !s.entries.length) {
-      return '<p class="empty">' + (s.status === 'live' ? '아직 운동이 없습니다. “운동 추가”로 고르거나 “말로 기록”으로 입력하세요. 말로 진행한 운동은 수업이 끝나면 AI가 받아쓴 글에서 찾아 확인을 받습니다.'
+      var m = M.member(s.memberId);
+      return '<p class="empty">' + (s.status === 'live' ? (m && m.consent && m.consent.rec ? '손으로 적지 않아도 됩니다. 녹음된 수업이면 끝난 뒤 AI가 찾은 운동이 한 순서대로 들어오고, 맞음·아님으로 확인합니다. 따로 적어 둘 운동만 “운동 추가”나 “말로 기록”으로 넣으세요.' : '아직 운동이 없습니다. “운동 추가”로 고르거나 “말로 기록”으로 입력하세요.')
         : s.imp ? '기록된 운동이 없습니다.' : '아직 운동이 없습니다. “운동 추가”로 넣거나, AI 정리 칸의 “말로 정리하기”로 말해서 넣습니다.') + '</p>';
     }
     return s.entries.map(function (e) { return V.entryCard(s, e); }).join('');
+  };
+
+  // 지난번에 세운 계획(참고). 일지에 저절로 들어가지 않는다. 수업 화면에 접어 두고, 검토 화면에서는 받아쓴 글도 말로 정리한 글도 없어 손으로 적는 일지에만 보인다
+  V.planRefHtml = function (s, open) {
+    if (s.imp || !(s.status === 'live' || (s.status === 'draft' && !(s.recap && s.recap.t) && !tryFn(function () { return M.transcript(s).trim(); }, '')))) return '';
+    var np = tryFn(function () { return M.planFor(s); }, null), have = {}; if (!np) return '';
+    (s.entries || []).forEach(function (e) { have[U.norm(e.name)] = 1; });
+    return '<details class="plan-ref"' + (open ? ' open' : '') + '><summary>지난번에 세운 계획 보기' + (np.items.length ? ' (' + np.items.length + '개)' : '') + '</summary>' +
+      '<p class="hint">참고용입니다. 일지에 저절로 들어가지 않습니다.' + (np.items.length ? ' 오늘 하는 운동이면 “넣기”를 누르세요.' : '') + '</p>' + (np.focus ? '<p class="focus">초점: ' + esc(np.focus) + '</p>' : '') +
+      '<div class="rows">' + np.items.map(function (it) {
+        return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(it.name) + '</span><span class="row-s">' + esc(L.planItemText(it)) + '</span></span>' +
+          (have[U.norm(it.name)] ? '<span class="row-r ok">넣음</span>' : '<button class="btn tonal sm" data-act="planPut" data-n="' + esc(it.name) + '" aria-label="' + esc(it.name) + ' 넣기">넣기</button>') + '</div>';
+      }).join('') + '</div></details>';
   };
 
   // ---------- 수업 진행 ----------
@@ -819,8 +832,7 @@
     html += '<section class="quick"><button class="btn tonal" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn tonal" data-act="memo"><span>메모 남기기</span></button></section>';
     if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + esc(m.caution) + '</p></section>';
     html += '<section class="card"><div class="card-h"><h2>오늘 운동</h2><span class="count" id="ex-count">' + (s.entries || []).length + '</span></div>' +
-      (s.planFocus ? '<p class="focus">오늘 초점: ' + esc(s.planFocus) + '</p>' : '') +
-      '<div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button>' +
+      '<div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button><div id="plan-ref">' + V.planRefHtml(s) + '</div>' +
       (m.consent && m.consent.rec && (s.entries || []).length ? '<p class="hint">손으로 넣지 않은 운동은 수업이 끝나면 AI가 받아쓴 글에서 찾아 보여 주고, 맞음·아님으로 확인을 받습니다.</p>' : '') + '</section>';
     html += '<section class="card"><h2>컨디션</h2><div class="chips">' + feel.map(function (f) { return '<button class="chip' + (s.feel === f[0] ? ' on' : '') + '" data-act="feel" data-v="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
       (m.consent && m.consent.health
@@ -927,7 +939,7 @@
           '<label class="pr-f"><span>kg</span><input type="text" inputmode="decimal" data-inp="pitem"' + ds + ' data-k="w" data-i="' + i + '" value="' + U.fnum(it.w) + '" placeholder="-"></label>' +
           (it.note ? '<span class="plan-note">' + esc(it.note) + '</span>' : '') + '</div>';
       }).join('');
-    } else html += '<p class="empty">계획이 비어 있습니다.</p>';
+    } else html += '<p class="empty">' + (s.status === 'draft' && !(s.edited && s.edited.next) && ps !== 'run' ? '오늘 한 운동을 확인하면 그 운동으로 계획을 만듭니다.' : '계획이 비어 있습니다.') + '</p>';
     html += '<div class="btn-row"><button class="btn ghost sm" data-act="padd">+ 운동 추가</button><button class="btn ghost sm" data-act="prule">오늘 기록으로 다시 만들기</button>' +
       (!done && ps !== 'run' && ps !== 'fail' ? '<button class="btn ghost sm" data-act="planAi">AI로 다시 짜기</button>' : '') + '</div>';
     return html;
@@ -994,7 +1006,7 @@
     // 수업 확인
     html += '<section class="card" id="cf-card">' + V.confirmCardHtml(s) + '</section>';
     if (!s.imp) html += '<section class="card" id="ai-card">' + V.aiCardHtml(s) + '</section>';
-    html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2>' + '<span class="count" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button></section>';
+    html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2>' + '<span class="count" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button><div id="plan-ref">' + V.planRefHtml(s) + '</div></section>';
     html += '<section class="card"><h2>회원에게 보이는 내용</h2><p class="sub">아래 다섯 칸은 회원 리포트에 그대로 들어갑니다. ' + (s.ai2 ? 'AI가 채운 글은 근거가 확인된 것만이지만, 보내기 전에 한 번 읽어 주세요.' : '보내기 전에 한 번 읽어 주세요.') + '</p>' +
       '<label class="fld"><span>회원에게 보내는 요약</span>' + ta(s, 'summary', '오늘 한 것, 잘된 점, 다음에 신경 쓸 점', 3) + '</label>' +
       '<label class="fld"><span>오늘 잘한 점 (한 줄에 하나)</span>' + ta(s, 'high', '예: 스쿼트 깊이가 지난번보다 좋아졌습니다') + '</label>' +
@@ -1004,7 +1016,7 @@
     html += '<section class="card private"><h2>트레이너 메모</h2><p class="sub">회원 리포트에 들어가지 않습니다.</p>' + ta(s, 'tnote', '다음 수업에서 확인할 점') +
       (s.memos && s.memos.length ? '<p class="sub">수업 중 메모</p>' + V.memosHtml(s) : '') + '</section>';
     if (!s.imp) html += '<section class="card"><div class="card-h"><h2>다음 수업 계획</h2></div><div id="plan-edit">' + planEditHtml(s) + '</div>' +
-      '<p class="hint">확정하면 회원에게 저장되고, 다음 수업을 시작할 때 자동으로 들어옵니다.</p></section>';
+      '<p class="hint">확정하면 회원에게 저장됩니다. 다음 수업에서는 참고로만 보이고 일지에 저절로 들어가지 않습니다.</p></section>';
     if (!s.imp) html += '<section class="card" id="tx-card">' + V.txCardHtml(s) + '</section>';
     html += '<section class="card"><button class="link danger" data-act="delSession">이 수업 기록 삭제</button></section>';
     var lm = M.member(s.memberId), live = done && lm && !lm.sample && M.liveLogOk(lm) && lm.rid && lm.ridSharedAt;
@@ -1366,10 +1378,10 @@
     function sec(t, items) { return '<section class="card"><h2>' + t + '</h2><ol class="help">' + items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol></section>'; }
     var use = has(NG.AI, 'usage') ? tryFn(function () { return NG.AI.usage(); }, {}) : {};
     return topSub('사용법', '#/settings') + '<main class="page">' +
-      sec('수업 한 번의 흐름', ['오늘 화면에서 “수업 시작”을 누르고 회원을 고릅니다.', '타이머가 돌고, 녹음에 동의한 회원이면 녹음이 시작됩니다. 무선 마이크를 차고 평소처럼 수업합니다. ' + (nat() ? '화면을 꺼도 녹음이 이어집니다.' : '폰은 화면을 켠 채 한 곳에 둡니다.'), '수업 화면의 녹음 칸에서 소리 막대가 움직이는지, “방금 받아쓴 말”이 올라오는지 가끔 봅니다. 주황색 경고 줄이 뜨면 적힌 대로 확인합니다.', '운동을 손으로 넣지 않아도 됩니다. 수업이 끝나면 AI가 받아쓴 글에서 오늘 한 운동을 찾아, 근거가 된 말과 함께 보여 줍니다.', '검토 화면에서 AI가 찾은 운동마다 “맞음” 또는 “아님”을 누릅니다. 맞음으로 확인한 운동만 회원 운동일지에 나갑니다.', '요약, 잘한 점, 코칭 포인트를 읽고 필요하면 고친 뒤 “일지 확정”을 누릅니다.', '확정한 일지는 회원 운동일지 주소에 올라갑니다. 주소를 아직 보내지 않은 회원은 “회원에게 보내기”로 카카오톡에 한 번 보냅니다.']) +
-      sec('AI가 찾은 운동 확인', ['주황 점선 테두리 카드가 AI가 음성에서 찾은 운동입니다. 무게·횟수와 “근거”에 적힌 말이 수업 내용과 맞는지 봅니다.', '오늘 한 운동이면 “맞음”, 하지 않은 운동이면 “아님”을 누릅니다. 아님으로 지운 운동은 다시 정리해도 나오지 않습니다.', '횟수와 세트 수는 운동을 시작하면서 말한 대로 적습니다. “벤치 딥스 15개씩 3세트 하겠습니다”라고 했으면, 세다가 14에서 “오케이”로 끝내도 15개 3세트입니다. 수업 중에 바꿨으면 “이번에는 12개만 할게요”처럼 말합니다.', '무게와 횟수가 다르면 카드의 “무게·횟수·피드백 고치기”를 펼쳐 고칩니다. 숫자를 말하지 않은 운동은 숫자 없이 “한 운동”으로 나갑니다.', '전부 맞으면 목록 위의 “모두 맞음”을 누릅니다.', '“확인이 필요한 항목”은 AI가 근거를 찾지 못했거나 이름만 나온 운동입니다. 실제로 했으면 “오늘 한 운동에 추가”, 아니면 “지우기”를 누릅니다.', '운동마다 “잘된 점”과 “다음에 신경 쓸 점”을 적으면 회원 운동일지의 그 운동 아래에 나갑니다.', '확인하지 않은 운동이 남아 있으면 “일지 확정” 때 한 번 더 묻습니다.']) +
+      sec('수업 한 번의 흐름', ['오늘 화면에서 “수업 시작”을 누르고 회원을 고릅니다.', '타이머가 돌고, 녹음에 동의한 회원이면 녹음이 시작됩니다. 무선 마이크를 차고 평소처럼 수업합니다. ' + (nat() ? '화면을 꺼도 녹음이 이어집니다.' : '폰은 화면을 켠 채 한 곳에 둡니다.'), '수업 화면의 녹음 칸에서 소리 막대가 움직이는지, “방금 받아쓴 말”이 올라오는지 가끔 봅니다. 주황색 경고 줄이 뜨면 적힌 대로 확인합니다.', '운동을 손으로 넣지 않아도 됩니다. 수업이 끝나면 AI가 받아쓴 글에서 오늘 한 운동을 찾아, 한 순서대로 근거가 된 말과 함께 보여 줍니다. 지난번에 세운 계획은 일지에 저절로 들어가지 않습니다. 수업 화면의 “지난번에 세운 계획 보기”에서 참고하고, 오늘 하는 운동이면 “넣기”를 누릅니다.', '검토 화면에서 AI가 찾은 운동마다 “맞음” 또는 “아님”을 누릅니다. 맞음으로 확인한 운동만 회원 운동일지에 나갑니다.', '요약, 잘한 점, 코칭 포인트를 읽고 필요하면 고친 뒤 “일지 확정”을 누릅니다.', '확정한 일지는 회원 운동일지 주소에 올라갑니다. 주소를 아직 보내지 않은 회원은 “회원에게 보내기”로 카카오톡에 한 번 보냅니다.']) +
+      sec('AI가 찾은 운동 확인', ['주황 점선 테두리 카드가 AI가 음성에서 찾은 운동입니다. 무게·횟수와 “근거”에 적힌 말이 수업 내용과 맞는지 봅니다.', '오늘 한 운동이면 “맞음”, 하지 않은 운동이면 “아님”을 누릅니다. 아님으로 지운 운동은 다시 정리해도 나오지 않습니다.', '횟수와 세트 수는 운동을 시작하면서 말한 대로 적습니다. “벤치 딥스 15개씩 3세트 하겠습니다”라고 했으면, 세다가 14에서 “오케이”로 끝내도 15개 3세트입니다. 수업 중에 바꿨으면 “이번에는 12개만 할게요”처럼 말합니다.', '무게와 횟수가 다르면 카드의 “무게·횟수·피드백 고치기”를 펼쳐 고칩니다. 숫자를 말하지 않은 운동은 숫자 없이 “한 운동”으로 나갑니다.', '운동의 순서가 실제와 다르면 카드의 “무게·횟수·피드백 고치기”를 펼쳐 “위로 옮기기”를 누릅니다. 옮긴 순서는 다시 정리해도 그대로입니다.', '전부 맞으면 목록 위의 “모두 맞음”을 누릅니다.', '“확인이 필요한 항목”은 AI가 근거를 찾지 못했거나 이름만 나온 운동입니다. 실제로 했으면 “오늘 한 운동에 추가”, 아니면 “지우기”를 누릅니다.', '운동마다 “잘된 점”과 “다음에 신경 쓸 점”을 적으면 회원 운동일지의 그 운동 아래에 나갑니다.', '확인하지 않은 운동이 남아 있으면 “일지 확정” 때 한 번 더 묻습니다.']) +
       sec('말로 정리하기', ['수업이 끝난 뒤 검토 화면의 AI 정리 칸에서 “말로 정리하기”를 누르고, 오늘 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말합니다.', '예: “스쿼트 20킬로 12개 3세트, 런지 맨몸 10개 2세트. 스쿼트 깊이가 좋아졌고 무릎이 안으로 모이는 건 다음에 더 봅니다.”', 'AI는 이 정리를 수업 중 받아쓴 글보다 먼저 믿습니다. 받아쓴 글이 비었거나 상태가 좋지 않을 때 이것만으로 일지를 만들 수 있습니다.', '말 대신 같은 내용을 글자로 쳐도 됩니다.', '이미 확정한 일지에 내용이 비어 있으면 검토 화면 아래의 “일지 다시 고치기”로 연 뒤 말로 정리해 채웁니다. 수업 확인과 차감은 그대로입니다.']) +
-      sec('말로 기록(수업 중)', ['수업 화면의 “말로 기록”은 운동을 바로 넣는 기능입니다. “벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동을 이어 말해도 되고(한 번에 90초까지), 종이에 적은 목록을 그대로 읽어도 됩니다. 이름만 말한 운동은 무게·횟수 없이 남습니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 계획에 있던 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
+      sec('말로 기록(수업 중)', ['수업 화면의 “말로 기록”은 운동을 바로 넣는 기능입니다. “벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동을 이어 말해도 되고(한 번에 90초까지), 종이에 적은 목록을 그대로 읽어도 됩니다. 이름만 말한 운동은 무게·횟수 없이 남습니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 이미 오늘 운동에 있는 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
       sec('수업 확인 방식', ['자동 확인: 회원이 처음 한 번 동의서에 서명하면, 이후 녹음하며 진행한 수업이 끝날 때 앱이 자동으로 기록합니다. 받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않습니다.', '회원 직접 서명: 수업이 끝난 뒤 검토 화면에서 회원이 화면에 서명합니다.', '종이 서명: 종이 수업일지에 서명을 받고, 검토 화면에서 “종이 서명으로 기록”을 누릅니다. 동의하지 않은 회원은 이 방식으로 합니다.', '트레이너 확인: 서명 없이 트레이너가 확인 처리합니다.', '네 방식은 기록과 리포트에 서로 다른 이름으로 남습니다.']) +
       sec('무선 마이크', ['수신기를 폰에 꽂고 수업을 시작합니다. 마이크를 “자동”으로 두면 꽂힌 무선 마이크를 찾아 그쪽으로 녹음합니다. 수업 화면의 “입력”에 그 마이크 이름이 나오는지 확인합니다.', '다른 이름이 나오면 설정 → 마이크 → “고르기·시험”에서 목록에 나온 무선 마이크를 직접 고릅니다. 목록에 없으면 그 폰이 수신기를 받지 못하는 것이고, 이때는 폰 마이크로 녹음됩니다.', '처음 쓰는 마이크이거나 자리를 바꿨으면 “녹음 품질 점검(8초)”을 누르고 화면의 문장을 읽습니다. 소리 크기, 깨짐, 실제로 받아쓴 글을 보여 줍니다.', '받아쓰기 엔진이 어떤 것이 나은지 보려면 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽습니다. 같은 녹음을 무료·유료 엔진들이 받아쓴 결과와 점수가 나란히 나옵니다(저장 서버를 새로 올린 뒤).', nat() ? '무선 마이크의 소리는 폰이 고치지 않고 그대로 녹음합니다.' : '“폰 소음 제거 쓰기”는 꺼 둡니다. 무선 마이크는 소리를 그대로 받는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.', '수업 중 “소리가 너무 커서 깨집니다”가 뜨면 마이크를 입에서 조금 떼어 답니다.', '송신기 전원이 꺼지거나 음소거가 되면 “마이크에서 소리가 전혀 들어오지 않습니다”가 소리와 함께 뜹니다. 송신기 전원·음소거·수신기 연결을 확인합니다.', nat() ? '전화가 오면 녹음이 멈췄다가 통화가 끝나면 이어집니다. “눌러서 녹음 이어가기” 줄이 보이면 그 줄을 누릅니다.' : '전화가 오거나 다른 앱을 쓴 뒤 “녹음이 멈췄습니다” 줄이 보이면 그 줄을 눌러 녹음을 이어갑니다.', '폰에서 멀리 있으면 알림을 못 들을 수 있으니, 운동 사이에 화면을 한 번 확인하세요.']) +
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +

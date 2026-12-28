@@ -22,6 +22,7 @@
     S.sessions = ss;
     S.sessions.forEach(oldDraft);
     S.sessions.forEach(M.listPart);
+    S.sessions.forEach(M.dropPlan);
     S.inbody = ib;
     S.ledger = led;
     if (part) return;
@@ -53,6 +54,20 @@
       e.ai = { q: '', seg: -1, conf: '', said: '' };
       if (e.note) e.ai.note = e.note;
     });
+  };
+  // 2.2.0 까지는 지난번에 세운 계획이 새 수업의 운동 줄(src 'plan')로 미리 들어와 있었다. 일지에는 실제로 한 운동만 적으므로, 하지도 않고 손대지도 않은 그 줄은 뺀다.
+  // 완료했거나, 숫자·메모·피드백을 고쳤거나, 사진·영상을 붙인 줄은 그대로 둔다. AI가 음성에서 찾아 제안으로 바꿔 둔 줄은 그 제안이 빠질 때 계획 줄로 되돌아가지 않게 한다.
+  // 검토 중인 일지의 다음 계획에서도 "지난 수업에서 하지 못함"으로 넘긴 운동(carry)을 뺀다(직접 고친 계획이면 줄은 두고 그 메모만). 확정한 일지의 계획은 회원이 이미 보았으므로 두고, 보여 줄 때만 뺀다(L.planShow).
+  // 여러 번 읽어도 결과가 같다(여기서 저장하지는 않는다).
+  M.dropPlan = function (s) {
+    if (!s) return;
+    if (Array.isArray(s.entries)) s.entries = s.entries.filter(function (e) {
+      if (e && e.need && e.was && e.was.src === 'plan' && !e.was.touched) delete e.was;
+      return !(e && e.src === 'plan' && !e.need && !e.touched && !e.say && !L.performed(e) && !(Array.isArray(e.media) && e.media.length) && !String(e.note || '').trim());
+    });
+    if (s.status === 'done' || !s.next || !Array.isArray(s.next.items)) return;
+    if (s.edited && s.edited.next) s.next.items.forEach(function (it) { if (it && it.carry) { delete it.carry; it.note = ''; } });
+    else s.next.items = s.next.items.filter(function (it) { return !(it && it.carry); });
   };
   // 부위를 몰라 '기타'로 적힌 운동이 그 뒤 운동 목록에 들어왔으면(벤치 딥스) 목록의 부위로 본다. 지난 기록에서 가져오는 새 운동과 다음 계획도 그 부위가 된다.
   // 이름이 목록과 같을 때만이고, 여러 번 읽어도 결과가 같다(여기서 저장하지는 않는다).
@@ -157,18 +172,23 @@
   // ---- 수업 ----
   M.plannedEnd = function (s) { return s.startAt + ((s.planMin || 50) + (s.extraMin || 0)) * 60000; };
   M.startLesson = function (mid) {
-    var m = M.member(mid), p = M.pack(mid), now = Date.now();
+    var p = M.pack(mid), now = Date.now();
     var s = {
       id: U.uid('s'), memberId: mid, status: 'live', startAt: now, endAt: null,
       planMin: Math.max(1, parseInt(S.set.lessonMin, 10) || 50), extraMin: 0, autoEnd: S.set.autoEnd !== false,
       no: p.used + 1, tot: p.total, trainer: S.set.trainer || '', branch: S.set.branch || '',
-      entries: L.planToEntries(m && m.nextPlan), planFocus: (m && m.nextPlan && m.nextPlan.focus) || '',
+      entries: [],   // 빈 목록으로 시작한다. 지난번에 세운 계획은 참고로만 보여 준다(M.planFor): 일지에는 녹음에서 찾은 운동과 트레이너가 넣은 운동만 들어간다
       tx: [], memos: [], feel: '', pain: '', rec: false,
       coaching: '', cond: '', homework: '', summary: '', high: '', tnote: '', next: null, uncertain: [], edited: {},
       aiState: '', confirm: null, unAt: 0, createdAt: now, updatedAt: now
     };
     M.putSession(s);
     return s;
+  };
+  // 이 수업을 하며 참고로 볼 계획(지난번에 세운 것) → { focus, items }. 이 수업이나 더 늦은 수업에서 나온 계획이면 null
+  M.planFor = function (s) {
+    var m = s && !s.imp ? M.member(s.memberId) : null, np = m && m.nextPlan, f = np && np.from ? M.session(np.from) : null;
+    return !np || np.from === s.id || (f && f.startAt > s.startAt) ? null : L.planShow(np);
   };
   M.deleteSession = function (sid) {
     var was = M.session(sid), used = S.ledger.some(function (l) { return l.sessionId === sid && l.type === 'use'; }), put = null;
@@ -324,7 +344,7 @@
   M.transcript = function (s) {
     return (s.tx || []).slice().sort(function (a, b) { return a.q - b.q; }).map(function (x) { return x.t; }).filter(Boolean).join(' ');
   };
-  // 받아쓴 글 한 구간을 수업에 붙인다. meta(없어도 된다) = { at: 수업 시작부터 그 구간 시작까지(ms), dur: 구간 길이(초), eng: 받아쓴 엔진, turns: 서버가 나눠 준 말 차례 }
+  // 받아쓴 글 한 구간을 수업에 붙인다. meta(없어도 된다) = { at: 수업 시작부터 그 구간 시작까지(ms), dur: 구간 길이(ms), eng: 받아쓴 엔진, turns: 서버가 나눠 준 말 차례 }
   M.addTx = function (sid, seq, text, meta) {
     var s = M.session(sid); if (!s || !text) return;
     var x = { q: seq, t: text };

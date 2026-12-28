@@ -20,7 +20,7 @@ require('./lib').flow('y-answers', '고른 답은 그대로 남는다 · 창 뒤
     conf('run', { entries: [need('run', '스쿼트', '하체', [[40, 10], [40, 10], [40, 10]])], next: old17 }),
     conf('late', { entries: [sq('late')], next: sqPlan(25) }),
     conf('force', { entries: [sq('force')], next: sqPlan(25) }),
-    conf('row', { entries: [sq('row'), off(row('row', '런지', '하체', [[12, 10], [12, 10]], { src: 'plan', touched: false }))] }),
+    conf('row', { entries: [sq('row'), off(row('row', '런지', '하체', [[12, 10], [12, 10]], { src: 'manual', touched: false }))] }),
     conf('next', { entries: [sq('next')], ai2: ai2({ suspects: [sus('레그 프레스')] }) }),
     conf('skip', { entries: [sq('skip')], ai2: ai2({ suspects: [sus('레그 프레스')] }) }),
     conf('twice', { entries: [need('twice', '스쿼트', '하체', [[20, 12], [20, 12]])] }),
@@ -62,9 +62,9 @@ require('./lib').flow('y-answers', '고른 답은 그대로 남는다 · 창 뒤
   await open('force'); t.script.plan = [{ json: D.PLAN, delay: 1200 }]; await t.act('planAi').click(); await t.sleep(200); await box('force', '스쿼트', 'setw').first().fill('30'); await page.evaluate(() => document.activeElement.blur()); await t.waitPlan('force'); await t.sleep(300);
   eq([await plan(), /고친 내용이 있어 그대로 두었습니다/.test(await toast())], [['시티드 로우/3/12/25', '플랭크/3/40/'], false], '누른 대로 AI 계획이 된다');
 
-  step('모두 맞음: 창 뒤에서 계획 줄로 되돌아간 운동도 창에 보인 그대로 들어간다');
+  step('모두 맞음: 창 뒤에서 손으로 넣은 줄로 되돌아간 운동도 창에 보인 그대로 들어간다');
   await open('row'); await land('row', { exercises: [prop('런지', '런지 맨몸으로 10개씩 두 세트 할게요', 2, [{ w: null, r: 10 }, { w: null, r: 10 }])] }); await fin(); await t.sheet(/운동 1개를 아직 확인하지 않았습니다/); ok(/런지 · 10회 × 2세트/.test(await sheet()), '창에 보인 숫자', await sheet());
-  await land('row', { exercises: [] }); eq((await t.s('row')).entries.map((e) => [e.name, e.src, !!e.need]), [['스쿼트', 'manual', false], ['런지', 'plan', false]], '(새 정리가 빠뜨려 계획 줄로 되돌아갔다)');
+  await land('row', { exercises: [] }); eq((await t.s('row')).entries.map((e) => [e.name, e.src, !!e.need]), [['스쿼트', 'manual', false], ['런지', 'manual', false]], '(새 정리가 빠뜨려 손으로 넣은 줄로 되돌아갔다)');
   await tap('finOkAll'); await late(); eq([await st('row'), (await t.payload('row')).ex.map((x) => x[0] + ' ' + x[2])], ['done', ['스쿼트 20kg × 12회 × 3세트', '런지 10회 × 2세트']], '두 번 적히지 않고 보인 그대로 나간다');
 
   step('모두 추가: 창 뒤에서 새 정리가 다음에 할 운동으로 읽어도, 고른 답이 이긴다');

@@ -339,6 +339,10 @@ input::placeholder, textarea::placeholder { color: var(--ph); }
 .pr-f > span { font-size: 12px; font-weight: 600; color: var(--tx-3); flex: none; }
 .plan-note { grid-column: 1 / -1; font-size: 12px; color: var(--tx-3); }
 details summary { font-size: 14px; font-weight: 600; cursor: pointer; padding: 11px 0; min-height: 44px; }
+.plan-ref { margin-top: 8px; }
+.plan-ref > summary { font-size: 13.5px; color: var(--tx-2); }
+.plan-ref .hint { margin: 0 0 8px; }
+.plan-ref .row .btn { flex: none; }
 .tx { font-size: 13px; color: var(--tx-2); white-space: pre-wrap; margin-top: 10px; max-height: 320px; overflow: auto; }
 
 /* ---------- 기간 리포트 ---------- */

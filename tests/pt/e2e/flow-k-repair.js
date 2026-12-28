@@ -52,7 +52,7 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
   let r = await check('del', ['스쿼트']);
   eq([r.sm, r.cp, r.cd, r.hw, r.ex[0][3]], ['스쿼트 깊이가 좋아졌습니다.', ['스쿼트는 무릎을 밖으로 밀어 주세요.'], '전반적으로 좋았습니다.', ['하루 20분 걷기'], ''], '다른 운동 이야기는 남는다');
   await page.evaluate(() => { window.NG.M.startLesson('m_del'); });
-  eq(await page.evaluate(() => { const s = window.NG.M.live(), n = s.entries.map((e) => e.name); window.NG.M.deleteSession(s.id); return n; }), ['스쿼트'], '다음 수업을 시작하면 스쿼트만 들어 있다');
+  eq(await page.evaluate(() => { const M = window.NG.M, s = M.live(), n = [s.entries.map((e) => e.name), M.planFor(s).items.map((x) => x.name)]; M.deleteSession(s.id); return n; }), [[], ['스쿼트']], '다음 수업은 운동 없이 시작하고, 참고로 보는 계획에는 스쿼트만 있다');
 
   step('다시 고치기 → 아님');
   await reopen('no'); await kept('no'); await t.shot('1-reopened');

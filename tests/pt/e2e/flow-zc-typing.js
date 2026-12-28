@@ -7,7 +7,7 @@ require('./lib').flow('zc-typing', '치는 사이에 들어온 답: 세트 줄 �
   const { page, eq, step } = t, now = Date.now(), H = 3600000, at = now - 40 * D.DAY; let k = 0;
   const sess = (id, entries) => { const tx = [D.SEG1, D.SEG2].map((x, i) => ({ q: i + 1, at: i * 180000, t: D.words(x).join(' ') })), s = D.session17(id, 'm_a', now - (++k) * H - 2 * H, { status: 'draft', no: null, planState: '', aiState: '', next: { focus: '', items: [], by: 'rule' }, tx, seq: tx.length, sttOk: tx.length, aiTx: tx.length, entries: entries || [] }); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너', consentAt: null, sig: null }; return s; };
   const roll = (id) => [D.entry17('폼롤러', '기타', [[null, 10]], { id: id + '_폼롤러' })];
-  const planned = (id) => { const e = D.entry17('런지', '하체', [[null, 10], [null, 10]], { id: id + '_런지', src: 'plan', touched: false }); e.sets.forEach((x) => { x.done = false; }); return e; };
+  const planned = (id) => { const e = D.entry17('런지', '하체', [[null, 10], [null, 10]], { id: id + '_런지', src: 'manual', touched: false }); e.sets.forEach((x) => { x.done = false; }); return e; };
   const rows = [sess('own', roll('own')), sess('row', roll('row').concat([planned('row')])), sess('fbox', roll('fbox')), sess('order', roll('order'))];
   await t.seed({ settings: D.SETTINGS17, sessions: rows, ledger: [D.added('m_a', 40, at)].concat(rows.map(D.usedBy)), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })] });
   await t.fastSegments();
@@ -26,11 +26,11 @@ require('./lib').flow('zc-typing', '치는 사이에 들어온 답: 세트 줄 �
   await t.answer('스쿼트', 'aiOk'); await t.sleep(400); eq([await cards(), await card('스쿼트').locator('[data-inp="setw"]').count(), /확인한 뒤 맞음을 다시/.test(await toast())], [['폼롤러', '스쿼트?', '런지?'], 5, true], '세트 줄이 바뀐 카드도 보여 주고 다시 묻는다');
   await t.answer('스쿼트', 'aiOk'); await t.sleep(300); eq([await cards(), (await t.s('own')).entries.filter((e) => e.name === '스쿼트')[0].note], [['폼롤러', '스쿼트', '런지?'], '깊이 좋음'], '보고 누르면 확인되고, 적은 메모는 남는다');
 
-  step('계획에 있던 줄로 만든 제안이 새 정리에서 빠져 예전 줄로 돌아갔다: 화면에 남은 카드의 맞음·아님도 말없이 헛돌지 않는다');
+  step('손으로 넣은 줄로 만든 제안이 새 정리에서 빠져 예전 줄로 돌아갔다: 화면에 남은 카드의 맞음·아님도 말없이 헛돌지 않는다');
   for (const act of ['aiOk', 'aiNo']) {
-    await open('row'); await again('row', { exercises: [D.SQUAT, D.LUNGE] }); eq(await cards(), ['폼롤러', '런지?', '스쿼트?'], '(계획 줄이 제안이 되었다)'); await again('row', { exercises: [D.SQUAT] }, 700); await memo('row'); await t.waitAi('row', 'ok'); await t.sleep(300);
+    await open('row'); await again('row', { exercises: [D.SQUAT, D.LUNGE] }); eq(await cards(), ['폼롤러', '스쿼트?', '런지?'], '(손으로 넣은 줄이 제안이 되고, 수업에서 한 차례대로 놓인다)'); await again('row', { exercises: [D.SQUAT] }, 700); await memo('row'); await t.waitAi('row', 'ok'); await t.sleep(300);
     eq([await card('런지').locator('[data-act="' + act + '"]').count(), (await t.s('row')).entries.filter((e) => e.name === '런지').map((e) => !!e.need)], [1, [false]], '(화면에는 카드가 남아 있고 자료는 예전 줄이다)');
-    await card('런지').locator('[data-act="' + act + '"]').click(); await t.sleep(300); eq([await cards(), /자리가 바뀌었습니다/.test(await toast()), await t.sheetTitle()], [['폼롤러', '런지', '스쿼트?'], true, ''], '예전 줄로 돌아간 카드의 ' + (act === 'aiOk' ? '맞음' : '아님'));
+    await card('런지').locator('[data-act="' + act + '"]').click(); await t.sleep(300); eq([await cards(), /자리가 바뀌었습니다/.test(await toast()), await t.sheetTitle()], [['폼롤러', '스쿼트?', '런지'], true, ''], '예전 줄로 돌아간 카드의 ' + (act === 'aiOk' ? '맞음' : '아님'));
   }
 
   step('피드백 글 칸에 글을 적는 사이에 같은 답이 다시 와도 한 번에 확정된다');

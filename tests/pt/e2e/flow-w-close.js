@@ -74,7 +74,9 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   { const s = await t.s('say'), want = ['스쿼트 25kg 세트에서 무릎 통증을 말했는지 분명하지 않습니다.', '런지 10회가 한쪽 기준인지 확인이 필요합니다.']; eq([s.uncertain, s.ai2.uncertain, s.entries[0].sets[0].w], [want, want, 20], '그 운동의 그 숫자를 묻던 줄만 지운다'); }
 
   step('내용 없는 수업을 확정하면 무엇이 나가는지 그대로 적는다');
-  await open('none'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); ok(/수업 시간과 다음 수업 계획만 올라갑니다/.test(await sheet()), '이어지는 계획도 적는다', await sheet()); await t.closeSheet();
+  await open('none'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); ok(/수업 시간만 올라갑니다/.test(await sheet()), '하지 않은 운동으로 만든 지난 계획은 나가지 않는다', await sheet());
+  const saved = () => page.evaluate(() => JSON.stringify(window.NG.M.member('m_a').nextPlan)), was = await saved(); await tap('finEmpty');
+  eq([(await t.s('none')).status, (await t.payload('none')).np, JSON.parse(was).items.length > 0, await saved() === was], ['done', null, true, true], '회원에게 저장돼 있던 계획은 그대로 남는다');
 
   step('새 동의서: 수업 시작에서 왔으면 서명한 뒤 그 수업이 시작된다');
   await t.go('#/consent/m_o'); await t.go('#/member/m_o'); await t.act('startFor', '[data-id="m_o"]').click(); await t.sheet(/서명이 끝나면 바로 수업을 시작합니다/); await tap('csStart'); await page.waitForSelector('#sign');

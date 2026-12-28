@@ -28,7 +28,7 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
     conf('handed', Object.assign({ entries: [sq('handed'), off(row('handed', '랫풀다운', '등', [[30, 15], [30, 15]]))], cond: HANDC, edited: { cond: true }, summary: SUM, ai2: ai2({ cond: LC, sum: [{ t: SUM, about: ['스쿼트'] }] }), next: rule() }, body)),
     conf('drop', Object.assign({ entries: [sq('drop'), need('drop', '랫풀다운', '등', [[30, 15], [30, 15]], LATQ, 3)], cond: HANDC, edited: { cond: true }, ai2: ai2({ cond: LC }), next: rule() }, body)),
     conf('num', { entries: [sq('num')], next: rule() }), conf('num2', { entries: [sq('num2')], next: rule() }), conf('memo', { entries: [sq('memo')], next: rule() }),
-    // 직접 고친 계획에 "지난 수업에서 하지 못함"이 붙어 있고, 그 운동은 오늘 아직 완료 표시가 없다
+    // 2.2.0 까지의 자료: 직접 고친 계획에 "지난 수업에서 하지 못함"이 붙어 있고, 그 운동은 오늘 아직 완료 표시가 없다
     conf('carry', { entries: [off(sq('carry'))], edited: { next: true }, next: { focus: '', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 20, note: CARRY, carry: 1 }] } }),
     // AI 계획의 메모가 오늘 기록(20kg)을 말하고, 말로 정리하며 말한 숫자(25kg)는 기록과 다르다
     conf('sayplan', { entries: [row('sayplan', '스쿼트', '하체', [[20, 12], [20, 12], [20, 12]], { say: { unit: 'rep', sets: [{ w: 25, r: 12 }, { w: 25, r: 12 }, { w: 25, r: 12 }], q: '스쿼트는 25킬로였습니다', was: 'rep|20x12 20x12 20x12' } })],
@@ -108,9 +108,9 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
 
   step('모두 완료·말한 숫자로 바꾸기로 계획의 메모가 지워지면 계획 칸도 그 자리에서 다시 그린다');
   const notes = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-note')].map((x) => x.textContent.trim())), pnote = async (sid) => (await t.s(sid)).next.items.map((it) => it.note || '');
-  await open('carry'); eq([await notes(), await pnote('carry')], [[CARRY], [CARRY]], '(완료 표시 전: 하지 못했다는 메모가 보인다)');
+  await open('carry'); eq([await notes(), await pnote('carry')], [[], ['']], '하지 못해 넘어왔다는 메모는 처음부터 보이지 않는다');
   await page.locator('#app [data-act="allDone"]').first().click(); await t.sleep(400);
-  eq([await pnote('carry'), await notes()], [[''], []], '모두 완료를 누르면 하지 못했다는 메모가 화면에서도 사라진다');
+  eq([await pnote('carry'), await notes()], [[''], []], '모두 완료를 눌러도 직접 고친 계획은 그대로다');
   await fin(); await through('carry'); eq([await st('carry'), (await t.payload('carry')).np.it], ['done', [['스쿼트', '20kg × 12회 × 3세트', '']]], '화면에 보이던 계획이 그대로 나간다');
   await open('sayplan'); eq([await notes(), await pnote('sayplan')], [[AINOTE], [AINOTE]], '(바꾸기 전: 오늘 기록을 말하는 AI 메모)');
   await page.locator('#entries [data-act="sayUse"]').first().click(); await t.sleep(400);
