@@ -100,7 +100,6 @@
   var down = {};
   try { down = JSON.parse(g.sessionStorage.getItem('ngpt_aidown') || '{}'); } catch (e) { down = {}; }
   if (!down || typeof down !== 'object' || Array.isArray(down)) down = {};
-  var downWhy = {};   // 새 모델 길을 건너뛰는 동안 화면에 보일 까닭(처음에 왜 안 됐는지). 화면을 새로 고치면 잊는다
   function saveDown() { try { g.sessionStorage.setItem('ngpt_aidown', JSON.stringify(down)); } catch (e) { } }
   function markDown(base, ms) { down[base] = Date.now() + ms; saveDown(); }
   function markUp(base) { if (down[base]) { delete down[base]; saveDown(); } }
@@ -154,7 +153,7 @@
   function drain(rd) { rd.read().then(function (c) { if (!c.done) drain(rd); }, function () { }); }
 
   // 흘려 보내는 AI 응답(SSE) 읽기. 글자 토막이 어디서 잘려 와도 된다.
-  // 결과 r: { stop_reason, stop_details, model, usage, text, all, error, busy(붐벼서 난 오류), done }. text = 마지막 글(text) 칸, all = 글 칸을 모두 이은 것.
+  // 결과 r: { stop_reason, stop_details, model, usage, text, all, error, busy(붐비거나 잠깐 고장이라 난 오류: 다시 물으면 될 수 있다), done }. text = 마지막 글(text) 칸, all = 글 칸을 모두 이은 것.
   // 앞 모델이 답을 거절해 다른 모델로 넘어가면 글 칸이 둘이 된다. 새로 쓴 답이면 text 가, 앞의 글에 이어 쓴 답이면 all 이 온전하다 — 읽는 쪽이 차례로 본다.
   // 생각(thinking) 등 다른 칸은 쓰지 않는다. usage = 서버가 알려 준 토큰 수(누적값).
   function sseReader() {
@@ -184,7 +183,7 @@
         if (j.delta && j.delta.stop_details) r.stop_details = j.delta.stop_details;
         use(j.usage);
       } else if (j.type === 'message_stop') r.done = true;
-      else if (j.type === 'error') { r.error = String((j.error && (j.error.message || j.error.type)) || 'error'); r.busy = !!(j.error && /^(?:overloaded|rate_limit)_error$/.test(j.error.type)); }
+      else if (j.type === 'error') { r.error = String((j.error && (j.error.message || j.error.type)) || 'error'); r.busy = !!(j.error && /^(?:overloaded|rate_limit|api|timeout)_error$/.test(j.error.type)); }
     }
     function line(s) {
       if (s.charAt(s.length - 1) === '\r') s = s.slice(0, -1);
@@ -277,7 +276,7 @@
   // ---------- AI 정리 모델 ----------
   // top = 그 모델에 보내는 생각 깊이(effort)의 위 한도. 가상 수업 8개를 여러 번 정리시켜 잰 값으로 정했다(2026-12-23, README 의 “AI 정리 모델과 비용”):
   //  · Sonnet 5.6 은 high 에서 생각이 두 배로 길어져 값이 Opus 의 8할까지 오르는데 운동을 찾는 정확도는 medium 과 같았다(그 값이면 Opus 가 낫다). low 는 옆 사람의 운동을 한 것으로 제안한 일이 있어 처음부터 쓰지는 않는다 → medium
-  //    (답이 길이 한도에 걸려 잘렸을 때만 한 번 low 로 다시 보낸다: tryOne 의 max_tokens 가지. 예전 모델로 내려가는 것보다 낫다)
+  //    (답이 길이 한도에 걸려 잘렸을 때만 한 번 low 로 다시 보낸다: tryOne 의 max_tokens 가지)
   //  · Opus 5.6 은 깊이를 낮춰도 값이 1~2할만 줄어 high 그대로 둔다
   var SONNET = 'claude-sonnet-5-6';
   var MODELS = [{ k: 'opus', id: 'claude-opus-5-6', label: '가장 정확 (Opus 5.6)' }, { k: 'sonnet', id: SONNET, label: '빠르고 저렴 (Sonnet 5.6)', top: 'medium' }];
@@ -311,6 +310,9 @@
   // ---------- 새 모델에 묻기 ----------
   function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
   var LEAST_MS = 15000;   // 전체 한도(until)까지 이만큼도 남지 않았으면 새 요청을 보내지 않는다
+  // 통신이 안 된 까닭. 브라우저의 영어 글(Load failed, Failed to fetch)은 화면에 옮기지 않는다
+  var CUT = 'AI 서버와 연결이 끊겼습니다', MUTE = 'AI 서버가 답하지 않습니다(응답 시간 초과)', SLOW = 'AI 서버가 시간 안에 답을 끝내지 못했습니다(응답 시간 초과)';
+  function netWhy(e) { return e && e.message === '응답 시간 초과' ? (e.total ? SLOW : MUTE) : CUT; }
   function errText(body) {
     var msg = body; try { var j = JSON.parse(body); msg = (j.error && (j.error.message || j.error.type)) || j.detail || j.error || body; } catch (e) { }
     return String(typeof msg === 'string' ? msg : JSON.stringify(msg)).slice(0, 240);   // 화면에 보이는 이유다. 무엇이 거절됐는지는 문장 끝에 있을 때가 많다
@@ -347,22 +349,24 @@
     if (key) h['X-API-Key'] = key;
     exchange(base + '/pt-usage', { method: 'POST', headers: h, body: JSON.stringify({ app: app, model: r.model, usage: u }) }, 15000).catch(function () { });
   }
-  // 새 모델(구조화된 답) 길: 저장 서버 v2 → AI 전용 서버. 고른 모델이 거절되거나(400, 저장 서버의 404) 붐비면(429·529) Sonnet 으로 한 번 더.
-  // q = { app(사용량을 나눠 적는 이름), system, user, max, maxStream, effort, schema, ms, msStream, read(글) → 값 또는 null(못 쓰는 답), probe(답의 내용은 보지 않고 요청을 받아 주는지만 본다) }
+  // 새 모델(구조화된 답) 길: 저장 서버 v2 → AI 전용 서버. 고른 모델이 답하지 못하면 Sonnet 으로 한 번 더.
+  // q = { app(사용량을 나눠 적는 이름), system, user, max, maxStream, effort, schema, ms, msStream, until(고른 모델이 쓸 수 있는 끝 시각), end(Sonnet 까지 모두 끝낼 시각),
+  //       read(글) → 값 또는 null(못 쓰는 답), probe(답의 내용은 보지 않고 요청을 받아 주는지만 본다) }
   // 성공하면 { val, model }, 모두 실패하면 null 이고 이유는 fail 에 남는다. 하루 한도는 부르는 쪽에서 센다.
   // fail.why = 새 모델을 받는 저장 서버가 이번에 답하지 못한 첫 이유(그런 서버가 아니면 빈 글). 뒤이어 물은 다른 길의 오류가 덮지 않게 따로 둔다: 화면에 보이는 것은 이것이다.
+  // fail.again = 그 서버에 다시 물으면 될 일인가: 'net'(연결이 끊겼다) | 'busy'(붐비거나 잠깐 고장이다) | ''(다시 물어도 같다). 부르는 쪽은 이것을 보고 저절로 다시 한다.
+  // 연결이 끊긴 때는 Sonnet 에 묻지 않는다: 모델 탓이 아니고, 부르는 쪽이 곧 고른 모델에 다시 묻는다.
   // 답이 전체 시간 한도를 넘겼거나 두 번 다 길이 한도에 걸리면(fail.long) 다른 서버에 같은 것을 또 묻지 않는다: 한도가 더 작아 또 못 끝내고 값만 두 번 든다.
   async function askV2(q, fail) {
-    var c = cfg(), cp = capsNow(), tos = [], got400 = false, busy = false, dead = {};
+    var c = cfg(), cp = capsNow(), tos = [], dead = {}, other = '', until = q.until;   // other: Sonnet 에 물어 볼 까닭이 있다('any' = 아는 허용 목록에 없어도 묻는다)
     if (c.stt && cp.claude.v >= 2) tos.push({ base: c.stt, store: true, stream: cp.claude.stream && !!q.msStream });
     if (c.pass) tos.push({ base: c.pass, store: false, stream: false });
-    // 방금 안 된 길은 잠깐 건너뛴다. 옛 모델 길과 따로 적고, 모두 안 됐던 길이면 다시 다 해 본다(잠깐 끊겼다고 오래 옛 모델로 내려가지 않게).
-    // "연결 확인"(probe)은 건너뛰지 않는다: 지금 되는지 보려고 누른 것이다.
-    var now = Date.now(), up = q.probe ? [] : tos.filter(function (t) { return !(down['v2|' + t.base] > now); });
+    // 방금 안 된 AI 전용 서버는 잠깐 건너뛴다(그 서버밖에 없으면 다시 해 본다). 저장 서버는 건너뛰지 않는다: 다시 하는 정리는 바로 그 서버의 새 모델에 물어야 한다.
+    // "연결 확인"(probe)은 아무것도 건너뛰지 않는다: 지금 되는지 보려고 누른 것이다.
+    var now = Date.now(), up = q.probe ? [] : tos.filter(function (t) { return t.store || !(down['v2|' + t.base] > now); });
     if (up.length) tos = up;
-    fail.why = c.stt && cp.claude.v >= 2 && !tos.some(function (t) { return t.store; }) ? downWhy['v2|' + c.stt] || '조금 전에 답하지 않아 잠시 건너뛰었습니다' : '';
-    function bad(msg, stop, net) { fail.err = msg; fail.stop = stop || ''; fail.net = !!net; }
-    function rest(dk, ms) { markDown(dk, ms); downWhy[dk] = fail.err; }
+    fail.why = fail.again = '';
+    function bad(msg, stop, again) { fail.err = msg; fail.stop = stop || ''; fail.kind = again || ''; if (again !== 'net') other = other || 'ok'; }
     async function tryOne(to, model) {
       var effort = effortFor(model, q.effort), again = {}, dk = 'v2|' + to.base;
       for (;;) {
@@ -373,32 +377,30 @@
         if (q.schema) body.output_config.format = { type: 'json_schema', schema: q.schema };
         if (to.stream) body.stream = true;
         var r, m;
-        var lim = Math.min(to.stream ? q.msStream : q.ms, (q.until || Infinity) - Date.now());
-        if (lim < LEAST_MS) { bad('AI 서버 통신 오류: 응답 시간 초과', '', true); return null; }
+        var lim = Math.min(to.stream ? q.msStream : q.ms, (until || Infinity) - Date.now());
+        if (lim < LEAST_MS) { bad(SLOW, '', 'busy'); return null; }
         try { r = await postV2(to, body, c, lim); }
         catch (e) {
-          bad('AI 서버 통신 오류: ' + ((e && e.message) || e), '', true);
+          bad(netWhy(e), '', e && e.total ? 'busy' : 'net');
           if (e && e.total) fail.long = true;
-          if (!(e && e.total && to.stream)) { dead[to.base] = 1; rest(dk, 120000); }   // 답이 계속 오던 서버는 막힌 것이 아니다
+          if (!(e && e.total && to.stream)) { dead[to.base] = 1; if (!to.store) markDown(dk, 120000); }   // 답이 계속 오던 서버는 막힌 것이 아니다
           return null;
         }
         if (!r.ok) {
-          bad(httpErr(r.status, r.text), 'http' + r.status);
+          // 로그인, 계정의 한도·잔액, 저장 서버가 스스로 거절한 하루 한도, Cloudflare 의 하루 요청 한도: 조금 뒤에 다시 해도, 모델을 바꿔도 같다
+          var shut = r.status === 401 || r.status === 403 || account(r.text) || (r.status === 429 && /"error"\s*:\s*"|error code: 1027/i.test(r.text || ''));
+          bad(httpErr(r.status, r.text), 'http' + r.status, !shut && (r.status === 429 || r.status >= 500) ? 'busy' : '');
           // 새 AI 길이 있다고 알려 온 저장 서버의 404 는 주소가 없다는 뜻이 아니라, 이 계정이 그 모델을 쓸 수 없다는 Anthropic 의 답이다: 400 과 같이 다룬다
           var no = r.status === 404 && !to.store;
-          if (account(r.text)) dead[to.base] = 1;
-          else if (r.status === 400 || (r.status === 404 && !no)) got400 = true;
-          else if ((r.status === 429 || r.status === 529) && !/"error"\s*:\s*"/.test(r.text || '')) busy = true;   // 고른 모델만 붐빈 것일 수 있다(한도는 모델마다 따로 센다). 저장 서버가 스스로 거절한 것(하루 한도)은 모델을 바꿔도 같다
-          if (no) rest(dk, 3600000);
-          else if (r.status === 401 || r.status === 403 || r.status === 429 || r.status >= 500) rest(dk, 120000);
-          if (r.status === 401 || r.status === 403 || no) dead[to.base] = 1;
+          if (shut || no) dead[to.base] = 1;
+          else if (r.status === 400 || r.status === 404) other = 'any';   // 고른 모델을 받지 않는다. 서버의 허용 목록이 막 바뀐 것일 수 있어 아는 목록을 따르지 않는다
+          if (!to.store && (shut || no || fail.kind)) markDown(dk, no ? 3600000 : 120000);
           return null;
         }
         if (r.sse) {
           tellUsage(to.base, c, q.app, r.sse);
-          if (r.sse.busy) busy = true;   // 답이 시작된 뒤에 붐빈다고 알려 오기도 한다(200 뒤의 overloaded_error)
-          if (r.sse.error) { bad('AI 서버 오류: ' + r.sse.error.slice(0, 120), 'error'); return null; }
-          if (!r.sse.stop_reason) { bad('AI 서버 통신 오류: 응답이 중간에 끊겼습니다', 'cut', true); dead[to.base] = 1; return null; }
+          if (r.sse.error) { bad('AI 서버 오류: ' + r.sse.error.slice(0, 120), 'error', r.sse.busy ? 'busy' : ''); return null; }   // 답이 시작된 뒤에 붐빈다고 알려 오기도 한다(200 뒤의 overloaded_error)
+          if (!r.sse.stop_reason) { bad(CUT, 'cut', 'net'); dead[to.base] = 1; return null; }
           m = { stop: r.sse.stop_reason, model: r.sse.model, text: r.sse.text, all: r.sse.all };
         } else {
           var j = null; try { j = JSON.parse(r.text); } catch (e) { }
@@ -427,16 +429,15 @@
     }
     async function ask(to, model) {
       var a = await tryOne(to, model);
-      if (!a && to.store && !fail.why) fail.why = fail.err;
+      if (!a && to.store) { fail.why = fail.why || fail.err; fail.again = fail.again || fail.kind; }
       return a;
     }
     var model = modelId(), i, a;
-    for (i = 0; i < tos.length; i++) { a = await ask(tos[i], model); if (a) return a; if (fail.long) return null; }
-    // 붐빌 때는 저장 서버가 허용한다고 알려 온 모델(PT_AI_MODELS)에만 묻는다. 고른 모델을 받지 않는다고 했으면(400) 서버의 목록이 막 바뀐 것일 수 있어 아는 목록을 따르지 않는다
-    if ((got400 || (busy && modelOk({ id: SONNET }))) && model !== SONNET) {
-      // 연결이 안 되거나 인증이 막힌 서버는 모델을 바꿔도 같으므로 다시 치지 않는다
-      for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await ask(tos[i], SONNET); if (a) return a; if (fail.long) return null; }
-    }
+    for (i = 0; i < tos.length; i++) { a = await ask(tos[i], model); if (a) return a; if (fail.long) break; }
+    if (fail.again === 'net' || model === SONNET || !(other === 'any' || (other && modelOk({ id: SONNET })))) return null;
+    // 고른 모델이 답하지 못했다(붐빔, 고장, 거절, 깨지거나 너무 긴 답). 연결이 안 되거나 인증이 막힌 서버는 모델을 바꿔도 같으므로 다시 치지 않는다
+    until = q.end || q.until; fail.long = false;
+    for (i = 0; i < tos.length; i++) { if (dead[tos[i].base]) continue; a = await ask(tos[i], SONNET); if (a) return a; if (fail.long) return null; }
     return null;
   }
 
@@ -459,7 +460,7 @@
     return Promise.race([res.text(), new Promise(function (_, rej) { tm = setTimeout(function () { rej(mid('응답 시간 초과')); }, ms); })])
       .then(function (t) { clearTimeout(tm); return t; }, function (e) { clearTimeout(tm); if (!res.ok) return ''; throw e && e.mid ? e : mid('응답이 중간에 끊겼습니다'); });
   }
-  // 옛 모델 길. AI.claude 와 새 길이 모두 막혔을 때의 정리가 쓴다. opt = { prefill, ms(시간 한도), until(이 시각을 넘겨 기다리지 않는다), free(하루 한도를 부르는 쪽에서 이미 셈) }
+  // 옛 모델 길. AI.claude 와 옛 서버(새 AI 길이 없다)에서 하는 정리가 쓴다. opt = { prefill, ms(시간 한도), until(이 시각을 넘겨 기다리지 않는다), free(하루 한도를 부르는 쪽에서 이미 셈) }
   var legacyModel = '';
   async function legacy(system, user, maxTokens, opt) {
     opt = opt || {};
@@ -479,7 +480,7 @@
     if (!bases.length) bases = c.ai;
     for (var i = 0; i < bases.length; i++) {
       var base = bases[i];
-      if (opt.until) { ms = Math.min(opt.ms || 90000, opt.until - Date.now()); if (ms < LEAST_MS) { err = 'AI 서버 통신 오류: 응답 시간 초과'; net = true; break; } }
+      if (opt.until) { ms = Math.min(opt.ms || 90000, opt.until - Date.now()); if (ms < LEAST_MS) { err = SLOW; net = true; break; } }
       if (kind && !(await take(kind))) { AI.lastError = CAP_MSG.ai; throw capErr('ai'); }
       net = false;
       try {
@@ -511,50 +512,54 @@
           err = httpErr(res.status, body);
           if (res.status === 404) markDown(base, 3600000); else if (res.status === 429 || res.status >= 500) markDown(base, 600000);
         }
-      } catch (e) { err = 'AI 서버 통신 오류: ' + ((e && e.message) || e); net = true; if (!(e && e.mid)) markDown(base, 3600000); }   // 답을 보내오던 서버는 막힌 것이 아니다
+      } catch (e) { err = netWhy(e); net = true; if (!(e && e.mid)) markDown(base, 3600000); }   // 답을 보내오던 서버는 막힌 것이 아니다
     }
     AI.lastError = err;
     var ex = new Error(err || 'AI 호출 실패'); if (net) ex.net = true;
     throw ex;
   }
 
-  // 정리·계획이 함께 쓰는 사다리: 새 모델 → (모두 안 되면) 옛 모델(형식 강제 없이 "{" 로 시작하게 하고 형식 뼈대를 붙인다).
+  // 정리·계획이 함께 쓰는 사다리.
+  // 새 모델을 받는 서버면 새 모델(고른 모델 → Sonnet)만 쓴다. 안 되면 예전 모델(Haiku)로 대신 정리하지 않고 까닭을 달아 던진다:
+  //   err.net = 연결이 끊겼다 · err.busy = 붐비거나 잠깐 고장이다 → 부르는 쪽이 잠시 뒤 저절로 다시 한다. 둘 다 아니면 사람이 할 일이 있다(로그인·한도·서버 설정).
+  //   정리 중에 연결이 한 번 끊긴 수업을 예전 모델이 대신 정리한 일이 있다(2026-12-28). 하지 않은 운동을 넣고, 트레이너가 한 자기 이야기를 회원의 상태로 적었다. 같은 글을 새 모델은 맞게 정리했다.
+  // 옛 서버(새 AI 길이 없다)에서만 AI 전용 서버의 새 모델 → 예전 모델(형식 강제 없이 "{" 로 시작하게 하고 형식 뼈대를 붙인다) 차례로 정리한다.
   // q = { app, system, input, schema, main:'exercises'|'items', effort, max, maxStream, ms, msStream, all(사다리 전체의 시간 한도) }
-  // 서버마다 시간 초과까지 기다리면 너무 길어질 수 있어 전체 한도를 둔다. 넘으면 통신 실패(err.net)로 끝나고 화면이 나중에 다시 해 본다.
-  // 전체 한도의 마지막 2분(LEGACY_MS)은 옛 모델 몫으로 남겨, 새 모델이 끝내지 못해도 이번에 초안이 나오게 한다.
-  var LEGACY_MS = 120000;
+  // 서버마다 시간 초과까지 기다리면 너무 길어질 수 있어 전체 한도를 둔다. 그 마지막 2분(LAST_MS)은 뒤에 물을 모델(Sonnet, 옛 서버면 예전 모델) 몫으로 남긴다.
+  var LAST_MS = 120000, NO_SERVER = '저장 서버에 연결하지 못했습니다';
+  function stopErr(msg, again) { var e = new Error(msg || 'AI 호출 실패'); if (again === 'net') e.net = true; if (again === 'busy') e.busy = true; AI.lastError = e.message; return e; }
   var LEGACY_TAIL = '출력은 아래 JSON 형식 하나만. 설명, 인사, 코드블록 표시는 쓰지 않습니다. 문자열 안에는 큰따옴표와 줄바꿈을 쓰지 않습니다.';
   var LEGACY_SHORT_PLAN = '출력이 길어 잘렸습니다. items 는 최대 4개로 줄이고 note 는 30자 이내로 쓰십시오.';
   var LEGACY_SHORT = '출력이 길어 잘렸습니다. exercises 는 최대 8개, 그 밖의 배열은 최대 3개로 줄이고 quote 는 30자 이내로 쓰십시오.';
   async function ladder(q) {
     var c = cfg();
     if (!c.ai.length) throw new Error('AI 서버 설정이 없습니다');
-    if (!(await take('ai'))) { AI.lastError = CAP_MSG.ai; throw capErr('ai'); }
-    var until = Date.now() + q.all;
     await AI.capsLoad();
-    var keys = Object.keys(q.schema.properties), fail = { err: '', stop: '', net: false };
+    // 어떤 서버인지 한 번도 듣지 못했다: 인터넷이 안 되는 것이지 옛 서버인 것이 아니다. 묻지도 못했으니 이 기기의 하루 횟수에도 세지 않는다
+    if (c.stt && !capsNow().at) throw stopErr(NO_SERVER, 'net');
+    if (!(await take('ai'))) { AI.lastError = CAP_MSG.ai; throw capErr('ai'); }
+    var until = Date.now() + q.all, v2 = !!c.stt && capsNow().claude.v >= 2;
+    var keys = Object.keys(q.schema.properties), fail = { err: '', stop: '' };
     // 형식의 칸이 하나도 없는 답({} 등)은 답으로 치지 않는다 — 빈 일지가 "정리됨"으로 보이지 않게
     function shaped(o) { return isObj(o) && keys.some(function (k) { return o[k] !== undefined; }) ? o : null; }
     var a = await askV2({
-      app: q.app, system: q.system, user: packInput(q.input, 520 * 1024), schema: q.schema, effort: q.effort, max: q.max, maxStream: q.maxStream, ms: q.ms, msStream: q.msStream, until: until - LEGACY_MS,
+      app: q.app, system: q.system, user: packInput(q.input, 520 * 1024), schema: q.schema, effort: q.effort, max: q.max, maxStream: q.maxStream, ms: q.ms, msStream: q.msStream, until: until - LAST_MS, end: v2 ? until : until - LAST_MS,
       read: function (t) { try { return shaped(JSON.parse(t)); } catch (e) { return null; } }
     }, fail);
     if (a) { AI.lastError = ''; return { raw: a.val, model: a.model, mode: 'v2' }; }
+    if (v2) { AI.lastDiag = 'stop=' + (fail.stop || '?') + ' mode=v2'; throw stopErr(fail.why || fail.err, fail.again); }
     var sys = q.system + '\n\n' + LEGACY_TAIL + '\n' + JSON.stringify(L.schemaSkeleton(q.schema)), user = packInput(q.input, 200 * 1024), short = false;
     for (var n = 0; n < 2; n++) {
       var text;
       try { text = await legacy(short ? sys + '\n' + (q.main === 'items' ? LEGACY_SHORT_PLAN : LEGACY_SHORT) : sys, user, 8000, { prefill: '{', ms: 150000, until: until, free: true }); }
       catch (e) {
         AI.lastDiag = 'stop=' + (fail.stop || '?') + ' mode=legacy';
-        var el = new Error(((e && e.message) || 'AI 호출 실패') + ' (' + AI.lastDiag + ')');
-        el.net = !!(e && e.net);
-        AI.lastError = el.message;
-        throw el;
+        throw stopErr(e && e.message, e && e.net ? 'net' : '');
       }
       var cut = AI.lastStop === 'max_tokens', o = null;
       try { o = shaped(L.parseAiJson(text)); } catch (e2) { }
       // 잘린 답을 살려 낸 것은 본 내용(운동·계획 항목)까지 왔을 때만 쓴다
-      if (o && (!cut || Array.isArray(o[q.main]))) { AI.lastError = ''; return { raw: o, model: legacyModel || c.model, mode: 'legacy', fell: fail.why }; }
+      if (o && (!cut || Array.isArray(o[q.main]))) { AI.lastError = ''; return { raw: o, model: legacyModel || c.model, mode: 'legacy' }; }
       AI.lastDiag = 'stop=' + (AI.lastStop || '?') + ' mode=legacy len=' + String(text || '').length;
       short = cut;
     }
@@ -874,7 +879,7 @@
     lastStop: '',
     lastDiag: '',
     lastModel: '',   // 마지막으로 성공한 수업 정리를 한 모델
-    lastMode: '',    // 그 길: 'v2'(새 모델) | 'legacy'(옛 모델)
+    lastMode: '',    // 그 길: 'v2'(새 모델) | 'legacy'(옛 모델. 옛 서버에서만)
     MODELS: MODELS,
     modelKey: modelKey,
     // 지금 실제로 보내는 모델({ k, id })과, 설정 화면에서 그 모델을 고를 수 있는지(서버가 허용하는지)
@@ -1015,17 +1020,17 @@
     checkAi2: async function () {
       var no = '새 모델을 쓸 수 없습니다(서버를 올리기 전이거나 허용되지 않음). 기존 모델로 정리합니다.';
       if (!cfg().ai.length) return { ok: false, msg: '서버 설정 없음' };
-      if (!(await take('ai'))) return { ok: false, msg: CAP_MSG.ai };
       await AI.capsLoad();
-      var fail = { err: '', stop: '', net: false };
+      if (cfg().stt && !capsNow().at) return { ok: false, msg: '확인하지 못했습니다(' + NO_SERVER + ')' };
+      if (!(await take('ai'))) return { ok: false, msg: CAP_MSG.ai };
+      var fail = { err: '', stop: '' };
       var a = await askV2({ app: 'check', user: '"확인"이라고만 답하세요.', schema: L.aiSchema(), effort: 'high', max: 64, maxStream: 64, ms: 90000, msStream: 90000, probe: true }, fail);
       if (a) return { ok: true, msg: '준비됨 · ' + modelName(a.model) };
-      if (fail.why) return { ok: false, msg: '새 모델이 답하지 못했습니다(' + fail.why + ')' };
-      return { ok: false, msg: fail.net && !capsNow().at ? '확인하지 못했습니다(' + fail.err + ')' : no };
+      return { ok: false, msg: fail.why ? '새 모델이 답하지 못했습니다(' + fail.why + ')' : no };
     },
 
     // 수업 기록 → 일지 초안. 모델이 준 답은 어느 길로 왔든 L.gateAi 로 받아쓴 글과 대조한 뒤에만 돌려준다.
-    // 돌려주는 값: L.gateAi 결과 + { model, mode, fell(새 모델을 받는 서버인데 기존 모델로 내려왔으면 그 이유) }. 실패하면 던진다(err.net = 통신 문제라 다시 해 볼 만함, err.budget = 이 기기 한도).
+    // 돌려주는 값: L.gateAi 결과 + { model, mode }. 실패하면 던진다(err.net = 연결이 끊김 · err.busy = 서버가 붐빔: 둘 다 잠시 뒤 다시 해 볼 만함, err.budget = 이 기기 한도).
     // at = 수업 시각. AI 에는 보내지 않고 "다음 달"이 다음 수업일 수 있는지 볼 때만 쓴다
     organize: async function (input, at) {
       input = isObj(input) ? input : {};
@@ -1035,7 +1040,7 @@
         manual: (Array.isArray(input.manual_entries) ? input.manual_entries : []).map(function (e) { return e && e.name; }).filter(Boolean),
         record: input.manual_entries, rejected: input.rejected, healthOk: input.health_consent === true, at: Number(at) || 0
       });
-      r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode; r.fell = a.fell || '';
+      r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode;
       return r;
     },
     // 다음 수업 계획(L.planInput 의 결과를 받는다) → { focus, items:[{name,part,unit,sets,reps,w,note}], by:'ai' }

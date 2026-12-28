@@ -2266,9 +2266,16 @@
     s.aiState = s.ai2 ? 'ok' : 'nocs'; s.aiErr = ''; s.aiTry = 0;
     return true;
   }
-  // 인터넷이 끊겨 실패한 정리는 잠시 뒤 다시 해 본다(화면을 다시 열 때·인터넷이 돌아올 때·앱을 다시 열 때도 recoverAi 가 한다). 3번까지.
-  function retryLater(sid, n) {
-    setTimeout(function () { var s = M.session(sid); if (s && s.status === 'draft' && s.aiState === 'wait' && !ui.orgBusy[sid] && (s.aiTry || 0) < 3) organize(sid); }, 30000 * Math.max(1, n));
+  // 연결이 끊기거나 서버가 붐벼 마치지 못한 정리는 저절로 다시 한다. 예전 모델이 대신 정리하지 않으므로(ai.js 의 ladder) 새 모델이 끝낼 때까지 모두 AI_TRY 번 묻는다.
+  // 끊긴 것은 곧바로 다시 하면 대개 된다: 다른 앱에 다녀왔거나 와이파이에서 휴대폰 망으로 바뀐 때다. 붐빈 것은 조금 더 기다린다.
+  // 웹에서는 보고 있지 않은 화면의 요청이 또 끊기므로 화면을 다시 볼 때까지 기다린다. 화면을 다시 열 때·인터넷이 돌아올 때·앱을 다시 열 때는 recoverAi 가 이어서 한다.
+  var AI_TRY = 5, AI_GAP = { net: [3, 20, 60, 120], busy: [30, 60, 120, 240] };   // 몇 번째 실패 뒤에 몇 초를 기다리는가
+  function offScreen() { return !Nat && document.visibilityState === 'hidden'; }
+  function retryLater(sid, n, busy) {
+    setTimeout(function () {
+      var s = M.session(sid);
+      if (s && s.status === 'draft' && s.aiState === 'wait' && !ui.orgBusy[sid] && (s.aiTry || 0) < AI_TRY && !offScreen()) organize(sid);
+    }, 1000 * AI_GAP[busy ? 'busy' : 'net'][Math.max(1, Math.min(4, n)) - 1]);
   }
   async function organize(sid) {
     var s = M.session(sid); if (!s || ui.orgBusy[sid]) return;
@@ -2286,8 +2293,8 @@
       if (!input.segments.length && !input.recap && !input.manual_entries.length && !input.memos.length) { s.aiState = 'empty'; return; }
       if (!AI.available() || !has(AI, 'organize')) { s.aiState = 'fail'; s.aiErr = 'AI 서버 설정을 찾지 못했습니다.'; return; }
       // 인터넷이 없으면 부르지 않고 기다린다(몇 번을 거쳐도 다시 시도한 횟수로 쌓지 않는다. 1 은 화면에 '연결되면 다시 시도'를 보이기 위한 값). 연결되면 online 신호에서 recoverAi 가 이어서 한다.
-      if (g.navigator && navigator.onLine === false) { s.aiTry = Math.max(1, s.aiTry || 0); s.aiErr = '인터넷 연결이 없습니다.'; return; }
-      s.aiState = 'run'; s.aiErr = ''; M.putSession(s); refreshReview(s);
+      if (g.navigator && navigator.onLine === false) { s.aiTry = Math.max(1, s.aiTry || 0); s.aiErr = '인터넷 연결이 없습니다.'; delete s.aiBusy; return; }
+      s.aiState = 'run'; s.aiErr = ''; delete s.aiBusy; M.putSession(s); refreshReview(s);
       try { if (has(AI, 'capsLoad')) await AI.capsLoad(); } catch (e0) { }
       if (noAi(s)) return;
       var r = await AI.organize(input, s.startAt);
@@ -2300,11 +2307,13 @@
     } catch (e) {
       s = M.session(sid);
       if (s && s.status === 'draft' && ui.orgBusy[sid] === tk) {
-        var msg = (e && e.message) || 'AI 호출 실패';
-        var net = !!(e && !e.budget && (e.net || e instanceof TypeError || /시간 초과/.test(msg)));
-        s.aiErr = msg;
-        if (net) { s.aiTry = (s.aiTry || 0) + 1; s.aiState = s.aiTry < 3 ? 'wait' : 'fail'; if (s.aiState === 'wait') retryLater(sid, s.aiTry); }
-        else s.aiState = 'fail';
+        // 다시 하면 될 일(e.net · e.busy)만 저절로 다시 한다. 답은 받았는데 앱이 넣다가 난 오류까지 되풀이하면 같은 값만 여러 번 든다
+        s.aiErr = (e && e.message) || 'AI 호출 실패'; delete s.aiBusy;
+        if (e && !e.budget && (e.net || e.busy)) {
+          s.aiTry = (s.aiTry || 0) + 1; s.aiState = s.aiTry < AI_TRY ? 'wait' : 'fail';
+          if (!e.net) s.aiBusy = 1;   // 기다리는 까닭을 화면에 가려 적는다(끊김 · 붐빔)
+          if (s.aiState === 'wait') retryLater(sid, s.aiTry, !e.net);
+        } else s.aiState = 'fail';
       }
     } finally {
       s = M.session(sid);
@@ -2394,6 +2403,18 @@
       await new Promise(function (ok) { setTimeout(ok, 200); });
     }
   }
+  // 계획을 받아 온다. 연결이 끊겼으면 3초 뒤 한 번만 더 묻는다(보고 있지 않은 화면이면 돌아온 뒤에). 그사이 이 계획을 그만두었으면(on 이 거짓) 묻지 않는다.
+  // 서버가 붐빈 것은 기다리지 않는다: 규칙으로 만든 계획이 이미 있고, 필요하면 “AI로 다시”를 누르면 된다.
+  async function askPlan(input, on) {
+    try { return await AI.plan(input); }
+    catch (e) {
+      if (!e || !e.net || e.budget) throw e;
+      await wait(3000);
+      while (offScreen() && on()) await wait(1000);
+      if (!on()) throw e;
+    }
+    return AI.plan(input);
+  }
   async function planAi(sid, force) {
     var s = M.session(sid); if (!s || s.imp || s.status === 'live' || ui.planBusy[sid]) return;
     if (!force && (s.status !== 'draft' || (s.edited && s.edited.next))) return;
@@ -2409,7 +2430,7 @@
       var plan, own;
       for (var n = 0; n < 2; n++) {
         var m = M.member(s.memberId) || {}; own = ownFocus(s); num = nums(s);
-        plan = await AI.plan(hideName(m, L.planInput(m, M.sessionsOf(s.memberId), s, healthOk(m), own)));
+        plan = await askPlan(hideName(m, L.planInput(m, M.sessionsOf(s.memberId), s, healthOk(m), own)), function () { return ui.planBusy[sid] === tk; });
         await planFree(sid, force);
         s = M.session(sid); if (!s || ui.planBusy[sid] !== tk) return;   // 기다리는 사이에 확정했다: 확정한 계획을 바꾸지 않는다
         if (!recOk(M.member(s.memberId))) { s.planState = ''; return; }   // 기다리는 사이에 동의를 철회했다
@@ -2492,10 +2513,12 @@
   function recoverAi() {
     S.sessions.forEach(function (s) {
       if (s.status !== 'draft') return;
-      if (s.planState === 'run' && !ui.planBusy[s.id]) { s.planState = ''; M.noteSession(s); if (cur.name === 'review' && cur.id === s.id && !inside('plan-edit')) refreshPlan(s); }
+      var cut = s.planState === 'run' && !ui.planBusy[s.id];   // 계획을 짜던 중에 앱이 닫혔다
+      if (cut) { s.planState = ''; M.noteSession(s); if (cur.name === 'review' && cur.id === s.id && !inside('plan-edit')) refreshPlan(s); }
       if (ui.orgBusy[s.id]) return;
-      if (s.aiState === 'run' || (s.aiState === 'wait' && (s.aiTry || 0) < 3)) organize(s.id);
+      if (s.aiState === 'run' || (s.aiState === 'wait' && (s.aiTry || 0) < AI_TRY)) organize(s.id);   // 계획은 정리가 끝나면 새로 짠다
       else if (s.aiState === 'wait') { s.aiState = 'fail'; M.noteSession(s); }
+      else if (cut && s.aiState === 'ok') planAi(s.id);
       if (!ui.orgBusy[s.id] && NG.pendingOf(s.id)) lateWatch(s.id);
     });
   }

@@ -58,6 +58,30 @@ function each(re, fn) { files.forEach((f) => { let m; const r = new RegExp(re.so
   files.forEach((f) => { try { new vm.Script(raw[f], { filename: f }); } catch (e) { bad.push(f + ': ' + String(e && e.stack || e).split('\n').slice(0, 1).join('') + ' ' + e.message); } });
   check('pt/js 의 모든 파일이 문법 오류 없이 읽힌다 (' + files.length + '개)', bad);
 }
+// 파일 전체가 쓰는 이름(즉시 실행 함수 바로 안쪽)을 두 번 선언하면 문법 오류 없이 한쪽이 조용히 사라진다: var 로 다시 선언한 이름의 함수는 부를 때에야 터진다
+{
+  const dup = [];
+  files.forEach((f) => {
+    const seen = {};
+    src[f].split('\n').forEach((line, i) => {
+      let names = [], m = /^  (?:async )?function (\w+)\(/.exec(line);
+      if (m) names = [m[1]];
+      else if ((m = /^  var (.*)$/.exec(line))) {
+        let deep = 0, out = '', q = '';   // 괄호와 따옴표 안을 걷어 낸 뒤 쉼표로 가른다
+        for (let k = 0; k < m[1].length; k++) {
+          const c = m[1][k];
+          if (q) { if (c === '\\') k++; else if (c === q) q = ''; } else if (c === "'" || c === '"') q = c;
+          else if ('([{'.includes(c)) deep++; else if (')]}'.includes(c)) deep--;
+          else if (!deep) { if (c === ';') break; out += c; }
+        }
+        names = out.split(',').map((x) => (/^\s*(\w+)\s*(?:=|$)/.exec(x) || [])[1]).filter(Boolean);
+      }
+      names.forEach((n) => { if (seen[n]) dup.push(f + ':' + (i + 1) + ' ' + n + ' (앞서 ' + seen[n] + '줄)'); else seen[n] = i + 1; });
+    });
+    if (f === 'app.js' && Object.keys(seen).length < 300) dup.push(f + ': 이름을 ' + Object.keys(seen).length + '개밖에 읽지 못했다');
+  });
+  check('파일 전체가 쓰는 이름은 한 번씩만 선언한다', dup);
+}
 
 // ---------- 1. data-act / data-inp ----------
 const handlers = { A: {}, I: {} };

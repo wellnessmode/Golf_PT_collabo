@@ -862,6 +862,12 @@
   // ---------- 일지 검토 ----------
   // AI 정리 뒤에 받아쓴 글이 더 도착했는가(늦게 끝난 구간). app.js 가 표시해 둔 값이 있으면 그것도 본다.
   function lateTx(s) { return !!(s.aiLate || s.txLate || (s.aiTx != null && (s.tx || []).length > s.aiTx)); }
+  // AI 가 답하지 못한 까닭 가운데 지금 바로 눌러도 같은 것: 한도, 사용료, 로그인·서버 설정. 먼저 할 일을 말한다(그 밖의 까닭이면 빈 글)
+  function aiTodo(why, press) {
+    var p = ' 뒤에 “' + press + '”를 눌러 주세요.';
+    return /에 풀립니다$/.test(why) ? '한도가 풀린' + p : /^AI 사용료의/.test(why) ? '사용료 문제가 풀린' + p
+      : /PT_AI_MODELS|인증 실패/.test(why) ? '앱에서 로그아웃했다가 다시 로그인한' + p + ' 그래도 같으면 서버 설정을 확인해야 합니다.' : '';
+  }
   function aiStateHtml(s) {
     if (noCs(s)) return '<div class="ai-st fail"><span>동의 전이라 AI로 정리하지 않습니다. 동의를 받으면 AI가 정리합니다.</span><a class="btn primary sm" href="#/consent/' + esc(encodeURIComponent(s.memberId || '')) + '">동의 받기</a></div>';
     var st = s.aiState, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0;
@@ -876,18 +882,23 @@
     var stay = nat() ? '끝날 때까지 이 화면을 열어 두세요.' : '이 화면을 켜 두세요.';   // 설치형 앱에서도 이 일은 화면이 한다(그동안 화면이 저절로 꺼지지 않게 해 둔다)
     var again = function (label, strong) { return done ? '' : '<button class="btn ' + (strong ? 'primary' : 'ghost') + ' sm" data-act="reorganize">' + label + '</button>'; };
     if (st === 'wait') {
-      if (!pend && s.aiTry) return '<div class="ai-st run"><i class="spin"></i><span>인터넷 연결이 끊겨 AI 정리를 마치지 못했습니다. 연결되면 자동으로 다시 시도합니다.<small>' + stay + '</small></span>' + again('지금 다시 시도') + '</div>';
+      if (!pend && s.aiTry) return '<div class="ai-st run"><i class="spin"></i><span>' + (s.aiBusy ? 'AI 서버가 붐벼 정리를 마치지 못했습니다. 잠시 뒤 자동으로 다시 시도합니다.' : '인터넷 연결이 끊겨 AI 정리를 마치지 못했습니다. 연결되면 자동으로 다시 시도합니다.') +
+        '<small>' + stay + '</small>' + (s.aiBusy && s.aiErr ? '<small>이유: ' + esc(s.aiErr) + '</small>' : '') + '</span>' + again('지금 다시 시도') + '</div>';
       return '<div class="ai-st run"><i class="spin"></i><span>받아쓰기를 마무리하는 중' + (pend ? ' (남은 ' + pend + '구간)' : '') + '<small>끝나면 바로 AI 정리를 시작합니다. ' + (nat() ? '남은 구간이 많으면 몇 분 걸립니다. ' + stay : '길면 1분쯤 걸립니다.') + '</small></span></div>';
     }
     if (st === 'run') return '<div class="ai-st run"><i class="spin"></i><span>AI가 일지를 정리하는 중입니다. 보통 30초~2분 걸립니다.<small>' + stay + ' 끝나면 찾은 운동을 맞음·아님으로 확인합니다.</small></span></div>';
     if (st === 'ok') {
       var md = a2 ? (a2.mode === 'legacy' ? '기존 모델' + (a2.model ? ' · ' + modelName(a2.model) : '') : modelName(a2.model)) : '';
-      // 새 모델을 받는 서버인데 답하지 못해 기존 모델로 정리한 때(붐빔·거절). 잠깐 붐빈 것이면 다시 정리로 새 모델이 정리한다. 한도나 사용료, 로그인·서버 설정 때문이면 지금 눌러도 같으므로 그렇게 적는다
-      var fell = !done && a2 && a2.mode === 'legacy' ? str(a2.fell) : '', wait = /에 풀립니다$/.test(fell), shut = /PT_AI_MODELS|인증 실패/.test(fell), pay = /^AI 사용료의/.test(fell), press = !!fell && !wait && !shut && !pay;
-      if (fell) fell = '<small class="warn-t">새 AI 모델이 답하지 못해 기존 모델로 정리했습니다. ' + (wait ? '한도가 풀린 뒤에 “다시 정리”를 누르면 새 모델로 다시 해 봅니다.' : pay ? '사용료 문제가 풀린 뒤에 “다시 정리”를 누르면 새 모델로 다시 해 봅니다.' : shut ? '앱에서 로그아웃했다가 다시 로그인한 뒤 “다시 정리”를 눌러 주세요. 그래도 같으면 서버 설정을 확인해야 합니다.' : '“다시 정리”를 누르면 새 모델로 다시 해 봅니다.') + '</small><small>이유: ' + esc(fell) + '</small>';
-      return '<div class="ai-st ok"><span>AI 정리 완료 ' + (s.aiAt ? U.hm(s.aiAt) : '') + (md ? '<small>' + esc(md) + '</small>' : '') + fell + late + '</span>' + again('다시 정리', !!late || press) + '</div>';
+      // 2.2.0 까지는 새 모델이 답하지 못하면 기존 모델이 대신 정리했다. 그 초안에는 하지 않은 운동이 들어 있을 수 있어 까닭과 함께 다시 정리하기를 권한다
+      var fell = !done && a2 && a2.mode === 'legacy' ? str(a2.fell) : '', td = fell ? aiTodo(fell, '다시 정리') : '';
+      if (fell) fell = '<small class="warn-t">새 AI 모델이 답하지 못해 기존 모델로 정리했습니다. 하지 않은 운동이 들어 있을 수 있습니다. ' + (td || '“다시 정리”를 누르면 새 모델이 다시 정리합니다.') + '</small><small>이유: ' + esc(fell) + '</small>';
+      return '<div class="ai-st ok"><span>AI 정리 완료 ' + (s.aiAt ? U.hm(s.aiAt) : '') + (md ? '<small>' + esc(md) + '</small>' : '') + fell + late + '</span>' + again('다시 정리', !!late || (!!fell && !td)) + '</div>';
     }
-    if (st === 'fail') return '<div class="ai-st fail"><span>AI 정리 실패' + (s.aiErr ? ': ' + esc(s.aiErr) : '') + '<small>손으로 넣은 기록만으로 초안을 채웠습니다.</small>' + late + '</span>' + again('다시 시도', true) + '</div>';
+    if (st === 'fail') {
+      var why = str(s.aiErr), todo = aiTodo(why, '다시 시도');
+      if (!todo && /연결이 끊겼습니다|연결하지 못했습니다|답하지 않습니다/.test(why)) todo = '인터넷이 되는 곳에서 이 화면을 켜 둔 채 “다시 시도”를 눌러 주세요.';
+      return '<div class="ai-st fail"><span>AI 정리 실패' + (why ? ': ' + esc(why) : '') + (todo ? '<small class="warn-t">' + todo + '</small>' : '') + '<small>' + (a2 ? '앞서 AI가 정리한 내용은 그대로 두었습니다.' : '손으로 넣은 기록만으로 초안을 채웠습니다.') + '</small>' + late + '</span>' + again('다시 시도', true) + '</div>';
+    }
     if (st === 'sample') return '<div class="ai-st ok"><span>샘플 일지입니다. ' + (done ? '아래 “일지 다시 고치기”를 누른 뒤 “AI로 정리”로 실제 AI 정리를 시험할 수 있습니다.' : '“AI로 정리”를 누르면 실제 AI 정리를 시험할 수 있습니다.') + '</span>' + again('AI로 정리') + '</div>';
     if (st === 'empty') return '<div class="ai-st fail"><span>받아쓴 내용이 없어 정리하지 못했습니다.' + late + '</span>' + again('다시 정리', !!late) + '</div>';
     return '<div class="ai-st"><span>손 입력 기준 초안입니다.' + late + '</span>' + again('AI로 정리') + '</div>';
