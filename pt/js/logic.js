@@ -321,16 +321,46 @@
   };
 
   // ---------- 횟수(원장) ----------
-  L.packInfo = function (ledger) {
-    var total = 0, remain = 0, used = 0;
+  // 줄의 종류: add 등록(결제) · use 수업 차감 · prior 이 앱을 쓰기 전에 진행한 수업 · adj 남은 횟수만 정정(2.2.0 까지) · fix 횟수 고치기(2.2.1 부터)
+  function packRaw(ledger) {
+    var o = { total: 0, remain: 0, used: 0, uses: 0, fix: null };
     (ledger || []).forEach(function (l) {
+      if (!l) return;
+      if (l.type === 'fix') { if (!o.fix || l.at > o.fix.at || (l.at === o.fix.at && String(l.id) > String(o.fix.id))) o.fix = l; return; }
       var q = Number(l.qty) || 0;
-      remain += q;
-      if (l.type === 'add') total += q;
-      if (l.type === 'use') used += 1;
-      if (l.type === 'prior') used += Math.abs(q);   // 이 앱을 쓰기 전에 이미 진행한 수업(기존 회원 옮겨 오기)
+      o.remain += q;
+      if (l.type === 'add') o.total += q;
+      if (l.type === 'use') { o.used += 1; o.uses += 1; }
+      if (l.type === 'prior') o.used += Math.abs(q);   // 이 앱을 쓰기 전에 이미 진행한 수업(기존 회원 옮겨 오기)
     });
-    return { total: total, remain: remain, used: used };
+    return o;
+  }
+  // 고친 줄(fix)에는 다른 줄을 다 센 값과의 차이(dt 전체, du 진행, dr 남은)가 들어 있고, 마지막에 고친 것 하나만 더한다.
+  // 그래서 고친 뒤의 등록·차감·취소는 평소대로 세고, 두 폰에서 따로 고친 자료를 합쳐도 고친 만큼이 두 번 더해지지 않는다.
+  L.packInfo = function (ledger) {
+    var o = packRaw(ledger), f = o.fix || {}, n = function (v) { return Number(v) || 0; };
+    return { total: o.total + n(f.dt), remain: o.remain + n(f.dr), used: o.used + n(f.du) };
+  };
+  // 전체 등록 횟수를 total, 진행한 회차를 used 로 맞추는 줄의 내용. 남은 횟수는 언제나 전체 - 진행이 된다(예전의 '정정'은 전체에 들어간다: L.countNow).
+  // qty = 남은 횟수가 바뀐 만큼. fix 를 모르는 앞 버전도 qty 를 더해 남은 횟수는 맞게 보인다
+  L.countFix = function (ledger, total, used) {
+    var o = packRaw(ledger), p = L.packInfo(ledger);
+    return { type: 'fix', qty: total - used - p.remain, dt: total - o.total, du: used - o.used, dr: total - used - o.remain, was: { t: p.total, u: p.used, r: p.remain }, to: { t: total, u: used, r: total - used } };
+  };
+  // 고치는 칸에 먼저 보일 값. '정정'으로 남은 횟수만 바꾼 회원은 더한 만큼을 전체에, 뺀 만큼을 진행에 넣어 보인다: 그대로 저장해도 남은 횟수가 달라지지 않는다.
+  // uses = 이 앱에서 차감한 수업 수(진행은 그보다 작을 수 없다), adj = 정정한 만큼
+  L.countNow = function (ledger) {
+    var o = packRaw(ledger), p = L.packInfo(ledger), adj = p.used + p.remain - p.total;
+    return { total: p.total + Math.max(0, adj), used: p.used + Math.max(0, -adj), uses: o.uses, adj: adj };
+  };
+  // 적은 값이 맞는지 본다. '' = 됨. crm = 전체 횟수를 CRM 에서 가져오는 회원
+  L.countBad = function (ledger, total, used, crm) {
+    var c = L.countNow(ledger), p = L.packInfo(ledger), whole = function (n) { return typeof n === 'number' && isFinite(n) && Math.floor(n) === n && n >= 0 && n <= 2000; };
+    if (!whole(total) || !whole(used)) return '횟수를 숫자로 적으세요.';
+    if (!total && (p.total || c.total)) return '전체 등록 횟수를 적으세요.';
+    if (used < c.uses) return '이 앱에서 차감한 수업이 ' + c.uses + '회라서 진행한 회차를 그보다 작게 적을 수 없습니다. 잘못 차감한 수업은 그 수업을 열고 “확인 취소(차감 되돌리기)”를 누르세요.';
+    if (total && used > total) return crm ? '진행한 회차가 CRM의 전체 등록 횟수(' + total + '회)보다 많습니다. CRM의 등록 횟수를 먼저 확인하세요.' : '진행한 회차가 전체 등록 횟수보다 많습니다. 재등록한 횟수까지 더한 수를 전체에 적으세요.';
+    return '';
   };
 
   // ---------- 다음 수업 계획의 근거 자료 ----------
@@ -951,6 +981,12 @@
   // 모델이 준 운동 이름 → 앱에서 쓸 이름·부위·기본 단위.
   // 목록에 같은 이름이 있으면 목록 표기를 쓴다. 목록 이름을 품은 더 긴 이름(예: 바벨 스쿼트)은 이름은 그대로 두고 부위·단위만 가져온다.
   // 줄임말(프레스, 다운)을 목록의 어느 한 운동으로 넘겨짚지 않는다.
+  // a 의 낱말이 모두 b 에 들어 있지만 이어서 나오지는 않는가(이어서 나오면 "케이블 스쿼트"처럼 꾸밈말이 붙은 이름이다). 로테이션 = 회전
+  function wordsIn(a, b) {
+    function key(t) { return spokenKey(t).replace(/로테이션/g, '회전'); }
+    var ws = String(a).split(/\s+/).map(key).filter(Boolean), k = key(b);
+    return ws.length >= 2 && k.indexOf(key(a)) < 0 && ws.every(function (w) { return w.length >= 2 && k.indexOf(w) >= 0; });
+  }
   function nameOf(raw) {
     var name = cut(raw, 40); if (!name) return null;
     var kn = U.norm(name), x = exExact(name);
@@ -1957,6 +1993,7 @@
       sq = at;
       var said = cut(e.said_as, 40), pf = proofEx(cut(e.quote, 300), said), quote = pf.q, sx = exExact(said);
       if (sx && nm.x && sx.i !== nm.x.i && spokenKey(sx.n) === spokenKey(nm.name)) nm = nameOf(sx.n);   // 같은 운동의 두 이름(와이드 스쿼트·스모 스쿼트)은 트레이너가 부른 쪽으로 적는다
+      else if (sx && !nm.x && wordsIn(sx.n, nm.name)) nm = nameOf(sx.n);   // 목록에 있는 이름을 그대로 불렀는데 모델이 사이에 말을 끼워 풀어 적은 것(하프 닐링 로테이션 → 하프 닐링 케이블 몸통 회전)도 부른 대로 적는다
       if (rejected[U.norm(nm.name)] || rejected[nm.keys[0]] || rejected[U.norm(cut(e.name, 40))]) return;
       var mine = manualOf(nm, said, quote);
       if (e.status === 'next_time') {

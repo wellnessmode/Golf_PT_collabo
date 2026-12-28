@@ -2058,6 +2058,10 @@ test('영어로 부른 운동과 누워서 하는 골반 운동: 목록의 이�
   const T = '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다. 하나 둘 셋. 다음은 캐틀벨 와이드 스쿼트 12킬로로 15개씩 3세트 갈게요.', n3 = { sets: [{ w: null, r: 15 }, { w: null, r: 15 }, { w: null, r: 15 }] };
   ['밴드 골반 내회전', '골반 내회전', '밴드 수파인 골반 내회전'].forEach((n) => { const g = gate(row(n, 'pelvic internal rotation exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다', n3), { segs: segsOf(T) }); eq([g.exercises.map((e) => e.name), g.suspects.length], [[n], 0], n); });
   eq(gate(row('케틀벨 스모 스쿼트', '캐틀벨 와이드 스쿼트', '다음은 캐틀벨 와이드 스쿼트 12킬로로 15개씩 3세트 갈게요', n3), { segs: segsOf(T) }).exercises.map((e) => e.name), ['케틀벨 와이드 스쿼트'], '같은 운동의 두 이름은 부른 쪽으로');
+  // 목록에 있는 이름을 그대로 불렀는데 모델이 사이에 말을 끼워 풀어 적으면 부른 이름으로 적는다. 이어서 나오는 꾸밈말은 그대로 둔다
+  { const H = '하프 닐링 로테이션 엑서사이즈 할게요. 케이블 5킬로로 10개씩 2세트. 다음은 스쿼트 갈게요 하나 둘 셋.', two = { sets: [{ w: 5, r: 10 }, { w: 5, r: 10 }] }, names = (n, said, q) => gate(row(n, said, q, two), { segs: segsOf(H) }).exercises.map((e) => e.name);
+    eq(names('하프 닐링 케이블 몸통 회전', '하프 닐링 로테이션 엑서사이즈', '하프 닐링 로테이션 엑서사이즈 할게요. 케이블 5킬로로 10개씩 2세트'), ['하프 닐링 로테이션']);
+    eq(names('케이블 스쿼트', '스쿼트', '다음은 스쿼트 갈게요 하나 둘 셋'), ['케이블 스쿼트']); }
   // 하지 않은 다른 운동의 이름을 붙이면 여전히 올라오지 않는다
   eq(verdict(row('랫풀다운', 'pelvic internal rotation exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
   eq(verdict(row('데드버그', 'exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
@@ -2066,6 +2070,41 @@ test('영어로 부른 운동과 누워서 하는 골반 운동: 목록의 이�
   // 손으로 찾을 때와 말로 기록할 때
   ok(L.searchExercise('pelvic').some((x) => x.n === '밴드 골반 내회전')); eq(L.searchExercise('bench press')[0].n, '벤치프레스');
   eq(L.parseVoice('bench press 60kg 10회 3세트\nkettlebell wide squat 12kg 15회').map((x) => [x.name, x.sets.length, x.sets[0].w, x.sets[0].r]), [['벤치프레스', 3, 60, 10], ['케틀벨 와이드 스쿼트', 1, 12, 15]], '줄을 바꿔 적은 두 운동');
+});
+test('횟수 고치기: 전체·진행을 맞는 수로, 그 뒤의 등록·차감·취소와 두 폰의 자료까지', () => {
+  let n = 0;
+  const l = (type, qty, at, more) => Object.assign({ id: type + (++n), memberId: 'm', type, qty, at }, more || {});
+  const use = (id, at) => l('use', -1, at, { id: 'use_' + id, sessionId: id });
+  const fix = (led, t, u, at) => Object.assign({ id: 'fix' + (++n), memberId: 'm', at }, L.countFix(led, t, u));
+  const say = (led) => { const p = L.packInfo(led); return [p.total, p.used, p.remain]; };
+  const base = [l('add', 30, 1), l('prior', -12, 1), use('a', 2), use('b', 3)];
+  eq(say(base), [30, 14, 16]);
+  // 진행만, 전체만, 둘 다. 고친 뒤 남은 횟수는 언제나 전체 - 진행
+  eq(say(base.concat(fix(base, 30, 18, 5))), [30, 18, 12]); eq(say(base.concat(fix(base, 50, 14, 5))), [50, 14, 36]); eq(say(base.concat(fix(base, 20, 9, 5))), [20, 9, 11]);
+  const f1 = fix(base, 40, 20, 5), a = base.concat(f1);
+  eq([f1.type, f1.qty, f1.was, f1.to], ['fix', 4, { t: 30, u: 14, r: 16 }, { t: 40, u: 20, r: 20 }], '고치기 앞뒤의 수가 남는다');
+  // 그 뒤의 차감·등록·취소는 평소대로
+  eq(say(a.concat(use('c', 6))), [40, 21, 19]); eq(say(a.concat(l('add', 10, 7))), [50, 20, 30]); eq(say(a.filter((x) => x.id !== 'use_b')), [40, 19, 21], '고치기 전 수업의 차감을 취소');
+  // 또 고치면 마지막 것만 쓴다. 줄의 차례와는 상관없다
+  const b = a.concat(use('c', 6)), f2 = fix(b, 40, 19, 8), c = b.concat(f2);
+  eq([say(c), say(c.slice().reverse()), f2.was], [[40, 19, 21], [40, 19, 21], { t: 40, u: 21, r: 19 }]);
+  eq(say(c.concat(use('d', 9))), [40, 20, 20]);
+  // 두 폰에서 따로 고친 자료를 합쳐도 고친 만큼이 두 번 더해지지 않는다. 다른 폰에서 한 수업은 더해진다
+  const p1 = base.concat(fix(base, 30, 20, 5)), p2 = base.concat(use('z', 4)), g = fix(p2, 30, 21, 6);
+  eq(say(p1.concat(p2.concat(g).filter((x) => !p1.some((y) => y.id === x.id)))), [30, 21, 9]);
+  // 고친 줄을 모르는 앞 버전(2.2.0)도 줄마다 qty 를 더하므로 남은 횟수는 맞게 보인다
+  eq(c.concat(use('d', 9)).reduce((o, x) => o + x.qty, 0), 20);
+  // 예전에 '정정'으로 남은 횟수만 바꾼 회원: 더한 것은 전체에, 뺀 것은 진행에 넣어 보인다(그대로 저장해도 남은 횟수가 같다)
+  const now = (led) => { const x = L.countNow(led); return [x.total, x.used, x.uses, x.adj]; };
+  eq(now(base), [30, 14, 2, 0]); eq(now(base.concat(l('adj', 1, 4))), [31, 14, 2, 1]); eq(now([l('add', 30, 1), l('adj', -12, 2)]), [30, 12, 0, -12]); eq(now([l('adj', 20, 1), use('a', 2)]), [20, 1, 1, 20]); eq(now([use('a', 2)]), [0, 1, 1, 0]); eq(now(c), [40, 19, 3, 0]);
+  { const led = base.concat(l('adj', 1, 4)), x = L.countNow(led), y = led.concat(fix(led, x.total, x.used, 5)); eq([L.packInfo(led).remain, say(y)], [17, [31, 14, 17]]); eq(now(y), [31, 14, 2, 0], '정정한 것이 전체에 들어갔다'); }
+  // 적을 수 없는 수
+  const bad = (t, u, crm, led) => L.countBad(led || base, t, u, crm);
+  eq([bad(30, 14), bad(30, 30), bad(14, 14), bad(100, 2)], ['', '', '', '']);
+  ok(/전체 등록 횟수를 적으세요/.test(bad(0, 14))); ok(/차감한 수업이 2회라서/.test(bad(30, 1))); ok(/확인 취소\(차감 되돌리기\)/.test(bad(30, 1)));
+  ok(/전체 등록 횟수보다 많습니다/.test(bad(30, 31))); ok(/CRM의 전체 등록 횟수\(30회\)보다 많습니다/.test(bad(30, 31, true)));
+  [NaN, -1, 2.5, 3000, undefined, '30'].forEach((v) => { ok(/숫자로/.test(bad(v, 14)), String(v)); ok(/숫자로/.test(bad(30, v)), String(v)); });
+  eq(bad(0, 3, false, [use('a', 1)]), '', '등록 횟수를 적은 적이 없으면 진행만 고칠 수 있다'); eq(L.packInfo([]), { total: 0, remain: 0, used: 0 });
 });
 test('planInput · normalizePlan: 건강 동의가 없으면 주의사항이 나가지 않는다', () => {
   const s = { id: 's', startAt: 1.7e12, entries: [did('스쿼트'), did('런지', { need: true, sets: [{ w: null, r: 12, done: false }] })], ai2: ai2({ said: [{ name: '랫풀다운', detail: '어깨 통증이 나으면' }] }) };

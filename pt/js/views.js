@@ -278,22 +278,27 @@
   // 2.0·2.1 의 안내를 이미 본 폰에는 그 뒤에 더해진 것(MAI 받아쓰기, 받아쓰기 비교)만, 그것이 되는 서버가 올라온 뒤에 보인다.
   function cmpReady() { var c = has(NG.AI, 'caps') ? tryFn(function () { return NG.AI.caps(); }, null) : null; return !!(c && c.stt && Array.isArray(c.stt.cmp) && c.stt.cmp.length); }
   function maiOn() { return (sttSt().order || [])[0] === 'mai'; }
-  V.newsVer = function () { return maiOn() ? NEWS : cmpReady() ? '2.1' : '2.0'; };   // 본 줄까지만 본 것으로 적는다: MAI 줄은 그 서버가 올라온 뒤에 따로 나온다
+  // 본 줄까지만 본 것으로 적는다: MAI 줄은 그 서버가 올라온 뒤에 따로 나온다. 이미 본 것보다 앞으로 되돌리지 않는다(서버의 답이 오기 전에 확인을 누를 수 있다)
+  V.newsVer = function () { var v = maiOn() ? NEWS : cmpReady() ? '2.1' : '2.0', l = ['2.0', '2.1', NEWS]; return l.indexOf(S.set.news) > l.indexOf(v) ? S.set.news : v; };
   function newsCard() {
-    var old = !inL(['2.0', '2.1', NEWS], S.set.news), cmp = cmpReady() && S.set.news !== '2.1', mai = maiOn();   // 비교 화면은 2.1 의 안내에 이미 있었다
-    if (S.set.news === NEWS || (!old && !cmp && !mai) || !S.members.some(function (m) { return !m.sample; })) return '';
+    var seen = S.set.news === NEWS, old = !seen && !inL(['2.0', '2.1'], S.set.news), cmp = !seen && cmpReady() && S.set.news !== '2.1', mai = !seen && maiOn();   // 비교 화면은 2.1 의 안내에 이미 있었다
+    var app = S.set.newsApp !== NEWS_APP;   // 앱만 바뀐 것은 서버와 상관없이 보인다. 본 판을 따로 적는다
+    if ((!old && !cmp && !mai && !app) || !S.members.some(function (m) { return !m.sample; })) return '';
     return '<section class="card news" id="news"><h2>이번 업데이트에서 달라진 점</h2><ol class="help">' + (!old ? '' :
       '<li>수업이 끝나면 AI가 찾은 운동이 나옵니다. 오늘 한 운동이면 “맞음”, 아니면 “아님”을 누르세요. 맞음을 누른 운동만 회원에게 보입니다.</li>' +
       '<li>받아쓴 글이 부족하면 “말로 정리하기”를 누르고 오늘 한 운동을 30초쯤 말하세요. 그 말로 일지를 채웁니다.</li>' +
       '<li>내용이 비었거나 틀리게 나간 지난 일지는 그 수업을 열고 “일지 다시 고치기”를 누르면 고칠 수 있습니다. 회원에게 보낸 주소는 그대로입니다.</li>' +
       '<li>무선 마이크는 수업 전에 설정의 “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
       (newSttOn() && !mai ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
+      (app ? '<li>수업은 운동 목록이 빈 채로 시작합니다. 지난번에 세운 계획은 수업 화면의 “지난번에 세운 계획 보기”에 따로 있고, “넣기”를 누른 운동만 들어갑니다.</li>' +
+        '<li>AI가 찾은 운동은 수업에서 한 순서대로 나옵니다. 횟수와 세트 수는 운동을 시작하면서 말한 대로 적습니다.</li>' +
+        '<li>적어 둔 횟수가 틀린 회원은 지우지 말고, 회원 화면 위쪽의 “횟수 고치기”에서 바로잡으세요.</li>' : '') +
       (mai ? '<li>받아쓰기를 더 정확한 엔진(Microsoft MAI)으로 바꿨습니다. 새 동의서에 서명한 회원부터 씁니다. 수업을 시작할 때 서명을 한 번 더 받아 주세요.</li>' : '') +
       (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '') +
       '</ol><div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
   }
   V.newsCard = newsCard;
-  var NEWS = V.NEWS = '2.2';
+  var NEWS = V.NEWS = '2.2', NEWS_APP = V.NEWS_APP = '2.2.1';
   // 오늘 화면 맨 위 숫자 4개: 오늘·이번 주(월요일부터)·이번 달 확정 수업, 담당 회원
   function statStrip() {
     var now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -446,7 +451,16 @@
       list.slice().reverse().map(function (r) { return '<tr><td>' + esc(r.date) + '</td><td>' + U.fnum(r.weight) + '</td><td>' + U.fnum(r.smm) + '</td><td>' + U.fnum(r.fatPct) + '</td><td><button class="link" data-act="inbodyForm" data-id="' + m.id + '" data-rid="' + r.id + '">수정</button></td></tr>'; }).join('') + '</tbody></table></div>';
     return html;
   }
-  function ledgerLabel(l) { return l.type === 'add' ? '등록' : l.type === 'use' ? '수업 차감' : l.type === 'prior' ? '이전 진행' : '정정'; }
+  function ledgerLabel(l) { return l.type === 'add' ? '등록' : l.type === 'use' ? '수업 차감' : l.type === 'prior' ? '이전 진행' : l.type === 'fix' ? '고침' : '정정'; }
+  // 횟수를 고친 줄은 고치기 앞뒤의 수, 이유, 고친 사람을 함께 보인다
+  function ledgerNote(l) {
+    if (l.type !== 'fix' || !l.was || !l.to) return l.note || '';
+    var o = [['t', '전체'], ['u', '진행']].filter(function (k) { return l.was[k[0]] !== l.to[k[0]]; });
+    if (!o.length) o = [['r', '남은']];
+    return o.map(function (k) { return k[1] + ' ' + l.was[k[0]] + '→' + l.to[k[0]] + '회'; }).join(', ') + (l.note ? ' · ' + l.note : '') + (l.by ? ' · ' + l.by : '');
+  }
+  // 횟수를 한 번도 적지 않은 회원에게는 고칠 것이 없다
+  V.countWord = function (mid) { return S.ledger.some(function (l) { return l.memberId === mid; }) ? '횟수 고치기' : '횟수 적기'; };
   // 회원 전용 운동일지 주소: 한 번 보내면 확정한 수업이 같은 주소에 계속 올라간다
   function liveCard(m) {
     var h = '<section class="card"><div class="card-h"><h2>회원 운동일지 주소</h2></div>';
@@ -490,7 +504,7 @@
     var html = topSub(esc(m.name) + badge(m), '#/members', '<button class="btn ghost sm" data-act="memberForm" data-id="' + m.id + '">수정</button>');
     html += '<main class="page">';
     var pct = p.total ? Math.max(0, Math.min(100, Math.round(p.used / p.total * 100))) : 0;
-    html += '<section class="card remain-card"><h2 class="eyebrow">진행한 회차</h2><div class="remain-row"><span class="remain-n">' + (p.total || p.used ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
+    html += '<section class="card remain-card"><div class="card-h"><h2 class="eyebrow">진행한 회차</h2><button class="btn ghost sm" data-act="countForm" data-id="' + m.id + '">' + V.countWord(m.id) + '</button></div><div class="remain-row"><span class="remain-n">' + (p.total || p.used ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
       (p.total ? '<span class="remain-note' + (p.remain <= 3 ? ' warn' : '') + '">남은 ' + p.remain + '회</span>' : '') + '</div>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + (p.total && p.remain > 0 ? '다음 수업 ' + (p.used + 1) + '회차' : p.total ? '등록 횟수를 다 썼습니다' : '') + '</span><span>등록 ' + p.total + '회</span></div>' +
       '<button class="btn primary big wide" data-act="startFor" data-id="' + m.id + '"' + (live ? ' disabled' : '') + '>수업 시작</button>' +
@@ -506,10 +520,10 @@
     html += '<section class="card"><div class="card-h"><h2>수업 기록</h2><span class="count">' + ses.length + '</span></div>' + (ses.length ? '<div class="rows">' + ses.slice(0, 30).map(function (s) { return sesRow(s, true); }).join('') + '</div>' : '<p class="empty">수업 기록이 없습니다.</p>') + '</section>';
     html += exListCard(m, ses);
     html += '<section class="card"><div class="card-h"><h2>인바디</h2><button class="btn ghost sm" data-act="inbodyForm" data-id="' + m.id + '">입력</button></div>' + inbodyHtml(m) + '</section>';
-    html += '<section class="card"><div class="card-h"><h2>횟수 내역</h2><button class="btn ghost sm" data-act="ledgerForm" data-id="' + m.id + '">추가·정정</button></div>' +
-      (led.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>일자</th><th>구분</th><th>횟수</th><th>내용</th></tr></thead><tbody>' + led.slice(0, 40).map(function (l) {
-        return '<tr><td>' + U.ymd(l.at) + '</td><td>' + ledgerLabel(l) + '</td><td>' + (l.qty > 0 ? '+' : '') + l.qty + '</td><td>' + esc(l.note || '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>' : '<p class="empty">등록된 횟수가 없습니다. “추가·정정”에서 등록 횟수를 넣으세요.</p>') + '</section>';
+    html += '<section class="card"><div class="card-h"><h2>횟수 내역</h2><button class="btn ghost sm" data-act="ledgerForm" data-id="' + m.id + '">등록 추가</button></div>' +
+      (led.length ? '<div class="tbl-wrap"><table class="tbl led"><thead><tr><th>일자</th><th>구분</th><th>횟수</th><th>내용</th></tr></thead><tbody>' + led.filter(function (l, i) { return i < 40 || l.type === 'fix'; }).map(function (l) {   // 고친 줄은 오래되어도 보인다
+        return '<tr><td>' + U.ymd(l.at) + '</td><td>' + ledgerLabel(l) + '</td><td>' + (l.qty > 0 ? '+' : '') + (l.type === 'fix' && !l.qty ? '-' : l.qty) + '</td><td>' + esc(ledgerNote(l)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="empty">적은 횟수가 없습니다. 이 화면 위쪽의 “횟수 적기”에서 전체 등록 횟수와 이미 진행한 횟수를 적으세요.</p>') + '</section>';
     html += '<section class="card"><button class="link danger" data-act="delMember" data-id="' + m.id + '">이 회원과 모든 기록 삭제</button></section>';
     html += '</main>';
     return html;
@@ -1383,6 +1397,7 @@
       sec('말로 정리하기', ['수업이 끝난 뒤 검토 화면의 AI 정리 칸에서 “말로 정리하기”를 누르고, 오늘 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말합니다.', '예: “스쿼트 20킬로 12개 3세트, 런지 맨몸 10개 2세트. 스쿼트 깊이가 좋아졌고 무릎이 안으로 모이는 건 다음에 더 봅니다.”', 'AI는 이 정리를 수업 중 받아쓴 글보다 먼저 믿습니다. 받아쓴 글이 비었거나 상태가 좋지 않을 때 이것만으로 일지를 만들 수 있습니다.', '말 대신 같은 내용을 글자로 쳐도 됩니다.', '이미 확정한 일지에 내용이 비어 있으면 검토 화면 아래의 “일지 다시 고치기”로 연 뒤 말로 정리해 채웁니다. 수업 확인과 차감은 그대로입니다.']) +
       sec('말로 기록(수업 중)', ['수업 화면의 “말로 기록”은 운동을 바로 넣는 기능입니다. “벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동을 이어 말해도 되고(한 번에 90초까지), 종이에 적은 목록을 그대로 읽어도 됩니다. 이름만 말한 운동은 무게·횟수 없이 남습니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 이미 오늘 운동에 있는 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
       sec('수업 확인 방식', ['자동 확인: 회원이 처음 한 번 동의서에 서명하면, 이후 녹음하며 진행한 수업이 끝날 때 앱이 자동으로 기록합니다. 받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않습니다.', '회원 직접 서명: 수업이 끝난 뒤 검토 화면에서 회원이 화면에 서명합니다.', '종이 서명: 종이 수업일지에 서명을 받고, 검토 화면에서 “종이 서명으로 기록”을 누릅니다. 동의하지 않은 회원은 이 방식으로 합니다.', '트레이너 확인: 서명 없이 트레이너가 확인 처리합니다.', '네 방식은 기록과 리포트에 서로 다른 이름으로 남습니다.']) +
+      sec('수업 횟수', ['회원을 추가할 때 전체 등록 횟수와 이미 진행한 횟수를 적습니다. 재등록하면 회원 화면의 횟수 내역에서 “등록 추가”를 누르고 결제한 횟수를 더합니다.', '적어 둔 횟수가 틀렸으면 회원을 지우지 말고, 회원 화면 위쪽의 “횟수 고치기”에서 전체 등록 횟수와 지금까지 진행한 회차를 맞는 수로 바꿉니다. 저장하기 전에 남은 횟수와 다음 수업의 회차가 보입니다.', '고치기 전과 뒤의 수, 이유, 고친 사람은 횟수 내역에 남습니다. 그날 수업을 잘못 차감한 것이면 그 수업을 열고 “확인 취소(차감 되돌리기)”를 누릅니다.']) +
       sec('무선 마이크', ['수신기를 폰에 꽂고 수업을 시작합니다. 마이크를 “자동”으로 두면 꽂힌 무선 마이크를 찾아 그쪽으로 녹음합니다. 수업 화면의 “입력”에 그 마이크 이름이 나오는지 확인합니다.', '다른 이름이 나오면 설정 → 마이크 → “고르기·시험”에서 목록에 나온 무선 마이크를 직접 고릅니다. 목록에 없으면 그 폰이 수신기를 받지 못하는 것이고, 이때는 폰 마이크로 녹음됩니다.', '처음 쓰는 마이크이거나 자리를 바꿨으면 “녹음 품질 점검(8초)”을 누르고 화면의 문장을 읽습니다. 소리 크기, 깨짐, 실제로 받아쓴 글을 보여 줍니다.', '받아쓰기 엔진이 어떤 것이 나은지 보려면 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽습니다. 같은 녹음을 무료·유료 엔진들이 받아쓴 결과와 점수가 나란히 나옵니다(저장 서버를 새로 올린 뒤).', nat() ? '무선 마이크의 소리는 폰이 고치지 않고 그대로 녹음합니다.' : '“폰 소음 제거 쓰기”는 꺼 둡니다. 무선 마이크는 소리를 그대로 받는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.', '수업 중 “소리가 너무 커서 깨집니다”가 뜨면 마이크를 입에서 조금 떼어 답니다.', '송신기 전원이 꺼지거나 음소거가 되면 “마이크에서 소리가 전혀 들어오지 않습니다”가 소리와 함께 뜹니다. 송신기 전원·음소거·수신기 연결을 확인합니다.', nat() ? '전화가 오면 녹음이 멈췄다가 통화가 끝나면 이어집니다. “눌러서 녹음 이어가기” 줄이 보이면 그 줄을 누릅니다.' : '전화가 오거나 다른 앱을 쓴 뒤 “녹음이 멈췄습니다” 줄이 보이면 그 줄을 눌러 녹음을 이어갑니다.', '폰에서 멀리 있으면 알림을 못 들을 수 있으니, 운동 사이에 화면을 한 번 확인하세요.']) +
       sec('종목 기록 보기', ['운동 카드나 회원 화면의 “종목별 기록”에서 종목을 누르면 날짜별 그래프와 최고 기록이 나옵니다.', '앞선 기록을 넘은 날에는 “최고 기록” 표시가 붙습니다. 완료 표시한 세트만 셉니다.', '총 볼륨은 완료한 세트의 무게 × 횟수를 더한 참고용 값입니다.', '직접 추가한 운동의 이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 함께 바꿀 수 있습니다.']) +
       sec('녹음이 잘 되게 하려면', (nat() ? ['이 앱의 마이크와 알림을 허용합니다. 설정 화면 맨 아래의 “설치형 앱” 줄에 꺼진 것이 있으면 적힌 단추를 눌러 켭니다.', '수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다. 통화 중이거나 다른 앱이 마이크를 쓰는 동안에는 멈추고, 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.']

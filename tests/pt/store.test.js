@@ -628,6 +628,20 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     // 다시 고치는 수업에 나가 있는 내용도 지금 회차로
     const keep = M.reportPayload(b); b.pubKeep = Object.assign({}, keep, { no: 99, tot: 1 }); b.status = 'draft'; b.reopened = true;
     assert.deepStrictEqual(nos('n1'), [13, 14]);
+    // 횟수 고치기: 전체와 진행을 바꾸면 앱·수업·회원 주소가 함께 바뀌고, 고치기 앞뒤의 수·이유·고친 사람이 한 줄로 남는다
+    b.status = 'done'; delete b.pubKeep; delete b.reopened; S.set.trainer = '박트레이너';
+    { const led0 = S.ledger.length, live = NG.Live, put = DB.put, marks = [], wrote = [];
+      NG.Live = Object.assign({}, live, { mark: (id) => marks.push(id) }); DB.put = function (n, r) { wrote.push([n, r.id]); return put.apply(DB, arguments); };
+      let x; try { x = M.fixCount('n1', 40, 21, ' 종이 일지와 맞춤 '); } finally { NG.Live = live; DB.put = put; }
+      same('n1', 21, 40, '전체 40, 진행 21'); assert.deepStrictEqual([nos('n1'), M.reportPayload(b).no, M.pack('n1').remain], [[20, 21], 20, 19]);
+      assert.deepStrictEqual([S.ledger.length, x.type, x.note, x.by, x.was, x.to, marks, wrote], [led0 + 1, 'fix', '종이 일지와 맞춤', '박트레이너', { t: 30, u: 14, r: 16 }, { t: 40, u: 21, r: 19 }, ['n1'], [['ledger', x.id]]]);
+      const now = Date.now; try { Date.now = () => x.at - 3 * DAY; const y = M.fixCount('n1', 40, 20, '다시 셈'); assert.ok(y.at > x.at, '폰의 시계가 뒤로 가 있어도 나중에 고친 것이 쓰인다'); } finally { Date.now = now; }
+      same('n1', 20, 40, '다시 고침'); assert.deepStrictEqual(nos('n1'), [19, 20]);
+      M.unconfirm(c); same('n1', 19, 40, '고친 뒤 취소'); M.confirm(c, 'trainer'); same('n1', 20, 40, '취소하고 다시'); assert.deepStrictEqual(nos('n1'), [19, 20]);
+      M.addLedger('n1', 'add', 10, ''); same('n1', 20, 50, '고친 뒤 재등록'); }
+    // 횟수를 처음 적을 때
+    S.members.push({ id: 'n3', name: '김회원' }); M.addPack('n3', 30, 12); assert.deepStrictEqual([M.pack('n3'), M.ledgerOf('n3').map((l) => l.type).sort()], [{ total: 30, remain: 18, used: 12 }, ['add', 'prior']]);
+    M.addPack('n4', 0, 5); assert.strictEqual(M.ledgerOf('n4').length, 0);
     // 옮긴 기록은 적혀 있던 회차, 횟수를 등록하지 않은 회원은 등록 횟수 없이
     lesson('ni', 'n1', -9, { imp: 1, no: 7, tot: 10 }); assert.deepStrictEqual(M.lessonNo(M.session('ni')), { no: 7, tot: 10 });
     S.members.push({ id: 'n2', name: '김회원' }); const z = lesson('nz', 'n2', 0); M.confirm(z, 'trainer');

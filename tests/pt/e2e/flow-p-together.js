@@ -47,8 +47,8 @@ require('./lib').flow('p-together', '따로 고친 것들이 맞물리는 자리
   eq(await sq(), ['앉는 깊이가 깊어졌습니다.', ''], '런지를 말하는 줄만 빠진다');
 
   step('회차는 앱의 목록·수업 화면·회원 주소에서 같다');
-  await t.go('#/member/m_a'); await page.locator('[data-act="ledgerForm"]').first().click(); await page.locator('#sheet-root [data-v="prior"]').click(); await page.fill('#lf-qty', '12'); await inSheet('ledgerSave').click();
-  await t.until(() => puts().length > 0, 9000, '이전 진행을 넣으면 주소도 새로 올라간다');
+  await t.go('#/member/m_a'); await t.act('countForm').click(); await page.fill('#nf-used', '14'); await page.fill('#nf-why', '이 앱 쓰기 전 12회'); await inSheet('countSave').click();
+  await t.until(() => puts().length > 0, 9000, '횟수를 고치면 주소도 새로 올라간다');
   const big = Number(await t.text('.remain-n')), rows = await page.$$eval('a.row[href="#/review/s_ph"], a.row[href="#/review/s_1"]', (l) => l.map((x) => (/(\d+)회차/.exec(x.querySelector('.row-s').textContent) || [])[1]).map(Number)), pay = puts().pop().json;
   eq([big, rows, pay.st.done, pay.ss.map((x) => x.no)], [14, [14, 13], 14, [null, 14, 13]], '진행한 회차 14, 수업은 14회차와 13회차, 차감 없이 확정한 수업은 회차가 없다');
 

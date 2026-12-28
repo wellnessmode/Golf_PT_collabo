@@ -439,7 +439,7 @@
     if (!name) { toast('트레이너 이름을 입력하세요.', 'warn'); if ($('ob-name')) $('ob-name').focus(); return; }
     var br = $('ob-branch') ? val('ob-branch') : ui.obBranch;
     var smp = $('ob-sample') && $('ob-sample').checked;
-    S.set.trainer = name; S.set.branch = br || ''; S.set.onboarded = true; S.set.news = V.NEWS;   // 처음 쓰는 폰에는 '달라진 점'을 보이지 않는다
+    S.set.trainer = name; S.set.branch = br || ''; S.set.onboarded = true; S.set.news = V.NEWS; S.set.newsApp = V.NEWS_APP;   // 처음 쓰는 폰에는 '달라진 점'을 보이지 않는다
     await M.saveSet();
     if (smp) await M.loadSample();
     persist();
@@ -453,9 +453,10 @@
   I.ibq = function (el) { var b = $('iblist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'ibAssign'); };
   I.pq = function (el) { var b = $('plist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'startFor'); };
   A.memberForm = function (el) {
-    var id = el.getAttribute('data-id'), m = id ? M.member(id) : null;
+    var id = el.getAttribute('data-id'), m = id ? M.member(id) : null, p = m ? M.pack(id) : null;
     var body = fld('이름', '<input id="mf-name" type="text" maxlength="20" autocomplete="off" placeholder="회원 이름" value="' + esc(m ? m.name : '') + '">') +
-      (m ? '' : '<div class="fld"><span>등록 횟수</span><input id="mf-pack" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [10, 20, 30, 50].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
+      (m ? '<div class="fld"><span>수업 횟수</span><div class="mf-cnt"><b>' + (p.total ? '전체 ' + p.total + '회 중 ' + p.used + '회 진행' : p.used ? p.used + '회 진행, 등록 횟수 없음' : '적은 횟수 없음') + '</b><button class="btn ghost sm" data-act="countForm" data-from="mf" data-id="' + m.id + '">' + V.countWord(m.id) + '</button></div></div>'
+        : '<div class="fld"><span>등록 횟수</span><input id="mf-pack" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [10, 20, 30, 50].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
         '<div class="fld"><span>이미 진행한 횟수 (이 앱을 쓰기 전, 기존 회원만)</span><input id="mf-done" type="text" inputmode="numeric" placeholder="예: 30회 중 12회 했으면 12"></div>') +
       fld('목표', '<input id="mf-goal" type="text" maxlength="60" placeholder="예: 체지방 감량, 하체 근력" value="' + esc(m ? m.goal : '') + '">') +
       fld('주의사항 (운동할 때 조심할 점)', '<textarea id="mf-caution" rows="2" placeholder="예: 오른쪽 무릎이 깊게 굽힐 때 불편함">' + esc(m ? m.caution : '') + '</textarea>') +
@@ -465,6 +466,10 @@
       '<p class="hint">주의사항은 수업 화면에 항상 보입니다. 건강 관련 내용 기록에 동의한 회원만 AI가 다음 수업 계획을 만들 때 참고합니다.</p>';
     openSheet('member', m ? '회원 정보 수정' : '회원 추가', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="memberSave"' + (m ? ' data-id="' + m.id + '"' : '') + '>저장</button>');
   };
+  // 회원 정보 창에서 저장하지 않은 것이 있는지('횟수 고치기'로 옮겨 가면 이 창의 글이 사라진다)
+  function mfDirty(m) {
+    return [['mf-name', 'name'], ['mf-goal', 'goal'], ['mf-caution', 'caution'], ['mf-phone', 'phone'], ['mf-memo', 'memo'], ['mf-crm', 'crmId']].some(function (f) { return $(f[0]) && val(f[0]) !== String(m[f[1]] || '').trim(); });
+  }
   A.packPreset = function (el) { var i = $('mf-pack') || $('lf-qty'); if (i) i.value = el.getAttribute('data-v'); };
   A.memberSave = function (el) {
     var id = el.getAttribute('data-id'), name = val('mf-name');
@@ -505,31 +510,71 @@
     }, true);
   };
 
-  // 횟수 추가·정정
+  // 등록 추가: 결제한 횟수를 전체에 더한다. 적어 둔 수가 틀린 것은 '횟수 고치기'로 바로잡는다
   A.ledgerForm = function (el) {
-    var id = el.getAttribute('data-id');
-    ui.ledType = 'add';
-    openSheet('ledger', '횟수 추가·정정', '<div class="fld"><span>구분</span><div class="seg four" id="lf-type"><button class="on" data-act="ledType" data-v="add">등록(결제)</button><button data-act="ledType" data-v="prior">이전 진행</button><button data-act="ledType" data-v="plus">정정 +</button><button data-act="ledType" data-v="minus">정정 −</button></div></div>' +
-      '<div class="fld"><span>횟수</span><input id="lf-qty" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [1, 10, 20, 30].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
-      fld('내용 (선택)', '<input id="lf-note" type="text" maxlength="60" placeholder="예: 재등록, 서비스 1회, 잘못 차감한 것 되돌림">') +
-      '<p class="hint">등록은 결제한 횟수를 더합니다. 이전 진행은 이 앱을 쓰기 전에 이미 한 수업 수로, 진행 회차에 더하고 남은 횟수에서 뺍니다(예: 30회 중 12회 진행 → 등록 30, 이전 진행 12, 다음 수업은 13회차). 정정은 남은 횟수만 더하거나 뺍니다.</p>',
+    var id = el.getAttribute('data-id'), p = M.pack(id);
+    openSheet('ledger', '등록 추가', '<p class="sub">결제한 횟수를 전체 등록 횟수에 더합니다.' + (p.total ? ' 지금은 전체 ' + p.total + '회입니다.' : '') + '</p>' +
+      '<div class="fld"><span>더할 횟수</span><input id="lf-qty" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [1, 10, 20, 30].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
+      fld('내용 (선택)', '<input id="lf-note" type="text" maxlength="60" placeholder="예: 재등록, 서비스 1회">') +
+      '<p class="hint">이미 적어 둔 횟수가 틀렸으면 이 창을 닫고 회원 화면 위쪽의 “횟수 고치기”를 누르세요.</p>',
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="ledgerSave" data-id="' + esc(id) + '">저장</button>');
   };
-  A.ledType = function (el) {
-    ui.ledType = el.getAttribute('data-v');
-    var bs = el.parentNode.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i] === el);
-  };
   A.ledgerSave = function (el) {
-    var id = el.getAttribute('data-id'), q = parseInt(val('lf-qty'), 10) || 0, note = val('lf-note');
+    var id = el.getAttribute('data-id'), q = parseInt(val('lf-qty'), 10) || 0;
     if (q <= 0 || q > 500) { toast('횟수를 1 이상으로 입력하세요.', 'warn'); return; }
-    if (ui.ledType === 'add') M.addLedger(id, 'add', q, note || 'PT ' + q + '회 등록');
-    else if (ui.ledType === 'prior') {
-      var pk = M.pack(id);
-      if (q > pk.remain) { toast('남은 횟수(' + pk.remain + '회)보다 많습니다. 등록 횟수를 먼저 넣으세요.', 'warn'); return; }
-      M.addLedger(id, 'prior', -q, note || '이 앱 쓰기 전 ' + q + '회 진행');
-    }
-    else M.addLedger(id, 'adj', ui.ledType === 'minus' ? -q : q, note || '정정');
+    M.addLedger(id, 'add', q, val('lf-note') || 'PT ' + q + '회 등록');
     closeSheet(); toast('저장했습니다.'); render(true);
+  };
+
+  // 횟수 고치기: 이미 등록된 회원의 전체 등록 횟수와 진행한 회차를 맞는 수로 바꾼다(회원을 지우고 다시 만들지 않아도 된다).
+  // 횟수를 한 번도 적지 않은 회원은 고칠 것이 없으므로 새 회원처럼 적기만 한다(이유를 묻지 않는다: V.countWord)
+  function crmTotal(m) { return !!(m && m.crmId && !m.sample && NG.CRM && NG.CRM.on() && M.pack(m.id).total > 0); }   // 전체 횟수를 CRM 에 맞추는 회원(아직 받아 오지 못했으면 손으로 적는다)
+  function cfNum(id) { var v = val(id).replace(/\s*회$/, ''); return /^\d{1,5}$/.test(v) ? parseInt(v, 10) : NaN; }
+  function cfVals(m) { return { t: crmTotal(m) ? M.pack(m.id).total : val('nf-total') === '' ? 0 : cfNum('nf-total'), u: val('nf-used') === '' && !M.ledgerOf(m.id).length ? 0 : cfNum('nf-used') }; }
+  function cfView(m) {
+    var led = M.ledgerOf(m.id), v = cfVals(m), bad = L.countBad(led, v.t, v.u, crmTotal(m)), last = null;
+    if (bad) return '<span class="off">' + esc(bad) + '</span>';
+    if (!led.length && !v.t) return '전체 등록 횟수를 적으면 남은 횟수와 다음 수업의 회차를 보여 드립니다.';
+    led.forEach(function (l) { var s = l.type === 'use' && M.session(l.sessionId); if (s && (!last || s.startAt > last.startAt)) last = s; });
+    return (v.t ? '남은 횟수 <b>' + (v.t - v.u) + '회</b>' + (v.t > v.u ? ' · 다음 수업 <b>' + (v.u + 1) + '회차</b>' : ' · 등록 횟수를 다 쓴 상태입니다.') : '다음 수업 <b>' + (v.u + 1) + '회차</b>') +
+      (last ? '<br>가장 최근에 차감한 ' + U.mdw(last.startAt) + ' 수업이 <b>' + v.u + '회차</b>가 됩니다.' : '');
+  }
+  var CF_WHY = ['처음에 어림으로 적음', '종이 일지와 맞춤', '재등록을 빠뜨림', '앱 없이 한 수업이 있음'];
+  A.countForm = function (el) {
+    var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
+    if (el.getAttribute('data-from') === 'mf' && mfDirty(m)) { toast('고친 회원 정보를 먼저 저장하세요.', 'warn'); return; }
+    var led = M.ledgerOf(id), first = !led.length, p = M.pack(id), c = L.countNow(led), crm = crmTotal(m), w = V.countWord(id), got = {};
+    led.forEach(function (l) { if (l.type === 'use') got[l.sessionId] = 1; });
+    // 끝났지만 아직 확인하지 않은 수업: 여기에 넣어 적으면 확인할 때 한 번 더 더해진다
+    var wait = M.sessionsOf(id).filter(function (s) { return !s.imp && s.status !== 'done' && !got[s.id]; });
+    openSheet('count', w, '<p class="sub">' + (first ? '전체 등록 횟수와 이미 진행한 횟수를 적으세요.' : '지금은 ' + (p.total ? '전체 ' + p.total + '회 중 ' : '') + p.used + '회를 진행한 것으로 적혀 있습니다. 맞는 수로 바꿔 적으세요.') + '</p>' +
+      '<div class="grid2">' + fld('전체 등록 횟수', '<input id="nf-total" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 30" value="' + ((crm ? p.total : c.total) || '') + '"' + (crm ? ' disabled' : '') + '>') +
+      fld('지금까지 진행한 회차', '<input id="nf-used" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 12" value="' + (first ? '' : crm ? p.used : c.used) + '">') + '</div>' +
+      (c.uses ? '<p class="hint">진행한 회차에는 이 앱에서 차감한 수업 ' + c.uses + '회가 들어 있습니다. 그 전에 한 수업까지 모두 더한 수를 적으세요.</p>' : '') +
+      (wait.length ? '<p class="hint" id="nf-wait">아직 차감하지 않은 수업 ' + wait.length + '회(' + wait.slice(0, 3).map(function (s) { return U.mdw(s.startAt); }).join(', ') + (wait.length > 3 ? ' 등' : '') + ')는 빼고 적으세요. 그 수업을 확인하면 그때 더해집니다.</p>' : '') +
+      (crm ? '<p class="hint">전체 등록 횟수는 CRM에서 가져옵니다. 틀렸으면 CRM에서 고치세요.</p>' : c.adj ? '<p class="hint">남은 횟수를 따로 정정한 ' + Math.abs(c.adj) + '회를 ' + (c.adj > 0 ? '전체 등록 횟수' : '진행한 회차') + '에 넣어 두었습니다.</p>' : '') +
+      '<p class="nf-view" id="nf-view" data-id="' + m.id + '" aria-live="polite"></p>' +
+      (first ? '' : '<div class="fld"><span>고치는 이유</span><input id="nf-why" type="text" maxlength="60" placeholder="아래에서 고르거나 적으세요"><div class="chips">' +
+        (p.total ? CF_WHY : ['등록 횟수를 안 적었음'].concat(CF_WHY.slice(1, 2), CF_WHY.slice(3))).map(function (t) { return '<button class="chip" data-act="cfWhy" data-v="' + t + '">' + t + '</button>'; }).join('') + '</div></div>' +
+        '<p class="hint">고치기 전과 뒤의 수, 이유, 고친 사람이 횟수 내역에 남습니다. 회원의 운동일지에 보이는 회차도 함께 바뀝니다.</p>'),
+      '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="countSave" data-id="' + m.id + '">저장</button>');
+    I.cfix();
+  };
+  I.cfix = function () { var b = $('nf-view'), m = b && M.member(b.getAttribute('data-id')); if (m) b.innerHTML = cfView(m); };
+  A.cfWhy = function (el) { var i = $('nf-why'); if (i) i.value = el.getAttribute('data-v'); };
+  A.countSave = function (el) {
+    var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
+    var led = M.ledgerOf(id), p = M.pack(id), v = cfVals(m), why = val('nf-why'), bad = L.countBad(led, v.t, v.u, crmTotal(m));
+    if (bad) { toast(bad, 'warn', 6000); return; }
+    if (!led.length) {
+      if (!v.t) { toast('전체 등록 횟수를 적으세요.', 'warn'); return; }
+      M.addPack(id, v.t, v.u);
+    } else {
+      if (v.t === p.total && v.u === p.used && (!v.t || v.t - v.u === p.remain)) { toast('지금 적혀 있는 횟수와 같습니다.', 'warn'); return; }
+      if (why.length < 2) { toast('고치는 이유를 고르거나 적으세요.', 'warn'); return; }
+      M.fixCount(id, v.t, v.u, why);
+    }
+    closeSheet(); toast((v.t ? '전체 ' + v.t + '회 중 ' : '') + v.u + '회 진행으로 저장했습니다.', '', 4000); render(true);
   };
 
   // 인바디
@@ -4534,7 +4579,7 @@
     S.set[k] = k === 'lessonMin' ? Math.max(1, Math.min(180, parseInt(el.value, 10) || 50)) : el.value.trim();
     M.saveSet();
   };
-  A.newsOk = function () { S.set.news = V.newsVer(); M.saveSet(); render(true); };
+  A.newsOk = function () { S.set.news = V.newsVer(); S.set.newsApp = V.NEWS_APP; M.saveSet(); render(true); };
   A.setToggle = function (el) { var k = el.getAttribute('data-k'); S.set[k] = S.set[k] === false; M.saveSet(); render(true); };
   A.segSec = function (el) { S.set.segSec = Math.max(180, +el.getAttribute('data-v') || 180); M.saveSet(); render(true); };
   A.connCheck = async function () {

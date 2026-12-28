@@ -144,15 +144,32 @@
     liveMark(mid);
     return l;
   };
+  // 횟수 고치기: 전체 등록 횟수와 진행한 회차를 맞는 수로 바꾼다. 앞의 줄은 지우지 않고, 고치기 앞뒤의 수·이유·고친 사람을 한 줄로 남긴다.
+  // 마지막에 고친 줄이 쓰이므로(L.packInfo), 폰의 시계가 뒤로 간 때에도 앞서 고친 줄보다 나중 시각으로 적는다
+  M.fixCount = function (mid, total, used, why) {
+    var led = M.ledgerOf(mid), at = Date.now(), by = (NG.Auth && NG.Auth.user && NG.Auth.user()) || S.set.trainer || '';
+    led.forEach(function (l) { if (l.type === 'fix' && l.at >= at) at = l.at + 1; });
+    var l = Object.assign({ id: U.uid('l'), memberId: mid, note: String(why || '').trim(), by: by, at: at }, L.countFix(led, total, used));
+    S.ledger.push(l);
+    DB.put('ledger', l).catch(function () { });
+    liveMark(mid);
+    return l;
+  };
   M.addMember = function (d, packQty, doneQty) {
     var m = {
       id: U.uid('m'), name: d.name, phone: d.phone || '', gender: d.gender || '', birthYear: d.birthYear || null,
       goal: d.goal || '', caution: d.caution || '', memo: d.memo || '', createdAt: Date.now(), consent: null, nextPlan: null
     };
     M.putMember(m);
-    if (packQty > 0) M.addLedger(m.id, 'add', packQty, 'PT ' + packQty + '회 등록');
-    if (packQty > 0 && doneQty > 0) M.addLedger(m.id, 'prior', -Math.min(doneQty, packQty), '이 앱 쓰기 전 ' + Math.min(doneQty, packQty) + '회 진행');
+    M.addPack(m.id, packQty, doneQty);
     return m;
+  };
+  // 횟수를 처음 적는다: 등록한 횟수와, 이 앱을 쓰기 전에 이미 진행한 횟수
+  M.addPack = function (mid, packQty, doneQty) {
+    if (!(packQty > 0)) return;
+    var done = Math.min(doneQty || 0, packQty);
+    M.addLedger(mid, 'add', packQty, 'PT ' + packQty + '회 등록');
+    if (done > 0) M.addLedger(mid, 'prior', -done, '이 앱 쓰기 전 ' + done + '회 진행');
   };
   M.deleteMember = function (mid) {
     // 회원을 지우면 저장 서버의 운동일지와 사진·영상도 지운다(지금 못 지우면 적어 두었다가 지운다)

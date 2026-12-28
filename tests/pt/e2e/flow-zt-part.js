@@ -25,7 +25,7 @@ require('./lib').flow('zt-part', '운동의 부위', { mode: 'scribe' }, async (
 
   step('확인이 필요한 항목에서 넣는다'); const add = async () => { await page.locator('#ai-card [data-act="susAdd"]').first().click(); await t.sleep(300); };
   for (let i = 0; i < 4; i++) await add();
-  eq((await parts('new')).slice(2), [['짐스틱 크로스 워크', '하체'], ['짐스틱 사이드 워크', '전신'], ['짐스틱 로우 무브', '기타'], ['짐스틱 당기기', '등']], '목록에 없는 운동도 정리할 때 적어 둔 부위가 남는다'); eq(await tag('짐스틱 크로스 워크'), '하체', '카드의 부위');
+  eq((await parts('new')).slice(2).sort(), [['짐스틱 당기기', '등'], ['짐스틱 로우 무브', '기타'], ['짐스틱 사이드 워크', '전신'], ['짐스틱 크로스 워크', '하체']], '목록에 없는 운동도 정리할 때 적어 둔 부위가 남는다'); eq(await tag('짐스틱 크로스 워크'), '하체', '카드의 부위');
 
   step('AI 가 정리한다: 목록에 있는 운동은 목록의 부위, 없는 운동은 AI 가 적은 부위'); await t.go('#/review/ai'); await page.waitForSelector('#ai-card');
   t.script.organize = [{ json: D.organize({ exercises: [D.ex({ name: '벤치 딥스', part: '가슴', said_as: '벤치 딥스', quote: BD, seg: 1, sets: [1, 2, 3].map(() => ({ w: null, r: 15 })) }), D.ex({ name: '짐스틱 크로스 워크', part: '하체', said_as: '짐스틱 크로스 워크', quote: Q, seg: 1, sets: [{ w: null, r: 12 }] })] }) }]; t.script.plan = [{ json: D.PLAN }];
