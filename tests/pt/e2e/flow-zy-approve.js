@@ -59,7 +59,7 @@ require('./lib').flow('zy-approve', '횟수 변경 요청과 대표 승인', { r
 
   step('인터넷이 없으면 두었다가 이어지면 보낸다. 앱을 닫았다 열어도 남아 있다');
   down(true); await form('m_b', 30, 7, '재등록 횟수가 빠졌음'); await send(/아직 보내지 못했습니다\. 인터넷이 이어지면 앱이 저절로 보냅니다/); eq([await t.count(), await t.see('.cr .hint')], ['5 / 20회', '아직 보내지 못했습니다. 인터넷이 이어지면 앱이 저절로 보냅니다.']);
-  await t.go('#/home'); ok(/박회원 ?전체 20회 → 30회, 진행 5회 → 7회 ?보내기 전/.test(await t.see('#app'))); await t.reload(); eq(await t.page.evaluate(() => window.NG.Cnt.waiting()), 1);
+  await t.go('#/home'); ok(/박회원 ?전체 20회 → 30회, 진행 5회 → 7회 ?보내기 전/.test(await t.see('#app'))); await t.reload(); await t.wait(() => window.NG.Cnt.waiting() === 1, null, 5000, '앱을 다시 열어도 보낼 것이 남아 있다');
   down(false); await t.page.evaluate(() => window.dispatchEvent(new Event('online'))); await t.until(() => open().req.some((x) => x.st === 'wait'), 9000, '저절로 보낸다'); await t.go('#/member/m_b'); ok(/에 보냈습니다\. 승인되면 이 화면의 횟수가 저절로 바뀝니다/.test(await t.see('.cr .hint')), '보냈다', await t.see('.cr .hint'));
   // 대표는 연결이 없으면 눌러도 그대로이고, 다시 누를 수 있다
   await boss.sync(); await boss.go('#/counts'); await boss.go('#/home'); down(true); await boss.act('cntYes').click(); await boss.toast(/저장 서버에 보내지 못했습니다/); eq([await boss.text('[data-act="cntYes"]'), await boss.act('cntYes').evaluate((b) => b.disabled), open().req.filter((x) => x.st === 'wait').length], ['승인', false, 1]);
