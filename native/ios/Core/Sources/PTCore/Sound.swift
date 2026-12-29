@@ -50,6 +50,7 @@ public final class Mixer {
         if quietL == 0 && quietR == 0 { tl = 0.5; tr = 0.5 }
         else if quietL >= wait && quietR == 0 { tl = 0; tr = 1 }
         else if quietR >= wait && quietL == 0 { tl = 1; tr = 0 }
+        else if quietL == 0 && gl < 0.5 || quietR == 0 && gr < 0.5 { tl = 0.5; tr = 0.5 }      // 꺼 두었던 쪽에서 소리가 나면 곧바로 켠다. 2초를 기다리면 짧은 대답이 통째로 빠진다
         // 크기가 갑자기 바뀌어 딱 소리가 나지 않게 이 조각 안에서 서서히 옮긴다
         let dl = (tl - gl) / Float(n), dr = (tr - gr) / Float(n)
         for i in 0..<n { let k = Float(i + 1); out[i] = l[i] * (gl + dl * k) + r[i] * (gr + dr * k) }

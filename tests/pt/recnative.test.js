@@ -600,7 +600,17 @@ test('자료의 사본: 나눠 두고 나눠 읽어도 그대로다. 없으면 n
   await adv(5000); const k = await run(R.kept('data')); near(k.at, t, 3000); const v = new Uint8Array(await k.blob.arrayBuffer()); assert.strictEqual(v.length, n); assert.ok(Buffer.from(v).equals(Buffer.from(u)));
   await run(R.keep('data', new Blob(['짧은 글']))); assert.strictEqual(Buffer.from(await (await run(R.kept('data'))).blob.arrayBuffer()).toString('utf8'), '짧은 글', '앞의 것을 통째로 바꾼다');
   P.set('room', false); await assert.rejects(() => run(R.keep('data', new Blob(['새 글']))), (e) => e.code === 'disk'); assert.strictEqual(Buffer.from(await (await run(R.kept('data'))).blob.arrayBuffer()).toString('utf8'), '짧은 글', '다 두지 못했으면 앞의 것이 남는다');
-  P.set('room', true); await run(R.keep('data', new Blob([]))); assert.strictEqual(await run(R.kept('data')), null, '빈 것을 두면 지운다'); P.fail('kept', 'err'); await assert.rejects(() => run(R.kept('data')), '읽지 못한 것을 없는 것으로 말하지 않는다');
+  P.set('room', true); assert.strictEqual(await run(R.isKept('data')), true); assert.strictEqual(await run(R.isKept('more')), false);
+  // 폰이 웹 엔진의 저장 프로세스를 끄면 파일은 오류 없이 빈 것이 된다: 빈 것도, 길이가 모자란 토막도 건네지 않는다(폰은 0바이트를 지우라는 말로 듣는다)
+  await assert.rejects(() => run(R.keep('data', new Blob([])))); const m = P.calls('keep').length; await assert.rejects(() => run(R.keep('data', { size: 9, slice: () => new Blob([]) }))); await assert.rejects(() => run(R.keep('data', { size: 9, slice: () => new Blob(['1234']) }))); assert.strictEqual(P.calls('keep').length, m);
+  await assert.rejects(() => run(R.save('a.json', { size: 9, type: '', slice: () => new Blob([]) })), '빈 백업 파일을 저장했다고 하지 않는다'); assert.strictEqual(P.calls('save').length, 0); assert.strictEqual(await run(R.isKept('data')), true);
+  await run(R.keep('data', null)); assert.strictEqual(await run(R.kept('data')), null, 'null 은 지우라는 말이다'); assert.strictEqual(await run(R.isKept('data')), false); P.fail('kept', 'err'); await assert.rejects(() => run(R.isKept('data')), '모르는 것을 없다고 하지 않는다'); P.fail('kept', 'err'); await assert.rejects(() => run(R.kept('data')), '읽지 못한 것을 없는 것으로 말하지 않는다');
+});
+test('화면이 꺼진 동안 고른 마이크가 빠졌다: 켜면 다시 말한다. 그 사이에 다시 꽂았거나 이미 본 것이면 말하지 않는다', async () => {
+  const phone = { id: 'in', label: '폰 마이크', ext: false }, usb = { id: 'u1', label: 'USB 마이크', ext: true }, veil = async () => { hid = true; fire('visibilitychange'); await flush(); }, n = (k) => X.alerts.filter((a) => a === k).length;
+  const app = fresh({ phone: { mics: [phone, usb] } }); app.add('a1'); await X.Rec.setPref({ id: 'n:u1', label: usb.label }); await run(X.Rec.host(app.host())); await run(X.Rec.start(startOpt(app, 'a1'))); await adv(5000); assert.strictEqual(X.Rec.label(), usb.label);
+  await veil(); P.plug([phone]); await adv(40000); assert.strictEqual(n('fell'), 1, '꺼진 화면에서도 수업에 적는다'); await adv(60000); assert.strictEqual(n('fell'), 1); await lit(); await adv(3000); assert.strictEqual(n('fell'), 2, '이제 볼 수 있다'); await veil(); await adv(20000); await lit(); await adv(5000); assert.strictEqual(n('fell'), 2, '한 번이면 된다');
+  P.plug([phone, usb]); await adv(15000); assert.strictEqual(X.Rec.label(), usb.label); await veil(); P.plug([phone]); await adv(40000); assert.strictEqual(n('fell'), 3); P.plug([phone, usb]); await adv(60000); if (X.Rec.label() !== usb.label) await run(X.Rec.setPref({ id: 'n:u1', label: usb.label })); await adv(3000); await lit(); await adv(5000); assert.strictEqual(n('fell'), 3, '다시 꽂았다');
 });
 test('파일: 나누어 넘기고 끝 토막에서 창이 뜬다. 그만두면 false, 도중에 실패하면 실패라고 알린다', async () => {
   open(); const R = X.Rec, u = new Uint8Array(2 * 786432 + 1001); for (let i = 0; i < u.length; i++) u[i] = (i * 7 + (i >> 9)) & 255;

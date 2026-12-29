@@ -285,7 +285,7 @@ test('gateAi: 진짜 근거가 있으면 확인을 기다리는 제안이 된다
   const g = gate(row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩 세 세트 할게요', { sets: [{ w: 20, r: 10 }, { w: -5, r: 99999 }, { w: '25', r: null }], well: '깊이가 좋아졌습니다.', cues: ['배에 힘을 줍니다.'] }), { segs: SEG });
   const e = g.exercises[0];
   ok(e.id); delete e.id;
-  eq(e, { name: '스쿼트', part: '하체', unit: 'rep', sets: [{ w: 20, r: 10, done: false }, { w: null, r: null, done: false }, { w: 25, r: null, done: false }], note: '', src: 'ai', aiNew: true, need: true,
+  eq(e, { name: '스쿼트', part: '하체', unit: 'rep', sets: [{ w: 20, r: 10, done: false }, { w: null, r: null, done: false }, { w: 25, r: null, done: false }], note: '', src: 'ai', aiNew: true, need: true, sq: 0,
     ai: { q: '스쿼트 20킬로로 열 개씩 세 세트 할게요', seg: 1, conf: 'high', said: '스쿼트', miss: [{ k: 'w', v: 25 }] }, fb: { w: '깊이가 좋아졌습니다.', f: '', c: ['배에 힘을 줍니다.'] } });
   eq([g.v, g.quality, g.suspects.length], [2, 'good', 0]);
   ok(!L.performed(g.exercises[0]), '확인 전에는 한 운동이 아니다');
@@ -1730,7 +1730,7 @@ test('gateAi: 줄여 부르는 말과 기구의 별명도 제안이 된다("추�
   const SAY = { '사이드레이즈': ['사이드 래터럴 레이즈', '덤벨 사이드 레터럴 레이즈', '사이드 레터럴'], '벤레레': ['벤트오버 래터럴 레이즈', '리어 델트 플라이'], '프레레': ['프론트 레이즈'], '불스스': ['불가리안 스플릿 스쿼트', '스플릿 스쿼트'], '오헤프': ['오버헤드 프레스', '바벨 숄더프레스'], 'OHP': ['오버헤드 프레스'], '밀프': ['밀리터리 프레스'], '레익': ['레그 익스텐션'], '레프': ['레그 프레스'], '루데': ['루마니안 데드리프트'], '컨데': ['컨벤셔널 데드리프트', '데드리프트'],
     '브이스쿼트': ['V 스쿼트'], '덤숄': ['덤벨 숄더프레스'], '숄프': ['숄더프레스', '오버헤드 프레스'], '인클벤치': ['인클라인 벤치프레스'], '인클덤벨': ['인클라인 덤벨 프레스'], '덤프': ['덤벨 프레스'], '체프': ['체스트 프레스'], '케크': ['케이블 크로스오버'], '리펙': ['리버스 펙덱'], '원암로우': ['원 암 덤벨 로우', '한 팔 덤벨 로우'], '이너타이': ['힙 어덕션'], '이너싸이': ['힙 어덕션'], '아웃타이': ['힙 어브덕션'], '아우터타이': ['힙 어브덕션'], '렛풀': ['랫풀다운', '와이드 랫풀'], '랫풀': ['랫풀다운', '와이드 랫풀'], '행레': ['행잉 레그 레이즈'], '에이비 슬라이드': ['AB 슬라이드', 'AB 휠 롤아웃'], '앱 슬라이드': ['AB 롤러'],
     '고블렛': ['고블릿 스쿼트'], '프리쳐': ['프리처 컬'], '힙 브릿지': ['글루트 브릿지'], '그라비톤': ['어시스트 풀업'], '팔벌려뛰기': ['점핑 잭'], '이두컬': ['바벨 컬', '케이블 컬'], '인클라인': ['인클라인 덤벨 프레스'], '디클라인': ['디클라인 벤치프레스'], '시티드': ['시티드 로우'], '라잉': ['라잉 레그 컬'], '원암': ['원 암 케이블 로우'], '스미스': ['스미스 머신 스쿼트'], '와이드': ['와이드 스쿼트'], '사이드': ['사이드 래터럴 레이즈'], '프론트': ['프론트 레이즈'] };
-  Object.keys(SAY).forEach((w) => SAY[w].forEach((n) => eq(v(n, w, w + ' 십 킬로 열두 개 갈게요'), 'medium', w + '→' + n)));
+  Object.keys(SAY).forEach((w) => SAY[w].forEach((n) => eq(v(n, w, w + ' 십 킬로 열두 개 갈게요'), w === '에이비 슬라이드' ? 'high' : 'medium', w + '→' + n)));   // 에이비 슬라이드는 사전에 있는 이름이다(AB 휠 롤아웃)
   Object.keys(SAY).forEach((w) => eq(v('플랭크', w, w + ' 십 킬로 열두 개 갈게요'), GUESS, w + '→플랭크'));
   eq([v('덤벨 컬', '이두컬', '이두컬 오 킬로 열두 개'), v('이너타이 머신', '이너타이', '이너타이 십 킬로 열두 개 갈게요')], ['high', 'high']);   // 목록의 이름과 같은 말이면 그대로다
   // 비슷하게 줄인 다른 운동, 자세·기구를 말한 꾸밈말은 아니다
@@ -1763,6 +1763,81 @@ test('gateAi: 어떤 응답이 와도 예외가 없다', () => {
     exKeys.forEach((k) => gate(row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩', { [k]: j }), { segs: SEG }));
     ['segs', 'recap', 'memos', 'manual', 'rejected', 'healthOk'].forEach((k) => gate(row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩'), { segs: SEG, [k]: j }));
   });
+});
+test('운동 목록: 벤치 딥스와 자주 부르는 이름들. "벤치"만 부르면 여전히 벤치프레스다', () => {
+  const raw = globalThis.NG.EX_RAW, src = require('fs').readFileSync(P + 'exdata.js', 'utf8'), m = (n) => { const x = L.matchExercise(n); return x && [x.n, x.p]; };
+  eq(raw.length, Number(/운동 목록 \((\d+)개\)/.exec(src.split('\n')[0])[1]), '첫 줄에 적은 개수');
+  eq(raw.map((r) => U.norm(r[0])).filter((k, i, l) => l.indexOf(k) !== i), [], '같은 이름이 두 번 없다');
+  ok(raw.every((r) => r.length === 5 && L.PARTS.includes(r[1]) && ['rep', 'sec', 'min'].includes(r[2]) && r[3] > 0 && r[4] > 0));
+  ['벤치 딥스', '벤치딥스', ' 벤치  딥스 '].forEach((n) => eq(m(n), ['벤치 딥스', '팔'], n));
+  eq([m('체어 딥스'), m('머신딥스'), m('어시스트 딥스'), m('딥스')].map((x) => x[1]), ['팔', '팔', '팔', '팔']);
+  eq([m('힙 브릿지'), m('덩키킥'), m('덤벨 킥백'), m('할로우 홀드')], [['힙 브릿지', '하체'], ['덩키 킥', '하체'], ['덤벨 킥백', '팔'], ['할로우 홀드', '코어']]);
+  // 이름이 짧은 벤치 딥스·힙 브릿지가 들어와도 그냥 "벤치"는 벤치프레스, "브릿지"는 글루트 브릿지다
+  ['벤치', '밴치', '벤 치', '벤치프레스', '벤치 프레스'].forEach((n) => eq(m(n), ['벤치프레스', '가슴'], n));
+  eq(m('브릿지'), ['글루트 브릿지', '하체']);
+  eq(L.parseVoice('벤치 40킬로 10개 3세트').map((x) => [x.name, x.part, x.sets.length]), [['벤치프레스', '가슴', 3]]);
+  eq(L.parseVoice('벤치딥스 15개 3세트').map((x) => [x.name, x.part, x.sets.map((s) => s.r)]), [['벤치 딥스', '팔', [15, 15, 15]]]);
+  ok(L.callsEx('벤치딥스 15개씩 3세트 하겠습니다', '벤치 딥스') && !L.callsEx('벤치딥스 15개씩 3세트 하겠습니다', '벤치프레스'));
+});
+test('운동 이름: 부르는 차례와 손잡이·기구를 달리 말해도 같은 운동으로 찾고, 말하지 않은 것은 붙이지 않는다', () => {
+  const one = (t) => { const v = L.parseVoice(t + ' 10킬로 12개 3세트'); return v.map((x) => (x.known ? '' : '?') + x.name + '/' + x.part).join(' + '); };
+  Object.entries({
+    '케이블 언더그립 트라이셉스 푸시다운': '언더그립 트라이셉 푸쉬다운/팔', '언더 그립 케이블 프레스 다운': '언더그립 트라이셉 푸쉬다운/팔', '삼두 푸시다운 언더그립': '언더그립 트라이셉 푸쉬다운/팔', '케이블 트라이셉스 프레스다운': '트라이셉 푸쉬다운/팔', '케이블 로프 푸시다운': '로프 푸쉬다운/팔', '리버스 그립 푸시다운': '리버스 그립 푸쉬다운/팔',
+    '인버티드 로우 앤 암 익스텐드': '인버티드 로우 앤 암 익스텐션/등', '인버티드 로우 팔 펴기': '인버티드 로우 앤 암 익스텐션/등', 'inverted row and arm extension': '인버티드 로우 앤 암 익스텐션/등', '덤벨 레니게이드 로우': '덤벨 레니게이드 로우/코어', '레너게이드 로우': '레니게이드 로우/코어', 'DB renegade row': '덤벨 레니게이드 로우/코어', '덤벨 리니게이드 로우': '덤벨 레니게이드 로우/코어',
+    '케이블 벤트오버 스트레이트 암 풀다운': '케이블 벤트오버 암 풀다운/등', '벤트오버 암풀다운': '벤트오버 암 풀다운/등', '케이블 암 풀다운': '스트레이트 암 풀다운/등', 'straight arm pulldown': '스트레이트 암 풀다운/등', '벤트오버 바벨 로우': '바벨 벤트오버 로우/등', 'bent over row': '벤트오버 로우/등', '한팔 덤벨 로우': '원 암 덤벨 로우/등', '덤벨 원암 로우': '원 암 덤벨 로우/등', '한팔 로우': '원 암 로우/등', '케이블 로우': '케이블 로우/등', '시티드 케이블 로우': '케이블 시티드 로우/등',
+    '덤벨 프레스 인클라인': '인클라인 덤벨 프레스/가슴', '스쿼트 케틀벨': '케틀벨 스쿼트/하체', '런지 워킹': '워킹 런지/하체', '사이드 플랭크 매트': '사이드 플랭크/코어', '라잉 레그 컬': '라잉 레그 컬/하체', '익스텐션': '?익스텐션/기타', '삼두 익스텐션': '트라이셉 익스텐션/팔', '파머스 캐리': '파머스 워크/전신',
+    // 붙여 부른 두 운동은 둘이다. 목록에 없는 이름은 부른 그대로 두고, 끝말로 부위만 안다
+    '크런치 덤벨 풀오버': '크런치/코어 + 덤벨 풀오버/등', '스쿼트 백 익스텐션': '스쿼트/하체 + 백 익스텐션/코어', '언더그립 풀다운': '?언더그립 풀다운/등', '스파이더맨 컬': '?스파이더맨 컬/팔', '언더그립 랫풀다운': '언더그립 랫풀다운/등'
+  }).forEach(([t, w]) => eq(one(t), w, t));
+  eq(L.parseVoice('squat and lunge 20킬로 10개').map((x) => x.name), ['스쿼트', '런지']);
+  // 찾기 창: 친 말이 그대로 부르는 이름이 맨 위에 온다
+  eq(['푸쉬다운', '체스트', '익스텐션', '벤치', '레니게이드'].map((q) => L.searchExercise(q)[0].n), ['트라이셉 푸쉬다운', '체스트 프레스', '레그 익스텐션', '벤치프레스', '레니게이드 로우']);
+});
+test('운동 이름: 한 팔·한 다리로 부르는 여러 말과 브리지·프라이처럼 달리 적힌 글자를 같은 운동으로 찾는다', () => {
+  const nm = (t) => { const e = L.matchExercise(t); return e ? e.n : ''; };
+  Object.entries({
+    '한 다리로 브리지': '싱글 레그 브릿지', '싱글 레그 글루트 브릿지': '싱글 레그 브릿지', '글루트 브리지': '글루트 브릿지', '원 레그 프레스': '싱글 레그 레그프레스', '한쪽 다리 레그 프레스': '싱글 레그 레그프레스',
+    '덤벨 프라이': '덤벨 플라이', '케이블 후라이': '케이블 플라이', '한 팔 덤벨 로우': '원 암 덤벨 로우', '한손으로 덤벨 로우': '원 암 덤벨 로우', '한 팔로 덤벨 로우': '원 암 덤벨 로우', '밴드 로우 (한팔)': '밴드 로우 (한팔)'
+  }).forEach(([t, w]) => eq(nm(t), w, t));
+  ok(nm('한 팔 머신 로우') && nm('한 팔 머신 로우') === nm('싱글 암 머신 로우'), '한 팔 머신 로우');
+  eq(L.parseVoice('스타 10개').map((x) => [x.name, x.known]), [['스타', false]], '두 글자로 줄어드는 말은 목록의 이름으로 보지 않는다');   // "스타 엑서사이즈"가 "스타"로 줄어들어, 잡담 속의 스타가 아는 운동이 되던 자리
+  // 부르는 말이 달라도 다리와 팔, 한 쪽과 두 쪽은 섞지 않는다
+  ok(nm('원 레그 프레스') !== nm('레그 프레스') && nm('한 팔 덤벨 로우') !== nm('덤벨 로우'));
+});
+test('gateAi: 부위 앞에 기구나 "먼저"가 붙은 말("케이블로 먼저 삼두부터")도 그 부위의 운동을 부른 말이다', () => {
+  const v = (name, said, q) => { const g = gate(row(name, said, q), { segs: segsOf('좋습니다. ' + q + ' 하나 둘 셋') }); return g.exercises.length ? '일지' : g.suspects[0].why; };
+  const GUESS = 'AI가 추정한 운동(원문에 이름이 직접 나오지 않음)';
+  [['트라이셉 푸쉬다운', '케이블로 먼저 삼두', '케이블로 먼저 삼두부터 해 볼게요 스무 개', '일지'], ['트라이셉 푸쉬다운', '테이블로 먼저 상도', '테이블로 먼저 상도부터 해 볼게요 스무 개', '일지'], ['덤벨 컬', '덤벨로 이두', '덤벨로 이두 할게요 열 개', '일지'], ['트라이셉 푸쉬다운', '먼저 삼두', '먼저 삼두 할게요 열다섯 개', '일지'],
+    // 부위만 말했을 뿐 운동을 부른 말이 아니거나, 다른 부위의 운동이면 여전히 확인으로 남는다
+    ['트라이셉 푸쉬다운', '삼두', '삼두에 힘 들어가죠 하나 둘', GUESS], ['트라이셉 푸쉬다운', '케이블로 삼두', '케이블로 삼두에 힘이 들어가죠 하나 둘', GUESS], ['레그 프레스', '케이블로 먼저 삼두', '케이블로 먼저 삼두부터 할게요', GUESS], ['바벨 로우', '먼저 삼두', '먼저 삼두 할게요 열 개', GUESS]
+  ].forEach(([n, a, q, w]) => eq(v(n, a, q), w, n + ' ← ' + a + ' · ' + q));
+  // 부른 말은 잘못 받아써서 이름과 이어지지 않아도, 같은 근거 문장에서 그 부위의 운동을 하겠다고 했으면 부른 것으로 본다
+  [['언더그립 케이블 푸시다운', '언더브릭으로 프레스', '케이블로 먼저 상도부터 해 볼 건데 언더브릭으로 프레스 스무 개', '일지'], ['언더그립 케이블 푸시다운', '언더브릭으로 프레스', '상도에 힘 들어가게 언더브릭으로 프레스 스무 개', GUESS], ['레그 익스텐션', '언더브릭으로 프레스', '케이블로 먼저 상도부터 해 볼 건데 언더브릭으로 프레스 스무 개', GUESS]
+  ].forEach(([n, a, q, w]) => eq(v(n, a, q), w, n + ' ← ' + a + ' · ' + q));
+});
+test('gateAi: 비슷한 소리로 잘못 받아써진 이름도 제안이 되고, 다른 기구·손잡이·운동으로 바꾼 이름은 되지 않는다', () => {
+  const v = (name, said, q) => { const g = gate(row(name, said, q), { segs: segsOf('좋습니다. ' + q + ' 하나 둘 셋') }); return g.exercises.length ? g.exercises[0].name : g.suspects[0].why; };
+  const W = '원문 표현과 운동 이름이 다름';
+  [['케이블 언더그립 트라이셉스 푸시다운', '언더브릭', '이제 언더브릭으로 해 볼게요 스무 개', '언더그립 트라이셉 푸쉬다운'], ['언더그립 케이블 프레스다운', '언더브릭으로 프레스', '언더브릭으로 프레스 스무 개 갈게요', '언더그립 트라이셉 푸쉬다운'],
+    ['인버티드 로우', 'inverted low', '이번에는 inverted low 열다섯 개 할게요', '인버티드 로우'], ['덤벨 레니게이드 로우', '덤벨 레니게이 로우', '덤벨 레니게이 로우 하겠습니다 스무 개', '덤벨 레니게이드 로우'],
+    ['케이블 벤트오버 암 풀다운', '케이블 벤트 오브 앞을 다운', '긴 바로 케이블 벤트 오브 앞을 다운 스무 개 갈게요', '케이블 벤트오버 암 풀다운'], ['티바 로우', '티바로', '티바로를 한번 해볼게요 스무 개', '티바 로우'], ['라잉 레그 컬', '렉 컬', '누워서 렉 컬 열다섯 개 갈게요', '라잉 레그 컬'],
+    ['바벨 벤트오버 로우', '바벨 로우', '바벨 로우 이십 킬로로 열 개 할게요', '바벨 벤트오버 로우'], ['트라이셉 푸쉬다운', '로프 푸시다운', '로프 푸시다운 십 킬로 열다섯 개 할게요', '트라이셉 푸쉬다운'],
+    // 말한 기구·손잡이와 다르게 적은 것, 다른 운동으로 적은 것
+    ['원 암 케이블 로우', '원암 덤벨 로우', '원암 덤벨 로우 팔 킬로로 스무 개 할게요', W], ['로프 푸쉬다운', '언더그립 푸시다운', '언더그립 푸시다운 스무 개 할게요', W], ['바벨 로우', '덤벨 레니게이 로우', '덤벨 레니게이 로우 하겠습니다 스무 개', W], ['랫풀다운', '케이블 벤트 오브 앞을 다운', '케이블 벤트 오브 앞을 다운 스무 개 갈게요', W]
+  ].forEach(([n, a, q, w]) => eq(v(n, a, q), w, n + ' ← ' + a));
+});
+test('gateAi: 시작하면서 말한 횟수·세트 수는 이름과 다른 구간에 있어도 "찾지 못한 숫자"로 표시하지 않는다', () => {
+  // 이름을 먼저 부르고, 숫자는 자세를 잡아 준 뒤에 말한다. 셋째 세트는 열넷까지 세고 "오케이"로 끝난다
+  const S = segsOf('우리 벤치 딥스를 하는데 요 벤치를 옆으로 가져가서 하겠습니다. 여기 손 짚으시고요.', '15개씩 3세트 갈게요. 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열 열하나 열둘 열셋 열넷 열다섯 좋아요.', '하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열 열하나 열둘 열셋 열넷 오케이 수고하셨어요.');
+  const e = gate(row('벤치 딥스', '벤치 딥스', '우리 벤치 딥스를 하는데 요 벤치를 옆으로 가져가서 하겠습니다', { sets: [{ w: null, r: 15 }, { w: null, r: 15 }, { w: null, r: 15 }] }), { segs: S }).exercises[0];
+  eq([e.name, e.part, e.sets.map((x) => x.r), L.numMiss(e), e.ai.conf], ['벤치 딥스', '팔', [15, 15, 15], [], 'high']);
+});
+test('gateAi: 목록에 없는 운동의 부위는 모델이 적은 부위를 쓴다. 목록에 있는 운동의 부위는 바꾸지 않는다', () => {
+  const Q = '짐스틱 크로스 워크 할게요 열두 개', S = segsOf(Q + ' 하나 둘 셋', '스쿼트 20킬로로 열 개씩 할게요 하나 둘'), part = (o) => gate(row('짐스틱 크로스 워크', '짐스틱 크로스 워크', Q, o), { segs: S }).exercises[0].part;
+  eq(L.matchExercise('짐스틱 크로스 워크'), null);
+  eq([part({ part: '하체' }), part({ part: '전신' }), part({ part: '몰라' }), part({ part: 3 }), part({})], ['하체', '전신', '기타', '기타', '기타']);
+  eq(gate(row('스쿼트', '스쿼트', '스쿼트 20킬로로 열 개씩 할게요', { part: '팔', seg: 2 }), { segs: S }).exercises[0].part, '하체');
+  const g = gate(row('짐스틱 크로스 워크', '짐스틱 크로스 워크', Q, { part: '하체', confidence: 'low' }), { segs: S }); eq(g.suspects.map((x) => [x.name, x.part]), [['짐스틱 크로스 워크', '하체']]);
 });
 test('aiSchema·planSchema: 구조화 출력이 받는 형식', () => {
   const walk = (s) => { if (s.type === 'object') { eq(s.additionalProperties, false); eq(s.required, Object.keys(s.properties)); Object.values(s.properties).forEach(walk); } else if (s.type === 'array') walk(s.items); ok(!Object.keys(s).some((k) => /^(min|max|pattern)/.test(k))); };
@@ -1971,13 +2046,173 @@ test('prevSets · memberStats', () => {
   eq(st, { done: 25, tot: 60, m4: 2, since: now - 40 * D, parts: [['하체', 4]], lifts: [['스쿼트', 'kg', '15kg × 10회', '25kg × 10회', 3, [15, 20, 25]]] });
   eq(L.memberStats([]), null); eq(L.memberStats(null), null);
 });
-test('다음 계획: 못 한 운동은 한 번만 넘기고, 확인 전 제안은 넣지 않는다', () => {
+test('다음 계획: 오늘 한 운동만으로 만들고, 하지 않은 운동은 넘기지 않는다', () => {
   const undone = { name: '런지', unit: 'rep', part: '하체', sets: [{ w: 10, r: 10, done: false }], src: 'plan' };
-  const p1 = L.nextPlanFromSession({ entries: [did('스쿼트'), undone, did('랫풀다운', { need: true })] });
-  eq(p1.items.map((x) => [x.name, x.carry || 0]), [['스쿼트', 0], ['런지', 1]]);
-  const en = L.planToEntries(p1); eq(en.map((e) => e.carry || 0), [0, 1]); ok(en.every((e) => !L.performed(e)));
-  eq(L.nextPlanFromSession({ entries: en }).items.map((x) => x.name), ['스쿼트']);          // 두 번째에도 못 하면 뺀다
-  en[1].sets[0].done = true; eq(L.nextPlanFromSession({ entries: en }).items.map((x) => [x.name, x.carry || 0]), [['스쿼트', 1], ['런지', 0]]);
+  eq(L.nextPlanFromSession({ entries: [did('스쿼트'), undone, Object.assign({}, undone, { name: '레그 컬', src: 'manual' }), did('랫풀다운', { need: true })] }).items.map((x) => [x.name, 'carry' in x]), [['스쿼트', false]]);
+  eq(L.nextPlanFromSession({ entries: [undone] }).items, []);
+  // 저장된 계획을 보여 줄 때: 2.2.0 까지가 넘겨 둔 운동(carry)은 뺀다. 보일 것이 없으면 null
+  const it = (n, o) => Object.assign({ name: n, part: '하체', unit: 'rep', sets: 3, reps: 12, w: 20, note: '지난번과 동일' }, o || {}), old = it('랫풀다운', { carry: 1, note: '지난 수업에서 하지 못함 → 다시 계획' });
+  eq(L.planShow({ focus: ' 하체 ', items: [it('스쿼트'), old, null, { sets: 3 }], by: 'rule' }), { focus: '하체', items: [it('스쿼트')] });
+  eq([L.planShow({ focus: '', items: [old] }), L.planShow({ focus: ' ' }), L.planShow(null)], [null, null, null]); eq(L.planShow({ focus: '하체', items: [old] }), { focus: '하체', items: [] });
+  // “넣기”를 누르면 손으로 넣은 운동과 같은 줄이 된다(완료 표시 없음)
+  const e = L.planRow(it('스쿼트', { sets: 2 })); ok(e.id); delete e.id;
+  eq(e, { name: '스쿼트', part: '하체', unit: 'rep', sets: [{ w: 20, r: 12, done: false }, { w: 20, r: 12, done: false }], note: '', src: 'manual' }); ok(!L.performed(e));
+  eq(L.planRow({ name: '플랭크', part: '코어', unit: 'sec', sets: '', reps: '', w: '' }).sets, [{ w: null, r: null, done: false }]);
+});
+test('운동의 차례: 수업에서 한 차례대로 놓는다', () => {
+  // 1분마다 한 구간. 구간 글에서 운동을 부른 자리로 시작한 때를 안다
+  const s = (entries, o) => Object.assign({ id: 's', startAt: 1e12, tx: [{ q: 1, at: 0, dur: 60000, t: '누워서 밴드 골반 내회전부터 할게요. 좋아요. 이제 와이드 스쿼트 갈게요.' }, { q: 2, at: 60000, dur: 60000, t: '랫풀다운 하겠습니다. 마지막으로 플랭크 갈게요.' }], entries }, o || {});
+  const ai = (n, sq, seg, q) => ({ id: 'e-' + n, name: n, src: 'ai', need: true, sq, ai: { seg, q } }), hand = (n, o) => Object.assign({ id: 'e-' + n, name: n, src: 'manual' }, o || {});
+  const A = () => ai('밴드 골반 내회전', 0, 1, '누워서 밴드 골반 내회전부터 할게요'), B = () => ai('와이드 스쿼트', 1, 1, '이제 와이드 스쿼트 갈게요'), C = () => ai('랫풀다운', 2, 2, '랫풀다운 하겠습니다'), D = () => ai('플랭크', 3, 2, '마지막으로 플랭크 갈게요');
+  const run = (x, was) => { L.orderEntries(x, was || x.entries.map((e) => e.id)); return x.entries.map((e) => e.name); }, ALL = ['밴드 골반 내회전', '와이드 스쿼트', '랫풀다운', '플랭크'];
+  eq(run(s([]), []), []);
+  eq(run(s([D(), B(), C(), A()])), ALL, '정리가 적은 차례');
+  // 수업 중에 손으로 넣은 운동: 그때 하던 운동의 바로 뒤. 같은 구간 안에서도 부른 자리로 견준다
+  eq(run(s([hand('런지', { addAt: 1e12 + 20000 }), A(), B(), C(), D()])), [ALL[0], '런지', ALL[1], ALL[2], ALL[3]]);
+  eq(run(s([hand('런지', { addAt: 1e12 + 70000 }), A(), B(), C(), D()])), [ALL[0], ALL[1], ALL[2], '런지', ALL[3]]);
+  eq(run(s([hand('런지', { addAt: 1e12 - 1 }), A(), B()])), ['런지', ALL[0], ALL[1]], '첫 운동보다 먼저 넣은 것');
+  eq(run(s([hand('런지', { addAt: 1e12 + 20000 }), hand('레그 컬', { addAt: 1e12 + 21000 }), A(), B()])), [ALL[0], '런지', '레그 컬', ALL[1]], '손으로 넣은 것끼리의 차례');
+  // 구간의 시각을 모르는 글(1.7)이나 글이 없는 수업: 전에 놓인 자리를 지킨다
+  eq(run(s([A(), B(), hand('런지', { addAt: 1e12 + 70000 })], { tx: [] })), [ALL[0], ALL[1], '런지']);
+  // 언제 했는지 모르는 줄: 전에 바로 앞에 있던 줄의 뒤에 붙어 다닌다. 맨 앞에 있던 것은 맨 앞에 남는다
+  eq(run(s([hand('준비 운동'), B(), hand('런지'), A()])), ['준비 운동', ALL[0], ALL[1], '런지']);
+  // 이미 맞음을 누른 운동은 정리가 다시 적지 않는다: 근거 문장이 글에 나오는 자리로 차례를 안다
+  const old = (e) => { delete e.sq; delete e.need; e.did = true; return e; };
+  eq(run(s([old(C()), old(A()), D(), B()])), ALL); eq(run(s([old(D()), old(B()), old(C()), old(A())])), ALL, '모두 확인한 일지를 다시 정리해도 한 차례대로');
+  // 말로 정리한 글(recap)에서만 나온 운동과는 견줄 것이 없다: 있던 줄은 그대로 앞에 둔다
+  const said = (n, sq) => ai(n, sq, 0, n + ' 했습니다'); eq(run(s([old(A()), old(B()), said('사이드 플랭크', 0)])), [ALL[0], ALL[1], '사이드 플랭크']); eq(run(s([old(B()), said('사이드 플랭크', 0)])), [ALL[1], '사이드 플랭크']);
+  // 새로 들어온 줄만 있고 나머지는 그대로일 때(다시 정리)
+  { const x = s([A(), hand('런지'), C()]), was = x.entries.map((e) => e.id); x.entries.push(B()); eq(run(x, was), [ALL[0], '런지', ALL[1], ALL[2]]); }
+  // 트레이너가 직접 옮긴 차례는 다시 정리해도 지킨다. 새로 찾은 운동만 앞뒤가 가장 덜 어긋나는 자리에 끼운다(랫풀다운은 앞의 둘보다 나중, 플랭크보다 먼저)
+  { const x = s([B(), A(), D()], { edited: { order: true } }), was = x.entries.map((e) => e.id); x.entries.push(C()); eq(run(x, was), [ALL[1], ALL[0], ALL[2], ALL[3]]); eq(run(x), [ALL[1], ALL[0], ALL[2], ALL[3]], '한 번 더 해도 같다'); }
+  // 한 번 놓은 뒤에는 확인한 운동끼리의 차례가 다시 정리해도 바뀌지 않는다: 근거 문장이 나중 세트의 말이거나, 하기 전에 미리 넣어 둔 때(addAt)만 있어도
+  { const ok3 = (x) => x.entries.forEach((e) => old(e)), x = s([A(), B(), C()]); run(x); ok3(x); x.entries[0].ai = { seg: 2, q: '마지막으로 플랭크 갈게요' }; x.entries[2].addAt = 1e12 - 5; delete x.entries[2].ai; eq([run(x), x.ord], [ALL.slice(0, 3), 1], '새로 찾은 것이 없다');
+    // 놓친 운동을 나중에 찾으면 그 사이에 들어간다
+    const y = s([A(), C(), D()]); run(y); ok3(y); const was = y.entries.map((e) => e.id); y.entries.push(Object.assign(B(), { sq: 0 })); eq(run(y, was), ALL, '두 번째 운동을 나중에 찾았다');
+    // 확인하지 않은 제안은 새 정리가 적은 차례를 따르고, 확인한 줄은 그대로다
+    const z = s([A(), B(), D(), C()]); run(z); old(z.entries[1]); old(z.entries[3]); z.entries[0].sq = 1; z.entries[2].sq = 0; z.entries[0].ai = z.entries[2].ai = { seg: 0, q: '' }; const r = run(z); eq([r.filter((n) => n === ALL[1] || n === ALL[3]), r.filter((n) => n === ALL[0] || n === ALL[2])], [[ALL[1], ALL[3]], [ALL[2], ALL[0]]]); }
+  // 확인하지 않은 제안의 근거가 이번에는 나중 세트의 말로 바뀌었다: 확인한 줄 사이에 있던 자리를 지킨다
+  { const x = s([A(), B(), C()]); run(x); old(x.entries[0]); old(x.entries[2]); x.entries[1].sq = 0; x.entries[1].ai = { seg: 2, q: '마지막으로 플랭크 갈게요' }; eq(run(x), ALL.slice(0, 3)); }
+  // 차례를 직접 옮긴 일지에 새로 찾은 운동이 들어온다. 근거 자리를 몰라도 같은 정리가 적은 차례로 안다
+  { const x = s([B(), A(), D()], { edited: { order: true } }), was = x.entries.map((e) => e.id); x.entries.push(Object.assign(C(), { ai: { seg: 0, q: '' } })); eq(run(x, was), [ALL[1], ALL[0], ALL[2], ALL[3]]); }
+  // 하기 전에 미리 넣어 둔 운동: 넣은 때(addAt)보다 녹음에서 찾은 자리를 믿는다
+  { const x = s([old(Object.assign(C(), { addAt: 1e12 + 1 })), old(Object.assign(A(), { addAt: 1e12 + 2 })), B()]); eq(run(x), ALL.slice(0, 3)); }
+  // 줄 하나 끼우기: 의심 항목을 올릴 때
+  const put = (rows, e) => { const x = s(rows); L.placeEntry(x, e); return x.entries.map((y) => y.name); };
+  eq(put([A(), C(), D()], B()), ALL); eq(put([B(), C()], A()), ALL.slice(0, 3)); eq(put([A(), B()], D()), [ALL[0], ALL[1], ALL[3]]); eq(put([], A()), [ALL[0]]);
+  eq(put([hand('런지'), Object.assign(A(), { sq: null })], Object.assign(C(), { sq: null })), ['런지', ALL[0], ALL[2]], '차례를 모르면 시작한 때로');
+  eq(put([hand('준비 운동'), old(C())], Object.assign(A(), { sq: null })), ['준비 운동', ALL[0], ALL[2]], '언제 했는지 모르는 앞줄은 그대로 앞에');
+  eq(put([hand('런지'), hand('레그 컬')], Object.assign(C(), { sq: null })), ['런지', '레그 컬', ALL[2]], '견줄 것이 없으면 끝에');
+  // 관문이 차례를 적는다. 의심 항목도 같은 차례 위에 있다
+  const g = gate([row('랫풀다운', '랫풀다운', '랫풀다운 하겠습니다 하나 둘 셋'), row('런지', '런지', '이 글은 어디에도 없습니다 런지 갑니다'), row('플랭크', '플랭크', '마지막으로 플랭크 갈게요 삼십 초')], { segs: segsOf('랫풀다운 하겠습니다 하나 둘 셋. 마지막으로 플랭크 갈게요 삼십 초.') });
+  eq([g.exercises.map((e) => [e.name, e.sq]), g.suspects.map((e) => [e.name, e.sq])], [[['랫풀다운', 0], ['플랭크', 2]], [['런지', 1]]]);
+});
+test('영어로 부른 운동과 누워서 하는 골반 운동: 목록의 이름으로 알아듣는다', () => {
+  const nm = (t) => { const x = L.matchExercise(t); return x ? x.n : null; };
+  Object.entries({ 'pelvic internal rotation exercise with band': '밴드 골반 내회전', 'supine position pelvic internal rotation': '수파인 골반 내회전', '슈파인 포지션 펠빅 인터널 로테이션 액서사이즈 위드 밴드': '밴드 수파인 골반 내회전', '누워서 밴드 골반 내회전': '밴드 수파인 골반 내회전', '골반 안쪽으로 돌리기': '골반 내회전',
+    'Bench Press': '벤치프레스', 'bird dog': '버드독', 'Bulgarian split squats': '불가리안 스플릿 스쿼트', '캐틀벨 와이드 스쿼트': '케틀벨 와이드 스쿼트', 'kettlebell sumo squat': '케틀벨 스모 스쿼트', '스모': '스모 데드리프트', 'BOX 흉추 신전': 'BOX 흉추 신전', '박스 흉추 신전': 'BOX 흉추 신전' }).forEach(([k, v]) => eq(nm(k), v, k));
+  // 이름이 아닌 말은 아무 운동도 아니다(빈 글자가 되어 아무 이름에나 맞지 않게)
+  ['exercise', '포지션', 'position'].forEach((k) => eq(nm(k), null, k));
+  // 관문: 받아쓴 글에 영어로 적힌 말을 근거로 한 한국어 이름이 제안으로 올라온다
+  const T = '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다. 하나 둘 셋. 다음은 캐틀벨 와이드 스쿼트 12킬로로 15개씩 3세트 갈게요.', n3 = { sets: [{ w: null, r: 15 }, { w: null, r: 15 }, { w: null, r: 15 }] };
+  ['밴드 골반 내회전', '골반 내회전', '밴드 수파인 골반 내회전'].forEach((n) => { const g = gate(row(n, 'pelvic internal rotation exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다', n3), { segs: segsOf(T) }); eq([g.exercises.map((e) => e.name), g.suspects.length], [[n], 0], n); });
+  eq(gate(row('케틀벨 스모 스쿼트', '캐틀벨 와이드 스쿼트', '다음은 캐틀벨 와이드 스쿼트 12킬로로 15개씩 3세트 갈게요', n3), { segs: segsOf(T) }).exercises.map((e) => e.name), ['케틀벨 와이드 스쿼트'], '같은 운동의 두 이름은 부른 쪽으로');
+  // 목록에 있는 이름을 그대로 불렀는데 모델이 사이에 말을 끼워 풀어 적으면 부른 이름으로 적는다. 이어서 나오는 꾸밈말은 그대로 둔다
+  { const H = '하프 닐링 로테이션 엑서사이즈 할게요. 케이블 5킬로로 10개씩 2세트. 다음은 스쿼트 갈게요 하나 둘 셋.', two = { sets: [{ w: 5, r: 10 }, { w: 5, r: 10 }] }, names = (n, said, q) => gate(row(n, said, q, two), { segs: segsOf(H) }).exercises.map((e) => e.name);
+    eq(names('하프 닐링 케이블 몸통 회전', '하프 닐링 로테이션 엑서사이즈', '하프 닐링 로테이션 엑서사이즈 할게요. 케이블 5킬로로 10개씩 2세트'), ['하프 닐링 로테이션']);
+    eq(names('케이블 스쿼트', '스쿼트', '다음은 스쿼트 갈게요 하나 둘 셋'), ['케이블 스쿼트']); }
+  { const B = '벤치 딥스 갈게요. 발은 의자에 올리고 15개씩 3세트.', g = gate(row('발 올린 벤치 딥스', '벤치 딥스', '벤치 딥스 갈게요. 발은 의자에 올리고 15개씩 3세트', n3), { segs: segsOf(B) }); eq(g.exercises.map((e) => e.name), ['발 올린 벤치 딥스'], '두 낱말 이름 앞에 붙은 꾸밈말도 그대로'); }
+  // 하지 않은 다른 운동의 이름을 붙이면 여전히 올라오지 않는다
+  eq(verdict(row('랫풀다운', 'pelvic internal rotation exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
+  eq(verdict(row('데드버그', 'exercise with band', '수파인 포지션 pelvic internal rotation exercise with band 15개씩 3세트 하겠습니다'), { segs: segsOf(T) }), GUESS);
+  // 목록에 없는 영어 이름
+  eq(gate(row('제퍼슨 컬', 'jefferson curl', '이번에는 jefferson curl 갈게요 하나 둘 셋'), { segs: segsOf('이번에는 jefferson curl 갈게요 하나 둘 셋.') }).exercises.map((e) => e.name), ['제퍼슨 컬']);
+  // 손으로 찾을 때와 말로 기록할 때
+  ok(L.searchExercise('pelvic').some((x) => x.n === '밴드 골반 내회전')); eq(L.searchExercise('bench press')[0].n, '벤치프레스');
+  // 영어가 그대로 든 이름은 영어로도 한글로도 찾는다
+  { const f = (q) => L.searchExercise(q).map((x) => x.n); ok(f('BOX 흉추').some((n) => /BOX/.test(n))); ok(f('box').some((n) => /BOX/.test(n)) && f('box').some((n) => /박스/.test(n))); eq(f('없는운동이름'), []); }
+  eq(L.parseVoice('bench press 60kg 10회 3세트\nkettlebell wide squat 12kg 15회').map((x) => [x.name, x.sets.length, x.sets[0].w, x.sets[0].r]), [['벤치프레스', 3, 60, 10], ['케틀벨 와이드 스쿼트', 1, 12, 15]], '줄을 바꿔 적은 두 운동');
+});
+test('횟수 고치기: 전체·진행을 맞는 수로, 그 뒤의 등록·차감·취소와 두 폰의 자료까지', () => {
+  let n = 0;
+  const l = (type, qty, at, more) => Object.assign({ id: type + (++n), memberId: 'm', type, qty, at }, more || {});
+  const use = (id, at) => l('use', -1, at, { id: 'use_' + id, sessionId: id });
+  const fix = (led, t, u, at, wait) => Object.assign({ id: 'fix' + (++n), memberId: 'm' }, L.countFix(led, t, u, at, wait));
+  const undo = (led, id, at) => { const x = led.find((l) => l.id === 'use_' + id), r = L.undoRow(led, x, at); return led.filter((l) => l !== x).concat(r || []); };   // 확인 취소(store.js 의 dropUse 와 같다)
+  const say = (led) => { const p = L.packInfo(led); return [p.total, p.used, p.remain]; };
+  const base = [l('add', 30, 1), l('prior', -12, 1), use('a', 2), use('b', 3)];
+  eq(say(base), [30, 14, 16]);
+  // 진행만, 전체만, 둘 다. 고친 뒤 남은 횟수는 언제나 전체 - 진행
+  eq(say(base.concat(fix(base, 30, 18, 5))), [30, 18, 12]); eq(say(base.concat(fix(base, 50, 14, 5))), [50, 14, 36]); eq(say(base.concat(fix(base, 20, 9, 5))), [20, 9, 11]);
+  const f1 = fix(base, 40, 20, 5), a = base.concat(f1);
+  eq([f1.type, f1.qty, f1.was, f1.to], ['fix', 4, { t: 30, u: 14, r: 16 }, { t: 40, u: 20, r: 20 }], '고치기 앞뒤의 수가 남는다');
+  // 그 뒤의 차감·등록·취소는 평소대로
+  eq(say(a.concat(use('c', 6))), [40, 21, 19]); eq(say(a.concat(l('add', 10, 7))), [50, 20, 30]); eq(say(undo(a, 'b', 6)), [40, 19, 21], '고치기 전 수업의 차감을 취소');
+  // 취소했다가 다시 확인하고 또 취소해도 한 번씩만 센다. 고친 뒤에 차감한 수업은 취소하면 그 줄이 없어질 뿐이다
+  { const x = undo(a, 'b', 6), y = x.concat(use('b', 3)), z = Object.assign(y[y.length - 1], { fx: f1.id }) && undo(y, 'b', 8), late = Object.assign(use('c', 4), { fx: f1.id });
+    eq([say(y), say(z), z.filter((l) => l.type === 'undo').length], [[40, 20, 20], [40, 19, 21], 1]); eq([x[x.length - 1].fx, L.undoRow(a.concat(late), late, 9), L.undoRow(base, base[2], 9)], [f1.id, null, null]);
+    eq([say(a.concat(late)), say(undo(a.concat(late), 'c', 9))], [[40, 21, 19], [40, 20, 20]], '차감 줄의 시각(수업이 끝난 때)이 고친 때보다 앞서도 고친 뒤에 확인한 수업이면 더한다');
+    eq(say(x.concat(a.filter((l) => l.id === 'use_b'))), [40, 20, 20], '그 차감 줄이 다른 폰의 자료로 되돌아와 있으면 취소한 것이 아니다');
+    eq(say(x.concat(fix(x, 40, 19, 9))), [40, 19, 21], '취소한 뒤에 또 고치면 앞의 취소는 다시 빼지 않는다'); }
+  // 빼고 적으라고 알린 수업은 어느 폰에서 언제 차감했든 더한다. 고칠 때 이미 있던, 시각이 더 나중인 줄(폰의 시계가 뒤로 갔을 때)은 적은 수에 들어 있다
+  { const w = base.concat(fix(base, 40, 20, 5, ['w'])), k0 = base.concat(use('k', 9)), k = k0.concat(fix(k0, 40, 20, 5));
+    eq([say(w), say(w.concat(use('w', 1))), say(w.concat(use('v', 1)))], [[40, 20, 20], [40, 21, 19], [40, 20, 20]]); eq([say(k), k[k.length - 1].k, say(k.concat(use('l', 9)))], [[40, 20, 20], ['use_k'], [40, 21, 19]]); }
+  // 고친 뒤에 들어온 앞의 수업들이 적은 수보다 많으면, 차감한 수업 수보다 작게 보이지 않는다
+  eq(say([l('add', 30, 1), fix([l('add', 30, 1)], 30, 2, 5), use('a', 2), use('b', 3), use('c', 4)]), [30, 3, 27]);
+  // 또 고치면 마지막 것만 쓴다. 줄의 차례와는 상관없다
+  const b = a.concat(use('c', 6)), f2 = fix(b, 40, 19, 8), c = b.concat(f2);
+  eq([say(c), say(c.slice().reverse()), f2.was], [[40, 19, 21], [40, 19, 21], { t: 40, u: 21, r: 19 }]);
+  eq(say(c.concat(use('d', 9))), [40, 20, 20]);
+  // 두 폰에서 따로 고친 자료를 합쳐도 고친 만큼이 두 번 더해지지 않는다. 다른 폰에서 한 수업은 더해진다
+  const p1 = base.concat(fix(base, 30, 20, 5)), p2 = base.concat(use('z', 4)), g = fix(p2, 30, 21, 6);
+  eq(say(p1.concat(p2.concat(g).filter((x) => !p1.some((y) => y.id === x.id)))), [30, 21, 9]);
+  // 같은 때에 고친 두 줄도 어느 차례로 와도 같은 값이 나온다(두 폰에 다른 수가 보이지 않게)
+  { const x = fix(base, 30, 20, 5), y = fix(base, 30, 22, 5); eq(say(base.concat(x, y)), say(base.concat(y, x))); }
+  // 고친 줄을 모르는 앞 버전(2.2.0)도 줄마다 qty 를 더하므로 남은 횟수는 맞게 보인다
+  eq(c.concat(use('d', 9)).reduce((o, x) => o + x.qty, 0), 20);
+  // 예전에 '정정'으로 남은 횟수만 바꾼 회원: 더한 것은 전체에, 뺀 것은 진행에 넣어 보인다(그대로 저장해도 남은 횟수가 같다)
+  const now = (led) => { const x = L.countNow(led); return [x.total, x.used, x.uses, x.adj]; };
+  eq(now(base), [30, 14, 2, 0]); eq(now(base.concat(l('adj', 1, 4))), [31, 14, 2, 1]); eq(now([l('add', 30, 1), l('adj', -12, 2)]), [30, 12, 0, -12]); eq(now([l('adj', 20, 1), use('a', 2)]), [20, 1, 1, 20]); eq(now([use('a', 2)]), [0, 1, 1, 0]); eq(now(c), [40, 19, 3, 0]);
+  { const led = base.concat(l('adj', 1, 4)), x = L.countNow(led), y = led.concat(fix(led, x.total, x.used, 5)); eq([L.packInfo(led).remain, say(y)], [17, [31, 14, 17]]); eq(now(y), [31, 14, 2, 0], '정정한 것이 전체에 들어갔다'); }
+  // 적을 수 없는 수
+  const bad = (t, u, led) => L.countBad(led || base, t, u);
+  eq([bad(30, 14), bad(30, 30), bad(14, 14), bad(100, 2), bad(30, 31)], ['', '', '', '', '']);
+  ok(/전체 등록 횟수를 적으세요/.test(bad(0, 14))); ok(/차감한 수업이 2회라서/.test(bad(30, 1))); ok(/확인 취소\(차감 되돌리기\)/.test(bad(30, 1)));
+  // 등록한 것보다 더 진행한 회원(재등록 전에 더 한 수업)도 적을 수 있다. 다만 알린다
+  eq([L.countOver(30, 30), L.countOver(0, 5), L.countOver(30, 12)], ['', '', '']); ok(/전체 등록 횟수\(30회\)보다 3회 많습니다\. 재등록한 횟수가 있으면/.test(L.countOver(30, 33))); ok(/CRM의 전체 등록 횟수\(30회\)보다 1회 많습니다\. CRM의 등록 횟수를 먼저/.test(L.countOver(30, 31, true)));
+  { const x = base.concat(fix(base, 10, 13, 5)); eq([say(x), say(x.concat(use('c', 6))), say(x.concat(l('add', 10, 6)))], [[10, 13, -3], [10, 14, -4], [20, 13, 7]]); }
+  [NaN, -1, 2.5, 3000, undefined, '30'].forEach((v) => { ok(/숫자로/.test(bad(v, 14)), String(v)); ok(/숫자로/.test(bad(30, v)), String(v)); });
+  eq(bad(0, 3, [use('a', 1)]), '', '등록 횟수를 적은 적이 없으면 진행만 고칠 수 있다'); eq(L.packInfo([]), { total: 0, remain: 0, used: 0 });
+});
+test('횟수를 고친 회원의 자료를 합칠 때: 고친 수는 그때의 맞는 수다', () => {
+  const H = 3600000, clone = (x) => JSON.parse(JSON.stringify(x)), use = (id, h) => ({ id: 'use_' + id, memberId: 'm', type: 'use', qty: -1, at: h * H, sessionId: id });
+  const ses = (id, h, o) => Object.assign({ id, memberId: 'm', status: 'done', startAt: h * H - 1000, endAt: h * H, updatedAt: h * H, unAt: 0, confirm: { m: 'trainer', at: h * H }, entries: [], tx: [] }, o);
+  const phone = () => ({ members: [{ id: 'm', name: '김회원' }], sessions: [], inbody: [], ledger: [{ id: 'a', memberId: 'm', type: 'add', qty: 30, at: 0 }, { id: 'p', memberId: 'm', type: 'prior', qty: -10, at: 0 }] });
+  const les = (p, id, h, o) => { p.sessions.push(ses(id, h, o)); if (!(o && o.confirm === null)) p.ledger.push(use(id, h)); return p; };
+  let n = 0; const fix = (p, t, u, h, wait) => { p.ledger.push(Object.assign({ id: 'fix' + (++n), memberId: 'm' }, L.countFix(p.ledger, t, u, h * H, wait))); return p; };
+  const cancel = (p, id, h) => { const l = p.ledger.find((x) => x.id === 'use_' + id), s = p.sessions.find((x) => x.id === id), u = L.undoRow(p.ledger, l, h * H); p.ledger = p.ledger.filter((x) => x !== l).concat(u || []); s.confirm = null; s.unAt = s.updatedAt = h * H; return p; };
+  const say = (p) => { const x = L.packInfo(p.ledger); return [x.total, x.used, x.remain]; };
+  const join = (a, b) => { const r = L.mergeDump(a, clone(b)), o = clone(a); r.put.sessions.forEach((s) => { o.sessions = o.sessions.filter((x) => x.id !== s.id).concat(s); }); o.ledger = o.ledger.filter((l) => r.del.ledger.indexOf(l.id) < 0).concat(r.put.ledger); o.stat = r.stat; return o; };
+  // 어느 쪽으로 합쳐도, 두 번 합쳐도 같은 수가 나온다
+  const both = (a, b, want, why) => { const x = join(a, b), y = join(b, a); eq([say(x), say(y), say(join(x, b)), say(join(y, a))], [want, want, want, want], why); return x; };
+  const two = () => { const a = les(les(phone(), 'u1', 1), 'u2', 2), b = les(les(phone(), 'u3', 3), 'u4', 4); return [a, b]; };
+  { const [a, b] = two(); both(a, b, [30, 14, 16], '고치지 않은 회원은 그대로 더한다'); }
+  // 한 폰에서 14 로 바로잡은 뒤에, 그 14 에 들어 있던 다른 폰의 두 수업이 들어온다
+  { const [a, b] = two(); fix(a, 30, 14, 5); const x = both(a, b, [30, 14, 16], '고친 수가 부풀지 않는다'); eq([x.stat.fixed, x.stat.lAdd, join(b, a).stat.fixed, join(x, b).stat.fixed], [{ m: 1 }, 2, { m: 1 }, {}], '합치기 전에 알릴 회원'); }
+  // 그 뒤에 한 번 더 고치면, 모든 줄의 qty 를 더하는 앞 버전(2.2.0)이 보는 남은 횟수도 맞다
+  { const [a, b] = two(), x = fix(join(fix(a, 30, 14, 5), b), 40, 16, 9); eq([say(x), x.ledger.reduce((t, l) => t + l.qty, 0)], [[40, 16, 24], 24]); }
+  { const [a, b] = two(); fix(a, 30, 14, 5); fix(b, 30, 14, 6); both(a, b, [30, 14, 16], '두 폰에서 저마다 같은 수로 고쳤다'); }
+  { const [a, b] = two(); a.ledger.push({ id: 'a2', memberId: 'm', type: 'add', qty: 20, at: 5 * H }); fix(b, 50, 14, 6); both(a, b, [50, 14, 36], '한 폰은 등록 추가, 다른 폰은 전체 횟수 고치기'); }
+  { const [a, b] = two(); fix(a, 30, 14, 5); les(b, 'u5', 6); const x = both(a, b, [30, 15, 15], '고친 뒤에 한 수업은 더한다'); eq(L.mergeDump(les(fix(phone(), 30, 14, 5), 'u6', 6), les(phone(), 'u5', 7)).stat.fixed, {}, '더해지는 수업만 들어오면 알릴 것이 없다'); ok(x); }
+  // 고칠 때 빼고 적으라고 알린 수업을 다른 폰에서는 이미 확인해 두었다
+  { const a = les(phone(), 'w', 3, { confirm: null, status: 'draft', updatedAt: 3 * H }), b = les(phone(), 'w', 3, { updatedAt: 4 * H, confirm: { m: 'trainer', at: 4 * H } }); fix(a, 30, 12, 5, ['w']); both(a, b, [30, 13, 17], '알린 대로 뺀 수업'); }
+  // 고친 수에 들어 있던 수업을 고친 뒤에 다른 폰에서 취소했다. 고치기 전에 취소한 것은 적은 수가 이미 맞다
+  { const a = les(phone(), 'u1', 1), b = clone(a); fix(a, 30, 14, 5); cancel(b, 'u1', 6); const x = both(a, b, [30, 13, 17], '고친 뒤의 취소'); eq([x.ledger.filter((l) => l.type === 'undo').length, x.stat.lDel, x.stat.lAdd], [1, 1, 0]); }
+  { const a = les(phone(), 'u1', 1), b = clone(a); fix(a, 30, 14, 5); cancel(b, 'u1', 4); both(a, b, [30, 14, 16], '고치기 전의 취소'); }
+  { const a = les(phone(), 'u1', 1), b = clone(a); fix(a, 30, 14, 5); fix(b, 30, 14, 4); cancel(b, 'u1', 6); both(a, b, [30, 13, 17], '두 폰에서 고치고 한 폰에서 취소'); }
+  { const a = les(phone(), 'u1', 1), b = clone(a); fix(a, 30, 14, 5); cancel(a, 'u1', 6); eq(say(a), [30, 13, 17]); both(a, b, [30, 13, 17], '취소하지 않은 폰의 차감 줄이 되살리지 않는다'); }
+  // 앞 버전에서 취소한 수업에는 취소한 때(unAt)가 없다: 마지막으로 고친 때로 본다
+  { const a = les(phone(), 'u1', 1), b = clone(a); fix(a, 30, 14, 5); cancel(b, 'u1', 6); delete b.sessions[0].unAt; both(a, b, [30, 13, 17]); }
 });
 test('planInput · normalizePlan: 건강 동의가 없으면 주의사항이 나가지 않는다', () => {
   const s = { id: 's', startAt: 1.7e12, entries: [did('스쿼트'), did('런지', { need: true, sets: [{ w: null, r: 12, done: false }] })], ai2: ai2({ said: [{ name: '랫풀다운', detail: '어깨 통증이 나으면' }] }) };
@@ -2123,10 +2358,18 @@ test('말로 기록: 목록에 없는 운동도 새 운동으로 받고, 비슷�
   one('버드독 열 개 두 세트, 포 포인트 로테이션 열 개 두 세트, 골반 내회전 열다섯 개 두 세트, 카프 레이즈 스무 개 세 세트, 이너타이 이십오 킬로 열다섯 개 세 세트, 불가리안 스쿼트 열 개 세 세트',
     ['버드독 10회 × 2세트', '4포인트 로테이션 10회 × 2세트', '골반 내회전 15회 × 2세트', '카프 레이즈 20회 × 3세트', '이너타이 25kg × 15회 × 3세트', '불가리안 스플릿 스쿼트 10회 × 3세트']);
   one('사이드밴드 십 킬로 열다섯 개 세 세트 해머컬 사 킬로 열다섯 개 세 세트 케이블 벤트오버 암 풀다운 십팔 킬로 열다섯 개 티바로우 십오 킬로 열다섯 개 컨벤 데드리프트 십오 킬로 스무 개, 삼십오 킬로 열두 개, 오십오 킬로 한 개',
-    ['사이드 벤드 10kg × 15회 × 3세트', '해머 컬 4kg × 15회 × 3세트', '케이블 벤트오버 암 풀다운 18kg × 15회 × 1세트 ?', '티바 로우 15kg × 15회 × 1세트', '컨벤셔널 데드리프트 15kg × 20회, 35kg × 12회, 55kg × 1회']);
+    ['사이드 벤드 10kg × 15회 × 3세트', '해머 컬 4kg × 15회 × 3세트', '케이블 벤트오버 암 풀다운 18kg × 15회 × 1세트', '티바 로우 15kg × 15회 × 1세트', '컨벤셔널 데드리프트 15kg × 20회, 35kg × 12회, 55kg × 1회']);
   // 비슷할 뿐인 다른 운동으로 바꾸지 않는다. 줄여 부른 말은 정해 둔 것만 정식 이름으로 적는다
   one('크로스오버 랫 풀 20킬로 15개', ['크로스오버 랫 풀 20kg × 15회 × 1세트']); one('이두 5킬로 12개 삼두 10킬로 12개', ['이두 5kg × 12회 × 1세트 ?', '삼두 10kg × 12회 × 1세트 ?']);
   one('숄더 20킬로 10회', ['숄더 20kg × 10회 × 1세트 ?']); one('힙어덕션 30킬로 15개', ['힙어덕션 30kg × 15회 × 1세트 ?']); one('벤치 60킬로 10개, 벤레레 3킬로 15개, 데드 80킬로 5회', ['벤치프레스 60kg × 10회 × 1세트', '벤트오버 래터럴 레이즈 3kg × 15회 × 1세트', '데드리프트 80kg × 5회 × 1세트']);
+  // 자세나 도구에 '엑서사이즈·포지션·수파인·프론'을 붙여 부른, 목록에 없는 운동도 잃지 않는다. 앞 운동의 세트로 붙지도 않는다
+  one('스쿼트 20킬로 10회 3세트, 밴드 엑서사이즈 15회 3세트, 런지 12회 3세트', ['스쿼트 20kg × 10회 × 3세트', '밴드 엑서사이즈 15회 × 3세트 ?', '런지 12회 × 3세트']);
+  one('스쿼트 20킬로 10회 3세트, 수파인 밴드 15회 2세트, 프론 레그 12회 3세트', ['스쿼트 20kg × 10회 × 3세트', '수파인 밴드 15회 × 2세트 ?', '프론 레그 12회 × 3세트 ?']);
+  one('스쿼트 20킬로 10회 3세트, band exercise 15회 3세트, 런지 12회 3세트', ['스쿼트 20kg × 10회 × 3세트', '밴드 엑서사이즈 15회 × 3세트 ?', '런지 12회 × 3세트']);
+  one('스쿼트 20킬로 10회 3세트, lunge exercise 12회 2세트, clam shell 15회 2세트, squat with band 12회 1세트', ['스쿼트 20kg × 10회 × 3세트', '런지 12회 × 2세트', '클램셸 15회 × 2세트', '스쿼트 12회 × 1세트']);
+  // "one more" 같은 말의 one 은 원 암·원 레그의 원이 아니다
+  one('one 스쿼트 20킬로 10회', ['스쿼트 20kg × 10회 × 1세트']); one('런지 one 12회', ['런지 12회 × 1세트']);
+  one('스쿼트 20킬로 10회 one more set 30킬로 8회', ['스쿼트 20kg × 10회, 30kg × 8회']); one('one arm dumbbell row 10kg 12회', ['원 암 덤벨 로우 10kg × 12회 × 1세트']);
   // 이름만 부른 운동, 줄마다 적은 일지
   one('버드독, 데드버그, 스쿼트 60킬로 10회', ['버드독', '데드버그', '스쿼트 60kg × 10회 × 1세트']); one('버드독\n4포인트 로테이션\n이너타이 25kg 15회 3세트', ['버드독', '4포인트 로테이션', '이너타이 25kg × 15회 × 3세트']); eq(L.parseVoice('플랭크')[0].unit, 'sec');
   // 세트를 설명하는 말과 자세를 말하는 말은 새 운동이 아니다
@@ -2173,7 +2416,7 @@ test('받아쓰기 비교: 앱이 알아듣는 이름 오타는 맞힌 것으로
   eq(sc('back', '이번에는 랩풀다운 30kg로 12개 4세트 하겠습니다. 다음은 키티드로운 50kg로 15개 3세트입니다. 덤벨 숄더프레스는 20kg로 10개만 할게요. 허리가 꺼지지 않게 대행해주세요.'), [9, 11, ['랫풀다운=랩풀다운', '시티드 로우=키티드로운'], ['25킬로', '7킬로'], ['50킬로', '20킬로']]);
   eq(sc('chest', '벤치프레스 40킬로로 8개 4세트 갑니다. 날개뼈를 모으고 천천히 내려오세요. 범벨을 버리기 15개 3세트 할게요. 집에서는 플랭크 30초씩 수건해주세요. 다음 시간에는 대들이 다질내보겠습니다.'), [8, 12, [], ['덤벨 플라이', '6킬로', '3개', '데드리프트'], []]);
   eq(sc('legs', '오늘은 하체부터 하겠습니다. 스커트 20킬로로 12개씩 3세트 할게요. 다음은 레그 익스테이션 35킬로로 15개 갑니다. 마지막으로 힙스 60킬로 10개 2세트 하고 마칠게요.').slice(0, 4), [10, 11, ['스쿼트=스커트', '레그 익스텐션=레그익스테이션'], ['힙 쓰러스트']]);
-  eq(sc('chest', '벤치프레스 40킬로로 8개 4세트 갑니다. 덤벨 프레스 6킬로로 15개 3세트 할게요. 집에서는 플랭크 30초씩 3번 해주세요. 다음 시간에는 데드리프트를 해보겠습니다.'), [11, 12, [], ['덤벨 플라이'], []], '비슷한 글자라도 다른 운동이면 틀린 것이다');
+  eq(sc('chest', '벤치프레스 40킬로로 8개 4세트 갑니다. 덤벨 프레스 6킬로로 15개 3세트 할게요. 집에서는 플랭크 30초씩 3번 해주세요. 다음 시간에는 데드리프트를 해보겠습니다.'), [11, 12, [], ['덤벨 플라이'], ['덤벨 프레스']], '비슷한 글자라도 다른 운동이면 틀린 것이다');
 });
 test('받아쓰기 비교: 앱의 엔진 목록이 서버의 것과 같고, 한 달 값이 시간당 값과 맞는다', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '../../worker/golf-pt-storage-worker.js'), 'utf8'), tbl = /const STT_ENG = \{([\s\S]*?)\n\};/.exec(src)[1];
@@ -2197,9 +2440,87 @@ test('받아쓰기 비교: 여러 번의 점수를 엔진마다 모은다. 말�
   eq(L.cmpSum([run('legs', { a: loud, b: loud }), run('back', { a: loud, b: loud }), run('chest', { a: loud, b: loud }), run('like', { a: calm, b: calm, c: calm }), run('quiet', { d: [0] })]), { rows: { a: row(4, 32, 44, 3, 78, 0, 0), b: row(4, 32, 44, 3, 78, 0, 0), d: row(0, 0, 0, 0, 0, 1, 0) }, n: 4, out: { c: 1 } });
   eq([L.cmpSum([]), L.cmpSum([run('quiet', { a: [3] })])], [{ rows: {}, n: 0, out: {} }, { rows: { a: row(0, 0, 0, 0, 0, 1, 1) }, n: 0, out: {} }]);
 });
+test('회원이 들어 있는 곳: 등록한 횟수를 모두 진행했거나 옮겨 둔 사람은 만료회원, 인바디로 등록만 된 사람은 따로, 나머지는 유효회원', () => {
+  const r = (id, type, qty, o) => Object.assign({ id, memberId: 'm', type, qty, at: 1000 }, o), D = (m, led, ses) => L.dirOf(m, led || [], ses);
+  assert.deepStrictEqual([D({}), D({}, [], true), D({}, [r('u', 'use', -1)], true)], ['on', 'on', 'on'], '횟수를 적지 않은 회원은 끝났는지 알 수 없다');
+  assert.deepStrictEqual([D({}, [r('a', 'add', 10), r('p', 'prior', -9)]), D({}, [r('a', 'add', 10), r('p', 'prior', -10)]), D({}, [r('a', 'add', 10), r('p', 'prior', -12)])], ['on', 'done', 'done'], '남은 횟수 1 · 0 · 더 진행함');
+  const a = r('a', 'add', 10), p = r('p', 'prior', -9), u = r('use_s1', 'use', -1, { at: 2000, sessionId: 's1' });
+  assert.deepStrictEqual([D({}, [a, p, u]), D({}, [a, p, u, r('b', 'add', 10, { at: 3000 })]), D({}, [a, p])], ['done', 'on', 'on'], '다시 등록하거나 차감을 취소하면 저절로 돌아온다');
+  const fix = (t, n) => Object.assign({ id: 'f', memberId: 'm' }, L.countFix([a, p, u], t, n, 3000)); assert.deepStrictEqual([D({}, [a, p, u, fix(20, 10)]), D({}, [a, p, u, fix(12, 12)]), D({}, [a, p, fix(12, 12), L.undoRow([a, p, u, fix(12, 12)], u, 4000)])], ['on', 'done', 'on'], '횟수를 고치면 고친 수로 정하고, 거기 들어 있던 수업을 취소해도 돌아온다');
+  assert.deepStrictEqual([D({ out: 5 }), D({ out: 5 }, [r('a', 'add', 10)], true), D({ out: 5, src: 'inbody' })], ['done', 'done', 'done'], '옮겨 둔 회원은 횟수가 남아 있어도 만료회원 폴더에 있다');
+  assert.deepStrictEqual([D({ src: 'inbody' }), D({ src: 'inbody' }, [], true), D({ src: 'inbody' }, [r('a', 'add', 10)]), D({ src: 'inbody' }, [r('a', 'add', 1), r('u', 'use', -1)], true)], ['ib', 'on', 'on', 'done'], '인바디로 등록된 사람도 수업을 하거나 횟수를 적으면 회원이다');
+});
 test('받아쓰기 비교: 우연으로도 벌어질 만한 차이는 차이로 치지 않는다', () => {
   const top = (total, ...v) => L.cmpTop(v.map(([hit, extra]) => ({ hit, extra, total }))).length;
   eq([top(11, [11, 0], [8, 0], [7, 0]), top(34, [34, 0], [31, 0], [30, 0]), top(34, [34, 0], [32, 1], [32, 2]), top(136, [130, 0], [123, 0], [122, 0]), top(11, [3, 0]), L.cmpTop([]).length], [2, 2, 2, 2, 1, 0]);
+});
+
+test('파일로 들어온 수업: 다른 폰에 남은 녹음과 사진을 이 폰이 잃은 것으로 보지 않고, 그 폰이 하던 일을 이어서 하지 않는다', () => {
+  eq([L.openSeg({}), L.openSeg({ seq: 9, sttOk: 3, sttBad: 1, sttDead: 1, sttLost: 1, sttRe: 1, sttCut: 1 }), L.openSeg({ seq: 2, sttOk: 3 })], [0, 1, -1]);
+  const s = L.fromFile({ id: 's', status: 'draft', seq: 4, sttOk: 2, aiState: 'wait', planState: 'run', autoWait: true, updatedAt: 5, entries: [null, { media: [{ k: 'a', up: 0 }, { k: 'b', up: 1 }, { k: 'c', bad: 1 }, null] }, {}] });
+  eq([s.sttCut, L.openSeg(s), s.aiState, /정리하는 중에 옮긴/.test(s.aiErr), s.planState, 'autoWait' in s, s.updatedAt, s.entries[1].media.map((x) => (x && x.far) || 0)], [2, 0, 'fail', true, '', false, 5, [1, 0, 0, 0]]);
+  const d = { id: 'd', status: 'done', seq: 3, sttOk: 3, aiState: 'ok', planState: 'ok', updatedAt: 9, entries: [] }, copy = (x) => JSON.parse(JSON.stringify(x)); eq([L.fromFile(copy(d)), L.fromFile(copy(d), { own: true })], [Object.assign({ far: 1 }, d), d]);   // 다 끝난 수업은 그대로다. 다른 폰의 수업이라는 표시만 한다
+  eq(L.fromFile(L.fromFile({ seq: 4, sttOk: 1, entries: [] })).sttCut, 3);   // 두 번 옮겨도 한 번만 센다
+  // 이 폰에 아직 기다리는 구간과 사진은 다른 폰의 것이 아니다. 다른 폰에서 “다른 폰” 것으로 적혀 왔어도 되돌린다
+  const h = L.fromFile({ seq: 5, sttOk: 2, entries: [{ media: [{ k: 'a', far: 1 }, { k: 'b' }] }] }, { seg: 2, ph: ['a'] }); eq([h.sttCut, h.entries[0].media], [1, [{ k: 'a' }, { k: 'b', far: 1 }]]);
+  eq('sttCut' in L.fromFile({ seq: 5, sttOk: 2, sttCut: 0, entries: [] }, { seg: 4, ph: [] }) && L.fromFile({ seq: 5, sttOk: 2, entries: [] }, { seg: 4 }).sttCut, undefined);
+  // 다른 폰에 보내며 “다른 폰” 것으로 적힌 구간이, 녹음한 폰으로 돌아왔다: 아직 기다리는 만큼은 다른 폰의 것이 아니다
+  eq([0, 1, 2, 3].map((seg) => L.fromFile({ seq: 4, sttOk: 2, sttCut: 2, entries: [] }, { own: true, seg }).sttCut), [2, 1, 0, 0]);
+  // 이 폰에서 녹음한 수업이 돌아왔다: 하던 정리와 자동 확인을 그만두지 않고, 이미 올렸거나 잃은 사진을 다른 폰의 것으로 적지 않는다
+  const busy = () => ({ far: 1, seq: 2, aiState: 'wait', planState: 'run', autoWait: true, entries: [{ media: ['a', 'b', 'c', 'd'].map((k) => ({ k, up: 0, far: 1 })) }] }), md = { a: { up: 1 }, b: { bad: 1 } };
+  const o = L.fromFile(busy(), { own: true, seg: 2, ph: ['c'], md }); eq([o.far, o.aiState, o.planState, o.autoWait, o.entries[0].media], [undefined, 'wait', 'run', true, [{ k: 'a', up: 1 }, { k: 'b', up: 0, bad: 1 }, { k: 'c', up: 0 }, { k: 'd', up: 0, far: 1 }]]);
+  eq(L.fromFile(busy(), { seg: 1 }).aiState, 'wait'); eq(L.fromFile(busy(), { md }).aiState, 'fail');   // 소리가 이 폰에 있으면 이 폰의 수업이다
+  // 다른 폰이 멈춰 둔 정리와 자동 확인: 녹음한 폰으로 돌아오면 다시 잇는다. 그 폰에서 확인했거나 취소했거나 확정했으면 잇지 않고, 다른 까닭의 실패는 그대로 둔다
+  const away = (o) => Object.assign(L.fromFile({ status: 'draft', seq: 2, aiState: 'wait', autoWait: true, confirm: null, unAt: 0, entries: [] }), o), home = (o, h) => { const x = L.fromFile(away(o), Object.assign({ own: true, seg: 2, wait: true, un: 0 }, h)); return [x.aiState, x.aiErr, x.aiTry, !!x.autoWait, x.far]; }, on = ['wait', '', 0, true, undefined], off = on.map((x, i) => (i === 3 ? false : x));
+  eq([away().aiState, away().autoWait, home(), home({}, { seg: 0 }), home({}, { wait: false }), home({ confirm: { m: 'sign', at: 9 } }), home({ unAt: 9 }), home({ unAt: 9 }, { un: 9 })], ['fail', undefined, on, on, off, off, off, on]);
+  eq([home({ status: 'done' }).slice(0, 4), home({ aiErr: '크레딧이 없습니다' }).slice(0, 4), home({ aiState: 'ok', aiErr: '' }).slice(0, 4)], [['fail', away().aiErr, undefined, false], ['fail', '크레딧이 없습니다', undefined, true], ['ok', '', undefined, true]]);
+  // 다른 폰이 서버에 물었을 때 아직 없어서 잃은 것(bad)으로 적힌 사진: 여기서 올렸거나 올리려고 들고 있으면 잃은 것이 아니다. 여기서도 모르면 그대로 둔다
+  eq(L.fromFile({ entries: [{ media: ['a', 'c', 'd', 'b'].map((k) => ({ k, up: 0, bad: 1 })) }] }, { own: true, ph: ['c'], md }).entries[0].media, [{ k: 'a', up: 1 }, { k: 'c', up: 0 }, { k: 'd', up: 0, bad: 1 }, { k: 'b', up: 0, bad: 1 }]);
+});
+test('백업 가져오기: 바꾸면 이 기기에서 사라지는 수업을 센다', () => {
+  const s = (id, updatedAt, n) => ({ id, updatedAt, tx: n ? Array(n).fill({}) : undefined }), n = (l, inc) => L.lostBy(l, inc);
+  eq([n([s('a', 5, 2)], [s('a', 5, 2)]), n([s('a', 5, 2)], []), n([s('a', 6, 2)], [s('a', 5, 2)]), n([s('a', 5, 3)], [s('a', 5, 2)]), n([s('a', 5, 2)], [s('a', 9, 4), s('b', 1)]), n([s('a', 5), s('b', 5), s('c', 7)], [null, s('a', 5), s('c', 6)]), n([], [s('a', 5)]), n([s('a', 5)], null)], [0, 1, 1, 1, 0, 2, 0, 1]);
+});
+test('백업 합치기: 같은 수업은 더 나중에 고친 쪽이 남고, 진행 중인 수업은 들이지 않는다', () => {
+  const m = [{ id: 'm1', name: '김회원' }], s = (id, at, o) => Object.assign({ id, memberId: 'm1', status: 'done', updatedAt: at, seq: 2, sttOk: 1, entries: [] }, o), dump = (l) => ({ members: m, sessions: l, inbody: [], ledger: [] });
+  const r = L.mergeDump(dump([s('old', 5), s('new', 9), s('run', 1, { status: 'live' })]), dump([s('old', 7), s('new', 8), s('run', 9), s('add', 3), s('live', 9, { status: 'live' })]));
+  eq([r.put.sessions.map((x) => [x.id, x.updatedAt]), r.stat.sUpd, r.stat.sKeep, r.stat.sAdd, r.stat.sLive], [[['old', 7], ['add', 3]], 1, 2, 1, 1]);
+});
+test('백업 합치기: 더 나중에 고친 쪽을 남겨도, 다른 쪽에만 있는 받아쓴 글과 수업 확인은 잃지 않는다', () => {
+  const tx = (...q) => q.map((n) => ({ q: n, t: n + '번째 구간의 온전한 글입니다. 천천히 내려갑니다.', at: n * 1000 })), copy = (x) => JSON.parse(JSON.stringify(x)), qs = (s) => s.tx.map((x) => x.q);
+  // 녹음한 폰: 넷을 다 받아썼고 수업을 확인해 1회를 뺐다 · 다른 폰: 둘만 받아쓴 사본을 가져가 더 나중에 고쳤다
+  const full = (o) => Object.assign({ id: 's', memberId: 'm1', status: 'done', updatedAt: 50, seq: 4, sttOk: 3, sttBad: 1, tx: tx(1, 2, 3, 4), aiTx: 4, entries: [], coaching: '처음 코칭', confirm: { m: 'trainer', at: 40 }, no: 7, tot: 20 }, o);
+  const half = (o) => Object.assign({ id: 's', memberId: 'm1', status: 'done', updatedAt: 90, seq: 4, sttOk: 2, sttCut: 2, tx: tx(1, 2), aiTx: 2, entries: [], coaching: '나중 코칭', confirm: null, no: 7, tot: 20, autoWait: true, far: 1 }, o);   // 회차(no)는 수업을 시작할 때 적힌다: 확인했다는 뜻이 아니다
+  const use = (id) => ({ id: id || 'use_s', memberId: 'm1', type: 'use', qty: -1, sessionId: 's', at: 40 }), dump = (s, ...l) => ({ members: [{ id: 'm1', name: '김회원' }], sessions: [].concat(s), inbody: [], ledger: l });
+  const run = (cur, inc, o) => { const a = copy(cur), b = copy(inc), r = L.mergeDump(cur, inc, o); eq([cur, inc], [a, b]); return r; };   // 미리 보기도 이 함수를 쓴다: 지금 자료를 바꾸지 않는다
+  const both = (r) => { const s = r.put.sessions[0]; return [s.coaching, qs(s), s.aiTx, s.seq, s.sttOk, s.sttBad, s.sttCut, s.confirm, s.no, s.tot, 'autoWait' in s, s.updatedAt]; }, want = ['나중 코칭', [1, 2, 3, 4], 2, 4, 3, 1, undefined, { m: 'trainer', at: 40 }, 7, 20, false, 90];
+  const a = run(dump(full(), use()), dump(half())); eq([both(a), a.put.sessions[0].txLate, a.del.ledger, a.stat.sUpd, a.stat.tAdd], [want, 2, [], 1, 0]);   // 녹음한 폰에 사본이 돌아왔다
+  const b = run(dump(half()), dump(full(), use())); eq([both(b), b.put.sessions[0].txLate, b.put.ledger.map((l) => l.id), b.stat.sKeep, b.stat.tAdd], [want, 2, ['use_s'], 1, 2]);   // 고친 폰에 녹음한 폰의 파일이 왔다
+  // 두 번 합쳐도 한 번과 같다
+  [[a.put.sessions[0], dump(half())], [b.put.sessions[0], dump(full(), use())]].forEach(([s, inc]) => { const r = run(dump(s, use()), inc); eq([r.put.sessions.length, r.put.ledger.length, r.del.ledger.length], [0, 0, 0]); });
+  // 검토 중인 수업은 “다시 정리” 를 권하고(aiLate), 몇 마디뿐인 글은 넣기만 하고 권하지 않는다
+  eq(run(dump(full({ status: 'draft' }), use()), dump(half({ status: 'draft' }))).put.sessions[0].aiLate, true);
+  const bit = run(dump(full({ tx: tx(1, 2).concat({ q: 3, t: '네 좋아요', at: 3000 }) }), use()), dump(half())).put.sessions[0]; eq([qs(bit), bit.txLate, bit.aiLate, bit.aiTx], [[1, 2, 3], undefined, undefined, 3]);   // aiTx: 정리가 다 본 것으로 친다. 아니면 화면이 “늦게 온 글이 있다”고 한다
+  eq([Array(4).fill('A: 네\nB: 네').join('\n'), 'B: 무릎은 발끝 방향으로 두고 천천히 내려가세요\nA: 네'].map((t) => run(dump(full({ tx: tx(1, 2).concat({ q: 3, t, at: 3000 }) }), use()), dump(half())).put.sessions[0].txLate), [undefined, 1]);   // 누가 말했는지 붙인 표시는 글자 수에 넣지 않는다
+  // 구간이 어떻게 됐는지만 다르다: 더 많이 아는 쪽의 수를 따르고, 아는 수가 같으면 글이 된 것이 많은 쪽을 따른다(고친 폰은 남의 구간을 잃은 것으로 세었다)
+  const seg = (o, f) => { const h = half(Object.assign({ confirm: { m: 'trainer', at: 40 }, tx: tx(1, 2, 3), aiTx: 3 }, o)), g = full(Object.assign({ tx: tx(1, 2, 3) }, f)), r = run(dump(h, use()), dump(g, use())), q = run(dump(g, use()), dump(h, use())), x = r.put.sessions[0] || h; eq(run(dump(x, use()), dump(g, use())).put.sessions, []); return [r.put.sessions.length, r.stat.segN, r.stat.tAdd].concat([x, q.put.sessions[0]].map((y) => [y.coaching, y.sttOk, y.sttBad, y.sttLost, y.sttCut])); };
+  eq([seg({ sttOk: 3, sttCut: 1 }, {}), seg({ sttOk: 3, sttCut: 0, sttLost: 1 }, { sttOk: 4, sttBad: 0 }), seg({ sttOk: 4, sttCut: 0 }, {})].map(String), [[1, 1, 0, ['나중 코칭', 3, 1, undefined, undefined], ['나중 코칭', 3, 1, undefined, undefined]], [1, 1, 0, ['나중 코칭', 4, 0, undefined, undefined], ['나중 코칭', 4, 0, undefined, undefined]], [0, 0, 0, ['나중 코칭', 4, undefined, undefined, 0], ['나중 코칭', 4, undefined, undefined, 0]]].map(String));
+  // 확인과 취소는 나중 것을 따른다. 글을 다 받은 뒤에 옮겨 간 사본이어도, 취소한 적이 없으면(0) 확인이 남는다
+  const un = (o) => full(Object.assign({ coaching: '나중 코칭', updatedAt: 90, confirm: null, far: 1 }, o)), cf = (r) => [r.put.sessions[0] && r.put.sessions[0].confirm && r.put.sessions[0].confirm.m, r.del.ledger, r.put.ledger.map((l) => l.id)], sign = { m: 'sign', at: 60 }, auto = { m: 'auto', at: 60 };
+  eq([0, 80, 30].map((unAt) => cf(run(dump(full(), use()), dump(un({ unAt }))))), [['trainer', [], []], [null, ['use_s'], []], ['trainer', [], []]]);
+  eq([0, 80, 30].map((unAt) => cf(run(dump(un({ unAt })), dump(full(), use())))), [['trainer', [], ['use_s']], [undefined, [], []], ['trainer', [], ['use_s']]]);
+  eq(cf(run(dump(half({ confirm: { m: 'sign', at: 20 } }), use()), dump(full({ confirm: null, unAt: 45 })))), [null, ['use_s'], []]);   // 더 옛 사본에서 취소했어도 그 취소가 확인보다 나중이다
+  // 2.2.0 까지 시작한 수업에는 취소한 때가 없다: 글이 같으면 취소한 것일 수 있으니 전처럼 더 나중에 고친 쪽을 따른다
+  eq([cf(run(dump(full(), use()), dump(un()))), cf(run(dump(un()), dump(full(), use())))], [[null, ['use_s'], []], [undefined, [], []]]);
+  // 두 쪽 다 확인했다: 서명이 앱이 저절로 남긴 확인보다 앞서고, 나머지는 더 나중에 고친 쪽 그대로다
+  eq([[auto, sign], [sign, auto], [sign, { m: 'paper', at: 70 }], [auto, { m: 'auto', at: 70 }]].map(([w, o]) => run(dump(full({ confirm: o }), use()), dump(un({ confirm: w }), use())).put.sessions[0].confirm), [sign, sign, sign, auto]);
+  // 두 폰이 따로 확인한 수업: 1회만 뺀다(2.2.0 까지는 차감 줄의 번호가 폰마다 달랐다)
+  eq(run(dump(full(), use('l_a')), dump(half({ confirm: { m: 'sign', at: 60 } }), use('l_b'))).put.ledger, []); eq(run(dump(half({ confirm: { m: 'sign', at: 60 } }), use('l_b'), use('l_c')), dump(full(), use('l_a'), use('l_d'))).put.ledger, []);
+  eq(run(dump([], { id: 'add', memberId: 'm1', type: 'add', qty: 20, at: 1 }), dump(full(), use('l_a'), use('l_d'))).put.ledger.map((l) => l.id), ['l_a']);
+  // 옮긴 기록은 다시 들여온 것으로 바꿀 뿐이다
+  const h = run(dump(full({ imp: true, confirm: null })), dump(half()), { history: true }).put.sessions[0]; eq([qs(h), h.confirm, h.txLate], [[1, 2], null, undefined]);
+  // 어느 폰의 것인지는 앱이 알려 준다(opt.here): 새로 들어온 것과 바뀐 것에 적힌다
+  const far = L.mergeDump(dump([]), dump(half({ far: undefined, sttCut: 0 })), { here: () => ({}) }).put.sessions[0], own = L.mergeDump(dump(full(), use()), dump(half()), { here: (id) => ({ own: id === 's', seg: 1 }) }).put.sessions[0]; eq([far.far, far.sttCut, own.far, own.autoWait, own.sttCut], [1, 2, undefined, undefined, undefined]);
 });
 
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');

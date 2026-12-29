@@ -11,9 +11,9 @@ export const LIST = [
   ['golf', 'OPTIONS', '/db'], ['golf', 'OPTIONS', '/stt'], ['golf', 'OPTIONS', '/claude'], ['golf', 'OPTIONS', '/bay1/x.mp4'],
   ['golf', 'GET', '/db'], ['golf', 'GET', '/stt'], ['golf', 'GET', '/claude'], ['golf', 'GET', '/__list'],
   ['golf', 'GET', NONE], ['golf', 'HEAD', NONE], ['golf', 'GET', '/'], ['golf', 'GET', '/r/x'],
-  ['pt', 'OPTIONS', '/pt-auth'], ['pt', 'GET', '/pt-auth'], ['pt', 'GET', '/pt-ib'], ['pt', 'GET', '/pt-usage'], ['pt', 'GET', '/pt-push'], ['pt', 'GET', '/stt?app=pt&v=2'],
+  ['pt', 'OPTIONS', '/pt-auth'], ['pt', 'GET', '/pt-auth'], ['pt', 'GET', '/pt-ib'], ['pt', 'GET', '/pt-usage'], ['pt', 'GET', '/pt-push'], ['pt', 'GET', '/pt-count'], ['pt', 'GET', '/stt?app=pt&v=2'],
   ['golf', 'POST', '/stt'], ['golf', 'POST', '/claude'], ['golf', 'PUT', NONE], ['golf', 'DELETE', NONE], ['golf', 'GET', '/r/rpt_deploy-check-none'],
-  ['pt', 'POST', '/stt?app=pt&v=2'], ['pt', 'POST', '/pt-push'], ['pt', 'POST', '/pt-auth', '{"op":"ping"}', 'ping'], ['pt', 'POST', '/pt-auth', '{"op":"refresh"}', 'refresh'],
+  ['pt', 'POST', '/stt?app=pt&v=2'], ['pt', 'POST', '/pt-push'], ['pt', 'POST', '/pt-count'], ['pt', 'POST', '/pt-auth', '{"op":"ping"}', 'ping'], ['pt', 'POST', '/pt-auth', '{"op":"refresh"}', 'refresh'],
   ['pt', 'GET', '/__ver'],
 ];
 export const nameOf = ([, m, p, , tail]) => m + ' ' + p + (tail ? ' ' + tail : '');

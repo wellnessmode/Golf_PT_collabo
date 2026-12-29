@@ -16,6 +16,8 @@ final class LogicTests: XCTestCase {
         }
         let o = Note.over(cut: false); XCTAssertTrue(doc.contains("| \(o.title) | \(o.body) (끊겨 있으면 뒤 문장을 뺀다) |"))
         XCTAssertEqual(o.body, Note.over(cut: true).body + " 녹음은 아직 켜져 있습니다."); XCTAssertEqual(o.title, Note.over(cut: true).title)
+        // 표에 아직 없는 글: 줄이 생기면 그때부터 글자까지 견준다
+        let f2 = Note.fell; if doc.contains("| \(f2.title) |") { XCTAssertTrue(doc.contains("| \(f2.title) | \(f2.body) |"), f2.body) }
         XCTAssertEqual(Note.cut("err").body, Note.cut("route").body); XCTAssertEqual(Note.cut("perm").body, Note.cut("route").body)
     }
 
@@ -76,13 +78,34 @@ final class LogicTests: XCTestCase {
     func testMute() {
         let l = RecLogic(); _ = l.begin("r", Plan(), now: t0)
         XCTAssertEqual(says(l.wrote(real: false, now: t0 + 59_000)), ["dead": 60])
-        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 60_000)), ["mute": 0, "mute2": 60, "mute3": 180])       // 처음, 1분 뒤, 3분 뒤
+        XCTAssertEqual(says(l.wrote(real: false, now: t0 + 60_000)), ["mute": 0, "mute2": 60, "mute3": 180]); XCTAssertTrue(l.mute)       // 처음, 1분 뒤, 3분 뒤
         XCTAssertEqual(says(l.wrote(real: false, now: t0 + 120_000)), ["dead": 60])                                 // 더 예약하지 않는다
         XCTAssertEqual(hushed(l.wrote(real: true, now: t0 + 121_000)), Set(RecLogic.mutes))                          // 소리가 나면 남은 것까지 거둔다
         XCTAssertNil(says(l.wrote(real: false, now: t0 + 180_000))["mute"])
         XCTAssertEqual(says(l.wrote(real: false, now: t0 + 181_000))["mute"], 0)                                     // 다시 60초가 지나면 또 알린다
         XCTAssertTrue(hushed(l.broke("busy", at: t0 + 182_000, now: t0 + 182_000)).isSuperset(of: RecLogic.mutes))   // 끊기면 끊김만 알린다
-        XCTAssertTrue(Set(RecLogic.ids).isSuperset(of: RecLogic.mutes + RecLogic.cuts + ["dead", "late", "over", "off"]))
+        XCTAssertTrue(Set(RecLogic.ids).isSuperset(of: RecLogic.mutes + RecLogic.cuts + RecLogic.fells + RecLogic.lates + ["dead", "over", "off"]))
+    }
+    /// 잠금 화면 카드는 소리가 없어진 때와 돌아온 때에 다시 그린다
+    func testMuteCard() {
+        let l = RecLogic(); _ = l.begin("r", Plan(), now: t0)
+        XCTAssertTrue(l.wrote(real: false, now: t0 + 60_000).contains(.card)); XCTAssertFalse(l.wrote(real: false, now: t0 + 61_000).contains(.card))
+        XCTAssertTrue(l.wrote(real: true, now: t0 + 62_000).contains(.card)); XCTAssertFalse(l.wrote(real: true, now: t0 + 63_000).contains(.card))
+    }
+    /// 화면 밖에서 바깥 마이크가 빠지면 5초 뒤부터 세 번 알린다
+    func testFell() {
+        let l = RecLogic(), fell = ["mic": 5.0, "mic2": 65, "mic3": 185]
+        XCTAssertEqual(l.hears(ext: true, seen: false), []); _ = l.begin("r", Plan(), now: t0)
+        XCTAssertEqual(l.hears(ext: false, seen: false), [])                                    // 처음부터 폰 마이크
+        XCTAssertEqual(says(l.hears(ext: true, seen: false)), [:]); XCTAssertEqual(says(l.hears(ext: false, seen: false)), fell); XCTAssertEqual(l.hears(ext: false, seen: false), [])
+        XCTAssertEqual(hushed(l.hears(ext: true, seen: false)), Set(RecLogic.fells))            // 다시 꽂음
+        let a = l.hears(ext: false, seen: false); XCTAssertEqual(note(a, "mic2"), .fell)
+        XCTAssertTrue(hushed(l.broke("call", at: t0 + 9_000, now: t0 + 9_000)).isSuperset(of: RecLogic.fells))      // 끊긴 동안에는 녹음한다고 하지 않는다
+        XCTAssertEqual(l.hears(ext: true, seen: false), [])                                     // 끊긴 동안 보이는 마이크는 믿지 않는다
+        XCTAssertEqual(says(l.back(at: t0 + 20_000, now: t0 + 20_000)).filter { $0.key != "dead" }, fell)
+        XCTAssertEqual(l.seen(), [.hush(RecLogic.fells)]); XCTAssertEqual(l.seen(), [])         // 앱을 열어 보았다
+        _ = l.broke("call", at: t0 + 30_000, now: t0 + 30_000); XCTAssertEqual(says(l.back(at: t0 + 40_000, now: t0 + 40_000)), ["dead": 60])
+        _ = l.hears(ext: true, seen: true); XCTAssertEqual(says(l.hears(ext: false, seen: true)), [:])              // 보는 앞에서 빠짐
     }
 
     func testEndAndUntil() {

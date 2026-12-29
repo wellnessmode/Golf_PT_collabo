@@ -38,7 +38,14 @@
       '<polyline points="' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
       '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.6" fill="currentColor"/></svg>';
   }
-  // 누적 기록 카드. st = { done, tot, m4, since, parts:[[부위, 세트]], lifts:[[이름, 단위, 처음, 최근, 횟수, [값…]]] } — 모두 없어도 된다
+  // 대표가 승인해서 고친 횟수(st.fx = [때, 전체·진행 앞, 전체·진행 뒤]). 석 달 동안 보인다
+  function fixHtml(fx, now) {
+    fx = RP.arr(fx, 5); var at = RP.ts(fx[0]), n = function (i) { return Math.max(0, Math.round(Number(fx[i]) || 0)); };
+    if (!at || now - at > 90 * 86400000) return '';
+    var l = [['진행', 2, 4], ['전체', 1, 3]].filter(function (k) { return n(k[1]) !== n(k[2]); }).map(function (k) { return k[0] + ' ' + n(k[1]) + '회 → ' + n(k[2]) + '회'; });
+    return l.length ? '<p class="st-fx">' + esc(RP.md(at, now)) + '에 횟수를 바로잡았습니다. ' + l.join(', ') + '</p>' : '';
+  }
+  // 누적 기록 카드. st = { done, tot, m4, since, fx, parts:[[부위, 세트]], lifts:[[이름, 단위, 처음, 최근, 횟수, [값…]]] } — 모두 없어도 된다
   function statsHtml(st, now) {
     if (!st || typeof st !== 'object' || Array.isArray(st)) return '';
     var done = RP.cnt(st.done), tot = RP.cnt(st.tot), m4 = RP.cnt(st.m4), since = RP.ts(st.since);
@@ -49,7 +56,7 @@
     if (done) {
       var meta = [m4 ? '<span>최근 4주 <b>' + m4 + '회</b></span>' : '', since ? '<span>' + esc(RP.md(since, now)) + '부터</span>' : ''].join('');
       h += '<p class="st-no"><b>' + done + '</b><em>회차 진행</em>' + (tot ? '<small>/ ' + tot + '회</small>' : '') + '</p>' +
-        (tot && tot >= done ? RP.bar(done / tot) : '') + (meta ? '<p class="st-meta">' + meta + '</p>' : '');
+        (tot && tot >= done ? RP.bar(done / tot) : '') + (meta ? '<p class="st-meta">' + meta + '</p>' : '') + fixHtml(st.fx, now);
     }
     if (lifts.length) {
       h += '<h3>주요 운동 변화</h3><ul class="lifts">' + lifts.map(function (r) {

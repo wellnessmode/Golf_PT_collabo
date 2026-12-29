@@ -2,11 +2,11 @@ import SwiftUI
 
 // 잠금 화면 카드의 모양. 카드(Live)가 쓰고, 앱의 시험이 그림으로 뽑아 본다. 원본 그림: native/shared/faces/apple-card-*.svg
 
-/// 카드가 보이는 세 가지. lost = 앱에서 소식이 끊김(앱이 꺼졌을 수 있다). 이때 "녹음 중"이라고 계속 말하지 않는다.
-enum CardLook { case rec, cut, lost }
+/// 카드가 보이는 네 가지. quiet = 녹음은 켜져 있지만 소리가 들어오지 않는다. lost = 앱에서 소식이 끊김(앱이 꺼졌을 수 있다). 이때 "녹음 중"이라고 계속 말하지 않는다.
+enum CardLook { case rec, cut, quiet, lost }
 struct CardNow {
     let s: CardAttributes.ContentState, stale: Bool
-    var look: CardLook { stale ? .lost : s.cutAt != nil ? .cut : .rec }
+    var look: CardLook { stale ? .lost : s.cutAt != nil ? .cut : s.quiet == true ? .quiet : .rec }
 }
 
 enum CardColor {
@@ -58,7 +58,7 @@ struct WatchCard: View {
     }
 }
 
-/// 끊김·확인 안 됨의 글 두 줄
+/// 끊김·소리 없음·확인 안 됨의 글 두 줄
 struct CardWords: View {
     let c: CardNow, big: CGFloat, small: CGFloat
     var watch = false
@@ -74,6 +74,9 @@ struct CardWords: View {
                     CardClock(from: c.s.cutAt ?? c.s.at, size: big * 0.66).foregroundStyle(CardColor.orange).frame(width: big * 1.9, alignment: .leading)
                 }
                 Text(watch ? "폰에서 앱을 여세요" : "앱을 여세요").font(.system(size: small)).foregroundStyle(CardColor.gray)
+            case .quiet:
+                Text("소리 없음").font(.system(size: big, weight: .bold)).foregroundStyle(CardColor.white)
+                Text("마이크를 확인하세요").font(.system(size: small)).foregroundStyle(CardColor.gray)
             case .lost:
                 Text("확인 안 됨").font(.system(size: big, weight: .bold)).foregroundStyle(CardColor.white)
                 Text(watch ? "폰을 확인하세요" : "앱을 열어 확인하세요").font(.system(size: small)).foregroundStyle(CardColor.gray)
@@ -103,13 +106,13 @@ struct CardDot: View {
     var body: some View { Circle().fill(CardColor.orange).frame(width: size, height: size) }
 }
 
-/// 왼쪽 그림: 녹음 중이면 점, 끊기면 느낌표, 모르면 물음표
+/// 왼쪽 그림: 녹음 중이면 점, 끊기거나 소리가 없으면 느낌표, 모르면 물음표
 struct CardLead: View {
     let c: CardNow, size: CGFloat
     var body: some View {
         switch c.look {
         case .rec: CardDot(size: size * 0.6).frame(width: size, height: size)
-        case .cut: Image(systemName: "exclamationmark.circle.fill").resizable().symbolRenderingMode(.palette).foregroundStyle(CardColor.back, CardColor.orange).frame(width: size, height: size)
+        case .cut, .quiet: Image(systemName: "exclamationmark.circle.fill").resizable().symbolRenderingMode(.palette).foregroundStyle(CardColor.back, CardColor.orange).frame(width: size, height: size)
         case .lost: Image(systemName: "questionmark.circle").resizable().foregroundStyle(CardColor.gray).frame(width: size, height: size)
         }
     }

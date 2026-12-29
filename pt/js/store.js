@@ -21,6 +21,8 @@
     S.members = ms;
     S.sessions = ss;
     S.sessions.forEach(oldDraft);
+    S.sessions.forEach(M.listPart);
+    S.sessions.forEach(M.dropPlan);
     S.inbody = ib;
     S.ledger = led;
     if (part) return;
@@ -32,9 +34,12 @@
     var has = {}; S.ledger.forEach(function (l) { if (l && l.type === 'use' && l.sessionId) has[l.sessionId] = 1; });
     S.sessions.forEach(function (s) {
       if (!s || s.imp || !s.confirm || s.confirm.led !== 1 || has[s.id]) return;
-      var l = { id: 'use_' + s.id, memberId: s.memberId, type: 'use', qty: -1, note: '', at: s.endAt || s.confirm.at || s.startAt, sessionId: s.id };
+      var l = { id: 'use_' + s.id, memberId: s.memberId, type: 'use', qty: -1, note: '', at: s.endAt || s.confirm.at || s.startAt, sessionId: s.id }, f = L.lastFix(M.ledgerOf(s.memberId));
+      if (f && s.confirm.at > f.at) l.fx = f.id;
       S.ledger.push(l); DB.put('ledger', l).catch(function () { });
     });
+    // 승인된 횟수를 내역에 넣은 뒤 요청을 치우기 전에 앱이 꺼졌거나, 합친 백업에 그 줄이 있었다
+    S.members.forEach(function (m) { if (m.cr && S.ledger.some(function (l) { return l.id === 'fix_' + m.cr.id; })) M.applyCount(m); });
   };
   // 1.7 이 만든 검토 중 일지: 그때 AI가 넣은 운동은 확인도 근거도 없이 '완료'로 들어가 있다. 트레이너가 손대지 않은 것은
   // 확인 전 제안(need)으로 되돌려, 맞음을 눌러야만 회원에게 나가게 한다. 이미 확정한 일지(다시 고치는 중인 것 포함)는 바꾸지 않는다.
@@ -51,6 +56,30 @@
       e.sets.forEach(function (x) { x.done = false; });
       e.ai = { q: '', seg: -1, conf: '', said: '' };
       if (e.note) e.ai.note = e.note;
+    });
+  };
+  // 2.2.0 까지는 지난번에 세운 계획이 새 수업의 운동 줄(src 'plan')로 미리 들어와 있었다. 일지에는 실제로 한 운동만 적으므로, 하지도 않고 손대지도 않은 그 줄은 뺀다.
+  // 완료했거나, 숫자·메모·피드백을 고쳤거나, 사진·영상을 붙인 줄은 그대로 둔다. AI가 음성에서 찾아 제안으로 바꿔 둔 줄은 그 제안이 빠질 때 계획 줄로 되돌아가지 않게 한다.
+  // 검토 중인 일지의 다음 계획에서도 "지난 수업에서 하지 못함"으로 넘긴 운동(carry)을 뺀다(직접 고친 계획이면 줄은 두고 그 메모만). 확정한 일지의 계획은 회원이 이미 보았으므로 두고, 보여 줄 때만 뺀다(L.planShow).
+  // 여러 번 읽어도 결과가 같다(여기서 저장하지는 않는다).
+  M.dropPlan = function (s) {
+    if (!s) return;
+    if (Array.isArray(s.entries)) s.entries = s.entries.filter(function (e) {
+      if (e && e.need && e.was && e.was.src === 'plan' && !e.was.touched) delete e.was;
+      return !(e && e.src === 'plan' && !e.need && !e.touched && !e.say && !L.performed(e) && !(Array.isArray(e.media) && e.media.length) && !String(e.note || '').trim());
+    });
+    if (s.status === 'done' || !s.next || !Array.isArray(s.next.items)) return;
+    if (s.edited && s.edited.next) s.next.items.forEach(function (it) { if (it && it.carry) { delete it.carry; it.note = ''; } });
+    else s.next.items = s.next.items.filter(function (it) { return !(it && it.carry); });
+  };
+  // 부위를 몰라 '기타'로 적힌 운동이 그 뒤 운동 목록에 들어왔으면(벤치 딥스) 목록의 부위로 본다. 지난 기록에서 가져오는 새 운동과 다음 계획도 그 부위가 된다.
+  // 이름이 목록과 같을 때만이고, 여러 번 읽어도 결과가 같다(여기서 저장하지는 않는다).
+  M.listPart = function (s) {
+    [s && s.entries, s && s.next && s.next.items, s && s.ai2 && s.ai2.suspects].forEach(function (l) {
+      (Array.isArray(l) ? l : []).forEach(function (e) {
+        if (!e || typeof e !== 'object' || !e.name || (e.part && e.part !== '기타')) return;
+        var x = L.matchExercise(e.name); if (x && U.norm(x.n) === U.norm(e.name)) e.part = x.p;
+      });
     });
   };
   // 다른 창에서 바뀐 자료를 다시 읽기 전에, 이 창에 남은 저장 예약을 버린다
@@ -82,6 +111,17 @@
     return { no: p.used - uses.length + before, tot: tot };
   };
   M.live = function () { for (var i = 0; i < S.sessions.length; i++) if (S.sessions[i].status === 'live') return S.sessions[i]; return null; };
+  // 회원마다 들어 있는 곳(L.dirOf) { 회원 id: 'on' 유효회원 · 'done' 만료회원 · 'ib' 인바디로 등록만 됨 }
+  M.dirs = function () {
+    var led = {}, ses = {}, o = {};
+    S.ledger.forEach(function (l) { if (l) (led[l.memberId] = led[l.memberId] || []).push(l); });
+    S.sessions.forEach(function (s) { if (s) ses[s.memberId] = 1; });
+    S.members.forEach(function (m) { o[m.id] = L.dirOf(m, led[m.id] || [], ses[m.id]); });
+    return o;
+  };
+  M.dirOf = function (m) { return L.dirOf(m, M.ledgerOf(m.id), S.sessions.some(function (s) { return s.memberId === m.id; })); };
+  // 만료회원 폴더로 옮기거나(on) 도로 꺼낸다. 그만둔 회원이나 잘못 등록한 회원을 지우지 않고 치워 두는 길이다: 기록과 횟수는 그대로다
+  M.setOut = function (m, on) { if (on) m.out = Date.now(); else delete m.out; return M.putMember(m); };
   M.activeMembers = function () { return S.members.filter(function (m) { return !m.archived; }).sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; }); };
 
   M.putMember = function (m) {
@@ -97,6 +137,8 @@
     if (s.status === 'done') liveMark(s.memberId);
     return DB.put('sessions', s).catch(function () { });
   };
+  // 앱이 스스로 적는 표시(잃은 구간 수, 사진·영상이 올라갔는지 …): 고친 때(updatedAt)는 그대로 둔다. 백업을 합치면 더 나중에 고친 쪽이 남는데, 열기만 한 다른 폰의 옛 사본이 이기지 않게
+  M.noteSession = function (s) { return DB.put('sessions', s).catch(function () { }); };
   // 입력 중에는 0.5초 모아서 저장
   M.touchSession = function (s) {
     s.updatedAt = Date.now(); dirty[s.id] = true;
@@ -109,12 +151,76 @@
   };
 
   M.addLedger = function (mid, type, qty, note, sessionId, at) {
-    var l = { id: (type === 'use' && sessionId) ? 'use_' + sessionId : U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() };
+    var l = { id: (type === 'use' && sessionId) ? 'use_' + sessionId : U.uid('l'), memberId: mid, type: type, qty: qty, note: note || '', at: at || Date.now() }, f = L.lastFix(M.ledgerOf(mid)), c = (M.member(mid) || {}).cr;
     if (sessionId) l.sessionId = sessionId;
+    if (f) l.fx = f.id;   // 횟수를 고친 뒤에 적은 줄이다: 차감 줄의 시각은 수업이 끝난 때라서 고친 때보다 앞설 수 있다
+    if (c) l.cq = 'fix_' + c.id;   // 승인을 기다리는 사이에 적은 줄이다: 승인되면 적은 수에 더해진다
+    S.ledger.push(l);
+    DB.put('ledger', l).catch(function () { });
+    if (type === 'add' && qty > 0) back(mid);
+    liveMark(mid);
+    return l;
+  };
+  // 만료회원 폴더로 옮겨 둔 회원이 새 수업을 하거나 다시 등록했다: 저절로 꺼낸다
+  function back(mid) { var m = M.member(mid); if (m && m.out) M.setOut(m, false); }
+  // 고친 수에 들어 있던 수업의 차감(l)이 없어졌다: 취소했다는 줄을 남긴다
+  function undo(l) {
+    var u = L.undoRow(M.ledgerOf(l.memberId), l, Date.now());
+    if (u && !S.ledger.some(function (x) { return x.id === u.id; })) { S.ledger.push(u); DB.put('ledger', u).catch(function () { }); }
+  }
+  // 수업의 차감 줄을 지운다(취소·삭제). 횟수를 고칠 때 적은 수에 들어 있던 수업이면 취소했다는 줄을 먼저 남긴다 → 차감 줄이 있었는지
+  function dropUse(sid) {
+    var cut = S.ledger.filter(function (l) { return l.sessionId === sid && l.type !== 'undo'; });
+    cut.forEach(function (l) {
+      var m = M.member(l.memberId), c = m && m.cr;
+      undo(l);
+      if (c) { c.un.push(l); M.putMember(m); }   // 승인을 기다리는 수에도 들어 있던 수업이면 승인될 때 하나 뺀다(M.applyCount)
+      DB.del('ledger', l.id).catch(function () { });
+    });
+    S.ledger = S.ledger.filter(function (l) { return cut.indexOf(l) < 0; });
+    return cut.some(function (l) { return l.type === 'use'; });
+  }
+  // 아직 차감하지 않은 수업(진행 중·검토 중인 것과, 확인 없이 확정한 것). 횟수를 고칠 때 빼고 적게 하고, 확인하면 그때 더한다
+  M.waitUse = function (mid) {
+    var got = {}; S.ledger.forEach(function (l) { if (l.type === 'use' && l.sessionId) got[l.sessionId] = 1; });
+    return M.sessionsOf(mid).filter(function (s) { return !s.imp && !s.confirm && !got[s.id]; });
+  };
+  // 횟수 고치기: 전체 등록 횟수와 진행한 회차를 맞는 수로 바꾼다. 앞의 줄은 지우지 않고, 고치기 앞뒤의 수·이유·고친 사람을 한 줄로 남긴다.
+  // 마지막에 고친 줄이 쓰이므로(L.packInfo), 폰의 시계가 뒤로 간 때에도 앞서 고친 줄보다 나중 시각으로 적는다
+  M.fixCount = function (mid, total, used, why) { return putFix(U.uid('l'), mid, why, me(), fixRow(mid, total, used)); };
+  function me() { return (NG.Auth && NG.Auth.user && NG.Auth.user()) || S.set.trainer || ''; }
+  function fixRow(mid, total, used) {
+    var led = M.ledgerOf(mid), at = Date.now();
+    led.forEach(function (l) { if (l.type === 'fix' && l.at >= at) at = l.at + 1; });
+    return L.countFix(led, total, used, at, M.waitUse(mid).map(function (s) { return s.id; }));
+  }
+  function putFix(id, mid, why, by, row, ok) {
+    var l = Object.assign({ id: id, memberId: mid, note: String(why || '').trim(), by: by }, row);
+    if (ok) l.ok = ok;   // 대표가 승인한 때
     S.ledger.push(l);
     DB.put('ledger', l).catch(function () { });
     liveMark(mid);
     return l;
+  }
+  // 횟수 승인(count.js): 바로 고치지 않고 회원에 적어 둔다. 대표가 승인하면 M.applyCount 가 요청한 때의 맞는 수로 넣고, 요청한 뒤에 한 수업과 등록은 거기에 더해진다
+  // m.cr = { id, why, by: 요청한 사람, row: 고치는 줄의 내용(at = 요청한 때), un: 요청한 뒤에 취소한 수업의 차감 줄, st: 'wait' 기다림 · 'no' 거절됨 · 'bad' 서버가 받지 않음, re: 거절한 이유 }
+  M.askCount = function (mid, total, used, why) {
+    var m = M.member(mid);
+    m.cr = { id: U.uid('c'), why: String(why || '').trim(), by: me(), row: fixRow(mid, total, used), un: [], st: 'wait' };
+    M.putMember(m);
+    return m.cr;
+  };
+  // 이 요청이 지금 승인되면 될 횟수 { t, u }: 요청한 뒤에 한 수업·등록·취소까지 셈한 수. 다시 요청할 때 이 수를 먼저 적어 둔다
+  M.crNow = function (m) {
+    var c = m.cr, led = M.ledgerOf(m.id).concat(Object.assign({ id: 'fix_' + c.id, memberId: m.id }, c.row));
+    var p = L.packInfo(led.concat(c.un.map(function (l) { return L.undoRow(led, l, 0); }).filter(Boolean)));
+    return { t: p.total, u: p.used };
+  };
+  M.applyCount = function (m, ok) {
+    var c = m.cr, id = 'fix_' + c.id;
+    if (!S.ledger.some(function (l) { return l.id === id; })) putFix(id, m.id, c.why, c.by, c.row, ok);
+    if (L.lastFix(M.ledgerOf(m.id)).id === id) c.un.forEach(undo);   // 취소한 뒤에 다시 확인한 수업은 새 차감 줄이 도로 하나를 더한다
+    delete m.cr; M.putMember(m);
   };
   M.addMember = function (d, packQty, doneQty) {
     var m = {
@@ -122,9 +228,15 @@
       goal: d.goal || '', caution: d.caution || '', memo: d.memo || '', createdAt: Date.now(), consent: null, nextPlan: null
     };
     M.putMember(m);
-    if (packQty > 0) M.addLedger(m.id, 'add', packQty, 'PT ' + packQty + '회 등록');
-    if (packQty > 0 && doneQty > 0) M.addLedger(m.id, 'prior', -Math.min(doneQty, packQty), '이 앱 쓰기 전 ' + Math.min(doneQty, packQty) + '회 진행');
+    M.addPack(m.id, packQty, doneQty);
     return m;
+  };
+  // 횟수를 처음 적는다: 등록한 횟수와, 이 앱을 쓰기 전에 이미 진행한 횟수
+  M.addPack = function (mid, packQty, doneQty) {
+    if (!(packQty > 0)) return;
+    var done = doneQty || 0, at = Date.now();
+    M.addLedger(mid, 'add', packQty, 'PT ' + packQty + '회 등록', '', at);
+    if (done > 0) M.addLedger(mid, 'prior', -done, '이 앱 쓰기 전 ' + done + '회 진행', '', at - 1);   // 함께 적은 두 줄의 차례가 볼 때마다 바뀌지 않게: 내역에서 늘 등록 아래에 온다
   };
   M.deleteMember = function (mid) {
     // 회원을 지우면 저장 서버의 운동일지와 사진·영상도 지운다(지금 못 지우면 적어 두었다가 지운다)
@@ -144,24 +256,29 @@
   // ---- 수업 ----
   M.plannedEnd = function (s) { return s.startAt + ((s.planMin || 50) + (s.extraMin || 0)) * 60000; };
   M.startLesson = function (mid) {
-    var m = M.member(mid), p = M.pack(mid), now = Date.now();
+    var p = M.pack(mid), now = Date.now();
     var s = {
       id: U.uid('s'), memberId: mid, status: 'live', startAt: now, endAt: null,
       planMin: Math.max(1, parseInt(S.set.lessonMin, 10) || 50), extraMin: 0, autoEnd: S.set.autoEnd !== false,
       no: p.used + 1, tot: p.total, trainer: S.set.trainer || '', branch: S.set.branch || '',
-      entries: L.planToEntries(m && m.nextPlan), planFocus: (m && m.nextPlan && m.nextPlan.focus) || '',
+      entries: [],   // 빈 목록으로 시작한다. 지난번에 세운 계획은 참고로만 보여 준다(M.planFor): 일지에는 녹음에서 찾은 운동과 트레이너가 넣은 운동만 들어간다
       tx: [], memos: [], feel: '', pain: '', rec: false,
       coaching: '', cond: '', homework: '', summary: '', high: '', tnote: '', next: null, uncertain: [], edited: {},
-      aiState: '', confirm: null, createdAt: now, updatedAt: now
+      aiState: '', confirm: null, unAt: 0, createdAt: now, updatedAt: now
     };
     M.putSession(s);
+    back(mid);
     return s;
+  };
+  // 이 수업을 하며 참고로 볼 계획(지난번에 세운 것) → { focus, items }. 이 수업이나 더 늦은 수업에서 나온 계획이면 null
+  M.planFor = function (s) {
+    var m = s && !s.imp ? M.member(s.memberId) : null, np = m && m.nextPlan, f = np && np.from ? M.session(np.from) : null;
+    return !np || np.from === s.id || (f && f.startAt > s.startAt) ? null : L.planShow(np);
   };
   M.deleteSession = function (sid) {
     var was = M.session(sid), used = S.ledger.some(function (l) { return l.sessionId === sid && l.type === 'use'; }), put = null;
     if (was && NG.CRM && used) NG.CRM.lesson(was, false);
-    S.ledger.filter(function (l) { return l.sessionId === sid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
-    S.ledger = S.ledger.filter(function (l) { return l.sessionId !== sid; });
+    dropUse(sid);
     S.sessions = S.sessions.filter(function (s) { return s.id !== sid; });
     delete dirty[sid];
     // 확정한 수업, 그리고 확정했다가 다시 고치던 수업(운동일지에 예전 내용이 올라가 있다)을 지우면 운동일지도 새로 올린다. 차감된 수업이면 회차가 바뀐다.
@@ -224,6 +341,7 @@
         ['rid', 'ridSharedAt', 'ridUp', 'ridErr', 'ridOffAt'].forEach(function (k) { if (c[k] === undefined) delete r[k]; else r[k] = c[k]; });
       }
       if (c.noMedia && !r.noMedia && c.noMedia.at > at) r.noMedia = c.noMedia;
+      if (c.cr && c.cr.st === 'wait' && c.cr.row.at > at && !(r.cr && r.cr.row.at >= c.cr.row.at)) r.cr = c.cr;   // 파일을 만든 뒤에 보낸 횟수 요청: 대표의 답을 마저 받는다
     });
   };
   // ---- AI에 보내는 글에서 회원 이름 가리기 ----
@@ -300,10 +418,8 @@
     return true;
   };
   M.unconfirm = function (s) {
-    var had = S.ledger.some(function (l) { return l.sessionId === s.id && l.type === 'use'; });
-    S.ledger.filter(function (l) { return l.sessionId === s.id && l.type === 'use'; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
-    S.ledger = S.ledger.filter(function (l) { return !(l.sessionId === s.id && l.type === 'use'); });
-    s.confirm = null;
+    var had = dropUse(s.id);
+    s.confirm = null; s.unAt = Date.now();   // 취소한 때: 다른 폰의 백업을 합칠 때 확인과 취소 가운데 나중 것을 따른다(logic.js 의 cfFrom)
     M.putSession(s);
     if (had) liveMark(s.memberId);
     if (had && NG.CRM) NG.CRM.lesson(s, false);
@@ -311,7 +427,7 @@
   M.transcript = function (s) {
     return (s.tx || []).slice().sort(function (a, b) { return a.q - b.q; }).map(function (x) { return x.t; }).filter(Boolean).join(' ');
   };
-  // 받아쓴 글 한 구간을 수업에 붙인다. meta(없어도 된다) = { at: 수업 시작부터 그 구간 시작까지(ms), dur: 구간 길이(초), eng: 받아쓴 엔진, turns: 서버가 나눠 준 말 차례 }
+  // 받아쓴 글 한 구간을 수업에 붙인다. meta(없어도 된다) = { at: 수업 시작부터 그 구간 시작까지(ms), dur: 구간 길이(ms), eng: 받아쓴 엔진, turns: 서버가 나눠 준 말 차례 }
   M.addTx = function (sid, seq, text, meta) {
     var s = M.session(sid); if (!s || !text) return;
     var x = { q: seq, t: text };
@@ -543,7 +659,11 @@
     var out = { t: 'm', v: 1, n: m.name, br: (last && last.branch) || S.set.branch || '', tr: (last && last.trainer) || S.set.trainer || '', up: Date.now(), ss: ss };
     // 누적 기록: 진행 회차·등록 횟수는 앱의 회원 화면과 같이 횟수 내역에서, 나머지는 확정한 수업(다시 고치는 수업은 고치기 전 내용)에서
     var st = typeof L.memberStats === 'function' ? L.memberStats(shown.map(function (s) { return reopened(s) ? statSession(s, rowOf(s)) : s; }), 0, M.pack(mid)) : null;
-    if (st) out.st = st;
+    if (st) {
+      out.st = st;
+      var fx = M.ledgerOf(mid).filter(function (l) { return l.type === 'fix' && l.ok; })[0];   // 대표가 승인해서 고친 횟수는 회원에게도 한동안 한 줄로 보인다(log.js)
+      if (fx) st.fx = [fx.ok, fx.was.t, fx.was.u, fx.to.t, fx.to.u];
+    }
     return out;
   };
   // ---- 동의만 철회하고 주소는 끄지 않은 회원의 운동일지 ----
@@ -593,14 +713,17 @@
     r.sm = stayText(r.sm, f.sm); r.cd = stayText(r.cd, f.cd);
     ['cp', 'hw', 'hl'].forEach(function (k) { if (r[k]) r[k] = stay(r[k], f[k]); });
     if (r.np) { r.np = f.np ? { f: stayText(r.np.f, f.np.f), it: stay(r.np.it, f.np.it) } : null; if (r.np && !r.np.it.length && !r.np.f) r.np = null; }
-    r.no = r.no && f.no ? Math.min(r.no, f.no) : null;
   }
   // 지운 것을 page 에서 뺀다. 바뀌었으면(다시 올려야 하면) true
   M.logTrim = function (m) {
     var w = m.consentWas, made = !w.page, pg = w.page = w.page || pageOf(m, w.offAt), was = JSON.stringify(pg);
-    pg.ss = pg.ss.filter(function (x) {
+    pg.ss = pg.ss.filter(function (x, i) {
       var s = M.session(x.s), on = !!s && onPage(s);
-      if (x.u && !(s && deducted(s))) { x.u = 0; pg.h.used = Math.max(0, pg.h.used - 1); }
+      // 차감이 취소된 수업은 회차가 없어지고, 그 뒤에 한 수업들의 회차가 하나씩 당겨진다(ss 는 새것부터다). 그 뒤에 횟수를 고친 것은 여기에 옮기지 않는다
+      if (x.u && !(s && deducted(s))) {
+        x.u = 0; pg.h.used = Math.max(0, pg.h.used - 1); if (x.r) x.r.no = null;
+        pg.ss.slice(0, i).forEach(function (y) { if (y.u && y.r && y.r.no > 1) y.r.no -= 1; });
+      }
       if (on && x.r) trimRow(x, s);
       return on;
     });
@@ -635,5 +758,5 @@
     var ids = S.members.filter(function (m) { return m.sample; }).map(function (m) { return m.id; });
     for (var i = 0; i < ids.length; i++) await M.deleteMember(ids[i]);
   };
-  NG.F = NG.F || {}; NG.F.store = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.store = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

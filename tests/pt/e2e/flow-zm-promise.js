@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ZM) 회원에게 한 약속: 동의서에 업체 이름이 바로 보인다 · 동의 전이거나 원하지 않는 회원은 카메라가 열리지 않는다 · 말로 정리한 것도 서명한 판의 업체로만 간다 ·
-       철회할 때 사진·영상까지 지운다 · 회원 삭제 안내 · 오래된 백업을 가져와도 철회한 동의와 끈 주소가 되살아나지 않는다 · 앱이 모르는 주소도 받은 글로 끈다 */
+       철회할 때 사진·영상까지 지운다 · 회원 자료를 지울 때의 안내 · 오래된 백업을 가져와도 철회한 동의와 끈 주소가 되살아나지 않는다 · 앱이 모르는 주소도 받은 글로 끈다 */
 'use strict';
 const D = require('./data');
 require('./lib').flow('zm-promise', '동의서에 적은 약속과 실제 동작', { mode: 'scribe' }, async (t) => {
@@ -57,7 +57,7 @@ require('./lib').flow('zm-promise', '동의서에 적은 약속과 실제 동작
   const dump = await page.evaluate(async () => JSON.parse(JSON.stringify(await window.NG.DB.exportAll())));
   await t.go('#/member/m_ok'); await t.act('csOff').click(); await t.sheet(/동의/); await inSheet('csOffGo').last().click(); await toast(/동의를 철회했습니다/);
   await t.go('#/member/m_r'); await t.act('liveOff').click(); await t.sheet(/주소/); await inSheet('confirmOk').click(); await toast(/주소를 껐습니다/);
-  await t.go('#/member/m_3'); await t.act('delMember').click(); await t.sheet(/회원 삭제/); ok(/리포트 링크/.test(await sheetText()), '회원 삭제 창에도 리포트 링크 이야기가 있다'); await inSheet('confirmOk').click(); await t.wait(() => !window.NG.M.member('m_3'), null, 5000, '삭제');
+  await t.login(t.server.admin); await t.wipeMember('m_3', (x) => ok(/리포트 링크/.test(x), '회원 자료를 지우는 창에도 리포트 링크 이야기가 있다', x));
   await val((N) => { N.S.members.push({ id: 'm_late', name: '이회원', createdAt: Date.now() }); return N.M.putMember(N.S.members[N.S.members.length - 1]); });
   await t.go('#/settings'); await page.setInputFiles('#imp-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dump)) });
   await t.sheet(/백업 가져오기/); const w = await sheetText(); ok(/이 기기에만 있는 회원 1명은 사라집니다/.test(w) && /이 기기에 없는 회원 1명이 들어옵니다\. 파일을 만든 뒤에 지운 회원이면 다시 지워 주세요/.test(w), '무엇이 사라지고 돌아오는지 알린다', w); await t.shot('3-import');

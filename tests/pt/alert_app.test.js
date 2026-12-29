@@ -29,7 +29,7 @@ const BASE = 'https://app.example/x/pt/';
 /* 한 폰. o: ua, touch, alone(홈 화면 아이콘), perm, push(서버의 판, -1 이면 아직 모름), store(저장해 둔 설정), token, native, inapp, noPush */
 function phone(o) {
   o = Object.assign({ ua: UA.android, touch: 5, alone: false, perm: 'granted', push: 1, token: 'tok-1' }, o);
-  const S = { now: 1766600000000, timers: [], sent: [], log: [], els: {}, shown: [], closed: [], net: 'ok', beacon: true, replies: {}, store: {}, asked: 0, subs: [], unsubs: 0, live: null, made: 0 };
+  const S = { now: 1766600000000, timers: [], sent: [], log: [], els: {}, shown: [], closed: [], net: 'ok', beacon: true, replies: {}, store: {}, asked: 0, subs: [], unsubs: 0, live: null, made: 0, admin: !!o.admin, owns: o.owns === undefined ? 0 : o.owns, cnt: 0, members: [{ id: 'm1' }] };
   if (o.store) S.store.ngpt_alert = JSON.stringify(o.store);
   // 녹음기: 끊긴 동안 공백이 실제 시간만큼 는다(rec.js 의 gapMs 와 같다)
   const rec = { on: false, tap: false, gap: 0, since: 0 };
@@ -79,8 +79,9 @@ function phone(o) {
   box.window = box; vm.createContext(box);
   vm.runInContext(UTIL, box);
   Object.assign(box.NG, {
-    Auth: { token: () => S.token }, M: { live: () => S.live }, ui: { swReg: reg, inapp: !!o.inapp, recSid: null },
-    AI: { pushV: () => (o.push > 0 ? o.push : 0), caps: () => ({ at: o.push < 0 ? 0 : 1 }), capsLoad: async () => { S.asks = (S.asks || 0) + 1; if (S.old) o.push = 0; return {}; } },
+    Auth: { token: () => S.token, isAdmin: () => S.admin && !!S.token }, M: { live: () => S.live }, S: { get members() { return S.members; } }, Cnt: { owns: () => S.owns, sync: async () => { S.cnt++; } }, ui: { swReg: reg, inapp: !!o.inapp, recSid: null },
+    AI: { pushV: () => (o.push > 0 ? o.push : 0), countV: () => (o.push > 0 && o.count !== 0 ? 1 : 0), caps: () => ({ at: o.push < 0 ? 0 : 1 }), capsLoad: async () => { S.asks = (S.asks || 0) + 1; if (S.old) o.push = 0; return {}; } },
+    darkOk: o.dark == null ? undefined : () => o.dark,
     Rec: { native: !!o.native, isOn: () => rec.on, needTap: () => rec.tap, gapMs: () => rec.gap + (rec.since ? S.now - rec.since : 0) }
   });
   S.token = o.token; S.box = box; S.o = o;
@@ -385,6 +386,19 @@ async function lesson(o) {
     ok('시험 알림: 10초 뒤로 부탁하고, 돌아와서 결과를 적는다. 수업 중에는 하지 않는다');
   }
 
+  // ---------- 화면을 꺼도 녹음이 이어지는 것을 앞선 수업에서 본 폰 ----------
+  for (const o of [{}, { ua: UA.iphone, alone: true }]) {
+    const S = await lesson(Object.assign({ dark: 1766500000000 }, o)), first = S.st().run, ops = () => S.sent.map((x) => x.op + (x.why ? ':' + x.why : '')), droid = !o.ua;
+    S.hide(); await S.adv(120000); assert.deepStrictEqual([ops(), S.sent[0].run === first, S.shown.length], [['end'], true, 0], '화면이 꺼졌다고 멈췄다고 하지 않는다. 서버는 쉬게 한다'); assert.notStrictEqual(S.st().run, first, '그 뒤의 일은 새 이름으로 알린다');
+    S.sent = []; S.mute(); await S.adv(7000); assert.deepStrictEqual(ops(), []); await S.adv(60000); assert.deepStrictEqual([ops(), S.sent[0].run === S.st().run, S.shown.length], [['hid:mute'], true, droid ? 1 : 0], '소리가 정말 끊기면 한 번 알린다');
+    S.sent = []; S.unmute(); await S.adv(5000); assert.deepStrictEqual([ops(), S.shown.length], [['end'], 0], '소리가 돌아오면 그 알림을 치우고 다시 지켜본다');
+    S.sent = []; S.show(); await S.adv(21000); assert(S.ops('beat').length >= 2 && S.ops('beat').every((x) => x.st === 'rec' && x.run === S.st().run), '화면이 돌아오면 다시 10초마다 신호를 보낸다'); assert.strictEqual(S.ops('hid').length, 0);
+    S.sent = []; S.hide(); S.fire('pagehide', true); assert.deepStrictEqual(ops(), ['end', 'hid:hide'], '앱이 닫히거나 폰이 앱을 재우면 알린다');
+  }
+  { const C = (dark) => phone({ ua: UA.safari, noPush: true, store: {}, dark }).A.homeCard(); assert(/홈 화면에 추가/.test(C(0))); assert.strictEqual(C(1766500000000), '<div id="alert-home"></div>', '사파리에서 이어지는 것을 본 아이폰에는 홈 화면 앱을 권하지 않는다'); }
+  { const see = (dark) => { const A = phone({ store: ON, dark }).A; return [/끊기면 알림: 켜짐/.test(A.barLine()), /알림이 오지 않을 수 있습니다/.test(A.barLine()), /화면을 끈 동안 폰이 앱을 멈추거나 닫으면/.test(A.setCard())]; }; assert.deepStrictEqual([see(0), see(1766500000000)], [[true, false, false], [true, true, true]], '화면이 꺼진 동안은 서버가 지켜보지 않으므로 알림이 오지 않을 수 있다고 말한다'); }
+  ok('화면을 꺼도 녹음이 이어지는 것을 본 폰: 화면이 꺼질 때는 알리지 않고, 소리가 끊기거나 앱이 닫힐 때 알린다');
+
   // ---------- 화면 ----------
   {
     const all = [], see = (S) => { const h = [S.A.homeCard(), S.A.barLine(), S.A.setCard()]; all.push(...h); return h; };
@@ -415,11 +429,106 @@ async function lesson(o) {
     ok('서비스 워커가 물으면 지금 녹음이 잘 되고 있는지 사실대로 답하고, 알림을 누르면 #rec 로 간다');
   }
 
+  // ---------- 대표에게 온 요청 알림(own) ----------
+  const BOSS = { admin: true, store: { dev: ON.dev } }, OWN = { own: 1, noc: 1, dev: ON.dev }, none = '<div id="alert-ohome"></div>';
+  const boss = (o) => phone(Object.assign({}, BOSS, o)), jobs = (S) => S.sent.map((x) => x.op + (x.own ? ':own' : '')), open = async (S) => { S.A.boot(); await S.adv(10); return S; };
+  {
+    // 누구에게, 어떤 기기에서 권하는가
+    const is = (o, re, why) => { const S = boss(o), h = S.A.ownHome(); assert(re ? re.test(h) : h === none, why + ': ' + h); return S; };
+    is({ perm: 'default' }, /data-act="ownOn">알림 켜기</, '대표 계정, 알림을 받는 기기가 하나도 없다');
+    is({ perm: 'default', admin: false }, null, '트레이너 계정'); is({ perm: 'default', token: '' }, null, '로그인이 풀림'); is({ perm: 'default', owns: 1 }, null, '다른 기기에서 이미 받는다'); is({ perm: 'default', owns: null }, null, '몇 대인지 아직 듣지 못했다');
+    is({ perm: 'default', count: 0 }, null, '승인 길이 없는 서버'); is({ ua: UA.safari, noPush: true, count: 0 }, null, '그런 서버면 켜는 순서도 보이지 않는다'); is({ store: OWN, perm: 'denied', count: 0 }, null, '막혀 있다는 말도'); is({ perm: 'default', push: -1 }, null, '서버의 답을 아직 듣지 못했다'); is({ native: true }, null, '설치형 앱'); is({ perm: 'default', store: { noc: 1 } }, null, '닫아 두었다'); is({ perm: 'denied' }, null, '알림을 막아 둔 기기에는 권하지 않는다'); is({ inapp: true }, null, '카카오톡 안');
+    is({ ua: UA.win, touch: 0, perm: 'default' }, /ownOn/, '컴퓨터에서도 켤 수 있다'); is({ ua: UA.mac, touch: 0, perm: 'default' }, /ownOn/, '맥에서도'); is({ ua: UA.iphone, alone: true, perm: 'default' }, /ownOn/, '아이폰 홈 화면 앱');
+    let S = is({ ua: UA.safari, noPush: true }, /홈 화면에 추가[^]*대표님 계정으로 로그인[^]*첫 화면의 “알림 켜기”[^]*수업은 지금처럼 사파리에서[^]*data-act="ownLater">닫기</, '아이폰 사파리에는 홈 화면에 추가하는 순서'); assert(!/ownOn/.test(S.A.ownHome()));
+    is({ ua: UA.safari163, noPush: true }, null, 'iOS 16.3'); S = boss({ perm: 'default' }); S.live = { id: 's1' }; assert.strictEqual(S.A.ownHome(), none, '수업 중에는 권하지 않는다'); S.live = null;
+    assert.strictEqual(S.A.homeCard(), '<div id="alert-home"></div>', '녹음 끊김 알림의 권유는 겹쳐 내지 않는다'); S.A.ownLater(); assert.deepStrictEqual([S.A.ownHome(), S.st().noc, S.st().own], [none, 1, undefined]); assert(/녹음이 끊기면/.test(S.A.homeCard()));
+    assert(/녹음이 끊기면/.test(phone({ perm: 'default', store: {} }).A.homeCard()), '트레이너에게는 전과 같다');
+    ok('요청 알림: 대표 계정에만, 알림을 받는 기기가 하나도 없을 때 첫 화면에서 권한다. 아이폰 사파리에는 켜는 순서를 보인다');
+  }
+  {
+    const S = boss({ perm: 'default' }); S.els['alert-ohome'] = { outerHTML: '' }; const p = S.A.ownOn();
+    assert.strictEqual(S.log[0], 'ask-permission', '누른 그 자리에서 폰에 먼저 묻는다'); S.answer('granted'); const r = await p;
+    assert.deepStrictEqual([r.ok, r.msg, jobs(S)], [true, '요청 알림을 켰습니다. 시험 알림을 보내 확인하세요.', ['key', 'sub:own']], '녹음 끊김 알림은 켜지 않는다');
+    assert.deepStrictEqual([S.sent[1].own, S.sent[1].os, S.sent[1].app, S.sent[1].sub.endpoint.slice(-1)], [1, 'android', BASE, '1']); assert.deepStrictEqual([S.st().own, S.st().on, S.A.own(), S.cnt], [1, undefined, true, 1], '받는 기기가 몇 대인지 새로 듣는다');
+    assert(/요청 알림을 켰습니다[^]*data-act="ownTest"/.test(S.els['alert-ohome'].outerHTML), '켠 자리에서 시험해 보게 한다'); S.A.ownLater(); assert.strictEqual(S.A.ownHome(), none);
+    S.sent = []; await S.lesson(); await S.adv(30000); S.hide(); await S.adv(9000); S.show(); await S.stop(); assert.deepStrictEqual(S.sent, [], '녹음을 지키는 신호는 나가지 않는다'); assert.strictEqual(S.timers.length, 0);
+    for (const o of [{ admin: false }, { count: 0 }]) { const X = boss(Object.assign({ store: OWN, perm: 'default' }, o)), q = X.A.on(); X.answer('granted'); assert((await q).ok); assert.deepStrictEqual(jobs(X), ['key', 'sub'], '대표가 로그인하지 않았거나 승인 길이 없는 서버면, 녹음 끊김 알림을 켤 때 요청 알림은 적지 않는다'); }
+    const W = boss({ perm: 'default', ua: UA.win, touch: 0 }); const q = W.A.ownOn(); W.answer('granted'); assert((await q).ok); assert.strictEqual(W.sent[1].os, 'pc'); assert.strictEqual(W.A.ownHome(), none, '횟수 관리에서 켰으면 첫 화면에는 아무것도 나오지 않는다');
+    ok('요청 알림 켜기: 서버에 이 기기를 따로 적고, 녹음 끊김 알림은 건드리지 않는다');
+  }
+  {
+    // 폰의 연결은 하나뿐이다: 함께 켠 두 알림은 늘 같은 연결로 적히고, 하나를 꺼도 다른 것은 산다
+    const S = boss({ store: ON }); S.sub = S.mkSub(KEYB); await open(S); S.sent = []; const p = S.A.ownOn(); S.answer('granted'); await p; assert.deepStrictEqual(jobs(S), ['key', 'sub', 'sub:own']); assert.strictEqual(new Set(S.ops('sub').map((x) => x.sub.endpoint)).size, 1);
+    S.sent = []; await S.A.off(); assert.deepStrictEqual([jobs(S), S.unsubs, S.st().on, S.st().own], [['unsub'], 0, 0, 1], '요청 알림이 쓰는 연결은 두고, 녹음 끊김 알림의 등록만 지운다');
+    S.sent = []; await S.A.ownOff(); assert.deepStrictEqual([jobs(S), S.unsubs, S.st().own, S.st().noc], [['unsub:own'], 1, 0, 1], '둘 다 껐으면 연결까지 지운다');
+    const T = boss({ store: Object.assign({}, ON, OWN) }); T.sub = T.mkSub(KEYB); await open(T); assert.deepStrictEqual(jobs(T), ['key', 'sub', 'sub:own'], '앱을 열 때 둘 다 다시 적는다'); T.sent = []; await T.A.ownOff(); assert.deepStrictEqual([jobs(T), T.unsubs, T.st().on], [['unsub:own'], 0, 1]);
+    // 녹음 끊김 알림을 나중에 켜도 요청 알림이 함께 적힌다. 그때 연결을 새로 만들었으면 요청 알림의 옛 등록은 쓸 수 없기 때문이다
+    const U = boss({ store: OWN }); U.sub = U.mkSub([9, 9, 9, 9]); const q = U.A.on(); U.answer('granted'); await q; assert.deepStrictEqual([jobs(U), U.unsubs, new Set(U.ops('sub').map((x) => x.sub.endpoint)).size], [['key', 'sub', 'sub:own'], 1, 1]);
+    ok('두 알림은 폰의 연결 하나를 함께 쓴다: 연결이 바뀌면 둘 다 다시 적고, 하나를 꺼도 다른 것은 그대로다');
+  }
+  {
+    // 한쪽 알림이 거절당한 연결이면 새로 만들어 둘 다 다시 적는다. 같은 거절로 또 만들지 않는다
+    const at = 1766600001000, bad = (own) => (b) => ({ status: 200, j: { ok: 1, last: (b.own === 1) === own ? { st: 410, at, kind: own ? 'cnt' : 'cut' } : { st: 201, at: 5, kind: 'test' } } });
+    for (const own of [true, false]) {
+      const S = boss({ store: Object.assign({}, ON, OWN) }); S.sub = S.mkSub(KEYB); S.replies.sub = bad(own); await open(S);
+      assert.deepStrictEqual([jobs(S), S.ops('sub').map((x) => x.sub.endpoint.slice(-1)).join(''), S.unsubs], [['key', 'sub', 'sub:own', 'sub', 'sub:own'], '1122', 1], own ? '요청' : '녹음 끊김');
+      S.sent = []; await S.A.sync(); assert.deepStrictEqual([S.ops('sub').length, S.unsubs], [2, 1]); assert.strictEqual(/마지막 알림을 보내지 못했습니다\(/.test(S.A.ownCard()), own); assert.strictEqual(/마지막 알림을 보내지 못했습니다\(/.test(S.A.setCard()), !own);
+    }
+    // 한쪽만 서버가 받지 않아도 다른 쪽은 산다
+    const S = boss({ store: Object.assign({}, ON, OWN) }); S.replies.sub = (b) => (b.own ? { status: 501, j: {} } : { status: 200, j: { ok: 1, last: null } }); await open(S); assert(/확인 필요/.test(S.A.ownCard()) && /켜짐/.test(S.A.setCard()) && /켜짐/.test(S.A.barLine())); assert(/warn-t[^]*확인이 필요합니다/.test(S.A.ownLine()));
+    S.replies.sub = (b) => (b.own ? { status: 200, j: { ok: 1, last: null } } : { status: 501, j: {} }); await S.A.sync(); assert(/이 기기에서 받습니다/.test(S.A.ownLine()) && /확인 필요/.test(S.A.setCard()));
+    ok('거절당한 연결은 새로 만들어 두 알림을 다시 적고, 한쪽의 실패가 다른 쪽을 막지 않는다');
+  }
+  {
+    // 계정: 로그아웃하면 등록을 지우되 켠 것은 기억하고, 다른 선생님이 로그인하면 완전히 끈다
+    const S = boss({ store: OWN }); S.sub = S.mkSub(KEYB); await open(S); assert.deepStrictEqual(jobs(S), ['key', 'sub:own']); S.sent = []; S.A.leave(); assert.deepStrictEqual([jobs(S), S.sent[0].via, S.sent[0].t, S.st().own], [['unsub:own'], 'beacon', 'tok-1', 1]);
+    S.sent = []; await open(S); assert.deepStrictEqual([jobs(S), S.unsubs], [['key', 'sub:own'], 0], '대표가 다시 로그인하면 저절로 다시 적힌다');
+    S.sent = []; S.admin = false; await open(S); assert.deepStrictEqual([jobs(S), S.st().own, S.unsubs], [['unsub:own'], 0, 1], '다른 선생님의 폰에는 남기지 않는다'); assert.strictEqual(S.A.ownCard(), '<div id="alert-own" hidden></div>'); assert.strictEqual(S.A.ownLine(), '<div id="alert-oline"></div>'); S.sent = []; await open(S); assert.deepStrictEqual(S.sent, []);
+    const T = boss({ store: Object.assign({}, ON, OWN), admin: false }); T.sub = T.mkSub(KEYB); T.net = 'down'; await open(T); assert.strictEqual(T.st().own, 1, '지우지 못했으면 다음에 다시 한다'); T.net = 'ok'; T.sent = []; await open(T); assert.deepStrictEqual([jobs(T), T.st().own, T.unsubs], [['unsub:own', 'key', 'sub'], 0, 0], '그 선생님의 녹음 끊김 알림은 그대로');
+    const U = boss({ store: OWN, token: '' }); await open(U); assert.deepStrictEqual([U.sent.length, U.st().own], [0, 1], '로그인이 풀렸을 뿐이면 그대로 둔다');
+    const V = boss({ store: { dev: ON.dev }, admin: false, perm: 'default' }); assert(!(await V.A.ownOn()).ok); assert.deepStrictEqual([V.asked, V.sent.length], [0, 0], '트레이너 계정에서는 켤 수 없다');
+    ok('로그아웃하면 이 기기의 등록을 지우고, 대표가 다시 로그인하면 이어지며, 다른 선생님이 로그인하면 끈다');
+  }
+  {
+    // 서버를 옛 판으로 되돌린 동안에는 적지 않고, 다시 올라오면 적는다. 오래 재워 둔 앱도 여섯 시간에 한 번 다시 적는다
+    const S = boss({ store: Object.assign({}, ON, OWN), count: 0 }); await open(S); assert.deepStrictEqual(jobs(S), ['key', 'sub']); assert(/확인 필요[^]*저장 서버가 지금은 알림을 보낼 수 없습니다/.test(S.A.ownCard())); S.o.count = 1; S.sent = []; await S.A.sync(); assert.deepStrictEqual(jobs(S), ['key', 'sub', 'sub:own']);
+    const T = boss({ store: OWN }); await open(T); T.sent = []; T.hide(); await T.freeze(5 * 3600000); T.show(); await T.adv(10); assert.strictEqual(T.sent.length, 0); T.hide(); await T.freeze(2 * 3600000); T.show(); await T.adv(10); assert.deepStrictEqual(jobs(T), ['key', 'sub:own']);
+    ok('서버가 다시 할 수 있게 되면 저절로 적고, 오래 재워 둔 앱은 돌아올 때 다시 적는다');
+  }
+  {
+    const S = boss({ store: OWN, ua: UA.iphone, alone: true }); await open(S); S.sent = []; const r = await S.A.ownTest(); assert.deepStrictEqual([r.ok, S.sent.map((x) => [x.op, x.own, x.wait])], [true, [['test', 1, 10]]]); assert(/지금 화면을 끄세요/.test(S.A.ownCard()) && !/지금 화면을 끄세요/.test(S.A.setCard()));
+    S.replies.sub = { status: 200, j: { ok: 1, last: { st: 201, at: 99, kind: 'test' } } }; await S.adv(15000); assert(/시험 알림을 보냈습니다/.test(S.A.ownCard()));
+    await S.A.ownTest(); S.swSay({ ngpt: 'go', to: '#/counts', test: true }); assert(/시험 알림이 왔습니다\./.test(S.A.ownCard())); S.replies.sub = { status: 200, j: { ok: 1, last: { st: 201, at: 120, kind: 'test' } } }; await S.adv(15000); assert(/시험 알림이 왔습니다\./.test(S.A.ownCard()), '받아서 눌렀으면, 뒤늦게 들은 결과로 바꾸지 않는다');
+    let miss = 1; S.sent = []; S.replies.test = () => ({ status: 200, j: miss-- > 0 ? { ok: 0, st: 0, sub: false } : { ok: 1 } }); assert((await S.A.ownTest()).ok); assert.deepStrictEqual(jobs(S), ['test:own', 'key', 'sub:own', 'test:own'], '서버가 이 기기를 잊었으면 다시 적고 한 번 더');
+    await S.adv(15000); S.net = 'down'; const f = await S.A.ownTest(); assert(!f.ok && /연결하지 못했습니다/.test(f.msg)); S.net = 'ok'; await S.adv(15000); S.live = { id: 's1' }; assert(/수업 중에는/.test((await S.A.ownTest()).msg));
+    const P = boss({ store: OWN, ua: UA.win, touch: 0 }); await open(P); await P.A.ownTest(); assert(/그대로 기다리세요/.test(P.A.ownCard()) && !/화면을 끄세요/.test(P.A.ownCard()));
+    ok('요청 알림의 시험: 10초 뒤로 부탁하고 결과를 그 칸에 적는다');
+  }
+  {
+    const all = [], see = (o) => { const S = boss(o), h = [S.A.ownHome(), S.A.ownCard(), S.A.ownLine()]; all.push(...h); return h; };
+    let h = see({ perm: 'default' }); assert(/이 기기[^]*꺼짐[^]*알림을 받는 기기[^]*없음[^]*data-act="ownOn">켜기</.test(h[1])); assert(/받는 기기가 없습니다/.test(h[2])); h = see({ perm: 'default', owns: 2 }); assert(/>2대</.test(h[1]) && /다른 기기 2대에서 받습니다/.test(h[2])); h = see({ perm: 'default', owns: null }); assert(!/알림을 받는 기기/.test(h[1]) && /꺼져 있습니다/.test(h[2]));
+    h = see({ store: OWN, owns: 1 }); assert(/켜짐[^]*data-act="ownTest"[^]*data-act="ownOff">끄기</.test(h[1]) && !/ownOn/.test(h[1]) && /이 기기에서 받습니다/.test(h[2])); h = see({ store: OWN, perm: 'denied' }); assert(/요청 알림이 막혀 있습니다/.test(h[0]) && /폰이 막고 있음[^]*data-act="ownOff"/.test(h[1]) && !/ownTest/.test(h[1])); h = see({ store: OWN, perm: 'denied', ua: UA.win, touch: 0 }); assert(/브라우저가 막고 있음/.test(h[1]) && !/폰의 알림/.test(h[1]));
+    h = see({ store: OWN, perm: 'default' }); assert(/data-act="ownOn">켜기</.test(h[1]), '폰의 허용이 처음으로 돌아갔으면 다시 켜게 한다'); h = see({ ua: UA.safari, noPush: true }); assert(/사파리 화면에서는 켤 수 없음/.test(h[1]) && /<details open><summary>아이폰에서 켜는 순서/.test(h[1]) && !/ownOn/.test(h[1])); h = see({ push: 0 }); assert(/아직 쓸 수 없음/.test(h[1]));
+    const N = boss({ native: true, store: OWN }); assert.deepStrictEqual([N.A.ownHome(), N.A.ownCard(), N.A.ownLine()], [none, '<div id="alert-own" hidden></div>', '<div id="alert-oline"></div>']);
+    all.forEach((x) => { const t = x.replace(/<[^>]*>/g, ' '); assert(!/[!！]|undefined|NaN|\[object|null/.test(t), t); });
+    // 알림에만 쓰는 홈 화면 앱(회원이 없다)에는 녹음 끊김 알림을 또 권하지 않는다
+    const H = boss({ store: OWN, ua: UA.iphone, alone: true }); H.members = [{ id: 'x', sample: true }]; assert.strictEqual(H.A.homeCard(), '<div id="alert-home"></div>'); H.members.push({ id: 'm1' }); assert(/녹음이 끊기면/.test(H.A.homeCard()));
+    ok('요청 알림의 칸: 이 기기의 상태, 받는 기기 수, 켜는 순서가 상태마다 맞게 나온다');
+  }
+  {
+    // 서비스 워커의 말: 요청이 왔으면 화면을 새로 그리고, 누르면 승인 화면으로 간다. 아무 주소로나 가지는 않는다
+    const S = boss({ store: OWN }); S.swSay({ ngpt: 'cnt' }); assert.strictEqual(S.cnt, 1); S.box.location.hash = '#/log'; S.swSay({ ngpt: 'go', to: '#/counts' }); assert.deepStrictEqual([S.box.location.hash, S.cnt], ['#/counts', 1]); S.swSay({ ngpt: 'go', to: '#/counts' }); assert.strictEqual(S.cnt, 2, '이미 그 화면이면 새로 받기만 한다');
+    S.swSay({ ngpt: 'go', to: '#/settings' }); assert.strictEqual(S.box.location.hash, '#/settings'); for (const to of ['#/member/m1', 'https://evil.example/', '', undefined, '#/counts/x']) S.swSay({ ngpt: 'go', to }); assert.strictEqual(S.box.location.hash, '#/settings');
+    const note = (tag) => ({ tag, close() { S.closed.push(tag); } }); S.shown = [note('own-cnt'), note('own-ai'), note('rec-r1')]; S.A.cntSeen(); await S.adv(0); assert.deepStrictEqual(S.closed, ['own-cnt'], '승인 화면을 열면 떠 있는 요청 알림만 치운다');
+    const T = phone({ store: ON }); T.shown = [note('own-cnt')]; S.closed = []; T.A.cntSeen(); await T.adv(0); assert.deepStrictEqual(S.closed, []);
+    ok('알림을 누르면 승인 화면이 열리고, 그 화면을 보면 떠 있던 요청 알림은 치워진다');
+  }
+
   // ==================== 서비스 워커 ====================
   // wins: [{url, vis, answer(ask 에 대한 답, 없으면 재워 둔 창), focusFail}]
   function worker(o) {
     o = o || {}; const h = {}, W = { shown: [], opened: [], notes: o.notes || [], subs: [], calls: [] };
-    const cl = (o.wins || []).map((w) => ({ url: w.url, visibilityState: w.vis || 'hidden', got: [], focused: 0, async focus() { this.focused++; if (w.focusFail) throw new Error('no'); return this; }, postMessage(d, tr) { this.got.push(d.ngpt); if (d.ngpt === 'ask' && w.answer) tr[0].postMessage(w.answer); if (d.ngpt === 'ask') setTimeout(() => tr[0].close(), 900).unref(); } }));
+    const cl = (o.wins || []).map((w) => ({ url: w.url, visibilityState: w.vis || 'hidden', got: [], focused: 0, async focus() { this.focused++; if (w.focusFail) throw new Error('no'); return this; }, postMessage(d, tr) { this.got.push(d.to ? d.ngpt + ' ' + d.to : d.ngpt); if (d.ngpt === 'ask' && w.answer) tr[0].postMessage(w.answer); if (d.ngpt === 'ask') setTimeout(() => tr[0].close(), 900).unref(); } }));
     const self = {
       addEventListener: (t, f) => { h[t] = f; }, location: { origin: 'https://app.example' }, skipWaiting() { }, navigator: { userAgent: o.ua || UA.android },
       clients: { matchAll: async (q) => { assert.strictEqual(q.includeUncontrolled, true); return cl.slice(); }, openWindow: async (u) => { W.opened.push(u); } },
@@ -468,6 +577,17 @@ async function lesson(o) {
     W = await click({ wins: [{ url: BASE, vis: 'hidden', focusFail: true }] }, { url: BASE + '#rec', kind: 'cut' }); assert.deepStrictEqual(W.opened, [BASE + '#rec']);
     W = await click({ wins: [{ url: BASE + '#/settings', vis: 'visible', answer: { run: false } }] }, { url: BASE + '#rec', kind: 'test' }); assert.deepStrictEqual([W.cl[0].focused, W.cl[0].got], [1, []], '시험 알림을 누르면 보던 설정 화면에 그대로 있다');
     ok('알림을 누르면 녹음하던 창으로 가고, 없으면 이 앱 안의 주소만 새로 연다');
+  }
+  {
+    // 대표에게 온 요청: 화면을 보고 있어도 치우지 않고, 열려 있는 창을 새로 그리게 하고, 누르면 그 화면으로 간다
+    const own = (o, kind) => ({ web_push: 8030, notification: Object.assign({ title: '횟수 승인 요청', body: '누르면 승인 화면이 열립니다.', navigate: BASE + '#/counts', tag: 'own-cnt', lang: 'ko' }, o), kind: kind || 'cnt' }), app = (o) => Object.assign({ url: BASE + '#/' }, o);
+    let W = worker({ wins: [app({ vis: 'visible', answer: { run: true, fine: true } }), app({ vis: 'hidden' })] }); await W.push(own()); let x = W.shown[0]; assert.deepStrictEqual([x.title, x.tag, x.o.renotify, !!x.o.silent, !!x.o.requireInteraction, x.closed, x.data], ['횟수 승인 요청', 'own-cnt', true, false, false, false, { kind: 'cnt', url: BASE + '#/counts' }]); assert.deepStrictEqual(W.cl.map((c) => c.got), [['cnt'], ['cnt']]);
+    W = worker(); await W.push(own({ silent: true, title: '횟수 승인 요청 2건' })); x = W.shown[0]; assert.deepStrictEqual([x.title, x.o.silent, x.o.renotify], ['횟수 승인 요청 2건', true, false], '아직 열어 보지 않은 알림에 건수만 더한 것은 소리 없이 바꾼다');
+    W = worker({ wins: [app({ vis: 'visible', answer: { fine: true } })] }); await W.push(own({ tag: 'own-ai', navigate: BASE + '#/settings' }, 'ai')); assert.deepStrictEqual([W.shown[0].closed, W.cl[0].got], [false, []]);
+    const click = async (o, tag, url, kind) => { const V = worker(o); await V.fire('notificationclick', { notification: { tag, data: { url, kind }, close() { } } }); return V; };
+    W = await click({}, 'own-cnt', BASE + '#/counts', 'cnt'); assert.deepStrictEqual(W.opened, [BASE + '#/counts'], '열린 창이 없으면 승인 화면으로 연다'); W = await click({ wins: [app({ vis: 'hidden' })] }, 'own-cnt', BASE + '#/counts', 'cnt'); assert.deepStrictEqual([W.opened, W.cl[0].focused, W.cl[0].got], [[], 1, ['go #/counts']]);
+    W = await click({ wins: [app({ vis: 'hidden' })] }, 'own-test', BASE + '#/counts', 'test'); assert.deepStrictEqual(W.cl[0].got, ['go #/counts'], '시험 알림도 진짜처럼'); W = await click({}, 'own-cnt', 'https://evil.example/#/counts', 'cnt'); assert.deepStrictEqual(W.opened, [BASE + '#rec']);
+    ok('서비스 워커: 요청 알림은 화면을 보고 있어도 띄우고, 누르면 승인 화면으로 간다');
   }
   {
     const key = new Uint8Array(KEYB).buffer; let W = worker({ wins: [{ url: BASE, vis: 'visible' }] });

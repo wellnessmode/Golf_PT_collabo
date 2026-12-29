@@ -5,6 +5,8 @@ import UIKit
 enum Phone {
     static let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+    /// 만든 때(ms). TestFlight 로 깐 판만: 90일이 지나면 열리지 않는다. 앱스토어 판과 시험판은 nil
+    static let built: Double? = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? (Bundle.main.object(forInfoDictionaryKey: "NGBuilt") as? NSNumber).map { $0.doubleValue * 1000 } : nil
     static var model: String { var u = utsname(); uname(&u); return withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
 
     static var mic: String {
@@ -40,6 +42,7 @@ enum Phone {
                                         "mic": mic, "notif": notif, "bat": ""]
                 if let w = watch() { i["watch"] = w.isEmpty ? NSNull() : w }
                 if let f = room { i["free"] = f }
+                if let b = built { i["built"] = b }
                 done(i)
             }
             func got() { left -= 1; if left == 0 { answer() } }

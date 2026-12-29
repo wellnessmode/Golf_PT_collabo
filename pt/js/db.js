@@ -39,11 +39,20 @@
     p.then(end, end);
     return p;
   }
-  function connect() {
+  // iOS 26.4 까지: 폰이 웹 엔진의 저장 프로세스를 끄면, 살아 있는 이 문서의 indexedDB 는 앱을 다시 열 때까지 열리지 않는다(WebKit 309386). 새 문서의 것은 열린다: 보이지 않는 빈 틀 하나를 두고 그 안의 것을 쓴다
+  var _idb = null, _frame = null;
+  function other() {
+    try {
+      var d = g.document, f = d.createElement('iframe'), i; f.hidden = true; d.documentElement.appendChild(f); i = f.contentWindow.indexedDB;
+      if (_frame) _frame.remove(); _frame = f; _idb = i || null;
+    } catch (e) { }
+  }
+  // two: 새 문서의 것으로 한 번 더 해 보는 참이다
+  function connect(two) {
     return new Promise(function (res, rej) {
       var rq;
       setTimeout(function () { rej(new Error('저장소가 열리지 않습니다')); }, OPEN_MS);   // 폰이 끝내 답하지 않으면 다음에 다시 해 본다
-      try { rq = g.indexedDB.open(DB_NAME, VER); } catch (e) { rej(e); return; }
+      try { rq = (_idb || g.indexedDB).open(DB_NAME, VER); } catch (e) { rej(e); return; }
       rq.onupgradeneeded = function () {
         var d = rq.result;
         if (!d.objectStoreNames.contains('members')) d.createObjectStore('members', { keyPath: 'id' });
@@ -60,7 +69,7 @@
         d.onclose = function () { drop(d); };   // 폰이 연결을 끊었다: 다음에 쓸 때 다시 맺는다
         res(d);
       };
-      rq.onerror = function () { rej(rq.error || new Error('idb')); };
+      rq.onerror = function () { if (_was && !two) { other(); connect(true).then(res, rej); return; } rej(rq.error || new Error('idb')); };   // 한 번 열렸던 저장소다
       rq.onblocked = function () { rej(new Error('blocked')); };
     });
   }
@@ -71,14 +80,17 @@
       function no(e) { clearTimeout(w); rej(e); }
       try { t = d.transaction(store, mode); } catch (e) { e = e || new Error('tx'); try { e._again = e.name !== 'NotFoundError'; } catch (x) { } no(e); return; }
       try { out = fn(t.objectStore(store)); } catch (e2) { try { e2._never = /^(DataError|DataCloneError)$/.test(e2.name); } catch (x) { } no(e2); return; }
-      if (mode === 'readwrite') w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, ms || WRITE_MS);
+      if (mode === 'readwrite') {
+        if (t.commit) { try { t.commit(); } catch (e3) { } }   // 더 쓸 것이 없다고 바로 알린다: 누르자마자 앱을 닫아도 이 한 건이 남는다(알리지 않으면 화면이 답을 받은 뒤에야 끝난다)
+        w = setTimeout(function () { drop(d); no(new Error('저장이 끝나지 않습니다')); }, ms || WRITE_MS);
+      }
       // 읽기도 끝없이 기다리지 않는다: 답이 없으면 그 연결을 버리고 새로 맺어 한 번 더 읽는다(그래도 없으면 실패로 알린다)
       else w = setTimeout(function () { var e = new Error('저장소가 답하지 않습니다'); e._again = true; drop(d); no(e); }, ms || GET_MS);
       t.oncomplete = function () { clearTimeout(w); res(out && typeof out === 'object' && 'result' in out ? out.result : out); };
       t.onerror = t.onabort = function () {
-        var e = t.error || new Error('tx');
+        var e = t.error; if (!e) { try { e = out.error; } catch (x0) { } } e = e || new Error('tx');   // 사파리는 까닭을 요청(out)에만 적어 둔다
         // 연결이 끊겨 멈춘 것이면 다시 맺어 볼 만하다(공간 부족 등은 다시 해도 같다)
-        try { if (!t.error || /^(UnknownError|InvalidStateError|AbortError)$/.test(e.name)) e._again = true; } catch (x) { }
+        try { if (/^(Error|UnknownError|InvalidStateError|AbortError)$/.test(e.name)) e._again = true; } catch (x) { }
         no(e);
       };
     });
@@ -166,35 +178,36 @@
     });
   }
 
-  // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함)
-  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ'];
+  // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함), 횟수 승인에서 아직 보내지 못한 것
+  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ', 'dark', 'cnt', 'cntQ'];
   // 저장소를 통째로 바꾼다. data = { 저장소: [줄…] }. 한 번에 묶어 쓰므로, 도중에 꺼지거나 공간이 모자라면 예전 자료가 그대로 남는다.
   // 백업을 가져오거나 자료를 지워도 이 기기의 값(DEVICE_KV)은 그대로 둔다(오늘 사용량의 한도를 되돌리는 길이 되지 않게).
   // del = { 저장소: [번호…] } 를 주면 비우지 않고, 그 줄만 지우고 data 를 더한다(백업 합치기).
-  async function swap(data, del) {
+  async function swap(data, del, stay) {   // stay: 남길 kv 줄인가(아직 올리지 못한 사진)
     var names = Object.keys(data); if (frozen || !names.length) return;
+    function ours(k) { k = String(k); return DEVICE_KV.indexOf(k) >= 0 || !!(stay && stay(k)); }
     await DB.open();
     if (_mem) {
       names.forEach(function (n) {
-        var m = _mem[n], keep = n === 'kv' ? DEVICE_KV.map(function (k) { return m.get(k); }).filter(Boolean) : [];
-        if (del) (del[n] || []).forEach(function (k) { m.delete(k); }); else m.clear();
-        data[n].concat(del ? [] : keep).forEach(function (o) { m.set(keyOf(n, o), o); });
+        var m = _mem[n];
+        (del ? del[n] || [] : Array.from(m.keys()).filter(function (k) { return n !== 'kv' || !ours(k); })).forEach(function (k) { m.delete(k); });
+        data[n].forEach(function (o) { m.set(keyOf(n, o), o); });
       });
       return;
     }
     var d = await open(); if (del) names.forEach(function (n) { data[n].forEach(function (o) { stamp(n, o); }); });
-    try { await swapOn(d, names, data, del); }
-    catch (e) { if (!e || !e._again) throw e; drop(d); await swapOn(await open(), names, data, del); }
+    try { await swapOn(d, names, data, del, ours); }
+    catch (e) { if (!e || !e._again) throw e; drop(d); await swapOn(await open(), names, data, del, ours); }
     tellData(del ? [].concat.apply([], names.map(function (n) { return (del[n] || []).map(function (k) { return [n, k, true]; }).concat(data[n].map(function (o) { return [n, keyOf(n, o), false, o]; })); })) : null);
     if (del) {   // 방금 쓴 줄의 못 쓴 옛것만 버린다
       names.forEach(function (n) { data[n].map(function (o) { return keyOf(n, o); }).concat(del[n] || []).forEach(function (k) { delete todo[n + ' ' + k]; delete newest[n + ' ' + k]; }); });
       tell(); return;
     }
     // 바꾸기 전 자료의 못 쓴 줄은 버린다(되살아나지 않게)
-    [todo, newest].forEach(function (l) { Object.keys(l).forEach(function (id) { var n = id.split(' ')[0]; if (data[n] && !(n === 'kv' && DEVICE_KV.indexOf(id.slice(3)) >= 0)) delete l[id]; }); });
+    [todo, newest].forEach(function (l) { Object.keys(l).forEach(function (id) { var n = id.split(' ')[0]; if (data[n] && !(n === 'kv' && ours(id.slice(3)))) delete l[id]; }); });
     tell();
   }
-  function swapOn(d, names, data, del) {
+  function swapOn(d, names, data, del, ours) {
     return new Promise(function (res, rej) {
       var t, err = null, w = null;
       try { t = d.transaction(names, 'readwrite'); } catch (e) { e = e || new Error('tx'); try { e._again = true; } catch (x) { } rej(e); return; }
@@ -202,14 +215,13 @@
       w = setTimeout(function () { stop(new Error('저장이 끝나지 않습니다')); }, ALL_MS);
       t.oncomplete = function () { clearTimeout(w); res(); };
       t.onerror = t.onabort = function () { clearTimeout(w); rej(err || t.error || new Error('tx')); };
-      function fill(n, keep) {
-        try { var st = t.objectStore(n); if (del) (del[n] || []).forEach(function (k) { st.delete(k); }); else st.clear(); data[n].concat(keep).forEach(function (o) { st.put(o); }); } catch (e) { stop(e); }
+      function fill(n, keys) {   // keys: 그 저장소의 모든 이름(골라 지울 때)
+        try { var st = t.objectStore(n); if (del) (del[n] || []).forEach(function (k) { st.delete(k); }); else if (keys) keys.forEach(function (k) { if (!ours(k)) st.delete(k); }); else st.clear(); data[n].forEach(function (o) { st.put(o); }); } catch (e) { stop(e); }
       }
       try {
         names.forEach(function (n) {
-          if (n !== 'kv' || del) { fill(n, []); return; }
-          var keep = [], left = DEVICE_KV.length;
-          DEVICE_KV.forEach(function (k) { var q = t.objectStore('kv').get(k); q.onsuccess = function () { if (q.result) keep.push(q.result); if (!--left) fill('kv', keep); }; });
+          if (n !== 'kv' || del) { fill(n); return; }
+          var q = t.objectStore('kv').getAllKeys(); q.onsuccess = function () { fill('kv', q.result); };
         });
       } catch (e) { stop(e); }
     });
@@ -220,12 +232,24 @@
     pend.forEach(function (e) { rows = rows.filter(function (r) { return keyOf(s, r) !== e.k; }); if (!e.del) rows.push(e.o); });
     return rows;
   }
+  // 이 파일을 정말 읽을 수 있는가. 폰이 웹 엔진의 저장 프로세스를 끄면 들고 있던 파일은 오류도 없이 빈 것이 된다. 8초 동안 답이 없어도 읽지 못한 것으로 본다
+  async function alive(b) {
+    var w = null;
+    try { return !!(b && (!b.slice || !b.arrayBuffer || (await Promise.race([b.slice(0, 1).arrayBuffer(), new Promise(function (r) { w = setTimeout(function () { r({}); }, GET_MS); })])).byteLength)); }
+    catch (e) { return false; } finally { clearTimeout(w); }
+  }
+  // 저장소에 넣기 전의 파일은 웹 엔진의 저장 프로세스 안에만 있다: 그사이 폰이 그것을 끄면 넣던 것도 들고 있던 것도 함께 사라진다. 들어갈 때까지 내용을 따로 들고 있다가 파일을 다시 만든다(again)
+  function hold(b) {
+    var raw = null;
+    if (b && b.arrayBuffer) b.arrayBuffer().then(function (x) { if (x.byteLength === b.size) raw = x; }, function () { });
+    return { again: function () { return raw && raw.byteLength ? new Blob([raw], { type: b.type }) : null; } };
+  }
   var DB = NG.DB = {
     memOnly: false, failing: false, full: false, frozen: false, onWrite: null, onData: null,   // failing: 아직 저장하지 못한 것이 있다 · full: 폰 공간이 모자라서 · frozen: 다른 창이 이어받았다
     open: function () { return open().then(function () { return true; }, function () { return false; }); },
     get: function (s, id) { return tx(s, 'readonly', function (st) { return st.get(id); }); },
     all: function (s) { return tx(s, 'readonly', function (st) { return st.getAll(); }, LIST_MS).then(function (r) { return r || []; }); },
-    fresh: fresh,
+    fresh: fresh, alive: alive, hold: hold,
     put: function (s, o) { if (held(s)) return Promise.resolve(); return write({ s: s, k: o ? keyOf(s, o) : '', o: o }); },
     del: function (s, id) { if (frozen) return Promise.resolve(); return write({ s: s, k: id, del: true }); },
     freeze: function () { frozen = DB.frozen = true; clearTimeout(tryT); tryT = null; todo = {}; newest = {}; tell(); },
@@ -254,17 +278,17 @@
       out.data.kv = out.data.kv.filter(function (r) { return r && DEVICE_KV.indexOf(r.key) < 0 && !/^mq:/.test(String(r.key)); });
       return out;
     },
-    importAll: async function (dump) {
+    importAll: async function (dump, stay) {
       if (!dump || dump.app !== 'ngpt' || !dump.data) throw new Error('이 앱의 백업 파일이 아닙니다');
       var names = ['members', 'sessions', 'inbody', 'ledger', 'kv'];
       var data = {};
-      names.forEach(function (n) { if (Array.isArray(dump.data[n])) data[n] = dump.data[n].filter(function (r) { return r && keyOf(n, r) != null && !(n === 'kv' && DEVICE_KV.indexOf(r.key) >= 0); }); });
-      await swap(data);
+      names.forEach(function (n) { if (Array.isArray(dump.data[n])) data[n] = dump.data[n].filter(function (r) { return r && keyOf(n, r) != null && !(n === 'kv' && (DEVICE_KV.indexOf(r.key) >= 0 || /^mq:/.test(String(r.key)))); }); });
+      await swap(data, null, stay);
       return true;
     },
     // 여러 저장소에 한 번에 더하고 지운다: 모두 저장되거나 하나도 저장되지 않는다
     merge: function (put, del) { return swap(put, del || {}); },
     wipe: function () { var data = {}; STORES.forEach(function (n) { data[n] = []; }); return swap(data); }
   };
-  NG.F = NG.F || {}; NG.F.db = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.db = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

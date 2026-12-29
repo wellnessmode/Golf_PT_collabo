@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* ZF) 서버 안내문(worker/PT-2.0-서버-올리기.md) 4번의 2·3을 적힌 그대로 따라 한다:
  *   연결 확인의 "새 AI 모델" 줄 → 샘플 회원 불러오기 → 샘플 일지 → AI로 정리 → 어느 모델이 정리했는지 보기 → 샘플 회원 지우기.
- * 새 모델이 정리한 때, 잠깐 붐벼 예전 모델이 정리한 때(다시 정리로 돌아온다), 새 모델이 요청을 거절하는 때가 화면에서 갈리고 이유가 보여야 한다. 진짜 회원은 그대로다.
+ * 새 모델이 정리한 때, 잠깐 붐빈 때(저절로 다시 한다), 새 모델이 요청을 거절하는 때가 화면에서 갈리고 이유가 보여야 한다. 어느 때도 예전 모델이 대신 정리하지 않는다. 진짜 회원은 그대로다.
  * AI 전용 서버는 마지막으로 확인한 실제 상태대로 비어 있다(aiHost down). */
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -66,16 +66,17 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   eq([await again().textContent(), await again().evaluate((e) => e.classList.contains('primary'))], ['다시 정리', false], '잘 정리됐으면 다시 정리 단추는 앞에 나서지 않는다');
   await t.shot('1-new');
 
-  step('그 순간만 붐볐다면: 이유가 보이고, 다시 정리를 누르면 새 모델이 정리한다');
-  const n = c.length; t.okNet.push(['/claude', 529]); t.script.v2Fail = BUSY; st = await run(sid);
-  ok(/AI 정리 완료.*기존 모델 · Haiku 4\.5/.test(st) && says(3, '`기존 모델 · Haiku 4.5`'), '예전 모델이 정리했으면 안내문대로 보인다', st);
-  ok(/새 AI 모델이 답하지 못해 기존 모델로 정리했습니다\. “다시 정리”를 누르면 새 모델로 다시 해 봅니다\.\s*이유: AI 서버 오류 529: Overloaded/.test(st) && says(3, '`이유:`') && says(3, '**다시 정리**'), '이유와 다음에 할 일이 보인다', st);
-  eq([await again().textContent(), await again().evaluate((e) => e.classList.contains('primary'))], ['다시 정리', true], '다시 정리 단추가 앞에 나선다');
-  eq((await t.s(sid)).ai2.fell, 'AI 서버 오류 529: Overloaded', '이유가 일지에 남아 앱을 다시 열어도 보인다'); await t.shot('2-busy');
+  step('그 순간만 붐볐다면: 예전 모델이 대신 정리하지 않고, 이유를 보이며 기다렸다가 스스로 다시 한다');
+  const n = c.length; t.okNet.push(['/claude', 529]); t.script.v2Fail = BUSY;
+  // 정리가 끝나지 못한 뒤의 AI 정리 칸(기다림 또는 실패)
+  const stop = async (want) => { await again().click(); await t.wait((a) => { const s = window.NG.M.session(a[0]), x = (document.querySelector('#ai-st') || {}).textContent || ''; return s.aiState === a[1] && !/AI가 일지를 정리하는 중/.test(x); }, [sid, want], 30000, '정리가 멈춘 줄(' + want + ')'); return card(); };
+  const kept = JSON.stringify((await t.s(sid)).ai2); st = await stop('wait');
+  ok(/AI 서버가 붐벼 정리를 마치지 못했습니다\. 잠시 뒤 자동으로 다시 시도합니다/.test(st) && /이유: AI 서버 오류 529: Overloaded/.test(st) && says(3, '`AI 서버가 붐벼 정리를 마치지 못했습니다`') && says(3, '`이유:`'), '왜 기다리는지와 이유가 안내문대로 보인다', st);
+  eq([await again().textContent(), says(3, '**지금 다시 시도**'), JSON.stringify((await t.s(sid)).ai2) === kept], ['지금 다시 시도', true, true], '기다리지 않고 바로 누를 수도 있다. 앞서 정리한 내용은 그대로 남아 있다'); await t.shot('2-busy');
   delete t.script.v2Fail; st = await run(sid);
-  ok(/Opus 5\.6/.test(st) && !/기존 모델|이유:/.test(st), '곧바로 다시 정리하면 새 모델이 정리하고 이유가 사라진다', st);
+  ok(/Opus 5\.6/.test(st) && !/기존 모델|이유:/.test(st), '붐빔이 풀리면 새 모델이 정리하고 이유가 사라진다', st);
   const sent = t.aiCalls('organize').slice(n).map((r) => r.json.model.replace('claude-', '') + ' ' + r.status).filter((x, i, l) => !/ 0$/.test(x) || x !== l[i - 1]);   // 끊긴 연결은 브라우저가 스스로 한 번 더 보내기도 한다
-  eq(sent, ['opus-5-6 529', 'opus-5-6 0', 'sonnet-5-6 529', 'haiku-4-5 200', 'opus-5-6 200'], '보낸 요청: 붐빔 → 빈 AI 전용 서버 → Sonnet 도 붐빔 → 예전 모델, 다시 정리는 새 모델로 한 번에');
+  eq(sent, ['opus-5-6 529', 'opus-5-6 0', 'sonnet-5-6 529', 'opus-5-6 200'], '보낸 요청: 붐빔 → 빈 AI 전용 서버 → Sonnet 도 붐빔 → (다시) 새 모델이 한 번에. 예전 모델에는 묻지 않았다');
 
   step('고른 모델만 붐볐다면: Sonnet 이 대신 정리하고, 예전 모델로 내려가지 않는다');
   const n2 = t.aiCalls('organize').length; t.script.v2Fail = Object.assign({ only: 'opus' }, BUSY); st = await run(sid); delete t.script.v2Fail;
@@ -87,24 +88,35 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
 
   step('새 모델이 이 요청을 거절한다면: 다시 정리해도 같고, 연결 확인에도 드러난다');
   t.okNet.push(['/claude', 400]); t.script.v2Fail = NO;
-  for (let i = 0; i < 2; i++) { st = await run(sid); ok(/기존 모델 · Haiku 4\.5/.test(st) && /이유: AI 서버 오류 400: 모의 서버: 답 형식을 받지 않음/.test(st), '이유가 보인다(' + (i + 1) + '번째)', st); }
+  for (let i = 0; i < 2; i++) { st = await stop('fail'); ok(/AI 정리 실패: AI 서버 오류 400: 모의 서버: 답 형식을 받지 않음/.test(st) && /앞서 AI가 정리한 내용은 그대로 두었습니다/.test(st) && says(3, '`AI 정리 실패`'), '이유가 보인다(' + (i + 1) + '번째)', st); }
+  eq([await again().textContent(), await again().evaluate((e) => e.classList.contains('primary')), says(3, '**다시 시도**')], ['다시 시도', true, true], '다시 시도 단추가 앞에 나선다');
   await t.shot('3-refused');
   st = await check(); ok(st === '새 AI 모델새 모델이 답하지 못했습니다(AI 서버 오류 400: 모의 서버: 답 형식을 받지 않음)' && says(2, '`새 모델이 답하지 못했습니다(…)`'), '연결 확인도 같은 이유를 보인다', st);
   delete t.script.v2Fail;
 
+  delete t.script.v2Fail; await t.go('#/review/' + encodeURIComponent(sid)); await page.waitForSelector('#ai-st [data-act="reorganize"]'); st = await run(sid);
+
   step('이유마다 할 일이 다르다: 한도는 풀린 뒤에, 로그인이나 서버 설정은 먼저 고친 뒤에 누른다');
-  const tell = (fell) => page.evaluate(([id, f]) => { const s = JSON.parse(JSON.stringify(window.NG.M.session(id))); s.ai2.fell = f; const d = document.createElement('div'); d.innerHTML = window.NG.V.aiStateHtml(s); return [d.textContent.replace(/\s+/g, ' '), !!d.querySelector('[data-act="reorganize"].primary')]; }, [sid, fell]);
-  for (const f of ['오늘 AI 서버 한도를 넘었습니다(429). 한국시간 자정에 풀립니다', '서버의 하루 요청 한도를 넘었습니다(429). 한국시간 아침 9시에 풀립니다']) { const [x, on] = await tell(f); ok(/한도가 풀린 뒤에 “다시 정리”를 누르면/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '한도: ' + f, x); }
-  for (const f of ['AI 서버 인증 실패(401)', '저장 서버가 이 모델을 받지 않습니다(400). 서버 설정 PT_AI_MODELS 에 없는 모델이거나 앱 로그인이 풀린 것입니다']) { const [x, on] = await tell(f); ok(/로그아웃했다가 다시 로그인한 뒤 “다시 정리”를 눌러 주세요/.test(x) && /서버 설정을 확인/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '로그인·서버 설정: ' + f, x); }
-  for (const f of ['AI 사용료의 이번 달 한도를 다 썼습니다(429). 대표가 Claude Console 에서 한도를 올리거나, 한도가 풀리는 날까지 기다려야 합니다', 'AI 사용료의 잔액이 부족하거나 결제가 되지 않았습니다(400). 대표가 Claude Console 의 Billing 화면에서 확인해야 합니다']) { const [x, on] = await tell(f); ok(/사용료 문제가 풀린 뒤에 “다시 정리”를 누르면/.test(x) && x.indexOf('이유: ' + f) > 0 && !on, '사용료: ' + f.slice(0, 24), x); }
-  { const [x, on] = await tell('AI 서버 오류 529: Overloaded'); ok(/“다시 정리”를 누르면 새 모델로 다시 해 봅니다/.test(x) && !/한도|로그아웃/.test(x) && on, '잠깐 붐빈 것이면 바로 누른다', x); }
+  // 이번 앱의 실패한 줄(fail)과, 2.2.0 까지의 앱이 예전 모델로 정리해 둔 일지의 줄(old)
+  const tell = (why) => page.evaluate(([id, f]) => [{ aiState: 'fail', aiErr: f }, { aiState: 'ok', ai2: { mode: 'legacy', model: 'claude-haiku-4-5', fell: f } }].map((o) => { const s = Object.assign(JSON.parse(JSON.stringify(window.NG.M.session(id))), o), d = document.createElement('div'); d.innerHTML = window.NG.V.aiStateHtml(s); return [d.textContent.replace(/\s+/g, ' '), !!d.querySelector('[data-act="reorganize"].primary')]; }), [sid, why]);
+  const both = async (why, todo, press, what) => {
+    const [[a, onA], [b, onB]] = await tell(why);
+    ok(a.indexOf('AI 정리 실패: ' + why) >= 0 && (!todo || a.indexOf(todo.replace('#', '다시 시도')) > 0) && onA, what + '(실패한 줄)', a);
+    ok(/기존 모델로 정리했습니다\. 하지 않은 운동이 들어 있을 수 있습니다/.test(b) && b.indexOf('이유: ' + why) > 0 && b.indexOf(todo ? todo.replace('#', '다시 정리') : '“다시 정리”를 누르면 새 모델이 다시 정리합니다') > 0 && onB === press, what + '(예전 앱이 정리해 둔 줄)', b);
+  };
+  for (const f of ['오늘 AI 서버 한도를 넘었습니다(429). 한국시간 자정에 풀립니다', '서버의 하루 요청 한도를 넘었습니다(429). 한국시간 아침 9시에 풀립니다']) await both(f, '한도가 풀린 뒤에 “#”를 눌러 주세요', false, '한도: ' + f.slice(0, 16));
+  for (const f of ['AI 서버 인증 실패(401)', '저장 서버가 이 모델을 받지 않습니다(400). 서버 설정 PT_AI_MODELS 에 없는 모델이거나 앱 로그인이 풀린 것입니다']) await both(f, '로그아웃했다가 다시 로그인한 뒤에 “#”를 눌러 주세요. 그래도 같으면 서버 설정을 확인해야 합니다', false, '로그인·서버 설정: ' + f.slice(0, 16));
+  for (const f of ['AI 사용료의 이번 달 한도를 다 썼습니다(429). 대표가 Claude Console 에서 한도를 올리거나, 한도가 풀리는 날까지 기다려야 합니다', 'AI 사용료의 잔액이 부족하거나 결제가 되지 않았습니다(400). 대표가 Claude Console 의 Billing 화면에서 확인해야 합니다']) await both(f, '사용료 문제가 풀린 뒤에 “#”를 눌러 주세요', false, '사용료: ' + f.slice(0, 24));
+  await both('AI 서버 오류 529: Overloaded', '', true, '잠깐 붐빈 것이면 바로 누른다');
+  for (const f of ['AI 서버와 연결이 끊겼습니다', '저장 서버에 연결하지 못했습니다', 'AI 서버가 답하지 않습니다(응답 시간 초과)']) { const [[x]] = await tell(f); ok(/인터넷이 되는 곳에서 이 화면을 켜 둔 채 “다시 시도”를 눌러 주세요/.test(x), '끊긴 연결: ' + f, x); }
+  { const [[x], [y]] = await tell('AI 서버 오류 529: Overloaded'); ok(!/한도|로그아웃|인터넷이 되는/.test(x + y), '붐빈 때에는 다른 할 일을 적지 않는다', [x, y]); }
 
   { const seen = await page.evaluate((id) => { const V = window.NG.V, f = (o, late) => { const s = JSON.parse(JSON.stringify(window.NG.M.session(id))), d = document.createElement('div'); Object.assign(s.ai2, o); s.aiLate = late; d.innerHTML = V.aiStateHtml(s); return [/이유:/.test(d.textContent), /받아쓴 글이 더 도착했습니다/.test(d.textContent), !!d.querySelector('[data-act="reorganize"].primary'), d.querySelectorAll('b, i').length, d.textContent.indexOf('<b>') >= 0]; };
     return [f({ mode: 'v2', model: 'claude-opus-5-6', fell: '지난번 이유' }), f({ mode: 'legacy', fell: '' }, true), f({ mode: 'legacy', fell: '서버의 말 <b>굵게</b>' })]; }, sid);
     eq(seen, [[false, false, false, 0, false], [false, true, true, 0, false], [true, false, true, 0, true]], '새 모델이 정리한 일지에는 이유가 없다 · 글이 더 오면 다시 정리가 앞에 나선다 · 서버가 보낸 글은 글자 그대로 보인다'); }
 
   step('확정한 일지에는 다시 정리하라는 말이 없다(누를 단추가 없으므로)');
-  const html = await page.evaluate((id) => { const s = Object.assign({}, window.NG.M.session(id)); const d = document.createElement('div'); const f = (x) => { d.innerHTML = window.NG.V.aiStateHtml(x); return d.textContent; }; return [f(s), f(Object.assign({}, s, { status: 'done' }))]; }, sid);
+  const html = await page.evaluate((id) => { const s = Object.assign({}, window.NG.M.session(id), { ai2: { mode: 'legacy', model: 'claude-haiku-4-5', fell: 'AI 서버 오류 529: x' } }); const d = document.createElement('div'); const f = (x) => { d.innerHTML = window.NG.V.aiStateHtml(x); return d.textContent; }; return [f(s), f(Object.assign({}, s, { status: 'done' }))]; }, sid);
   ok(/이유:/.test(html[0]) && /기존 모델 · Haiku 4\.5/.test(html[1]) && !/이유:|다시 정리/.test(html[1]), '어느 모델이 했는지만 남는다', html);
 
   step('샘플 회원 지우기');

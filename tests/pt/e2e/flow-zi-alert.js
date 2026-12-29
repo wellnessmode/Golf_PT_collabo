@@ -80,8 +80,18 @@ require('./lib').flow('zi-alert', '녹음 끊김 알림', phone.opt(), async (t)
   // 서비스 워커가 요청을 듣고 있으면 떠나는 화면이 보낸 것은 대답을 기다리다 사라진다: 서버로 보내는 것은 거치지 않아야 한다(sw.js 의 addRoutes)
   ok(await sw().evaluate(() => self.__post) === 0 && push().length > 15, '서버로 보낸 것이 하나도 서비스 워커를 거치지 않았다', await sw().evaluate(() => self.__post));
 
+  step('화면을 꺼도 녹음이 이어지는 폰: 멈췄다고 하지 않고 소리를 지켜본다');
+  const SAY = '무릎은 발끝 방향으로 두고 천천히 내려가겠습니다. 허리를 세우고 배에 힘을 주세요. 올라올 때 숨을 내쉽니다. 어깨가 올라가지 않게 내려 두세요. 발바닥 전체로 바닥을 밀어 봅니다.', h0 = push('hid').length;
+  t.script.stt = [{ text: SAY, dur: 179 }]; await page.evaluate((s) => { const T = window.NG._t; T.Q.last = 0; return T.enqueue(s, new Blob([new Uint8Array(9000)], { type: 'audio/mp4' }), { at: Date.now() - 180000, ms: 180000, hiddenMs: 180000, mutedMs: 0 }); }, sid);
+  await t.wait(() => window.NG.darkOk() > 0, null, 9000, '화면이 꺼진 채 녹음한 3분이 글로 나옴'); await page.evaluate(() => window.__hide(true));
+  await t.until(() => push('end').some((r) => r.push.run === run2), 3000, '서버는 쉬게 한다'); await t.sleep(100); const b2 = push('beat').length; await t.sleep(5600); eq([push('hid').length - h0, push('beat').length - b2, (await notes()).length], [0, 0, 0], '멈췄다고 하지 않는다(서버에도, 폰에도)');
+  await page.evaluate(() => window.__call(true)); await t.until(() => push('hid').length > h0, 14000, '소리가 끊긴 것은 알린다'); const run3 = last('hid').run; eq([last('hid').n, last('hid').why, run3 !== run2], [1, 'mute', true], '새 이름으로 알리는 첫 끊김');
+  await t.until(async () => (await notes()).some((n) => n.tag === 'rec-' + run3 && n.data.local), 8000, '폰도 스스로 띄운다'); await page.evaluate(() => window.__call(false)); await t.until(() => push('end').some((r) => r.push.run === run3), 9000, '이어지면 다시 쉬게 한다'); await t.until(async () => !(await notes()).length, 4000, '알림이 치워짐');
+  await page.evaluate(() => document.dispatchEvent(new Event('freeze'))); await t.until(() => push('hid').length > h0 + 1, 3000, '폰이 앱을 재우면 알린다'); eq([last('hid').n, last('hid').why, last('hid').run !== run3], [1, 'hide', true], '재우기 직전에 한 번');
+  const k = push('back').length; await page.evaluate(() => window.__hide(false)); await t.until(() => push('back').length > k, 5000, '돌아오면 이어졌다고 알림'); const run4 = last('back').run; await t.until(() => last('beat').run === run4 && last('beat').st === 'rec', 13000, '다시 녹음 중이라는 신호가 간다');
+
   step('수업을 끝내면 조용해진다');
-  await t.endLesson(); await t.until(() => push('end').filter((r) => r.push.run === run2).length === 2, 9000, '끝났다고 알리고, 서버가 들었는지 한 번 더 확인한다'); await t.sleep(300); const n1 = push().length; await page.evaluate(() => { window.__hide(true); window.__hide(false); }); await t.sleep(1500); eq(push().length, n1, '그 뒤로는 아무것도 나가지 않는다');
+  await t.endLesson(); await t.until(() => push('end').filter((r) => r.push.run === run4).length === 2, 9000, '끝났다고 알리고, 서버가 들었는지 한 번 더 확인한다'); await t.sleep(300); const n1 = push().length; await page.evaluate(() => { window.__hide(true); window.__hide(false); }); await t.sleep(1500); eq(push().length, n1, '그 뒤로는 아무것도 나가지 않는다');
   await t.go('#rec'); eq([await page.evaluate(() => location.hash), !!(await page.$('#alert-home'))], ['#/', true], '진행 중인 수업이 없을 때 #rec 는 오늘 화면'); eq(await t.text('#alert-home'), '', '켠 폰에는 권하지 않는다');
 
   step('마지막 알림이 실패했으면 설정에 적는다 · 끈다');

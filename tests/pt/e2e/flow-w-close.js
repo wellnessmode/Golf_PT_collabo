@@ -40,7 +40,7 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
 
   step('처음 열었을 때: 달라진 점에 새 동의서 이야기까지 있다');
   await t.wait(() => { const n = document.querySelector('#news'); return n && /새 동의서에 서명한 회원부터/.test(n.textContent); }, null, 8000, '새 동의서 줄(화면을 옮기지 않아도)');
-  eq(await page.locator('#news li').count(), 5, '다섯 줄'); await t.shot('news');
+  eq([await page.locator('#news li').count(), /“횟수 고치기”에서 바로잡으세요/.test(await t.text('#news')), /“만료회원” 폴더로 들어가고/.test(await t.text('#news'))], [9, true, true], '아홉 줄'); await t.shot('news');
 
   step('확정 창은 추가하면 회원에게 나갈 글까지 보여 준다');
   await open('add'); ok(!/레그 프레스를 60kg|발을 높게|발 위치를/.test(await seen()), '검토 화면에는 아직 그 운동의 글이 없다');
@@ -74,7 +74,9 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   { const s = await t.s('say'), want = ['스쿼트 25kg 세트에서 무릎 통증을 말했는지 분명하지 않습니다.', '런지 10회가 한쪽 기준인지 확인이 필요합니다.']; eq([s.uncertain, s.ai2.uncertain, s.entries[0].sets[0].w], [want, want, 20], '그 운동의 그 숫자를 묻던 줄만 지운다'); }
 
   step('내용 없는 수업을 확정하면 무엇이 나가는지 그대로 적는다');
-  await open('none'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); ok(/수업 시간과 다음 수업 계획만 올라갑니다/.test(await sheet()), '이어지는 계획도 적는다', await sheet()); await t.closeSheet();
+  await open('none'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); ok(/수업 시간만 올라갑니다/.test(await sheet()), '하지 않은 운동으로 만든 지난 계획은 나가지 않는다', await sheet());
+  const saved = () => page.evaluate(() => JSON.stringify(window.NG.M.member('m_a').nextPlan)), was = await saved(); await tap('finEmpty');
+  eq([(await t.s('none')).status, (await t.payload('none')).np, JSON.parse(was).items.length > 0, await saved() === was], ['done', null, true, true], '회원에게 저장돼 있던 계획은 그대로 남는다');
 
   step('새 동의서: 수업 시작에서 왔으면 서명한 뒤 그 수업이 시작된다');
   await t.go('#/consent/m_o'); await t.go('#/member/m_o'); await t.act('startFor', '[data-id="m_o"]').click(); await t.sheet(/서명이 끝나면 바로 수업을 시작합니다/); await tap('csStart'); await page.waitForSelector('#sign');
@@ -92,9 +94,9 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   eq([await t.sheetTitle(), await page.locator('[data-act="voiceAdd"]').count()], ['말로 기록', 1], '예정 시각이 지나도 말로 기록 창이 그대로 있다');
   await tap('voiceAdd'); await t.sheet(/이회원 회원 수업 시간이 끝났습니다/, 4000); await tap('extend');
   eq((await page.evaluate(() => window.NG.M.live().entries.map((e) => [e.name, e.sets.length])))[0], ['스쿼트', 3], '추가한 운동은 기록에 있고, 그 뒤에 안내가 뜬다');
-  await t.act('voice').click(); await page.fill('#voice-text', '버드독, 케이블 암 풀다운 18킬로 15개 2세트, 골반 내회전'); await tap('voiceParse');
-  eq(await page.locator('#sheet-b .rows .row').evaluateAll((l) => l.map((x) => x.querySelector('.row-t').textContent + ' · ' + x.querySelector('.row-s').textContent)), ['버드독 · 무게·횟수 없음', '케이블 암 풀다운목록에 없는 이름 · 18kg × 15회 × 2세트', '골반 내회전 · 무게·횟수 없음'], '말로 기록: 이름만 말한 운동과 목록에 없는 운동도 저마다 한 줄이다');
-  await tap('voiceAdd'); eq(await page.evaluate(() => window.NG.M.live().entries.slice(1).map((e) => [e.name, window.NG.L.performed(e), window.NG.L.setsSummary(e)])), [['버드독', true, ''], ['케이블 암 풀다운', true, '18kg × 15회 × 2세트'], ['골반 내회전', true, '']], '모두 한 운동으로 기록된다');
+  await t.act('voice').click(); await page.fill('#voice-text', '버드독, 케이블 스노우 엔젤 18킬로 15개 2세트, 골반 내회전'); await tap('voiceParse');
+  eq(await page.locator('#sheet-b .rows .row').evaluateAll((l) => l.map((x) => x.querySelector('.row-t').textContent + ' · ' + x.querySelector('.row-s').textContent)), ['버드독 · 무게·횟수 없음', '케이블 스노우 엔젤목록에 없는 이름 · 18kg × 15회 × 2세트', '골반 내회전 · 무게·횟수 없음'], '말로 기록: 이름만 말한 운동과 목록에 없는 운동도 저마다 한 줄이다');
+  await tap('voiceAdd'); eq(await page.evaluate(() => window.NG.M.live().entries.slice(1).map((e) => [e.name, window.NG.L.performed(e), window.NG.L.setsSummary(e)])), [['버드독', true, ''], ['케이블 스노우 엔젤', true, '18kg × 15회 × 2세트'], ['골반 내회전', true, '']], '모두 한 운동으로 기록된다');
   await t.go('#/members'); await page.locator('header [data-act="memberForm"]').click(); await past(1000); await t.sheet(/수업 시간이 끝났습니다/, 4000); await tap('extend'); ok(true, '아무것도 적지 않은 창은 기다리지 않는다');
   await page.locator('header [data-act="memberForm"]').click(); await page.fill('#mf-name', '박회원'); await past(90000); await t.sleep(2500);
   eq([await t.sheetTitle(), await page.inputValue('#mf-name'), await live()], ['회원 추가', '박회원', 'm_o'], '회원 추가에 적던 이름이 남아 있고, 한참 지났어도 바로 끝내지 않는다');

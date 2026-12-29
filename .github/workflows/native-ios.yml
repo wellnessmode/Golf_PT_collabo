@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: python3 native/ios/tests/release.py        # 올리는 작업의 글을 흉내 낸 애플 도구로
       - run: swift --version && python3 native/ios/tests/phone/phone.py
   ios:
     name: 만들기와 시뮬레이터 시험
@@ -65,10 +66,10 @@ jobs:
           # 만들어져 있는 것을 받는다. brew 는 인텔 맥에서 처음부터 만드느라 10분이 걸린다.
           if curl -fsSL -m 120 -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
           then echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"; else brew install --quiet xcodegen; fi
-          t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground"; m=5; f=0
-          if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; f=1; fi
+          t="PTUITests/BackgroundTests PTUITests/KillTests/testKilledInBackground"; m=5; f=0; w=0
+          if printf '%s' "$MSG" | grep -q '\[full\]'; then t="PTUITests PTLogTests"; f=1; w=1; fi
           if printf '%s' "$MSG" | grep -q '\[long\]'; then m=50; if [ "$f" = 0 ]; then t="PTUITests/BackgroundTests"; fi; fi
-          w=0; if printf '%s' "$MSG" | grep -q '\[watch\]'; then t=""; w=1; fi
+          if printf '%s' "$MSG" | grep -q '\[watch\]'; then w=1; if [ "$f" = 0 ]; then t=""; fi; fi
           only=$(printf '%s' "$MSG" | sed -n 's/.*\[ui:\([A-Za-z0-9_,/]*\)\].*/\1/p' | head -1)
           if [ -n "$only" ]; then t=$(printf '%s\n' "$only" | tr ',' '\n' | sed '/^PTLogTests/!s|^|PTUITests/|' | tr '\n' ' '); fi
           echo "TESTS=$t" >> "$GITHUB_ENV"; echo "NG_MINUTES=$m" >> "$GITHUB_ENV"; echo "NG_FULL=$f" >> "$GITHUB_ENV"; echo "NG_WATCH=$w" >> "$GITHUB_ENV"; echo "할 시험: $t · 녹음 ${m}분 · 워치 $w"
@@ -115,8 +116,7 @@ jobs:
           exit $code
       - name: 짝지은 아이폰·애플워치 시뮬레이터에서 워치 앱 시험
         if: env.NG_WATCH == '1' && !cancelled()
-        env:
-          NG_EXPLORE: '1'
+        timeout-minutes: 75
         run: |
           xcrun simctl shutdown all || true          # 맥의 기억이 모자라 셋을 함께 켜지 못한다
           python3 native/ios/tests/watch.py native/ios/build/Build/Products out/watch 8090

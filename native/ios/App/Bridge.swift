@@ -184,12 +184,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     /// 공유·저장 창. 그만두면 cancel
     private func sheet(_ items: [Any], _ answer: A, _ done: @escaping Reply) {
         guard !items.isEmpty, let top = screen?.top else { done(.failure(Oops(code: "err", msg: "보낼 것이 없습니다"))); return }
-        let v = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        v.completionWithItemsHandler = { _, ok, _, _ in
-            Files.sweep(items)
-            done(ok ? .success(answer) : .failure(Oops(code: "cancel", msg: "그만두었습니다")))
-        }
-        top.present(v, animated: true)
+        top.give(items) { ok in done(ok ? .success(answer) : .failure(Oops(code: "cancel", msg: "그만두었습니다"))) }
     }
 }
 
@@ -214,6 +209,18 @@ extension UIApplication {
 extension UIViewController {
     /// 지금 맨 위에 떠 있는 화면
     var top: UIViewController { var v = self; while let p = v.presentedViewController, !p.isBeingDismissed { v = p }; return v }
+
+    /// 공유·저장 창을 띄우고, 창이 정말 끝난 뒤에 한 번만 답한다.
+    /// "파일에 저장"을 골랐다가 취소하면 iOS 는 끝났다고 말하지만 창은 그대로 남아 다시 저장할 수 있다. 그때 답하고 파일을 지우면 두 번째 저장이 조용히 실패한다.
+    func give(_ items: [Any], _ done: @escaping (Bool) -> Void = { _ in }) {
+        let v = UIActivityViewController(activityItems: items, applicationActivities: nil); var over = false
+        func end(_ ok: Bool) { if over { return }; over = true; Files.sweep(items); done(ok) }
+        v.completionWithItemsHandler = { [weak v] type, ok, _, e in
+            if ok || type == nil || e != nil { end(ok); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if v?.presentingViewController == nil { end(false) } }      // 취소와 함께 창도 닫혔을 때
+        }
+        present(v, animated: true)
+    }
 }
 
 /// 파일을 두는 곳

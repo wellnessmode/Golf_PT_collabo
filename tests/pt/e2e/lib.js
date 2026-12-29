@@ -55,21 +55,27 @@ async function open(name, opt, pw) {
   const server = await serve.start({ root, aiHost: hosts.ai && hosts.ai !== hosts.store ? hosts.ai : '', real: opt.real });
   Object.assign(server.state.script, { mode: opt.mode || 'scribe', aiHost: opt.aiHost || '' });
   const browser = await pw.chromium.launch({ channel: opt.channel, headless: process.env.PT_E2E_HEADED !== '1', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--proxy-server=http://127.0.0.1:9'] });   // 9번 포트에는 아무것도 없다: 막지 못한 요청이 있어도 밖으로 못 나간다
-  const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'], serviceWorkers: 'block' }, opt.ctx || {}));
-  await ctx.addInitScript(shim, { hosts: Object.values(hosts).filter(Boolean) });
   const t = {
-    name, root, out, server, browser, ctx, hosts, cfg, base: server.base, app: server.base + '/pt/', script: server.state.script, requests: server.requests,
+    name, root, out, server, browser, hosts, cfg, base: server.base, app: server.base + '/pt/', script: server.state.script, requests: server.requests,
     failed: 0, total: 0, blocked: [], pageErrors: [], consoleAll: [], okNet: [['/__ok', 404]], secrets: { names: ['김회원', '이회원', '010-0000-0000'], texts: [], priv: [] }
   };
-  await ctx.route((u) => u.origin !== server.base, (route) => { const r = route.request(); t.blocked.push(r.method() + ' ' + r.url().slice(0, 160)); return route.abort('blockedbyclient').catch(() => { }); });
-  ctx.on('page', (p) => {
-    p.on('console', (m) => { t.consoleAll.push({ type: m.type(), text: m.text(), url: (m.location() || {}).url || '' }); if (process.env.PT_E2E_VERBOSE === '1') console.log('  [' + m.type() + '] ' + m.text()); });
-    p.on('pageerror', (e) => { t.pageErrors.push(String((e && e.stack) || e)); });
-  });
-  t.page = await ctx.newPage();
-  await pace(t.page);
-  helpers(t);
-  return t;
+  // 폰 하나: 저장소가 따로인 창
+  const phone = async (t) => {
+    const ctx = t.ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'], serviceWorkers: 'block' }, opt.ctx || {}));
+    await ctx.addInitScript(shim, { hosts: Object.values(hosts).filter(Boolean) });
+    await ctx.route((u) => u.origin !== server.base, (route) => { const r = route.request(); t.blocked.push(r.method() + ' ' + r.url().slice(0, 160)); return route.abort('blockedbyclient').catch(() => { }); });
+    ctx.on('page', (p) => {
+      p.on('console', (m) => { t.consoleAll.push({ type: m.type(), text: m.text(), url: (m.location() || {}).url || '' }); if (process.env.PT_E2E_VERBOSE === '1') console.log('  [' + m.type() + '] ' + m.text()); });
+      p.on('pageerror', (e) => { t.pageErrors.push(String((e && e.stack) || e)); });
+    });
+    t.page = await ctx.newPage();
+    await pace(t.page);
+    helpers(t);
+    return t;
+  };
+  // 다른 사람의 폰을 하나 더 켠다. 같은 도구를 그 폰에 대고 쓰고, 검사 수와 오류는 함께 센다
+  t.another = async () => Object.assign(await phone(Object.create(t)), { ok: t.ok, eq: t.eq, step: t.step });
+  return phone(t);
 }
 
 // 사람처럼 누른다: 앱은 같은 자리에서 0.45초 안에 이어진 "다른" 버튼 누름을 두 번 톡톡 누른 것으로 보고 무시한다(app.js strayTap).
@@ -162,6 +168,15 @@ function helpers(t) {
     await t.act('memberSave').click();
     await t.wait(() => /^#\/member\//.test(location.hash) && document.querySelector('[data-act="startFor"]'), null, 8000, '회원 화면');
     return page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
+  };
+  // 이 폰에서 다른 계정으로 바꿔 로그인한다. 돌려주는 것 = 앞의 계정
+  t.login = async (u) => { const tok = t.server.issue(u); return page.evaluate((a) => { const was = window.NG.Auth.user(); localStorage.setItem('ngpt_auth', JSON.stringify({ u: a.u, token: a.tok.token, exp: a.tok.exp, at: Date.now() })); window.NG.Auth.load(); return was; }, { u, tok }); };
+  // 회원 자료 지우기: 대표 계정의 설정에서만 된다. 창에 이름을 적고 지운다. see = 창의 글을 받아 볼 함수
+  t.wipeMember = async (mid, see) => {
+    const name = await page.evaluate((id) => window.NG.M.member(id).name, mid);
+    await t.go('#/'); await t.go('#/settings'); await t.act('delPick').click(); await page.waitForSelector('#sheet-root #pq'); await page.fill('#pq', name); await page.locator('#plist [data-act="delMember"][data-id="' + mid + '"]').click();
+    await page.waitForSelector('#dm-name'); if (see) await see(await t.text('#sheet-root')); await page.fill('#dm-name', name); await page.locator('#sheet-root [data-act="delGo"]').click();
+    await t.wait((id) => !window.NG.M.member(id), mid, 8000, '회원 자료 지우기');
   };
   t.consent = async (mid) => {
     await t.go('#/consent/' + encodeURIComponent(mid));

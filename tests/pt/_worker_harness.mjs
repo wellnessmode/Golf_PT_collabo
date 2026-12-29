@@ -1,6 +1,6 @@
 // 저장 워커(worker/golf-pt-storage-worker.js)를 node 에서 돌려 보는 도구.
 // 가짜 R2 버킷 + 가짜 외부 호출(fetch) + 가짜 시계 + ctx.waitUntil. 실제 서버로는 아무것도 나가지 않는다.
-// 사용: tests/pt/worker.test.mjs, tests/pt/alert.test.mjs
+// 사용: tests/pt/worker.test.mjs, tests/pt/alert.test.mjs, tests/pt/count.test.mjs
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -266,6 +266,12 @@ export function firstPtUser(src) {
   const m = /const PT_USERS = \[\s*'([^']+)'/.exec(src);
   if (!m) throw new Error('PT_USERS not found in worker source');
   return m[1];
+}
+// 대표 계정 하나와 그 밖의 선생님 계정들
+export function ptAccounts(src) {
+  const u = /const PT_USERS = \[([^\]]*)\]/.exec(src), a = /const PT_ADMIN_USER = '([^']+)'/.exec(src);
+  if (!u || !a) throw new Error('PT accounts not found in worker source');
+  return { admin: a[1], staff: [...u[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).filter((x) => x !== a[1]) };
 }
 export async function mintPtToken(worker, env, user) {
   const r = await call(worker, env, 'POST', '/pt-auth', {

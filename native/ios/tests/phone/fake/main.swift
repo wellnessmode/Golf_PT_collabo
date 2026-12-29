@@ -28,11 +28,16 @@ func wrist(_ x: RecState?) {
     if x.on { expect(t - w.t < 16_000, "워치에 \(t - w.t)ms 동안 말하지 않았다"); if x.cut.isEmpty { expect(w.lv > 0 || t - w.t < 3_500 || w.dead || fk.zero == 1 || fk.silent == 1 || what == "chaos", "소리가 들어오는데 워치의 막대가 비어 있다") } }
 }
 
-func start() -> Bool {
+func start(_ mic: String = "") -> Bool {
     let d = DispatchSemaphore(value: 0), n = Recorder.ms(); var ok = false
-    rec.start(rid: "les1", plan: Plan(startAt: n, endAt: n + 3e6, until: n + 4.2e6), mic: "", again: false) { r in if case .success = r { ok = true } else { print(stamp(), "  켜지 못함 \(r)") }; d.signal() }
+    rec.start(rid: "les1", plan: Plan(startAt: n, endAt: n + 3e6, until: n + 4.2e6), mic: mic, again: false) { r in if case .success = r { ok = true } else { print(stamp(), "  켜지 못함 \(r)") }; d.signal() }
     d.wait(); return ok
 }
+/// "마이크가 빠졌습니다"가 울린 횟수. 어떤 알림도 녹음이 끊긴 때에 폰 마이크로 녹음한다고 해서는 안 된다
+func slips() -> Int { Box.log.filter { $0.contains("마이크가 빠졌") || $0.contains("폰 마이크로 녹음") }.count }
+func report() { print(stamp(), "  울린 알림 \(Box.log), 떠 있는 것 \(Box.up), 예약한 것 \(Box.pending), 카드 \(Card.looks)") }
+/// 화면이 마이크 목록을 물었다
+func look() { let d = DispatchSemaphore(value: 0); rec.mics { print("  목록 \($0.map { $0["label"]! })"); d.signal() }; d.wait() }
 func stop() { let d = DispatchSemaphore(value: 0); rec.stop(rid: "les1") { _ in d.signal() }; d.wait() }
 /// 앱이 잠들어 있으면 nil
 func state() -> RecState? { if Sleep.on { return nil }; let d = DispatchSemaphore(value: 0); var x = RecState(); rec.state { x = $0; d.signal() }; d.wait(); return x }
@@ -185,6 +190,42 @@ DispatchQueue.global().async {
         func ask() -> Word { let d = DispatchSemaphore(value: 0); var x = Word(); rec.news { x = $0; d.signal() }; d.wait(); return x }
         let old = rec.store.info("les1"), a = ask(); print("  답 \(a)"); expect(a.s == .cut && a.why == "err", "멈췄다고 답해야 한다"); expect(abs(Double(a.cutAt) - (old?.t1 ?? 0)) < 50, "마지막 소리의 때여야 한다"); expect(a.end - a.at == 3_000_000, "수업 시각을 잊었다")
         say("사람이 앱을 엶"); rec.front(true); rest(0.3); expect(word().s == .off, "연 뒤에는 꺼졌다고 말해야 한다"); expect(ask().s == .off, "다시 물어도 같아야 한다"); expect(start(), "켜져야 한다"); rest(3); whole(1e9, nil); expect(word().n > a.n, "차례")
+    // ---- 바깥 마이크가 빠진 것을 알리는가 ----
+    case "slip":            // 잠근 채 수신기가 빠져 그대로 있다
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(2); pull(); rest(3); expect(Box.log.isEmpty, "헐거워 잠깐 빠진 것일 수 있다"); for _ in 0 ..< 50 where slips() == 0 { rest(0.1) }; expect(slips() == 1, "5초 뒤에 알려야 한다"); rest(60.5); report(); expect(slips() == 2 && Box.pending == ["dead", "mic3"], "1분 뒤에 한 번 더"); whole()
+    case "slipcall":        // 빠진 뒤에 전화가 온다. 녹음하지 않는 동안에 녹음한다고 말하면 안 된다
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(2); pull(); rest(10); expect(slips() == 1, "알려야 한다"); ring(); rest(62); report()
+        expect(slips() == 1 && !Box.up.contains { $0.hasPrefix("mic") }, "통화하는 동안에 폰 마이크로 녹음한다고 한다"); hangUp(0.3); rest(9); report(); expect(slips() == 2, "이어지면 처음부터 다시 알린다"); whole(66, nil)
+    case "callroute":       // 통화하는 동안 시스템이 폰 마이크를 보여 준다. 수신기는 그대로 꽂혀 있다
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(1); s.held = s.ports[0]; ring(); s.rerouted(); rest(20); s.held = nil; hangUp(0.3); s.rerouted(); rest(12); report(); expect(slips() == 0, "꽂혀 있는데 빠졌다고 한다"); whole(24, nil); expect(state()?.label == "수신기", "수신기로 돌아와야 한다")
+    case "loose":           // 자리가 헐거워 3초 빠졌다가 2초 붙기를 네 번
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(1); for _ in 0 ..< 4 { pull(); rest(3); plug(usb); rest(2) }; rest(8); report(); expect(Box.log.isEmpty && Box.pending == ["dead"], "잠깐 빠진 것은 알리지 않는다"); whole(); both()
+    case "again":           // 알린 뒤에 다시 꽂는다
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(2); pull(); rest(15); expect(slips() == 1, "알려야 한다"); plug(usb); rest(4); report(); expect(Box.up.isEmpty && Box.pending == ["dead"], "다시 꽂으면 모두 거둔다"); whole(); both()
+    case "slipopen":        // 알림을 보고 앱을 열었다가 다시 잠근다. 본 것은 더 말하지 않는다
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(2); pull(); rest(10); expect(slips() == 1, "알려야 한다"); unlock(); rest(2); expect(Box.up.isEmpty && Box.pending == ["dead"], "열면 거둔다"); lock(); rest(12); report(); expect(slips() == 1, "본 것을 또 알린다"); whole()
+    case "slipseen":        // 앱이 화면에 있을 때 빠진다. 화면이 말한다
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); pull(); rest(3); lock(); rest(9); report(); expect(Box.log.isEmpty, "화면에서 본 것을 또 알린다"); whole()
+    case "phoneonly":       // 처음부터 폰 마이크다
+        expect(start(), "켜져야 한다"); rest(3); lock(); rest(12); report(); expect(Box.log.isEmpty, "빠진 것이 없다"); whole()
+
+    case "talk":            // 두 사람이 송신기를 하나씩 달고 번갈아 말한다. 짧은 대답도 빠지면 안 된다
+        s.ports.append(usb); fk.talk = num("NOISE", 0.0002); expect(start(), "켜져야 한다"); if bg { rest(2); lock() }; rest(30); let x = sound(); var one = 0, two = 0
+        func size(_ hz: Double, _ a: Int) -> Double { var p = 0.0, q = 0.0; for k in a ..< a + 160 { p += x[k] * cos(2 * .pi * hz * Double(k) / 16000); q += x[k] * sin(2 * .pi * hz * Double(k) / 16000) }; return (p * p + q * q).squareRoot() / 80 }
+        for a in stride(from: 0, to: x.count - 160, by: 160) { if size(500, a) > 0.05 { one += 1 } else if size(1000, a) > 0.05 { two += 1 } }
+        let all = Double(x.count) / 16000; print(String(format: "  첫 사람 %.1f초, 둘째 사람 %.1f초 / 모두 %.1f초", Double(one) / 100, Double(two) / 100, all)); expect(Double(two) / 100 > all / 6 * 1.7 * 0.8, "둘째 사람의 말이 빠졌다"); expect(Double(one) / 100 > all / 6 * 3 * 0.8, "첫 사람의 말이 빠졌다")
+    case "mute":            // 송신기가 꺼져 빈 소리만 온다. 잠금 화면 카드도 그렇게 말해야 한다
+        s.ports.append(usb); expect(start(), "켜져야 한다"); rest(3); lock(); rest(1); fk.zero = 1; rest(63); report(); expect(Card.looks.last == "quiet" && Box.out == ["mute"], "소리가 없는데 카드가 녹음 중이라고 한다"); fk.zero = 0; rest(2); report(); expect(Card.looks.last == "rec" && Box.up.isEmpty, "소리가 나면 거둔다"); whole()
+    case "locked":          // 켜자마자 폰을 잠가 켜지 못한다. 앱이 잠들어도 되풀이해 알리도록 미리 맡긴다
+        lock(); rest(0.3); expect(!start(), "흉내가 바르지 않다"); rest(4); report(); expect(Box.out == ["late"] && Box.pending == ["late2", "late3"], "1분 뒤와 3분 뒤에도 알려야 한다")
+        unlock(); rest(1); expect(Box.pending.isEmpty && Box.up.isEmpty, "앱을 열면 모두 거둔다"); expect(start(), "켜져야 한다"); rest(3); expect(Box.pending == ["dead"], "켜지면 갑자기 꺼짐만 남는다"); whole()
+    case "headset":         // 고른 무선 헤드셋이 잠깐 끊겼다 돌아온다(tell = 시스템이 돌아온 것을 알려 준다)
+        let h = AVAudioSessionPortDescription("bt", "헤드셋", .bluetoothHFP, 1); s.ports.append(h); look(); expect(start("bt"), "켜져야 한다"); rest(3); expect(state()?.label == "헤드셋", "흉내가 바르지 않다")
+        say("헤드셋이 끊김"); s.ports.removeLast(); s.rerouted(); rest(8); expect(state()?.label == "아이폰 마이크", "폰 마이크로 이어 간다"); say("헤드셋이 돌아옴"); s.ports.append(h); if opt.contains("tell") { s.rerouted() }; for _ in 0 ..< 2 { rest(5); look(); _ = start("bt") }; rest(4); whole(3, nil); expect(state()?.label == "헤드셋", "돌아온 헤드셋을 쓰지 않는다")
+    case "headsetgone":     // 돌아오지 않는다. 듣고 있는 것을 자꾸 건드리면 안 된다
+        let h = AVAudioSessionPortDescription("bt", "헤드셋", .bluetoothHFP, 1); s.ports.append(h); look(); expect(start("bt"), "켜져야 한다"); rest(3); lock(); rest(1); s.ports.removeLast(); s.rerouted(); rest(6); let a = s.sets, b = fkMark(); rest(20); print("  그 뒤 20초 동안 쓰는 방식 \(s.sets - a)번, 새 유닛 \(fkMark() - b)개"); expect(s.sets == a && fkMark() == b, "까닭 없이 마이크를 건드린다"); whole(3, nil)
+    case "headsetusb":      // 돌아오지 않는 대신 수신기를 꽂는다
+        let h = AVAudioSessionPortDescription("bt", "헤드셋", .bluetoothHFP, 1); s.ports.append(h); look(); expect(start("bt"), "켜져야 한다"); rest(3); s.ports.removeLast(); s.rerouted(); rest(4); plug(usb); rest(4); expect(state()?.label == "수신기", "수신기로 들어야 한다"); whole(3, nil); both()
     case "chaos": chaos(UInt64(num("SEED", 1)))
     default: expect(false, "모르는 상황 \(what)")
     }

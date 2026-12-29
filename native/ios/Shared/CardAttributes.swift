@@ -8,5 +8,6 @@ struct CardAttributes: ActivityAttributes {
         var end: Date?          // 끝날 시각
         var cutAt: Date?        // 끊겼으면 그때
         var left: Int?          // 끝날 시각까지 남은 분(보낸 때 기준)
+        var quiet: Bool? = nil  // 소리가 들어오지 않는다(없으면 들어온다)
     }
 }

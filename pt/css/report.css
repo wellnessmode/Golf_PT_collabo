@@ -126,6 +126,7 @@ footer b { color: var(--tx-2); }
 .st-no small { font-size: 14.5px; font-weight: 600; color: var(--tx-3); margin-left: 2px; white-space: nowrap; }
 .st-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 12px; font-size: 13.5px; color: var(--tx-2); font-variant-numeric: tabular-nums; }
 .st-meta b { color: var(--tx); font-weight: 800; }
+.st-fx { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--tx-3); font-variant-numeric: tabular-nums; }
 .lifts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .lifts li:first-child { border-top: 0; padding-top: 2px; } .lifts li:last-child { padding-bottom: 2px; }
 .lf-n { grid-column: 1; font-size: 15px; font-weight: 700; }

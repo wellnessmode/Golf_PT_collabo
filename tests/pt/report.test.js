@@ -411,6 +411,11 @@ test('7. 운동일지: 누적 기록 카드와 옛·새 수업이 섞인 목록'
   assert.ok(lf.indexOf('<h2>누적 기록</h2><h3>주요 운동 변화</h3>') > 0 && lf.indexOf('st-no') < 0);
   assert.ok(LOG.statsHtml({ done: 70, tot: 60 }, now).indexOf('class="bar"') < 0, '전체 횟수를 넘으면 막대는 그리지 않는다');
   assert.ok(LOG.statsHtml({ done: 3, since: new Date(2025, 2, 2, 9, 0).getTime() }, now).indexOf('<span>2025년 3월 2일부터</span>') > 0, '해가 다르면 해를 붙인다');
+  // 대표가 승인해 고친 횟수: 석 달 동안, 달라진 칸만. 이상한 값이 와도 줄만 없다
+  const fx = (l) => { const x = /<p class="st-fx">([^<]*)<\/p>/.exec(LOG.statsHtml({ done: 21, tot: 40, fx: l }, now)); return x && x[1]; }, d1 = now - 86400000, md = (x) => (new Date(x).getMonth() + 1) + '월 ' + new Date(x).getDate() + '일';
+  assert.deepStrictEqual([fx([d1, 30, 14, 40, 21]), fx([d1, 30, 14, 30, 21]), fx([d1, 30, 14, 40, 14])], [md(d1) + '에 횟수를 바로잡았습니다. 진행 14회 → 21회, 전체 30회 → 40회', md(d1) + '에 횟수를 바로잡았습니다. 진행 14회 → 21회', md(d1) + '에 횟수를 바로잡았습니다. 전체 30회 → 40회']);
+  [undefined, null, [], 'x', {}, [d1], [d1, 30, 14, 30, 14], [now - 91 * 86400000, 30, 14, 40, 21], ['<b>', 30, 14, 40, 21], [d1, '<img>', null, {}, 'x']].forEach((l) => assert.strictEqual(fx(l), null, JSON.stringify(l)));
+  assert.ok(LOG.statsHtml({ done: 21, fx: [d1, 0, '9', '<img src=x>', 21.4] }, now).indexOf('<img') < 0);
   // 수업이 하나도 없을 때
   const none = LOG.html({ t: 'm', n: '김회원', up: T0, ss: [] }, { preview: true });
   assert.ok(none.indexOf('아직 올라온 수업이 없습니다') > 0); assertClean(none, 'log none');

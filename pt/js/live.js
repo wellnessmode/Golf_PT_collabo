@@ -254,5 +254,5 @@
     resume: function () { return tryLoad().then(function () { if (Object.keys(pending).length) return flush(); }); }
   };
   try { g.addEventListener('online', function () { if (DB.frozen || !NG.S.ready) return; Live.resume(); sweep().catch(function () { }); }); } catch (e) { }
-  NG.F = NG.F || {}; NG.F.live = '2.2.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.live = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -11,6 +11,7 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   const row = (id, name, part, sets, o) => D.entry17(name, part, sets, Object.assign({ id: id + '_' + name }, o));
   const off = (e) => { e.sets.forEach((x) => { x.done = false; }); return e; };
   const FAIL = '지난 수업에서 하지 못함 → 다시 계획', PLUS = '지난번 전 세트 완료 → +5kg';
+  // 2.2.0 까지의 자료: 지난 계획이 운동 줄로 미리 들어와 있고, 하지 못한 운동이 다음 계획으로 넘어가 있다
   const planned = (id) => [off(row(id, '스쿼트', '하체', [[20, 12], [20, 12], [20, 12]], { src: 'plan', touched: false })), off(row(id, '런지', '하체', [[null, 10], [null, 10]], { src: 'plan', touched: false }))];
   const carry = () => ({ focus: '하체 근력', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 20, note: FAIL, carry: 1 }, { name: '런지', part: '하체', unit: 'rep', sets: 2, reps: 10, w: null, note: FAIL, carry: 1 }] });
   const sq = (id) => row(id, '스쿼트', '하체', [[20, 12], [20, 12], [20, 12]]);
@@ -23,14 +24,13 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
     conf('stay', 'm_a', { entries: [sq('stay')], next: { focus: '', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: PLUS }] } }),
     conf('clear', 'm_a', { entries: [sq('clear')], next: aiPlan('상체와 코어를 함께') }),
     conf('named', 'm_a', { entries: [sq('named'), off(row('named', '런지', '하체', [[null, 10], [null, 10]], { src: 'ai', need: true, touched: false, aiNew: true, ai: { q: '런지 맨몸으로 10개씩 두 세트 할게요', seg: 2, conf: 'high', said: '런지' }, fb: { w: '', f: '', c: [] } }))], next: aiPlan('상체와 코어를 함께') }),
-    conf('rowed', 'm_a', { entries: planned('rowed'), next: carry(), ai2: null }),
+    conf('rowed', 'm_a', { entries: planned('rowed'), next: carry(), edited: { next: true }, ai2: null }),
     conf('notes', 'm_a', { entries: [sq('notes')], next: { focus: '', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: PLUS }, { name: '런지', part: '하체', unit: 'rep', sets: 2, reps: 12, w: null, note: '지난번 전 세트 완료 → +2회' }] } }),
     conf('ainotes', 'm_a', { entries: [sq('ainotes')], next: aiPlan('상체와 코어를 함께') }),
     conf('gone', 'm_a', { entries: [sq('gone')], next: { focus: '하체 근력', by: 'rule', items: [{ name: '스쿼트', part: '하체', unit: 'rep', sets: 3, reps: 12, w: 25, note: PLUS }] }, planFocus: '하체 근력' }),
-    conf('ticked', 'm_a', { entries: planned('ticked'), next: carry(), edited: { next: true } }),
     conf('only', 'm_c', { entries: [], next: { focus: '어깨 풀고 시작', by: 'rule', items: [] }, planFocus: '어깨 풀고 시작', summary: '상담만 했습니다.', edited: { summary: true } }),
-    conf('bare', 'm_a', { entries: [sq('bare'), off(row('bare', '런지', '하체', [[null, null]], { src: 'plan', touched: false }))] }),
-    conf('held', 'm_a', { entries: [off(row('held', '레그 프레스', '하체', [[null, null]], { src: 'plan', touched: false }))], ai2: ai2({ suspects: [sus('레그 프레스')] }) })
+    conf('bare', 'm_a', { entries: [sq('bare'), off(row('bare', '런지', '하체', [[null, null]], { src: 'manual', touched: false }))] }),
+    conf('held', 'm_a', { entries: [off(row('held', '레그 프레스', '하체', [[null, null]], { src: 'manual', touched: false }))], ai2: ai2({ suspects: [sus('레그 프레스')] }) })
   ];
   await t.seed({ settings: D.SETTINGS17, sessions: rows, ledger: [D.added('m_a', 40, at), D.added('m_b', 20, at), D.added('m_c', 20, at)].concat(rows.map(D.usedBy)),
     members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) }), D.member17('m_c', '박회원', { consent: D.consent(4, at), nextPlan: { focus: '어깨 풀고 시작', by: 'rule', items: [] } })] });
@@ -47,8 +47,9 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   const LESSON = D.organize({ exercises: [D.SQUAT, D.LUNGE], summary: [{ text: '오늘은 스쿼트를 20kg로 12회씩 세 세트 진행했습니다.', about: ['스쿼트'] }] });
 
   step('AI가 정리하는 동안 초점만 적어도, 계획의 운동 줄은 오늘 확인한 운동을 따른다');
-  await open('wait'); t.script.organize = [{ json: LESSON, delay: 1500 }]; t.script.plan = [{ json: D.PLAN, delay: 1500 }];
-  await t.act('reorganize').click(); await t.wait((id) => window.NG.M.session(id).aiState === 'run', 'wait', 10000, 'AI 도는 중'); eq(await notes(), [FAIL, FAIL], '(수업이 끝날 때 만든 계획)');
+  await open('wait'); eq([(await t.cards()).length, await plan(), /오늘 한 운동을 확인하면 그 운동으로 계획을 만듭니다/.test(await t.text('#plan-edit'))], [0, [], true], '지난 계획에서 미리 들어와 있던 운동과, 하지 못해 넘어온 계획은 보이지 않는다');
+  t.script.organize = [{ json: LESSON, delay: 1500 }]; t.script.plan = [{ json: D.PLAN, delay: 1500 }];
+  await t.act('reorganize').click(); await t.wait((id) => window.NG.M.session(id).aiState === 'run', 'wait', 10000, 'AI 도는 중');
   await page.locator(F).click(); await page.fill(F, ''); await page.keyboard.type('무릎 부담 없이 하체', { delay: 15 });
   await t.waitAi('wait', 'ok'); await t.answer('스쿼트', 'aiOk'); await t.answer('런지', 'aiOk'); await t.sleep(250);
   eq([await plan(), await notes(), await focus()], [['스쿼트/3/12/25', '런지/2/12/'], [PLUS, '지난번 전 세트 완료 → +2회'], '무릎 부담 없이 하체'], '한 운동을 하지 못했다고 하지 않고, 적은 초점은 그대로다');
@@ -108,13 +109,11 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   eq([await kept([{ name: '하체 운동', detail: '레그 컬은 당분간 안 합니다. 이너타이로 합니다.' }]), await kept([{ name: '하체 운동', detail: '레그 컬보다 이너타이 위주로 합니다.' }]), await kept([{ name: '하체 운동', detail: '레그 컬은 쉬고 이너타이로 합니다.' }])], [0, 0, 0].map(() => ['이너타이', '레그 익스텐션']), '하지 않겠다고 말한 운동도 빠진다');
   eq(await kept([{ name: '하체 운동', detail: '이너타이 말고도 레그 컬까지 합니다.' }]), ['이너타이', '레그 컬', '레그 익스텐션'], '"말고도"는 함께 하자는 말이다');
 
-  step('정리하는 동안 줄을 고쳐도, 한 운동을 하지 못했다고 하지 않는다');
-  await open('rowed'); t.script.organize = [{ json: LESSON, delay: 1000 }]; const n4 = t.aiCalls('plan').length; await t.act('reorganize').click(); await t.sleep(300);
-  await cell(0, 'w').fill('22'); await blur(); await t.sleep(200); eq(await notes(), [FAIL, FAIL], '숫자만 고친 줄은 아직 하지 못한 운동이다'); await t.waitAi('rowed', 'ok'); await t.answer('스쿼트', 'aiOk'); await t.sleep(300);
-  eq([await plan(), await notes()], [['스쿼트/3/12/22', '런지/2/10/'], ['', FAIL]], '맞음을 누른 운동의 메모만 지우고, 고친 숫자는 그대로다');
+  step('넘어온 운동이 든 계획을 직접 고쳐 둔 일지: 줄은 그대로 두고, 하지 못했다는 메모만 없앤다');
+  await open('rowed'); eq([(await t.cards()).length, await plan(), await notes()], [0, ['스쿼트/3/12/20', '런지/2/10/'], ['', '']], '연 때부터'); t.script.organize = [{ json: LESSON, delay: 1000 }]; const n4 = t.aiCalls('plan').length; await t.act('reorganize').click(); await t.sleep(300);
+  await cell(0, 'w').fill('22'); await blur(); await t.sleep(200); await t.waitAi('rowed', 'ok'); await t.answer('스쿼트', 'aiOk'); await t.sleep(300);
+  eq([await plan(), await notes()], [['스쿼트/3/12/22', '런지/2/10/'], ['', '']], '정리하는 동안 고친 숫자는 맞음을 눌러도 그대로다');
   await t.answer('런지', 'aiOk'); await t.sleep(300); await fin(); eq([(await t.payload('rowed')).np.it, t.aiCalls('plan').length - n4], [[['스쿼트', '22kg × 12회 × 3세트', ''], ['런지', '10회 × 2세트', '']], 0], '직접 고친 줄이 나가고, AI 계획은 부르지 않는다');
-
-  await open('ticked'); await page.locator('#entries [data-act="setDone"][data-e="ticked_스쿼트"]').first().click(); await t.sleep(300); eq(await notes(), ['', FAIL], '손으로 완료를 눌러도 마찬가지다');
 
   step('고친 줄에 맞지 않는 메모는 남지 않는다');
   await open('notes'); await cell(0, 'w').fill('30'); await cell(1, 'name').fill('레그 익스텐션'); await blur(); await t.sleep(200); eq([await plan(), await notes()], [['스쿼트/3/12/30', '레그 익스텐션/2/12/'], ['', '']], '화면'); await fin(); eq((await t.payload('notes')).np.it, [['스쿼트', '30kg × 12회 × 3세트', ''], ['레그 익스텐션', '12회 × 2세트', '']], '회원에게 나간 줄');

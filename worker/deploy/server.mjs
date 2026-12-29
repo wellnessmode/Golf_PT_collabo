@@ -25,7 +25,7 @@ import { makeAsk, differ, LIST, nameOf } from './ask.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const REL = 'worker/golf-pt-storage-worker.js', TAG = 'golf-pt-auto-', SAME = TAG + 'same-';   // 이 도구가 올린 버전의 표시. SAME = 서비스 중인 버전과 같은 내용으로 덮어 둔 것(cover)
 // 서버 파일을 시험하는 것들. repo = 저장소의 서버 파일만 읽는 시험(다른 파일을 올릴 때는 뜻이 없다)
-export const TESTS = [{ f: 'tests/pt/worker.test.mjs' }, { f: 'tests/pt/golf_v3.test.mjs' }, { f: 'tests/pt/alert.test.mjs' }, { f: 'tests/pt/lock_ready.test.mjs' }, { f: 'tests/pt/logic.test.js', repo: true }];
+export const TESTS = [{ f: 'tests/pt/worker.test.mjs' }, { f: 'tests/pt/golf_v3.test.mjs' }, { f: 'tests/pt/alert.test.mjs' }, { f: 'tests/pt/count.test.mjs' }, { f: 'tests/pt/count_app.test.js' }, { f: 'tests/pt/lock_ready.test.mjs' }, { f: 'tests/pt/logic.test.js', repo: true }];
 
 // ---------- 코드 견주기 ----------
 const BUILD_RE = /^const BUILD = '([^'\r\n]*)';/gm, REV_RE = /^const REV = (\d+);/m;

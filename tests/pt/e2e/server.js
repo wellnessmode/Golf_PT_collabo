@@ -169,7 +169,7 @@ function start(opt) {
     const text = said.map((x) => x.t).join(' '), turns = mai && text ? [{ t: text }] : said;   // MAI 는 말한 사람을 나누지 않는다
     r.reply = text;
     if (!v2) return send(res, r, 200, { text });
-    const dur = it.dur || 10;
+    const dur = it.dur === null ? null : it.dur || 10;
     r.engine = e5 || (S().mode === 'scribe' && r.eng !== 'groq' && login ? 'scribe_v3' : 'whisper-large-v3');
     const scribe = /scribe/.test(r.engine);
     return send(res, r, 200, Object.assign({ v: 2, text, engine: r.engine, dur, ev: [], kept: turns.length, dropped: 0, tried: miss.map((x) => ({ e: 'microsoft/mai-transcribe-2.5', st: x.st, ms: 30 })).concat({ e: r.engine, st: 200, ms: 40 }),
@@ -301,7 +301,7 @@ function start(opt) {
   }
   function object(req, res, r, body) {
     const key = decodeURIComponent(r.path.slice(1)); r.key = key;
-    if (req.method === 'GET') { const o = st.objects.get(key); return o ? send(res, r, 200, o.body, { 'content-type': o.ct }) : send(res, r, 404, { error: 'not found' }); }
+    if (req.method === 'GET' || req.method === 'HEAD') { const o = st.objects.get(key), no = req.method === 'HEAD'; return o ? send(res, r, 200, no ? '' : o.body, { 'content-type': o.ct }) : send(res, r, 404, no ? '' : { error: 'not found' }); }
     if (!req.headers['x-api-key']) return send(res, r, 401, { error: 'unauthorized' });
     const media = /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(jpg|mp4|webm)$/.test(key);   // 동작 사진·영상
     if (!media && !/^(ptr|pti)\/[A-Za-z0-9_-]{22,64}\.json$/.test(key)) { complain('허용되지 않은 저장 경로: ' + key); return send(res, r, 400, { error: 'key not allowed' }); }
@@ -342,6 +342,8 @@ function start(opt) {
     if (/\/$/.test(u.pathname)) f = path.join(f, 'index.html');
     fs.readFile(f, (e, buf) => {
       if (e) { complain('화면 파일이 없습니다: ' + u.pathname); res.writeHead(404); return res.end('404'); }
+      // 시험에서는 저장 서버가 앱과 같은 주소에 있어, 서비스 워커가 그리로 가는 것까지 받아 머리말(로그인) 없이 다시 보낸다. swPass 면 진짜처럼 남의 주소로 보게 한다
+      if (S().swPass && u.pathname === '/pt/sw.js') { const s = buf.toString('utf8'), x = s.replace('if (url.origin !== self.location.origin)', "if (url.origin !== self.location.origin || url.pathname.indexOf('/__w/') === 0)"); if (x === s) complain('sw.js 의 다른 주소를 지나치는 줄을 찾지 못했습니다'); buf = Buffer.from(x); }
       res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': buf.length }); res.end(buf);
     });
   }
