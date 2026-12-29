@@ -1,7 +1,7 @@
 // ============ 트랙맨 측정 (v10.06 · v10.07 항목 정리) ============
 // 체험·70분 분석 때 측정기록지에 손으로 적고 계산하던 '클럽마다 10구 평균·표준편차'를 앱이 저장된 샷에서 바로 계산한다.
 //
-// 쓰는 법 — 수업 센터 타석 카드의 [📏 측정 시작]을 누르고 친다 → [측정 마침](또는 수업 종료) → 회원 화면 [트랙맨 측정] 칸에 기록이 생긴다.
+// 쓰는 법 — 수업 센터 타석 카드의 [아이언 테스트 시작]을 누르고 친다 → [아이언 테스트 종료](또는 수업 종료) → 회원 화면 [트랙맨 측정] 칸에 기록이 생긴다. 드라이버도 같다(v10.15 — 그 전에는 [📏 측정 시작] 하나)
 //  · 측정 중에 친 샷은 타석 모드(레슨·선별 저장 / 연습·자동 저장)와 상관없이 전부 그 회원에게 저장된다.
 //    (선별 저장 모드에서는 비포·애프터로 누르지 않은 샷이 미배정으로 남아 24시간 뒤 지워진다 — 측정 10구가 남지 않던 이유)
 //  · 연습구 빼기 — 클럽마다 '마지막 10구'만 계산에 넣는다(앞에 친 연습구는 자동으로 빠짐).
@@ -14,6 +14,9 @@
 //    회원 화면 요약 · 비포→애프터 비교 · 일지 · 회원 리포트가 모두 같은 기준. 타석 카드에는 측정 중에도 평균·표준편차가 바로 보인다.
 //  · (v10.12) 회원 리포트에는 연습구를 뺀 '표준을 낸 샷'만 나간다(measReportFilter). 리포트의 [트랙맨 측정] 칸(measReportData)에
 //    10구 평균·표준편차 · 늘어나는 거리 · 가장 잘 맞은 샷의 영상이 자동으로 들어간다.
+//  · (v10.15) 타석 카드의 버튼을 클럽마다 나눴다 — [아이언 테스트 시작] → 치고 → [아이언 테스트 종료] → [드라이버 테스트 시작] → 치고 → [드라이버 테스트 종료].
+//    테스트 1번 = 클럽 1개 = 기록 1건(같은 날 기록은 measDayViews 가 하루로 묶는다). 테스트 중에는 받은 구 수(7 / 10구)와 타석 · 회원 이름이 크게 보이고,
+//    끝나면 그 자리에 평균·표준편차와 '늘어나는 거리'가 큰 글씨로 나온다(회원에게 바로 보여 줄 수 있게).
 //
 // 저장 위치 — DB 표·칸을 새로 만들지 않는다 (인바디 기록과 같은 방식, Supabase 에서 SQL 을 실행할 필요 없음)
 //  · 기록 1건 = assessments 표의 행 1개. item_key 'tmm_<날짜>_<구간>', result '측정'(지운 기록은 '삭제'), note 에 기록 내용(JSON).
@@ -81,8 +84,9 @@ function measShotVals(s){
 }
 // 회원의 샷 목록 → 기록의 clubs. 클럽마다 시간순으로 놓고 마지막 MEAS_N구만 계산에 넣는다(그 앞은 연습구로 표시)
 // t0 = 기록 기준 시각(ms). 같은 샷이 두 번 들어와도 한 번만(id · 트랙맨 측정 id)
-function measBuildClubs(shots, t0){
-  var seen={}, by={}, order=[];
+// 수치가 있는 샷만, 시간순으로, 같은 샷은 한 번만 → [{s, v}]
+function _measValid(shots){
+  var seen={}, out=[];
   (shots||[]).map(function(s){ return {s:s, v:measShotVals(s)}; })
     .filter(function(x){ return x.v.bs!=null || x.v.ca!=null; })   // 수치가 없는 샷(영상만)은 뺀다
     .sort(function(a,b){ var ta=isNaN(a.v.time)?0:a.v.time, tb=isNaN(b.v.time)?0:b.v.time; return ta-tb; })
@@ -90,10 +94,18 @@ function measBuildClubs(shots, t0){
       var d=x.s.data||{}, mk=d.measurementId ? 'm:'+d.measurementId : '';
       if(seen[x.v.id] || (mk && seen[mk])) return;
       seen[x.v.id]=1; if(mk) seen[mk]=1;
-      var c=String(d.club||'');
-      if(!by[c]){ by[c]=[]; order.push(c); }
-      by[c].push(x.v);
+      out.push(x);
     });
+  return out;
+}
+// one = 클럽 1개로 모으기(v10.15 클럽별 테스트 — 샷의 클럽 표시와 상관없이 그 테스트의 클럽으로 담는다). 없으면 샷의 클럽 표시대로 나눈다
+function measBuildClubs(shots, t0, one){
+  var by={}, order=[];
+  _measValid(shots).forEach(function(x){
+    var c=(one!=null) ? String(one) : String((x.s.data||{}).club||'');
+    if(!by[c]){ by[c]=[]; order.push(c); }
+    by[c].push(x.v);
+  });
   return order.map(function(c){
     var L=by[c].slice(-MEAS_KEEP), cut=L.length-MEAS_N, x=[];
     var rows=L.map(function(v,i){
@@ -289,21 +301,32 @@ function measReportData(mid, shots){
   }catch(e){ try{ console.warn('[meas] report data skip:', e); }catch(_){} return null; }
 }
 // 앱의 성과 리포트 화면(담당자가 회원 링크에 반영하기 전에 보는 화면)에 넣는 [트랙맨 측정] 칸 — 회원 리포트와 같은 내용
+// (v10.15) 회원에게 화면째 보여 줄 수 있게 큰 글씨로 — 수치 3가지는 한 줄에 하나씩, '늘어나는 거리'는 가장 크게
+function _measUpRow(label, sub, v){
+  return '<div class="meas-up"><div class="meas-up-l">'+label+(sub ? '<small>'+sub+'</small>' : '')+'</div><div class="meas-up-v">+'+_tmFmt(v,1)+'<small>m</small></div></div>';
+}
+// o = {now, best5, per, perBall, kind} (measLadder 결과 또는 measReportData 의 클럽) → '늘어나는 거리' 줄들 (없으면 '')
+function _measUpRows(o){
+  var r='';
+  if(!o) return r;
+  if(o.now!=null && o.best5!=null && o.best5>o.now) r+=_measUpRow('정타가 평균이 되면', '평균 '+_tmFmt(o.now,1)+' m → 잘 맞은 5구 '+_tmFmt(o.best5,1)+' m', o.best5-o.now);
+  if(o.per!=null && o.per>0) r+=_measUpRow('헤드 속도가 1 m/s 오르면', o.kind==='est' ? '어림값' : '이날 친 공으로 계산', o.per);
+  else if(o.perBall!=null && o.perBall>0) r+=_measUpRow('볼스피드가 1 m/s 오르면', '클럽스피드가 안 잡힌 날', o.perBall);
+  return r;
+}
 function measPerfHtml(mid, shots, secNo){
   try{
     var ms=measReportData(mid, shots); if(!ms) return '';
-    var pm=function(x, dec){ return (x && x.m!=null) ? '<b>'+_tmFmt(x.m,dec)+'</b>'+(x.sd!=null ? ' <small>± '+_tmFmt(x.sd,dec)+'</small>' : '') : '<span class="tm-na">측정 안 됨</span>'; };
+    var na='<span class="tm-na">측정 안 됨</span>';
+    var val=function(x, dec, unit){ return (x && x.m!=null) ? '<b>'+_tmFmt(x.m,dec)+'</b><u>'+unit+'</u>'+(x.sd!=null ? '<small>± '+_tmFmt(x.sd,dec)+'</small>' : '') : na; };
+    var row=function(label, v){ return '<div class="mp-row"><div class="mp-row-l">'+label+'</div><div class="mp-row-v">'+v+'</div></div>'; };
     var h='<div class="pv-sec"><div class="pv-sec-h"><div class="pv-sec-t">'+(secNo?'<i>'+esc(secNo)+'</i>':'')+'트랙맨 측정</div><div class="pv-sec-x">'+esc(_tmDayLabel(ms.date))+' · 연습구를 뺀 '+MEAS_N+'구 · 회원 리포트에 나가는 내용</div></div>';
     h+=ms.clubs.map(function(c){
-      var rows='<tr><td class="tm-l">볼스피드 <small>(m/s)</small></td><td>'+pm(c.bs,1)+'</td></tr>'
-        +'<tr><td class="tm-l">캐리 <small>(m)</small></td><td>'+pm(c.ca,1)+'</td></tr>'
-        +'<tr><td class="tm-l">좌우 탄착 폭 <small>(m)</small></td><td>'+(c.width==null ? '<span class="tm-na">측정 안 됨</span>' : '<b>'+_tmFmt(c.width,1)+'</b>')+'</td></tr>';
-      if(c.now!=null && c.best5!=null && c.best5>c.now) rows+='<tr><td class="tm-l">정타가 평균이 되면 <small>평균 '+_tmFmt(c.now,1)+' → 잘 맞은 5구 '+_tmFmt(c.best5,1)+'</small></td><td><span class="tm-d good">+'+_tmFmt(c.best5-c.now,1)+' m</span></td></tr>';
-      if(c.per!=null && c.per>0) rows+='<tr><td class="tm-l">헤드 속도가 1 m/s 오르면 <small>'+(c.kind==='est'?'어림값':'이날 친 공으로 계산')+'</small></td><td><span class="tm-d good">+'+_tmFmt(c.per,1)+' m</span></td></tr>';
-      else if(c.perBall!=null && c.perBall>0) rows+='<tr><td class="tm-l">볼스피드가 1 m/s 오르면 <small>클럽스피드가 안 잡힌 날</small></td><td><span class="tm-d good">+'+_tmFmt(c.perBall,1)+' m</span></td></tr>';
-      var b=c.best, hasV=!!(b && (b.dl||b.fo||b.clubv));
-      rows+='<tr><td class="tm-l">가장 잘 맞은 샷 <small>리포트에 영상이 자동으로 들어감</small></td><td>'+(b ? '볼스피드 '+_tmFmt(b.bs,1)+(b.ca!=null ? ' · 캐리 '+_tmFmt(b.ca,1) : '')+' <small>'+(hasV?'영상 있음':'영상 아직 없음')+'</small>' : '<span class="tm-na">–</span>')+'</td></tr>';
-      return '<div class="tm-club"><div class="tm-club-h"><b>'+esc(c.name)+'</b> · '+c.n+'구'+(c.skip?' <small>(연습구·제외 '+c.skip+'구는 리포트에 안 나감)</small>':'')+'</div><table class="tm-table"><tbody>'+rows+'</tbody></table></div>';
+      var ups=_measUpRows(c), b=c.best, hasV=!!(b && (b.dl||b.fo||b.clubv));
+      return '<div class="mp-club"><div class="mp-club-h"><b>'+esc(c.name)+'</b><span>'+c.n+'구 평균 ± 표준편차</span>'+(c.skip?'<small>연습구·제외 '+c.skip+'구는 리포트에 안 나감</small>':'')+'</div>'
+        +'<div class="mp-rows">'+row('볼스피드', val(c.bs,1,'m/s'))+row('캐리', val(c.ca,1,'m'))+row('좌우 탄착 폭', c.width==null ? na : '<b>'+_tmFmt(c.width,1)+'</b><u>m</u>')+'</div>'
+        +(ups ? '<div class="meas-ups big"><div class="meas-ups-t">늘어나는 거리</div>'+ups+'</div>' : '')
+        +'<div class="mp-best">가장 잘 맞은 샷 · '+(b ? '볼스피드 '+_tmFmt(b.bs,1)+' m/s'+(b.ca!=null ? ' · 캐리 '+_tmFmt(b.ca,1)+' m' : '')+' <small>'+(hasV?'영상 있음 · 리포트에 자동으로 들어감':'영상 아직 없음')+'</small>' : '<span class="tm-na">–</span>')+'</div></div>';
     }).join('');
     return h+'</div>';
   }catch(e){ try{ console.warn('[meas] perf html skip:', e); }catch(_){} return ''; }
@@ -331,16 +354,18 @@ function _tmPut(mid, id, rec, result){
 }
 // 측정 기록이 바뀌면 회원 리포트(이미 링크를 보낸 회원)에 '검토 대기' 표시 — 담당자가 [검토 완료]를 누르면 링크에 반영된다 (v10.12)
 function _measReportDirty(mid){ try{ if(typeof markReportDirty==='function') markReportDirty(mid, S.currentUser||''); }catch(e){} }
-// 샷 목록으로 기록을 만들어 저장. opt: {date, from(측정 시작 ms), to, src:'live'|'day', bay}
+// 샷 목록으로 기록을 만들어 저장. opt: {date, from(측정 시작 ms), to, src:'live'|'day', bay, kind('iron'|'driver' — 클럽별 테스트)}
 function measSaveRecord(mid, shots, opt){
   opt=opt||{};
   var times=(shots||[]).map(_tmShotTime).filter(function(t){ return !isNaN(t); });
   var t0=opt.from || (times.length ? Math.min.apply(null,times) : Date.now());
-  var clubs=measBuildClubs(shots, t0);
+  var one=(opt.kind && measTestOf(opt.kind)) ? measTestClub(opt.kind, shots) : null;
+  var clubs=measBuildClubs(shots, t0, one);
   if(!clubs.length) return null;
   var date=opt.date || localDay(t0);
   var rec={v:1, date:date, t0:t0, src:opt.src||'day', by:S.currentUser||'', at:new Date().toISOString(), cols:MEAS_COLS.join(','), clubs:clubs};
   if(opt.from) rec.from=opt.from; if(opt.to) rec.to=opt.to; if(opt.bay) rec.bay=opt.bay;
+  if(one!=null) rec.kind=opt.kind;
   var id=date.replace(/-/g,'')+'_'+(opt.from ? Number(opt.from).toString(36) : 'd'+Date.now().toString(36));
   try{ if(typeof mvPickRecord==='function') mvPickRecord(rec); }catch(e){}   // 영상 자동 선별 — 클럽마다 볼스피드 상위 5구 (v10.09, app_measvid.js)
   _tmPut(mid, id, rec);
@@ -393,9 +418,38 @@ function measToggleShot(id, ci, si){
   render();
 }
 
-// ---------- 수업 센터: 타석 카드의 [측정 시작] · [측정 마침] ----------
-// 이 샷이 지금 측정 구간의 샷인가 — 샷 자동 저장(reconcileAgentShots)과 측정 기록이 같은 기준을 쓴다.
-// [측정 시작] 전에 이미 받은 샷(_measSkip)은 빼고, 그 뒤 샷은 타석 PC 시계가 2분까지 어긋나도 받는다
+// ---------- 수업 센터: 타석 카드의 클럽별 테스트 (v10.15) ----------
+// [아이언 테스트 시작] → 치고 → [아이언 테스트 종료] → [드라이버 테스트 시작] → 치고 → [드라이버 테스트 종료]
+//  · 테스트 1번 = 클럽 1개. 버튼을 누른 뒤 친 샷이 그 테스트의 샷이다. 트랙맨의 클럽 선택이 달라도 누른 버튼의 클럽으로 계산하고,
+//    다르게 잡힌 샷이 있으면 테스트 중 화면에 몇 구인지 알린다(버튼을 잘못 눌렀으면 [그만두기]).
+//  · 아이언 테스트의 클럽 이름 = 그 테스트 샷에 가장 많이 잡힌 클럽(드라이버 제외 — '7번 아이언' 등). 하나도 없으면 '아이언'.
+//  · kind 없이 시작한 측정(v10.14 까지의 [측정 시작] — 업데이트 때 진행 중이던 측정)은 예전처럼 샷의 클럽 표시대로 나눈다.
+var MEAS_TESTS = [
+  {k:'iron',   label:'아이언',   club:'Iron'},
+  {k:'driver', label:'드라이버', club:'Driver'}
+];
+function measTestOf(k){ for(var i=0;i<MEAS_TESTS.length;i++){ if(MEAS_TESTS[i].k===k) return MEAS_TESTS[i]; } return null; }
+function _measIsDriver(club){ return /^driver$/i.test(String(club||'')); }
+// 이 테스트의 샷을 담을 클럽
+function measTestClub(kind, shots){
+  var T=measTestOf(kind); if(!T) return null;
+  if(kind==='driver') return T.club;
+  var n={}, last={}, best='';
+  (shots||[]).forEach(function(s, i){ var c=String((s&&s.data&&s.data.club)||''); if(!c || _measIsDriver(c)) return; n[c]=(n[c]||0)+1; last[c]=i; });
+  Object.keys(n).forEach(function(c){ if(!best || n[c]>n[best] || (n[c]===n[best] && last[c]>last[best])) best=c; });
+  return best || T.club;
+}
+// 트랙맨에 이 테스트와 다른 클럽으로 잡힌 샷 → [{club, n}]
+//  아이언 테스트: 드라이버로 잡힌 샷 · 드라이버 테스트: 드라이버가 아닌 클럽으로 잡힌 샷. 클럽 표시가 없는 샷은 세지 않는다
+function measTestOdd(kind, shots){
+  if(!measTestOf(kind)) return [];
+  return _measLiveCounts((shots||[]).filter(function(s){
+    var c=String((s&&s.data&&s.data.club)||''); if(!c) return false;
+    return kind==='driver' ? !_measIsDriver(c) : _measIsDriver(c);
+  }));
+}
+// 이 샷이 지금 테스트 구간의 샷인가 — 샷 자동 저장(reconcileAgentShots)과 측정 기록이 같은 기준을 쓴다.
+// [테스트 시작] 전에 이미 받은 샷(_measSkip)은 빼고, 그 뒤 샷은 타석 PC 시계가 2분까지 어긋나도 받는다
 function measLiveWants(act, s){
   if(!act || !act._measFrom || !s) return false;
   if(act._measSkip && act._measSkip[s.id]) return false;
@@ -411,78 +465,108 @@ function _measLiveCounts(shots){
   (shots||[]).forEach(function(s){ var c=String((s.data&&s.data.club)||''); if(by[c]==null){ by[c]=0; order.push(c); } by[c]++; });
   return order.map(function(c){ return {club:c, n:by[c]}; });
 }
-// [측정 시작]을 누르기 전에 이번 수업에서 이미 친 샷(최근 MEAS_EARLY_MS 안 · 이 회원 것이거나 아직 주인 없는 것 · 수치가 있는 것) (v10.12)
+// [테스트 시작]을 누르기 전에 이번 수업에서 이미 친 샷(최근 MEAS_EARLY_MS 안 · 이 회원 것이거나 아직 주인 없는 것 · 수치가 있는 것) (v10.12)
+//  kind 를 주면(v10.15) 그 테스트의 클럽으로 잡힌 샷만, 이미 저장한 테스트의 샷은 빼고
 var MEAS_EARLY_MS = 20*60000;
-function measEarlyShots(bayId, act, now){
+function measEarlyShots(bayId, act, now, kind){
   var st=Date.parse(act&&act.startedAt); if(!act || isNaN(st)) return [];
-  var lo=Math.max(st-MEAS_TOL, now-MEAS_EARLY_MS);
+  var lo=Math.max(st-MEAS_TOL, now-MEAS_EARLY_MS), used={};
+  if(kind){
+    try{ measRecords(act.memberId).forEach(function(r){ (r.clubs||[]).forEach(function(c){ measClubShots(r, c).forEach(function(x){ if(x.i) used[String(x.i)]=1; }); }); }); }catch(e){}
+  }
   return (S.shotEvents||[]).filter(function(s){
     if(!s || s.bayId!==bayId || s.source==='mock') return false;
     var t=_tmShotTime(s); if(isNaN(t) || t<lo || t>now+MEAS_TOL) return false;
     var free=(!s.memberId || !s.memberName || (typeof AGENT_EMPTY_MEMBER!=='undefined' && s.memberId===AGENT_EMPTY_MEMBER));
     if(s.memberId!==act.memberId && !free) return false;
+    if(kind){
+      if(used[String(s.id)]) return false;
+      var c=String((s.data&&s.data.club)||''); if(!c) return false;
+      if(kind==='driver' ? !_measIsDriver(c) : _measIsDriver(c)) return false;
+    }
     var v=measShotVals(s); return v.bs!=null || v.ca!=null;
   });
 }
-function measLiveStart(bayId){
-  var act=S.activeSessions[bayId]; if(!act || !measRole()) return;
-  if(act._gone || (typeof isStaleSession==='function' && isStaleSession(act))){ liveToast('끝난 수업입니다 — 수업을 다시 시작한 뒤 측정하세요','err'); return; }
-  var now=Date.now(), skip={}, from=now, early=[], take=false;
-  // 치고 나서 누른 경우 — 이미 친 샷도 측정에 넣을지 묻는다(예전엔 말없이 빠져 다시 재야 했다)
-  try{ early=measEarlyShots(bayId, act, now); }catch(e){ early=[]; }
-  if(early.length){
-    var cnt=_measLiveCounts(early.slice().sort(function(a,b){ return _tmShotTime(a)-_tmShotTime(b); })).map(function(c){ return measClubName(c.club)+' '+c.n+'구'; }).join(' · ');
-    take=confirm('이번 수업에서 이미 친 샷이 있습니다.\n'+cnt+'\n\n[확인] 이 샷들도 측정에 넣습니다\n[취소] 지금부터 치는 샷만 넣습니다');
-  }
-  if(take){
-    var eid={}; early.forEach(function(s){ eid[s.id]=1; var t=_tmShotTime(s); if(t<from) from=t; });
-    (S.shotEvents||[]).forEach(function(s){
-      if(s.bayId!==bayId || eid[s.id]) return;
-      var t=_tmShotTime(s);
-      if(isNaN(t) || t >= from - MEAS_TOL) skip[s.id]=1;   // 넣기로 한 샷 말고 이미 있던 샷은 넣지 않는다
-    });
-  } else {
-    (S.shotEvents||[]).forEach(function(s){
-      if(s.bayId!==bayId) return;
-      var t=_tmShotTime(s);
-      if(isNaN(t) || t >= now - 2*MEAS_TOL) skip[s.id]=1;   // 방금 전까지 친 샷은 측정에 넣지 않는다
-    });
-  }
-  act._measFrom=from; act._measSkip=skip; delete act._measDone;
-  save();
-  if(take){ try{ if(typeof reconcileAgentShots==='function') reconcileAgentShots(); }catch(e){} }   // 아직 주인 없는 샷을 바로 이 회원에게 저장
-  try{ logActivity('측정 시작', act.memberId, getBay(bayId).name); }catch(e){}
-  render();
-  liveToast(take ? '📏 측정 시작 — 이미 친 '+early.length+'구도 넣었습니다. 지금부터 친 샷은 모두 저장됩니다' : '📏 측정 시작 — 지금부터 친 샷은 모두 저장됩니다','ok');
+// 테스트 중 — 누르기 전에 친 샷 가운데 아직 이 테스트에 안 들어온 것(한 번 넣었으면 다시 묻지 않는다)
+function _measLiveEarly(bayId, act){
+  if(!act || !act._measFrom || !measTestOf(act._measKind) || act._measEarly) return [];
+  try{ return measEarlyShots(bayId, act, act._measAt||act._measFrom, act._measKind).filter(function(s){ return !measLiveWants(act, s); }); }catch(e){ return []; }
 }
-// 측정 마침 — 구간의 샷으로 기록을 만든다. quiet: 수업 종료가 부를 때(알림·화면 갱신 없이)
+// 테스트 시작 — kind: 'iron' | 'driver'. 묻지 않고 바로 시작한다(누른 뒤 친 샷만 들어간다)
+function measLiveStart(bayId, kind){
+  var act=S.activeSessions[bayId]; if(!act || !measRole()) return;
+  if(act._gone || (typeof isStaleSession==='function' && isStaleSession(act))){ liveToast('끝난 수업입니다 — 수업을 다시 시작한 뒤 테스트하세요','err'); return; }
+  if(act._measFrom){ liveToast('진행 중인 테스트를 먼저 종료하세요','err'); return; }
+  var T=measTestOf(kind), now=Date.now(), skip={};
+  (S.shotEvents||[]).forEach(function(s){
+    if(s.bayId!==bayId) return;
+    var t=_tmShotTime(s);
+    if(isNaN(t) || t >= now - 2*MEAS_TOL) skip[s.id]=1;   // 누르기 전에 받은 샷은 넣지 않는다
+  });
+  act._measFrom=now; act._measAt=now; act._measSkip=skip; delete act._measEarly;
+  if(T) act._measKind=T.k; else { delete act._measKind; delete act._measDone; }
+  save();
+  var nm=T ? T.label+' 테스트' : '측정';
+  try{ logActivity(nm+' 시작', act.memberId, getBay(bayId).name); }catch(e){}
+  render();
+  liveToast('▶ '+nm+' 시작 — 지금부터 친 샷이 들어갑니다','ok');
+}
+// 테스트 중 [누르기 전에 친 N구 넣기] — 치고 나서 눌렀을 때 다시 치지 않아도 되게(묻는 창 없이, 누를 때만)
+function measLiveAddEarly(bayId){
+  var act=S.activeSessions[bayId]; if(!act || !act._measFrom || !measRole()) return;
+  var early=_measLiveEarly(bayId, act); if(!early.length) return;
+  var eid={}, from=act._measFrom, skip=act._measSkip||{};
+  early.forEach(function(s){ eid[s.id]=1; var t=_tmShotTime(s); if(t<from) from=t; });
+  (S.shotEvents||[]).forEach(function(s){
+    if(s.bayId!==bayId) return;
+    if(eid[s.id]){ delete skip[s.id]; return; }
+    if(measLiveWants(act, s)) return;   // 누른 뒤 들어온 샷은 그대로
+    skip[s.id]=1;                         // 그 밖에 이미 있던 샷은 넣지 않는다
+  });
+  act._measFrom=from; act._measSkip=skip; act._measEarly=early.length;
+  save();
+  try{ if(typeof reconcileAgentShots==='function') reconcileAgentShots(); }catch(e){}   // 아직 주인 없는 샷을 바로 이 회원에게 저장
+  render();
+  liveToast('누르기 전에 친 '+early.length+'구를 넣었습니다','ok');
+}
+// 테스트 종료 — 구간의 샷으로 기록을 만든다. quiet: 수업 종료가 부를 때(알림·화면 갱신 없이)
 function measLiveFinish(bayId, quiet){
   var act=S.activeSessions[bayId]; if(!act || !act._measFrom) return null;
   try{ reconcileAgentShots(); }catch(e){}   // 아직 대기 중인 구간 샷을 먼저 회원에게 저장
-  var from=act._measFrom, shots=measLiveShots(bayId, act);
-  delete act._measFrom; delete act._measSkip;
+  var from=act._measFrom, T=measTestOf(act._measKind), shots=measLiveShots(bayId, act);
+  delete act._measFrom; delete act._measSkip; delete act._measKind; delete act._measAt; delete act._measEarly;
   var rec=null;
-  try{ rec=measSaveRecord(act.memberId, shots, {from:from, to:Date.now(), src:'live', bay:bayId}); }catch(e){ console.warn('[meas] save fail:', e); }
-  act._measDone = rec ? {id:rec.id, sum:measSummary(rec)} : {none:1};
+  try{ rec=measSaveRecord(act.memberId, shots, {from:from, to:Date.now(), src:'live', bay:bayId, kind:(T ? T.k : '')}); }catch(e){ console.warn('[meas] save fail:', e); }
+  var done = rec ? {id:rec.id, sum:measSummary(rec)} : {none:1};
+  if(T){ if(!act._measDoneK) act._measDoneK={}; act._measDoneK[T.k]=done; }
+  else act._measDone=done;
   save();
   if(!quiet){
+    var nm=T ? T.label+' 테스트' : '측정';
     render();
-    if(rec) liveToast('✓ 측정 기록 저장 — '+measSummary(rec)+(rec.vs ? ' · 볼스피드 상위 '+(rec.vs.n||5)+'구 영상 자동 보관' : ''),'ok');
-    else liveToast('측정 구간에 저장된 샷이 없어 기록을 만들지 않았습니다','err');
+    if(rec) liveToast('✓ '+nm+' 저장 — '+measSummary(rec)+(rec.vs ? ' · 볼스피드 상위 '+(rec.vs.n||5)+'구 영상 자동 보관' : ''),'ok');
+    else liveToast(nm+' 구간에 저장된 샷이 없어 기록을 만들지 않았습니다','err');
   }
   return rec;
 }
 function measLiveCancel(bayId){
   var act=S.activeSessions[bayId]; if(!act || !act._measFrom) return;
-  if(!confirm('측정을 그만둘까요?\n기록은 만들지 않습니다. 이미 저장된 샷은 그대로 남습니다.')) return;
-  delete act._measFrom; delete act._measSkip;
+  var T=measTestOf(act._measKind);
+  if(!confirm((T ? T.label+' 테스트' : '측정')+'를 그만둘까요?\n기록은 만들지 않습니다. 이미 저장된 샷은 그대로 남습니다.')) return;
+  delete act._measFrom; delete act._measSkip; delete act._measKind; delete act._measAt; delete act._measEarly;
   save(); render();
 }
 // 측정 블록의 내용 서명 — 타석 카드 부분 갱신(_patchLivePartials)이 바뀐 때만 바꿔 끼우게
 function measLiveSig(bayId, act){
   if(!act) return '';
-  if(act._measFrom) return 'on|'+act._measFrom+'|'+_measLiveCounts(measLiveShots(bayId, act)).map(function(c){ return c.club+':'+c.n; }).join(',');
-  return 'off|'+(act._measDone ? (act._measDone.none ? 'none' : String(act._measDone.id||'')) : '');
+  var dk=act._measDoneK||{};
+  var ds=MEAS_TESTS.map(function(T){ var d=dk[T.k]; return T.k+'='+(d ? (d.none ? 'none' : String(d.id||'')) : ''); }).join(',')
+    +'|'+(act._measDone ? (act._measDone.none ? 'none' : String(act._measDone.id||'')) : '');
+  if(act._measFrom){
+    var sh=measLiveShots(bayId, act);
+    return 'on|'+(act._measKind||'')+'|'+act._measFrom+'|'+_measLiveCounts(sh).map(function(c){ return c.club+':'+c.n; }).join(',')+'|v'+_measValid(sh).length+'|e'+_measLiveEarly(bayId, act).length+'|'+ds;
+  }
+  return 'off|'+ds;
 }
 // 타석 카드에 바로 보이는 결과 — 클럽마다 회원에게 보여 줄 수치 3가지(볼스피드 · 캐리 평균 ± 표준편차, 좌우 탄착 폭) (v10.12)
 // live = 측정 중(아직 10구가 안 됐으면 지금까지 친 샷으로)
@@ -496,28 +580,74 @@ function measLiveStatsHtml(rec, live){
     }).join('');
   }catch(e){ return ''; }
 }
+// 테스트를 마친 타석 카드에 크게 보이는 '늘어나는 거리' — 회원에게 그 자리에서 보여 줄 수 있게 (v10.15)
+function measUpsHtml(rec){
+  try{
+    return ((rec&&rec.clubs)||[]).map(function(c){
+      var rows=_measUpRows(measLadder(rec, c));
+      return rows ? '<div class="meas-ups"><div class="meas-ups-t">'+esc(measClubName(c.club))+' · 늘어나는 거리</div>'+rows+'</div>' : '';
+    }).join('');
+  }catch(e){ return ''; }
+}
+function _measDoneRec(act, d){
+  try{ if(d && !d.none && d.id) return measRecords(act.memberId).filter(function(x){ return x.id===d.id; })[0]||null; }catch(e){}
+  return null;
+}
 // 타석 카드에 넣는 측정 블록
 function measLiveHtml(bayId, act){
   if(!act || !measRole()) return '';
   if(typeof isOwnerWatchMember==='function' && isOwnerWatchMember(act.memberId)) return '';
   var b=safeId(bayId), h='<div class="meas-live" data-bay="'+b+'" data-msig="'+esc(measLiveSig(bayId, act))+'">';
+  // 어느 타석 · 어느 회원의 테스트인지 크게 (v10.15)
+  var bayName=''; try{ bayName=String((getBay(bayId)||{}).name||''); }catch(e){ bayName=''; }
+  h+='<div class="meas-who">'+(bayName ? '<span class="meas-who-bay">'+esc(bayName)+'</span>' : '')+'<span class="meas-who-name">'+esc(act.memberName||'')+' 님</span><span class="meas-who-t">트랙맨 테스트</span></div>';
   if(act._measFrom){
-    var lshots=measLiveShots(bayId, act), cnt=_measLiveCounts(lshots), lres='';
-    try{ if(lshots.length) lres=measLiveStatsHtml({cols:MEAS_COLS.join(','), clubs:measBuildClubs(lshots, act._measFrom)}, true); }catch(e){ lres=''; }
-    h+='<div class="meas-on"><div class="meas-on-h"><span class="meas-dot"></span>측정 중 — 지금 친 샷은 고르지 않아도 모두 저장됩니다</div>'
-      +'<div class="meas-on-cnt">'+(cnt.length ? cnt.map(function(c){ return esc(measClubName(c.club))+' <b>'+c.n+'</b>구'; }).join(' · ') : '아직 받은 샷 없음')+'</div>'
-      +lres
-      +'<div class="meas-on-sub">클럽마다 마지막 '+MEAS_N+'구로 계산합니다 (앞의 연습구는 자동으로 빠짐)'+((typeof mvLiveNote==='function') ? '<br>'+esc(mvLiveNote()) : '')+'</div>'
-      +'<div class="meas-on-act"><button class="btn primary meas-fin-btn" onclick="measLiveFinish(\''+b+'\')">✓ 측정 마침 · 기록 저장</button>'
-      +'<button class="mode-switch" onclick="measLiveCancel(\''+b+'\')">그만두기</button></div></div>';
-  } else {
-    if(act._measDone){
-      var dres='';
-      try{ if(!act._measDone.none && act._measDone.id){ var drec=measRecords(act.memberId).filter(function(x){ return x.id===act._measDone.id; })[0]; if(drec) dres=measLiveStatsHtml(drec, false); } }catch(e){ dres=''; }
-      h+='<div class="meas-done">'+(act._measDone.none ? '측정 구간에 저장된 샷이 없었습니다' : '✓ 측정 기록 저장됨 — '+esc(act._measDone.sum||'')+dres+' <small>자세한 표는 회원 화면 [트랙맨 측정] 칸에 있습니다</small>')+'</div>';
+    var T=measTestOf(act._measKind), nm=T ? T.label+' 테스트' : '측정';
+    var lshots=measLiveShots(bayId, act), cnt=_measLiveCounts(lshots), lres='', n=_measValid(lshots).length;
+    var noVal=lshots.filter(function(s){ var v=measShotVals(s); return v.bs==null && v.ca==null; }).length;
+    try{ if(lshots.length) lres=measLiveStatsHtml({cols:MEAS_COLS.join(','), clubs:measBuildClubs(lshots, act._measFrom, T ? measTestClub(T.k, lshots) : null)}, true); }catch(e){ lres=''; }
+    h+='<div class="meas-on"><div class="meas-on-h"><span class="meas-dot"></span>'+nm+' 중</div>';
+    if(T){
+      h+='<div class="meas-count'+(n>=MEAS_N?' full':'')+'"><b>'+n+'</b><span>/ '+MEAS_N+'구</span></div>'
+        +'<div class="meas-count-sub">'+(n<MEAS_N ? (n ? MEAS_N+'구까지 '+(MEAS_N-n)+'구 남음' : '아직 받은 샷이 없습니다') : (n===MEAS_N ? MEAS_N+'구를 다 받았습니다 — ['+T.label+' 테스트 종료]를 누르세요' : n+'구 받음 — 마지막 '+MEAS_N+'구로 계산합니다(앞의 '+(n-MEAS_N)+'구는 연습구로 뺌)'))+'</div>';
+      var odd=measTestOdd(T.k, lshots);
+      if(odd.length) h+='<div class="meas-odd">트랙맨에는 '+odd.map(function(c){ return esc(measClubName(c.club))+' '+c.n+'구'; }).join(' · ')+'로 잡혔습니다. '+T.label+' 테스트의 샷으로 계산합니다. 버튼을 잘못 눌렀으면 [그만두기]를 누르세요.</div>';
+      var early=_measLiveEarly(bayId, act);
+      if(early.length) h+='<div class="meas-early"><span>누르기 전에 친 '+T.label+' 샷 '+early.length+'구가 있습니다</span><button class="mode-switch" onclick="measLiveAddEarly(\''+b+'\')">이 샷도 넣기</button></div>';
+      else if(act._measEarly) h+='<div class="meas-early"><span>누르기 전에 친 '+act._measEarly+'구도 넣었습니다</span></div>';
+    } else {
+      h+='<div class="meas-on-cnt">'+(cnt.length ? cnt.map(function(c){ return esc(measClubName(c.club))+' <b>'+c.n+'</b>구'; }).join(' · ') : '아직 받은 샷 없음')+'</div>';
     }
-    h+='<button class="btn meas-start-btn" onclick="measLiveStart(\''+b+'\')">📏 '+(act._measDone ? '다시 측정' : '측정 시작')+' — 치기 전에 먼저 누르세요'
-      +'<small>누르기 전에 친 샷은 계산에 들어가지 않습니다 · 클럽마다 연습 5구쯤 친 뒤 '+MEAS_N+'구<br>누른 뒤 친 샷은 모두 저장되고 평균·표준편차가 바로 계산됩니다</small></button>';
+    if(noVal) h+='<div class="meas-odd">수치가 안 잡힌 샷 '+noVal+'구는 계산에 들어가지 않습니다.</div>';
+    h+=lres
+      +'<div class="meas-on-act"><button class="btn primary meas-fin-btn" onclick="measLiveFinish(\''+b+'\')">■ '+(T ? T.label+' 테스트 종료' : '측정 마침 · 기록 저장')+'</button>'
+      +'<button class="mode-switch" onclick="measLiveCancel(\''+b+'\')">그만두기</button></div>'
+      +'<div class="meas-on-sub">누른 뒤 친 샷은 고르지 않아도 모두 저장됩니다 · '+MEAS_N+'구 넘게 치면 마지막 '+MEAS_N+'구로 계산'+((typeof mvLiveNote==='function') ? '<br>'+esc(mvLiveNote()) : '')+'</div></div>';
+  } else {
+    var dk=act._measDoneK||{}, anyDone=false, next='';
+    MEAS_TESTS.forEach(function(T){ var d=dk[T.k]; if(!next && !(d && !d.none)) next=T.k; });
+    if(act._measDone && !act._measDone.none){   // v10.14 까지의 [측정 시작]으로 이 수업에서 이미 잰 기록
+      var orec=_measDoneRec(act, act._measDone);
+      h+='<div class="meas-done"><div class="meas-done-h">✓ 측정 기록 저장됨 — '+esc(act._measDone.sum||'')+'</div>'+(orec ? measLiveStatsHtml(orec, false) : '')+'</div>';
+      anyDone=true;
+    }
+    h+='<div class="meas-tests">';
+    MEAS_TESTS.forEach(function(T){
+      var d=dk[T.k], ok=!!(d && !d.none), drec=ok ? _measDoneRec(act, d) : null;
+      h+='<div class="meas-test'+(ok?' ok':'')+'" data-test="'+T.k+'">';
+      if(ok){
+        anyDone=true;
+        h+='<div class="meas-done"><div class="meas-done-h">✓ '+T.label+' 테스트 저장됨 — '+esc(d.sum||'')+'</div>'+(drec ? measLiveStatsHtml(drec, false)+measUpsHtml(drec) : '')+'</div>'
+          +'<button class="btn meas-start-btn redo" onclick="measLiveStart(\''+b+'\',\''+T.k+'\')">'+T.label+' 다시 테스트</button>';
+      } else {
+        if(d && d.none) h+='<div class="meas-done none">'+T.label+' 테스트 구간에 저장된 샷이 없었습니다</div>';
+        h+='<button class="btn meas-start-btn'+(next===T.k?' next':'')+'" onclick="measLiveStart(\''+b+'\',\''+T.k+'\')">▶ '+T.label+' 테스트 시작'
+          +'<small>누르고 → 치고 → 다 되면 ['+T.label+' 테스트 종료] · '+MEAS_N+'구 넘게 치면 마지막 '+MEAS_N+'구로 계산</small></button>';
+      }
+      h+='</div>';
+    });
+    h+='</div>';
+    if(anyDone) h+='<div class="meas-foot">자세한 표는 회원 화면 [트랙맨 측정] 칸에 있습니다</div>';
   }
   return h+'</div>';
 }
@@ -554,9 +684,9 @@ function _renderMeasureCard(mid){
     return '<div class="section-card tm-card">'+head+peek+'</div>';
   }
   var body='<div class="tm-actions"><button class="btn primary" onclick="openMeasNew()">+ 측정 기록 만들기</button>'
-    +'<span class="tm-hint">수업 센터 타석 카드의 [📏 측정 시작]을 쓰면 자동으로 만들어집니다</span></div>';
+    +'<span class="tm-hint">수업 센터 타석 카드의 [아이언 테스트 시작] · [드라이버 테스트 시작]을 쓰면 자동으로 만들어집니다</span></div>';
   if(!recs.length){
-    body+='<div class="empty-state">측정 기록이 없습니다<br><span class="empty-sub">수업 센터 타석 카드에서 [📏 측정 시작]을 누르고 치면 클럽마다 마지막 '+MEAS_N+'구의 평균과 표준편차가 자동으로 계산됩니다</span></div>';
+    body+='<div class="empty-state">측정 기록이 없습니다<br><span class="empty-sub">수업 센터 타석 카드에서 [아이언 테스트 시작] · [드라이버 테스트 시작]을 누르고 치면 마지막 '+MEAS_N+'구의 평균과 표준편차가 자동으로 계산됩니다</span></div>';
     return '<div class="section-card tm-card">'+head+body+'</div>';
   }
   body+='<div class="tm-goal">회원에게 보여 줄 수치는 <b>볼스피드 · 캐리 · 좌우 탄착 폭</b> 3가지 · 목표는 <b>잘 맞은 5구와 평균의 차이를 줄이는 것</b></div>';
@@ -708,7 +838,7 @@ function _renderMeasNewModal(){
   var m=(S.members||[]).find(function(x){ return x.id===st.mid; });
   var body;
   if(st.loading) body='<div class="empty-state">저장된 샷을 불러오는 중…</div>';
-  else if(!st.days.length) body='<div class="empty-state">이 회원에게 저장된 샷이 없습니다<br><span class="empty-sub">수업 센터 타석 카드에서 [📏 측정 시작]을 누르고 치면 샷이 저장되고 기록이 자동으로 만들어집니다</span></div>';
+  else if(!st.days.length) body='<div class="empty-state">이 회원에게 저장된 샷이 없습니다<br><span class="empty-sub">수업 센터 타석 카드에서 [아이언 테스트 시작] · [드라이버 테스트 시작]을 누르고 치면 샷이 저장되고 기록이 자동으로 만들어집니다</span></div>';
   else body='<div class="form-group"><label class="form-label">측정한 날짜</label><div class="tm-days">'
     +st.days.map(function(d){
       return '<div class="tm-day'+(st.sel===d.date?' sel':'')+'" onclick="measNewPick(\''+esc(d.date)+'\')"><b>'+esc(_tmDayLabel(d.date))+'</b><span>'

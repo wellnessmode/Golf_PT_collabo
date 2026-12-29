@@ -1,7 +1,7 @@
 // 측정 칸 v10.12 시험 — 설치할 것 없이  node tests/meas_day.test.js  로 돌린다.
 // 실제 파일(js/app_measure.js · js/app_core.js 의 샷 정렬과 샷 자동 저장 · js/app_dashboard.js 의 영상 키 · report.html 의 [트랙맨 측정] 칸)로 확인한다:
 //  1 같은 날 기록 묶기(클럽을 따로 재거나 다시 쟀을 때)  2 회원 화면 요약 · 비교 · 일지가 그날 친 클럽을 모두 쓰는지
-//  3 [측정 시작]을 치고 나서 눌렀을 때 이미 친 샷 넣기  4 타석 카드에 바로 보이는 평균·표준편차
+//  3 클럽별 테스트(v10.15) — 아이언 · 드라이버 시작·종료 버튼, 받은 구 수, 누르기 전 샷 넣기  4 타석 카드에 바로 보이는 평균·표준편차 · 늘어나는 거리
 //  5 회원 리포트: 연습구 빼기 · [트랙맨 측정] 칸 내용(늘어나는 거리 · 가장 잘 맞은 샷 영상)  6 샷 목록 정렬  7 report.html 그리기
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
@@ -127,55 +127,125 @@ function series(prefix, club, startMin, n, bs0, o){
   assert.ok(one.indexOf('(1회)') !== -1 && one.indexOf('비포 → 애프터') === -1 && one.indexOf('같은 날 다시') === -1 && one.indexOf('애프터 (최근)') === -1);
 })();
 
-// ---------- 3 · 4  치고 나서 [측정 시작]을 눌렀을 때 · 타석 카드에 바로 보이는 결과 ----------
+// ---------- 3 · 4  클럽별 테스트(v10.15) · 타석 카드에 바로 보이는 결과 ----------
+// [아이언 테스트 시작] → 치고 → [아이언 테스트 종료] → [드라이버 테스트 시작] → 치고 → [드라이버 테스트 종료]
 (function(){
   var W = makeCtx(), c = W.ctx, S = c.S;
   W.now = T0 + 30 * MIN;
   S.activeSessions.bay3 = { memberId: 'm1', memberName: '시험 회원', author: '시험 트레이너', startedAt: new Date(T0).toISOString() };   // 3번룸 = 선별 저장
   var act = S.activeSessions.bay3;
   var start = c.measLiveHtml('bay3', act);
-  assert.ok(start.indexOf('치기 전에 먼저 누르세요') !== -1 && start.indexOf('누르기 전에 친 샷은 계산에 들어가지 않습니다') !== -1, '먼저 누르라는 안내');
-  // 이미 친 아이언 7구(주인 없는 대기 샷) + 25분 전 샷 1구(20분보다 전) + 다른 회원 샷 1구 + 수업 시작 전 샷 1구
+  assert.ok(start.indexOf('class="meas-who-bay">3번룸<') !== -1 && start.indexOf('class="meas-who-name">시험 회원 님<') !== -1, '타석 · 회원 이름');
+  assert.ok(/class="btn meas-start-btn next" onclick="measLiveStart\('bay3','iron'\)">▶ 아이언 테스트 시작/.test(start), '아이언 시작 버튼(다음 차례)');
+  assert.ok(/class="btn meas-start-btn" onclick="measLiveStart\('bay3','driver'\)">▶ 드라이버 테스트 시작/.test(start), '드라이버 시작 버튼');
+  assert.ok(start.indexOf('다시 측정') === -1 && start.indexOf('측정 시작') === -1, '예전 버튼 문구 없음');
+  // 누르기 전에 친 아이언 7구(주인 없는 대기 샷) + 25분 전 샷 1구(20분보다 전) + 다른 회원 샷 1구 + 수업 시작 전 샷 1구
   S.shotEvents = series('p7', '7Iron', 22, 7, 40, { owner: '' })
     .concat([shot('oldoldold1', '7Iron', 5, 50, 150, { owner: '' }), shot('otherother', '7Iron', 25, 50, 150, { owner: 'm9' }), shot('beforebefo', '7Iron', -10, 50, 150, { owner: '' })]);
   S.shotEvents[S.shotEvents.length - 2].memberName = '다른 회원';
   c.reconcileAgentShots();
-  assert.ok(S.shotEvents.filter(function(s){ return /^p7/.test(s.id); }).every(function(s){ return !s.memberId; }), '측정 전: 대기');
+  assert.ok(S.shotEvents.filter(function(s){ return /^p7/.test(s.id); }).every(function(s){ return !s.memberId; }), '테스트 전: 대기');
   assert.strictEqual(c.measEarlyShots('bay3', act, W.now).length, 7, '이미 친 샷 = 최근 20분 · 이 수업 · 주인 없는 샷만');
-  // [확인] = 이미 친 샷도 넣음
-  W.confirm = true; c.measLiveStart('bay3');
-  assert.strictEqual(W.asked.length, 1); assert.ok(/7번 아이언 7구/.test(W.asked[0]), W.asked[0]);
-  assert.strictEqual(act._measFrom, T0 + 22 * MIN, '측정 구간이 이미 친 첫 샷부터');
+  // 누르면 묻지 않고 바로 시작 — 누르기 전에 친 샷은 들어가지 않는다
+  c.measLiveStart('bay3', 'iron');
+  assert.strictEqual(W.asked.length, 0, '묻는 창 없음');
+  assert.strictEqual(act._measFrom, W.now); assert.strictEqual(act._measKind, 'iron');
+  assert.ok(/아이언 테스트 시작/.test(W.toasts[W.toasts.length - 1]));
+  c.reconcileAgentShots();
+  assert.ok(S.shotEvents.filter(function(s){ return /^p7/.test(s.id); }).every(function(s){ return !s.memberId; }), '누르기 전 샷은 그대로 대기');
+  var on0 = c.measLiveHtml('bay3', act);
+  assert.ok(on0.indexOf('아이언 테스트 중') !== -1 && /class="meas-count"><b>0<\/b><span>\/ 10구<\/span>/.test(on0), '받은 구 수 크게: ' + on0.slice(0, 600));
+  assert.ok(on0.indexOf('누르기 전에 친 아이언 샷 7구가 있습니다') !== -1 && on0.indexOf("measLiveAddEarly('bay3')") !== -1, '누르기 전 샷 넣기 버튼');
+  assert.ok(on0.indexOf('■ 아이언 테스트 종료') !== -1 && on0.indexOf('테스트 시작') === -1, '테스트 중에는 종료 버튼만');
+  c.measLiveStart('bay3', 'driver');
+  assert.strictEqual(act._measKind, 'iron', '테스트 중에는 다른 테스트를 시작할 수 없음');
+  // [이 샷도 넣기]
+  c.measLiveAddEarly('bay3');
+  assert.strictEqual(act._measFrom, T0 + 22 * MIN, '구간이 누르기 전 첫 샷부터'); assert.strictEqual(act._measEarly, 7);
   assert.ok(act._measSkip.otherother && !act._measSkip.p70000000xx, '다른 회원 샷은 건너뜀 · 넣기로 한 샷은 아님');
-  assert.strictEqual(S.shotEvents.filter(function(s){ return /^p7/.test(s.id) && s.memberId === 'm1'; }).length, 7, '이미 친 샷이 바로 회원에게 저장됨');
+  assert.strictEqual(S.shotEvents.filter(function(s){ return /^p7/.test(s.id) && s.memberId === 'm1'; }).length, 7, '넣은 샷이 바로 회원에게 저장됨');
   assert.ok(!S.shotEvents.filter(function(s){ return s.id === 'oldoldold1'; })[0].memberId && S.shotEvents.filter(function(s){ return s.id === 'otherother'; })[0].memberId === 'm9');
-  assert.ok(/이미 친 7구도 넣었습니다/.test(W.toasts[W.toasts.length - 1]));
-  // 이어서 아이언 8구 · 드라이버 12구
-  S.shotEvents = S.shotEvents.concat(series('q7', '7Iron', 30.5, 8, 47, { owner: '' })).concat(series('qd', 'Driver', 36, 12, 60, { owner: '' }));
-  W.now = T0 + 43 * MIN; c.reconcileAgentShots();
+  // 이어서 8구 — 그중 2구는 트랙맨에 드라이버로 잡힘(클럽 선택을 잘못 둔 경우)
+  S.shotEvents = S.shotEvents.concat(series('q7', '7Iron', 30.5, 6, 47, { owner: '' })).concat(series('qx', 'Driver', 33.5, 2, 53, { owner: '' }));
+  W.now = T0 + 35 * MIN; c.reconcileAgentShots();
   var on = c.measLiveHtml('bay3', act);
-  assert.ok(on.indexOf('7번 아이언 <b>15</b>구') !== -1 && on.indexOf('드라이버 <b>12</b>구') !== -1, '측정 중 샷 수');
-  assert.strictEqual((on.match(/class="meas-res"/g) || []).length, 2, '측정 중에도 클럽마다 결과가 보임');
-  assert.ok(on.indexOf('마지막 10구 · 앞의 5구는 연습구로 뺌') !== -1 && on.indexOf('마지막 10구 · 앞의 2구는 연습구로 뺌') !== -1);
-  assert.ok(/볼스피드 <b>49\.5<\/b> ± 2\.9 m\/s/.test(on), '아이언 마지막 10구(45~54) 평균 49.5 ± 2.9: ' + on.slice(on.indexOf('meas-res'), on.indexOf('meas-res') + 300));
+  assert.ok(/class="meas-count full"><b>15<\/b><span>\/ 10구<\/span>/.test(on), '받은 구 수 15');
+  assert.ok(on.indexOf('15구 받음 — 마지막 10구로 계산합니다(앞의 5구는 연습구로 뺌)') !== -1);
+  assert.ok(on.indexOf('트랙맨에는 드라이버 2구로 잡혔습니다. 아이언 테스트의 샷으로 계산합니다.') !== -1, '다른 클럽으로 잡힌 샷 알림');
+  assert.ok(on.indexOf('누르기 전에 친 7구도 넣었습니다') !== -1 && on.indexOf('measLiveAddEarly') === -1, '한 번 넣으면 다시 묻지 않음');
+  assert.strictEqual((on.match(/class="meas-res"/g) || []).length, 1, '테스트 1번 = 클럽 1개');
+  assert.ok(on.indexOf('<b>7번 아이언</b>') !== -1 && on.indexOf('마지막 10구 · 앞의 5구는 연습구로 뺌') !== -1);
+  assert.ok(/볼스피드 <b>49\.5<\/b> ± 2\.9 m\/s/.test(on), '마지막 10구(45~54) 평균 49.5 ± 2.9: ' + on.slice(on.indexOf('meas-res'), on.indexOf('meas-res') + 300));
   var rec = c.measLiveFinish('bay3');
-  assert.ok(rec && rec.from === T0 + 22 * MIN);
-  assert.strictEqual(c.measSummary(rec), '7번 아이언 10구 · 드라이버 10구');
-  var done = c.measLiveHtml('bay3', act);
-  assert.ok(done.indexOf('측정 기록 저장됨') !== -1 && (done.match(/class="meas-res"/g) || []).length === 2, '마친 뒤에도 타석 카드에 결과');
-  assert.ok(done.indexOf('다시 측정 — 치기 전에 먼저 누르세요') !== -1);
+  assert.ok(rec && rec.kind === 'iron' && rec.from === T0 + 22 * MIN && rec.clubs.length === 1 && rec.clubs[0].club === '7Iron');
+  assert.strictEqual(c.measSummary(rec), '7번 아이언 10구');
+  assert.ok(!act._measFrom && !act._measKind && !act._measSkip && act._measDoneK.iron.id === rec.id);
+  assert.ok(/아이언 테스트 저장 — 7번 아이언 10구/.test(W.toasts[W.toasts.length - 1]));
+  var mid = c.measLiveHtml('bay3', act);
+  assert.ok(mid.indexOf('✓ 아이언 테스트 저장됨 — 7번 아이언 10구') !== -1 && (mid.match(/class="meas-res"/g) || []).length === 1, '마친 뒤에도 타석 카드에 결과');
+  assert.ok(mid.indexOf('class="meas-ups"') !== -1 && mid.indexOf('7번 아이언 · 늘어나는 거리') !== -1 && mid.indexOf('정타가 평균이 되면') !== -1, '마친 자리에 늘어나는 거리');
+  assert.ok(/class="btn meas-start-btn redo" onclick="measLiveStart\('bay3','iron'\)">아이언 다시 테스트/.test(mid));
+  assert.ok(/class="btn meas-start-btn next" onclick="measLiveStart\('bay3','driver'\)">▶ 드라이버 테스트 시작/.test(mid), '다음 차례는 드라이버');
 
-  // [취소] = 지금부터 치는 샷만 (예전 동작)
-  var W2 = makeCtx(), c2 = W2.ctx, S2 = c2.S; W2.now = T0 + 30 * MIN; W2.confirm = false;
-  S2.activeSessions.bay3 = { memberId: 'm1', memberName: '시험 회원', author: '시험 트레이너', startedAt: new Date(T0).toISOString() };
-  S2.shotEvents = series('p7', '7Iron', 27, 3, 40, { owner: '' });
-  c2.measLiveStart('bay3');
-  assert.strictEqual(S2.activeSessions.bay3._measFrom, W2.now); assert.ok(S2.activeSessions.bay3._measSkip.p70000000xx);
-  assert.ok(S2.shotEvents.every(function(s){ return !s.memberId; }));
-  // 이미 친 샷이 없으면 묻지 않음
-  var W3 = makeCtx(), c3 = W3.ctx; W3.now = T0 + 30 * MIN;
-  c3.S.activeSessions.bay3 = { memberId: 'm1', memberName: '시험 회원', author: '시험 트레이너', startedAt: new Date(T0 + 29 * MIN).toISOString() };
-  c3.measLiveStart('bay3'); assert.strictEqual(W3.asked.length, 0);
+  // 드라이버 테스트 — 트랙맨 클럽을 바꾸지 않아 12구가 7번 아이언으로 잡힌 경우에도 드라이버 기록으로
+  W.now = T0 + 36 * MIN; c.measLiveStart('bay3', 'driver');
+  assert.strictEqual(W.asked.length, 0);
+  assert.ok(c.measLiveHtml('bay3', act).indexOf('누르기 전에 친') === -1, '앞 테스트의 샷을 다시 넣자고 하지 않음');
+  S.shotEvents = S.shotEvents.concat(series('qd', '7Iron', 36.5, 12, 60, { owner: '' }));
+  W.now = T0 + 43 * MIN; c.reconcileAgentShots();
+  var on2 = c.measLiveHtml('bay3', act);
+  assert.ok(on2.indexOf('드라이버 테스트 중') !== -1 && /<b>12<\/b><span>\/ 10구<\/span>/.test(on2));
+  assert.ok(on2.indexOf('트랙맨에는 7번 아이언 12구로 잡혔습니다. 드라이버 테스트의 샷으로 계산합니다.') !== -1);
+  assert.ok(on2.indexOf('■ 드라이버 테스트 종료') !== -1);
+  var rec2 = c.measLiveFinish('bay3');
+  assert.ok(rec2 && rec2.kind === 'driver' && rec2.clubs.length === 1 && rec2.clubs[0].club === 'Driver');
+  assert.strictEqual(c.measSummary(rec2), '드라이버 10구');
+  assert.notStrictEqual(rec2.id, rec.id);
+  // 하루 = 측정 1회 — 두 테스트가 한 날의 측정으로 묶인다. 아이언 기록은 드라이버 테스트에 덮이지 않는다
+  var views = c.measDayViews(c.measRecords('m1'));
+  assert.strictEqual(views.length, 1); assert.strictEqual(c.measViewSummary(views[0]), '7번 아이언 10구 · 드라이버 10구');
+  assert.strictEqual(c.measClubStats(views[0].clubs[0].rec, views[0].clubs[0].c).f.bs.mean, 49.5);
+  // 회원 리포트에는 표준을 낸 20구만(연습구 5 + 2 는 빠짐)
+  var mine = S.shotEvents.filter(function(s){ return s.memberId === 'm1'; });
+  assert.strictEqual(mine.length, 27); assert.strictEqual(c.measReportFilter('m1', mine).length, 20);
+  var done = c.measLiveHtml('bay3', act);
+  assert.ok(done.indexOf('✓ 아이언 테스트 저장됨') !== -1 && done.indexOf('✓ 드라이버 테스트 저장됨 — 드라이버 10구') !== -1);
+  assert.strictEqual((done.match(/meas-start-btn redo/g) || []).length, 2); assert.ok(done.indexOf('meas-start-btn next') === -1 && done.indexOf('▶') === -1, '둘 다 끝나면 다시 테스트 버튼만');
+  assert.ok(done.indexOf('자세한 표는 회원 화면 [트랙맨 측정] 칸에 있습니다') !== -1);
+  // 다시 시작했다가 그만두면 기록은 그대로
+  W.now = T0 + 44 * MIN; c.measLiveStart('bay3', 'iron'); W.confirm = true; c.measLiveCancel('bay3');
+  assert.ok(/아이언 테스트를 그만둘까요/.test(W.asked[W.asked.length - 1]));
+  assert.ok(!act._measFrom && !act._measKind && act._measDoneK.iron.id === rec.id && c.measRecords('m1').length === 2);
+  // 샷 없이 종료 → 기록 없음, 시작 버튼이 다시 나온다
+  W.now = T0 + 50 * MIN; c.measLiveStart('bay3', 'driver'); W.now += 1000;
+  assert.strictEqual(c.measLiveFinish('bay3'), null); assert.strictEqual(act._measDoneK.driver.none, 1);
+  var none = c.measLiveHtml('bay3', act);
+  assert.ok(none.indexOf('드라이버 테스트 구간에 저장된 샷이 없었습니다') !== -1 && /meas-start-btn next" onclick="measLiveStart\('bay3','driver'\)/.test(none));
+
+  // 아이언 테스트인데 클럽 표시가 하나도 없으면 '아이언'으로 담는다 · 드라이버로만 잡혔어도 아이언 테스트의 기록
+  assert.strictEqual(c.measTestClub('iron', [shot('n1xxxxxxxx', '', 1, 40, 120), shot('n2xxxxxxxx', 'Driver', 2, 41, 123)]), 'Iron');
+  assert.strictEqual(c.measTestClub('iron', series('h', 'Hybrid', 1, 3, 40).concat(series('i', '7Iron', 3, 2, 40))), 'Hybrid', '가장 많이 잡힌 클럽');
+  assert.strictEqual(c.measTestClub('driver', series('i', '7Iron', 3, 2, 40)), 'Driver');
+  assert.strictEqual(c.measTestClub('putter', []), null);
+
+  // 수업 종료가 부르는 조용한 종료 — 테스트 중이면 기록을 만든다
+  var W4 = makeCtx(), c4 = W4.ctx, S4 = c4.S; W4.now = T0 + 30 * MIN;
+  S4.activeSessions.bay3 = { memberId: 'm1', memberName: '시험 회원', author: '시험 트레이너', startedAt: new Date(T0).toISOString() };
+  c4.measLiveStart('bay3', 'driver');
+  S4.shotEvents = series('zd', 'Driver', 31, 10, 60, { owner: '' }); W4.now = T0 + 40 * MIN;
+  var nT = W4.toasts.length, r4 = c4.measLiveFinish('bay3', true);
+  assert.ok(r4 && r4.kind === 'driver' && c4.measSummary(r4) === '드라이버 10구' && W4.toasts.length === nT, '조용히 저장');
+
+  // 예전 방식(종류 없이 시작한 측정 — 업데이트 때 진행 중이던 측정)은 샷의 클럽 표시대로 나눈다
+  var W5 = makeCtx(), c5 = W5.ctx, S5 = c5.S; W5.now = T0 + 30 * MIN;
+  S5.activeSessions.bay3 = { memberId: 'm1', memberName: '시험 회원', author: '시험 트레이너', startedAt: new Date(T0).toISOString() };
+  c5.measLiveStart('bay3');
+  S5.shotEvents = series('g7', '7Iron', 31, 10, 40, { owner: '' }).concat(series('gd', 'Driver', 37, 10, 60, { owner: '' })); W5.now = T0 + 45 * MIN; c5.reconcileAgentShots();
+  var gOn = c5.measLiveHtml('bay3', S5.activeSessions.bay3);
+  assert.ok(gOn.indexOf('측정 중') !== -1 && gOn.indexOf('7번 아이언 <b>10</b>구') !== -1 && gOn.indexOf('드라이버 <b>10</b>구') !== -1 && gOn.indexOf('측정 마침 · 기록 저장') !== -1);
+  var r5 = c5.measLiveFinish('bay3');
+  assert.ok(r5 && !r5.kind && r5.clubs.length === 2 && S5.activeSessions.bay3._measDone.id === r5.id);
+  assert.ok(c5.measLiveHtml('bay3', S5.activeSessions.bay3).indexOf('✓ 측정 기록 저장됨 — 7번 아이언 10구 · 드라이버 10구') !== -1);
 })();
 
 // ---------- 5  회원 리포트 ----------
@@ -278,7 +348,19 @@ function series(prefix, club, startMin, n, bs0, o){
   var out = rctx.__measHTML(ms, true);
   assert.ok(out.indexOf('트랙맨 측정') !== -1 && out.indexOf('2026.12.22 · 연습구를 뺀 10구') !== -1);
   assert.ok(out.indexOf('잘 맞은 5구와 평균의 차이 줄이기') !== -1 && out.indexOf('출발하는 방향은 클럽 페이스, 휘는 방향은 클럽 패스') !== -1, '회의록의 설명 문구');
-  assert.ok(out.indexOf('56.3<small>± 2.1</small>') !== -1 && out.indexOf('152.9<small>± 24.5</small>') !== -1 && out.indexOf('117.4') !== -1);
+  // (v10.15) 수치 3가지는 한 줄에 하나씩 — 항목 이름 · 값 · 단위 · ±
+  assert.ok(out.indexOf('<div class="ms-row"><div class="ms-row-l">볼스피드</div><div class="ms-row-v"><b>56.3</b><u>m/s</u><small>± 2.1</small></div></div>') !== -1, '볼스피드 줄');
+  assert.ok(out.indexOf('<div class="ms-row-l">캐리</div><div class="ms-row-v"><b>152.9</b><u>m</u><small>± 24.5</small></div>') !== -1 && out.indexOf('<div class="ms-row-l">좌우 탄착 폭</div><div class="ms-row-v"><b>117.4</b><u>m</u></div>') !== -1);
+  assert.ok(out.indexOf('ms-3') === -1 && out.indexOf('ms-k') === -1 && html.indexOf('.ms-k') === -1, '예전 3칸 배치는 없음');
+  // 글씨 크기 — [트랙맨 측정] 칸의 항목 이름 · 단위 · 설명 · 늘어나는 거리는 기본 글씨(1rem = 17px) 이상
+  assert.ok(html.indexOf('html{-webkit-text-size-adjust:100%;font-size:17px}') !== -1);
+  (html.match(/^(\.ms-[a-z0-9-]+[^{\n]*|#sec-meas[^{\n]*)\{[^}\n]*\}/gm) || []).forEach(function(rule){
+    var m = rule.match(/font-size:([0-9.]+)rem/); if(!m) return;
+    if(/^\.ms-tbl tr\.best td span/.test(rule)) return;   // BEST 표시(작은 알약)
+    assert.ok(parseFloat(m[1]) >= 1, '1rem 보다 작은 글씨: ' + rule);
+  });
+  var up = function(sel){ var m = html.match(new RegExp('^' + sel.replace(/[.]/g, '\\.') + '\\{[^}]*font-size:([0-9.]+)rem', 'm')); assert.ok(m, sel); return parseFloat(m[1]); };
+  assert.ok(up('.ms-up-l') >= 1.2 && up('.ms-up-v') >= 2.2 && up('.ms-row-v b') >= 1.7, '늘어나는 거리와 수치는 크게');
   assert.ok(out.indexOf('정타가 평균이 되면') !== -1 && out.indexOf('+20.1<small>m</small>') !== -1, '정타가 평균이 되면 +20.1 m');
   assert.ok(out.indexOf('헤드 속도가 1 m/s 오르면') !== -1 && out.indexOf('+7.2<small>m</small>') !== -1);
   assert.strictEqual((out.match(/정타가 평균이 되면/g) || []).length, 1, '차이가 0 인 클럽은 줄을 빼고 그림');
