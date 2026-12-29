@@ -268,7 +268,8 @@ async function hygiene(t) {
     if (r.route === 'claude') note('/claude(' + (r.kind || '') + ') 본문', hit(r.text, { names: 1, keys: 1 }));
     if (r.route === 'claude' && r.kind === 'plan') note('/claude(plan) 본문', hit(r.text, { texts: 1 }));
     if (r.route === 'object') note(r.path + ' 본문', hit(r.text, { keys: 1, texts: 1 }));
-    if (r.route === 'pt-ib' || r.route === 'ver') note(r.path + ' 본문', hit(r.text || '', A));
+    if (r.route === 'pt-ib' || r.route === 'ver' || r.route === 'pt-words') note(r.path + ' 본문', hit(r.text || '', A));
+    if (r.route === 'pt-look') note(r.path + ' 본문', hit(r.text || '', { names: 1, keys: 1 }));   // 받아쓴 글은 그 내용에 서명한 회원의 것만 간다(flow-zzc)
     if (r.route === 'claude' && r.host !== t.hosts.store && r.headers['x-pt-token']) leaks.push('로그인 토큰이 ' + r.host + ' 로 나감');
   });
   t.server.state.statics.forEach((u) => note('화면 파일 주소', hit(u, A)));

@@ -16,7 +16,7 @@ require('./lib').flow('zx-keep', '확인한 차례와 저장된 계획 지키기
   // 더 최근 수업(new)에서 계획을 세운 뒤에 지난 일지(late)를 확정한다. 최근 수업에서 초점만 적은 회원(late2)도 같다
   const row = { focus: '지난 일지의 초점', by: 'rule', items: [it('런지', '하체', null)] }, late = les('late', 'm_f', 30, { entries: [], summary: '상담만 했습니다.', edited: { summary: true, next: true }, next: row }), late2 = les('late2', 'm_g', 30, { entries: [], summary: '상담만 했습니다.', edited: { summary: true, next: true }, next: row });
   const ses = [old('old', 'm_b'), old('oldc', 'm_c'), old('oldd', 'm_d'), old('olde', 'm_e'), talk, back, did, old('oldg', 'm_g'), late, late2, les('new', 'm_f', 5, { status: 'done', doneAt: now, entries: [], next: plan }), les('new2', 'm_g', 5, { status: 'done', doneAt: now, entries: [] })], mem = (id, name, from) => D.member17(id, name, { consent: D.consent(5, at), nextPlan: Object.assign({}, plan, { from }) });
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.1' }), sessions: ses, members: [mem('m_b', '이회원', 'old'), mem('m_c', '박회원', 'oldc'), mem('m_d', '최회원', 'oldd'), mem('m_e', '정회원', 'olde'), mem('m_f', '김회원', 'new'), D.member17('m_g', '이회원', { consent: D.consent(5, at), nextPlan: Object.assign({}, plan, { from: 'oldg', fs: 'new2' }) })],
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.2' }), sessions: ses, members: [mem('m_b', '이회원', 'old'), mem('m_c', '박회원', 'oldc'), mem('m_d', '최회원', 'oldd'), mem('m_e', '정회원', 'olde'), mem('m_f', '김회원', 'new'), D.member17('m_g', '이회원', { consent: D.consent(5, at), nextPlan: Object.assign({}, plan, { from: 'oldg', fs: 'new2' }) })],
     ledger: ['m_b', 'm_c', 'm_d', 'm_e', 'm_f', 'm_g'].map((m) => D.added(m, 20, at)).concat(ses.map(D.usedBy)) });
   const cards = async () => (await t.cards()).map((c) => c.name + (c.need ? '?' : '')), member = (id) => page.evaluate((x) => { const p = window.NG.M.member(x).nextPlan; return p ? [p.focus, p.items.map((i) => i.name), p.from, p.fs || ''] : null; }, id);
 
@@ -70,5 +70,8 @@ require('./lib').flow('zx-keep', '확인한 차례와 저장된 계획 지키기
   for (const [id, mid, want] of [['late', 'm_f', ['하체와 등', ALL, 'new', '']], ['late2', 'm_g', ['하체와 등', ALL, 'oldg', 'new2']]]) { await open(id); eq(await page.locator('#plan-edit .plan-row').count(), 1); await fin(); ok(/다음 수업 계획은 더 최근 수업의 것을 그대로 둡니다/.test(await t.text('#toast-root')), await t.text('#toast-root')); eq([(await t.s(id)).status, await member(mid)], ['done', want]); }
 
   step('오늘 한 운동으로 만들어진 계획 줄을 직접 모두 지우면, 앞 수업의 계획도 남기지 않는다');
-  await open('did'); eq(await page.locator('#plan-edit .plan-row').count(), 1); await page.locator('#plan-edit [data-act="pdel"]').first().click(); await t.sleep(400); await fin(); eq([(await t.s('did')).status, await member('m_e')], ['done', ['', [], 'did', '']]);
+  await open('did'); eq(await page.locator('#plan-edit .plan-row').count(), 1);
+  // 줄의 칸을 고치다가 커서를 둔 채 그 줄을 지운다(아이폰은 단추를 눌러도 커서가 칸에 남는다): 계획이 바뀌었다고 잘못 알리지 않는다
+  { const i = page.locator('#plan-edit .plan-row [data-k="reps"]').first(); await page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; }); await i.click(); await page.keyboard.type('1'); await page.locator('#plan-edit [data-act="pdel"]').first().evaluate((b) => b.click()); await t.sleep(400); eq([await page.locator('#plan-edit .plan-row').count(), await t.text('#toast-root')], [0, '']); }
+  await fin(); eq([(await t.s('did')).status, await member('m_e')], ['done', ['', [], 'did', '']]);
 });

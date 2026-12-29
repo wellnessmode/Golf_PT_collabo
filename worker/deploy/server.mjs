@@ -4,8 +4,9 @@
 //   node worker/deploy/server.mjs look                        지금 무엇이 서비스 중인지 본다(바꾸지 않음)
 //   node worker/deploy/server.mjs up [--file 파일] [--yes] [--accept "GET /db"]   시험 → 백업 → 새 버전 올리기 → 견주기 → 서비스 → 확인. 이상하면 저절로 되돌린다
 //   node worker/deploy/server.mjs back [버전 id] [--yes]       앞의 버전으로 되돌린다
+//   node worker/deploy/server.mjs pub <공개 열쇠> [--yes]      일지 확인 기록을 읽는 공개 열쇠(설정 PT_LOOK_PUB)만 바꾼다. 코드와 다른 설정은 서비스 중인 것 그대로 두고, up 과 똑같이 견주고 확인하고 되돌린다
 //
-//   --yes      up: 서버 코드가 저장소에 없는 것이거나 REV 가 더 높아도 올린다.  back: 그 사이 바뀐 키가 있어도 되돌린다
+//   --yes      up: 서버 코드가 저장소에 없는 것이거나 REV 가 더 높아도 올린다.  back: 그 사이 바뀐 키가 있어도 되돌린다.  pub: 대시보드에서 넣은 값이 있어도 바꾼다
 //   --accept   up: 답이 달라져도 되는 요청의 이름(쉼표로 여럿). 일부러 바꾼 것일 때만 쓴다
 //   --account  계정 id (또는 환경 변수 CF_ACCOUNT)     --url 공개 주소(기본: config.js 의 R2_WORKER_URL)
 //   --backup   백업 폴더 (또는 GOLF_PT_BACKUP). 저장소 안은 안 된다. 기본: 홈 폴더의 .golf-pt-server-backup
@@ -25,7 +26,7 @@ import { makeAsk, differ, LIST, nameOf } from './ask.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const REL = 'worker/golf-pt-storage-worker.js', TAG = 'golf-pt-auto-', SAME = TAG + 'same-';   // 이 도구가 올린 버전의 표시. SAME = 서비스 중인 버전과 같은 내용으로 덮어 둔 것(cover)
 // 서버 파일을 시험하는 것들. repo = 저장소의 서버 파일만 읽는 시험(다른 파일을 올릴 때는 뜻이 없다)
-export const TESTS = [{ f: 'tests/pt/worker.test.mjs' }, { f: 'tests/pt/golf_v3.test.mjs' }, { f: 'tests/pt/alert.test.mjs' }, { f: 'tests/pt/count.test.mjs' }, { f: 'tests/crm_member.test.mjs' }, { f: 'tests/pt/count_app.test.js' }, { f: 'tests/pt/lock_ready.test.mjs' }, { f: 'tests/pt/logic.test.js', repo: true }];
+export const TESTS = [{ f: 'tests/pt/worker.test.mjs' }, { f: 'tests/pt/golf_v3.test.mjs' }, { f: 'tests/pt/alert.test.mjs' }, { f: 'tests/pt/count.test.mjs' }, { f: 'tests/pt/look.test.mjs' }, { f: 'tests/crm_member.test.mjs' }, { f: 'tests/pt/count_app.test.js' }, { f: 'tests/pt/look_app.test.js' }, { f: 'tests/pt/lock_ready.test.mjs' }, { f: 'tests/pt/logic.test.js', repo: true }];
 
 // ---------- 코드 견주기 ----------
 const BUILD_RE = /^const BUILD = '([^'\r\n]*)';/gm, REV_RE = /^const REV = (\d+);/m;
@@ -114,7 +115,8 @@ export function tryLocal(file, bindings) {
 }
 
 // ---------- 명령 ----------
-const HELP = '쓰는 법: node worker/deploy/server.mjs look | up [--file 파일] [--yes] [--accept 요청] | back [버전 id] [--yes]';
+const HELP = '쓰는 법: node worker/deploy/server.mjs look | up [--file 파일] [--yes] [--accept 요청] | back [버전 id] [--yes] | pub <공개 열쇠> [--yes]';
+const PUB = 'PT_LOOK_PUB', keyLike = (s) => /^B[A-P][\w-]{85}$/.test(s || '');   // look.mjs key 가 보여 주는 공개 열쇠(P-256 의 점 65바이트). 비밀 열쇠는 모양이 달라 여기서 걸린다
 function parse(argv) {
   const o = { cmd: argv[0], rest: [], accept: [] };
   for (let i = 1; i < argv.length; i++) {
@@ -124,7 +126,8 @@ function parse(argv) {
     else if (a.startsWith('-')) throw new Stop('모르는 선택입니다. ' + HELP);
     else o.rest.push(a);
   }
-  if (['look', 'up', 'back'].indexOf(o.cmd) === -1 || o.rest.length > (o.cmd === 'back' ? 1 : 0)) throw new Stop(HELP);
+  if (['look', 'up', 'back', 'pub'].indexOf(o.cmd) === -1 || o.rest.length > (o.cmd === 'back' || o.cmd === 'pub' ? 1 : 0)) throw new Stop(HELP);
+  if (o.cmd === 'pub' && (!keyLike(o.rest[0]) || o.file)) throw new Stop('공개 열쇠의 모양이 아닙니다. node worker/deploy/look.mjs key 가 보여 주는 글자를 그대로 적어 주세요. ' + HELP);
   if (o.accept.some((n) => !LIST.some((y) => nameOf(y) === n))) throw new Stop('--accept 에 모르는 요청이 있습니다. 쓸 수 있는 것: ' + LIST.map(nameOf).join(', '));
   return o;
 }
@@ -148,7 +151,7 @@ export async function main(argv, deps) {
     const base = publicUrl(o, d), ask = makeAsk(d);
     account = await findAccount(o, d, api);
     const w = makeWorker(api, account, d.sleep);
-    return await ({ look, up, back })[o.cmd]({ o, d, w, base, ask, say, state });
+    return await ({ look, up, back, pub: up })[o.cmd]({ o, d, w, base, ask, say, state });
   } catch (e) {
     say('멈춤: ' + (await explain(e, api, account)));
     if (state.now) say(state.now);
@@ -283,6 +286,8 @@ async function verify({ ask, d, o }, base, want, before) {
   }
   return bad;
 }
+// 두 버전이 같은 판 번호를 말하는가. 공개 열쇠만 바꾸면(pub) 코드가 그대로라 그렇다. 그때 공개 주소의 답은 어느 버전이 서비스 중인지 알려 주지 못하므로 배포 목록만 믿는다
+const alike = (a, b) => !!a && !!b && a.rev === b.rev && a.build === b.build;
 // 공개 주소가 지금 이 판을 말하는가(한 번이라도)
 async function saysNow({ ask, d }, base, want, tries) {
   for (let t = 0; t < tries; t++) {
@@ -309,7 +314,7 @@ async function goBack(x, { to, toV, toF, toWant, bad, badWant, stale, before, fo
     q = open ? await verify(x, base, toWant, before) : [];
     // 목록과 공개 주소를 둘 다 본다. 늦게 처리된 앞의 배포 요청이 새 버전을 다시 올려놓았을 수도 있다
     const now = await w.active().catch((e) => { if (e instanceof ApiError) return null; throw e; });
-    still = (!!now && alone(now) === bad) || (q.length > 0 && open && await saysNow(x, base, badWant, 1));
+    still = (!!now && alone(now) === bad) || (q.length > 0 && open && !alike(badWant, toWant) && await saysNow(x, base, badWant, 1));
     if (still) { gone.push(dep.id); say('아직 새 버전이 서비스 중입니다. 되돌리기를 다시 보냅니다.'); }
   }
   if (still) { state.now = '이상한 새 버전이 아직 서비스 중일 수 있습니다. ' + hand; throw new Stop('되돌리기를 여러 번 보냈지만 바뀐 것을 확인하지 못했습니다.'); }
@@ -331,23 +336,23 @@ async function predict(d, a, b, bindings) {
 }
 
 async function up(x) {
-  const { o, d, w, base, ask, say, state } = x;
+  const { o, d, w, base, ask, say, state } = x, key = o.cmd === 'pub' ? o.rest[0] : '';   // key 가 있으면 코드는 서비스 중인 것 그대로 두고 설정 PT_LOOK_PUB 하나만 다르게 올린다
   // (가) 시험. 파일은 한 번만 읽고, 시험한 바로 그 내용을 올린다
   const file = path.resolve(o.file || path.join(d.root, REL));
-  let buf; try { buf = fs.readFileSync(file); } catch (e) { throw new Stop('올릴 파일을 읽을 수 없습니다.'); }
-  const f = facts(buf);
-  if (!f.stampable || !buf.equals(Buffer.from(f.src))) throw new Stop('올릴 파일이 서버 파일이 아닙니다(REV 와 BUILD 줄이 하나씩 있어야 합니다).');
+  let buf = Buffer.from(''); if (!key) { try { buf = fs.readFileSync(file); } catch (e) { throw new Stop('올릴 파일을 읽을 수 없습니다.'); } }
+  let f = facts(buf);
+  if (!key && (!f.stampable || !buf.equals(Buffer.from(f.src)))) throw new Stop('올릴 파일이 서버 파일이 아닙니다(REV 와 BUILD 줄이 하나씩 있어야 합니다).');
   const home = backupRoot(o.backup || d.env.GOLF_PT_BACKUP, d.home);
-  const hist = history(d.root), mine = hist.seen.find((s) => s.exact === exactKey(f.src));
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'golf-pt-up-'));
-  try {
+  const hist = history(d.root), mine = key ? null : hist.seen.find((s) => s.exact === exactKey(f.src));
+  const tmp = key ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'golf-pt-up-'));
+  if (!key) try {
     const copy = path.join(tmp, 'server.js'); fs.writeFileSync(copy, buf, { mode: 0o600 });
     let same = false; try { same = fs.readFileSync(path.join(d.root, REL)).equals(buf); } catch (e) { }
     const tests = d.tests.filter((t) => same || !t.repo);
     say('시험하는 중 (' + tests.length + '가지, 30초쯤)');
     if (!(d.runTests || runTests)(d.root, copy, tests, say, d.env)) throw new Stop('시험을 통과하지 못해 올리지 않습니다.');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-  say('시험 통과 · 올릴 코드 REV ' + f.rev + (mine ? ' (' + mine.commit + ')' : ' · 저장소에 커밋되지 않은 내용'));
+  if (!key) say('시험 통과 · 올릴 코드 REV ' + f.rev + (mine ? ' (' + mine.commit + ')' : ' · 저장소에 커밋되지 않은 내용'));
 
   // (나) 지금 것 읽고 백업
   const dep = await w.active(), oldId = alone(dep);
@@ -366,22 +371,29 @@ async function up(x) {
   say('백업함: ' + dir + ' · 지금 버전 ' + oldId + ' (REV ' + (old.rev || '없음') + ', 설정 ' + oldC.bindings.length + '개)');
 
   // (다) 올려도 되는가
-  if (oldBuf && looseKey(old.src) === looseKey(f.src)) {
+  if (key) {
+    const had = oldC.bindings.find((b) => b.name === PUB), now = had ? had.text : (/^const LOOK_PUB = '([\w-]+)';/m.exec(old.src) || [])[1];
+    if (!oldBuf || old.src.indexOf('env.' + PUB) === -1) throw new Stop('서비스 중인 서버는 이 설정을 모르는 판입니다(REV 2026122902 부터 압니다). 바꾸지 않습니다.');
+    if (now === key) { say('이미 이 공개 열쇠를 쓰고 있습니다. 새로 올리지 않습니다.'); return again(x, { oldId, oldV, old }); }
+    if (had && !(had.type === 'plain_text' && keyLike(had.text)) && !o.yes) throw new Stop(PUB + ' 에 이 도구가 넣지 않은 값이 있습니다. 읽기를 일부러 막아 둔 것일 수 있어 바꾸지 않습니다. 바꾸어도 되면 --yes 를 붙이세요.');
+    buf = oldBuf; f = old;
+  } else if (oldBuf && looseKey(old.src) === looseKey(f.src)) {
     say('같은 코드가 이미 서비스 중입니다. 새로 올리지 않습니다.');
     return again(x, { oldId, oldV, old });
   }
   const doubts = [];
   if (old.rev > f.rev) doubts.push('서버의 REV(' + old.rev + ')가 올릴 것(' + f.rev + ')보다 높습니다');
-  if (!k) doubts.push('서버의 코드가 저장소의 어느 파일과도 다릅니다(대시보드에서 고쳤을 수 있습니다)' + (hist.shallow ? '. 이 저장소 사본에는 오래된 기록이 없으니 git fetch --unshallow 뒤에 다시 해 보세요' : ''));
+  if (!k && !key) doubts.push('서버의 코드가 저장소의 어느 파일과도 다릅니다(대시보드에서 고쳤을 수 있습니다)' + (hist.shallow ? '. 이 저장소 사본에는 오래된 기록이 없으니 git fetch --unshallow 뒤에 다시 해 보세요' : ''));
   if (doubts.length && !o.yes) throw new Stop(doubts.join('. ') + '. 백업을 확인한 뒤 그래도 올리려면 --yes 를 붙이세요.');
   if (doubts.length) say('주의: ' + doubts.join('. ') + '. --yes 가 있어 계속합니다.');
-  else say('지금 코드는 ' + k.label + '와 같습니다(' + k.how + ').');
+  else if (k) say('지금 코드는 ' + k.label + '와 같습니다(' + k.how + ').');
   const open = !!base && await ask.reach(base), before = open ? await ask.measure(base) : null;
   say(open ? '올리기 전 답을 재어 둠 (요청 ' + Object.keys(before).length + '가지)' : '공개 주소를 여기서 열 수 없습니다. 올린 뒤의 확인은 클라우드플레어가 알려 주는 것까지만 합니다.');
 
   // 서비스를 바꿔 보고서야 알게 되지 않도록, 답이 달라질 요청을 이 컴퓨터에서 먼저 찾는다
-  const guess = await predict(d, oldBuf, buf, oldC.bindings);
-  if (!guess) say('두 서버의 답을 이 컴퓨터에서 미리 견주지는 못했습니다. 올린 뒤에 견줍니다.');
+  const guess = key ? null : await predict(d, oldBuf, buf, oldC.bindings);
+  if (key) say('코드는 서비스 중인 것 그대로 두고 설정 ' + PUB + ' 하나만 바꿉니다.');
+  else if (!guess) say('두 서버의 답을 이 컴퓨터에서 미리 견주지는 못했습니다. 올린 뒤에 견줍니다.');
   else {
     const g = differ(guess[0], guess[1], o.accept);
     if (g.length) throw new Stop('새 서버는 이 요청들에 지금과 다르게 답합니다: ' + g.join(', ') + '. 올리지 않았습니다.' + hint(g));
@@ -389,15 +401,16 @@ async function up(x) {
   }
 
   // (라)(마) 표시를 넣고, 서비스에 쓰지 않는 새 버전으로 올린다
-  const build = (mine ? mine.commit : 'file-' + sha(buf).slice(0, 7)) + ' ' + new Date().toISOString().slice(0, 16) + 'Z', code = Buffer.from(stamp(f.src, build));
+  const build = key ? old.build : (mine ? mine.commit : 'file-' + sha(buf).slice(0, 7)) + ' ' + new Date().toISOString().slice(0, 16) + 'Z', code = key ? oldBuf : Buffer.from(stamp(f.src, build));
   if (exactKey(code.toString()) !== exactKey(f.src) || facts(code).build !== build) throw new Stop('BUILD 를 넣지 못했습니다.');
-  const names = oldC.bindings.map((b) => b.name), meta = metaOf(oldC, oldF);
+  const add = key ? [{ name: PUB, type: 'plain_text', text: key }] : [], goal = key ? { ...oldC, bindings: oldC.bindings.filter((b) => b.name !== PUB).concat(add) } : oldC;   // goal = 새 버전이 갖추어야 할 설정
+  const names = goal.bindings.filter((b) => add.indexOf(b) === -1).map((b) => b.name), meta = metaOf(oldC, oldF);
   // 이어받기는 가장 나중에 올라온 버전에서 한다. 그것이 서비스 중인 것(또는 같은 내용)이 아니면 서비스 중인 버전을 콕 집어 잇는다.
   // 그 주소를 쓸 수 없는 키라면, 더 새 버전이 모두 이 도구가 서비스 중인 것에서 이어 만든 것일 때만 보통 길로 올린다(뒤에서 어차피 견준다)
   const ours = (v) => { const t = w.tagOf(v); return t.startsWith(TAG) && versions.filter((y) => w.tagOf(y) === t).length < 2; };   // 같은 표시가 둘이면 남이 우리 버전을 바탕으로 만든 것이다
   let pin = atTop ? '' : oldId, id;
   if (pin) say('서비스에 쓰이지 않는 더 새 버전이 있어, 설정은 서비스 중인 버전에서 콕 집어 이어받습니다.');
-  const send = () => w.upload({ code, main: mainOf(oldF), meta, names, tag: TAG + randomBytes(6).toString('hex'), message: 'REV ' + f.rev + ' ' + build, pin, onRetry: () => say('요청이 너무 많다고 해서 기다렸다 다시 보냅니다.') });
+  const send = () => w.upload({ code, main: mainOf(oldF), meta, names, add, tag: TAG + randomBytes(6).toString('hex'), message: 'REV ' + f.rev + ' ' + build, pin, onRetry: () => say('요청이 너무 많다고 해서 기다렸다 다시 보냅니다.') });
   state.now = KEPT + ' 올리다 만 버전이 남았을 수 있으니, 다음에 제대로 올릴 때까지 대시보드에서 키를 저장하지 마세요.';
   try {
     try { id = await send(); } catch (e) {
@@ -417,7 +430,7 @@ async function up(x) {
   say('새 버전을 올림(아직 서비스에 쓰지 않음): ' + id + ' · BUILD ' + build);
 
   // (바) 되읽어 견주기
-  const newV = await w.version(id), newC = config(newV), newF = await w.full(id, false), bad = changes(oldC, newC, oldF, newF);
+  const newV = await w.version(id), newC = config(newV), newF = await w.full(id, false), bad = changes(goal, newC, oldF, newF);
   if (newF && !(newF.files.length === 1 && newF.files[0].buf.equals(code))) bad.push('올라간 코드가 보낸 것과 다름');
   if (!pin) {   // 확인하고 올리는 사이 누가 버전을 만들었으면 그 버전의 값을 이었을 수 있다
     const seen = new Set(versions.map((v) => v.id));
@@ -427,7 +440,7 @@ async function up(x) {
   [['set', '기록·꼬리표 설정'], ['crons', '예약(cron)'], ['sub', '공개 주소 설정']].forEach(([key, n]) => { if (around[key] !== undefined && around2[key] !== undefined && J(around[key]) !== J(around2[key])) bad.push(n + '이(가) 달라짐'); });
   if (bad.length) await leave('새 버전이 지금 서버와 다릅니다: ' + bad.join(', ') + '. 서비스에 쓰지 않습니다.', false);
   const more = newC.handlers.filter((h) => oldC.handlers.indexOf(h) === -1);
-  say('견줌: 설정 ' + names.length + '개, 호환 날짜, 한도가 모두 같음' + (more.length ? ' · 코드가 새로 받는 일 ' + more.join(', ') : '') + (newF ? '' : ' · 코드와 실행 위치는 되읽을 수 없었음'));
+  say('견줌: ' + (key ? '바꾼 것 말고는 ' : '') + '설정 ' + names.length + '개, 호환 날짜, 한도가 모두 같음' + (more.length ? ' · 코드가 새로 받는 일 ' + more.join(', ') : '') + (newF ? '' : ' · 코드와 실행 위치는 되읽을 수 없었음'));
 
   // (사) 미리보기 주소가 열리면 서비스 전에 물어본다
   const want = { rev: f.rev, build }, suffix = around.sub && around.sub.previews_enabled && String(around.sub.preview_url_suffix || '');
@@ -447,7 +460,7 @@ async function up(x) {
     if (e.foreign) { state.now = '지금 무엇이 서비스 중인지 look 으로 확인하세요. ' + WARN; throw e; }
     if (e.refused || (e instanceof ApiError && e.sure && e.kind !== 'blocked')) { state.now = KEPT + ' ' + WARN; await leave(e, true); }
     // 됐는지 모르는 채 두면 이상한 버전이 확인 없이 계속 서비스될 수 있다. 공개 주소가 새 판을 말하면 이미 된 것이므로 확인을 이어 간다
-    if (!open || !await saysNow(x, base, want, 5)) {
+    if (!open || alike(want, wantOf(old)) || !await saysNow(x, base, want, 5)) {
       if (e.same) state.now = KEPT + ' 다만 요청이 늦게 처리될 수 있으니 1분 뒤 look 으로 확인하세요. 되돌리려면: back ' + oldId + '. ' + WARN;
       throw e;
     }
@@ -461,8 +474,12 @@ async function up(x) {
   let p;
   try { p = open ? await verify(x, base, want, before) : []; } catch (e) { p = ['확인하다 오류가 남']; }
   if (!p.length) {
-    const now = await w.active();
+    let now = await w.active();
+    // 판 번호가 앞뒤로 같으면 배포 목록에서 새 버전을 볼 때까지 기다리고, 끝내 못 봤으면 바뀌었다고 말하지 않는다
+    for (let t = 0; key && t < 10 && now.id === dep.id; t++) { await d.sleep(3000); now = await w.active(); }
+    if (key && now.id === dep.id) { state.now = '열쇠가 바뀌었는지 아직 모릅니다. 1분 뒤 같은 명령을 다시 실행하세요. 이미 바뀌었으면 확인만 하고, 아니면 다시 바꿉니다.'; throw new Stop('배포했다는 답은 받았지만 배포 목록에는 앞의 버전이 보입니다.'); }
     if (alone(now) !== id && (now.id !== dep.id || live.seen)) { state.now = '지금 무엇이 서비스 중인지 look 으로 확인하세요.'; throw new Stop('확인하는 사이 다른 배포가 생겼습니다.'); }
+    if (key) say('새 열쇠가 든 버전이 서비스 중인 것을 배포 목록에서 확인함. 읽히는지는 node worker/deploy/look.mjs list 로 확인하세요.');
     return done(x, open, want);
   }
   say('이상함: ' + p.join(', ') + '. 앞의 버전으로 되돌립니다.');

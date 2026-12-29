@@ -50,13 +50,13 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
 
   step('연결 상태: 받아쓰는 차례와, 새 동의가 있어야 하는 엔진');
   eq(await caps(), [2, ['mai', 'scribe', 'large', 'turbo']], '서버가 알린 차례'); await t.fastSegments();
-  eq(await card(), { row: 'Microsoft MAI → ElevenLabs → Groq', dot: 'dot good', notes: ['Microsoft MAI와 ElevenLabs는 새 동의서(5판)에 서명한 회원의 수업에 씁니다. 그보다 앞선 동의서에 서명한 회원의 수업은 Groq 엔진으로 받아씁니다.'] }, '받아쓰기 엔진 줄과 안내');
+  eq(await card(), { row: 'Microsoft MAI → ElevenLabs → Groq', dot: 'dot good', notes: ['Microsoft MAI와 ElevenLabs는 새 동의서(5판부터)에 서명한 회원의 수업에 씁니다. 그보다 앞선 동의서에 서명한 회원의 수업은 Groq 엔진으로 받아씁니다.'] }, '받아쓰기 엔진 줄과 안내');
   await t.shot('1-card');
 
   step('4판 회원: 한 번 묻고, 받지 않으면 지금까지의 엔진으로');
-  await t.go('#/member/m_a'); ok(/동의 문구가 5판으로 바뀌었습니다\(받아쓰기 업체 추가\)/.test(await t.text('#app')), '회원 화면에 새 문구 안내'); await t.shot('2-member');
+  await t.go('#/member/m_a'); ok(/동의 문구가 6판으로 바뀌었습니다\(받아쓰기 업체와 일지 확인 추가\)/.test(await t.text('#app')), '회원 화면에 새 문구 안내'); await t.shot('2-member');
   eq(await tap('m_a'), 'sheet', '수업 시작을 누르면 새 문구를 권한다');
-  ok(/5판으로 바뀌었습니다/.test(await t.text('#sheet-root')) && !(await page.evaluate(() => window.NG.M.live())), '아직 수업은 시작하지 않았다'); await t.shot('3-sheet');
+  ok(/6판으로 바뀌었습니다/.test(await t.text('#sheet-root')) && !(await page.evaluate(() => window.NG.M.live())), '아직 수업은 시작하지 않았다'); await t.shot('3-sheet');
   await page.locator('#sheet-root [data-act="startOld"]').click();
   let r = await lesson(); eq([r.note, r.req, r.tx], [true, [['', false]], [[SAID, L3]]], '“기존 받아쓰기로 시작”: 새 차례로 보내지 않고 지금까지처럼 받아쓴다');
   eq(await tap('m_a'), 'lesson', '같은 날 다시 묻지 않는다');
@@ -66,7 +66,7 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
   r = await lesson({ hold: true, during: async () => {
     await page.locator('#recbar a[href^="#/consent/"]').click(); await page.waitForSelector('#sign'); await t.consent('m_a');
     await t.wait(() => /^#\/lesson\//.test(location.hash) && !!document.querySelector('#recbar'), null, 8000, '서명한 뒤 수업 화면');
-    eq(await page.evaluate(() => { const c = window.NG.M.member('m_a').consent; return [c.v, c.was, window.NG.Rec.isOn(), /예전 동의 문구/.test(document.querySelector('#recbar').textContent)]; }), [5, 4, true, false], '앞선 판을 함께 적어 둔다. 녹음은 이어지고, 녹음 줄의 안내는 없어진다');
+    eq(await page.evaluate(() => { const c = window.NG.M.member('m_a').consent; return [c.v, c.was, window.NG.Rec.isOn(), /예전 동의 문구/.test(document.querySelector('#recbar').textContent)]; }), [6, 4, true, false], '앞선 판을 함께 적어 둔다. 녹음은 이어지고, 녹음 줄의 안내는 없어진다');
     await t.sleep(500);   // 바로 앞에 누른 “동의하고 시작”과 같은 자리의 “수업 종료”를 곧바로 누르면 앱이 두 번 톡톡 누른 것으로 보고 무시한다
   } });
   eq((await t.db('audio')).map((x) => [x.sessionId === r.sid, x.eng]), [[true, '']], '저장된 구간에 앞선 동의의 길이 적혀 있다');

@@ -130,15 +130,16 @@ export function makeWorker(api, account, sleep) {
     //   서비스에 쓰기 전에 되읽어 견줄 수 있다. wrangler deploy 도 이 두 요청(versions → deployments)을 쓴다.
     // pin: inherit 는 "서비스 중인 버전"이 아니라 "가장 나중에 올라온 버전"의 값을 잇는다. 둘이 다르면(대시보드에서 되돌린 뒤 등)
     //   바뀐 키 값이 섞일 수 있는데, 버전을 콕 집어 이을 수 있는 주소는 /workers/workers/…/versions 뿐이라 그때만 그쪽으로 올린다.
-    async upload({ code, main, meta, names, tag, message, pin, onRetry }) {
+    // add: 앞 버전에서 잇지 않고 값을 적어 올리는 설정(공개해도 되는 것만)
+    async upload({ code, main, meta, names, add = [], tag, message, pin, onRetry }) {
       const annotations = { 'workers/tag': tag, 'workers/message': message };
       const send = () => {
         if (pin) {
-          return api.once('POST', W + '/versions', { ms: 180000, json: { ...meta, main_module: main, annotations, bindings: names.map((name) => ({ name, type: 'inherit', version_id: pin })),
+          return api.once('POST', W + '/versions', { ms: 180000, json: { ...meta, main_module: main, annotations, bindings: names.map((name) => ({ name, type: 'inherit', version_id: pin })).concat(add),
             modules: [{ name: main, content_type: 'application/javascript+module', content_base64: code.toString('base64') }] } });
         }
         const form = new FormData();
-        form.set('metadata', JSON.stringify({ ...meta, main_module: main, annotations, bindings: names.map((name) => ({ name, type: 'inherit' })) }));
+        form.set('metadata', JSON.stringify({ ...meta, main_module: main, annotations, bindings: names.map((name) => ({ name, type: 'inherit' })).concat(add) }));
         form.set(main, new File([code], main, { type: 'application/javascript+module' }));
         return api.once('POST', S + '/versions?bindings_inherit=strict', { ms: 180000, body: form });
       };

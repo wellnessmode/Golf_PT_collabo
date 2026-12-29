@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const WANT_VER = '2.2.1';
+const WANT_VER = '2.2.2';
 const PT = path.resolve(process.env.PT_DIR || path.join(__dirname, '../../pt'));
 const JS = path.join(PT, 'js');
 let failed = 0, total = 0;
@@ -182,7 +182,7 @@ const CONTRACT = {
 const cbad = [];
 Object.keys(CONTRACT).forEach((ns) => CONTRACT[ns].forEach((n) => { if (!NG[ns] || typeof NG[ns][n] !== 'function') cbad.push('NG.' + ns + '.' + n + ' 가 없습니다'); }));
 if (!NG.AI || !Array.isArray(NG.AI.MODELS) || !NG.AI.MODELS.length) cbad.push('NG.AI.MODELS 가 없습니다');
-if (!NG.L || NG.L.CONSENT_VER !== 5) cbad.push('NG.L.CONSENT_VER 가 5 가 아닙니다');
+if (!NG.L || NG.L.CONSENT_VER !== 6) cbad.push('NG.L.CONSENT_VER 가 6 이 아닙니다');
 check('명세에 적힌 함수가 모두 있다', cbad);
 
 // ---------- 3. 파일과 CORE ----------

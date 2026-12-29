@@ -1,4 +1,4 @@
-/* 폰 두 대(선생님, 대표)와 저장소의 진짜 워커 코드로 하는 시험의 공통 부분: flow-zy, flow-zz, flow-zzb.
+/* 폰 두 대(선생님, 대표)와 저장소의 진짜 워커 코드로 하는 시험의 공통 부분: flow-zy, flow-zz, flow-zzb, flow-zzc.
  * 흉내인 것은 저장소(R2)뿐이다(strict = 진짜처럼 같은 키를 1초 안에 다시 쓰면 거절한다). 계정 이름은 워커 소스에서 읽고, 화면의 이름은 견주기 전에 '대표'와 '선생님'으로 바꾼다. */
 'use strict';
 let worker = null, env = null, down = false;
@@ -14,10 +14,10 @@ async function real(req, res, u, body, r, storage) {
 const print = console.log;
 console.log = (...a) => { const s = a.join(' '); if (!/^\s*[\[{]/.test(s) || /^\[\d/.test(s)) print(...a); };   // 워커가 남기는 기록(계정 이름이 들어 있다)은 적지 않는다
 
-// t = 선생님 폰, 돌려주는 것 = { boss: 대표 폰, … }. ready(boss) = 대표 폰에서 앱을 열기 전에 할 일
-async function two(t, mine, his, strict, ready) {
+// t = 선생님 폰, 돌려주는 것 = { boss: 대표 폰, … }. ready(boss) = 대표 폰에서 앱을 열기 전에 할 일 · more = 워커에 더 넣을 설정(받아쓰기와 AI의 열쇠)
+async function two(t, mine, his, strict, ready, more) {
   const H = await import('../_worker_harness.mjs'), acc = H.ptAccounts(H.newSource()), tok = {};
-  worker = await H.loadNew(); env = { APP_API_KEY: String(t.cfg.R2_API_KEY || 'test-key'), BUCKET: H.fakeBucket({ strict: !!strict }), PT_PUSH_APP: t.app }; down = false;
+  worker = await H.loadNew(); env = { APP_API_KEY: String(t.cfg.R2_API_KEY || 'test-key'), BUCKET: H.fakeBucket({ strict: !!strict }), PT_PUSH_APP: t.app, ...more }; down = false;
   for (const u of [acc.staff[0], acc.admin]) tok[u] = { token: await H.mintPtToken(worker, env, u), exp: Date.now() + 30 * 86400000 };
   t.server.issue = (u) => tok[u];
   t.okNet.push(['/pt-count', 'net'], ['/pt-count', 503]);

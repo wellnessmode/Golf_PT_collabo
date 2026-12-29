@@ -66,7 +66,7 @@
     if (!s) return;
     if (Array.isArray(s.entries)) s.entries = s.entries.filter(function (e) {
       if (e && e.need && e.was && e.was.src === 'plan' && !e.was.touched) delete e.was;
-      return !(e && e.src === 'plan' && !e.need && !e.touched && !e.say && !L.performed(e) && !(Array.isArray(e.media) && e.media.length) && !String(e.note || '').trim());
+      return !(e && e.src === 'plan' && !e.need && !e.touched && !e.say && !e.again && !L.performed(e) && !(Array.isArray(e.media) && e.media.length) && !String(e.note || '').trim());
     });
     if (s.status === 'done' || !s.next || !Array.isArray(s.next.items)) return;
     if (s.edited && s.edited.next) s.next.items.forEach(function (it) { if (it && it.carry) { delete it.carry; it.note = ''; } });
@@ -238,6 +238,9 @@
     M.addLedger(mid, 'add', packQty, 'PT ' + packQty + '회 등록', '', at);
     if (done > 0) M.addLedger(mid, 'prior', -done, '이 앱 쓰기 전 ' + done + '회 진행', '', at - 1);   // 함께 적은 두 줄의 차례가 볼 때마다 바뀌지 않게: 내역에서 늘 등록 아래에 온다
   };
+  // 확인 기록(look.js)이 저장 서버에 남아 있을 수 있는 수업들의 id: 서버는 수업한 날부터 30일만 둔다
+  function lately(l) { return l.filter(function (s) { return s.startAt > Date.now() - 32 * 86400000; }).map(function (s) { return s.id; }); }
+  M.lately = lately;
   M.deleteMember = function (mid) {
     // 회원을 지우면 저장 서버의 운동일지와 사진·영상도 지운다(지금 못 지우면 적어 두었다가 지운다)
     var gone = M.member(mid), out = gone && gone.rid ? ['ptr/' + gone.rid] : [], put = null;
@@ -245,6 +248,7 @@
     S.sessions.filter(function (s) { return s.memberId === mid; }).forEach(function (s) { DB.del('sessions', s.id).catch(function () { }); });
     S.inbody.filter(function (r) { return r.memberId === mid; }).forEach(function (r) { DB.del('inbody', r.id).catch(function () { }); });
     S.ledger.filter(function (l) { return l.memberId === mid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
+    if (NG.Look) NG.Look.drop(lately(S.sessions.filter(function (s) { return s.memberId === mid; })));
     S.sessions = S.sessions.filter(function (s) { return s.memberId !== mid; });
     S.inbody = S.inbody.filter(function (r) { return r.memberId !== mid; });
     S.ledger = S.ledger.filter(function (l) { return l.memberId !== mid; });
@@ -281,6 +285,7 @@
     dropUse(sid);
     S.sessions = S.sessions.filter(function (s) { return s.id !== sid; });
     delete dirty[sid];
+    if (NG.Look) NG.Look.drop([sid]);
     // 확정한 수업, 그리고 확정했다가 다시 고치던 수업(운동일지에 예전 내용이 올라가 있다)을 지우면 운동일지도 새로 올린다. 차감된 수업이면 회차가 바뀐다.
     if (was && (was.status === 'done' || reopened(was) || used)) liveMark(was.memberId);
     if (was && NG.Live && NG.Live.trash) put = NG.Live.trash(NG.Live.mediaKeys(was));   // 이 수업의 사진·영상도 저장 서버에서 지운다
@@ -313,6 +318,9 @@
     var o = Array.isArray(st.order) ? st.order : [], el = Array.isArray(st.engines) && st.engines.indexOf('scribe') >= 0;   // el = ElevenLabs 를 직접 부르는 서버(4판 회원도 이미 쓴다)
     return o.length ? o[0] === 'mai' || (o[0] === 'scribe' && !(el && M.sttNewOk(m))) : el && !M.sttNewOk(m);
   };
+  // 받아쓴 글과 일지를 확인 기록으로 저장 서버에 올려도 되는 수업인가(look.js): 그 내용이 적힌 6판 문구로 서명한 뒤에 시작한 수업만
+  M.lookOk = function (m, s) { return M.recOk(m) && M.consentVer(m) >= 6 && s.startAt >= m.consent.at; };
+  M.lookAsk = function (m) { return M.recOk(m) && M.sttMaiOk(m) && M.consentVer(m) < 6; };   // 다시 서명하면 일지 확인만 더해지는 회원(5판)
   M.consentOld = function (m) { return !!(m && m.consent && M.consentVer(m) < L.CONSENT_VER); };
   // 녹음에 동의한 회원인가(판은 상관없다). 아니면 이 회원에 관한 것은 받아쓰기·AI 업체로 아무것도 보내지 않는다.
   M.recOk = function (m) { return !!(m && m.consent && m.consent.rec); };
@@ -325,6 +333,7 @@
     if (page) m.consentWas.page = page;
     m.consent = null; delete m.mediaOk;
     if (NG.Live && NG.Live.cutUnsent) NG.Live.cutUnsent(m.id);
+    if (NG.Look) NG.Look.drop(lately(M.sessionsOf(m.id)));   // 올려 둔 확인 기록도 지운다
     M.putMember(m);
     return true;
   };
@@ -345,44 +354,103 @@
     });
   };
   // ---- AI에 보내는 글에서 회원 이름 가리기 ----
-  // 성을 포함한 이름은 어디에 있든, 이름만 있을 때는 뒤에 님·씨·회원(님)이 붙을 때만 '회원'으로 바꾼다(하나, 가을처럼 낱말인 이름이 있다).
-  // 두 글자 이름(성 포함)은 다른 말의 일부와 겹치기 쉬워, 앞뒤가 끊기거나 조사가 붙은 자리에서만 바꾼다.
-  function nameForms(name) {
-    var n = String(name || '').replace(/\s+/g, ''), k = (/^[가-힣]{2,}/.exec(n) || [''])[0];
-    if (!k) return { full: n.length > 1 ? n : '', given: [] };
-    var g = [k.slice(1)];
-    if (k.length > 2 && /^(남궁|황보|제갈|사공|선우|서문|독고|동방)/.test(k)) g.push(k.slice(2));
-    return { full: k, given: g };
-  }
+  // 이름 칸에는 이름 말고도 적는다("김지우 어머님", "김지우/이하늘"). 그 안의 사람 이름(L.personOf)을 하나씩 가린다.
+  // 성을 붙인 이름은 어디에 있든, 이름만 있을 때는 사람을 부르는 말이 이어질 때만('지우님', '지우 언니', '지우야', '지우한테') 바꾼다.
+  // 수업에서 흔히 하는 말이기도 한 이름(하나, 이대로)은 뒤에 님·씨·회원처럼 부르는 말이 붙을 때만 바꾼다: "하나 둘 셋"이 "회원 둘 셋"이 되면 안 된다.
+  // 이름인지 메모인지 모르는 말(weak)도 그렇게 본다: "오나래 필라"의 필라.
+  // all = 저장 서버의 일지 확인 기록처럼 밖에 두는 글. 이름으로 시작하는 낱말은 모두 바꾼다
+  var TITLE = '(?:님|씨|회원|고객|쌤|샘|선생|코치|트레이너|팀장|점장|실장|원장|관장|대표|매니저|사장|사모|누나|언니|오빠|어머|아버|엄마|아빠|할머니|할아버지|(?:군|양|형)(?=(?:은|는|이|가|을|를|도|의|과|와|한테|이랑|님|들)?(?![가-힣])))';
+  var CALLED = '(?:이(?:가|는|를|도|랑|한테|에게|네|만|야|하고|라고|의)?|아|야|랑|네|한테|에게)(?![가-힣])', ROLE = '(?:이?(?:가|는|를|도|랑|한테|에게|네|만|야|하고|라고|의)|은|을|이|아|과|와|께)(?![가-힣])';
   function reEsc(t) { return t.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&'); }
-  M.hideName = function (name, v) {
-    var f = nameForms(name); if (!f.full) return v;
-    var full = f.full, ko = f.given.length > 0, res = [];
-    if (!ko) res.push([new RegExp(reEsc(full), 'gi'), '회원']);
-    else {
-      var fl = f.given.map(function (x) { return full.slice(0, full.length - x.length) + '\\s?' + x; }).join('|');
-      if (full.length > 2) res.push([new RegExp('(?:' + fl + ')', 'g'), '회원']);
-      else res.push([new RegExp('(^|[^가-힣])(?:' + fl + ')(?=$|[^가-힣]|님|씨|회원|[은는이가을를아야도의께한에와과랑](?:$|[^가-힣]))', 'g'), '$1회원']);
-      f.given.forEach(function (x) { res.push([new RegExp((x.length > 1 ? '()' : '(^|[^가-힣])') + x + '(?=\\s?(?:님|씨|회원))', 'g'), '$1회원']); });
+  function nameRes(p, all) {
+    var res = [], f = p.full, B = '(^|[^가-힣])';
+    function add(src, flag) { res.push(new RegExp(src, flag || 'g')); }
+    if (p.en) { [f].concat(p.en).forEach(function (x) { add('(^|[^A-Za-z])' + x.split(' ').map(reEsc).join('\\s*') + (p.weak ? '(?=\\s?' + TITLE + ')' : '(?![A-Za-z])'), 'gi'); }); return res; }
+    // 흔한 말이기도 한 이름을 부른 것: 받침이 있으면 "구름이는"·"구름아"(하늘의 구름은 "구름은"이다). 받침이 없는 "하나야"·"하나한테"는 하나뿐이라는 말일 수도 있어 밖에 두는 글에서만
+    function calledWord(x) {
+      if ((x.charCodeAt(x.length - 1) - 0xAC00) % 28 > 0) add(B + x + '(?:이(?=(?:가|는|를|도|랑|한테|에게|네)(?![가-힣]))|(?=아(?![가-힣])))');
+      else if (all) add(B + x + '(?=(?:야|한테|에게)(?![가-힣]))');
     }
-    function walk(x) {
-      if (typeof x === 'string') { res.forEach(function (r) { x = x.replace(r[0], r[1]); }); return x; }
-      if (Array.isArray(x)) return x.map(walk);
-      if (x && typeof x === 'object') { var o = {}; Object.keys(x).forEach(function (k) { o[k] = walk(x[k]); }); return o; }
-      return x;
-    }
-    return walk(v);
+    if (f.length === 2 && !p.weak) add(B + '[가-힣]' + f + '(?=\\s?' + TITLE + ')');   // 이름만 적어 둔 회원("나래님")을 성까지 붙여 부른 것
+    if (p.weak || L.wordy(f)) { add(B + f + '(?=\\s?' + TITLE + ')'); calledWord(f); }
+    else if (f.length > 2) add('()' + f);
+    else add(B + f + (all ? '' : '(?=$|[^가-힣]|\\s?' + TITLE + '|' + ROLE + '|입니다|이에요|부터|까지)'));   // 두 글자 이름은 다른 말의 일부와 겹치기 쉬워 낱말의 첫머리에 있을 때만
+    p.given.forEach(function (x) {
+      if (p.weak && x.length < 2) return;
+      var plain = !p.weak && !L.wordy(x), gap = x.split('').join('\\s?'), sur = f.slice(0, f.length - x.length);
+      add(B + sur + '\\s' + gap + '(?=\\s?' + TITLE + (plain && x.length > 1 ? '|$|[^가-힣]|' + ROLE : '') + ')');   // 띄어 적은 이름("김 지우", "김 지 우")
+      if (x.length < 2) { add(B + x + '(?=\\s?(?:님|씨|회원)' + (all ? '|\\s?' + TITLE + '|이(?:가|는|랑|한테|네)(?![가-힣])' : '') + ')'); return; }
+      add((plain ? '()' : B) + gap + '(?=\\s?' + TITLE + ')');
+      if (plain) add(B + x + (all ? '' : '(?=' + CALLED + ')'));
+      else calledWord(x);
+    });
+    return res;
+  }
+  function resOf(name, all) { var res = []; L.personOf(name).forEach(function (p) { res = res.concat(nameRes(p, all)); }); return res; }
+  function nfc(t) { try { return t.normalize('NFC'); } catch (e) { return t; } }
+  function eachText(v, fix) {
+    if (typeof v === 'string') return fix(nfc(v));
+    if (Array.isArray(v)) return v.map(function (x) { return eachText(x, fix); });
+    if (v && typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = eachText(v[k], fix); }); return o; }
+    return v;
+  }
+  M.hideName = function (name, v, as, all) {
+    var res = resOf(name, all); if (!res.length) return v;
+    as = '$1' + (as || '회원');
+    return eachText(v, function (x) { res.forEach(function (r) { x = x.replace(r, as); }); return x; });
+  };
+  // 이 폰이 모르는 사람이거나 이름을 잘못 받아쓴 것("나레님", "오나레 회원님", "다솜 언니"): 부르는 말이 붙었으면 누구인지 몰라도 뺀다. "선생님", "어머님"은 이름이 아니다
+  var NOT_WHO = new RegExp('(?:선생님?|회원님?|고객|트레이너|코치|대표|원장|관장|실장|팀장|점장|센터장|매니저|사장|사모|어머|아버|부모|학부모|할머|할아버|아주머|도련|서방|형|누|손|스|따|아드|며느|장모|장인|하느|신부|목사|집사|권사|장로|교수|강사|의사|기사|약사|간호사|치료사|상담사|변호사|박사|작가|감독|프로|회장|이사|상무|전무|부장|차장|과장|대리|주임|반장|소장|국장|여사|이모|고모|삼촌|선배|주인|임금)$');
+  function strangers(t) {
+    return t.replace(/(^|[^가-힣])([가-힣]{2,7})님/g, function (all, pre, w) {
+      var c = w.replace(NOT_WHO, ''), role = w.slice(c.length);
+      return c.length < 2 || c === '하나' || (role.length === 1 && !L.realName(c)) ? all : pre + '회원' + (/^(?:회원|고객)$/.test(role) ? '' : role) + '님';
+    }).replace(/(^|[^가-힣])([가-힣]{2,4})(?=(?:씨|쌤|샘)(?:이?(?:가|는|를|도|랑|한테|에게|네|만)|은|을|이|의|과|와)?(?![가-힣]))/g, function (all, pre, w) { return L.someone(w, true) ? pre + '회원' : all; })
+      .replace(/(^|[^가-힣])([가-힣]{2,4})(?=\s님|\s(?:씨|쌤|샘)(?:이?(?:가|는|를|도|랑|한테|에게|네|만)|은|을|이|의|과|와)?(?![가-힣])|\s?(?:회원|고객|선생|코치|트레이너|팀장|점장|실장|원장|관장|대표|매니저|사장|사모|누나|언니|오빠|어머|아버|엄마|아빠|할머니|할아버지|이모|삼촌))/g, function (all, pre, w) { return L.someone(w) ? pre + '회원' : all; });
+  }
+  // 저장 서버의 일지 확인 기록으로 나가는 글: 이 회원뿐 아니라 이 폰이 아는 다른 회원과 선생님의 이름도 뺀다
+  M.hideAll = function (m, v) {
+    v = M.hideName(m.name, eachText(v, String), '', true);
+    var t = JSON.stringify(v).replace(/\s+/g, '').toLowerCase(), hide = function (n, as) {   // 회원이 수백 명이다: 글에 그 글자가 있는 이름만 찾는다
+      if (n !== m.name && L.personOf(n).some(function (p) { return (p.en || p.given).concat(p.full.replace(/\s/g, '')).some(function (x) { return t.indexOf(x.toLowerCase()) >= 0; }); })) v = M.hideName(n, v, as, true);
+    };
+    S.members.forEach(function (x) { if (!x.sample) hide(x.name, '다른 회원'); });
+    ((NG.Auth && NG.Auth.USERS) || []).concat(S.set.trainer || []).forEach(function (n) { hide(n, '선생님'); });
+    return eachText(v, strangers);
   };
   // 이름을 가린 글에서 AI가 옮겨 적은 근거 문장을 원래 받아쓴 글의 문장으로 되돌린다(검토 화면에서 찾을 수 있게). src = L.evFind 가 받는 원문
+  // 보낼 때와 똑같이 가리면서 가린 자리를 적어 두고, 가린 글에서 근거 문장을 찾아 그 자리에 원래 글자를 넣는다. 글이 길어 한 번 만든 것을 이어 쓴다
+  var veiled = { src: null };
+  function veil(t, res) {   // → { n: 가린 글(L.evNorm), at: [[n에서의 자리, 원래 글자], …] }
+    var at = [], n = '', end = 0; t = nfc(String(t || ''));
+    res.forEach(function (re) {
+      var was = t, now = [], k = 0, d = 0;
+      function keep(to) { for (; k < at.length && at[k][0] < to; k++) now.push([at[k][0] + d, at[k][1]]); }
+      t = t.replace(re, function (all, pre, i) { var len = all.length - pre.length; i += pre.length; keep(i); now.push([i + d, was.substr(i, len)]); d += 2 - len; return pre + '회원'; });
+      keep(Infinity); at = now;
+    });
+    at = at.map(function (x) { n += L.evNorm(t.slice(end, x[0])); end = x[0]; return [n.length, x[1]]; });
+    return { n: n + L.evNorm(t.slice(end)), at: at };
+  }
   M.realQuote = function (name, q, src) {
-    q = String(q || '');
-    var f = nameForms(name), ps = q.split('회원'), n = ps.length - 1;
-    if (!f.full || !n || n > 3 || L.evFind(q, src).exact) return q;
-    var opt = ['회원', f.full].concat(f.given.filter(Boolean)), all = Math.pow(opt.length, n);
-    for (var i = 1; i < all; i++) {
-      var t = ps[0], c = i;
-      for (var j = 1; j <= n; j++) { t += opt[c % opt.length] + ps[j]; c = Math.floor(c / opt.length); }
-      if (L.evFind(t, src).exact) return t;
+    q = String(q || ''); var ps = q.split('회원'), k = L.evNorm(L.noSpk(q)), l, i, p, out;
+    if (ps.length < 2 || k.length < 4) return q;
+    if (veiled.src !== src || veiled.name !== name) {
+      var res = resOf(name); veiled = { src: src, name: name, l: [] };
+      if (res.length) {
+        l = (src.segs || []).map(function (x) { var v = veil(L.noSpk(x.t), res); v.i = x.i; return v; });
+        // 두 구간에 걸친 문장도 있다
+        veiled.l = l.concat(l.slice(1).map(function (b, j) { var a = l[j]; return { n: b.i === a.i + 1 ? a.n + b.n : '', at: a.at.concat(b.at.map(function (x) { return [x[0] + a.n.length, x[1]]; })) }; }), [src.recap].concat(src.memos || []).map(function (t) { return veil(t, res); }));
+      }
+    }
+    for (i = 0, l = veiled.l; i < l.length; i++) {
+      p = l[i].n.indexOf(k); if (p < 0) continue;
+      out = ps[0];
+      for (var j = 1; j < ps.length; j++) {
+        var o = p + L.evNorm(L.noSpk(ps.slice(0, j).join('회원'))).length, hit = l[i].at.filter(function (x) { return x[0] === o; })[0];
+        out += (hit ? hit[1] : '회원') + ps[j];
+      }
+      return out;
     }
     return q;
   };
@@ -443,35 +511,18 @@
   };
   // 이 회원이 같은 운동을 지난번에 어떻게 했는지. 지난 수업을 나중에 채울 때는 그 수업보다 뒤에 한 수업을 보지 않는다.
   M.prevRecord = function (mid, name, exceptSid) {
-    var k = U.norm(name), list = M.sessionsOf(mid), me = exceptSid ? M.session(exceptSid) : null;
+    var k = L.nameKey(name), list = M.sessionsOf(mid), me = exceptSid ? M.session(exceptSid) : null;   // 달리 적은 같은 운동(브릿지 · 글루트 브릿지)의 기록도 찾는다
     for (var i = 0; i < list.length; i++) {
       var s = list[i]; if (s.id === exceptSid || s.status === 'live' || (me && s.startAt > me.startAt)) continue;
       for (var j = 0; j < (s.entries || []).length; j++) {
         var e = s.entries[j];
         if (e.need) continue;   // 확인하지 않은 AI 제안은 한 운동이 아니다
-        if (U.norm(e.name) === k) { var t = L.setsSummary(e, true); if (t) return { text: t, at: s.startAt }; }
+        if (L.nameKey(e.name) === k) { var t = L.setsSummary(e, true); if (t) return { text: t, at: s.startAt }; }
       }
     }
     return null;
   };
-  // 새 이름의 받침에 맞는 조사
-  function josa(name, j) {
-    var c = name.charCodeAt(name.length - 1) - 0xAC00, f = c % 28;
-    if (!(c >= 0 && c < 11172)) return j;
-    var p = [['은', '는'], ['이', '가'], ['을', '를'], ['과', '와'], ['으로', '로']];
-    for (var i = 0; i < p.length; i++) if (p[i].indexOf(j) >= 0) return i === 4 && f === 8 ? '로' : p[i][f ? 0 : 1];
-    return j;
-  }
-  // 글 속의 운동 이름을 새 이름으로 바꾸는 함수. 띄어쓰기가 달라도 찾고, 더 긴 다른 운동 이름(바벨 스쿼트) 안에 든 이름(스쿼트)은 그 운동 이야기이므로 두며, 조사를 새 이름에 맞춘다.
-  function renamer(from, name, names) {
-    function pat(k) { return k.split('').map(function (c) { return c.replace(/[^0-9a-z가-힣]/i, '\\$&'); }).join('[\\s\\-·_]*'); }
-    if (from.length < 2 || from === U.norm(name)) return function (t) { return t; };
-    var keep = {}, li = L.exList().map(function (x) { return x.n; }).filter(function (n) { return n.indexOf('(') < 0; });   // '랫풀다운 (뒤로)' 같은 이름은 보통 글("랫풀다운 뒤로 갈수록")과 구분되지 않는다
-    names.concat(li, [name]).forEach(function (x) { var k = U.norm(x); if (k.length > from.length && k.indexOf(from) >= 0) keep[k] = 1; });
-    var l = Object.keys(keep).sort(function (a, b) { return b.length - a.length; }).map(pat);
-    var re = new RegExp('(' + (l.length ? l.join('|') : '(?!)') + ')|' + pat(from) + '(?:(은|는|이|가|을|를|과|와|으로|로)(?![가-힣]))?', 'gi');
-    return function (t) { return typeof t === 'string' ? t.replace(re, function (all, other, j) { return other ? all : name + (j ? josa(name, j) : ''); }) : t; };
-  }
+  var renamer = L.renamer;   // 글 속의 운동 이름을 새 이름으로 바꾸는 함수를 만든다
   function renamePlan(p, from, o, name, sw) {
     if (!p || !Array.isArray(p.items)) return;
     var had = p.items.some(function (it) { return it && U.norm(it.name) === U.norm(name); });
@@ -526,11 +577,15 @@
   M.renameExercise = function (mid, o) {
     var from = U.norm(o.from), name = String(o.name || '').trim(), n = 0, m = M.member(mid);
     if (!name) return 0;
+    // 고치기 전의 이름(AI가 적은 첫 이름)을 적어 둔다: 다시 정리했을 때 같은 운동인 줄 알고, 다음부터 그렇게 들린 말을 이 이름으로 알아듣는다(L.learnNames)
+    function first(e) { if (e.src === 'ai' && !e.ren && U.norm(e.name) !== U.norm(name)) e.ren = e.name; }
     function fix(s, e) {
-      e.name = name; if (o.part) e.part = o.part; n++;
+      var again = !!e.ren;   // 이미 한 번 고친 카드의 지금 이름은 AI가 아니라 선생님이 적은 것이다
+      first(e); e.name = name; if (o.part) e.part = o.part; n++;
+      if (e.ai) delete e.ai.guess;   // 선생님이 이름을 정해 주었다: 더는 짐작이 아니다
       if (e.need || e.id === o.eid) e.touched = true;   // 직접 고친 제안이므로 다시 정리해도 없애지 않는다
-      // AI가 잘못 알아들은 이름이다. 다시 정리해도 옛 이름으로 또 제안하지 않게 한다
-      if (e.src === 'ai' && s.status !== 'live' && !s.imp && from !== U.norm(name)) { s.aiNo = s.aiNo || {}; s.aiNo[from] = 1; }
+      // AI가 잘못 알아들은 이름이다. 다시 정리해도 옛 이름으로 또 제안하지 않게 한다(2 = 이 카드의 자리만. 다른 대목에서 정말 그 운동을 했으면 받는다)
+      if (!again && e.src === 'ai' && s.status !== 'live' && !s.imp && from !== U.norm(name)) { s.aiNo = s.aiNo || {}; if (!s.aiNo[from]) s.aiNo[from] = 2; }
     }
     function planOf(p) {
       var was = JSON.stringify(p);
@@ -544,7 +599,7 @@
       var twin = s0.entries.some(function (e) { return e !== e0 && U.norm(e.name) === from; });   // 같은 이름의 다른 줄이 남으면 글은 그 운동 이야기일 수 있다
       // 다음 시간에 하자고 말한 운동이면 계획의 그 이름은 오늘 카드의 이름과 상관없이 둔다
       var said = ((s0.ai2 && s0.ai2.said) || []).some(function (x) { return x && U.norm(x.name) === from; });
-      if (twin) { e0.name = name; if (o.part) e0.part = o.part; e0.touched = true; n++; }
+      if (twin) { first(e0); e0.name = name; if (o.part) e0.part = o.part; e0.touched = true; if (e0.ai) delete e0.ai.guess; n++; }
       else {
         fix(s0, e0); renameIn(s0, from, o, name, !said);
         if (!said && !s0.imp && m && m.nextPlan && m.nextPlan.from === s0.id) planOf(m.nextPlan);
@@ -758,5 +813,5 @@
     var ids = S.members.filter(function (m) { return m.sample; }).map(function (m) { return m.id; });
     for (var i = 0; i < ids.length; i++) await M.deleteMember(ids[i]);
   };
-  NG.F = NG.F || {}; NG.F.store = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.store = '2.2.2';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

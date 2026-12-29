@@ -60,15 +60,19 @@ require('./lib').flow('v-data', '저장소·올리기 다시 해 보기', { mode
 
   step('백업 가져오기가 실패한다');
   const all = async () => JSON.stringify([await t.db('members'), await t.db('sessions'), await t.db('ledger')]), was = await all();
-  const file = async (cut) => { await t.go('#/settings'); const dump = await page.evaluate(async () => { const d = await window.NG.DB.exportAll(); d.data.members.push({ id: 'm_new', name: '이회원' }); return JSON.stringify(d); }); await page.evaluate((c) => { window.__cut = c; document.querySelector('#toast-root').textContent = ''; }, cut); await page.setInputFiles('#imp-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(dump) }); await t.sheet(/백업 가져오기/); await page.locator('#sheet-root [data-act="confirmOk"]').click(); await t.wait(() => document.querySelector('#toast-root').textContent.trim(), null, 8000, '결과'); return t.text('#toast-root'); };
+  const file = async (cut, no) => { await t.go('#/settings'); const dump = await page.evaluate(async (x) => { const d = await window.NG.DB.exportAll(); d.data.members = d.data.members.filter((m) => m.id !== 'm_new').concat({ id: 'm_new', name: '이회원' }); d.data.sessions = d.data.sessions.filter((s) => s.id !== x); return JSON.stringify(d); }, no || ''); await page.evaluate((c) => { window.__cut = c; document.querySelector('#toast-root').textContent = ''; }, cut); await page.setInputFiles('#imp-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(dump) }); await t.sheet(/백업 가져오기/); await page.locator('#sheet-root [data-act="confirmOk"]').click(); await t.wait(() => document.querySelector('#toast-root').textContent.trim(), null, 8000, '결과'); return t.text('#toast-root'); };
   eq([await file('ledger'), await all() === was, await page.evaluate(() => window.NG.S.members.length)], ['저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', true, 1], '그대로라고 알리고, 정말 그대로다'); await t.shot('import-fail');
   eq([await file(''), await page.evaluate(() => window.NG.S.members.length)], ['백업을 가져왔습니다.', 2], '다시 하면 들어온다');
+  const drops = () => page.evaluate(() => window.NG.Look._t.st().del); eq(await drops(), ['s_a'], '앞에서 동의를 거두었을 때 적은 것뿐이다: 없어진 수업이 없으면 더하지 않는다');
+  eq([await file('', 's_c'), await page.evaluate(() => window.NG.S.sessions.map((s) => s.id)), await drops(), (await t.db('kv')).filter((r) => r.key === 'look').map((r) => r.val.del)], ['백업을 가져왔습니다.', ['s_a'], ['s_a', 's_c'], [['s_a', 's_c']]], '파일에 없어 사라진 수업은 서버의 확인 기록도 지우도록 적어 둔다');
 
   step('수업 중에 저장소가 답하지 않는다');
   await t.fastSegments(); const sid = await t.startLesson('m_q'); await t.sleep(1500); await page.evaluate(() => { window.__stuck = 1; });
   const t0 = Date.now(); await t.endLesson(); const ms = Date.now() - t0;
   ok(ms < 9000 && await page.evaluate((id) => window.NG.M.session(id).status === 'draft' && !window.NG.Rec.isOn(), sid), '그래도 수업이 끝나 검토 화면으로 간다(' + ms + 'ms)');
-  await t.wait(() => window.NG.DB.failing, null, 20000, '저장하지 못함'); await t.wait(() => !window.NG.DB.failing, null, 25000, '연결이 되살아남'); ok((await t.db('sessions')).some((s) => s.id === sid && s.status === 'draft'), '새 연결로 모두 저장된다');
+  await t.wait(() => window.NG.DB.failing, null, 20000, '저장하지 못함'); await t.wait(() => !window.NG.DB.failing, null, 25000, '연결이 되살아남');
+  // 답이 없던 저장 가운데 나중에 시작한 것은 아직 제 15초를 기다리는 중일 수 있다(컴퓨터가 바쁘면 그렇다). 그것까지 다시 저장되는지 본다
+  await t.until(async () => (await t.db('sessions')).some((s) => s.id === sid && s.status === 'draft'), 20000, '새 연결로 모두 저장된다'); ok(true, '새 연결로 모두 저장된다');
 
   step('다른 창이 이어받으면 다시 하지 않는다');
   // 이 창이 보내는 올리기·지우기는 이 창 안에서 센다. 서버 쪽에서 세면(seen) 멈추기 전에 나간 요청이나 이어받은 창의 요청이 늦게 닿아, 멈춘 뒤에 이 창이 보낸 것으로 섞인다(여러 흐름을 함께 돌릴 때 WebKit 에서 실제로 그랬다)
