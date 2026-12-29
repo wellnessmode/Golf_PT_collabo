@@ -15,6 +15,7 @@
 //   GET    /__ver    → 이 워커가 무엇을 할 수 있는지(받아쓰기 엔진·PT 용 AI 모델 목록)와, 앞 엔진이 잔액·열쇠 때문에 멈춰 있는지. 열쇠 값은 절대 내보내지 않음
 //   GET    /__list   → R2 객체 목록 (관리자 스토리지 진단)
 //   POST   /db       → DB 쓰기 프록시 — 기본 꺼짐(410). DB_PROXY_ENABLED=1 일 때만, 직원 토큰 필수
+//   GET·POST /crm-member → 내셔널짐 CRM(운영 앱)에서 새로 등록한 회원을 골프 앱 회원으로 받기 — 기본 꺼짐(501). CRM_SYNC_KEY 를 넣었을 때만, X-CRM-Key 필수 (아래 'CRM 회원 받기')
 //   GET    /r/{id}   → 고객용 성과 리포트 페이지 (서버에서 데이터 주입 — 페이지에 키 0개)
 //   POST   /pt-auth  → PT 수업일지 앱 로그인·비밀번호 변경·토큰 갱신·준비 확인 (오경석·이하은·최현승·이상렬)
 //   GET·PUT·DELETE /pt-ib → PT 앱 지점 인바디 연결 코드 (로그인한 PT 앱만 읽고 씀)
@@ -65,6 +66,7 @@
 //   GROQ_API_KEY         (기존 Secret, gsk_...   — 수업 녹음 → 글 변환용)
 //   REPORT_TEMPLATE_URL  (선택) 리포트 템플릿 주소
 //   BUCKET               (기존) R2 버킷 바인딩
+//   CRM_SYNC_KEY         (새 Secret, 선택) /crm-member 를 여는 열쇠(24자 이상). 넣지 않으면 그 길은 꺼져 있고, 골프 앱·PT 앱은 그대로
 //   PT_INIT_PW           (넣지 않음) PT 수업일지 앱은 처음 로그인할 때 각자 비밀번호를 정합니다.
 //                        예전 방식으로 이 Secret 을 넣으면 그 값이 처음 비밀번호가 됩니다.
 //   PT_AUTH_DAILY_CAP    /pt-auth 하루 최대 시도 횟수 (기본 300)
@@ -284,6 +286,7 @@ async function handle(request, env, ctx, L) {
   const p = url.pathname;
   if (p === '/claude') { L.route = 'claude'; return handleClaude(request, env, ctx, L); }
   if (p === '/db') { L.route = 'db'; return handleDb(request, env, L); }
+  if (p === '/crm-member') { L.route = 'crm-member'; L.force = true; return handleCrmMember(request, env, L); }
   if (p === '/stt') { L.route = 'stt'; return handleStt(request, env, ctx, L, url); }
   if (p === '/pt-auth') { L.route = 'pt-auth'; L.force = true; return handlePtAuth(request, env, ctx, L); }
   if (p === '/pt-ib') { L.route = 'pt-ib'; L.force = true; return handlePtIb(request, env, url, L); }
@@ -636,6 +639,104 @@ async function handleDb(request, env, L) {
     if (!up.ok) return json({ error: 'supabase ' + up.status, detail: txt.slice(0, 300) }, 502);
     return json({ ok: true }, 200);
   } catch (e) { return json({ error: String((e && e.message) || e) }, 500); }
+}
+
+// ── CRM 회원 받기 (/crm-member) — 내셔널짐 CRM(운영 앱)에서 새로 등록한 회원을 골프 앱 회원으로 ─────────
+// 기본 꺼짐(501): CRM_SYNC_KEY(Secret, 24자 이상)를 넣었을 때만 열린다. 열쇠는 X-CRM-Key 헤더. 공용 열쇠·직원 토큰으로는 열리지 않는다.
+//   GET  → { ok, v:1 }                      연결 확인(아무것도 읽거나 쓰지 않음)
+//   POST → body { name, phone, kind?, reg?, dry? }
+//          kind = CRM 의 종류 글('골프' · 'PT' · '골프PT' · '골프+PT' …), reg = 등록일 YYYY-MM-DD, dry = true 면 찾아보기만
+//          답 { ok:true, result, id? }  result:
+//            'exists'       연락처(숫자)와 이름이 같은 회원이 이미 있다 → 그 회원 id. 아무것도 바꾸지 않는다
+//            'name-differs' 연락처가 같은 회원이 있는데 이름이 다르다 → 만들지 않는다(사람이 본다)
+//            'created'      새 회원을 만들었다 → 새 id      ('would-create' = dry 일 때)
+// 지키는 것: 이미 있는 회원 행은 고치지 않는다(만들기만). 연락처가 없거나 휴대폰 번호 모양이 아니면 만들지 않는다(422) —
+//   이름만으로는 같은 사람인지 알 수 없다. 담당(assignedTo)은 비워 둔다 → 인포데스크·관리자 화면에 먼저 보이고, 담당을 넣으면 그 선생님에게 보인다.
+//   로그에는 이름·연락처를 남기지 않는다(결과만).
+const CRM_BODY_MAX = 4 * 1024;
+const CRM_KEY_MIN = 24;
+const CRM_PAGE = 1000, CRM_PAGES_MAX = 50;
+const CRM_COLORS = ['av-green', 'av-blue', 'av-amber', 'av-coral'];   // js/app_core.js 의 AVATAR_COLORS 와 같게
+function crmDigits(v) {
+  let d = String(v == null ? '' : v).replace(/\D/g, '');
+  if (d.length === 12 && d.indexOf('8210') === 0) d = '0' + d.slice(2);   // +82 10-…
+  return d;
+}
+function crmPhoneOk(d) { return /^(?:010\d{8}|01[16789]\d{7,8})$/.test(d); }   // 010 은 11자리, 옛 번호(011 등)는 10~11자리
+function crmPhoneShow(d) { return d.length === 11 ? d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7) : d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); }
+function crmName(v) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function crmNameKey(v) { return crmName(v).replace(/\s+/g, '').toLowerCase(); }
+// CRM 종류 → 골프 앱 탭. 골프만 = 'lesson'(골프), PT 가 들었으면 'pt_lesson'(PT+골프). 비었거나 모르는 글이면 앱의 기본값
+function crmType(kind) {
+  const parts = String(kind == null ? '' : kind).split(/[+\/,·&＋／，]/).map(function (x) { return x.replace(/\s+/g, '').toUpperCase(); }).filter(Boolean);
+  if (!parts.length) return 'pt_lesson';
+  if (parts.every(function (x) { return x === '골프'; })) return 'lesson';
+  return 'pt_lesson';
+}
+function crmDate(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const t = Date.parse(s + 'T00:00:00Z');
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s ? s : '';
+}
+async function handleCrmMember(request, env, L) {
+  const key = env.CRM_SYNC_KEY == null ? '' : String(env.CRM_SYNC_KEY).trim();
+  if (key.length < CRM_KEY_MIN) { L.e = 'crm-off'; return json({ error: 'crm-not-configured' }, 501); }
+  const got = request.headers.get('X-CRM-Key') || '';
+  if (!got || got.length > 512 || !safeEqual(got, key)) { L.e = 'crm-auth'; return json({ error: 'unauthorized' }, 401); }
+  L.auth = 'crm';
+  if (request.method === 'GET') return json({ ok: true, v: 1 }, 200, { 'cache-control': 'no-store' });
+  if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) { L.e = 'crm-nodb'; return json({ error: 'db-not-configured' }, 501); }
+  const raw = await readBodyLimited(request, CRM_BODY_MAX);
+  if (raw === null) return json({ error: 'body too large' }, 413);
+  let b;
+  try { b = JSON.parse(new TextDecoder().decode(raw)); } catch (e) { return json({ error: 'bad json' }, 400); }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: 'bad json' }, 400);
+  const name = crmName(b.name), digits = crmDigits(b.phone);
+  if (!name || name.length > 40) { L.e = 'crm-name'; return json({ error: 'name' }, 422); }
+  if (!crmPhoneOk(digits)) { L.e = 'crm-phone'; return json({ error: 'phone' }, 422); }
+  const base = env.SUPABASE_URL.replace(/\/+$/, '') + '/rest/v1/members';
+  const H = { 'apikey': env.SUPABASE_SERVICE_KEY, 'Authorization': 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'Content-Type': 'application/json' };
+  // 지금 회원을 끝까지 읽어 연락처 숫자로 견준다(앱은 연락처를 적은 모양 그대로 둔다 — 하이픈·빈칸이 제각각)
+  let total = 0, same = '', other = 0;
+  const nkey = crmNameKey(name);
+  try {
+    for (let page = 0; ; page++) {
+      if (page >= CRM_PAGES_MAX) { L.e = 'crm-toomany'; return json({ error: 'too many members' }, 503); }
+      const r = await fetchTimed(base + '?select=id,name,phone:data->>phone&order=id.asc&limit=' + CRM_PAGE + '&offset=' + (page * CRM_PAGE), { headers: H }, RPC_TIMEOUT_MS * 2);
+      if (!r.ok) { L.e = 'crm-read'; return json({ error: r.st ? 'supabase ' + r.st : 'supabase unreachable' }, 502); }
+      let rows = null;
+      try { rows = JSON.parse(r.text); } catch (e) { rows = null; }
+      if (!Array.isArray(rows)) { L.e = 'crm-read'; return json({ error: 'supabase shape' }, 502); }
+      for (let i = 0; i < rows.length; i++) {
+        const x = rows[i] || {};
+        if (crmDigits(x.phone) !== digits) continue;
+        if (crmNameKey(x.name) === nkey) { if (!same) same = String(x.id); } else other++;
+      }
+      total += rows.length;
+      if (rows.length < CRM_PAGE) break;
+    }
+  } catch (e) { L.e = 'crm-read'; return json({ error: 'supabase unreachable' }, 502); }
+  if (same) { L.e = 'crm-exists'; return json({ ok: true, result: 'exists', id: same }, 200); }
+  if (other) { L.e = 'crm-name-differs'; return json({ ok: true, result: 'name-differs' }, 200); }
+  if (b.dry === true) { L.e = 'crm-dry'; return json({ ok: true, result: 'would-create' }, 200); }
+  const rnd = new Uint8Array(3);
+  crypto.getRandomValues(rnd);
+  const id = 'm' + Date.now() + Array.from(rnd, function (v) { return (v % 36).toString(36); }).join('');   // 앱의 uid() 와 같은 모양
+  // data 의 칸은 앱의 cloud.upsertMember 가 쓰는 것과 같게 — 앱이 이 회원을 고쳐 저장해도 모양이 바뀌지 않는다
+  const data = {
+    phone: crmPhoneShow(digits), email: '', registeredDate: crmDate(b.reg) || kstDay(), golfLessonCount: '', golfPTCount: '', golfLessonAmount: '', golfPTAmount: '',
+    expiry: '', golfLessonExpiry: '', golfPTExpiry: '', assignedTo: [], memberType: crmType(b.kind), handicap: '', avgScore: '', goal: '', focusPoints: '',
+    reportId: '', reportDirty: '', reportDirtyBy: '', ownerWatch: '', recConsent: '', recConsentBy: '', recConsentHow: '', recConsentNo: '', recConsentAt: '',
+  };
+  try {
+    // merge-duplicates 를 쓰지 않는다 — 같은 id 가 이미 있으면(있을 수 없는 일) 덮어쓰지 않고 오류
+    const up = await fetchTimed(base, { method: 'POST', headers: { ...H, 'Prefer': 'return=minimal' }, body: JSON.stringify([{ id: id, name: name, color: CRM_COLORS[total % CRM_COLORS.length], data: data }]) }, RPC_TIMEOUT_MS * 2);
+    if (!up.ok) { L.e = 'crm-write'; return json({ error: up.st ? 'supabase ' + up.st : 'supabase unreachable' }, 502); }
+  } catch (e) { L.e = 'crm-write'; return json({ error: 'supabase unreachable' }, 502); }
+  L.e = 'crm-created';
+  return json({ ok: true, result: 'created', id: id }, 200);
 }
 
 // 옛 타석 PC(에이전트 v10/v11, useDbProxy=true)의 샷 저장 모양인지 — 아니면 null
