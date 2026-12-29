@@ -34,6 +34,7 @@ require('./lib').flow('zzd-guess', '이름을 짐작한 운동은 하나씩 확�
   eq(await cards(), ['글루트 브릿지?', '메디신볼 와이드 스쿼트?', '런지?'], '카드'); eq((await t.s(sid)).ai2.suspects.map((x) => x.name), ['목 스트레칭', '빅토리 스텝'], '횟수를 말하지 않은 말과 확신이 낮은 것은 확인이 필요한 항목에');
   eq([await text(card('메디신볼 와이드 스쿼트').locator('.need-tag')), await text(card('메디신볼 와이드 스쿼트').locator('.need-heard')), await text(card('런지').locator('.need-tag')), await page.locator('.need-heard').count()], ['음성에서 찾음 · 이름 확인 필요', GUESS, '음성에서 찾음 · 확인 필요', 1]);
   ok(/프리치’로 적힌 운동을 글루트 브릿지로|'프리치'로 적힌 운동을 글루트 브릿지로/.test(await t.text('#app')) && !/힙 브릿지/.test(await t.text('#app')), '글도 카드의 이름을 따라간다'); await card('메디신볼 와이드 스쿼트').scrollIntoViewIfNeeded(); await t.shot('1-cards');
+  eq(await page.evaluate(() => [true, false].map((need) => window.NG.V.guess({ need, ai: { guess: 1, said: '레버 파인드 스쿼트' } }))), [GUESS, ''], '확인하고 나면 짐작했다는 말은 보이지 않는다');
   eq(await page.locator('.need-heard').evaluate((p) => [getComputedStyle(p).color, getComputedStyle(document.body).color].map((c) => c.replace(/\s/g, ''))).then((c) => c[0] === c[1]), true, '그 문장은 본문과 같은 색이라 어두운 바탕에서 읽힌다');
 
   step('모두 맞음: 이름을 짐작한 운동은 남기고 알려 준다. 남은 것이 그것뿐이면 단추도 없다');

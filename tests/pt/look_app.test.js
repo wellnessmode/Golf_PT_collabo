@@ -122,7 +122,7 @@ async function t(name, fn) {
   await t('올리지 않는 수업: 진행 중, 옮긴 기록, 보기 예시, 녹음 동의가 없는 회원, 두 주가 지난 것', async () => {
     await setup(); ses('s_i', 'm_6', clock - DAY, talk({ imp: 1 })); ses('s_s', 'm_s', clock - DAY, talk()); ses('s_n', 'm_0', clock - DAY, talk()); ses('s_o', 'm_6', clock - 15 * DAY, talk()); S.members.push({ id: 'm_r', name: '최나무', consent: cs(6, 1, { rec: false }) }); ses('s_r', 'm_r', clock - DAY, talk());
     eq(await NG.Look.sync(), true); eq([ids(), puts()], [[], []]);
-    ses('s_1', 'm_6', clock - DAY, talk()); ses('s_l', 'm_6', clock, { status: 'live' }); sent = []; eq(await NG.Look.sync(true), null); NG.Look.look(true); await turn(); eq(sent, [], '수업 중에는 아무것도 보내지 않는다');
+    ses('s_1', 'm_6', clock - DAY, talk()); ses('s_l', 'm_6', clock, { status: 'live' }); eq(NG.Look.info().wait, 1, '진행 중인 수업은 올릴 것으로 세지 않는다'); sent = []; eq(await NG.Look.sync(true), null); NG.Look.look(true); await turn(); eq(sent, [], '수업 중에는 아무것도 보내지 않는다');
     S.sessions.pop(); NG.Look.look(); await turn(); eq(ids(), ['s_1'], '끝나면 바로 잇는다');
   });
   await t('올리는 사이에 수업을 시작하면 거기서 멈추고, 수업이 끝난 뒤에 잇는다', async () => {
