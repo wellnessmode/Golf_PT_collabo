@@ -179,7 +179,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122902;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026123001;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -1544,7 +1544,7 @@ async function handleVer(request, env, ctx) {
     rev: REV,
     stt: { v: 2, engines: engines, cmp: sttCmpList(env), order: order, bad: await sttBad(env, order), words: { v: 1 } },   // words = 운동 이름 목록(/pt-words)을 받는다, order = 새 동의서 회원(eng=v5)의 차례, bad = 그 앞 엔진이 멈춰 있는가
     claude: { v: 2, models: ptModels(env), stream: true },
-    push: { v: 1 },   // 녹음 끊김 알림(/pt-push)
+    push: { v: 2 },   // 녹음 끊김 알림(/pt-push). 2 = 알림을 받지 못하는 화면(아이폰 사파리)의 녹음도 지켜본다(far)
     count: { v: 1 },   // 횟수 승인(/pt-count). 이 값이 없는 서버면 앱은 예전처럼 폰에서 바로 고친다
     look: { v: 1 },   // 일지 확인 기록(/pt-look)
   }, 200, { 'cache-control': 'no-store' });
@@ -2232,7 +2232,7 @@ const PT_LOCK_MS = 10 * 60 * 1000;
 const PT_ACCT_TTL_MS = 60 * 1000;         // 토큰 확인 때 계정 판(v) 캐시
 const PT_IB_MAX = 6;
 const PT_IB_RE = /^NGIB1\.([A-Za-z0-9_-]{24})\.([A-Za-z0-9_-]{43})$/;
-const _ptMem = { key: null, acct: {}, vapid: null, jwt: {}, clean: 0, words: {}, wordsNo: null, ptw: null, look: 0 };
+const _ptMem = { key: null, acct: {}, vapid: null, jwt: {}, clean: 0, words: {}, wordsNo: null, ptw: null, look: 0, far: {} };
 
 function ptIdx(u) { return PT_USERS.indexOf(String(u == null ? '' : u)); }
 function ptAcctKey(i) { return '__meta/ptacct/' + i + '.json'; }
@@ -3022,12 +3022,15 @@ async function handlePtCount(request, env, ctx, url, L) {
 //   beat {run, q, n, st} → {ok:1, sub}        화면이 보이는 동안 10초마다 오는 신호(st = rec 녹음 중 · mute 소리가 안 들어옴, n = 지금까지의 끊김 번호).
 //                                             25초 동안 다음 신호가 없으면 '신호가 끊겼다'고 알림(한 녹음에서 3분에 한 번까지)
 //   end {run} → {ok:1}                        녹음을 일부러 끝냄. 이 뒤로는 조용히 있는다
+//   far → {ok:1, n, last}                     아래 far 의 알림을 받을 폰이 몇 대인가. last = 그 가운데 가장 최근에 보낸 알림의 결과
+// hid·back·beat·end·test 에 far:1 이 있으면 알림을 받을 수 없는 화면(아이폰의 사파리)에서 하는 녹음이다. 그 기기에는 등록이 없으므로 같은 계정으로 알림을 켜 둔 폰(아이폰의 홈 화면 앱)으로 알린다(farList).
+//   사파리는 화면을 꺼도 녹음이 이어지는 동안에는 앱을 재우지 않으므로 신호도 계속 온다. 신호가 멎었으면 폰이 그 화면을 멈추거나 닫은 것이다(인터넷이 끊긴 때도 그렇게 보인다: 뒤에 back 이 오면 이어지고 있다고 다시 알린다)
 // sub·unsub·test 에 own:1 이 있으면 '대표에게 온 요청' 알림의 일이다(ownTell). 등록과 시험은 대표 계정만 되고, 지우기는 그 기기에 로그인한 누구나 된다(대표가 잠깐 로그인했던 폰에 남지 않게)
 // 저장하는 것(모두 R2 '__live/' 아래. 밖에서 읽기·쓰기·지우기·목록 보기 불가, 하루 지난 것은 지운다. 회원 자료는 없다):
 //   own/<기기> 대표의 요청 알림을 받는 기기 · ol/<기기> 그 마지막 결과(둘은 끄거나, 알림 서버가 더는 받지 않는다고 할 때 지운다)
 //   sub/<계정 번호>-<기기> 등록 · last/<…> 마지막 결과 · open/<…>.<run> 끊긴 채일 수 있는 녹음(Cron 이 본다) · r/<…>/<run>/ 녹음 하나의 상태(liveState)
 // R2 는 같은 키를 1초에 한 번만 쓰게 하므로 일마다 키를 따로 쓴다. '없을 때만 만들기'로 만든 표시가 있어야 알림을 보내므로 두 서버가 함께 살펴도 한 번만 간다.
-const PUSH_OPS = ['key', 'sub', 'unsub', 'test', 'hid', 'back', 'beat', 'end'];
+const PUSH_OPS = ['key', 'sub', 'unsub', 'test', 'hid', 'back', 'beat', 'end', 'far'];
 const PUSH_BODY_MAX = 6 * 1024;
 const PUSH_APPS = ['https://wellnessmode.github.io/Golf_PT_collabo/pt/', 'https://pt.nationalgym.kr/'];   // 알림을 누르면 열 앱의 주소. 첫째가 기본
 const PUSH_HOST_RE = /^(?:fcm\.googleapis\.com|(?:[a-z0-9-]+\.)+push\.apple\.com|updates\.push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)+notify\.windows\.com)$/;   // 휴대폰·브라우저 회사의 알림 서버만. 다른 곳으로는 보내지 않는다
@@ -3035,6 +3038,13 @@ const PUSH_TEXT = {
   cut: ['녹음이 멈췄습니다', '앱을 열고 “녹음 중” 표시를 확인하세요. 마이크 허용을 물으면 허용을 누르세요.'],
   lost: ['녹음 신호가 끊겼습니다', '앱을 열고 “녹음 중” 표시를 확인하세요.'],   // 정말 멈췄는지는 모른다(인터넷만 끊겼을 수 있다) → 멈췄다고 적지 않는다
   test: ['시험 알림입니다', '수업 중 녹음이 멈추면 이렇게 알려 드립니다.'],
+};
+// 알림이 뜨는 앱과 녹음하는 화면이 다르다: 알림을 누르면 홈 화면 앱이 열리므로, 어디를 열어야 하는지 글로 알린다
+const FAR_TEXT = {
+  cut: ['녹음이 멈췄습니다', '사파리를 열고 수업 화면의 “녹음 중” 표시를 확인하세요. 마이크 허용을 물으면 허용을 누르세요.'],
+  lost: ['녹음이 멈춘 것 같습니다', '사파리를 열고 수업 화면의 “녹음 중” 표시를 확인하세요.'],
+  again: ['녹음이 이어지고 있습니다', '조금 전 멈췄다고 알려 드린 녹음이 지금은 잘 되고 있습니다.'],
+  test: ['시험 알림입니다', '사파리에서 하는 수업의 녹음이 멈추면 이렇게 알려 드립니다.'],
 };
 const OWN_MAX = 10;                      // 요청 알림을 받는 대표 기기의 상한. 넘으면 오래전에 적힌 것부터 지운다
 const OWN_TTL = 2 * 86400;               // 요청 알림은 폰이 꺼져 있어도 이틀 동안 맡아 두었다가 전하게 한다(초)
@@ -3047,9 +3057,11 @@ const LIVE_GAP_MS = 15000;               // 녹음이 이어지지 않은 채로
 const LIVE_CRON_GAP_MS = 40000;          //   Cron 이 덧붙이는 알림은 더 띄운다
 const LIVE_MANY = 6;                     //   그리고 많아야 이만큼(앱이 끊김 번호를 자꾸 올려도 끝없이 울리지 않게)
 const LIVE_LOST_GAP_MS = 180000;         // '신호가 끊겼다'는 알림의 간격. 인터넷이 약한 곳에서 녹음은 잘 되는데 자꾸 울리지 않게
+const LIVE_FAR_MS = 60000;               // 알림을 받을 다른 폰이 있는지 이 사이에는 다시 찾아보지 않는다(신호는 10초마다 온다)
 const LIVE_OPEN_MS = 10 * 60 * 1000;     // Cron 은 끊긴 지 이만큼까지만 알린다
 const LIVE_KEEP_MS = 24 * 3600 * 1000;
 const LIVE_SUB_KEEP_MS = 120 * 24 * 3600 * 1000;   // 등록은 앱을 열 때마다 새로 적힌다 → 넉 달 동안 열지 않은 폰의 것만 지운다
+const LIVE_SUB_NEW_MS = 30 * 24 * 3600 * 1000;     // 사파리의 수업을 알리는 데 쓰고 있는 등록은 앱을 열지 않아도 이만큼 지나면 새로 적는다(farList)
 const LIVE_CLEAN_MS = 6 * 3600 * 1000;
 
 function sleepUntil(t) { const ms = t - Date.now(); return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve(); }
@@ -3102,19 +3114,34 @@ async function ptPushJob(request, env, L, say) {
   if (op === 'sub') {
     const s = await pushSub(b.sub), R = own ? ownKeys(b.dev) : await liveRun(i, b.dev, 'test');
     if (!s) return bad();
+    delete _ptMem.far[i];
     const last = await r2Try(function () { return ptReadJson(env, R.last); });
     await livePut(env, R.sub, { ep: s.ep, p256dh: s.p256dh, auth: s.auth, app: pushApp(env, b.app), os: String(b.os || '').replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, 20), at: new Date(t0).toISOString() });
     say(json({ ok: 1, last: last.j ? { st: Number(last.j.st) || 0, at: Number(last.j.at) || 0, kind: String(last.j.kind || '') } : null }));
     if (own) {
       const l = (await ownList(env)).sort(function (x, y) { return new Date(y.uploaded) - new Date(x.uploaded); }).slice(OWN_MAX);
       for (const o of l) { const K = ownKeys(o.key.slice(OWN_DIR.length)); await env.BUCKET.delete([K.sub, K.last]); }
+    } else {   // 이 폰에 남은 다른 계정의 등록: 로그인이 풀린 뒤 다른 선생님이 로그인하면 앞사람의 알림이 이 폰에 뜬다
+      await env.BUCKET.delete([].concat.apply([], PT_USERS.map(function (u, k) { return k === i ? [] : ['__live/sub/' + k + '-' + b.dev, '__live/last/' + k + '-' + b.dev]; })));
     }
     return liveClean(env);
   }
   if (op === 'unsub') {
     const R = own ? ownKeys(b.dev) : await liveRun(i, b.dev, 'test');
-    await r2Try(function () { return env.BUCKET.delete([R.sub, R.last]); });
+    await r2Try(function () { return env.BUCKET.delete([R.sub, R.last]); }); delete _ptMem.far[i];
     return say(json({ ok: 1 }));
+  }
+  if (op === 'far') {
+    const l = await farList(env, i), last = (await Promise.all(l.map(function (k) { return ptReadJson(env, k.last); }))).map(function (x) { return x.j; }).filter(Boolean).sort(function (x, y) { return y.at - x.at; })[0];
+    _ptMem.far[i] = { at: t0, n: l.length };
+    return say(json({ ok: 1, n: l.length, last: last ? { st: Number(last.st) || 0, at: Number(last.at) || 0, kind: String(last.kind || '') } : null }));
+  }
+  if (op === 'test' && b.far === 1) {
+    const wait = Math.min(15, Math.max(0, Number(b.wait) || 0)), R = await liveRun(i, b.dev, 'test'); let l = await farList(env, i);
+    if (!l.length) { L.e = 'no-sub'; return say(json({ ok: 0, st: 0, sub: false })); }
+    if (wait) { say(json({ ok: 1, n: l.length })); await sleepUntil(t0 + wait * 1000); l = await farList(env, i); if (!l.length) return; }   // 그 사이에 알림을 껐으면 보내지 않는다
+    const st = await farSend(env, R, l, 'test', stop);
+    return say(json({ ok: st >= 200 && st < 300 ? 1 : 0, st: st }));
   }
   if (op === 'test') {
     const wait = Math.min(15, Math.max(0, Number(b.wait) || 0)), R = own ? ownKeys(b.dev) : await liveRun(i, b.dev, 'test');
@@ -3137,14 +3164,29 @@ async function ptPushJob(request, env, L, say) {
   // 여기부터는 녹음 하나(run)에 대한 것
   const run = typeof b.run === 'number' && Number.isFinite(b.run) ? String(b.run) : b.run, n = Math.floor(Number(b.n));
   if (typeof run !== 'string' || !run || run.length > 80 || (op !== 'end' && !(n >= 0 && n < 1e6))) return bad();
-  const R = await liveRun(i, b.dev, run);
-  // 이 폰이 등록되어 있는가. 아니면 알릴 곳이 없으므로 아무것도 적지 않는다. 저장소가 답하지 않아 모르겠으면 등록된 것으로 보고 계속한다
-  const known = function () { return r2Try(function () { return env.BUCKET.head(R.sub); }).catch(function () { return true; }); };
+  const R = await liveRun(i, b.dev, run); R.far = b.far === 1;
+  // 이 폰이 등록되어 있는가(far 면 알림을 받을 다른 폰이 있는가). 아니면 알릴 곳이 없으므로 아무것도 적지 않는다. 저장소가 답하지 않아 모르겠으면 등록된 것으로 보고 계속한다
+  const known = function () { return (R.far ? farAny(env, i) : r2Try(function () { return env.BUCKET.head(R.sub); })).catch(function () { return true; }); };
+  const open = function () { return livePut(env, R.open, Object.assign({ i: i, dev: b.dev, run: run }, R.far ? { far: 1 } : {})); };
+  // 끊김: 적어 두지 못했더라도 알림까지는 간다(적는 까닭은 뒤에 온 다른 신호와 Cron 이 알아보게 하려는 것)
+  const gone = async function () {
+    await Promise.all([livePut(env, R.dir + 'h' + n, {}), open()].map(function (p) { return p.catch(function () {}); }));
+    const look = function (max) { return liveCut(env, R, n, max, LIVE_GAP_MS, stop).catch(function () { return 'again'; }); };
+    await sleepUntil(t0 + LIVE_FIRST_MS);
+    if (await look(1) === 'again') { await sleepUntil(Date.now() + 4000); await look(1); }   // 알림 서버나 저장소가 잠깐 안 됐으면 한 번 더
+    await sleepUntil(t0 + LIVE_SECOND_MS);
+    await look(2);
+  };
   if (op === 'beat') {
-    const on = !!(await known());
+    const on = !!(await known()), rec = b.st === 'rec';
     L.quiet = true;                // 10초마다 오는 신호는 로그에 남기지 않는다(다른 줄이 묻히지 않게)
     say(json({ ok: 1, sub: on }));
-    if (on) await liveWatch(env, R, n, b.st === 'rec' ? 'rec' : 'mute', t0, stop);
+    if (on && R.far && b.q === 1) await open().catch(function () {});   // 첫 신호(앱은 지켜본다는 답을 들을 때까지 1번으로 보낸다): Cron 도 이 녹음을 함께 지켜본다
+    if (on && !rec && n) {   // 녹음이 끊긴 채라는 신호인데 그 번호의 끊김이 적혀 있지 않다: 끊겼다는 말(hid)이 오다가 사라졌다. 이 신호를 그 말로 본다
+      const S = await liveState(env, R).catch(function () {});
+      if (S && !S.end && S.hid < n && S.ok < n) return gone();
+    }
+    if (on) await liveWatch(env, R, n, rec ? 'rec' : 'mute', t0, stop);
     return;
   }
   if (op !== 'end') L.n = n;
@@ -3154,15 +3196,10 @@ async function ptPushJob(request, env, L, say) {
   if (op === 'end') return livePut(env, R.dir + 'end', {});
   if (op === 'back') {
     await livePut(env, R.dir + 'b' + n, {});
+    if (R.far) await Promise.all([open(), farAgain(env, R, stop)].map(function (p) { return p.catch(function () {}); }));
     return liveWatch(env, R, n, 'rec', t0, stop);   // 다시 이어졌다는 말도 살아 있다는 신호다 → 여기서부터 다시 지켜본다
   }
-  // 끊김: 적어 두지 못했더라도 알림까지는 간다(적는 까닭은 뒤에 온 다른 신호와 Cron 이 알아보게 하려는 것)
-  await Promise.all([livePut(env, R.dir + 'h' + n, {}), livePut(env, R.open, { i: i, dev: b.dev, run: run })].map(function (p) { return p.catch(function () {}); }));
-  const look = function (max) { return liveCut(env, R, n, max, LIVE_GAP_MS, stop).catch(function () { return 'again'; }); };
-  await sleepUntil(t0 + LIVE_FIRST_MS);
-  if (await look(1) === 'again') { await sleepUntil(Date.now() + 4000); await look(1); }   // 알림 서버나 저장소가 잠깐 안 됐으면 한 번 더
-  await sleepUntil(t0 + LIVE_SECOND_MS);
-  await look(2);
+  return gone();
 }
 
 // 녹음 하나의 키들. run 은 앱이 만든 글자라 키로 쓸 수 없는 글자가 있으면 해시로 바꾼다
@@ -3174,10 +3211,11 @@ async function liveRun(i, dev, run) {
 }
 // 녹음 하나의 지금 상태. 키 이름이 곧 내용이라 목록 한 번으로 안다:
 //   h<n> n번째 끊김 · b<n> n번째 끊김까지 이어짐 · a<n>-<k> n번째 끊김의 k번째 알림 · lost-<표식> 신호가 끊겼다는 알림 · end 끝 · beat 마지막 신호(계속 덮어씀)
+//   r<k> 알림이 k번 간 뒤에 다시 이어졌다고 알림(far)
 // 돌려주는 것: end 끝났는가 · hid 마지막 끊김의 번호 · at[n] 그 끊김의 때 · ok 이어진 것이 확인된 마지막 번호 · sent[n] 그 끊김에 보낸 알림의 수
-//   many, last 마지막으로 녹음이 확인된 뒤에 보낸 알림의 수와 마지막 때 · lost 신호가 끊겼다고 마지막으로 알린 때 · beat 마지막 신호의 표식
+//   many, last 마지막으로 녹음이 확인된 뒤에 보낸 알림의 수와 마지막 때 · lost 신호가 끊겼다고 마지막으로 알린 때 · all 보낸 알림을 모두 센 수 · beat, beatAt 마지막 신호의 표식과 때
 async function liveState(env, R) {
-  const S = { end: false, hid: -1, at: {}, ok: -1, sent: {}, many: 0, last: 0, lost: 0, beat: '' }, alerts = [];
+  const S = { end: false, hid: -1, at: {}, ok: -1, sent: {}, many: 0, last: 0, lost: 0, all: 0, beat: '', beatAt: 0 }, alerts = [];
   let cursor, okAt = 0, beat = false;
   for (let page = 0; page < 5; page++) {
     const l = await env.BUCKET.list({ prefix: R.dir, cursor: cursor });
@@ -3187,6 +3225,7 @@ async function liveState(env, R) {
       else if (name === 'beat') beat = true;
       else if (m && m[1] === 'h') { S.hid = Math.max(S.hid, n); S.at[n] = at; }
       else if (m && m[1] === 'b') { S.ok = Math.max(S.ok, n); okAt = Math.max(okAt, at); }
+      else if (/^r\d+$/.test(name)) return;
       else { alerts.push(at); if (m) S.sent[n] = (S.sent[n] || 0) + 1; else S.lost = Math.max(S.lost, at); }
     });
     if (!l.truncated) break;
@@ -3194,15 +3233,16 @@ async function liveState(env, R) {
   }
   const b = beat ? await ptReadJson(env, R.dir + 'beat') : null;
   if (b && b.j) {
-    S.beat = b.j.id;
+    S.beat = b.j.id; S.beatAt = new Date(b.o.uploaded).getTime() || 0;
     if (b.j.st === 'rec') {   // '녹음 중'이라는 신호: 그 번호의 끊김보다 나중에 왔으면 이어진 것이다. 가려지기 직전에 떠나 늦게 온 신호는 번호가 작아 이어진 것으로 보지 않는다
-      const at = new Date(b.o.uploaded).getTime() || 0;
+      const at = S.beatAt;
       let n = Number(b.j.n);
       while (S.at[n] >= at) n--;
       S.ok = Math.max(S.ok, n);
       okAt = Math.max(okAt, at);
     }
   }
+  S.all = alerts.length;
   alerts.forEach(function (at) { if (at > okAt) { S.many++; S.last = Math.max(S.last, at); } });
   return S;
 }
@@ -3225,22 +3265,67 @@ async function liveWatch(env, R, n, st, t0, stop) {
     if (Date.now() - S.at[S.hid] > LIVE_FIRST_MS + 2000) await liveCut(env, R, S.hid, 1, LIVE_GAP_MS, stop, S);
     return;
   }
-  if (Date.now() - S.lost >= LIVE_LOST_GAP_MS) await liveAlert(env, R, 'lost-' + id, 'lost', stop);
+  if (Date.now() - S.lost < lostGap(R, S)) return;
+  const lost = function () { return liveAlert(env, R, 'lost-' + id, 'lost', stop); };
+  if (await lost() === 'again' && Date.now() < stop - 2500) {   // 알림 서버가 잠깐 안 됐다: Cron 이 없으면 다시 해 볼 때는 지금뿐이다. 그사이 끝났거나 신호가 다시 닿았으면 그만둔다
+    await sleepUntil(Date.now() + 1500);
+    const N = await r2Try(function () { return liveState(env, R); });
+    if (N.end || N.beat !== id || N.hid > N.ok) return;
+    await lost();
+  }
+  if (R.far) await livePut(env, R.open, { i: R.i, dev: R.dev, run: R.run, far: 1 }).catch(function () {});   // 놓칠 수 있으니 Cron 이 두 번까지 더 알린다
 }
+// '신호가 끊겼다'고 또 알릴 때까지의 간격. far 에는 이어지고 있다고도 알리므로, 그 바로 뒤에 정말 멈췄으면 간격을 두지 않고 다시 알린다. 한 수업에 여섯 번을 넘으면(인터넷이 몹시 약한 곳) 띄운다
+function lostGap(R, S) { return R.far && !S.many && S.all < LIVE_MANY ? 0 : LIVE_LOST_GAP_MS; }
 // 알림 하나. 표시(mark)를 먼저 만든 쪽만 보내고, 잠깐의 실패(연결·429·5xx)면 표시를 치워 다음에 다시 보낼 수 있게 한다
 async function liveAlert(env, R, mark, kind, stop) {
-  const sub = (await r2Try(function () { return ptReadJson(env, R.sub); })).j;
-  if (!sub) return '';
+  const sub = R.far ? null : (await r2Try(function () { return ptReadJson(env, R.sub); })).j, l = R.far ? await farList(env, R.i) : [];
+  if (!sub && !l.length) return '';
   let first = null;
   try { first = await env.BUCKET.put(R.dir + mark, '{}', { httpMetadata: { contentType: 'application/json' }, onlyIf: new Headers({ 'If-None-Match': '*' }) }); } catch (e) { return 'again'; }
   if (!first) return '';
-  const st = await liveSend(env, R, sub, kind, stop);
+  const st = await (R.far ? farSend(env, R, l, kind, stop) : liveSend(env, R, sub, kind, stop));
   if (st !== 0 && st !== 429 && st < 500) return 'done';
   try { await env.BUCKET.delete(R.dir + mark); } catch (e) {}
   return 'again';
 }
 function liveSend(env, R, sub, kind, stop) {
   return pushSend(env, R, sub, { title: PUSH_TEXT[kind][0], body: PUSH_TEXT[kind][1], navigate: sub.app + '#rec', tag: 'rec-' + R.run, lang: 'ko' }, kind, stop);
+}
+// 이 계정의 알림을 받을 수 있는 폰들: 녹음 끊김 알림을 켠 폰, 대표 계정이면 요청 알림을 켠 폰도. 컴퓨터는 뺀다(폰의 녹음을 살필 수 없다). 한 폰이 둘 다 켜 두었으면 하나로 센다
+async function farList(env, i) {
+  const l = (await r2Try(function () { return env.BUCKET.list({ prefix: '__live/sub/' + i + '-', limit: 50 }); })).objects.map(function (o) { return { sub: o.key, last: o.key.replace('/sub/', '/last/') }; }), seen = {};
+  if (i === ptIdx(PT_ADMIN_USER)) (await ownList(env)).forEach(function (o) { const K = ownKeys(o.key.slice(OWN_DIR.length)); l.push({ sub: K.sub, last: K.last }); });
+  await Promise.all(l.map(async function (k) {
+    const r = await r2Try(function () { return ptReadJson(env, k.sub); }); k.j = r.j;
+    // 이 앱은 알림만 받으므로 몇 달씩 열지 않는 것이 보통이다. 그사이에 고쳐졌으면 그대로 둔다
+    if (r.j && r.j.os !== 'pc' && k.sub.indexOf(OWN_DIR) !== 0 && Date.now() - new Date(r.o.uploaded).getTime() > LIVE_SUB_NEW_MS) await env.BUCKET.put(k.sub, JSON.stringify(r.j), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagMatches: r.o.etag } }).catch(function () {});
+  }));
+  return l.filter(function (k) { const ok = k.j && k.j.os !== 'pc' && !seen[k.j.ep]; if (ok) seen[k.j.ep] = 1; return ok; });
+}
+async function farAny(env, i) {
+  const m = _ptMem.far[i], now = Date.now();
+  if (m && now - m.at < LIVE_FAR_MS) return m.n;
+  const n = (await farList(env, i)).length;
+  _ptMem.far[i] = { at: now, n: n };
+  return n;
+}
+// 모두에게 보낸다. 돌려주는 값: 하나라도 갔으면 그 답, 다시 해 볼 만한 실패가 있으면 그 답, 아니면 첫 답
+async function farSend(env, R, l, kind, stop) {
+  const a = await Promise.all(l.map(function (k) {
+    return pushSend(env, { i: R.i, sub: k.sub, last: k.last, topic: R.topic }, k.j, { title: FAR_TEXT[kind][0], body: FAR_TEXT[kind][1], navigate: k.j.app + (kind === 'test' || kind === 'again' ? '#/' : '#far'), tag: 'far-' + R.run, lang: 'ko' }, kind, stop);
+  })), good = a.find(function (st) { return st >= 200 && st < 300; }), soon = a.find(function (st) { return st === 0 || st === 429 || st >= 500; });
+  return good !== undefined ? good : soon !== undefined ? soon : a[0];
+}
+// 멈췄다고 알린 녹음이 다시 이어졌다(인터넷이 잠깐 끊겼던 때, 전화가 끝난 때): 폰까지 가서 보지 않아도 되게 그것도 알린다. 앞서 간 알림에 한 번만. 알림 서버가 잠깐 안 됐으면 한 번 더 해 본다
+async function farAgain(env, R, stop) {
+  for (let k = 0; k < 2; k++) {
+    if (k) await sleepUntil(Date.now() + 1500);
+    const S = await liveState(env, R);
+    if (S.end || !S.all || S.hid > S.ok || (!k && !(await env.BUCKET.put(R.dir + 'r' + S.all, '{}', { httpMetadata: { contentType: 'application/json' }, onlyIf: new Headers({ 'If-None-Match': '*' }) })))) return;
+    const st = await farSend(env, R, await farList(env, R.i), 'again', stop);
+    if (st !== 0 && st !== 429 && !(st >= 500)) return;
+  }
 }
 // ── 대표에게 온 요청 알리기 ──
 // 대표가 '요청 알림'을 켜 둔 기기 모두에 보낸다: 선생님의 횟수 승인 요청, 그리고 대표만 고칠 수 있는 돈·열쇠 문제(받아쓰기·AI).
@@ -3302,14 +3387,21 @@ async function pushSend(env, R, sub, note, kind, stop) {
   return r.st;
 }
 // Cron Triggers 를 걸어 두었을 때만 1분마다 불린다: 아직 끊긴 채인 녹음에 알림을 한 번 더(모두 합쳐 세 번까지). 끊긴 것이 없으면 목록 한 번으로 끝난다
+// far 인 녹음은 처음부터 여기에 적혀 있다: 신호가 멎었는데 그 신호를 지켜보던 서버가 도중에 사라졌으면 여기서 첫 알림을 보낸다
 async function liveCron(env) {
   if (!env.BUCKET) return;
   const l = await env.BUCKET.list({ prefix: '__live/open/', limit: 40 });
   for (const o of l.objects) {
     try {
       const j = (await ptReadJson(env, o.key)).j;
-      const R = j && typeof j.run === 'string' ? await liveRun(Number(j.i), String(j.dev), j.run) : null, S = R && await liveState(env, R);
-      if (!S || S.end || S.hid <= S.ok || S.sent[S.hid] >= 3 || Date.now() - S.at[S.hid] > LIVE_OPEN_MS) await env.BUCKET.delete(o.key);
+      const R = j && typeof j.run === 'string' ? await liveRun(Number(j.i), String(j.dev), j.run) : null, S = R && await liveState(env, R), now = Date.now();
+      if (R) R.far = j.far === 1;
+      if (S && !S.end && R.far && S.hid <= S.ok) {
+        const quiet = now - Math.max(S.beatAt, new Date(o.uploaded).getTime() || 0);   // 첫 신호는 여기에 먼저 적히고 상태가 뒤따른다
+        if (now - S.beatAt > LIVE_OPEN_MS && quiet > LIVE_CRON_GAP_MS || S.many >= 3) await env.BUCKET.delete(o.key);
+        else if (quiet > LIVE_CRON_GAP_MS && now - S.lost > (S.many ? LIVE_CRON_GAP_MS : lostGap(R, S))) await liveAlert(env, R, 'lost-' + S.beat + '-' + (S.many + 1), 'lost', now + LIVE_STOP_MS);
+      }
+      else if (!S || S.end || S.hid <= S.ok || S.sent[S.hid] >= 3 || Date.now() - S.at[S.hid] > LIVE_OPEN_MS) await env.BUCKET.delete(o.key);
       else if (Date.now() - S.at[S.hid] > LIVE_CRON_GAP_MS) await liveCut(env, R, S.hid, 3, LIVE_CRON_GAP_MS, Date.now() + LIVE_STOP_MS, S);
     } catch (e) {}
   }

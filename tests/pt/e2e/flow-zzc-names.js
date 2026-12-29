@@ -31,7 +31,7 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
 
   step('새 판의 안내: 일지를 저절로 확인하는 것과 이름을 기억하는 것');
   await t.wait(() => window.NG.AI.lookV() && window.NG.AI.wordsV(), null, 8000, '서버에 두 길이 있는 것을 안다'); await t.go('#/members'); await t.go('#/home');
-  { const n = await t.text('#news'); ok(/운동 목록에 없는 이름도 앱이 기억합니다/.test(n) && /동의 문구가 6판으로 바뀌었습니다.*이름을 뺀 받아쓴 글과 일지를 30일 동안/.test(n), '첫 화면의 안내', n); await t.shot('0-news'); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await t.page.evaluate(() => window.NG.S.set.newsApp), '2.2.2'); }
+  { const n = await t.text('#news'); ok(/운동 목록에 없는 이름도 앱이 기억합니다/.test(n) && /동의 문구가 6판으로 바뀌었습니다.*이름을 뺀 받아쓴 글과 일지를 30일 동안/.test(n), '첫 화면의 안내', n); await t.shot('0-news'); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await t.page.evaluate(() => window.NG.S.set.newsApp), '2.2.3'); }
 
   step('5판으로 서명한 회원: 무엇이 바뀌었는지 묻는다. 다음에 받기로 하면 바로 수업을 시작한다');
   await t.tapStart('m_a'); await t.sheet(/동의 문구가 바뀌었습니다.*6판으로 바뀌었습니다.*이름을 빼고 30일 동안.*새 문구로 동의 받기.*다음에 받고 수업 시작/); await t.shot('1-ask');

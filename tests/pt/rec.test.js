@@ -278,6 +278,19 @@ test('빈 구간: 아주 짧은 것은 두 번 이어질 때만, 통화로 꺼�
   const y = scene({ empty: true, active: false }); await y.start(); y.vis(true); W.tracks[0].mute(); await adv(30500); assert.strictEqual(y.count('lostseg'), 0); near(y.Rec.gapMs(), 30500, 600); await y.stop(); await y.clean();
 });
 
+test('비어 있던 때를 시각으로도 준다: 더하면 gapMs 와 같고, 지금 비어 있으면 그것까지. 새로 켜면 비운다', async () => {
+  const x = scene({ active: false }), sum = () => x.Rec.holes().reduce((a, h) => a + h[1] - h[0], 0); await x.start(); await adv(40000); assert.deepStrictEqual(x.Rec.holes(), []);
+  const a = clock.now; x.vis(true); W.tracks[0].mute(); await adv(120000); let h = x.Rec.holes(); assert.strictEqual(h.length, 1, '아직 끊긴 채'); near(h[0][0], a, 400); assert.strictEqual(h[0][1], clock.now); near(sum(), x.Rec.gapMs(), 400);
+  x.vis(false); await adv(6000); h = x.Rec.holes(); assert.strictEqual(h.length, 1, '마이크를 다시 잡는 사이까지 하나로'); near(h[0][0], a, 400); near(h[0][1], a + 121700, 600); near(sum(), x.Rec.gapMs(), 400);
+  h[0][0] = 0; near(x.Rec.holes()[0][0], a, 400, '준 것을 고쳐도 그대로'); await adv(60000); const b = clock.now; W.gumMode = 'NotReadableError'; W.tracks[1].end(); await adv(30000); W.gumMode = 'ok'; x.Rec.heal(); await adv(3000);
+  h = x.Rec.holes(); assert.strictEqual(h.length, 2); near(h[1][0], b, 400); await x.stop(); near(sum(), x.Rec.gapMs(), 600); assert.strictEqual(x.Rec.holes().length, 2, '끈 뒤에도 남는다'); await x.start(); assert.deepStrictEqual(x.Rec.holes(), []); await x.stop(); await x.clean();
+  const y = scene({ empty: true }); await y.start({ segSec: 60, firstSec: 30 }); const c = clock.now; await adv(31000); h = y.Rec.holes(); assert.strictEqual(h.length, 1, '소리가 담기지 않은 구간'); near(h[0][0], c - 100, 200); near(h[0][1] - h[0][0], 30000, 400); W.empty = false; await adv(5000); await y.stop(); await y.clean();
+});
+test('적는 일은 앱에도 그때그때 알려 준다. 앱이 받다가 실패해도 녹음은 그대로다', async () => {
+  const x = scene(), got = []; x.Rec.onLog = (k, v) => { got.push([k, v]); throw new Error('저장소가 찼다'); }; await x.start(); await adv(12000); x.vis(true); await adv(3000); x.vis(false); W.tracks[0].end(); await adv(5000); await x.stop();
+  assert.deepStrictEqual(got, x.Rec.log().map((l) => [l.k, l.v])); ['start', 'hidden', 'visible', 'ended', 'reacq-ok', 'stop'].forEach((k) => assert.ok(got.some((g) => g[0] === k), k)); assert.strictEqual(x.count('micback'), 1); x.Rec.onLog = null; await x.clean();
+});
+
 // ---------- 화면이 꺼질 때: 받은 데까지 바로 넘긴다 ----------
 test('화면이 꺼지면 10초 넘은 구간을 바로 끊어 넘기고 녹음은 이어진다(20초에 한 번, 새 마이크 요청 없음)', async () => {
   const x = scene(); await x.start(); await adv(35000); assert.strictEqual(x.blobs.length, 1);

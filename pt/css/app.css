@@ -588,6 +588,21 @@ h2 { font-size: 16.5px; font-weight: 800; letter-spacing: -.01em; }
 .rec-note { font-size: 12.5px; color: var(--tx-3); margin-top: 8px; }
 .rec-note .link { font-size: 12.5px; padding: 4px 0; }
 .rec-note .link::after { inset: -9px -6px; }
+.btn.rec-dim { margin-top: 10px; gap: 7px; }
+.btn.rec-dim + .rec-note { margin-top: 6px; }
+/* 화면 어둡게(app.js 의 dimOn). 알림 줄(#toast-root 60)은 그 위에 뜬다 */
+#dim { position: fixed; inset: 0; z-index: 55; background: #000; color: #7d7d84; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+#dim-in { position: absolute; left: 0; right: 0; top: 34%; display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
+#dim-t { font-size: 58px; line-height: 1; font-weight: 800; color: #96969d; }
+.dim-s { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; max-width: 78%; text-align: center; line-height: 1.5; }
+.dim-s.bad { color: var(--ac); font-weight: 700; }
+.dim-s .dot { background: var(--ac-d); border-color: var(--ac-d); }
+#dim .lv { width: 160px; height: 5px; background: #161618; }
+#dim .lv i { background: #7a4a24; }
+#dim-ask { position: absolute; left: 24px; right: 24px; bottom: calc(56px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; font-size: 13.5px; line-height: 1.5; color: var(--tx-2); opacity: 0; visibility: hidden; transition: opacity .2s; }
+#dim.ask #dim-ask { opacity: 1; visibility: visible; }
+#dim-ask .btn { min-width: 200px; }
+body.dimmed #toast-root { top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; }
 .rec-badge.halt { background: transparent; border: 1px solid var(--ctl); color: var(--tx-2); letter-spacing: 0; padding: 4px 10px; }
 .rec-clock.halt { color: var(--tx-3); }
 .rec.off.warn { border: 1px solid var(--ac-d); border-radius: 14px; padding: 12px; }
@@ -780,4 +795,4 @@ div.tx { white-space: normal; }
 .store-bad body.has-sheet #toast-root { top: calc(var(--sb, 40px) + 8px); }
 
 /* 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다 */
-:root { --ngpt-ver: "2.2.2"; }
+:root { --ngpt-ver: "2.2.3"; }

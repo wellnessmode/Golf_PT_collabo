@@ -1,6 +1,6 @@
 /* 내셔널짐 PT 수업일지 — 서비스 워커
    범위는 이 폴더(./) 안으로만 잡는다. 같은 주소 아래 다른 앱의 캐시·자료는 건드리지 않는다. */
-var VER = '2.2.2';
+var VER = '2.2.3';
 var CACHE = 'ngpt-v' + VER;
 var CORE = [
   './', 'report.html', 'log.html', 'manifest.webmanifest', 'log.webmanifest',
@@ -125,6 +125,7 @@ function inApp(u) {
   return x.indexOf(base) === 0 ? x : base + '#rec';
 }
 function own(tag) { return String(tag || '').indexOf('own-') === 0; }   // 녹음과 상관없는 알림: 대표에게 온 요청
+function far(tag) { return String(tag || '').indexOf('far-') === 0; }   // 사파리에서 하는 녹음이 멈췄다는 알림: 그 녹음은 이 앱의 창에 없으므로, 여기가 잘 되고 있다고 치우지 않는다
 // 열려 있는 이 앱의 창(회원이 보는 리포트·운동일지 화면과 다른 앱은 뺀다)
 function wins() {
   var path = new URL(self.registration.scope).pathname;
@@ -158,7 +159,7 @@ self.addEventListener('push', function (e) {
   if (!/iPhone|iPad|iPod|Macintosh/.test((self.navigator && self.navigator.userAgent) || '')) { opt.icon = 'icons/icon-192.png'; opt.badge = 'icons/badge-96.png'; if (kind === 'cut') opt.requireInteraction = true; }
   // 보이는 창에만 묻는다. 화면이 꺼졌거나 다른 앱으로 넘어간 때(보통의 경우)는 기다리지 않고 바로 띄운다
   if (kind === 'cnt') e.waitUntil(wins().then(function (l) { l.forEach(function (c) { c.postMessage({ ngpt: 'cnt' }); }); }));   // 대표에게 온 요청: 열어 둔 화면도 바로 새로 그린다
-  e.waitUntil(Promise.all([kind === 'test' || own(opt.tag) ? [] : wins().then(function (l) { return ask(l.filter(seen), 700); }), notes(opt.tag)]).then(function (r) {
+  e.waitUntil(Promise.all([kind === 'test' || own(opt.tag) || far(opt.tag) ? [] : wins().then(function (l) { return ask(l.filter(seen), 700); }), notes(opt.tag)]).then(function (r) {
     // 화면을 보고 있고 녹음도 잘 되고 있으면 늦게 온 알림이다: 소리 없이 띄웠다가 바로 치운다
     late = r[0].some(function (w) { return w.fine; });
     if (late) { opt.silent = true; opt.renotify = opt.requireInteraction = false; }
@@ -177,7 +178,7 @@ self.addEventListener('notificationclick', function (e) {
   e.waitUntil(wins().then(function (l) { return l.length > 1 ? ask(l, 500) : l.map(function (c) { return { c: c }; }); }).then(function (l) {
     var c = l.length ? l.sort(function (a, b) { return rank(b) - rank(a); })[0].c : null;
     if (!c) return self.clients.openWindow(to);
-    if (own(e.notification.tag)) c.postMessage({ ngpt: 'go', to: new URL(to).hash, test: d.kind === 'test' }); else if (d.kind !== 'test') c.postMessage({ ngpt: 'rec' });
+    if (own(e.notification.tag) || (far(e.notification.tag) && d.kind !== 'test')) c.postMessage({ ngpt: 'go', to: new URL(to).hash, test: d.kind === 'test' }); else if (d.kind !== 'test') c.postMessage({ ngpt: 'rec' });
     return c.focus().catch(function () { return self.clients.openWindow(to); });
   }));
 });

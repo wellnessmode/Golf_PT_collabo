@@ -14,8 +14,8 @@ async function real(req, res, u, body, r, storage) {
 const print = console.log;
 console.log = (...a) => { const s = a.join(' '); if (!/^\s*[\[{]/.test(s) || /^\[\d/.test(s)) print(...a); };   // 워커가 남기는 기록(계정 이름이 들어 있다)은 적지 않는다
 
-// t = 선생님 폰, 돌려주는 것 = { boss: 대표 폰, … }. ready(boss) = 대표 폰에서 앱을 열기 전에 할 일 · more = 워커에 더 넣을 설정(받아쓰기와 AI의 열쇠)
-async function two(t, mine, his, strict, ready, more) {
+// t = 선생님 폰, 돌려주는 것 = { boss: 대표 폰, … }. ready(boss) = 대표 폰에서 앱을 열기 전에 할 일 · more = 워커에 더 넣을 설정(받아쓰기와 AI의 열쇠) · same = 두 곳 다 대표로 로그인한다(flow-zzh)
+async function two(t, mine, his, strict, ready, more, same) {
   const H = await import('../_worker_harness.mjs'), acc = H.ptAccounts(H.newSource()), tok = {};
   worker = await H.loadNew(); env = { APP_API_KEY: String(t.cfg.R2_API_KEY || 'test-key'), BUCKET: H.fakeBucket({ strict: !!strict }), PT_PUSH_APP: t.app, ...more }; down = false;
   for (const u of [acc.staff[0], acc.admin]) tok[u] = { token: await H.mintPtToken(worker, env, u), exp: Date.now() + 30 * 86400000 };
@@ -23,7 +23,7 @@ async function two(t, mine, his, strict, ready, more) {
   t.okNet.push(['/pt-count', 'net'], ['/pt-count', 503]);
   const hide = (s) => [acc.admin].concat(acc.staff).reduce((a, n, i) => a.split(n).join(i ? '선생님' : '대표'), String(s));
   const boss = await t.another(); if (ready) await ready(boss);
-  await t.seed(mine, acc.staff[0]); await boss.seed(his, acc.admin);
+  await t.seed(mine, same ? acc.admin : acc.staff[0]); await boss.seed(his, acc.admin);
   [t, boss].forEach((p) => {
     p.see = async (sel) => hide(await p.text(sel));
     p.toast = async (re, ms) => { await p.wait((r) => new RegExp(r).test((document.querySelector('#toast-root') || {}).textContent || ''), re.source, ms || 9000, '알림 ' + re.source); };

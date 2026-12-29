@@ -15,7 +15,7 @@
     pref: { id: '', label: '', raw: true }, fell: false, lab: '', probe: null, devT: null,
     ac: null, an: null, src: null, buf: null, fbuf: null, lvT: null, lv: 0, lastSound: 0, lastTick: 0, silent: false,
     // 2.0.0
-    reacqAt: 0, reGen: 0, runId: 0, startP: null, info: null, log: [], hT: null, visT: null, muteT: null, mutedAt: 0, hid: false, hidAt: 0, visAt: 0,
+    reacqAt: 0, reGen: 0, runId: 0, startP: null, info: null, log: [], holes: [], hT: null, visT: null, muteT: null, mutedAt: 0, hid: false, hidAt: 0, visAt: 0,
     rc: null, wantRe: false, hang: 0, hangAt: 0, extDone: false, extBusy: false, extId: '', extLab: '', extTry: 0,
     cutAt: 0, stopReq: false, prGen: 0, prP: null, clGen: 0, testEnd: null,
     gap: 0, ga: null, sg: null, tsg: null, tinfo: null, testing: false, clipP: null,
@@ -149,8 +149,10 @@
   function stopTracks(stream) { if (stream) stream.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } }); }
   function logAdd(k, v) {
     try {
-      st.log.push({ t: Date.now(), k: k, v: String(v == null ? '' : v).slice(0, 80) });
+      v = String(v == null ? '' : v).slice(0, 80);
+      st.log.push({ t: Date.now(), k: k, v: v });
       if (st.log.length > LOG_MAX) st.log.splice(0, st.log.length - LOG_MAX);
+      if (Rec.onLog) Rec.onLog(k, v);   // 앱이 따로 적어 둔다: 폰이 이 화면을 닫으면 st.log 는 함께 사라진다
     } catch (e) { }
   }
   async function inputs() {
@@ -417,13 +419,25 @@
     var t = trackOf(st.stream), r = st.rec;
     return { t: now, muted: !!(t && t.muted === true), ended: !t || t.readyState === 'ended', down: !(r && !r._dead && r.state === 'recording' && !r._stopAt), hidden: hidden() };
   }
+  // 소리를 받지 못한 때를 [부터, 까지]로도 적는다. 이어진 것은 하나로 합치고, 구간이 바뀌는 틈(1초 미만)은 남기지 않는다
+  function wide(x) { return x[1] - x[0] >= 1000; }
+  function holeAdd(from, to) {
+    var l = [];
+    st.holes.concat([[from, to]]).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (x) {   // 빈 구간은 다 지난 뒤에 알게 되어 차례가 바뀔 수 있다
+      var z = l[l.length - 1];
+      if (z && x[0] - z[1] < 3000) { z[1] = Math.max(z[1], x[1]); return; }
+      if (z && !wide(z)) l.pop();
+      l.push(x);
+    });
+    st.holes = l.slice(-100);
+  }
   function acct(now) {
     now = now || Date.now();
     var cur = flagsNow(now), a = st.ga, dt;
     if (a) {
       dt = cur.t - a.t;
       if (dt > 0) {
-        st.gap += gapStep(a, cur);
+        if (gapStep(a, cur)) { st.gap += dt; holeAdd(a.t, cur.t); }
         if (st.sg) { if (a.muted) st.sg.mutedMs += dt; if (a.hidden) st.sg.hiddenMs += dt; }
       }
     }
@@ -579,7 +593,7 @@
     if (!blob || blob.size <= 2000) {
       if (!mine) return;
       var lost = lostMs(info);
-      if (lost > EMPTY_MS) st.gap += lost; else lost = 0;
+      if (lost > EMPTY_MS) { st.gap += lost; if (info.at) holeAdd(info.at, info.at + info.ms); } else lost = 0;
       st.tiny++;
       // 비어 나온 구간이 있으면 마이크를 다시 잡는다(일부 폰에서 화면이 꺼졌다 켜진 뒤 생기는 현상). 아주 짧은 조각이면 연달아 나올 때만.
       if (st.on && (lost || st.tiny >= 2)) {
@@ -806,7 +820,7 @@
     st.stream = ns; st.fell = !!got.fell;
     // 2.0.0: 이번 녹음의 기록·공백·되살리기 상태를 새로 시작한다
     try {
-      st.runId++; st.reGen++; st.log = []; st.gap = 0; st.ga = null; st.sg = null; st.rec = null;
+      st.runId++; st.reGen++; st.log = []; st.holes = []; st.gap = 0; st.ga = null; st.sg = null; st.rec = null;
       clearTimeout(st.rc.timer); st.rc = newRc();
       st.wantRe = false; st.extDone = false; st.extBusy = false; st.extId = ''; st.extLab = ''; st.extTry = 0; st.stopAt = 0; st.meterWarned = false; st.spWant = true; st.clipAt = 0; st.deadFix = false; st.cutAt = 0;
       st.hid = hidden();
@@ -938,6 +952,12 @@
     // 이번 녹음에서 소리를 받지 못한 시간(ms): 입력이 꺼졌거나 끝났거나 녹음기가 돌지 않은 동안
     gapMs: function () {
       try { return Math.round(st.gap + (st.on && st.ga ? gapStep(st.ga, flagsNow(Date.now())) : 0)); } catch (e) { return Math.round(st.gap) || 0; }
+    },
+    // 그 시간이 언제였는지 [[부터, 까지], …]. 지금 비어 있으면 그것까지
+    holes: function () {
+      var l = st.holes.map(function (x) { return [x[0], x[1]]; }), a = st.on && st.ga, now = Date.now();
+      try { if (a && gapStep(a, flagsNow(now))) { if (l.length && a.t - l[l.length - 1][1] < 3000) l[l.length - 1][1] = now; else l.push([a.t, now]); } } catch (e) { }
+      return l.filter(wide);
     },
     pref: function () { return { id: st.pref.id, label: st.pref.label, raw: st.pref.raw }; },
     devices: async function () {
@@ -1185,5 +1205,5 @@
   Rec._t = { db: db, lvl: lvl, pct: pct, pollOf: pollOf, segNew: segNew, segAdd: segAdd, segOut: segOut, isIOS: isIOS, isBuiltin: isBuiltin, isExtName: isExtName, extCands: extCands, errText: errText,
     backoff: backoff, gapStep: gapStep, gapOf: gapOf, cons: cons,
     K: { GUM_MS: GUM_MS, TICK_MS: TICK_MS, POLL_MS: POLL_MS, MUTE_MS: MUTE_MS, VIS_MS: VIS_MS, STOP_WD_MS: STOP_WD_MS, STOP_LATE_MS: STOP_LATE_MS, DEAD_MS: DEAD_MS, NOSPEECH_MS: NOSPEECH_MS, FROZEN_MS: FROZEN_MS, CUT_MIN_MS: CUT_MIN_MS, SPEECH_RMS: SPEECH_RMS, CLIP_X: CLIP_X, DEAD_DB: DEAD_DB } };
-  NG.F = NG.F || {}; NG.F.rec = '2.2.2';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.rec = '2.2.3';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

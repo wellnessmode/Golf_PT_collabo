@@ -17,7 +17,8 @@
  *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
  *   v2Fail      {status, body}: 있는 동안 새 모델 요청은 어느 서버로 가든, 무엇을 묻든 모두 이 답이다(Anthropic 이 거절하거나 붐비는 때). only:'opus' 면 그 모델만
  *   models      저장 서버가 허용하는 새 모델(서버 변수 PT_AI_MODELS 흉내). 없으면 전부. /__ver 가 이 목록을 알리고 저장 서버의 /claude 가 그 밖의 모델을 400 으로 거절한다(AI 전용 서버는 그대로 전부 받는다)
- *   push        false 면 녹음 끊김 알림 길이 없는 옛 저장 서버(/__ver 에 push 가 없고 /pt-push 는 404)
+ *   push        false 면 녹음 끊김 알림 길이 없는 옛 저장 서버(/__ver 에 push 가 없고 /pt-push 는 404). 2 면 사파리에서 하는 녹음도 지켜보는 서버(far)
+ *   far         사파리의 녹음을 알릴 폰의 수(기본 0).   farLast: 그 폰들에 마지막으로 보낸 알림의 결과
  *   pushFail    { op: 상태 } 그 요청에 이 상태로 답한다(0 이면 연결을 끊는다).   pushLast: sub 답의 last(마지막 알림의 결과)
  *               /pt-push 로 온 것은 requests('pt-push') 에 r.op 와 r.push(토큰을 뺀 본문)로 남는다. 알림은 보내지 않는다(flow-zi 가 브라우저에 직접 넣는다)
  */
@@ -126,7 +127,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122604, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order(), bad: S().mai ? st.bad || null : null }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: 1 } });
+    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122604, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order(), bad: S().mai ? st.bad || null : null }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: S().push > 1 ? S().push : 1 } });
   }
 
   // ---------- POST /stt ----------
@@ -279,13 +280,16 @@ function start(opt) {
     r.op = b.op; r.push = Object.assign({}, b); delete r.push.t;   // 로그인 토큰은 남기지 않는다
     if (body.length > 6144) return wrong('6KB 를 넘습니다: ' + body.length);
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(b.dev || '')) return wrong('dev 가 올바르지 않습니다');
-    const c = st.tokens.get(b.t || ''), fail = (S().pushFail || {})[b.op];
+    const c = st.tokens.get(b.t || ''), fail = (S().pushFail || {})[b.op], far = b.far === 1;
+    if ((b.op === 'far' || 'far' in b) && !(S().push > 1 && far)) return wrong('사파리의 녹음을 모르는 서버에 far 를 보냈거나 far 가 올바르지 않습니다: ' + b.far);
     if (!c || c.exp <= Date.now()) return send(res, r, 401, { error: 'unauthorized' });
     if (fail === 0) return drop(res, r, 'abort');
     if (fail) return send(res, r, fail, { error: 'mock' });
     if (/^(hid|back|beat|end)$/.test(b.op) && !/^[A-Za-z0-9_-]{8,28}$/.test(b.run || '')) return wrong('run 이 올바르지 않습니다: ' + b.run);
-    if ((b.op === 'hid' || b.op === 'back') && !(Number.isInteger(b.n) && b.n > 0)) return wrong('n 이 올바르지 않습니다: ' + b.n);
-    const known = st.push.get(b.dev);
+    if ((b.op === 'hid' || b.op === 'back') && !(Number.isInteger(b.n) && b.n > (far && b.op === 'back' ? -1 : 0))) return wrong('n 이 올바르지 않습니다: ' + b.n);
+    const known = far ? S().far > 0 : st.push.get(b.dev);
+    if (b.op === 'far') return send(res, r, 200, { ok: 1, n: S().far || 0, last: S().farLast || null });
+    if (far && b.op === 'test') { if (!(b.wait >= 0 && b.wait <= 15)) return wrong('wait 가 올바르지 않습니다'); if (known) S().farLast = { st: 201, at: Date.now(), kind: 'test' }; return send(res, r, 200, known ? { ok: 1, n: S().far } : { ok: 0, st: 0, sub: false }); }
     if (b.op === 'key') return send(res, r, 200, { ok: 1, key: vapid });
     if (b.op === 'sub') {
       const u = b.sub || {}, k = u.keys || {}, len = (x) => Buffer.from(String(x || ''), 'base64url').length;

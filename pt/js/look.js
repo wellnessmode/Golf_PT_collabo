@@ -65,6 +65,16 @@
   }
   function num(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v === true ? 1 : undefined; }
   var NUMS = ['startAt', 'endAt', 'planMin', 'doneAt', 'sttOk', 'sttEmpty', 'emptyRun', 'sttBad', 'sttLost', 'sttCut', 'sttDead', 'gapMs', 'recIssue', 'recCut', 'recMore', 'autoExt', 'micFell', 'aiTry', 'aiAt', 'aiTx', 'aiLate', 'txLate'];
+  // 녹음 중에 생긴 일 [수업 시작부터 몇 초, 종류, 값]. 값은 숫자이거나 정해 둔 말뿐이다: 마이크의 이름 같은 글은 올리지 않는다. 녹음이 끊긴 까닭을 찾는 데 쓴다
+  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'wd', 'stop', 'gone'];
+  function evs(s) {
+    return (Array.isArray(s.recLog) ? s.recLog : []).filter(function (x) { return x && EVS.indexOf(x.k) >= 0 && x.t > 0; }).slice(-80).map(function (x) {
+      var v = String(x.v || ''), o = [Math.round((x.t - s.startAt) / 1000), x.k];
+      if (x.k === 'visible' || x.k === 'dead') v = parseInt(v, 10); else if (x.k === 'stop') v = parseInt(v.slice(4), 10); else if (x.k !== 'gone' && x.k !== 'reacq-fail') v = '';
+      else v = v.replace(/[^A-Za-z_ -]/g, '').slice(0, 40);
+      if (v === 0 || v) o.push(v); return o;
+    });
+  }
   // 건강 내용 기록에 동의하지 않은 회원의 것이면, 받아쓴 글이든 일지든 건강 내용이 든 문장을 뺀다. 문장 부호 없이 길게 적힌 글에서는 그 말의 앞뒤만 뺀다
   var ILL = new RegExp(L.HEALTH_RE.source + '|' + L.SICK_RE.source, 'i'), SICK = new RegExp('[^\n]{0,60}(?:' + ILL.source + ')[^\n]{0,60}', 'gi'), CUT = '(건강 내용은 뺌)';
   function well(v) {
@@ -82,6 +92,7 @@
     o = {
       v: 1, app: NG.VER, full: full ? 1 : 0, cs: M.consentVer(m), dev: dev(), up: Date.now(), st: s.status, n: n,
       mic: (s.mics || []).map(micKind), want: s.micWant ? micKind(s.micWant) : undefined, rec: s.recInfo ? { raw: s.recInfo.raw === false ? 0 : 1, rate: num(Number(s.recInfo.rate)) } : undefined,
+      ev: s.recLog ? evs(s) : undefined, holes: s.holes ? s.holes.map(function (x) { return [Math.round((x[0] - s.startAt) / 1000), Math.round((x[1] - s.startAt) / 1000)]; }) : undefined, sig: s.recSig,   // sig: 꺼진 화면에서 서버에 보낸 신호 [닿은 수, 닿지 않은 수]
       snd: (s.snd || []).slice(0, 200),
       tx: tx.map(function (x) { return { q: x.q, at: num(x.at), dur: num(x.dur), eng: x.eng || '', len: String(x.t || '').length }; }),
       ai: { st: s.aiState || '', err: s.aiErr ? String(s.aiErr).slice(0, 200) : undefined, model: a ? a.model : undefined, mode: a ? a.mode : undefined, q: a ? a.q : undefined, at: a ? num(a.at) : undefined, ex: (s.entries || []).filter(function (e) { return e && e.src === 'ai'; }).length, sus: a ? (a.suspects || []).length : undefined },
@@ -226,5 +237,5 @@
     _t: { st: function () { return st; }, micKind: micKind, pend: pend, words: words }
   };
   try { g.addEventListener('online', function () { if (S.ready && !M.live() && (st.del.length || fails)) sync(); }); } catch (e) { }
-  NG.F = NG.F || {}; NG.F.look = '2.2.2';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.look = '2.2.3';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

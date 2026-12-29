@@ -5,6 +5,7 @@
 //   node worker/deploy/server.mjs up [--file 파일] [--yes] [--accept "GET /db"]   시험 → 백업 → 새 버전 올리기 → 견주기 → 서비스 → 확인. 이상하면 저절로 되돌린다
 //   node worker/deploy/server.mjs back [버전 id] [--yes]       앞의 버전으로 되돌린다
 //   node worker/deploy/server.mjs pub <공개 열쇠> [--yes]      일지 확인 기록을 읽는 공개 열쇠(설정 PT_LOOK_PUB)만 바꾼다. 코드와 다른 설정은 서비스 중인 것 그대로 두고, up 과 똑같이 견주고 확인하고 되돌린다
+//   node worker/deploy/server.mjs cron on|off                 멈춘 녹음을 1분마다 다시 살피는 예약(Cron Trigger)을 걸거나 지운다. 코드와 설정, 다른 예약은 그대로 둔다
 //
 //   --yes      up: 서버 코드가 저장소에 없는 것이거나 REV 가 더 높아도 올린다.  back: 그 사이 바뀐 키가 있어도 되돌린다.  pub: 대시보드에서 넣은 값이 있어도 바꾼다
 //   --accept   up: 답이 달라져도 되는 요청의 이름(쉼표로 여럿). 일부러 바꾼 것일 때만 쓴다
@@ -115,7 +116,7 @@ export function tryLocal(file, bindings) {
 }
 
 // ---------- 명령 ----------
-const HELP = '쓰는 법: node worker/deploy/server.mjs look | up [--file 파일] [--yes] [--accept 요청] | back [버전 id] [--yes] | pub <공개 열쇠> [--yes]';
+const HELP = '쓰는 법: node worker/deploy/server.mjs look | up [--file 파일] [--yes] [--accept 요청] | back [버전 id] [--yes] | pub <공개 열쇠> [--yes] | cron on|off';
 const PUB = 'PT_LOOK_PUB', keyLike = (s) => /^B[A-P][\w-]{85}$/.test(s || '');   // look.mjs key 가 보여 주는 공개 열쇠(P-256 의 점 65바이트). 비밀 열쇠는 모양이 달라 여기서 걸린다
 function parse(argv) {
   const o = { cmd: argv[0], rest: [], accept: [] };
@@ -126,7 +127,7 @@ function parse(argv) {
     else if (a.startsWith('-')) throw new Stop('모르는 선택입니다. ' + HELP);
     else o.rest.push(a);
   }
-  if (['look', 'up', 'back', 'pub'].indexOf(o.cmd) === -1 || o.rest.length > (o.cmd === 'back' || o.cmd === 'pub' ? 1 : 0)) throw new Stop(HELP);
+  if (['look', 'up', 'back', 'pub', 'cron'].indexOf(o.cmd) === -1 || o.rest.length > (o.cmd === 'back' || o.cmd === 'pub' || o.cmd === 'cron' ? 1 : 0) || (o.cmd === 'cron' && (['on', 'off'].indexOf(o.rest[0]) === -1 || o.file))) throw new Stop(HELP);
   if (o.cmd === 'pub' && (!keyLike(o.rest[0]) || o.file)) throw new Stop('공개 열쇠의 모양이 아닙니다. node worker/deploy/look.mjs key 가 보여 주는 글자를 그대로 적어 주세요. ' + HELP);
   if (o.accept.some((n) => !LIST.some((y) => nameOf(y) === n))) throw new Stop('--accept 에 모르는 요청이 있습니다. 쓸 수 있는 것: ' + LIST.map(nameOf).join(', '));
   return o;
@@ -151,7 +152,7 @@ export async function main(argv, deps) {
     const base = publicUrl(o, d), ask = makeAsk(d);
     account = await findAccount(o, d, api);
     const w = makeWorker(api, account, d.sleep);
-    return await ({ look, up, back, pub: up })[o.cmd]({ o, d, w, base, ask, say, state });
+    return await ({ look, up, back, pub: up, cron })[o.cmd]({ o, d, w, base, ask, say, state });
   } catch (e) {
     say('멈춤: ' + (await explain(e, api, account)));
     if (state.now) say(state.now);
@@ -574,6 +575,24 @@ async function back(x) {
   await coverAndSay(x, id, v, full, false);
   if (err) throw err;
   return code;
+}
+
+// 예약은 버전에 딸리지 않는다: 여기서 바꾼 것은 서버를 새로 올리거나 되돌려도 그대로다
+const EVERY = '* * * * *';
+async function cron({ o, w, say, state }) {
+  const on = o.rest[0] === 'on', was = (await w.around()).crons;
+  if (!was) throw new Stop('지금 걸려 있는 예약을 읽지 못했습니다. 아무것도 바꾸지 않습니다.');
+  const want = was.filter((x) => x !== EVERY).concat(on ? [EVERY] : []).sort(), others = want.length - (on ? 1 : 0);
+  if (J(want) === J(was)) { say(on ? '1분마다 살피는 예약이 이미 걸려 있습니다.' : '1분마다 살피는 예약은 걸려 있지 않습니다.'); return 0; }
+  if (on) for (const s of (await w.active()).versions) {   // 받는 일이 없는 서버이면 1분마다 오류만 쌓인다
+    if (config(await w.version(s.version_id)).handlers.indexOf('scheduled') === -1) throw new Stop('서비스 중인 서버가 예약을 받는지 확인하지 못했습니다. 아무것도 바꾸지 않습니다.');
+  }
+  state.now = '예약을 바꾸는 요청이 처리됐는지 모릅니다. look 으로 확인하세요. 서비스 중인 서버의 코드와 설정은 그대로입니다.';
+  await w.setCrons(want);
+  const now = (await w.around()).crons;
+  if (!now || J(now) !== J(want)) throw new Stop('예약을 바꾸는 요청은 받아들여졌지만, 다시 읽어 보니 뜻한 것과 다릅니다.');
+  say((on ? '1분마다 살피는 예약을 걸었습니다. 실제로 돌기까지 15분쯤 걸릴 수 있습니다.' : '1분마다 살피는 예약을 지웠습니다.') + (others ? ' 다른 예약 ' + others + '개는 그대로입니다.' : ''));
+  return 0;
 }
 
 // ---------- 바로 실행했을 때 ----------

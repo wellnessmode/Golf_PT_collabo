@@ -1069,7 +1069,7 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122902, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'], bad: null, words: { v: 1 } }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 }, count: { v: 1 }, look: { v: 1 } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026123001, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'], bad: null, words: { v: 1 } }, claude: { v: 2, models: ALL, stream: true }, push: { v: 2 }, count: { v: 1 }, look: { v: 1 } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');

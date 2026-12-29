@@ -79,6 +79,13 @@ async function t(name, fn) {
     eq([S.sessions[0].tx[0].t, S.sessions[0].entries[0].fb.w], ['하늘님 스쿼트 갈게요', '김하늘 회원님 깊이가 좋아졌습니다'], '폰의 일지는 그대로다');
     eq(['', '이름 없음(폰 기본 입력)', 'iPhone 마이크', 'Galaxy Buds2 Pro', 'DJI MIC MINI', '무엇'].map(NG.Look._t.micKind), ['unknown', 'unknown', 'phone', 'bluetooth', 'external', 'other']);
   });
+  const LOG = (at) => [{ t: at + 1200, k: 'start', v: '김하늘의 AirPods' }, { t: at + 1300, k: 'input', v: '이바다의 Wireless Mic' }, null, { k: 'mute', v: '' }, { t: at + 5000, k: '하늘', v: '바다' }, { t: at + 24800, k: 'hidden', v: '' }, { t: at + 60000, k: 'visible', v: '35s' }, { t: at + 61000, k: 'reacq-fail', v: 'NotReadableError' }, { t: at + 62000, k: 'dead', v: '-61.2dB' }, { t: at + 63000, k: 'extmic', v: '김하늘의 AirPods' }, { t: at + 90000, k: 'gone', v: 'dark out reload 하늘' }, { t: at + 95000, k: 'stop', v: 'gap 1234s' }];
+  await t('녹음 중에 생긴 일과 비어 있던 때: 정해 둔 말과 숫자만 올라간다. 마이크의 이름은 빠진다. 숫자만 올리는 수업도 같다', async () => {
+    await setup(); const at = clock - DAY, o = { recLog: LOG(at), holes: [[at + 24800, at + 3000000]], recSig: [12, 1] }; ses('s_1', 'm_6', at, talk(o)); ses('s_five', 'm_5', at, talk(o)); ses('s_none', 'm_6', at, talk()); await NG.Look.sync(true);
+    const ev = [[1, 'start'], [25, 'hidden'], [60, 'visible', 35], [61, 'reacq-fail', 'NotReadableError'], [62, 'dead', -61], [63, 'extmic'], [90, 'gone', 'dark out reload '], [95, 'stop', 1234]];
+    ['s_1', 's_five'].forEach((id) => { const r = one(id); eq([r.ev, r.holes, r.sig], [ev, [[25, 3000]], [12, 1]], id); assert.ok(!/하늘|바다|AirPods|Wireless/.test(JSON.stringify([r.ev, r.holes, r.sig])), id); }); const z = one('s_none'); eq(['ev' in z, 'holes' in z, 'sig' in z], [false, false, false], '적은 것이 없으면 칸도 없다');
+    await setup(); const b = clock - DAY; ses('s_2', 'm_6', b, talk({ recLog: Array.from({ length: 200 }, (x, i) => ({ t: b + i * 1000, k: 'hidden', v: '' })) })); await NG.Look.sync(true); eq([one('s_2').ev.length, one('s_2').ev[79][0]], [80, 199], '마지막 80개');
+  });
   await t('숫자만 올리는 수업에서도 오류 글에 섞인 이름을 뺀다', async () => {
     await setup(); ses('s_five', 'm_5', clock - DAY, talk({ aiState: 'fail', aiErr: '이바다 회원님의 답을 읽지 못함' })); await NG.Look.sync(true); eq([one('s_five').full, one('s_five').ai.err], [0, '회원 회원님의 답을 읽지 못함']);
   });
@@ -244,6 +251,10 @@ async function t(name, fn) {
       assert.ok(/센터가 쓰는 이름 1개/.test((await go('names'))[1]) && /빅토리 스텝 · 하체 · rep · 수업 1/.test(out[1]), out.join('\n'));
       await go('fix', '--as', '빅토리아 스탭=빅토리 스텝', '--ex', '벽 밀기:코어:sec', '--no', '이거 다시'); assert.ok(/벽 밀기 · 코어 · sec/.test(out.join('\n')) && /빅토리아 스탭 → 빅토리 스텝/.test(out.join('\n')) && /쓰지 않기로 한 말 1개: 이거 다시/.test(out.join('\n')), out.join('\n')); eq([(await go('fix'))[0], (await go('fix', '--as', '빅토리'))[0]], [1, 1]);
       await NG.Look.sync(true); clock += 4 * 3600000; NG.Look.look(true); await turn(); eq([L.matchExercise('벽 밀기').p, L.nameKey('빅토리아 스탭') === L.nameKey('빅토리 스텝')], ['코어', true], '다듬은 것이 폰에 닿는다');
+      // 녹음하던 화면이 사라진 수업: 언제 비었고 무슨 일이 있었는지 보인다
+      const g0 = clock - DAY; ses('s_gone', 'm_6', g0, talk({ rec: true, gapMs: 2975000, recLog: LOG(g0), holes: [[g0 + 24800, g0 + 3000000]], recSig: [0, 6] })); await NG.Look.sync(true); const gl = (await go('new'))[1], hm = (x) => new Date(x + 9 * 3600000).toISOString().slice(11, 16);
+      ['녹음이 비어 있던 시간 50분\\(' + hm(g0 + 25000) + '~' + hm(g0 + 3000000) + '\\)', '녹음하던 화면이 ' + hm(g0 + 90000) + '에 사라짐\\(화면이 꺼졌거나 다른 앱을 보는 동안, 새로 읽거나 다른 곳으로 감\\)', '신호가 잘 닿지 않음\\(닿음 0, 닿지 않음 6\\)'].forEach((x) => assert.ok(new RegExp(x).test(gl), x + '\n' + gl));
+      const gs = (await go('show', 's_gone'))[1]; ['일: 0:01 녹음 켬 · 0:25 화면 안 보임\\(꺼짐·다른 앱\\) · 1:00 화면 다시 보임\\(35\\) · 1:01 마이크 못 잡음\\(NotReadableError\\)', '1:30 화면 사라짐', '꺼진 화면에서 보낸 신호: 닿음 0, 닿지 않음 6'].forEach((x) => assert.ok(new RegExp(x).test(gs), x + '\n' + gs));
       assert.ok(all.indexOf(k.priv.d) < 0 && !/하늘|바다/.test(all), '비밀 열쇠와 이름은 화면에 나오지 않는다');
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
