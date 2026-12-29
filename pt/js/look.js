@@ -99,7 +99,7 @@
     });
     if (a) o.ai2 = a;
     // 운동 이름을 열쇠로 둔 것은 [이름, 값]으로 푼다: 사람 이름을 빼는 일은 글에만 한다
-    o.rej = Object.keys(s.aiNo || {}).filter(function (k) { return s.aiNo[k] !== 2; }).map(function (k) { return [k, typeof s.aiNo[k] === 'string' ? s.aiNo[k] : '']; });   // 2 = 이름을 고친 것. 그 카드에 ren 으로 적혀 있다
+    o.rej = Object.keys(s.aiNo || {}).filter(function (k) { return s.aiNo[k] !== 2; }).map(function (k) { var h = s.aiNo[k]; return [k, typeof h === 'string' ? h : (h && h.g) || '']; });   // 2 = 이름을 고친 것. 그 카드에 ren 으로 적혀 있다
     o.ask = Object.keys(s.susAsk || {}).map(function (k) { return [k, s.susAsk[k]]; });
     ['summary', 'coaching', 'homework', 'high', 'cond'].forEach(function (k) { if (typeof s[k] === 'string' && s[k]) (o.shown = o.shown || {})[k] = s[k]; });   // 회원이 보는 글
     return M.hideAll(m, ho ? U.clone(o) : well(U.clone(o)));

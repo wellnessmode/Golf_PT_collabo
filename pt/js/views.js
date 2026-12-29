@@ -687,12 +687,15 @@
     var l = has(L, 'numMiss') ? tryFn(function () { return L.numMiss(e); }, []) : [];
     return l.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(l.join(', ')) + (tell ? '. ' + tell : '') + '</span>' : '';
   }
-  // 말로 정리한 숫자가 기록과 다를 때 카드에서 고르게 한다. 숫자를 손으로 고치면 사라진다(L.sayDiff 가 견준다).
+  // 카드에서 고르게 하는 것: 말로 정리한 숫자가 기록과 다를 때(숫자를 손으로 고치면 사라진다. L.sayDiff) · 녹음의 다른 부분에서 한 번 더 나온 세트를 더할지(L.againDiff)
+  function sayBox(d, title, word, btns) {
+    return '<div class="say"><p class="say-t">' + title + '</p><p class="say-n"><span><i>기록</i> <b>' + esc(d.rec || '숫자 없음') + '</b></span><span><i>' + word + '</i> <b>' + esc(d.said) + '</b></span></p>' +
+      (d.q ? '<p class="q">“' + esc(d.q) + '”</p>' : '') + '<div class="btn-row">' + btns + '</div></div>';
+  }
   function sayInner(s, e) {
-    var d = s && s.status === 'draft' && has(L, 'sayDiff') ? tryFn(function () { return L.sayDiff(e); }, null) : null; if (!d) return '';
-    return '<div class="say"><p class="say-t">' + (d.more ? '녹음의 다른 부분에서 한 번 더 나왔습니다' : '말로 정리한 숫자와 다릅니다') + '</p>' +
-      '<p class="say-n"><span><i>기록</i> <b>' + esc(d.rec || '숫자 없음') + '</b></span><span><i>' + (d.more ? '더하면' : '말한 숫자') + '</i> <b>' + esc(d.said) + '</b></span></p>' + (d.q ? '<p class="q">“' + esc(d.q) + '”</p>' : '') +
-      '<div class="btn-row"><button class="btn primary" data-act="sayUse" data-e="' + e.id + '">' + (d.more ? '세트 더하기' : '말한 대로 바꾸기') + '</button><button class="btn tonal" data-act="sayKeep" data-e="' + e.id + '">기록 그대로 두기</button></div></div>';
+    var ask = function (f) { return s && s.status === 'draft' && has(L, f) ? tryFn(function () { return L[f](e); }, null) : null; }, d = ask('sayDiff'), a = ask('againDiff'), id = ' data-e="' + e.id + '">';
+    return (d ? sayBox(d, '말로 정리한 숫자와 다릅니다', '말한 숫자', '<button class="btn primary" data-act="sayUse"' + id + '말한 대로 바꾸기</button><button class="btn tonal" data-act="sayKeep"' + id + '기록 그대로 두기</button>') : '') +
+      (a ? sayBox(a, '녹음의 다른 부분에서 한 번 더 나왔습니다', '더하면', '<button class="btn primary" data-act="againUse"' + id + '세트 더하기</button><button class="btn tonal" data-act="againKeep"' + id + '기록 그대로 두기</button>') : '');
   }
   function sayHtml(s, e) { var h = sayInner(s, e); return h ? '<div id="say-' + e.id + '">' + h + '</div>' : ''; }
   function needFb(e) {
@@ -704,7 +707,11 @@
   V.needSumTick = function (id) {
     var d = g.document, a = d && d.getElementById('nsum-' + id), b = d && d.getElementById('nfb-' + id), c = d && d.getElementById('say-' + id), e = null, es = null; if (!a && !c) return;
     S.sessions.forEach(function (s) { (s.entries || []).forEach(function (x) { if (x && x.id === id) { e = x; es = s; } }); });
-    if (e && c) { var h = sayInner(es, e); if (!h || !c.firstChild) c.innerHTML = h; }   // 같은 단추를 다시 그려 누르던 손가락을 놓치지 않게
+    if (e && c) {
+      // 묻는 것이 그대로면 숫자만 바꾼다: 단추를 다시 그려 누르던 손가락을 놓치지 않게
+      var h = sayInner(es, e), t = d.createElement('div'), was = c.querySelectorAll('.say-n'), now; t.innerHTML = h; now = t.querySelectorAll('.say-n');
+      if (was.length !== now.length) c.innerHTML = h; else for (var i = 0; i < now.length; i++) if (was[i].innerHTML !== now[i].innerHTML) was[i].innerHTML = now[i].innerHTML;
+    }
     if (e && a) { a.innerHTML = e.need ? needSum(e) : okSum(e); if (b) b.innerHTML = needFb(e); }
   };
   try {
@@ -731,17 +738,18 @@
     var h = str(e.ai.said).trim();
     return h && has(L, 'heardOk') && L.heardOk(h) ? '“' + esc(h) + '”' + L.josa(h, '이라고', '라고') + ' 들려 이름은 AI가 동작을 보고 짐작했습니다.' : '이름을 부른 말이 들리지 않아 AI가 동작을 보고 짐작했습니다.';
   };
-  // 확인이 필요한 항목(x)의 대목이 다른 이름의 카드(x.twin)에도 있을 때. 그 카드를 뺐거나 이름을 바꿨으면 말하지 않는다
+  // 확인이 필요한 항목이나 확인 전 카드(x)가 다른 이름의 카드와 겹칠 수 있을 때의 말: twin = 같은 대목이 그 카드에도 있다 · one, dup = 같은 운동일 수 있다. 그 카드를 뺐거나 이름을 바꿨으면 말하지 않는다
   V.twinHint = function (s, x) {
-    var k = x && x.twin ? L.nameKey(x.twin) : '';
-    return k && (s.entries || []).some(function (e) { return e && e.name && L.nameKey(e.name) === k && (e.need || L.performed(e)); }) ? '같은 대목이 ' + x.twin + ' 카드에도 있습니다. 한 번 한 것이면 맞는 쪽만 남겨 주세요.' : '';
+    var on = function (n) { var k = n ? L.nameKey(n) : ''; return !!k && (s.entries || []).some(function (e) { return e && e !== x && e.name && L.nameKey(e.name) === k && (e.need || L.performed(e)); }); }, n = x && (x.one || x.dup);
+    if (x && on(x.twin)) return '같은 대목이 ' + x.twin + ' 카드에도 있습니다. 한 번 한 것이면 맞는 쪽만 남겨 주세요.';
+    return on(n) && !/같은 운동일 수 있음/.test(str(x.why)) ? n + L.josa(n, '과', '와') + ' 같은 운동일 수 있습니다. 한 번 한 것이면 맞는 쪽만 남겨 주세요.' : '';
   };
   // 확인 전 운동 카드: 이름 · 세트 요약 · 근거 · 맞음/아님만 보이고, 고치는 칸은 접어 둔다(여러 개를 빨리 확인할 수 있게)
   function needCard(s, e) {
-    var X = NG.XI, p = parts(s, e);
+    var X = NG.XI, p = parts(s, e), dup = e.dup ? V.twinHint(s, e) : '';
     return '<div class="ex need" data-e="' + e.id + '"><p class="need-tag"><span class="tag ai">음성에서 찾음 · ' + (V.guess(e) ? '이름 ' : '') + '확인 필요</span></p>' +
       '<div class="ex-h"><div class="ex-t">' + X.badge(e.part || '기타', 26) + '<span class="ex-n">' + esc(e.name) + '</span><span class="tag">' + esc(e.part || '기타') + '</span>' + X.eqTag(e.name, e.part, X.weightedOf(e)) + '<span id="pr-' + e.id + '"></span></div></div>' +
-      (V.guess(e) ? '<p class="need-heard">' + V.guess(e) + '</p>' : '') +
+      (V.guess(e) ? '<p class="need-heard">' + V.guess(e) + '</p>' : '') + (dup ? '<p class="need-heard">' + esc(dup) + '</p>' : '') +
       '<p class="need-sum" id="nsum-' + e.id + '">' + needSum(e) + '</p>' + sayHtml(s, e) + p.prev + evHtml(e, false) + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' +
       '<div class="need-act"><p class="need-q">오늘 실제로 한 운동이 맞습니까?</p><div class="need-btns">' +
       '<button class="btn primary big" data-act="aiOk" data-e="' + e.id + '" aria-label="' + esc(e.name) + ' 맞음">맞음</button>' +
@@ -1030,8 +1038,8 @@
     if (s.imp) return '';
     if (noCs(s) && !s.ai2 && !s.recap && !needList(s).length) return '<div class="card-h"><h2>AI 정리</h2></div><div id="ai-st">' + aiStateHtml(s) + '</div>';   // 동의 전: 까닭과 동의 받기만
     var st = s.aiState, a2 = s.ai2 || {}, done = s.status === 'done', nd = needList(s).length;
-    var susAll = Array.isArray(a2.suspects) ? a2.suspects : [], may = '', not = '', nMay = 0, nNot = 0, nSay = done || !has(L, 'sayDiff') ? 0 : (s.entries || []).filter(function (e) { return tryFn(function () { return !!L.sayDiff(e); }, false); }).length;
-    var nAdd = !nSay ? 0 : (s.entries || []).filter(function (e) { return e && e.say && e.say.more && tryFn(function () { return !!L.sayDiff(e); }, false); }).length;   // 말로 고친 숫자가 아니라 녹음에서 한 번 더 나온 것
+    var susAll = Array.isArray(a2.suspects) ? a2.suspects : [], may = '', not = '', nMay = 0, nNot = 0;
+    var asks = function (f) { return done || !has(L, f) ? 0 : (s.entries || []).filter(function (e) { return tryFn(function () { return !!L[f](e); }, false); }).length; }, nSay = asks('sayDiff'), nAdd = asks('againDiff');   // 말로 정리한 숫자와 기록이 다른 운동 · 녹음에서 한 번 더 나온 운동
     var unc = (Array.isArray(s.uncertain) ? s.uncertain : []).map(str).filter(Boolean);
     var rcp = s.recap && str(s.recap.t).trim(), big = false, busy = !done && (st === 'run' || st === 'wait');
     var recapBtn = '<button class="btn primary wide" data-act="recap">' + IC.mic + '<span>말로 정리하기</span></button>';
@@ -1044,7 +1052,7 @@
         (done ? '' : '<div class="btn-row"><button class="btn tonal sm" data-act="susAdd" data-i="' + i + '">오늘 한 운동에 추가</button><button class="btn ghost sm" data-act="susDrop" data-i="' + i + '">지우기</button></div>') + '</div>';
       if (/^(다음에 하겠다고|이름만 나온)/.test(str(x.why))) { not += h; nNot++; } else { may += h; nMay++; }
     });
-    var html = '<div class="card-h"><h2>AI 정리</h2>' + (nd + nMay + nSay && !busy ? '<span class="count warn" title="확인할 것">' + (nd + nMay + nSay) + '</span>' : '') + '</div><div id="ai-st">' + aiStateHtml(s) + '</div>';
+    var html = '<div class="card-h"><h2>AI 정리</h2>' + (nd + nMay + nSay + nAdd && !busy ? '<span class="count warn" title="확인할 것">' + (nd + nMay + nSay + nAdd) + '</span>' : '') + '</div><div id="ai-st">' + aiStateHtml(s) + '</div>';
     if (st === 'empty') {
       var q = txQuality(s), bits = ['받아쓴 구간 ' + (q.segs || 0) + '개', '글자 ' + Number(q.chars || 0).toLocaleString() + '자'];
       if (q.empty) bits.push('빈 구간 ' + q.empty + '개');
@@ -1063,7 +1071,7 @@
     }
     if (nd && !busy) html += '<div class="banner"><p><b>음성에서 찾은 운동 ' + nd + '개</b>가 확인을 기다립니다. 아래 “오늘 한 운동”에서 맞음 또는 아님을 눌러 주세요.' + (s.ai2 ? ''
       : ' 요약과 코칭 포인트는 이전 버전에서 쓴 글이라, 하지 않은 운동 이야기가 있으면 직접 지우거나 “다시 정리”를 눌러 주세요.') + '</p></div>';
-    if (nSay > nAdd && !busy) html += '<div class="banner"><p><b>말로 정리한 숫자와 기록이 다른 운동 ' + (nSay - nAdd) + '개</b>가 있습니다. 아래 “오늘 한 운동”에서 어느 쪽이 맞는지 골라 주세요.</p></div>';
+    if (nSay && !busy) html += '<div class="banner"><p><b>말로 정리한 숫자와 기록이 다른 운동 ' + nSay + '개</b>가 있습니다. 아래 “오늘 한 운동”에서 어느 쪽이 맞는지 골라 주세요.</p></div>';
     if (nAdd && !busy) html += '<div class="banner"><p><b>녹음에서 한 번 더 나온 운동 ' + nAdd + '개</b>가 있습니다. 아래 “오늘 한 운동”에서 세트를 더할지 골라 주세요.</p></div>';
     if ((nMay || unc.length) && !busy) {
       html += '<div class="uncertain"><b>확인이 필요한 항목</b>' + (nMay ? '<p class="bn-s">AI가 오늘 한 운동이라고 확신하지 못한 것입니다. 실제로 했으면 추가를 눌러 주세요. 추가하지 않으면 회원 리포트에 나가지 않습니다.</p>' + may : '') +

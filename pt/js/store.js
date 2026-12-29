@@ -66,7 +66,7 @@
     if (!s) return;
     if (Array.isArray(s.entries)) s.entries = s.entries.filter(function (e) {
       if (e && e.need && e.was && e.was.src === 'plan' && !e.was.touched) delete e.was;
-      return !(e && e.src === 'plan' && !e.need && !e.touched && !e.say && !L.performed(e) && !(Array.isArray(e.media) && e.media.length) && !String(e.note || '').trim());
+      return !(e && e.src === 'plan' && !e.need && !e.touched && !e.say && !e.again && !L.performed(e) && !(Array.isArray(e.media) && e.media.length) && !String(e.note || '').trim());
     });
     if (s.status === 'done' || !s.next || !Array.isArray(s.next.items)) return;
     if (s.edited && s.edited.next) s.next.items.forEach(function (it) { if (it && it.carry) { delete it.carry; it.note = ''; } });
@@ -580,11 +580,12 @@
     // 고치기 전의 이름(AI가 적은 첫 이름)을 적어 둔다: 다시 정리했을 때 같은 운동인 줄 알고, 다음부터 그렇게 들린 말을 이 이름으로 알아듣는다(L.learnNames)
     function first(e) { if (e.src === 'ai' && !e.ren && U.norm(e.name) !== U.norm(name)) e.ren = e.name; }
     function fix(s, e) {
+      var again = !!e.ren;   // 이미 한 번 고친 카드의 지금 이름은 AI가 아니라 선생님이 적은 것이다
       first(e); e.name = name; if (o.part) e.part = o.part; n++;
       if (e.ai) delete e.ai.guess;   // 선생님이 이름을 정해 주었다: 더는 짐작이 아니다
       if (e.need || e.id === o.eid) e.touched = true;   // 직접 고친 제안이므로 다시 정리해도 없애지 않는다
       // AI가 잘못 알아들은 이름이다. 다시 정리해도 옛 이름으로 또 제안하지 않게 한다(2 = 이 카드의 자리만. 다른 대목에서 정말 그 운동을 했으면 받는다)
-      if (e.src === 'ai' && s.status !== 'live' && !s.imp && from !== U.norm(name)) { s.aiNo = s.aiNo || {}; if (s.aiNo[from] !== 1) s.aiNo[from] = 2; }
+      if (!again && e.src === 'ai' && s.status !== 'live' && !s.imp && from !== U.norm(name)) { s.aiNo = s.aiNo || {}; if (!s.aiNo[from]) s.aiNo[from] = 2; }
     }
     function planOf(p) {
       var was = JSON.stringify(p);

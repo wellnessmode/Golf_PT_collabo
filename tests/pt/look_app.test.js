@@ -79,6 +79,9 @@ async function t(name, fn) {
     eq([S.sessions[0].tx[0].t, S.sessions[0].entries[0].fb.w], ['하늘님 스쿼트 갈게요', '김하늘 회원님 깊이가 좋아졌습니다'], '폰의 일지는 그대로다');
     eq(['', '이름 없음(폰 기본 입력)', 'iPhone 마이크', 'Galaxy Buds2 Pro', 'DJI MIC MINI', '무엇'].map(NG.Look._t.micKind), ['unknown', 'unknown', 'phone', 'bluetooth', 'external', 'other']);
   });
+  await t('숫자만 올리는 수업에서도 오류 글에 섞인 이름을 뺀다', async () => {
+    await setup(); ses('s_five', 'm_5', clock - DAY, talk({ aiState: 'fail', aiErr: '이바다 회원님의 답을 읽지 못함' })); await NG.Look.sync(true); eq([one('s_five').full, one('s_five').ai.err], [0, '회원 회원님의 답을 읽지 못함']);
+  });
   await t('말 속에 나온 다른 회원과 선생님의 이름도 뺀다. 이름과 같은 글자가 든 보통 말은 그대로다', async () => {
     await setup(); NG.Auth.USERS = ['최나루', '남궁솔']; S.members.push({ id: 'm_h', name: '정하나' }, { id: 'm_t', name: '윤슬' });
     const T = '하나 둘 셋. 어제 이바다 회원님도 했어요. 바다님은 더 깊이 앉았고 정하나 님은 쉬었어요. 최나루 선생님이 박트레이너 선생님한테 물어봤대요. 솔님, 윤슬님도 오늘 와요. 구름 위를 걷듯이요.';
@@ -99,6 +102,8 @@ async function t(name, fn) {
   await t('기록에는 회원이 보는 글, 아님으로 뺀 이름과 그렇게 들린 말, 물어본 이름이 들어가고, 거기에서도 이름을 뺀다', async () => {
     await setup(); ses('s_1', 'm_6', clock - DAY, talk({ summary: '하늘님과 스쿼트', coaching: '무릎을 폅니다', homework: '물 마시기', high: '김하늘 회원님 최고', cond: '좋음', aiNo: { 프렌치프레스: '프리치', 김하늘로우: 1 }, susAsk: { 바다님스텝: 2 } })); await NG.Look.sync(); const r = one('s_1');
     eq(r.shown, { summary: '회원님과 스쿼트', coaching: '무릎을 폅니다', homework: '물 마시기', high: '회원 회원님 최고', cond: '좋음' }); eq([r.rej, r.ask], [[['프렌치프레스', '프리치'], ['회원로우', '']], [['다른 회원님스텝', 2]]]);
+    // 짐작한 카드를 뺀 것({ g: 들은 말 })도 들은 말과 함께 적는다
+    await setup(); ses('s_1', 'm_6', clock - DAY, talk({ aiNo: { 런지: { g: '김하늘 런치' }, 버드독: { g: '' } } })); await NG.Look.sync(); eq(one('s_1').rej, [['런지', '회원 런치'], ['버드독', '']]);
     // 이름을 고친 것(2)은 아님이 아니다: 그 카드에 앞의 이름(ren)으로 남으므로 뺀 이름에 넣지 않는다
     await setup(); ses('s_1', 'm_6', clock - DAY, talk({ aiNo: { 스쿼트: 2, 런지: 1 } })); await NG.Look.sync(); eq(one('s_1').rej, [['런지', '']]);
   });
@@ -119,6 +124,11 @@ async function t(name, fn) {
     eq(await NG.Look.sync(), true); eq([ids(), puts()], [[], []]);
     ses('s_1', 'm_6', clock - DAY, talk()); ses('s_l', 'm_6', clock, { status: 'live' }); sent = []; eq(await NG.Look.sync(true), null); NG.Look.look(true); await turn(); eq(sent, [], '수업 중에는 아무것도 보내지 않는다');
     S.sessions.pop(); NG.Look.look(); await turn(); eq(ids(), ['s_1'], '끝나면 바로 잇는다');
+  });
+  await t('올리는 사이에 수업을 시작하면 거기서 멈추고, 수업이 끝난 뒤에 잇는다', async () => {
+    await setup(); ses('s_a', 'm_6', clock - DAY, talk()); ses('s_b', 'm_6', clock - 2 * DAY, talk()); let live = null;
+    net = (r) => { if (r.m === 'PUT' && r.p.startsWith('/pt-look') && !live) live = ses('s_live', 'm_5', clock, { status: 'live' }); };
+    await NG.Look.sync(true); eq([puts(), ids()], [['s_a'], ['s_a']]); live.status = 'draft'; await NG.Look.sync(true); eq(ids(), ['s_a', 's_b', 's_live']);
   });
   await t('정리하거나 확정했을 때는 바로, 조금씩 고친 것은 10분에 한 번 다시 올린다. 바뀌지 않았으면 보내지 않는다', async () => {
     await setup(); const s = ses('s_1', 'm_6', clock - DAY, talk()); await NG.Look.sync(); eq(puts(), ['s_1']);
@@ -183,7 +193,7 @@ async function t(name, fn) {
   await t('아님을 누르면 그렇게 들린 말도 함께 센다. 두 번 확정한 말버릇도 두 번 빼면 쓰지 않는다', async () => {
     await setup(); const H = '레버 파인드 스텝', e = (id) => ({ id, name: '빅토리 스텝', part: '하체', unit: 'rep', src: 'ai', sets: [{ w: null, r: 10, done: true }], ai: { q: H + ' 갈게요', said: H } }), done = (id, o) => ses(id, 'm_5', clock - DAY, Object.assign({ status: 'done', entries: [e('e')] }, o));
     done('s_1'); done('s_2'); await NG.Look.sync(true); eq(L.learnedFix(), [[H, '빅토리 스텝']]); const no = (id) => done(id, { entries: [], aiNo: { 빅토리스텝: H } });
-    no('s_3'); await NG.Look.sync(true); eq(L.learnedFix().length, 1, '두 번 확정하고 한 번 뺐다'); no('s_4'); await NG.Look.sync(true); eq(L.learnedFix(), []); const b = JSON.parse(sent.filter((r) => /pt-words/.test(r.p) && r.b).pop().b); eq(b.fix, [[H, '빅토리 스텝', 2, U.ymd(clock - DAY).replace(/-/g, '').slice(0, 6), 0, 2]]);
+    done('s_3', { entries: [], aiNo: { 빅토리스텝: { g: H } } }); await NG.Look.sync(true); eq(L.learnedFix().length, 1, '두 번 확정하고 한 번 뺐다(짐작한 카드를 뺀 것도 같다)'); no('s_4'); await NG.Look.sync(true); eq(L.learnedFix(), []); const b = JSON.parse(sent.filter((r) => /pt-words/.test(r.p) && r.b).pop().b); eq(b.fix, [[H, '빅토리 스텝', 2, U.ymd(clock - DAY).replace(/-/g, '').slice(0, 6), 0, 2]]);
   });
   await t('녹음 동의를 거둔 회원의 수업에서는 들린 말을 보내지 않는다. 확정한 이름만 센다', async () => {
     await setup(); const e = { id: 'e', name: '빅토리 스텝', part: '하체', unit: 'rep', src: 'manual', sets: [{ w: null, r: 10, done: true }], ai: { q: '레버 파인드 스텝 갈게요', said: '레버 파인드 스텝' } }, last = () => JSON.parse(sent.filter((r) => /pt-words/.test(r.p) && r.b).pop().b);

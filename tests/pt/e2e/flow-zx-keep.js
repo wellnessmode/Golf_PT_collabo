@@ -70,5 +70,8 @@ require('./lib').flow('zx-keep', '확인한 차례와 저장된 계획 지키기
   for (const [id, mid, want] of [['late', 'm_f', ['하체와 등', ALL, 'new', '']], ['late2', 'm_g', ['하체와 등', ALL, 'oldg', 'new2']]]) { await open(id); eq(await page.locator('#plan-edit .plan-row').count(), 1); await fin(); ok(/다음 수업 계획은 더 최근 수업의 것을 그대로 둡니다/.test(await t.text('#toast-root')), await t.text('#toast-root')); eq([(await t.s(id)).status, await member(mid)], ['done', want]); }
 
   step('오늘 한 운동으로 만들어진 계획 줄을 직접 모두 지우면, 앞 수업의 계획도 남기지 않는다');
-  await open('did'); eq(await page.locator('#plan-edit .plan-row').count(), 1); await page.locator('#plan-edit [data-act="pdel"]').first().click(); await t.sleep(400); await fin(); eq([(await t.s('did')).status, await member('m_e')], ['done', ['', [], 'did', '']]);
+  await open('did'); eq(await page.locator('#plan-edit .plan-row').count(), 1);
+  // 줄의 칸을 고치다가 커서를 둔 채 그 줄을 지운다(아이폰은 단추를 눌러도 커서가 칸에 남는다): 계획이 바뀌었다고 잘못 알리지 않는다
+  { const i = page.locator('#plan-edit .plan-row [data-k="reps"]').first(); await page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; }); await i.click(); await page.keyboard.type('1'); await page.locator('#plan-edit [data-act="pdel"]').first().evaluate((b) => b.click()); await t.sleep(400); eq([await page.locator('#plan-edit .plan-row').count(), await t.text('#toast-root')], [0, '']); }
+  await fin(); eq([(await t.s('did')).status, await member('m_e')], ['done', ['', [], 'did', '']]);
 });

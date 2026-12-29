@@ -378,7 +378,7 @@
     (sessions || []).filter(function (s) { return s && s.status === 'done' && !s.imp && Array.isArray(s.entries); }).sort(function (a, b) { return a.startAt - b.startAt; }).forEach(function (s) {
       var ym = U.ymd(s.startAt).replace(/-/g, '').slice(0, 6), seen = {}, pairs = {};
       s.entries.forEach(function (e) {
-        if (!e || e.need || !e.name || !L.performed(e)) return;
+        if (!e || !e.name || !L.performed(e)) return;
         var r = nameRow(e.name), t = r.t, k = r.k, hand = !!e.ren || e.src === 'manual', q = (e.ai && e.ai.q) || '', said = q ? String(e.ai.said || '') : '';
         if (k && !seen[k]) {
           var o = ex[k] || (ex[k] = { c: 0, h: 0, x: 0 });
@@ -392,7 +392,7 @@
         });
         if (e.ren && said) bad.push([said, e.ren, ym, pairs]);
       });
-      Object.keys(s.aiNo || {}).forEach(function (n) { var h = s.aiNo[n]; if (!h) return; rej.push({ n: n, m: ym, seen: seen }); if (typeof h === 'string') bad.push([h, n, ym, pairs]); });
+      Object.keys(s.aiNo || {}).forEach(function (n) { var h = s.aiNo[n]; if (!h) return; rej.push({ n: n, m: ym, seen: seen }); if (isObj(h)) h = h.g; if (typeof h === 'string' && h) bad.push([h, n, ym, pairs]); });
     });
     // 선생님이 아님이라고 했거나 다른 이름으로 바꾼 것. 그 이름이 지금 목록에 있든 없든 센다: 있을 때만 세면, 빠진 이름은 뺀 수가 0 이 되어 다음에 셀 때 다시 들어온다
     rej.forEach(function (r) {
@@ -2061,27 +2061,65 @@
     return null;
   };
   L.samePlace = function (a, b) { a = L.evNorm(a || ''); b = L.evNorm(b || ''); return a.length > 1 && (a === b || (a.length > 5 && b.length > 5 && !!L.joinQ(a, b))); };
-  // 카드의 근거들 [{ q, said }]. 한 운동으로 모은 줄들의 근거(ai.more)까지
-  L.quotesOf = function (e) { var a = isObj(e && e.ai) ? e.ai : {}; return [{ q: a.q, said: a.said }].concat(list(a.more)).filter(function (x) { return isObj(x) && !!x.q; }); };
-  // 이미 있는 카드(e)의 이름으로 이번 답에 나온 줄들(rows: [{ q, sets, unit, ok }], ok -1 은 한 것이 아닌 말) 가운데 카드에 없는 세트를 말한 줄.
-  // 카드의 근거와 같은 자리의 말은 카드의 것이다. 다른 자리의 말이라도 그 무게·횟수가 (같은 자리의 줄들이 쓰고도) 카드에 남아 있으면 카드의 것이다: 모델이 같은 세트를 다른 문장으로 옮겼거나, 트레이너가 손으로 더해 두었다.
-  // 근거를 모르는 카드(손으로 적은 것)는 트레이너의 기록이므로 묻지 않는다. 말로 정리한 글(seg 0)의 숫자는 한 번 더 한 것이 아니라 고쳐 말한 것이다
+  // 두 근거({ q, seg })가 같은 자리의 말인가. 글이 겹쳐도 한 구간 넘게 떨어져 있으면 같은 말을 나중에 또 한 것이다
+  L.sameSpot = function (a, b) { return L.samePlace(a.q, b.q) && !(a.seg > 0 && b.seg > 0 && Math.abs(a.seg - b.seg) > 1); };
+  // 카드의 근거들 [{ q, seg, said, sets }]. 한 운동으로 모은 줄들의 근거(ai.more)까지. sets = 그 대목에서 들은 세트(2.2.1 까지의 카드에는 없다)
+  L.quotesOf = function (e) {
+    var a = isObj(e && e.ai) ? e.ai : {};
+    return [{ q: a.q, seg: a.seg, said: a.said, sets: a.sets }].concat(list(a.more)).filter(function (x) { return isObj(x) && !!x.q; });
+  };
+  L.onlyNums = function (sets) { return list(sets).filter(isObj).map(function (x) { return { w: x.w == null ? null : x.w, r: x.r == null ? null : x.r }; }); };   // 세트의 숫자만
+  // 같은 세트인가. 한쪽이 말하지 않은 무게나 횟수는 견주지 않는다
   function sameSet(a, b) { return ['w', 'r'].every(function (f) { var x = U.num(a[f]), y = U.num(b[f]); return x == null || y == null || x === y; }); }
+  // 세트 묶음 l 에서 t 와 같은 것 하나를 덜어 낸다. 숫자가 꼭 같은 것을 먼저 고른다
+  function takeSet(l, t) {
+    var i = l.map(function (b) { return U.num(b.w) === U.num(t.w) && U.num(b.r) === U.num(t.r); }).indexOf(true);
+    if (i < 0) i = l.map(function (b) { return sameSet(t, b); }).indexOf(true);
+    if (i >= 0) l.splice(i, 1);
+    return i >= 0;
+  }
+  // 묶음 l 에서 sets 를 모두 덜어 낸 나머지. 하나라도 없으면 null
+  function takeAll(l, sets) { var c = list(l).slice(); return list(sets).every(function (t) { return takeSet(c, t); }) ? c : null; }
+  L.objs = function (l) { return list(l).filter(isObj); };   // 저장된 목록에서 읽을 수 있는 것만
+  L.sameNums = function (a, b) { a = list(a); b = list(b); return a.length > 0 && a.length === b.length && !!takeAll(a, b); };
   L.hasSets = function (e, x) { var l = L.filledSets(e || {}); return list(x && x.sets).every(function (t) { return l.some(function (b) { return sameSet(t, b); }); }); };   // 줄(x)에서 말한 숫자가 모두 카드에 있는가
+  // 전부터 아는 대목들(olds)과 이번 줄들(rows. 둘 다 { q, seg, unit, sets })의 짝: 줄마다 olds 의 자리, 없으면 -1.
+  // 같은 자리의 말을 먼저 잇고, 남은 줄은 숫자가 같고 구간이 far 안이면 같은 대목의 옆 문장을 옮겨 적은 것으로 본다(대목 하나에 줄 하나)
+  L.pairRows = function (olds, rows, far) {
+    olds = L.objs(olds);
+    var out = rows.map(function (x) { return olds.map(function (o) { return L.sameSpot(o, x); }).indexOf(true); });
+    rows.forEach(function (x, n) {
+      if (out[n] < 0 && x.seg > 0) out[n] = olds.map(function (o, i) {
+        return out.indexOf(i) < 0 && o.seg > 0 && Math.abs(o.seg - x.seg) <= far && (!o.unit || !x.unit || o.unit === x.unit) && L.sameNums(o.sets, x.sets);
+      }).indexOf(true);
+    });
+    return out;
+  };
+  // 이미 있는 카드(e)의 이름으로 이번 답에 나온 줄들(rows: [{ q, seg, sets, unit, ok }], ok -1 은 한 것이 아닌 말) 가운데 카드에 없는 세트를 말한 줄. 차례로 덜어 내고 남은 것이다:
+  //  (1) 카드의 근거와 같은 자리의 말 (2) 카드가 그 자리들에서 들은 숫자를 다른 문장으로 옮긴 줄(모델은 답할 때마다 옆 문장을 고르기도 한다) (3) 근거 없이 카드에만 있는 세트(트레이너가 손으로 더한 것)
+  //  카드에 남은 세트를 다 적고 더 적은 줄은 더한 세트만 남긴다(of = 본래 줄)
+  // 근거를 모르는 카드(손으로 적은 것)와 말로 정리한 글에서만 나온 카드는 묻지 않는다. 말로 정리한 글(seg 0)의 숫자는 한 번 더 한 것이 아니라 고쳐 말한 것이다
   L.extraRows = function (e, rows) {
-    var qs = L.quotesOf(e), left = L.filledSets(e || {}).slice();
-    function take(t) {
-      for (var i = 0; i < left.length; i++) if (sameSet(t, left[i])) { left.splice(i, 1); return true; }
-      return false;
-    }
-    function here(x) { return qs.some(function (q) { return L.samePlace(q.q, x.q); }); }
+    var qs = L.quotesOf(e).filter(function (q) { return q.seg !== 0; }), left = L.filledSets(e || {}).slice(), heard = qs.map(function (q) { return list(q.sets).slice(); });
     if (!qs.length) return [];
-    rows = list(rows).filter(isObj);
-    rows.filter(here).forEach(function (x) { list(x.sets).forEach(function (t) { if (!take(t)) left.shift(); }); });   // 트레이너가 숫자를 고쳤어도 그 자리의 세트다
-    return rows.filter(function (x) {
-      if (here(x) || x.seg === 0 || !list(x.sets).length) return false;
-      var was = left.slice(); if ((x.unit || 'rep') === (e.unit || 'rep') && x.sets.every(take)) return false;
-      left = was; return x.ok !== -1;
+    function same(x) { return (x.unit || 'rep') === (e.unit || 'rep'); }
+    function use(l, sets) { sets.forEach(function (t) { if (!takeSet(l, t)) l.shift(); }); }   // 트레이너가 숫자를 고쳤어도 그 자리의 세트다
+    function here(x) {
+      var i = qs.map(function (q) { return L.sameSpot(q, x); }).indexOf(true); if (i < 0) return false;
+      use(left, list(x.sets)); use(heard[i], list(x.sets)); return true;
+    }
+    function moved(x) {
+      var c = heard.map(function (l) { return l.slice(); });
+      if (!same(x) || !x.sets.every(function (t) { return c.some(function (l) { return takeSet(l, t); }); })) return false;
+      heard = c; use(left, x.sets); return true;
+    }
+    function byHand(x) { var c = same(x) ? takeAll(left, x.sets) : null; if (c) left = c; return !!c; }
+    var not = function (f) { return function (x) { return !f(x); }; }, sure = function (x) { return x.ok == null ? 1 : x.ok; };
+    rows = list(rows).filter(function (x) { return isObj(x) && x.seg !== 0; });
+    rows = rows.filter(function (x, i) { return !rows.some(function (y, j) { return j !== i && (sure(y) > sure(x) || (sure(y) === sure(x) && j < i)) && L.sameSpot(y, x) && L.sameNums(y.sets, x.sets); }); });   // 같은 자리를 조금 다르게 끊어 두 번 적은 줄은 더 분명한 하나만 본다
+    return rows.filter(not(here)).filter(function (x) { return x.ok !== -1 && list(x.sets).length > 0; }).filter(not(moved)).filter(not(byHand)).map(function (x) {
+      var c = same(x) && left.length ? takeAll(x.sets, left) : null; if (!c) return x;
+      left = []; return Object.assign({}, x, { sets: c, of: x });
     });
   };
   L.MAYBE = '확실하지 않음';
@@ -2096,12 +2134,22 @@
     return name + L.josa(name, '은', '는') + ' 녹음의 다른 부분에 ' + t + L.josa(t, '으로', '로') + '도 나옵니다. 단위가 달라 세트를 더하지 않았습니다. 실제로 더 했으면 직접 추가해 주세요.';
   };
   // 카드에 물어볼 것: { rec: 기록한 숫자, said: 말한 숫자, q: 말로 정리한 글의 그 문장 } 또는 null. 물어본 뒤에 숫자를 손으로 고쳤으면 묻지 않는다.
-  // more = 녹음의 다른 대목에서 같은 운동이 한 번 더 나왔다. 그때 say.sets 는 더할 세트이고 said 는 더한 모습이다
   L.sayDiff = function (e) {
     var a = e && isObj(e.say) ? e.say : null;
     if (!a || !list(a.sets).length || a.was !== L.numSig(e)) return null;
-    if (a.more) return { more: 1, rec: L.setsSummary(e, !e.need), said: L.setsSummary({ unit: a.unit, sets: L.filledSets(e).filter(function (x) { return e.need || x.done; }).concat(a.sets) }, false), q: String(a.q || '') };
     return { rec: L.setsSummary(e, !e.need), said: L.setsSummary({ unit: a.unit, sets: a.sets }, false) + (a.bare ? ' (맨몸)' : ''), q: String(a.q || '') };
+  };
+  // 녹음의 다른 대목에서 한 번 더 나온 세트를 더할지 묻는 것(e.again = { unit, from: [{ q, seg, said, unit, sets }], n }. n = 물을 때 적혀 있던 세트 수):
+  // { rec: 기록, said: 더한 모습, sets: 더할 세트, from: 아직 답하지 않은 대목들, unit, q } 또는 null. 무게를 적거나 숫자를 고쳐도 묻던 것은 그대로고, 그 세트를 손으로 더해 적었으면 답한 것이다
+  L.againDiff = function (e) {
+    var a = e && isObj(e.again) ? e.again : null, f = L.filledSets(e || {}), add = f.slice(a ? a.n : 0), sets;
+    var from = !a ? [] : L.objs(a.from).map(function (x) { return Object.assign({}, x, { sets: L.onlyNums(x.sets) }); }).filter(function (x) { var c = takeAll(add, x.sets); if (c) add = c; return !c; });
+    if (!from.length) return null;
+    sets = from.reduce(function (o, x) { return o.concat(x.sets); }, []).slice(0, 10);
+    return {
+      rec: L.setsSummary(e, !e.need), said: L.setsSummary({ unit: a.unit, sets: f.filter(function (x) { return e.need || x.done; }).concat(sets) }, false), sets: sets, from: from, unit: a.unit,
+      q: from.map(function (x) { return String(x.q || ''); }).filter(Boolean).join(' … ')
+    };
   };
   // 말로 정리한 글이 몇 번째 세트의 숫자를 말하는가 → 세트마다 sp(말한 세트들)의 하나, 말하지 않은 세트는 null(기록대로). 어느 세트인지 알 수 없으면 null
   //  "한 세트 더"는 뒤에 붙이고, "마지막 두 세트는"·"첫 세트는"·"두 번째 세트부터"는 그 세트만 바꾼다. "한 세트 줄였습니다", "오십까지 올렸습니다", "한 세트는 오십으로"는 어느 세트인지 모른다
@@ -2376,15 +2424,18 @@
     var manual = {}, rejected = {}, manKey = {};
     list(ctx.manual).forEach(function (n) { if (typeof n === 'string' && U.norm(n)) { manual[U.norm(n)] = n; var k = L.nameKey(n); manKey[k] = manKey[k] || n; } });
     list(ctx.manual).forEach(function (n) { var x = typeof n === 'string' ? exExact(n) : null; if (x && !manual[x.k]) manual[x.k] = n; });   // "렛풀다운"이라고 적어 넣은 것도 랫풀다운
-    // 뺀 이름마다 무엇을 뺀 것인가(ctx.soft): 없으면 그 운동을 하지 않은 것이다 · { said } = 그렇게 들린 말을 그 이름으로 읽은 것만 틀렸다 · { q: [근거 글] } = 카드의 이름을 고쳤다. 그 카드의 자리만 그 운동이 아니다
+    // 뺀 이름마다 무엇을 뺀 것인가(ctx.soft): 없으면 그 운동을 하지 않은 것이다 · { said } = 그렇게 들린 말을 그 이름으로 짐작한 것만 틀렸다(said 가 비면 부른 말이 없었다) · { q: [근거 글], to } = 카드의 이름을 to 로 고쳤다. 그 카드의 자리만 그 운동이 아니다
     var soft = isObj(ctx.soft) ? ctx.soft : {};
     list(ctx.rejected).forEach(function (n) { if (typeof n === 'string' && U.norm(n)) rejected[U.norm(n)] = isObj(soft[U.norm(n)]) ? soft[U.norm(n)] : 1; });
     list(ctx.rejected).forEach(function (n) { var x = typeof n === 'string' ? exExact(n) : null; if (x && rejected[x.k] !== 1) rejected[x.k] = isObj(soft[U.norm(n)]) ? soft[U.norm(n)] : 1; });
     // 이 줄이 트레이너가 뺀 그것인가. 이름을 제대로 부른 다른 대목은 받는다: 짐작한 카드를 뺐다고 나중에 나온 진짜 그 운동까지 말없이 사라지지 않게
+    // 이름을 고친 카드의 예전 이름 그대로(own) 온 줄은 막지 않고 앱에 넘긴다: 그 카드의 자리인지, 한 번 더 한 것인지는 앱이 카드를 보고 가린다
     function refused(keys, nm, e, said, quote) {
+      var own = [U.norm(nm.name), nm.keys[0], U.norm(cut(e.name, 40))];
       return keys.some(function (k) {
         var r = k && rejected[k]; if (!r || !isObj(r)) return !!r;
-        return r.said ? U.norm(said) === U.norm(r.said) || saidFits(said, nm, e.name, quote) < 2 : list(r.q).some(function (q) { return L.samePlace(q, quote); });
+        if (r.to) return own.indexOf(k) < 0 && list(r.q).some(function (q) { return L.samePlace(q, quote); });
+        return (!!r.said && U.norm(said) === U.norm(r.said)) || saidFits(said, nm, e.name, quote) < 1;
       });
     }
     // 이미 있는(손으로 넣었거나 확인한) 운동과 같은 운동인가. 없으면 null
@@ -2482,7 +2533,7 @@
     }
     // 확신하지 못한 줄(x)이 같은 이름의 카드나 항목(o)에 가려진다: 다른 자리에서 숫자까지 들었으면 넣지는 않아도 알린다
     function tellWeak(x, o) {
-      if (x.why === L.MAYBE && x.sets.length && !L.quotesOf(o.ai ? o : { ai: o }).some(function (w) { return L.samePlace(w.q, x.q); })) notes.push(L.weakNote(o.name, x.unit, x.sets));
+      if (x.why === L.MAYBE && x.sets.length && !L.quotesOf(o.ai ? o : { ai: o }).some(function (w) { return L.sameSpot(w, x); })) notes.push(L.weakNote(o.name, x.unit, x.sets));
     }
     // 다음 수업에 하겠다고 말한 것을 올린다. 같은 운동이 운동 줄과 next_said 두 곳으로 오면(안내문이 두 곳에 적게 한다) 설명은 어느 쪽에 있든 남긴다.
     // via[이름] = 그 운동을 올린 { 모델이 적은 이름, 근거 글 } 들(아래 left 를 정리할 때 본다) · td = 근거 문장에 이름은 없고 오늘 한 운동이라서 받아들인 것. 그 운동이 빠지면 계획에서도 빠진다(L.composeAi)
@@ -2575,12 +2626,12 @@
       var t = stripSpk(quote) + ' , ' + near(quote, 1), n = L.numsIn(t), m = minsIn(t), u = unitOf(e.unit, nm.u);
       return gateSets(e.sets).some(function (x) { return x.r != null && (!!n[x.r] || inMin(x.r, u, function (v) { return !!n[v]; }, function (v) { return !!m[v]; })); });
     }
-    // 이미 있는 운동의 이름으로 온 줄이 그 운동을 한 번 더 한 대목으로 볼 만큼 분명한가 → 1 원문 그대로의 문장이 그 운동을 부르고 횟수나 시간까지 말했다 · 0 그렇지만 모델이 확신하지 못하거나 한 것이 분명하지 않은 말 · -1 아니다
+    // 이미 있는 운동의 이름으로 온 줄이 그 운동을 한 번 더 한 대목으로 볼 만큼 분명한가 → 1 원문 그대로의 문장이 그 운동을 부르고 횟수나 시간까지 말했다 · 0 그렇지만 모델이 확신하지 못하거나, 한 것이 분명하지 않은 말이거나, 문장이 원문과 조금 다르다 · -1 아니다
     function clear(e, nm, pf, said, quote) {
-      var sn = L.evNorm(said), fit;
-      if (!pf.exact || pf.list || pf.bare || sn.length < 2 || L.evNorm(stripSpk(quote)).indexOf(sn) < 0 || notToday(quote, said) || !toldCount(e, nm, quote)) return -1;
+      var sn = L.evNorm(said), t = pf.exact ? L.evNorm(stripSpk(quote)) : String(pf.win || ''), fit;   // 글자가 조금 다른 문장이면 원문의 그 자리에서 부른 말을 찾는다
+      if (pf.list || pf.bare || sn.length < 2 || t.indexOf(sn) < 0 || notToday(quote, said) || !toldCount(e, nm, quote)) return -1;
       fit = saidFits(said, nm, e.name, quote);
-      return fit < 0 || (!fit && !garbled(said, nm, e.name, quote)) ? -1 : e.confidence === 'low' || !acted(quote, pf.after) ? 0 : 1;
+      return fit < 0 || (!fit && !garbled(said, nm, e.name, quote)) ? -1 : !pf.exact || e.confidence === 'low' || !acted(quote, pf.after) ? 0 : 1;
     }
     function notAdded(h, n) { return '“' + h + '”' + josa(h, '이라고', '라고') + ' 들린 부분은 이미 있는 ' + n + josa(n, '과', '와') + ' 같은 운동으로 보여 세트를 더하지 않았습니다. 더 한 세트가 있으면 카드에서 고쳐 주세요.'; }
     // 이름을 부른 쪽으로 바꿔 적으면(힙 브릿지 → 글루트 브릿지) 요약과 코칭의 글도 그 이름으로 적는다. 근거 문장(quote)은 실제로 한 말이므로 그대로 둔다
@@ -2614,7 +2665,10 @@
         var mfb = fbOf(e);
         alias[U.norm(nm.name)] = mine.name; if (res.mine.indexOf(mine.name) < 0) res.mine.push(mine.name);
         if (e.status === 'done' && L.evNorm(ctx.recap)) fixes.push({ e: e, nm: nm, name: mine.name, quote: quote, own: pf.seg === 0 || Number(e.seg) === 0 });
-        if (e.status !== 'done' || pf.seg < 0) return;
+        if (e.status !== 'done') return;
+        // 받아쓴 글에서 찾지 못한 문장이어도, 카드에 없는 숫자를 말한 것이면 말없이 버리지 않고 알린다(ok 0)
+        if (pf.seg < 0 && !pf.list && list(e.sets).length && res.more.length < 20) res.more.push({ name: mine.name, q: cut(quote, 120), seg: -1, said: said, unit: unitOf(e.unit, nm.u), sets: gateSets(e.sets), ok: 0 });
+        if (pf.seg < 0) return;
         // 그 운동의 다른 대목일 수 있다. 세트를 말없이 버리지 않게 앱에 넘긴다: 카드에 있는 것인지 한 번 더 한 것인지는 앱이 근거 문장과 숫자를 견주어 가린다(L.extraRows)
         if (pf.seg > 0 && res.more.length < 20) res.more.push({ name: mine.name, q: cut(quote, 120), seg: pf.seg, said: said, unit: unitOf(e.unit, nm.u), sets: gateSets(e.sets), ok: clear(e, nm, pf, said, quote) });
         if (hasFb(mfb)) addFbManual(mine.name, mfb);
@@ -2663,11 +2717,12 @@
         if (first.name !== nm.name) { alias[k] = first.name; k = U.norm(first.name); }
         var un = unitOf(e.unit, nm.u); if (!first.sets.length) first.unit = un;
         if (sets.length && un !== first.unit) notes.push(L.unitNote(first.name, un, sets));
-        else if (L.evNorm(first.ai.q) !== L.evNorm(cut(quote, 120))) {
+        // 같은 근거로 두 번 적은 것, 같은 자리의 말을 조금 다르게 끊어 같은 숫자로 또 적은 것은 세트를 더하지 않는다
+        else if (!(first.parts || [first.ai]).some(function (x, i) { return L.evNorm(x.q) === L.evNorm(cut(quote, 120)) && !i ? true : L.sameNums(x.sets, sets) && L.sameSpot(x, { q: quote, seg: pf.seg }); })) {
           // 줄마다의 근거를 적어 둔다: 다시 정리했을 때 어느 세트가 이미 있는 카드의 것인지 앱이 가린다. ai.more 는 카드에 남고 parts 는 앱이 읽고 버린다
           first.parts = first.parts || [{ q: first.ai.q, seg: first.ai.seg, said: first.ai.said, unit: first.unit, sets: first.sets, ok: 1 }];
           first.parts.push({ q: cut(quote, 120), seg: pf.seg, said: said, unit: first.unit, sets: sets, ok: 1 });
-          first.ai.more = first.parts.slice(1, 10).map(function (x) { return { q: x.q, seg: x.seg, said: x.said }; });
+          first.ai.more = first.parts.slice(1, 10).map(function (x) { return { q: x.q, seg: x.seg, said: x.said, sets: L.onlyNums(x.sets) }; });
           first.sets = first.sets.concat(sets).slice(0, 10);
           if (called && was && called !== was) notes.push('‘' + said + '’' + josa(said, '으로', '로') + ' 부른 부분은 ' + first.name + josa(first.name, '과', '와') + ' 같은 운동으로 보아 한 카드에 모았습니다. 다른 운동이면 직접 추가해 주세요.');
         }
@@ -2680,7 +2735,7 @@
       if (res.exercises.length >= 20) return;
       var en = {
         id: U.uid('e'), name: nm.name, part: partOf(nm, e), unit: unitOf(e.unit, nm.u), sets: sets, note: '', src: 'ai', aiNew: true, need: true, sq: at,
-        ai: { q: cut(quote, 120), seg: pf.seg, conf: e.confidence === 'high' && fit === 2 && pf.exact ? 'high' : 'medium', said: said }, fb: fb
+        ai: { q: cut(quote, 120), seg: pf.seg, conf: e.confidence === 'high' && fit === 2 && pf.exact ? 'high' : 'medium', said: said, sets: L.onlyNums(sets) }, fb: fb
       };
       if (guess) en.ai.guess = 1;
       byName[k] = byName[nk] = en; spans[k] = [pf.seg]; res.exercises.push(en);

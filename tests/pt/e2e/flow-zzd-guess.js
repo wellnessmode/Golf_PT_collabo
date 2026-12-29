@@ -72,13 +72,14 @@ require('./lib').flow('zzd-guess', '이름을 짐작한 운동은 하나씩 확�
   await t.sleep(500); await t.act('addEx').first().click(); await page.waitForSelector('#sheet-root [data-inp="exq"]'); await page.fill('#sheet-root [data-inp="exq"]', '고관절 회전'); await t.sleep(300); await page.locator('#exlist [data-act="exPick"][data-n="고관절 회전"]').click(); await t.sleep(400);
   eq((await t.s('g3')).entries.map((e) => [e.name, e.sets.map((x) => x.r)])[1], ['고관절 회전', [12, 12]], '고관절 돌리기로 적어 둔 기록');
 
-  step('다시 정리: 한 문장에서 같은 말로 부른 두 운동은 저마다 카드가 된다. 확인한 카드를 어느 쪽이 잇는지 알 수 없으면 둘 다 새로 묻는다');
+  // + = 확인이 필요한 항목에서 묻는 것, ~ = 겹칠 수 있다고 적는 카드
+  step('다시 정리: 한 문장에서 같은 말로 부른 두 운동은 저마다 카드가 된다. 확인한 카드를 어느 쪽이 잇는지 알 수 없으면 둘 다 겹칠 수 있는 운동으로 묻는다');
   eq(await page.evaluate(() => { const N = window.NG, ai = { q: '스쿼트 와이드로 열 개 하고 내로우로 열 개 할게요', seg: 1, conf: 'high', said: '스쿼트' }, fb = () => ({ w: '', f: '', c: [] });
     const run = (card, names, ren) => { const s = { id: 'zz', memberId: 'm_b', status: 'draft', tx: [], entries: [{ id: 'c', name: card, ren, part: '하체', unit: 'rep', src: 'ai', sets: [{ w: null, r: 10, done: true }], ai: Object.assign({}, ai), fb: fb() }] };
-      N._t.applyAi(s, { exercises: names.map((x) => [].concat(x)).map(([name, q]) => ({ name, part: '하체', unit: 'rep', sets: [{ w: null, r: 10 }], ai: Object.assign({}, ai, q ? { q } : {}), fb: fb() })) }); return s.entries.map((e) => e.name + (e.need ? '?' : '')); };
+      N._t.applyAi(s, { exercises: names.map((x) => [].concat(x)).map(([name, q]) => ({ name, part: '하체', unit: 'rep', sets: [{ w: null, r: 10 }], ai: Object.assign({}, ai, q ? { q } : {}), fb: fb() })) }); return s.entries.map((e) => e.name + (e.need ? '?' : '')).concat(s.ai2.suspects.map((x) => '+' + x.name + ' ~' + (x.twin || x.one || ''))); };
     return [run('와이드 스쿼트', ['와이드 스쿼트', '내로우 스쿼트']), run('와이드 스쿼트', ['내로우 스쿼트', '와이드 스쿼트']), run('스쿼트', ['와이드 스쿼트', '내로우 스쿼트']), run('와이드 스쿼트', ['메디신볼 와이드 스쿼트']),
-      run('내로우 스쿼트', [['스쿼트', '스쿼트 한 번 더 열 개 갈게요'], '와이드 스쿼트'], '스쿼트')]; }),   // 이름을 고친 카드를 고치기 전 이름의 답이 이었으면, 같은 말로 부른 다음 운동은 새 카드다
-    [['와이드 스쿼트', '내로우 스쿼트?'], ['내로우 스쿼트?', '와이드 스쿼트'], ['스쿼트', '와이드 스쿼트?', '내로우 스쿼트?'], ['와이드 스쿼트'], ['내로우 스쿼트', '와이드 스쿼트?']]);
+      run('내로우 스쿼트', [['스쿼트', '스쿼트 한 번 더 열 개 갈게요'], '와이드 스쿼트'], '스쿼트')]; }),   // 이름을 고친 카드를 고치기 전 이름의 답이 이었으면, 같은 말로 부른 다음 운동은 따로 묻는다
+    [['와이드 스쿼트', '내로우 스쿼트?'], ['내로우 스쿼트?', '와이드 스쿼트'], ['스쿼트', '+와이드 스쿼트 ~스쿼트', '+내로우 스쿼트 ~스쿼트'], ['와이드 스쿼트'], ['내로우 스쿼트', '+와이드 스쿼트 ~내로우 스쿼트']]);
 
   step('다시 정리를 처음부터 끝까지: 첫 답 → 맞음 → 둘째 답. 확인한 운동은 두 장이 되지 않고, 새로 나온 다른 운동은 사라지지 않는다');
   // ~ = 이름을 짐작한 카드, ? = 확인을 기다리는 카드, + = 확인이 필요한 항목에 남은 것
