@@ -30,6 +30,8 @@ async function two(t, mine, his, strict, ready) {
     p.quiet = () => p.page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; });
     p.sync = () => p.page.evaluate(() => window.NG.Cnt.sync());   // 앱으로 돌아왔거나 몇 분이 지났다
     p.sheetAct = (a) => p.page.locator('#sheet-root [data-act="' + a + '"]');
+    // 로그인 화면에서 이름을 고르고 비밀번호를 넣는다(mintPtToken 이 정해 둔 것)
+    p.enter = async (u) => { await p.page.locator('[data-act="lgPick"][data-v="' + u + '"]').click(); await p.page.fill('#lg-pw', 'test-pass-1'); await p.act('lgGo').click(); await p.wait(() => window.NG.Auth.ok() && !!window.NG.Auth.token() && !document.querySelector('#lg-pw'), null, 10000, '로그인'); };
     p.count = async () => [await p.text('.remain-n'), await p.text('.remain-of')].join(' ');
   });
   return { boss, hide, acc, bucket: env.BUCKET, down: (v) => { down = v; }, open: () => env.BUCKET.json('__meta/ptcount/open.json'), log: () => env.BUCKET.keys('__meta/ptcount/log/').reduce((l, k) => l.concat(env.BUCKET.json(k).log), []) };

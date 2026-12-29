@@ -43,7 +43,7 @@ require('./lib').flow('zzb-owner-alert', '대표에게 온 요청 알림', phone
 
   step('로그아웃하면 가지 않고, 대표로 다시 로그인하면 이어진다. 끄면 끝난다');
   const who = await B.evaluate(() => window.NG.Auth.user()); await boss.go('#/settings'); ok(/요청 알림: 이 기기에서 받습니다/.test(await boss.see('#cnt-card')), '설정의 한 줄', await boss.see('#cnt-card')); await boss.act('logout').click(); await boss.sheetAct('confirmOk').click(); await t.until(() => !mine().length, 6000, '등록이 지워짐');
-  await boss.login(who); await boss.reload(); await t.until(() => mine().length === 1, 9000, '저절로 다시 적힘'); await boss.go('#/counts'); await boss.act('ownOff').click(); await boss.wait(() => /꺼짐/.test(document.querySelector('#alert-own').textContent), null, 6000, '꺼짐'); await t.until(() => !mine().length, 6000, '서버에서도 지워짐');
+  await boss.enter(who); await t.until(() => mine().length === 1, 9000, '로그인하면 앱을 새로 열지 않아도 다시 적힘'); await boss.go('#/counts'); await boss.act('ownOff').click(); await boss.wait(() => /꺼짐/.test(document.querySelector('#alert-own').textContent), null, 6000, '꺼짐'); await t.until(() => !mine().length, 6000, '서버에서도 지워짐');
   const k2 = sent.length; await form('m_b', 9); await t.until(() => open().req.some((x) => x.mk === 'm_b' && x.st === 'wait' && x.to.u === 9), 9000, '요청은 닿았다'); await t.sleep(1200); eq(sent.length, k2, '끈 뒤에는 보내지 않는다'); await boss.go('#/'); await boss.sync(); await boss.sleep(200); eq(await boss.see('#alert-ohome'), '', '끈 사람에게 첫 화면에서 또 권하지 않는다');
   ok(sent.every((x) => !/회원/.test(x.text)) && pushes().length > 4, '알림에 회원 이름이 없다', sent.map((x) => hide(x.text)));
 });
