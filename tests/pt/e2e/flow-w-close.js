@@ -40,7 +40,7 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
 
   step('처음 열었을 때: 달라진 점에 새 동의서 이야기까지 있다');
   await t.wait(() => { const n = document.querySelector('#news'); return n && /새 동의서에 서명한 회원부터/.test(n.textContent); }, null, 8000, '새 동의서 줄(화면을 옮기지 않아도)');
-  eq([await page.locator('#news li').count(), /“횟수 고치기”에서 바로잡으세요/.test(await t.text('#news'))], [8, true], '여덟 줄'); await t.shot('news');
+  eq([await page.locator('#news li').count(), /“횟수 고치기”에서 바로잡으세요/.test(await t.text('#news')), /“만료회원” 폴더로 들어가고/.test(await t.text('#news'))], [9, true, true], '아홉 줄'); await t.shot('news');
 
   step('확정 창은 추가하면 회원에게 나갈 글까지 보여 준다');
   await open('add'); ok(!/레그 프레스를 60kg|발을 높게|발 위치를/.test(await seen()), '검토 화면에는 아직 그 운동의 글이 없다');

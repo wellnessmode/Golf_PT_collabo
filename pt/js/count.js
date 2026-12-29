@@ -2,7 +2,7 @@
    회원의 전체 등록 횟수와 진행한 회차는 이 폰 안에만 있다. 고치려면 이유를 적어 대표에게 요청하고, 대표가 승인하면 이 폰이 고친다.
    - 요청은 회원에 적어 두고(m.cr: store.js 의 M.askCount) 보낸다. 인터넷이 없으면 모아 두었다가 차례대로 보낸다. 답은 앱을 열거나 돌아올 때, 켜 둔 동안에는 몇 분마다 묻는다.
    - 대표가 잠금을 풀어 두었으면 서버가 바로 승인으로 답한다. 대표 계정은 요청 없이 바로 고치고 기록만 남긴다.
-   - 횟수가 달라지는 다른 일(등록 추가, 차감 취소, 회원 삭제 …)은 막지 않고 기록만 보낸다. 대표가 "횟수 관리" 화면에서 한꺼번에 본다.
+   - 횟수가 달라지는 다른 일(등록 추가, 차감 취소, 대표 계정에서 회원 자료를 지움 …)은 막지 않고 기록만 보낸다. 대표가 "횟수 관리" 화면에서 한꺼번에 본다.
    - 저장 서버에 이 길이 없으면(/__ver 에 count 가 없다) 아무것도 보내지 않고, 횟수는 이 폰에서 바로 고친다. */
 (function (g) {
   'use strict';
@@ -11,6 +11,7 @@
   var st = null;        // 서버에서 들은 잠금 { on, at 들은 때 }. 이 값이 있으면 서버에 이 길이 있다
   var q = [];           // 아직 보내지 못한 것(POST 본문과, 그것을 만든 계정 u), 앞에서부터 차례대로
   var box = null;       // 대표 계정: 서버에 있는 요청 모두
+  var own = null;       // 대표 계정: 요청 알림을 받는 기기의 수(alert.js). null = 아직 모른다
   var loaded = null, read = false, run = null, again = false, flying = null, timer = null, fails = 0, asked = 0, syncP = null, told = 0;
   var RETRY = [30000, 120000, 300000];                       // 보내지 못했을 때 다시 해 보는 간격
   var NEAR = 20000, OFTEN = 180000, RARE = 1800000;          // 서버에 묻는 간격: 앱으로 돌아왔을 때 · 기다리는 것이 있거나 대표 계정일 때 · 그 밖
@@ -65,6 +66,7 @@
       var had = box; box = j.req.filter(function (x) { return x && x.id; });
       moved = JSON.stringify(had) !== JSON.stringify(box);
       if (had) w.fresh = box.filter(function (x) { return x.st === 'wait' && !had.some(function (y) { return y.id === x.id; }); }).length;
+      if (typeof j.own === 'number') { moved = moved || own !== j.own; own = j.own; }
     }
     waits().forEach(function (m) {
       var c = m.cr, x = by[c.id];
@@ -114,7 +116,7 @@
     finally { flying = null; run = null; }
   }
   // 이 길이 없는 서버로 되돌려졌다: 잠금을 잊고, 서버가 할 수 있는 일을 다시 묻게 한다
-  function gone() { st = null; box = null; DB.kvSet('cnt', null).catch(function () { }); if (NG.AI && NG.AI.capsLoad) NG.AI.capsLoad(true).catch(function () { }); }
+  function gone() { st = null; box = own = null; DB.kvSet('cnt', null).catch(function () { }); if (NG.AI && NG.AI.capsLoad) NG.AI.capsLoad(true).catch(function () { }); }
   function later(ms) { clearTimeout(timer); timer = setTimeout(function () { if (S.ready && q.length) flush(); }, ms); }
 
   // 모아 둔 것을 보내고, 이 폰의 요청에 답이 왔는지 묻는다(대표 계정은 들어온 요청을 모두 받는다). 답을 들었으면 true
@@ -162,7 +164,7 @@
       delete m.cr; M.putMember(m);
       if (c.st === 'wait') drop(c.id);
     },
-    // 횟수가 달라진 일을 적어 보낸다. k = add 등록 추가 · undo 차감 취소 · conf 서명도 녹음도 없이 확인 · reg 처음 적은 횟수 · del 회원 삭제 · fix 바로 고침 · imp 백업 파일로 바뀜 · crm CRM 의 횟수에 맞춤
+    // 횟수가 달라진 일을 적어 보낸다. k = add 등록 추가 · undo 차감 취소 · conf 서명도 녹음도 없이 확인 · reg 처음 적은 횟수 · del 회원 자료를 지움 · fix 바로 고침 · imp 백업 파일로 바뀜 · crm CRM 의 횟수에 맞춤
     log: function (k, m, o) {
       if (!ready() || !m || m.sample) return;
       var it = Object.assign({ id: U.uid('e'), k: k, mkey: m.id, name: String(m.name || '').slice(0, 30), at: Date.now() }, o), last = q[q.length - 1];
@@ -187,6 +189,7 @@
     // ---- 대표 계정 ----
     all: function () { return (box || []).filter(function (x) { return x.st !== 'cx'; }).sort(function (a, b) { return a.rv - b.rv; }); },   // 요청 모두(답한 것도 두 달 동안 있다). done 이 없으면 승인했어도 그 폰이 아직 고치지 않은 것이다
     heard: function () { return !!box; },
+    owns: function () { return own; },
     decide: function (ids, yes, why) { return tell({ op: 'decide', ids: ids, yes: yes, why: why || '' }); },
     lock: function (on) { return tell({ op: 'lock', on: on }); },
     wipe: function (mk) { return tell({ op: 'wipe', mkey: mk }); },

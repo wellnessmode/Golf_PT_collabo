@@ -169,6 +169,15 @@ function helpers(t) {
     await t.wait(() => /^#\/member\//.test(location.hash) && document.querySelector('[data-act="startFor"]'), null, 8000, '회원 화면');
     return page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
   };
+  // 이 폰에서 다른 계정으로 바꿔 로그인한다. 돌려주는 것 = 앞의 계정
+  t.login = async (u) => { const tok = t.server.issue(u); return page.evaluate((a) => { const was = window.NG.Auth.user(); localStorage.setItem('ngpt_auth', JSON.stringify({ u: a.u, token: a.tok.token, exp: a.tok.exp, at: Date.now() })); window.NG.Auth.load(); return was; }, { u, tok }); };
+  // 회원 자료 지우기: 대표 계정의 설정에서만 된다. 창에 이름을 적고 지운다. see = 창의 글을 받아 볼 함수
+  t.wipeMember = async (mid, see) => {
+    const name = await page.evaluate((id) => window.NG.M.member(id).name, mid);
+    await t.go('#/'); await t.go('#/settings'); await t.act('delPick').click(); await page.waitForSelector('#sheet-root #pq'); await page.fill('#pq', name); await page.locator('#plist [data-act="delMember"][data-id="' + mid + '"]').click();
+    await page.waitForSelector('#dm-name'); if (see) await see(await t.text('#sheet-root')); await page.fill('#dm-name', name); await page.locator('#sheet-root [data-act="delGo"]').click();
+    await t.wait((id) => !window.NG.M.member(id), mid, 8000, '회원 자료 지우기');
+  };
   t.consent = async (mid) => {
     await t.go('#/consent/' + encodeURIComponent(mid));
     await page.waitForSelector('#sign'); await page.locator('#sign').scrollIntoViewIfNeeded();

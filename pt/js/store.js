@@ -111,6 +111,17 @@
     return { no: p.used - uses.length + before, tot: tot };
   };
   M.live = function () { for (var i = 0; i < S.sessions.length; i++) if (S.sessions[i].status === 'live') return S.sessions[i]; return null; };
+  // 회원마다 들어 있는 곳(L.dirOf) { 회원 id: 'on' 유효회원 · 'done' 만료회원 · 'ib' 인바디로 등록만 됨 }
+  M.dirs = function () {
+    var led = {}, ses = {}, o = {};
+    S.ledger.forEach(function (l) { if (l) (led[l.memberId] = led[l.memberId] || []).push(l); });
+    S.sessions.forEach(function (s) { if (s) ses[s.memberId] = 1; });
+    S.members.forEach(function (m) { o[m.id] = L.dirOf(m, led[m.id] || [], ses[m.id]); });
+    return o;
+  };
+  M.dirOf = function (m) { return L.dirOf(m, M.ledgerOf(m.id), S.sessions.some(function (s) { return s.memberId === m.id; })); };
+  // 만료회원 폴더로 옮기거나(on) 도로 꺼낸다. 그만둔 회원이나 잘못 등록한 회원을 지우지 않고 치워 두는 길이다: 기록과 횟수는 그대로다
+  M.setOut = function (m, on) { if (on) m.out = Date.now(); else delete m.out; return M.putMember(m); };
   M.activeMembers = function () { return S.members.filter(function (m) { return !m.archived; }).sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; }); };
 
   M.putMember = function (m) {
@@ -146,9 +157,12 @@
     if (c) l.cq = 'fix_' + c.id;   // 승인을 기다리는 사이에 적은 줄이다: 승인되면 적은 수에 더해진다
     S.ledger.push(l);
     DB.put('ledger', l).catch(function () { });
+    if (type === 'add' && qty > 0) back(mid);
     liveMark(mid);
     return l;
   };
+  // 만료회원 폴더로 옮겨 둔 회원이 새 수업을 하거나 다시 등록했다: 저절로 꺼낸다
+  function back(mid) { var m = M.member(mid); if (m && m.out) M.setOut(m, false); }
   // 고친 수에 들어 있던 수업의 차감(l)이 없어졌다: 취소했다는 줄을 남긴다
   function undo(l) {
     var u = L.undoRow(M.ledgerOf(l.memberId), l, Date.now());
@@ -253,6 +267,7 @@
       aiState: '', confirm: null, unAt: 0, createdAt: now, updatedAt: now
     };
     M.putSession(s);
+    back(mid);
     return s;
   };
   // 이 수업을 하며 참고로 볼 계획(지난번에 세운 것) → { focus, items }. 이 수업이나 더 늦은 수업에서 나온 계획이면 null

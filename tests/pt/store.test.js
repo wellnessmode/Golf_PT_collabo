@@ -462,6 +462,20 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     ok('다시 고치는 수업: 저장할 때는 올리지 않고, 지울 때는 운동일지를 새로 올린다');
   })();
 
+  // ---------- 유효회원과 만료회원 ----------
+  {
+    const was = [S.members, S.sessions, S.ledger], at = Date.now() - 9 * 86400000, row = (id, mid, type, qty) => ({ id, memberId: mid, type, qty, note: '', at }), dir = (id) => M.dirOf(M.member(id));
+    S.members = ['d_on', 'd_end', 'd_ib', 'd_new'].map((id) => ({ id, name: '김회원', createdAt: at })); S.members[2].src = 'inbody'; S.sessions = []; S.ledger = [row('l1', 'd_on', 'add', 10), row('l2', 'd_end', 'add', 10), row('l3', 'd_end', 'prior', -10)];
+    assert.deepStrictEqual(M.dirs(), { d_on: 'on', d_end: 'done', d_ib: 'ib', d_new: 'on' }); S.members.forEach((m) => assert.strictEqual(M.dirOf(m), M.dirs()[m.id], m.id));
+    const led = JSON.stringify(S.ledger); await M.setOut(M.member('d_on'), true); assert.deepStrictEqual([dir('d_on'), M.member('d_on').out > at, JSON.stringify(S.ledger) === led, S.members.length], ['done', true, true, 4], '옮겨도 횟수와 기록은 그대로다');
+    await M.setOut(M.member('d_on'), false); assert.deepStrictEqual([dir('d_on'), 'out' in M.member('d_on')], ['on', false], '도로 꺼낸다');
+    await M.setOut(M.member('d_on'), true); M.addLedger('d_on', 'add', -2, ''); M.addLedger('d_on', 'use', -1, ''); assert.strictEqual(dir('d_on'), 'done', '등록 추가가 아니면 폴더에 그대로 있다'); M.addLedger('d_on', 'add', 10, ''); assert.deepStrictEqual([dir('d_on'), M.member('d_on').out], ['on', undefined], '등록을 추가하면 저절로 나온다');
+    await M.setOut(M.member('d_new'), true); M.startLesson('d_new'); assert.deepStrictEqual([dir('d_new'), M.member('d_new').out], ['on', undefined], '수업을 시작하면 저절로 나온다');
+    M.addLedger('d_end', 'add', 10, ''); assert.strictEqual(dir('d_end'), 'on'); M.addLedger('d_ib', 'add', 10, ''); assert.strictEqual(dir('d_ib'), 'on');
+    [S.members, S.sessions, S.ledger] = was;
+  }
+  ok('유효회원과 만료회원: 모두 진행했거나 옮겨 두면 만료회원, 등록을 추가하거나 수업을 시작하면 저절로 돌아온다. 횟수와 기록은 바뀌지 않는다');
+
   // ---------- startLesson: 빈 목록으로 시작, 지난 계획은 참고로만, prevRecord ----------
   (function () {
     reset();

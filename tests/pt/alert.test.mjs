@@ -4,7 +4,7 @@
 // 이 확인에는 워커의 코드를 쓰지 않는다(node:crypto). 실제 서버로는 아무것도 나가지 않는다.
 import assert from 'node:assert/strict';
 import nc from 'node:crypto';
-import { loadNew, loadBase, loadInner, newSource, fakeBucket, mockFetch, hang, jsonRes, call, firstPtUser, mintPtToken, fakeClock } from './_worker_harness.mjs';
+import { loadNew, loadBase, loadInner, newSource, fakeBucket, mockFetch, hang, jsonRes, call, firstPtUser, ptAccounts, mintPtToken, fakeClock } from './_worker_harness.mjs';
 
 const KEY = 'test-app-key', T0 = Date.UTC(2026, 11, 28, 1, 0, 0), DEV = 'phone-0123456789abcdef', RUN = '9f3c2a1b5d7e8f01';
 const APP = 'https://wellnessmode.github.io/Golf_PT_collabo/pt/', APP2 = 'https://pt.nationalgym.kr/', VAPID = '__meta/pt-vapid.json';
@@ -56,7 +56,7 @@ async function world(o) {
   const W = { clock, B, env, iso: [await loadNew(), await loadNew()], logs: [], push: [], bad: [], sent: [], phones: [], reply: null, zero: T0 };
   console.log = (...a) => { W.logs.push(a.join(' ')); };
   W.tok = await mintPtToken(W.iso[0], env, firstPtUser(newSource()));
-  const net = mockFetch([{ match: 'https://', reply: async (rec) => {
+  const net = mockFetch([...(o.net || []), { match: 'https://', reply: async (rec) => {
     const p = W.phones.find((x) => x.endpoint === rec.url), got = { s: W.s(), phone: W.phones.indexOf(p), head: rec.headers };
     try { got.vapid = vapid(rec); Object.assign(got, JSON.parse(p.open(rec.bytes))); assert.equal(rec.method, 'POST'); } catch (e) { W.bad.push(String((e && e.stack) || e)); }
     W.push.push(got);
@@ -437,7 +437,167 @@ await sim('골프 앱의 길은 그대로: 목록·올리기·받기·지우기�
   const v = await get(W.iso[0], W.env, 'GET', '/__ver'); assert.deepEqual(v.json.push, { v: 1 });
 });
 
-// ───────────────────────── 10. 얼마나 드는가 ─────────────────────────
+// ───────────────────────── 10. 대표에게 온 요청 알리기(own) ─────────────────────────
+// 대표의 폰 하나가 '요청 알림'을 켜 두었고 선생님은 둘이다. 요청은 진짜 /pt-count 로 보낸다. 회원 이름은 지어낸 것이고, 계정 이름은 워커 소스에서 읽는다
+const ACC = ptAccounts(newSource()), B1 = 'boss-phone-0123456789', B2 = 'boss-ipad-0123456789ab', CNT = APP + '#/counts', OWNTOLD = '__meta/own-told.json';
+const who = (s) => String(s).split(ACC.staff[0]).join('김').split(ACC.staff[1]).join('이');
+const boss = (name, fn, o) => sim(name, async (W) => {
+  W.who = {}; for (const [k, u] of [['admin', ACC.admin], ['kim', ACC.staff[0]], ['lee', ACC.staff[1]]]) { const p = u === firstPtUser(newSource()) ? W.tok : mintPtToken(W.iso[0], W.env, u); await W.clock.run(2000); W.who[k] = await p; }
+  // 아무 길로나 보내고, 맡긴 일이 모두 30초 안에 오류 없이 끝나는지도 본다
+  W.hit = async (p, method, path, body, headers, k) => {
+    const pend = [], x = { at: W.clock.now(), done: false };
+    W.iso[k || 0].fetch(new Request('https://worker.example.test' + path, { method, headers: { 'X-PT-Token': W.who[p] || '', 'Content-Type': 'application/json', ...headers }, body: body && typeof body === 'object' && !(body instanceof Uint8Array) ? JSON.stringify(body) : body }), W.env, { waitUntil: (j) => { pend.push(j); } }).then(async (r) => {
+      x.status = r.status; x.text = await r.text(); try { x.json = JSON.parse(x.text); } catch (e) { } x.took = W.clock.now() - x.at;
+      await Promise.all(pend); x.done = true; assert.ok(W.clock.now() - x.at <= 30000, '30초를 넘김');
+    }).catch((e) => { W.bad.push(path + ': ' + ((e && e.stack) || e)); });
+    await W.clock.settle(); return x;
+  };
+  W.ask = (p, id, more, k) => W.hit(p, 'POST', '/pt-count', { op: 'ask', id, mkey: 'm_' + id, name: '홍길동', was: { t: 30, u: 14 }, to: { t: 40, u: 21 }, why: '종이 일지와 맞춤', at: W.clock.now(), ...more }, {}, k);
+  W.poll = (p, ids, k) => W.hit(p, 'GET', '/pt-count?ids=' + ids, undefined, {}, k);
+  W.decide = (ids, yes) => W.hit('admin', 'POST', '/pt-count', { op: 'decide', ids, yes });
+  W.on = (dev, host, f) => W.join(host || 'web.push.apple.com', { own: 1, t: W.who.admin, dev: dev || B1, os: 'ios', ...f });
+  W.rang = () => W.push.map((p) => [p.s, who(p.notification.title), !!p.notification.silent]);   // [몇 초에, 제목, 소리 없이?]
+  W.t0 = W.clock.now(); await W.send('key');
+  if (!(o && o.none)) { W.boss = await W.on(); assert.deepEqual([W.boss.r.status, W.boss.r.json], [200, { ok: 1, last: null }]); }
+  await W.clock.run(5000); W.mark(); await fn(W);
+}, { bare: true, ...o });
+const ownKeys = (W) => W.B.keys('__live/own/').map((k) => k.slice(11));
+
+await boss('own: 등록과 시험은 대표 계정만 된다. 지우기는 그 기기에 로그인한 누구나. 녹음 알림의 등록과는 따로다', async (W) => {
+  const rec = W.B.json('__live/own/' + B1); assert.deepEqual([ownKeys(W), rec], [[B1], { ep: W.boss.endpoint, p256dh: W.boss.sub.keys.p256dh, auth: W.boss.sub.keys.auth, app: APP, os: 'ios', at: new Date(W.t0).toISOString() }]);
+  for (const p of ['kim', 'lee']) {
+    const a = await W.on('trainer-phone-0123456789', '', { t: W.who[p] }); assert.deepEqual([a.r.status, a.r.json], [403, { error: 'forbidden' }]);
+    const b = await W.send('test', { own: 1, t: W.who[p], dev: B1, wait: 0 }); assert.equal(b.status, 403);
+  }
+  assert.deepEqual([ownKeys(W), W.push.length], [[B1], 0]);
+  // 같은 폰이 녹음 알림도 켰다: 하나를 꺼도 다른 하나는 남는다
+  await W.join('web.push.apple.com', { t: W.who.admin, dev: B1 }); assert.equal(W.B.keys('__live/sub/').length, 1);
+  assert.deepEqual((await W.send('unsub', { t: W.who.admin, dev: B1 })).json, { ok: 1 }); assert.deepEqual([W.B.keys('__live/sub/').length, ownKeys(W)], [0, [B1]]);
+  await W.clock.run(1500); await W.join('web.push.apple.com', { t: W.who.admin, dev: B1 }); assert.deepEqual((await W.send('unsub', { own: 1, t: W.who.kim, dev: B1 })).json, { ok: 1 }, '대표가 잠깐 로그인했던 선생님 폰'); assert.deepEqual([W.B.keys('__live/sub/').length, ownKeys(W)], [1, []]);
+  for (const own of [true, '1', 2, {}]) { await W.clock.run(1500); await W.join('web.push.apple.com', { t: W.who.kim, own }); } assert.equal(ownKeys(W).length, 0);
+  assert.deepEqual(W.lines().filter((l) => /^own/.test(l.op)).map((l) => l.op.slice(4) + l.st).join(), 'sub200,sub403,test403,sub403,test403,unsub200', '로그에 요청 알림의 일이라고 남는다');
+});
+await boss('own test: 요청이 오면 어떻게 보이는지 그대로. 등록이 없으면 없다고 답한다', async (W) => {
+  const a = await W.send('test', { own: 1, t: W.who.admin, dev: B1, wait: 0 });
+  assert.deepEqual([a.json, W.push[0].notification, W.push[0].kind, W.push[0].head.topic], [{ ok: 1, st: 201 }, { title: '시험 알림입니다', body: '선생님이 횟수 승인을 요청하면 이렇게 알려 드립니다.', navigate: CNT, tag: 'own-test', lang: 'ko' }, 'test', 'own-test']);
+  W.mark(); await W.send('test', { own: 1, t: W.who.admin, dev: B1, wait: 5 }); await W.to(4.9); assert.equal(W.push.length, 0); await W.to(6); assert.deepEqual(W.got(), [['test', 5]]);
+  assert.deepEqual((await W.send('test', { own: 1, t: W.who.admin, dev: B2, wait: 0 })).json, { ok: 0, st: 0, sub: false });
+  await W.clock.run(2000); assert.deepEqual((await W.on(B1)).r.json.last, { st: 201, at: W.t0 + 10000, kind: 'test' }, '마지막 결과를 알려 준다');
+});
+await boss('요청이 오면 대표의 모든 기기에 바로 알린다. 선생님의 답은 기다리게 하지 않고, 회원 이름은 넣지 않는다', async (W) => {
+  await W.on(B2, 'fcm.googleapis.com', { app: APP2 }); await W.join('fcm.googleapis.com', { t: W.who.lee, dev: 'trainer-phone-0123456789' }); W.mark();
+  const r = await W.ask('kim', 'l_1'); assert.deepEqual([r.status, r.took, r.json.req.map((x) => x.st), 'own' in r.json], [200, 0, ['wait'], false]); await W.to(30);
+  assert.deepEqual(W.push.map((p) => [p.phone, p.s]).sort(), [[0, 0], [1, 0]], '녹음 알림만 켠 선생님 폰으로는 가지 않는다');
+  for (const p of W.push) {
+    const { authorization, ...head } = p.head; assert.deepEqual(head, { ttl: '172800', urgency: 'high', topic: 'own-cnt', 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream' });
+    assert.deepEqual([p.web_push, p.kind, { ...p.notification, body: who(p.notification.body) }], [8030, 'cnt', { title: '횟수 승인 요청', body: '김 선생님이 요청했습니다. 누르면 승인 화면이 열립니다.', navigate: (p.phone ? APP2 : APP) + '#/counts', tag: 'own-cnt', lang: 'ko' }]);
+    assert.ok(!/홍길동|종이 일지/.test(JSON.stringify(p.notification)));
+  }
+  assert.ok(!/홍길동|종이 일지/.test(W.logs.join()));
+});
+await boss('같은 요청을 다시 보내면(답을 못 받은 폰) 다시 알리지 않는다. 바로 승인되는 요청과 받지 않은 요청도 알리지 않는다', async (W) => {
+  await W.ask('kim', 'l_1'); await W.to(400); await W.ask('kim', 'l_1'); await W.ask('kim', 'l_1', {}, 1); await W.to(800); assert.equal(W.push.length, 1);
+  await W.ask('admin', 'l_2'); await W.ask('kim', 'l_3', { why: '' }); await W.hit('kim', 'POST', '/pt-count', { op: 'log', items: [{ id: 'a_1', k: 'add', mkey: 'm_1', name: '홍길동', at: W.clock.now(), q: 10 }] }); await W.to(1200); assert.equal(W.push.length, 1);
+  await W.hit('admin', 'POST', '/pt-count', { op: 'lock', on: false }); await W.to(1210); await W.ask('kim', 'l_4'); await W.to(1300); assert.equal(W.push.length, 1, '잠금을 풀어 두었으면 물을 것이 없다');
+});
+await boss('여럿을 이어서 보내면 첫 것만 소리를 내고, 5분 안에 또 온 것은 소리 없이 몇 건인지만 바꾼다', async (W) => {
+  await W.ask('kim', 'l_1'); await W.to(60); await W.ask('kim', 'l_2'); await W.to(120); await W.ask('lee', 'l_3', {}, 1); await W.to(290); await W.ask('kim', 'l_4'); await W.to(310); await W.ask('kim', 'l_5'); await W.to(400);
+  assert.deepEqual(W.rang(), [[0, '횟수 승인 요청', false], [60, '횟수 승인 요청 2건', true], [120, '횟수 승인 요청 3건', true], [290, '횟수 승인 요청 4건', true], [310, '횟수 승인 요청 5건', false]]);
+  assert.deepEqual([W.push.map((p) => p.head.topic), new Set(W.push.map((p) => p.notification.tag)).size, who(W.push[2].notification.body).slice(0, 1)], [['own-cnt', 'own-cnt-q', 'own-cnt-q', 'own-cnt-q', 'own-cnt'], 1, '이'], '꺼져 있던 폰이 켜지면 소리 나는 것도 함께 받는다(Topic 이 다르다). 화면에서는 하나로 바뀐다(tag 가 같다)');
+});
+await boss('앞의 요청에 답했거나 그 사이에 앱을 열어 보았으면 다음 요청은 다시 소리를 낸다', async (W) => {
+  await W.ask('kim', 'l_1'); await W.to(20); await W.decide(['l_1'], true); await W.to(40); await W.ask('kim', 'l_2'); await W.to(50);
+  await W.send('sub', { own: 1, t: W.who.admin, dev: B1, sub: W.boss.sub, app: APP }); await W.to(60); await W.ask('lee', 'l_3'); await W.to(70); await W.ask('lee', 'l_4'); await W.to(100);
+  assert.deepEqual(W.rang(), [[0, '횟수 승인 요청', false], [40, '횟수 승인 요청', false], [60, '횟수 승인 요청 2건', false], [70, '횟수 승인 요청 3건', false]], '앱을 연 뒤로 소리 나는 알림이 다시 갔는지는 5분이 지날 때까지 새로 세지 않는다');
+});
+await boss('첫 알림이 그 기기에 가지 못했으면 다음 것은 소리를 낸다. 간 기기에는 소리 없이', async (W) => {
+  await W.on(B2, 'fcm.googleapis.com'); await W.clock.run(5000); W.mark(); W.reply = (rec) => new Response('', { status: rec.url === W.boss.endpoint ? 500 : 201 });
+  await W.ask('kim', 'l_1'); await W.to(30); assert.deepEqual(W.push.map((p) => [p.s, p.phone]).sort((x, y) => x[0] - y[0] || x[1] - y[1]), [[0, 0], [0, 1], [2, 0], [8, 0]], '안 되는 기기만 두 번 더'); W.reply = null;
+  await W.ask('kim', 'l_2'); await W.to(60); assert.deepEqual(W.push.slice(4).map((p) => [p.phone, !!p.notification.silent]).sort(), [[0, false], [1, true]]);
+});
+for (const [name, bad] of [['5xx', () => new Response('', { status: 503 })], ['429', () => new Response('', { status: 429 })], ['연결 실패', () => { throw new TypeError('fetch failed'); }]]) await boss('알림 서버가 잠깐 안 되면(' + name + ') 다시 보낸다', async (W) => {
+  W.reply = (rec, n) => (n === 1 ? bad() : new Response('', { status: 201 })); await W.ask('kim', 'l_1'); await W.to(60); assert.deepEqual(W.got(), [['cnt', 0], ['cnt', 2]]);
+});
+await boss('알림 서버가 답하지 않아도 30초 안에 그치고, 요청은 이미 받아 두었다', async (W) => {
+  W.reply = hang; const r = await W.ask('kim', 'l_1'); assert.deepEqual([r.status, r.took], [200, 0]); await W.to(60); assert.ok(W.push.length >= 2 && W.push.length <= 3 && r.done, String(W.push.length)); assert.equal((await W.poll('admin', '')).json.req.length, 1);
+});
+await boss('폰이 더는 받지 않으면(410) 그 등록만 지운다. 400 은 다시 보내지 않고 등록은 둔다', async (W) => {
+  await W.on(B2, 'fcm.googleapis.com'); W.mark(); W.reply = (rec) => new Response('', { status: rec.url === W.boss.endpoint ? 410 : 400 }); await W.ask('kim', 'l_1'); await W.to(60);
+  assert.deepEqual([W.push.length, ownKeys(W), W.B.json('__live/ol/' + B1).st], [2, [B2], 410]);
+  W.reply = null; await W.to(400); await W.ask('kim', 'l_2'); await W.to(420); assert.deepEqual(W.push.slice(2).map((p) => p.phone), [1]);
+});
+await boss('저장소가 말썽이어도 선생님의 요청은 그대로 받는다', async (W) => {
+  W.B.fail = (what, key) => (/__live\/own/.test(String(key)) ? 'down' : ''); const r = await W.ask('kim', 'l_1'); await W.to(20); assert.deepEqual([r.status, r.json.req[0].st, W.push.length], [200, 'wait', 0]);
+  const a = await W.poll('admin', ''); await W.to(30); assert.deepEqual([a.status, a.json.req.length, 'own' in a.json], [200, 1, false], '몇 대인지 모르면 말하지 않는다'); W.B.fail = null;
+});
+await boss('알림을 켠 기기가 없으면 보낼 곳이 없다. 요청은 예전처럼 앱에서 본다', async (W) => {
+  const r = await W.ask('kim', 'l_1'); await W.to(30); assert.deepEqual([r.status, W.push.length, W.B.keys('__live/').length], [200, 0, 0]); assert.equal((await W.poll('admin', '')).json.own, 0);
+}, { none: 1 });
+await boss('대표에게는 알림을 받는 기기가 몇 대인지 알려 준다. 선생님에게는 말하지 않는다', async (W) => {
+  assert.equal((await W.poll('admin', '')).json.own, 1); await W.on(B2, 'fcm.googleapis.com'); assert.equal((await W.poll('admin', '')).json.own, 2); assert.ok(!('own' in (await W.poll('kim', 'l_1')).json));
+});
+await boss('답하지 않은 요청은 하루가 지나 선생님 폰이 물을 때 한 번 더 알린다. 하루에 한 번까지', async (W) => {
+  const H = 3600; await W.ask('kim', 'l_1'); await W.to(5 * H); await W.ask('lee', 'l_2'); await W.to(5 * H + 10); W.push.length = 0;
+  await W.to(23 * H); await W.poll('kim', 'l_1'); await W.to(24.5 * H); await W.poll('kim', 'l_1'); await W.to(24.6 * H); assert.equal(W.push.length, 0, '마지막으로 알린 지 하루가 안 됐다');
+  await W.to(29.5 * H); await Promise.all([W.poll('kim', 'l_1'), W.poll('lee', 'l_2', 1), W.poll('lee', 'l_2', 1)]); await W.to(29.6 * H);
+  assert.deepEqual([W.rang(), W.push[0].notification.body], [[[29.5 * H, '횟수 승인 요청 2건', false]], '하루 넘게 답을 기다리는 요청이 있습니다. 누르면 승인 화면이 열립니다.'], '여러 폰이 함께 물어도 한 번');
+  await W.to(53 * H); await W.poll('kim', 'l_1'); await W.to(53.1 * H); assert.equal(W.push.length, 1); await W.poll('admin', ''); await W.to(54 * H); await W.poll('kim', 'l_1'); await W.to(54.1 * H); assert.equal(W.push.length, 2, '다음 날 한 번 더');
+  await W.decide(['l_1', 'l_2'], true); await W.to(90 * H); await W.poll('kim', 'l_1'); await W.to(90.1 * H); assert.equal(W.push.length, 2, '답했으면 그친다');
+});
+await boss('요청을 거두면 다시 알리지 않는다. 저절로 지나간 하루만으로는(폰이 묻지 않으면) 알리지 않는다', async (W) => {
+  await W.ask('kim', 'l_1'); await W.to(10); await W.hit('kim', 'POST', '/pt-count', { op: 'cancel', id: 'l_1' }); await W.to(DAY * 2); await W.poll('kim', 'l_1'); await W.cron(); await W.to(DAY * 2 + 60); assert.equal(W.push.length, 1);
+});
+await boss('등록은 앱을 오래 열지 않아도 지우지 않고, 열 대가 넘으면 가장 오래된 것부터 지운다', async (W) => {
+  await W.to(DAY * 28); await W.ask('kim', 'l_1'); await W.to(DAY * 28 + 30); assert.equal(W.push.length, 1);
+  for (let i = 0; i < 11; i++) { await W.on('boss-many-0123456789-' + i, 'fcm.googleapis.com'); await W.clock.run(3000); } assert.deepEqual(ownKeys(W), ['10', ...'123456789'].map((i) => 'boss-many-0123456789-' + i).sort()); assert.equal(W.B.json('__live/ol/' + B1), null);
+  await W.to(DAY * 400); await W.cron(); assert.equal(ownKeys(W).length, 10);
+});
+await boss('등록과 결과는 밖에서 읽거나 지울 수 없고, 목록에도 보이지 않는다', async (W) => {
+  await W.ask('kim', 'l_1'); await W.to(10); const H = { 'X-API-Key': KEY, 'Content-Type': 'application/json' }, w = W.iso[0], env = { ...W.env, ADMIN_KEY: 'admin-key-for-test' };
+  await W.B.put(OWNTOLD, '{}');
+  for (const k of ['__live/own/' + B1, '__live/ol/' + B1, OWNTOLD]) { assert.ok(W.B._store.has(k)); for (const m of ['GET', 'HEAD', 'PUT', 'DELETE']) assert.ok((await get(w, W.env, m, '/' + k, H, m === 'PUT' ? '{}' : undefined)).status >= 400, m + ' ' + k); assert.ok(W.B._store.has(k)); }
+  for (const [e, h] of [[W.env, H], [env, { 'X-Admin-Key': 'admin-key-for-test' }]]) { const l = await get(w, e, 'GET', '/__list', h); assert.equal(l.status, 200); assert.ok(l.text.indexOf(B1) === -1 && l.text.indexOf('__live') === -1); }
+});
+
+// 돈이나 열쇠 문제: 대표만 고칠 수 있다
+const AIURL = 'https://api.anthropic.com/v1/messages', STTURL = 'https://openrouter.ai/', GROQURL = 'https://api.groq.com/';
+const bill = { ai: null, stt: null, groq: null }, noAi = (type, message, st) => () => jsonRes({ type: 'error', error: { type, message } }, st);
+const EMPTY = noAi('invalid_request_error', 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.', 400), SPENT = noAi('invalid_request_error', 'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.', 400);
+const NET = { env: { ANTHROPIC_API_KEY: 'test-ai-key', OPENROUTER_API_KEY: 'test-or-key', GROQ_API_KEY: 'test-groq-key' }, net: [{ match: AIURL, reply: () => bill.ai() }, { match: STTURL, reply: () => bill.stt() }, { match: GROQURL, reply: () => bill.groq() }] };
+const GOOD = { ai: () => jsonRes({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 5, output_tokens: 5 } }), stt: () => jsonRes({ text: '스쿼트 열 개', usage: { seconds: 60, cost: 0.002 } }), groq: () => jsonRes({ text: '스쿼트 열 개', duration: 60, segments: [{ start: 0, end: 5, text: '스쿼트 열 개', no_speech_prob: 0.01, avg_logprob: -0.2, compression_ratio: 1.1 }] }) };
+const money = (name, fn) => boss(name, async (W) => {
+  Object.assign(bill, GOOD); const model = (await get(W.iso[0], W.env, 'GET', '/__ver')).json.claude.models[0], wav = new Uint8Array(4000); wav.set([0x52, 0x49, 0x46, 0x46, 0x10, 0x27, 0, 0, 0x57, 0x41, 0x56, 0x45]);
+  W.ai = async (more, k) => { const r = await W.hit('kim', 'POST', '/claude', { model, max_tokens: 100, system: '수업', messages: [{ role: 'user', content: '정리' }], ...more }, { 'X-API-Key': KEY }, k); await W.clock.run(1000); return r; };
+  W.stt = async () => { const r = await W.hit('kim', 'POST', '/stt?app=pt&v=2&eng=v5', wav, { 'X-API-Key': KEY, 'Content-Type': 'audio/wav' }); await W.clock.run(1000); return r; };
+  W.mark(); await fn(W);
+}, NET);
+await money('AI 잔액이 떨어지면 대표에게 알린다. 같은 까닭은 반나절에 한 번. 선생님이 받는 답은 그대로다', async (W) => {
+  assert.equal((await W.ai()).status, 200); assert.equal(W.push.length, 0); bill.ai = EMPTY;
+  const r = await W.ai(); assert.deepEqual([r.status, /credit balance is too low/.test(r.text), r.took], [400, true, 0]);
+  assert.deepEqual([W.push.length, W.push[0].notification, W.push[0].kind], [1, { title: 'AI 사용료 잔액이 부족합니다', body: 'Claude Console 의 Billing 화면에서 충전해 주세요. 그때까지 수업 일지를 AI가 정리하지 못합니다.', navigate: APP + '#/settings', tag: 'own-ai', lang: 'ko' }, 'ai']);
+  await W.ai({}, 1); await W.to(3600 * 11); await W.ai(); assert.equal(W.push.length, 1); await W.to(3600 * 12.1); await W.ai(); assert.equal(W.push.length, 2);
+  bill.ai = SPENT; await W.ai(); assert.deepEqual([W.push.length, W.push[2].notification.title, W.push[2].notification.body.split('.')[0]], [3, 'AI 사용료 한도를 다 썼습니다', 'Claude Console 에서 이번 달 한도를 올려 주세요'], '다른 까닭이면 바로');
+  bill.ai = noAi('authentication_error', 'invalid x-api-key', 401); await W.ai(); assert.deepEqual([W.push.length, W.push[3].notification.title], [4, 'AI 열쇠가 맞지 않습니다']);
+});
+await money('대표가 고칠 수 없는 AI 오류(붐빔, 형식, 서버 고장, 연결 실패)는 알리지 않는다. 흘려보내는 길의 거절은 알린다', async (W) => {
+  for (const [a, b, st] of [['overloaded_error', 'Overloaded', 529], ['rate_limit_error', 'This request would exceed your organization rate limit', 429], ['invalid_request_error', 'messages: at least one message is required', 400], ['api_error', 'Internal server error', 500], ['permission_error', 'no access', 403]]) { bill.ai = noAi(a, b, st); assert.equal((await W.ai()).status, st); }
+  bill.ai = () => { throw new TypeError('fetch failed'); }; assert.equal((await W.ai()).status, 502); await W.to(60); assert.deepEqual([W.push.length, W.B.json(OWNTOLD)], [0, null]);
+  bill.ai = SPENT; assert.equal((await W.ai({ stream: true })).status, 400); assert.equal(W.push.length, 1);
+});
+await money('받아쓰기 잔액·한도·열쇠 문제를 대표에게 알린다. 까닭 모를 실패는 알리지 않는다', async (W) => {
+  const no = (message, st) => () => jsonRes({ error: { message, code: st } }, st), at = async (m) => { await W.to(60 * m); await W.stt(); }, last = () => { const n = W.push[W.push.length - 1].notification; return [n.title, n.body]; };
+  assert.equal((await W.stt()).status, 200); bill.stt = no('Insufficient credits', 402); const r = await W.stt(); assert.deepEqual([r.status, r.json.engine], [200, 'whisper-large-v3']);
+  assert.deepEqual([W.push.length, W.push[0].notification, W.push[0].kind], [1, { title: '받아쓰기 잔액이 떨어졌습니다', body: 'OpenRouter 를 충전해 주세요. 그때까지 예비 엔진으로 받아씁니다.', navigate: APP + '#/settings', tag: 'own-stt', lang: 'ko' }, 'stt']);
+  await at(20); await at(60); assert.equal(W.push.length, 1, '같은 까닭'); bill.stt = no('Key limit exceeded (monthly limit)', 403); await at(80); assert.deepEqual([W.push.length, last()], [2, ['받아쓰기 한도를 다 썼습니다', 'OpenRouter 의 API Keys 에서 열쇠의 한도를 올려 주세요. 그때까지 예비 엔진으로 받아씁니다.']]);
+  bill.stt = no('User not found.', 401); bill.groq = no('down', 500); await at(100); assert.deepEqual([W.push.length, last()], [3, ['받아쓰기 열쇠가 맞지 않습니다', '저장 서버의 OPENROUTER_API_KEY 값을 확인해 주세요. 그때까지 받아쓰지 못합니다.']]);
+  Object.assign(bill, GOOD); await at(120); bill.stt = no('down', 500); for (const m of [130, 145, 160, 200]) await at(m); assert.equal(W.push.length, 3); await W.clock.run(20000);
+});
+await money('알린 표시는 어느 기기에든 갔을 때만 남는다. 하나도 못 갔으면 다음 실패 때 다시 알린다', async (W) => {
+  bill.ai = EMPTY; W.reply = () => new Response('', { status: 500 }); await W.ai(); await W.to(30); assert.deepEqual([W.push.length, W.B.json(OWNTOLD)], [3, {}]); W.reply = null; await W.ai(); await W.to(60); assert.deepEqual([W.push.length, Object.keys(W.B.json(OWNTOLD))], [4, ['own-ai']]);
+  await W.send('unsub', { own: 1, t: W.who.admin, dev: B1 }); bill.ai = SPENT; const n = W.B.ops.a; await W.ai(); await W.to(90); assert.deepEqual([W.push.length, W.B.json(OWNTOLD)['own-ai'].why], [4, 'q'], '받을 기기가 없으면 적지 않는다'); assert.ok(W.B.ops.a - n <= 4);
+});
+
+// ───────────────────────── 11. 얼마나 드는가 ─────────────────────────
 await sim('50분 수업 한 번에 드는 요청과 저장소 횟수: 무료로 쓰는 양의 한참 안쪽', async (W) => {
   let q = 0, n = 0, reqs = 0; const go = async (op, f) => { reqs++; await W.send(op, { run: RUN, ...f }, reqs % 2); };
   for (let s = 0; s < 3000; s += 10) {

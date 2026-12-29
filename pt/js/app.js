@@ -211,8 +211,15 @@
     if (!same) ui.cntAns = {};
     switch (r.name) {
       case 'home': html = V.home(); if (!same && NG.IB.on()) NG.IB.fetch(false); break;
-      case 'members': html = V.members(); break;
-      case 'member': m = M.member(r.id); html = m ? V.member(m) : V.notFound(); if (m && !same) { crmPull(m.id, false); if (NG.IB.on()) NG.IB.fetch(false); } break;
+      case 'members':
+        if (r.id && !(r.id !== 'on' && V.DIRS[r.id])) r = { name: 'members', id: '', sub: '' };
+        if (!same && r.id && cur.name === 'members') ui.dq = '';   // 폴더를 새로 열었다
+        html = V.members(r.id); break;
+      case 'member':
+        // 어느 목록이나 폴더에서 열었는지 기억해 두고 뒤로 가기에 쓴다
+        if (cur.name === 'members') ui.mfrom = { id: r.id, dir: cur.id };
+        else if (/^(home|log|settings)$/.test(cur.name)) ui.mfrom = null;
+        m = M.member(r.id); html = m ? V.member(m) : V.notFound(); if (m && !same) { crmPull(m.id, false); if (NG.IB.on()) NG.IB.fetch(false); } break;
       case 'lesson': s = M.session(r.id); if (s && s.status !== 'live') { location.replace('#/review/' + s.id); return; } html = s ? V.lesson(s) : V.notFound(); break;
       case 'review': s = M.session(r.id); if (s && s.status === 'live') { location.replace('#/lesson/' + s.id); return; } html = s ? V.review(s) : V.notFound(); break;
       case 'log': html = V.log(); break;
@@ -451,11 +458,16 @@
   };
 
   // ---------- 회원 ----------
-  I.q = function (el) { ui.q = el.value; var b = $('mlist'); if (b) b.innerHTML = V.memberListHtml(ui.q, '', ui.mf); };
-  A.mf = function (el) { ui.mf = el.getAttribute('data-v') || 'all'; render(true); };
+  I.q = function (el) { var b = $('mlist'), d = cur.id; ui[d ? 'dq' : 'q'] = el.value; if (b) b.innerHTML = V.memberListHtml(el.value, '', d, !!d); };
   A.ibf = function (el) { ui.ibf = el.getAttribute('data-v') || 'weight'; render(true); };
-  I.ibq = function (el) { var b = $('iblist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'ibAssign'); };
-  I.pq = function (el) { var b = $('plist'); if (b) b.innerHTML = V.memberListHtml(el.value, 'startFor'); };
+  // 회원을 고르는 창(수업 시작 · 인바디 넣기 · 지우기)의 목록: 처음에는 유효회원이 나오고, 폴더를 누르면 그 자리에서 그 안의 회원으로 바뀐다. 이름을 적으면 모두에서 찾는다
+  function pickList(act) {
+    ui.pk = { act: act, dir: '' };
+    return '<label class="fld"><span>회원 검색</span><input type="search" id="pq" data-inp="pq" placeholder="이름 또는 초성" autocomplete="off"></label><div id="plist">' + V.memberListHtml('', act) + '</div>';
+  }
+  function pickDraw() { var b = $('plist'); if (b) b.innerHTML = V.memberListHtml(val('pq'), ui.pk.act, ui.pk.dir); }
+  I.pq = function () { pickDraw(); };
+  A.pdir = function (el) { var v = el.getAttribute('data-v'); ui.pk.dir = ui.pk.dir === v ? '' : v; pickDraw(); };
   A.memberForm = function (el) {
     var id = el.getAttribute('data-id'), m = id ? M.member(id) : null, p = m ? M.pack(id) : null;
     var body = fld('이름', '<input id="mf-name" type="text" maxlength="20" autocomplete="off" placeholder="회원 이름" value="' + esc(m ? m.name : '') + '">') +
@@ -504,17 +516,38 @@
     if (NG.Live.trashLeft() && g.navigator && navigator.onLine === false) toast('이 기기에서는 삭제했습니다. 저장 서버의 운동일지와 사진·영상은 인터넷이 연결되면 앱이 이어서 지웁니다.', 'warn', 7000);
     else toast('삭제했습니다.');
   }
+  function inLesson(m) { var lv = M.live(), on = !!lv && lv.memberId === m.id; if (on) toast('이 회원의 수업이 진행 중입니다. 먼저 종료하세요.', 'warn'); return on; }
+  // 만료회원 폴더로 옮기기와 도로 꺼내기. 선생님은 회원을 지울 수 없고, 그만둔 회원과 잘못 등록한 회원은 여기로 치운다
+  A.memberOut = function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!m || inLesson(m)) return;
+    M.setOut(m, true); toast(m.name + ' 회원을 만료회원 폴더로 옮겼습니다. 수업 기록과 횟수는 그대로 있습니다.', '', 4500); render(true);
+  };
+  A.memberIn = function (el) {
+    var m = M.member(el.getAttribute('data-id')); if (!m) return;
+    M.setOut(m, false); toast(m.name + ' 회원을 유효회원으로 옮겼습니다.'); render(true);
+  };
+  // 방금 한 차감으로 등록한 횟수를 다 썼으면 덧붙일 말
+  function endWord(s) { var p = M.pack(s.memberId); return p.total > 0 && p.remain === 0 ? ' 등록한 ' + p.total + '회를 모두 진행해 만료회원 폴더로 옮겼습니다.' : ''; }
+  // 회원 자료 지우기: 회원이 자기 자료를 지워 달라고 할 때 쓰는 하나뿐인 길이다. 대표 계정에서만 되고(설정), 이름을 적어야 지운다
+  A.delPick = function () {
+    if (!NG.Auth.isAdmin()) return;
+    openSheet('delpick', '지울 회원 고르기', '<p class="sub">이 폰에 있는 회원만 나옵니다.</p>' + pickList('delMember'), '', { full: true });
+  };
   A.delMember = function (el) {
-    var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
-    var live = M.live();
-    if (live && live.memberId === id) { toast('이 회원의 수업이 진행 중입니다. 먼저 종료하세요.', 'warn'); return; }
-    confirmSheet('회원 삭제', m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다.' + (m.rid || M.sessionsOf(id).some(function (s) { return NG.Live.mediaKeys(s).length; }) ? ' 저장 서버에 올린 운동일지와 사진·영상도 지웁니다.' : '') + ' 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다. 다른 선생님 폰과 인바디 상자(최근 60일)에 있는 측정값은 그대로 남습니다.' : '') +
-      (M.sessionsOf(id).some(function (s) { return s.status === 'done'; }) ? ' 따로 보낸 리포트 링크(기간 리포트 등)는 내용이 링크 안에 들어 있어 지울 수 없습니다.' : ''), '삭제', function () {
-      if (NG.IB) NG.IB.dropMember(m);
-      NG.Cnt.cancel(m);
-      if (M.ledgerOf(id).length || M.sessionsOf(id).length) NG.Cnt.log('del', m, { was: NG.Cnt.now(id) });
-      return M.deleteMember(id).then(function () { if (Nat) Nat.sweep(); deleted(); go('#/members'); });
-    }, true);
+    var id = el.getAttribute('data-id'), m = M.member(id); if (!m || !NG.Auth.isAdmin() || inLesson(m)) return;
+    openSheet('delm', '회원 자료 지우기', '<p class="sub">' + esc(m.name + ' 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다.' + (m.rid || M.sessionsOf(id).some(function (s) { return NG.Live.mediaKeys(s).length; }) ? ' 저장 서버에 올린 운동일지와 사진·영상도 지웁니다.' : '') + ' 되돌릴 수 없습니다.' + (NG.IB && NG.IB.on() ? ' 이 사람의 인바디가 다시 들어와도 회원으로 자동 등록하지 않고 대기함에 둡니다. 다른 선생님 폰과 인바디 상자(최근 60일)에 있는 측정값은 그대로 남습니다.' : '') +
+      (M.sessionsOf(id).some(function (s) { return s.status === 'done'; }) ? ' 따로 보낸 리포트 링크(기간 리포트 등)는 내용이 링크 안에 들어 있어 지울 수 없습니다.' : '')) + '</p>' +
+      fld('지우려면 회원 이름을 그대로 적으세요', '<input id="dm-name" type="text" maxlength="20" autocomplete="off" placeholder="' + esc(m.name) + '">'),
+      '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn danger" data-act="delGo" data-id="' + esc(id) + '">지우기</button>');
+  };
+  A.delGo = function (el) {
+    var id = el.getAttribute('data-id'), m = M.member(id); if (!m || !NG.Auth.isAdmin() || inLesson(m)) return;
+    if (U.norm(val('dm-name')) !== U.norm(m.name)) { toast('적은 이름이 회원 이름과 다릅니다. 지우지 않았습니다.', 'warn', 4000); return; }
+    closeSheet();
+    if (NG.IB) NG.IB.dropMember(m);
+    NG.Cnt.cancel(m);
+    if (M.ledgerOf(id).length || M.sessionsOf(id).length) NG.Cnt.log('del', m, { was: NG.Cnt.now(id) });
+    return M.deleteMember(id).then(function () { if (Nat) Nat.sweep(); deleted(); render(true); });
   };
 
   // 등록 추가: 결제한 횟수를 전체에 더한다. 적어 둔 수가 틀린 것은 '횟수 고치기'로 바로잡는다
@@ -529,9 +562,11 @@
   A.ledgerSave = function (el) {
     var id = el.getAttribute('data-id'), q = parseInt(val('lf-qty'), 10) || 0;
     if (q <= 0 || q > 500) { toast('횟수를 1 이상으로 입력하세요.', 'warn'); return; }
+    var m = M.member(id), was = m && M.dirOf(m);
     M.addLedger(id, 'add', q, val('lf-note') || 'PT ' + q + '회 등록');
-    NG.Cnt.log('add', M.member(id), { q: q, why: val('lf-note'), to: NG.Cnt.now(id) });
-    closeSheet(); toast('저장했습니다.'); render(true);
+    NG.Cnt.log('add', m, { q: q, why: val('lf-note'), to: NG.Cnt.now(id) });
+    var moved = was && was !== 'on' && M.dirOf(m) === 'on';   // 만료회원이 재등록했거나, 인바디로 등록만 된 사람이 PT 를 등록했다
+    closeSheet(); toast('저장했습니다.' + (moved ? ' ' + m.name + ' 회원을 유효회원으로 옮겼습니다.' : ''), '', moved ? 4500 : 0); render(true);
   };
 
   // 횟수 고치기: 이미 등록된 회원의 전체 등록 횟수와 진행한 회차를 맞는 수로 바꾼다(회원을 지우고 다시 만들지 않아도 된다).
@@ -656,7 +691,7 @@
     ui.cntLog = []; ui.cntSt = '';
     await NG.Cnt.sync();
     if (cur.name !== 'counts') return;
-    if (NG.Cnt.heard()) return A.cntMore();
+    if (NG.Cnt.heard()) { al('cntSeen'); return A.cntMore(); }
     ui.cntSt = 'fail'; render(true);
   }
   A.cntAgain = function () { var p = cntOpen(); render(true); return p; };
@@ -742,7 +777,7 @@
     var k = el.getAttribute('data-v'), it = NG.IB.item(k); if (!it) return;
     ui.ibK = k;
     var who = (it.who && it.who.name) || '이름 없음';
-    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">넣을 회원을 고르거나, 회원으로 새로 등록합니다.</p><button class="btn tonal wide" data-act="ibReg" data-v="' + esc(k) + '">' + esc(who) + ' 회원으로 새로 등록</button><label class="fld"><span>회원 검색</span><input type="search" data-inp="ibq" placeholder="이름 또는 초성" autocomplete="off"></label><div class="rows" id="iblist">' + V.memberListHtml('', 'ibAssign') + '</div>', '', { full: true });
+    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">넣을 회원을 고르거나, 회원으로 새로 등록합니다.</p><button class="btn tonal wide" data-act="ibReg" data-v="' + esc(k) + '">' + esc(who) + ' 회원으로 새로 등록</button>' + pickList('ibAssign'), '', { full: true });
   };
   A.ibAssign = function (el) {
     var mid = el.getAttribute('data-id'), m = M.member(mid), k = ui.ibK; if (!m || !k) return;
@@ -842,14 +877,14 @@
   // ---------- 수업 시작 ----------
   A.pickMember = function () {
     if (M.live()) { toast('진행 중인 수업을 먼저 종료하세요.', 'warn'); return; }
-    openSheet('pick', '수업할 회원 선택', '<label class="fld"><span>회원 검색</span><input type="search" data-inp="pq" placeholder="이름 또는 초성" autocomplete="off"></label><div class="rows" id="plist">' + V.memberListHtml('', 'startFor') + '</div><button class="btn ghost wide" data-act="memberForm">새 회원 추가</button>', '', { full: true });
+    openSheet('pick', '수업할 회원 선택', pickList('startFor') + '<button class="btn ghost wide" data-act="memberForm">새 회원 추가</button>', '', { full: true });
   };
   A.startFor = function (el) {
     var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
     if (M.live()) { toast('진행 중인 수업을 먼저 종료하세요.', 'warn'); return; }
     closeSheet();
     var p = M.pack(id);
-    if (p.total > 0 && p.remain <= 0) { confirmSheet('남은 횟수가 없습니다', m.name + ' 회원의 남은 횟수가 0회입니다. 그래도 수업을 시작할까요? 차감하면 남은 횟수가 음수로 표시됩니다.', '수업 시작', function () { return startGate(id); }); return; }
+    if (p.total > 0 && p.remain <= 0) { confirmSheet('남은 횟수가 없습니다', m.name + ' 회원은 등록한 횟수를 모두 진행했습니다. 재등록했으면 취소하고 회원 화면의 “등록 추가”에 결제한 횟수를 먼저 적으세요. 그대로 시작하면 남은 횟수가 음수로 표시됩니다.', '수업 시작', function () { return startGate(id); }); return; }
     return startGate(id);
   };
   // 오늘 '기존 받아쓰기로 시작'을 고른 회원들. 지난 날짜의 기록은 버린다.
@@ -1822,7 +1857,7 @@
     if (ui.finO && ui.finO.sid === sid) return;
     if (s.confirm || s.imp) { delete s.autoWait; M.putSession(s); return; }
     var st = M.autoState(s), msg = '', kind = '';
-    if (st === 'ok') { M.confirm(s, 'auto'); msg = '받아쓴 기록이 도착해 수업 확인을 자동으로 기록하고 1회 차감했습니다.'; }
+    if (st === 'ok') { M.confirm(s, 'auto'); msg = '받아쓴 기록이 도착해 수업 확인을 자동으로 기록하고 1회 차감했습니다.' + endWord(s); }
     else if (st === 'off') { delete s.autoWait; M.putSession(s); }
     else if (!NG.pendingOf(sid) && !natRest(s)) { delete s.autoWait; s.autoMiss = true; M.putSession(s); msg = '받아쓴 기록이 남지 않아 자동으로 확인하지 않았습니다. 검토 화면에서 서명으로 확인해 주세요.'; kind = 'warn'; }
     else return;
@@ -2118,7 +2153,7 @@
       M.putSession(s);
       syncWake(false);
       go('#/review/' + sid);
-      if (s.confirm) toast(note + '수업 확인을 자동으로 기록하고 1회 차감했습니다.', '', note ? 8000 : 4000);
+      if (s.confirm) { var end = endWord(s); toast(note + '수업 확인을 자동으로 기록하고 1회 차감했습니다.' + end, '', note || end ? 8000 : 4000); }
       else if (s.autoWait) toast('수업을 종료했습니다. ' + note + '받아쓰기가 끝나면 수업 확인을 자동으로 기록합니다.', '', note ? 8000 : 5000);
       else if (s.autoMiss) toast('수업을 종료했습니다. ' + note + '받아쓴 기록이 없어 자동으로 확인하지 않았습니다. 서명으로 확인해 주세요.', 'warn', note ? 9000 : 7000);
       else toast('수업을 종료했습니다. ' + note + '수업 확인을 남겨 주세요.', '', note ? 8000 : 4000);
@@ -3567,8 +3602,8 @@
     var had = S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; });
     if (!M.confirm(s, method, sig)) { toast('이미 수업 확인이 있어 새로 기록하지 않았습니다.', 'warn', 4000); render(true); return; }
     if (!had && method === 'trainer' && M.textRecord(s).ch < M.TEXT_MIN) NG.Cnt.log('conf', M.member(s.memberId), { why: U.mdw(s.startAt) + ' 수업', to: NG.Cnt.now(s.memberId) });   // 서명도 받아쓴 글도 없이 차감했다
-    var msg = label + (had ? ' 기록했습니다. 횟수는 이미 1회 차감되어 있습니다.' : ' 기록하고 1회 차감했습니다.');
-    toast(msg, '', 3500); render(true);
+    var end = had ? '' : endWord(s), msg = label + (had ? ' 기록했습니다. 횟수는 이미 1회 차감되어 있습니다.' : ' 기록하고 1회 차감했습니다.' + end);
+    toast(msg, '', end ? 6000 : 3500); render(true);
     if (fin) finalizeNext(s, { msg: msg });
   }
   A.confirmPaper = function () {
@@ -4646,14 +4681,18 @@
     readText(file, function (txt) {
       var dump = null; try { dump = JSON.parse(txt); } catch (e) { }
       if (!dump || dump.app !== 'ngpt' || !dump.data) { toast('이 앱의 백업 파일이 아닙니다.', 'warn', 4000); return; }
-      if (!noLive()) return;
-      M.flush();
-      var hist = dump.kind === 'migrate', opt = hist ? { history: true } : {}, res = L.mergeDump(M.current(), dump.data, opt);
-      var body = '<p class="sub">' + (hist ? '지난 기록으로 들여옵니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.' : '이 기기의 자료는 지우지 않고, 파일에만 있는 것을 더합니다. 같은 수업이 양쪽에 있으면 더 나중에 고친 쪽을 남깁니다.') + '</p>' + mergeLines(res, hist);
-      if (mergeEmpty(res)) { openSheet('merge', '백업 파일 합치기', body + '<p class="hint">더할 것이 없습니다. 이 기기에 이미 같은 자료가 있습니다.</p>'); return; }
-      ui.mergeIn = { data: dump.data, opt: opt };
-      openSheet('merge', '백업 파일 합치기', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="mergeGo">합치기</button>');
+      mergeShow(dump);
     });
+  }
+  // 합치기 전에 무엇이 더해지는지 보인다
+  function mergeShow(dump) {
+    if (!noLive()) return;
+    M.flush();
+    var hist = dump.kind === 'migrate', opt = hist ? { history: true } : {}, res = L.mergeDump(M.current(), dump.data, opt);
+    var body = '<p class="sub">' + (hist ? '지난 기록으로 들여옵니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.' : '이 기기의 자료는 지우지 않고, 파일에만 있는 것을 더합니다. 같은 수업이 양쪽에 있으면 더 나중에 고친 쪽을 남깁니다.') + '</p>' + mergeLines(res, hist);
+    if (mergeEmpty(res)) { openSheet('merge', '백업 파일 합치기', body + '<p class="hint">더할 것이 없습니다. 이 기기에 이미 같은 자료가 있습니다.</p>'); return; }
+    ui.mergeIn = { data: dump.data, opt: opt };
+    openSheet('merge', '백업 파일 합치기', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="mergeGo">합치기</button>');
   }
   // 자료를 통째로 바꾸거나 합치기 전에: 켜 둔 동안 폰이 저장소를 지웠으면 먼저 다시 채우고, 사본 만들기를 멈춘다
   async function kpHold() { if (kp) { await kp.watch(); await kp.hold(); } }
@@ -4723,6 +4762,11 @@
   A.alertOff = function () { return NG.Alert.off().then(function () { toast('녹음 끊김 알림을 껐습니다.'); }); };
   A.alertTest = function () { return NG.Alert.test().then(alSay); };
   A.alertLater = function () { NG.Alert.later(); };
+  // 대표 계정의 요청 알림(횟수 승인 요청, 받아쓰기·AI 잔액)
+  A.ownOn = function () { return NG.Alert.ownOn().then(alSay); };
+  A.ownOff = function () { return NG.Alert.ownOff().then(function () { toast('요청 알림을 껐습니다.'); }); };
+  A.ownTest = function () { return NG.Alert.ownTest().then(alSay); };
+  A.ownLater = function () { NG.Alert.ownLater(); };
 
   // ---------- 기록·설정 ----------
   A.logf = function (el) { ui.logf = el.getAttribute('data-v'); render(false); };
@@ -4789,8 +4833,16 @@
       var mine = S.members.filter(function (m) { return !m.sample; }), only = mine.filter(function (m) { return !ms.some(function (r) { return r.id === m.id; }); }).length;
       var back = mine.length ? ms.filter(function (r) { return !r.sample && !M.member(r.id); }).length : 0;
       var gone = L.lostBy(S.sessions.filter(function (s) { return !(M.member(s.memberId) || {}).sample; }), dump.data.sessions);
+      // 가져오기로 회원이 사라지게 하는 것은 대표 계정에서만 된다. 인바디로 등록만 된 사람은 세지 않는다: 새 폰에서 백업을 가져오기 전에 저절로 들어와 있을 수 있고, 가져온 뒤에 다시 들어온다
+      var dirs = M.dirs(), cut = NG.Auth.isAdmin() ? 0 : mine.filter(function (m) { return dirs[m.id] !== 'ib' && !ms.some(function (r) { return r.id === m.id; }); }).length;
+      if (cut) {
+        ui.impIn = dump;
+        openSheet('impno', '백업 가져오기', '<p class="sub">이 기기에만 있는 회원 ' + cut + '명이 사라지게 되어 가져오지 않습니다. 가져오기는 이 기기의 자료를 모두 지우고 백업 파일의 자료로 바꿉니다.</p><p class="sub">이 기기의 회원을 그대로 두고 백업 파일의 회원과 수업을 더하려면 합치기를 누르세요. 더하기 전에 무엇이 들어오는지 먼저 보여 드립니다.</p>',
+          '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="impMerge">합치기</button>');
+        return;
+      }
       confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.' +
-        (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 다시 지워 주세요.' : '') +
+        (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 ' + (NG.Auth.isAdmin() ? '다시 지워 주세요.' : '대표님에게 알려 주세요.') : '') +
         (gone ? ' 이 기기에만 있거나 파일을 만든 뒤에 바뀐 수업 ' + gone + '건은 받아쓴 글과 수업 확인까지 사라지고 되살릴 수 없습니다. 남기려면 취소하고 “백업 파일 합치기”를 누르세요.' : ''), '가져오기', async function () {
         M.flush(); await kpHold();
         M.carryOver(ms, Date.parse(dump.at) || 0);
@@ -4810,6 +4862,7 @@
     };
     rd.readAsText(file);
   }
+  A.impMerge = function () { var d = ui.impIn; ui.impIn = null; closeSheet(); if (d) mergeShow(d); };
   A.sampleRemove = function () { confirmSheet('샘플 회원 지우기', '샘플 회원 2명과 그 수업 기록을 지웁니다. 직접 추가한 회원은 그대로 둡니다.', '지우기', async function () {
     var live = M.live(); if (live && (M.member(live.memberId) || {}).sample) { toast('샘플 회원의 수업이 진행 중입니다. 먼저 종료하세요.', 'warn'); return; }
     await M.removeSample(); toast('샘플을 지웠습니다.'); render(true);
@@ -5059,6 +5112,7 @@
       if (ok) toast('대표님이 승인해 ' + ok + '횟수를 바꿨습니다.', '', 6000);
       else if (no) toast('대표님이 ' + no + '횟수 변경을 거절했습니다. 회원 화면에서 이유를 확인하세요.', 'warn', 8000);
       else if (w.fresh && cur.name !== 'counts') toast('횟수 승인 요청이 ' + w.fresh + '건 들어왔습니다.', '', 5000);
+      if (NG.Cnt.heard() && !NG.Cnt.all().some(function (x) { return x.st === 'wait'; })) al('cntSeen');
       if (!ui.cntAsk) cntDraw();
     };
     NG.Cnt.load().then(function () { cntDraw(); return NG.Cnt.sync(); }).catch(function () { });

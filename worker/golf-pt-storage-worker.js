@@ -171,7 +171,7 @@ const CORS = {
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 const BUILD = 'repo';                     // 배포 워크플로가 이 글자를 바꿔 넣음 (/__ver 에 그대로 나감)
-const REV = 2026122801;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
+const REV = 2026122901;                  // /__ver 의 rev — PT 앱이 '새 서버인지' 아는 숫자
 
 const AI_BODY_MAX = 256 * 1024;          // /claude 요청 본문 상한
 const AI_MAX_TOKENS = 4096;              // /claude 출력 토큰 상한(넘으면 깎음)
@@ -287,7 +287,7 @@ async function handle(request, env, ctx, L) {
   if (p === '/stt') { L.route = 'stt'; return handleStt(request, env, ctx, L, url); }
   if (p === '/pt-auth') { L.route = 'pt-auth'; L.force = true; return handlePtAuth(request, env, ctx, L); }
   if (p === '/pt-ib') { L.route = 'pt-ib'; L.force = true; return handlePtIb(request, env, url, L); }
-  if (p === '/pt-count') { L.route = 'pt-count'; L.force = true; return handlePtCount(request, env, url, L); }
+  if (p === '/pt-count') { L.route = 'pt-count'; L.force = true; return handlePtCount(request, env, ctx, url, L); }
   if (p === '/pt-usage') { L.route = 'pt-usage'; L.force = true; return handlePtUsage(request, env, L); }
   if (p === '/pt-push') { L.route = 'pt-push'; return handlePtPush(request, env, ctx, L); }
   if (p === '/__list') { L.route = '__list'; L.force = true; return handleList(request, env, url, L); }
@@ -483,6 +483,7 @@ async function handleClaudeV2(request, env, ctx, L, v2) {
     return json({ error: 'anthropic fetch failed' }, 502);
   }
   if (r.body) return streamClaudeV2(L, out, r.body);
+  if (!r.ok) after(ctx, aiMark(env, r.st, r.text));
   let j = null;
   if (r.ok) { try { j = JSON.parse(r.text); } catch (e) { j = null; } }
   if (!j || typeof j !== 'object' || Array.isArray(j)) {
@@ -509,6 +510,12 @@ async function handleClaudeV2(request, env, ctx, L, v2) {
     }
   } catch (e) {}
   return json(res, 200);
+}
+// Anthropic 이 돈이나 열쇠 때문에 거절했으면 대표의 폰으로 알린다(ownTell): 대표만 고칠 수 있고, 다시 해 봐도 모델을 바꿔도 같다
+async function aiMark(env, st, text) {
+  const w = /enforced_spend_limit_reached|specified API usage limits/i.test(text) ? 'cap' : /credit balance is too low|"billing_error"/i.test(text) ? 'q' : st === 401 ? 'key' : '';
+  if (w) await ownTell(env, { tag: 'own-ai', to: '#/settings', why: w, title: w === 'cap' ? 'AI 사용료 한도를 다 썼습니다' : w === 'q' ? 'AI 사용료 잔액이 부족합니다' : 'AI 열쇠가 맞지 않습니다',
+    body: (w === 'cap' ? 'Claude Console 에서 이번 달 한도를 올려 주세요.' : w === 'q' ? 'Claude Console 의 Billing 화면에서 충전해 주세요.' : '저장 서버의 ANTHROPIC_API_KEY 값을 확인해 주세요.') + ' 그때까지 수업 일지를 AI가 정리하지 못합니다.' });
 }
 // 이 길은 PT 앱만 온다 — 안내문(system)이 없는 요청은 앱의 '새 모델 연결 확인'
 function v2AppOf(system) { const a = aiAppOf(system); return a === 'golf' ? 'check' : a; }
@@ -970,6 +977,7 @@ function sttMiss(k, recs, wav) {
 // ── 앞 엔진(MAI·ElevenLabs)이 멈춰 있는지 기억하기 ──
 // 잔액이 떨어지면 그 뒤의 녹음은 예비 엔진으로 넘어간다. 그 답을 받는 것은 그때 녹음한 폰뿐이라, 충전할 사람(대표)의 폰은 모른다.
 // 그래서 마지막 거절을 R2 '__meta/stt-bad.json' 에 적어 두고 /__ver 로 알린다:
+// 그 까닭이 돈이나 열쇠이면 대표의 폰으로도 바로 알린다(ownTell).
 //   { k 엔진, w 까닭('q' 잔액 없음 · 'cap' 열쇠에 건 한도를 다 씀 · 'key' 열쇠가 틀림 · 'no' 그 밖), from 처음, at 마지막, n 적은 횟수(10분에 한 번), by 대신 받아쓴 엔진('' = 아무도 못 함) }
 // 그 엔진이나 차례에서 더 앞인 엔진이 받아쓰면(ok 에 들어 있으면) 지운다. 답을 보낸 뒤에 하는 일이고, 읽거나 쓰지 못해도 받아쓰기에는 아무 영향이 없다.
 const STT_BAD = '__meta/stt-bad.json';
@@ -984,6 +992,10 @@ async function sttMark(env, miss, by, ok) {
       if (same && Math.abs(now - was.at) < 600000) return;
       if (w === 'no' && was && was.k === m.k && !same && Math.abs(now - was.at) < 3600000) return;   // 잔액이 없다고 한 지 한 시간이 안 됐는데 이번에는 까닭 없이 실패했다: 아는 까닭을 그대로 둔다
       await env.BUCKET.put(STT_BAD, JSON.stringify({ k: m.k, w: w, from: same ? was.from : now, at: now, n: same ? was.n + 1 : 1, by: by }), { httpMetadata: { contentType: 'application/json' } });
+      if (w === 'no') return;
+      const co = m.k === 'scribe' && env.ELEVENLABS_API_KEY ? 'ElevenLabs' : 'OpenRouter';
+      await ownTell(env, { tag: 'own-stt', to: '#/settings', why: w, title: w === 'cap' ? '받아쓰기 한도를 다 썼습니다' : w === 'q' ? '받아쓰기 잔액이 떨어졌습니다' : '받아쓰기 열쇠가 맞지 않습니다',
+        body: (w === 'cap' ? co + ' 의 API Keys 에서 열쇠의 한도를 올려 주세요.' : w === 'q' ? co + ' 를 충전해 주세요.' : '저장 서버의 ' + (co === 'OpenRouter' ? 'OPENROUTER_API_KEY' : 'ELEVENLABS_API_KEY') + ' 값을 확인해 주세요.') + (by ? ' 그때까지 예비 엔진으로 받아씁니다.' : ' 그때까지 받아쓰지 못합니다.') });
     } else if (was && ok.indexOf(was.k) !== -1) await env.BUCKET.delete(STT_BAD);
   } catch (e) {}
 }
@@ -2343,24 +2355,27 @@ async function handlePtIb(request, env, url, L) {
 
 // ── 횟수 승인 (/pt-count) ─────────────────────────────────────────────────
 // 회원의 전체 등록 횟수와 진행한 회차는 선생님 폰 안에만 있다. 잠가 두면(처음부터 잠겨 있다) 선생님은 이유를 적어 요청을 보내고, 대표가 승인하면 요청한 폰이 고친다.
-// 횟수가 달라지는 다른 일(등록 추가, 확인 취소, 회원 삭제 …)은 막지 않고, 대표가 한자리에서 볼 수 있게 적어 둔다.
-//   GET [?ids=a,b] → {ok, v, admin, lock:{on, at}, req}   대표에게는 모든 요청. 선생님에게는 물어본 id 의 상태만(모르는 id 는 빠진다 → 그 폰이 다시 보낸다)
+// 횟수가 달라지는 다른 일(등록 추가, 확인 취소, 대표 계정에서 회원 자료 지우기 …)은 막지 않고, 대표가 한자리에서 볼 수 있게 적어 둔다.
+//   GET [?ids=a,b] → {ok, v, admin, lock:{on, at}, req, own}   대표에게는 모든 요청과 own(요청 알림을 받는 대표 기기의 수). 선생님에게는 물어본 id 의 상태만(모르는 id 는 빠진다 → 그 폰이 다시 보낸다)
 //   GET ?log=202612 → {ok, m, log}             그 달(한국시간)에 달라진 횟수. 대표만
 //   POST 본문은 JSON, 언제나 op 가 있다
 //   ask {id, mkey, name, was, to, why, at}     승인 요청. was·to = {t 전체 등록, u 진행}. 같은 id 를 다시 보내면 지금 상태만 답한다. 잠금이 꺼져 있으면 바로 승인된 것이 된다
+//                                              승인을 기다리게 된 새 요청이면 대표의 폰에 알린다(ownTell). 답하지 않은 채 하루가 지나면 선생님 폰이 물을 때 한 번 더(하루에 한 번)
 //   cancel {id}                                요청을 거둔다
 //   done {id}                                  승인된 대로 폰이 고쳤다 → 그때 기록에 남긴다(폰이 부른 값이 아니라 요청에 적힌 값으로)
 //   log {items:[{id, k, mkey, name, at, …}]}   횟수가 달라진 다른 일. k = PTC_KINDS, 같은 id 는 한 번만 적는다
 //   decide {ids, yes, why} · lock {on} · wipe {mkey}   대표만: 승인·거절 / 잠그기·풀기 / 그 회원의 끝난 요청과 기록을 모두 지우기(회원이 지워 달라고 했을 때)
 // 저장하는 것(R2 '__meta/ptcount/' 아래. 밖에서 읽기·쓰기·지우기 불가): 회원 이름, 바꾸기 앞뒤의 횟수, 이유, 누가·언제.
-//   open.json 잠금과 요청(답한 요청은 60일 뒤 지운다) · log/<연월>.json 그 달의 기록(12달 뒤 지운다)
+//   open.json 잠금과 요청(답한 요청은 60일 뒤 지운다), told 대표에게 마지막으로 소리 내어 알린 때 · log/<연월>.json 그 달의 기록(12달 뒤 지운다)
 const PTC_DIR = '__meta/ptcount/';
-const PTC_KINDS = ['fix', 'add', 'undo', 'conf', 'reg', 'del', 'imp', 'crm'];   // 고침 · 등록 추가 · 차감 취소 · 서명도 녹음도 없이 확인 · 회원 등록 · 회원 삭제 · 백업 파일로 자료를 바꿈 · CRM 의 횟수에 맞춤
+const PTC_KINDS = ['fix', 'add', 'undo', 'conf', 'reg', 'del', 'imp', 'crm'];   // 고침 · 등록 추가 · 차감 취소 · 서명도 녹음도 없이 확인 · 회원 등록 · 회원 자료 지움 · 백업 파일로 자료를 바꿈 · CRM 의 횟수에 맞춤
 const PTC_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const PTC_KEEP_MS = 60 * 86400000;       // 답한 요청을 두는 기간
 const PTC_KEEP_MONTHS = 12;              // 기록을 두는 달 수(이번 달은 빼고)
 const PTC_WAIT_MAX = 300;                // 답을 기다리는 요청의 상한
 const PTC_LOG_MAX = 4000;                // 한 달 기록의 상한. 넘으면 오래된 것부터 지운다
+const PTC_CALM_MS = 5 * 60000;           // 아직 답하지 않은 요청이 있고 알린 지 이만큼이 안 됐으면, 또 온 요청은 소리 없이 알림의 글만 바꾼다(회원 여럿을 이어서 고칠 때)
+const PTC_AGAIN_MS = 24 * 3600000;       // 답하지 않은 요청을 다시 알리는 간격
 function ptcId(v) { return typeof v === 'string' && PTC_ID_RE.test(v) ? v : ''; }
 function ptcStr(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
 function ptcPair(v) {
@@ -2378,6 +2393,7 @@ function ptcOpen(j) {
   const l = j && j.lock && typeof j.lock === 'object' ? j.lock : {};
   return {
     lock: { on: l.on !== false, at: Number(l.at) || 0, by: typeof l.by === 'string' ? l.by : '' },
+    told: (j && Number(j.told)) || 0,
     req: (j && Array.isArray(j.req) ? j.req : []).filter(function (x) { return x && typeof x.id === 'string'; }),
   };
 }
@@ -2417,7 +2433,19 @@ async function ptcLogAdd(env, now, items) {
   for (let b = 1; r && r.first && b <= 6; b++) { try { await env.BUCKET.delete(ptcLogKey(ptcMonth(now, PTC_KEEP_MONTHS + b))); } catch (e) { } }
   return !!r;
 }
-async function handlePtCount(request, env, url, L) {
+// 대표에게 보낼 알림. 회원 이름은 넣지 않는다(잠긴 화면에 뜬다). who = 방금 요청한 선생님, 없으면 하루가 지나 다시 알리는 것. calm = 그 앞에 소리 내어 알린 때(소리 없이 글만 바꿀 때)
+function ptcNote(o, who, calm) {
+  const n = o.req.filter(function (x) { return x.st === 'wait'; }).length;
+  return { tag: 'own-cnt', to: '#/counts', calm: calm, title: '횟수 승인 요청' + (n > 1 ? ' ' + n + '건' : ''),
+    body: (who ? who + ' 선생님이 요청했습니다.' : '하루 넘게 답을 기다리는 요청이 있습니다.') + ' 누르면 승인 화면이 열립니다.' };
+}
+async function ptcRemind(env, now, o) {
+  if (now - o.told < PTC_AGAIN_MS || !o.req.some(function (x) { return x.st === 'wait' && now - x.rv >= PTC_AGAIN_MS; })) return;
+  let go = false;
+  const x = await ptcOpenEdit(env, now, function (y) { go = now - y.told >= PTC_AGAIN_MS; if (go) y.told = now; return go; });   // 폰 여럿이 함께 물어도 한 번만
+  if (x && go) await ownTell(env, ptcNote(x, '', 0));
+}
+async function handlePtCount(request, env, ctx, url, L) {
   const c = await ptVerify(env, request.headers.get('X-PT-Token'));
   if (!c) { L.e = 'pt-token'; return json({ error: 'unauthorized' }, 401); }
   L.u = c.u; L.auth = 'pt';
@@ -2426,9 +2454,9 @@ async function handlePtCount(request, env, url, L) {
   const busy = function () { L.e = 'busy'; return json({ error: 'busy', detail: '잠시 후 다시 해 주세요.' }, 503, { 'Retry-After': '3' }); };
   const forbid = function () { L.e = 'forbidden'; return json({ error: 'forbidden' }, 403); };
   // 선생님에게는 이름과 횟수를 돌려주지 않는다: 그 폰이 이미 갖고 있다
-  const view = function (o, ids) {
+  const view = function (o, ids, own) {
     const req = admin ? o.req : o.req.filter(function (x) { return ids.indexOf(x.id) !== -1; }).map(function (x) { return { id: x.id, st: x.st, at: x.at, dAt: x.dAt, re: x.re, auto: x.auto, done: x.done }; });
-    return json({ ok: true, v: 1, admin: admin, lock: { on: o.lock.on, at: o.lock.at }, req: req }, 200, noStore);
+    return json({ ok: true, v: 1, admin: admin, lock: { on: o.lock.on, at: o.lock.at }, req: req, own: own }, 200, noStore);
   };
   if (request.method === 'GET') {
     const m = url.searchParams.get('log');
@@ -2437,7 +2465,10 @@ async function handlePtCount(request, env, url, L) {
       if (!/^20\d\d(?:0[1-9]|1[0-2])$/.test(m)) return bad('log');
       return json({ ok: true, m: m, log: ptcLog((await ptReadJson(env, ptcLogKey(m))).j) }, 200, noStore);
     }
-    return view(ptcOpen((await ptReadJson(env, PTC_DIR + 'open.json')).j), String(url.searchParams.get('ids') || '').split(','));
+    const o = ptcOpen((await ptReadJson(env, PTC_DIR + 'open.json')).j);
+    if (admin) return view(o, [], await ownList(env).then(function (l) { return l.length; }, function () { return undefined; }));
+    after(ctx, ptcRemind(env, now, o).catch(function () {}));
+    return view(o, String(url.searchParams.get('ids') || '').split(','));
   }
   if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
   const b = await ptBody(request);
@@ -2446,16 +2477,19 @@ async function handlePtCount(request, env, url, L) {
   if (op === 'ask') {
     const q = { id: id, u: c.u, mk: ptcId(b.mkey), n: ptcStr(b.name, 30), was: ptcPair(b.was), to: ptcPair(b.to), why: ptcStr(b.why, 200), at: ptcAt(b.at, now), rv: now, st: 'wait' };
     if (!id || !q.mk || !q.n || !q.was || !q.to || !q.why) return bad('ask');
-    let full = false;
+    let full = false, fresh = false, calm = 0;
     const o = await ptcOpenEdit(env, now, function (x) {
-      full = false;
+      full = fresh = false; calm = 0;
       if (x.req.some(function (y) { return y.id === id; })) return false;
       if (admin || !x.lock.on) { x.req.push(Object.assign({}, q, { st: 'ok', dAt: now, auto: 1 })); return true; }
-      if (x.req.filter(function (y) { return y.st === 'wait'; }).length >= PTC_WAIT_MAX) { full = true; return false; }
-      x.req.push(q); return true;
+      const open = x.req.filter(function (y) { return y.st === 'wait'; }).length;
+      if (open >= PTC_WAIT_MAX) { full = true; return false; }
+      if (open && now - x.told < PTC_CALM_MS) calm = x.told; else x.told = now;
+      x.req.push(q); fresh = true; return true;
     });
     if (!o) return busy();
     if (full) { L.e = 'too-many'; return json({ error: 'too many', detail: '답을 기다리는 요청이 너무 많습니다.' }, 429, { 'Retry-After': '3600' }); }
+    if (fresh) after(ctx, ownTell(env, ptcNote(o, c.u, calm)));
     return view(o, [id]);
   }
   if (op === 'cancel') {
@@ -2539,7 +2573,9 @@ async function handlePtCount(request, env, url, L) {
 //   beat {run, q, n, st} → {ok:1, sub}        화면이 보이는 동안 10초마다 오는 신호(st = rec 녹음 중 · mute 소리가 안 들어옴, n = 지금까지의 끊김 번호).
 //                                             25초 동안 다음 신호가 없으면 '신호가 끊겼다'고 알림(한 녹음에서 3분에 한 번까지)
 //   end {run} → {ok:1}                        녹음을 일부러 끝냄. 이 뒤로는 조용히 있는다
+// sub·unsub·test 에 own:1 이 있으면 '대표에게 온 요청' 알림의 일이다(ownTell). 등록과 시험은 대표 계정만 되고, 지우기는 그 기기에 로그인한 누구나 된다(대표가 잠깐 로그인했던 폰에 남지 않게)
 // 저장하는 것(모두 R2 '__live/' 아래. 밖에서 읽기·쓰기·지우기·목록 보기 불가, 하루 지난 것은 지운다. 회원 자료는 없다):
+//   own/<기기> 대표의 요청 알림을 받는 기기 · ol/<기기> 그 마지막 결과(둘은 끄거나, 알림 서버가 더는 받지 않는다고 할 때 지운다)
 //   sub/<계정 번호>-<기기> 등록 · last/<…> 마지막 결과 · open/<…>.<run> 끊긴 채일 수 있는 녹음(Cron 이 본다) · r/<…>/<run>/ 녹음 하나의 상태(liveState)
 // R2 는 같은 키를 1초에 한 번만 쓰게 하므로 일마다 키를 따로 쓴다. '없을 때만 만들기'로 만든 표시가 있어야 알림을 보내므로 두 서버가 함께 살펴도 한 번만 간다.
 const PUSH_OPS = ['key', 'sub', 'unsub', 'test', 'hid', 'back', 'beat', 'end'];
@@ -2551,6 +2587,9 @@ const PUSH_TEXT = {
   lost: ['녹음 신호가 끊겼습니다', '앱을 열고 “녹음 중” 표시를 확인하세요.'],   // 정말 멈췄는지는 모른다(인터넷만 끊겼을 수 있다) → 멈췄다고 적지 않는다
   test: ['시험 알림입니다', '수업 중 녹음이 멈추면 이렇게 알려 드립니다.'],
 };
+const OWN_MAX = 10;                      // 요청 알림을 받는 대표 기기의 상한. 넘으면 오래전에 적힌 것부터 지운다
+const OWN_TTL = 2 * 86400;               // 요청 알림은 폰이 꺼져 있어도 이틀 동안 맡아 두었다가 전하게 한다(초)
+const OWN_SAME_MS = 12 * 3600000;        // 같은 까닭의 잔액·열쇠 문제는 이 사이에 한 번만 알린다
 const LIVE_FIRST_MS = 6000;              // 가려진 뒤 첫 확인까지. 금방 돌아온 사람에게는 알리지 않는다
 const LIVE_SECOND_MS = 27000;            // 둘째 확인. 답한 뒤 이 서버에 허락된 시간(30초) 안에서 가장 늦은 때: 그 사이 폰이 잠겼으면 워치로도 간다
 const LIVE_BEAT_MS = 25000;              // 10초마다 오는 신호를 두 번 놓친 것으로 보는 시간
@@ -2601,7 +2640,9 @@ async function ptPushJob(request, env, L, say) {
   const c = await r2Try(function () { return ptVerify(env, b.t); });
   if (!c) { L.e = 'pt-token'; return say(json({ error: 'unauthorized' }, 401)); }
   L.u = c.u; L.auth = 'pt';
-  const i = ptIdx(c.u);
+  const i = ptIdx(c.u), own = b.own === 1 && (op === 'sub' || op === 'unsub' || op === 'test');
+  if (own) L.op = 'own-' + op;
+  if (own && op !== 'unsub' && c.u !== PT_ADMIN_USER) { L.e = 'forbidden'; return say(json({ error: 'forbidden' }, 403)); }
 
   if (op === 'key') {
     let key = '';
@@ -2610,30 +2651,37 @@ async function ptPushJob(request, env, L, say) {
     return say(json({ ok: 1, key: key }, 200, { 'cache-control': 'no-store' }));
   }
   if (op === 'sub') {
-    const s = await pushSub(b.sub), R = await liveRun(i, b.dev, 'test');
+    const s = await pushSub(b.sub), R = own ? ownKeys(b.dev) : await liveRun(i, b.dev, 'test');
     if (!s) return bad();
     const last = await r2Try(function () { return ptReadJson(env, R.last); });
     await livePut(env, R.sub, { ep: s.ep, p256dh: s.p256dh, auth: s.auth, app: pushApp(env, b.app), os: String(b.os || '').replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, 20), at: new Date(t0).toISOString() });
     say(json({ ok: 1, last: last.j ? { st: Number(last.j.st) || 0, at: Number(last.j.at) || 0, kind: String(last.j.kind || '') } : null }));
+    if (own) {
+      const l = (await ownList(env)).sort(function (x, y) { return new Date(y.uploaded) - new Date(x.uploaded); }).slice(OWN_MAX);
+      for (const o of l) { const K = ownKeys(o.key.slice(OWN_DIR.length)); await env.BUCKET.delete([K.sub, K.last]); }
+    }
     return liveClean(env);
   }
   if (op === 'unsub') {
-    const R = await liveRun(i, b.dev, 'test');
+    const R = own ? ownKeys(b.dev) : await liveRun(i, b.dev, 'test');
     await r2Try(function () { return env.BUCKET.delete([R.sub, R.last]); });
     return say(json({ ok: 1 }));
   }
   if (op === 'test') {
-    const wait = Math.min(15, Math.max(0, Number(b.wait) || 0)), R = await liveRun(i, b.dev, 'test');
+    const wait = Math.min(15, Math.max(0, Number(b.wait) || 0)), R = own ? ownKeys(b.dev) : await liveRun(i, b.dev, 'test');
+    const go = function (s) {
+      return own ? pushSend(env, R, s, { title: PUSH_TEXT.test[0], body: '선생님이 횟수 승인을 요청하면 이렇게 알려 드립니다.', navigate: s.app + '#/counts', tag: 'own-test', lang: 'ko' }, 'test', stop) : liveSend(env, R, s, 'test', stop);
+    };
     let s = (await r2Try(function () { return ptReadJson(env, R.sub); })).j;
     if (!s) { L.e = 'no-sub'; return say(json({ ok: 0, st: 0, sub: false })); }
     if (wait) {
       say(json({ ok: 1 }));
       await sleepUntil(t0 + wait * 1000);
       s = (await r2Try(function () { return ptReadJson(env, R.sub); })).j;   // 그 사이에 알림을 껐으면 보내지 않는다
-      if (s) await liveSend(env, R, s, 'test', stop);
+      if (s) await go(s);
       return;
     }
-    const st = await liveSend(env, R, s, 'test', stop);
+    const st = await go(s);
     return say(json({ ok: st >= 200 && st < 300 ? 1 : 0, st: st }));
   }
 
@@ -2742,12 +2790,59 @@ async function liveAlert(env, R, mark, kind, stop) {
   try { await env.BUCKET.delete(R.dir + mark); } catch (e) {}
   return 'again';
 }
-// 실제로 보내고 결과를 적는다. 돌려주는 값 = 알림 서버의 답(0 = 연결 실패·시간 초과)
-async function liveSend(env, R, sub, kind, stop) {
+function liveSend(env, R, sub, kind, stop) {
+  return pushSend(env, R, sub, { title: PUSH_TEXT[kind][0], body: PUSH_TEXT[kind][1], navigate: sub.app + '#rec', tag: 'rec-' + R.run, lang: 'ko' }, kind, stop);
+}
+// ── 대표에게 온 요청 알리기 ──
+// 대표가 '요청 알림'을 켜 둔 기기 모두에 보낸다: 선생님의 횟수 승인 요청, 그리고 대표만 고칠 수 있는 돈·열쇠 문제(받아쓰기·AI).
+// 녹음 끊김 알림과 등록이 따로다: 받는 사람이 대표뿐이고, 앱을 오래 열지 않아도 지우지 않으며, 폰이 꺼져 있어도 나중에 전해져야 한다.
+const OWN_DIR = '__live/own/', OWN_TOLD = '__meta/own-told.json';   // OWN_TOLD = 돈·열쇠 문제를 무엇마다 마지막으로 언제 알렸는가
+function ownKeys(dev) { return { sub: OWN_DIR + dev, last: '__live/ol/' + dev, topic: 'own-test', ttl: OWN_TTL, i: ptIdx(PT_ADMIN_USER) }; }
+async function ownList(env) { return (await r2Try(function () { return env.BUCKET.list({ prefix: OWN_DIR, limit: 50 }); })).objects; }
+// m = { title, body, to 누르면 열 화면, tag 같은 일의 알림은 바꿔 놓는다, why 있으면 같은 까닭은 반나절에 한 번만(OWN_TOLD),
+//       calm 있으면 그때의 알림을 받았고 그 뒤로 앱을 열지 않은 기기에는 소리 없이 글만 바꾼다. 소리 없는 것은 Topic 을 달리해, 꺼져 있던 폰이 켜질 때 앞의 소리 나는 알림도 받게 한다 }
+// 잠깐의 실패(연결·429·5xx)는 두 번까지 다시 한다. 알림을 받는 기기가 없으면 아무것도 적지 않는다. 답을 보낸 뒤에 하는 일이라 여기서 난 오류는 부른 쪽에 넘기지 않는다
+async function ownTell(env, m) {
+  const stop = Date.now() + LIVE_STOP_MS - 1000;
+  try {
+    const l = await ownList(env);
+    if (!l.length) return;
+    if (m.why) {
+      let go = false;
+      const r = await ptcEdit(env, OWN_TOLD, function (j) {
+        const now = Date.now(), had = j && j[m.tag];
+        go = !(had && had.why === m.why && Math.abs(now - had.at) < OWN_SAME_MS);
+        return go ? Object.assign({}, j, { [m.tag]: { why: m.why, at: now } }) : null;
+      });
+      if (!r || !go) return;
+    }
+    const got = await Promise.all(l.map(async function (o) {
+      const K = ownKeys(o.key.slice(OWN_DIR.length)), kind = m.tag.slice(4);
+      try {
+        const had = m.calm ? (await ptReadJson(env, K.last)).j : null, heard = !!had && had.kind === kind && had.st >= 200 && had.st < 300 && had.at >= m.calm;
+        for (const wait of [2000, 6000, 0]) {
+          const sub = (await r2Try(function () { return ptReadJson(env, K.sub); })).j;
+          if (!sub) return false;
+          const note = { title: m.title, body: m.body, navigate: sub.app + m.to, tag: m.tag, lang: 'ko' }, quiet = heard && Date.parse(sub.at) < m.calm;
+          if (quiet) note.silent = true;
+          K.topic = m.tag + (quiet ? '-q' : '');
+          const st = await pushSend(env, K, sub, note, kind, stop);
+          if (st >= 200 && st < 300) return true;
+          if ((st !== 0 && st !== 429 && st < 500) || !wait || Date.now() + wait + 1000 > stop) return false;
+          await sleepUntil(Date.now() + wait);
+        }
+      } catch (e) {}
+      return false;
+    }));
+    if (m.why && got.indexOf(true) === -1) await ptcEdit(env, OWN_TOLD, function (j) { if (!j || !j[m.tag]) return null; delete j[m.tag]; return j; });   // 아무 기기에도 가지 않았다: 다음에 다시 알린다
+  } catch (e) { console.log(JSON.stringify({ t: new Date().toISOString(), route: 'pt-push', op: 'own', e: String((e && e.name) || 'Error') })); }
+}
+// 실제로 보내고 결과를 적는다. 돌려주는 값 = 알림 서버의 답(0 = 연결 실패·시간 초과). R = 녹음 하나(liveRun) 또는 대표의 기기(ownKeys)
+async function pushSend(env, R, sub, note, kind, stop) {
   const t = Date.now();
   let r = { st: 0, why: '' };
   try {
-    r = await webPush(env, sub, { web_push: 8030, notification: { title: PUSH_TEXT[kind][0], body: PUSH_TEXT[kind][1], navigate: sub.app + '#rec', tag: 'rec-' + R.run, lang: 'ko' }, kind: kind }, R.topic, Math.max(1000, Math.min(6000, stop - t)));
+    r = await webPush(env, sub, { web_push: 8030, notification: note, kind: kind }, R.topic, Math.max(1000, Math.min(6000, stop - t)), R.ttl);
   } catch (e) { r = { st: 0, why: String((e && e.name) || 'Error') }; }
   // 404·410 = 폰이 더는 받지 않음, 401·403 = 이 서버의 열쇠로 한 등록이 아님 → 등록을 지운다(앱이 다음에 열릴 때 새로 등록한다). 그 사이에 새로 등록했으면 그대로 둔다
   if (r.st === 401 || r.st === 403 || r.st === 404 || r.st === 410) {
@@ -2840,9 +2935,9 @@ async function vapidToken(env, origin, sub) {
   _ptMem.jwt[id] = { t: t, until: now + 6 * 3600 * 1000 };
   return t;
 }
-async function webPush(env, sub, msg, topic, ms) {
+async function webPush(env, sub, msg, topic, ms, ttl) {
   const origin = new URL(sub.ep).origin, own = String(sub.app).split('index.html')[0], who = own.indexOf('https://') === 0 ? own : PUSH_APPS[0];
-  const head = { 'Authorization': await vapidToken(env, origin, who), 'TTL': '60', 'Urgency': 'high', 'Topic': topic, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' };   // TTL 60 = 1분 안에 전하지 못하면 버린다(수업이 끝난 뒤 뒤늦게 울리지 않게)
+  const head = { 'Authorization': await vapidToken(env, origin, who), 'TTL': String(ttl || 60), 'Urgency': 'high', 'Topic': topic, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' };   // 녹음 알림은 TTL 60 = 1분 안에 전하지 못하면 버린다(수업이 끝난 뒤 뒤늦게 울리지 않게)
   const r = await fetchTimed(sub.ep, { method: 'POST', headers: head, body: await webPushBody(b64ToBytes(sub.p256dh), b64ToBytes(sub.auth), JSON.stringify(msg)), redirect: 'manual' }, ms);
   if (r.st === 401 || r.st === 403) delete _ptMem.jwt[origin + ' ' + who];
   const why = r.ok ? null : /"reason"\s*:\s*"([A-Za-z]{3,40})"/.exec(r.text);

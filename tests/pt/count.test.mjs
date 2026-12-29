@@ -39,7 +39,7 @@ await t('로그인하지 않았으면 401, 저장소를 읽지 못하면 로그�
 });
 await t('/__ver 가 이 길이 있다고 알린다', async () => {
   const s = await setup(), r = await call(s.worker, s.env, 'GET', '/__ver');
-  assert.deepEqual(r.json.count, { v: 1 }); assert.ok(r.json.rev >= 2026122801);
+  assert.deepEqual(r.json.count, { v: 1 }); assert.ok(r.json.rev >= 2026122901);
 });
 await t('처음부터 잠겨 있다. 요청은 대표에게만 이름과 횟수가 보이고, 선생님은 물어본 요청의 상태만 안다', async () => {
   const s = await setup(), g0 = await s.get('kim');

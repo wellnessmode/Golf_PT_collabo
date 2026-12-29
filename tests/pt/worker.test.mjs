@@ -956,7 +956,7 @@ async function v5Tests() {
   await t('앞 엔진이 돈이나 열쇠 때문에 멈추면 기억해 두고 /__ver 로 알린다(녹음하지 않는 폰도 안다). 다시 받아쓰면 지운다', async () => {
     const real = Date.now; let now = real(); Date.now = () => now;
     try {
-      const on = await ready({ OPENROUTER_API_KEY: OR }), KEY1 = '__meta/stt-bad.json', bad = async (more) => (await call(on.worker, { ...on.envObj, ...more }, 'GET', '/__ver')).json.stt.bad, puts = async (o) => { const a = on.envObj.BUCKET.ops.a; await go({ ...on, ...o }); return on.envObj.BUCKET.ops.a - a - 1; };   // 1 = 하루 횟수
+      const on = await ready({ OPENROUTER_API_KEY: OR }), KEY1 = '__meta/stt-bad.json', bad = async (more) => (await call(on.worker, { ...on.envObj, ...more }, 'GET', '/__ver')).json.stt.bad, puts = async (o) => { let n = 0; on.envObj.BUCKET.fail = (what, key) => { if (what === 'put' && key === KEY1) n++; return ''; }; await go({ ...on, ...o }); on.envObj.BUCKET.fail = null; return n; };
       const dry = err('Insufficient credits', 402), t0 = now; assert.equal(await bad(), null);
       assert.equal(await puts(), 0, '받아썼으면 적을 것이 없다'); assert.equal(await puts({ or: dry }), 1); assert.deepEqual(await bad(), { k: 'mai', w: 'q', at: t0, by: L3 });
       now += 300000; assert.equal(await puts({ or: dry }), 0, '10분 안에는 다시 적지 않는다'); now += 300000; assert.equal(await puts({ or: dry }), 1); assert.equal((await bad()).at, now, '마지막으로 거절당한 때');
@@ -1069,7 +1069,7 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122801, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'], bad: null }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 }, count: { v: 1 } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026122901, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'], bad: null }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 }, count: { v: 1 } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');

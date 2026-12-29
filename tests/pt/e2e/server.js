@@ -342,6 +342,8 @@ function start(opt) {
     if (/\/$/.test(u.pathname)) f = path.join(f, 'index.html');
     fs.readFile(f, (e, buf) => {
       if (e) { complain('화면 파일이 없습니다: ' + u.pathname); res.writeHead(404); return res.end('404'); }
+      // 시험에서는 저장 서버가 앱과 같은 주소에 있어, 서비스 워커가 그리로 가는 것까지 받아 머리말(로그인) 없이 다시 보낸다. swPass 면 진짜처럼 남의 주소로 보게 한다
+      if (S().swPass && u.pathname === '/pt/sw.js') { const s = buf.toString('utf8'), x = s.replace('if (url.origin !== self.location.origin)', "if (url.origin !== self.location.origin || url.pathname.indexOf('/__w/') === 0)"); if (x === s) complain('sw.js 의 다른 주소를 지나치는 줄을 찾지 못했습니다'); buf = Buffer.from(x); }
       res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': buf.length }); res.end(buf);
     });
   }

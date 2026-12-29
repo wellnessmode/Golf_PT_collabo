@@ -4,7 +4,9 @@
    · 화면이 보이는 동안에는 10초마다 녹음 상태를 보낸다(beat). 이 신호가 끊겨도 서버가 알아챈다.
    · 소리가 실제로 다시 들어온 뒤에만 이어졌다고 알린다(back). 수업을 끝내거나 녹음을 끄면 그만이라고 알린다(end).
    켜지 않은 폰에서는 요청도 타이머도 없다. 회원 이름이나 수업 내용은 보내지 않는다. 수업 중에 생긴 실패는 조용히 넘기고 설정 화면에만 적는다.
-   설치형 앱(NG.Rec.native)은 화면이 꺼져도 녹음이 이어지고 알림도 스스로 하므로 여기서는 아무것도 하지 않는다. */
+   설치형 앱(NG.Rec.native)은 화면이 꺼져도 녹음이 이어지고 알림도 스스로 하므로 여기서는 아무것도 하지 않는다.
+   요청 알림(own): 대표 계정이 켜 두면, 선생님이 횟수 승인을 요청하거나 받아쓰기·AI의 잔액이 떨어졌을 때 서버가 그 기기로 알린다. 녹음과 상관없어 컴퓨터에서도 켤 수 있다.
+   폰의 알림 연결은 하나뿐이라 두 알림이 함께 쓰고, 서버에는 따로 적는다. */
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {}, KEY = 'ngpt_alert';
@@ -21,6 +23,7 @@
   var CUT = ['녹음이 멈췄습니다', '앱을 열고 “녹음 중” 표시를 확인하세요. 마이크 허용을 물으면 허용을 누르세요.'], LOST = '녹음 신호가 끊겼습니다';
 
   // ---------- 이 폰의 설정 ----------
+  // 요청 알림: own 켬, noc 첫 화면의 권유를 더 보이지 않음, olast·oredo = last·redo 와 같은 뜻.
   // { on 켬, dev 이 폰을 가리키는 무작위 번호, no 오늘 화면의 권유를 더 보이지 않음, noi 홈 화면에 추가하라는 안내를 더 보이지 않음,
   //   run 알리고 있던 녹음(앱이 꺼졌다 켜졌을 때 그만이라고 알리려고), fin 끝났다고 알렸지만 서버의 답을 아직 듣지 못한 녹음, last 서버가 알려 준 마지막 알림의 결과, redo 그 결과를 보고 연결을 새로 만들었던 때 }
   function read() { try { var o = JSON.parse(g.localStorage.getItem(KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
@@ -49,22 +52,25 @@
   function iosOld() { var m = /Version\/(\d+)\.(\d+)/.exec(ua()) || /OS (\d+)[_.](\d+)/.exec(ua()); return !!m && (+m[1] < 16 || (+m[1] === 16 && +m[2] < 4)); }
   // 저장 서버에 알림 길이 있는가(1) 없는가(0) 아직 모르는가(-1)
   function srv() { var AI = NG.AI; try { return AI.pushV() ? 1 : AI.caps().at ? 0 : -1; } catch (e) { return 0; } }
-  // [상태, 까닭]. 상태: ok | install(아이폰: 홈 화면에 추가한 앱에서만) | old(iOS 16.4 전) | denied(알림을 막아 둠) | no. 까닭은 설정 화면의 글에만 쓴다
-  function look() {
-    var os = phone(), s = srv();
+  // 요청 알림을 보낼 줄 아는 서버인가. 횟수 승인 길(/pt-count)과 함께 생겼다
+  function osrv() { var AI = NG.AI; try { return !AI.countV() ? AI.caps().at ? 0 : -1 : srv(); } catch (e) { return 0; } }
+  function boss() { return !!(NG.Auth && NG.Auth.isAdmin && NG.Auth.isAdmin()); }
+  // [상태, 까닭]. 상태: ok | install(아이폰: 홈 화면에 추가한 앱에서만) | old(iOS 16.4 전) | denied(알림을 막아 둠) | no. 까닭은 설정 화면의 글에만 쓴다. own = 요청 알림
+  function look(own) {
+    var os = phone(), s = own ? osrv() : srv();
     if (nat()) return ['no', 'native'];
-    if (!os) return ['no', 'pc'];                     // 컴퓨터는 창이 가려져도 마이크가 끊기지 않는다: 켜 두면 녹음이 잘 되고 있는데 멈췄다고 알리게 된다
+    if (!os && !own) return ['no', 'pc'];             // 컴퓨터는 창이 가려져도 마이크가 끊기지 않는다: 켜 두면 녹음이 잘 되고 있는데 멈췄다고 알리게 된다
     if (s < 1) return ['no', s ? 'ask' : 'server'];
     if (NG.ui && NG.ui.inapp) return ['no', 'inapp'];
     if (os === 'ios' && !alone()) return iosOld() ? ['old'] : ['install'];
     if (!(g.navigator && 'serviceWorker' in navigator) || !g.PushManager || !g.Notification) return os === 'ios' ? ['old'] : ['no', 'browser'];
     return perm() === 'denied' ? ['denied'] : ['ok'];
   }
-  function can() { return look()[0]; }
+  function can(own) { return look(own)[0]; }
   // 켜 둔 폰인가. 폰의 허용이 처음 상태로 돌아갔으면(앱을 다시 설치한 때 등) 꺼진 것으로 보고 다시 켜게 한다
-  function set() { return !!st.on && perm() !== 'default'; }
+  function set(own) { return !!(own ? st.own : st.on) && perm() !== 'default'; }
   // 지금 이 폰에서 알림이 돌고 있는가. 폰이 알림을 막았거나 서버에 이 기능이 없으면 켜 두었어도 아무것도 보내지 않는다
-  function live() { return !!st.on && !nat() && perm() === 'granted' && srv() !== 0; }
+  function live(own) { return !!(own ? st.own : st.on) && !nat() && perm() === 'granted' && (own ? osrv() : srv()) !== 0; }
 
   // ---------- 저장 서버와 주고받기 ----------
   // 본문은 JSON 글이고 머리말을 붙이지 않는다(text/plain). 그래야 화면이 사라지는 순간에도 미리 묻는 일(preflight) 없이 한 번에 나간다
@@ -125,41 +131,62 @@
     if (sub) { try { await sub.unsubscribe(); } catch (e) { } }
     return { sub: await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), made: true };
   }
-  // 서버에 이 폰을 적는다. 결과: ok | perm 폰이 막음 | sw·sub 폰에서 연결을 만들지 못함 | net 인터넷 | login 로그인 풀림 | server 서버가 보낼 수 없음
+  // 서버에 이 폰을 적는다. jobs = 적을 알림들(0 녹음 끊김, 1 요청). 연결을 새로 만들면 앞의 것은 쓸 수 없으므로 켜 둔 것을 늘 함께 적는다.
+  // 결과는 알림마다 하나씩 [녹음 끊김, 요청]: ok | perm 폰이 막음 | sw·sub 폰에서 연결을 만들지 못함 | net 인터넷 | login 로그인 풀림 | server 서버가 보낼 수 없음
   function bad(a) { return a.st === 401 ? 'login' : a.st >= 400 && a.st !== 429 && (a.st < 500 || a.st === 501) ? 'server' : 'net'; }
-  async function enrol(k) {
-    var me = tok(), reg = null, c, a, l, i;
-    if (perm() !== 'granted') return 'perm';
+  async function enrol(k, jobs) {
+    var me = tok(), reg = null, r = [], c, a, l, i, n, own, again;
+    function all(h) { return jobs.reduce(function (o, x) { o[x] = h; return o; }, []); }
+    if (perm() !== 'granted') return all('perm');
     k = k ? await k : { st: 0 };
     if (k.st !== 200) k = await ask('key');
-    if (k.st !== 200 || !k.j.key) return bad(k);
+    if (k.st !== 200 || !k.j.key) return all(bad(k));
     try { reg = await worker(); } catch (e) { }
-    if (!reg) return 'sw';
+    if (!reg) return all('sw');
     for (i = 0; i < 2; i++) {
-      try { c = await connect(reg, bytes(k.j.key), i); l = c.sub.toJSON(); } catch (e) { return 'sub'; }
-      a = await ask('sub', { sub: { endpoint: l.endpoint, keys: l.keys }, app: g.location.origin + g.location.pathname, os: phone() });
-      if (a.st !== 200) return bad(a);
-      l = a.j.last || null;
-      // 마지막 알림을 폰 회사의 알림 서버가 거절했다(이 연결은 끝났거나 이 서버의 것이 아니다). 같은 연결을 또 적으면 다음 알림도 오지 않으므로 새로 만들어 적는다. 거절 한 번에 한 번만
-      if (c.made || !l || [401, 403, 404, 410].indexOf(Number(l.st)) < 0 || st.redo === l.at) break;
-      put({ redo: l.at });
+      try { c = await connect(reg, bytes(k.j.key), i); c.j = c.sub.toJSON(); } catch (e) { return all('sub'); }
+      again = false;
+      for (n = 0; n < jobs.length; n++) {
+        own = jobs[n];
+        a = await ask('sub', { own: own || undefined, sub: { endpoint: c.j.endpoint, keys: c.j.keys }, app: g.location.origin + g.location.pathname, os: phone() || 'pc' });
+        r[own] = a.st === 200 ? 'ok' : bad(a); if (a.st !== 200) continue;
+        l = a.j.last || null; put(own ? { olast: l } : { last: l });
+        // 마지막 알림을 폰 회사의 알림 서버가 거절했다(이 연결은 끝났거나 이 서버의 것이 아니다). 같은 연결을 또 적으면 다음 알림도 오지 않으므로 새로 만들어 적는다. 거절 한 번에 한 번만
+        if (c.made || !l || [401, 403, 404, 410].indexOf(Number(l.st)) < 0 || (own ? st.oredo : st.redo) === l.at) continue;
+        put(own ? { oredo: l.at } : { redo: l.at }); again = true;
+      }
+      if (!again) break;
     }
-    put({ last: l }); known = me;
-    return 'ok';
+    if (r[0] === 'ok') known = me;
+    return r;
   }
   // 로그인을 거절당했다: 정말 풀렸을 수도, 서버를 알림을 모르는 옛 것으로 되돌렸을 수도 있다. 서버에 무엇을 할 수 있는지 다시 물어 앞의 말이 맞는지 본다(words 가 고른다)
-  function ail(h) {
-    var was = health; health = h; draw();
+  function ail(h, own) {
+    var was = own ? ohealth : health; if (own) ohealth = h; else health = h; draw();
     if (h === 'login' && was !== h) { try { NG.AI.capsLoad(true).then(draw, function () { }); } catch (e) { } }
   }
   // 앱을 열 때마다, 그리고 서버가 이 폰을 잊었다고 할 때 다시 적는다(브라우저가 알림 연결을 말없이 바꾸거나 지우는 일이 있다)
-  var known = '', health = '', syncP = null, syncAt = 0;   // known = 이 폰을 서버에 적을 때 쓴 로그인
+  var known = '', health = '', ohealth = '', syncP = null, syncAt = 0;   // known = 이 폰을 서버에 적을 때 쓴 로그인
   function sync() {
     if (syncP) return syncP;
-    if (nat() || !st.on || !tok() || srv() === 0) return Promise.resolve();
+    if (nat() || !(st.on || st.own) || !tok() || srv() === 0) return Promise.resolve();
     syncAt = Date.now();
-    syncP = enrol().catch(function () { return 'sub'; }).then(function (h) { syncP = null; ail(h); });
+    syncP = (async function () {
+      var jobs = st.on ? [0] : [];
+      if (st.own && !boss()) await ownGone();   // 대표가 잠깐 로그인해 켜 두었던 다른 선생님의 폰
+      else if (st.own) { if (osrv() < 0) { try { await NG.AI.capsLoad(false); } catch (e) { } } if (osrv() === 1) jobs.push(1); }
+      return jobs.length ? enrol(null, jobs) : [];
+    })().catch(function () { return [st.on ? 'sub' : '', st.own ? 'sub' : '']; }).then(function (r) { syncP = null; if (r[0]) ail(r[0]); if (r[1]) ail(r[1], 1); });
     return syncP;
+  }
+  // 폰의 알림 연결을 없앤다. 다른 알림이 아직 쓰고 있으면 둔다
+  async function cutSub() {
+    if (st.on || st.own) return;
+    try { var reg = await mine(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { }
+  }
+  async function ownGone() {
+    var a = await ask('unsub', { own: 1 }); if (a.st !== 200) return;
+    ohealth = ''; put({ own: 0, noc: 0, olast: null }); await cutSub();
   }
 
   // ---------- 녹음 한 번(run) ----------
@@ -280,61 +307,66 @@
     sw: '알림을 켤 준비가 덜 되었습니다. 앱을 닫았다 다시 열고 눌러 주세요.', sub: '이 폰이 알림 연결을 만들지 못했습니다. 앱을 닫았다 다시 열고 눌러 주세요.', cannot: '이 화면에서는 알림을 켤 수 없습니다.',
     lesson: '수업 중에는 시험하지 않습니다. 수업을 마친 뒤 눌러 주세요.'
   };
-  function no(k) { return { ok: false, msg: MSG[k] || MSG.cannot }; }
+  function no(k, own) { return { ok: false, msg: own && k === 'denied' ? '이 기기가 알림을 막고 있습니다. ' + unblock() : MSG[k] || MSG.cannot }; }
   function askPerm() {
     return new Promise(function (ok) {
       var p = null; try { p = g.Notification.requestPermission(ok); } catch (e) { ok(perm()); }
       if (p && p.then) p.then(ok, function () { ok(perm()); });
     });
   }
-  var busy = null, trial = '', trying = 0;   // trial = 시험 알림이 어떻게 되었는지 설정 화면에 적는 글
+  var CAME = '시험 알림이 왔습니다.', busy = null, trial = ['', ''], trying = 0, just = false;   // trial = 시험 알림이 어떻게 되었는지 화면에 적는 글(녹음 끊김, 요청), just = 요청 알림을 첫 화면에서 방금 켰다
   // 버튼을 누른 그 자리에서 바로 부른다. 묻기 전에 기다리는 일이 있으면 아이폰은 허용을 묻지 않는다. 결과: { ok, msg }
-  function on() {
-    var p, k, c = can();
+  function on(own) {
+    var p, k, c = can(own);
     if (busy) return busy;
-    if (c !== 'ok') return Promise.resolve(no(c === 'denied' ? 'denied' : 'cannot'));
-    if (!tok()) return Promise.resolve(no('login'));
+    if (c !== 'ok') return Promise.resolve(no(c === 'denied' ? 'denied' : 'cannot', own));
+    if (!tok() || (own && !boss())) return Promise.resolve(no('login'));
     p = askPerm(); k = ask('key');
-    busy = p.then(function (v) { return v === 'granted' ? enrol(k) : v === 'denied' ? 'denied' : 'skip'; }).catch(function () { return 'sub'; }).then(function (h) {
+    busy = p.then(function (v) {
+      return v !== 'granted' ? v === 'denied' ? 'denied' : 'skip' : enrol(k, (own ? st.on : st.own && boss() && osrv() === 1) ? [0, 1] : [own ? 1 : 0]).then(function (r) { return r[own ? 1 : 0]; });
+    }).catch(function () { return 'sub'; }).then(function (h) {
       busy = null;
-      if (h === 'ok') { health = h; put({ on: 1, no: 1 }); join(); }
+      if (h === 'ok' && own) { ohealth = h; syncAt = Date.now(); just = !!document.getElementById('alert-ohome'); put({ own: 1, noc: 1 }); try { NG.Cnt.sync(); } catch (e) { } }   // 알림을 받는 기기가 몇 대인지 새로 듣는다
+      else if (h === 'ok') { health = h; put({ on: 1, no: 1 }); join(); }
       draw();
-      return h === 'ok' ? { ok: true, msg: '녹음 끊김 알림을 켰습니다.' + (NG.M.live() ? '' : ' 설정에서 시험 알림을 보내 보세요.') } : no(h);
+      return h !== 'ok' ? no(h, own) : { ok: true, msg: own ? '요청 알림을 켰습니다. 시험 알림을 보내 확인하세요.' : '녹음 끊김 알림을 켰습니다.' + (NG.M.live() ? '' : ' 설정에서 시험 알림을 보내 보세요.') };
     });
     return busy;
   }
-  async function off() {
-    end(); trial = health = known = ''; put({ on: 0, no: 1, last: null, fin: '' }); draw();
-    var p = ask('unsub');
-    try { var reg = await mine(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { }
-    await p;
+  async function off(own) {
+    if (own) { just = false; trial[1] = ohealth = ''; put({ own: 0, noc: 1, olast: null }); } else { end(); trial[0] = health = known = ''; put({ on: 0, no: 1, last: null, fin: '' }); }
+    draw();
+    var p = ask('unsub', { own: own ? 1 : undefined });
+    await cutSub(); await p;
+    if (own) { try { NG.Cnt.sync(); } catch (e) { } }
   }
   // 로그아웃: 로그인이 살아 있을 때 서버의 등록만 지운다. 켠 것은 그대로 두어, 다시 로그인하면 저절로 다시 적힌다
-  function leave() { end(); if (!nat() && st.on) { known = ''; say('unsub'); } }
-  // 10초 뒤에 시험 알림을 하나 보내게 한다(그사이 화면을 꺼서 워치로 오는지 본다). 결과는 돌아와서 설정 화면에 적는다
-  async function test() {
-    if (!live()) return no(perm() === 'denied' ? 'denied' : 'server');
+  function leave() { end(); if (nat()) return; if (st.on) { known = ''; say('unsub'); } if (st.own) { just = false; say('unsub', { own: 1 }); } }
+  // 10초 뒤에 시험 알림을 하나 보내게 한다(그사이 화면을 꺼서 워치로 오는지 본다). 결과는 돌아와서 그 화면에 적는다
+  async function test(own) {
+    if (!live(own)) return no(perm() === 'denied' ? 'denied' : 'server', own);
     if (NG.M.live()) return no('lesson');   // 화면을 끄라고 하면 수업 녹음이 끊긴다
     if (Date.now() - trying < 14000) return { ok: true, msg: '' };
-    var a, h = '', was;
-    trying = Date.now(); trial = '시험 알림을 준비하고 있습니다. 화면을 그대로 두세요.'; draw();
-    a = await ask('test', { wait: 10 });
+    var a, h = '', was, x = own ? 1 : 0, o = { wait: 10, own: x || undefined };
+    trial = ['', '']; trying = Date.now(); trial[x] = '시험 알림을 준비하고 있습니다. 화면을 그대로 두세요.'; draw();
+    a = await ask('test', o);
     if (a.st === 200 && a.j.sub === false) {   // 서버가 이 폰을 잊었다(앞의 알림이 거절된 때): 다시 적고 한 번 더 부탁한다
-      await sync(); h = health === 'ok' ? '' : health;
-      if (!h) a = await ask('test', { wait: 10 });
+      await sync(); h = own ? ohealth : health; if (h === 'ok') h = '';
+      if (!h) a = await ask('test', o);
       if (!h && a.st === 200 && a.j.sub === false) h = 'server';
     }
     if (a.st !== 200) h = bad(a);
-    if (h) { trying = 0; trial = ''; draw(); return no(h); }
+    if (h) { trying = 0; trial[x] = ''; draw(); return no(h, own); }
     // 서버가 맡은 뒤에야 화면을 끄라고 한다: 먼저 끄면 폰이 앱을 재워 부탁이 나가지 못할 수 있다
-    was = st.last && st.last.at; trying = Date.now(); trial = '10초 뒤에 시험 알림을 보냅니다. 지금 화면을 끄세요.'; draw();
+    was = (last(own) || {}).at; trying = Date.now(); trial[x] = '10초 뒤에 시험 알림을 보냅니다. ' + (own && !phone() ? '그대로 기다리세요.' : '지금 화면을 끄세요.'); draw();
     setTimeout(function () {
-      if (!st.on) return;
-      sync().then(function () { trial = st.last && st.last.at !== was && !lastBad() ? '시험 알림을 보냈습니다. 폰이나 워치에 오지 않았으면 아래 순서를 확인하세요.' : ''; draw(); });
+      if (!(own ? st.own : st.on)) return;
+      sync().then(function () { var l = last(own); if (trial[x] === CAME) return; trial[x] = l && l.at !== was && !lastBad(own) ? '시험 알림을 보냈습니다. ' + (own ? '오지 않았으면 아래 켜는 순서를 확인하세요.' : '폰이나 워치에 오지 않았으면 아래 순서를 확인하세요.') : ''; draw(); });
     }, 14000);
     return { ok: true, msg: '' };
   }
-  function lastBad() { return !!st.last && !(st.last.st >= 200 && st.last.st < 300); }
+  function last(own) { return own ? st.olast : st.last; }
+  function lastBad(own) { var l = last(own); return !!l && !(l.st >= 200 && l.st < 300); }
   // 수업을 녹음하는 중에 알림을 켰거나 다시 로그인했으면 그 자리에서 지키기 시작한다
   function join() { if (!run && NG.ui && NG.ui.recSid && NG.Rec.isOn()) begin(); }
   // 앱을 열었을 때와 로그인했을 때
@@ -353,7 +385,7 @@
   // 떠 있는 화면에서 이 기능의 칸만 다시 그린다(설정 화면을 통째로 그리면 저장 전인 칸이 지워진다). 펼쳐 둔 설명은 그대로 둔다
   function draw() {
     if (NG.calm && NG.calm('alert', draw)) return;   // 단추를 누르고 있다(app.js)
-    [['alert-card', setCard], ['alert-home', homeCard], ['alert-bar', barLine]].forEach(function (x) {
+    [['alert-card', setCard], ['alert-home', homeCard], ['alert-bar', barLine], ['alert-own', ownCard], ['alert-ohome', ownHome], ['alert-oline', ownLine]].forEach(function (x) {
       var el = document.getElementById(x[0]), o; if (!el) return;
       o = openAll(x[0]); el.outerHTML = x[1]();
       o.forEach(function (v, i) { var d = document.querySelectorAll('#' + x[0] + ' details')[i]; if (d) d.open = v; });
@@ -363,7 +395,7 @@
   function sams(where) { return phone() === 'android' && /SamsungBrowser/.test(ua()) ? '<p class="hint warn-t">삼성 인터넷에서는 알림이 오지 않을 수 있습니다. ' + where + ' 크롬으로 옮기는 방법이 있습니다.</p>' : ''; }
   // 오늘 화면: 켜거나 닫기 전까지 한 칸. 수업 중에는 보이지 않는다
   function homeCard() {
-    var c = nat() || set() || NG.M.live() ? '' : can(), h = '<section class="card"><h2>녹음이 끊기면 알려 드립니다</h2><p class="sub">';
+    var c = nat() || set() || NG.M.live() || ownHome().indexOf('<section') > 0 || (st.own && !NG.S.members.some(function (m) { return !m.sample; })) ? '' : can(), h = '<section class="card"><h2>녹음이 끊기면 알려 드립니다</h2><p class="sub">';
     if (c === 'ok' && !st.no) h += '수업 중 화면이 꺼지거나 다른 앱으로 넘어가 녹음이 멈추면 이 폰으로 알림을 보내며, 차고 있는 워치에도 뜰 수 있습니다.</p>' + sams('설정의 “녹음 끊김 알림”에') + '<div class="btn-row"><button class="btn tonal" data-act="alertOn">알림 켜기</button><button class="btn ghost" data-act="alertLater">나중에</button></div></section>';
     else if (c === 'install' && !st.noi && !lit()) h += '아이폰은 공유 버튼 → “홈 화면에 추가”로 만든 아이콘으로 열어야 알림을 켤 수 있습니다.</p><p class="hint">사파리에서 쓰던 자료는 넘어가지 않습니다. 먼저 설정에서 백업 파일을 내보내 새 앱에서 가져오세요.</p><div class="btn-row"><button class="btn ghost" data-act="alertLater">닫기</button></div></section>';
     else h = '';
@@ -381,19 +413,20 @@
     return '<div id="alert-bar">' + (h ? '<p class="rec-note">' + h + '</p>' : '') + '</div>';
   }
   // 막아 둔 알림을 푸는 법. 메뉴 이름은 폰마다 달라 찾을 곳만 적는다
-  function unblock() { return (phone() === 'ios' ? '아이폰 설정 → 알림 → PT 수업일지에서 “알림 허용”을 켜고,' : '폰의 알림 설정에서 PT 수업일지(없으면 Chrome)의 알림을 허용하고,') + ' 앱을 닫았다 다시 여세요.'; }
-  // [점, 상태, 덧붙이는 글]
-  function words() {
-    var l = look(), s = l[0], w = l[1];
-    if (set()) {
-      if (perm() !== 'granted') return ['bad', '폰이 막고 있음', unblock()];
-      if (srv() === 0 || health === 'server') return ['bad', '확인 필요', MSG.server];
-      if (health === 'login') return ['bad', '확인 필요', '로그인이 풀렸습니다. 다시 로그인하면 이어집니다.'];
-      if (health === 'sw' || health === 'sub' || health === 'perm') return ['bad', '확인 필요', '이 폰의 알림 연결이 끊어졌습니다. 앱을 닫았다 다시 열고, 그대로면 끄기를 누른 뒤 다시 켜세요.'];
-      return ['good', '켜짐', health === 'net' ? '지금은 저장 서버에 연결하지 못해 확인하지 못했습니다.' : lit() ? DARK : ''];
+  function unblock() { return (phone() === 'ios' ? '아이폰 설정 → 알림 → PT 수업일지에서 “알림 허용”을 켜고,' : !phone() ? '브라우저의 사이트 설정에서 이 주소의 알림을 허용하고,' : '폰의 알림 설정에서 PT 수업일지(없으면 Chrome)의 알림을 허용하고,') + ' 앱을 닫았다 다시 여세요.'; }
+  // [점, 상태, 덧붙이는 글]. own = 요청 알림
+  function words(own) {
+    var l = look(own), s = l[0], w = l[1], h = own ? ohealth : health;
+    if (set(own)) {
+      if (perm() !== 'granted') return ['bad', phone() ? '폰이 막고 있음' : '브라우저가 막고 있음', unblock()];
+      if ((own ? osrv() : srv()) === 0 || h === 'server') return ['bad', '확인 필요', MSG.server];
+      if (h === 'login') return ['bad', '확인 필요', '로그인이 풀렸습니다. 다시 로그인하면 이어집니다.'];
+      if (h === 'sw' || h === 'sub' || h === 'perm') return ['bad', '확인 필요', '이 ' + (phone() ? '폰' : '기기') + '의 알림 연결이 끊어졌습니다. 앱을 닫았다 다시 열고, 그대로면 끄기를 누른 뒤 다시 켜세요.'];
+      return ['good', '켜짐', h === 'net' ? '지금은 저장 서버에 연결하지 못해 확인하지 못했습니다.' : lit() && !own ? DARK : ''];
     }
     if (s === 'ok') return ['off', '꺼짐', ''];
-    if (s === 'denied') return ['bad', '폰이 막고 있음', unblock()];
+    if (s === 'denied') return ['bad', phone() ? '폰이 막고 있음' : '브라우저가 막고 있음', unblock()];
+    if (s === 'install' && own) return ['off', '사파리 화면에서는 켤 수 없음', '아래 “아이폰에서 켜는 순서”대로 한 번만 해 두세요.'];
     if (s === 'install') return ['off', '이 화면에서는 켤 수 없음', '아이폰은 홈 화면에 추가한 앱에서만 켤 수 있습니다. 공유 버튼 → “홈 화면에 추가”로 만든 아이콘으로 여세요. 사파리에서 쓰던 자료는 넘어가지 않으니 먼저 아래에서 백업 파일을 내보내세요.'];
     if (s === 'old') return ['off', '이 아이폰에서는 쓸 수 없음', 'iOS 16.4 이상에서 켤 수 있습니다. 아이폰을 업데이트한 뒤 홈 화면 아이콘으로 여세요.'];
     if (w === 'server') return ['off', '아직 쓸 수 없음', '저장 서버를 새 버전으로 바꾼 뒤부터 켤 수 있습니다.'];
@@ -415,16 +448,61 @@
       sams('아래 “갤럭시와 갤럭시워치”에') +
       (set() && lastBad() ? '<p class="hint warn-t">마지막 알림을 보내지 못했습니다' + (st.last.at ? '(' + esc(NG.U.mdw(st.last.at) + ' ' + NG.U.hm(st.last.at)) + ')' : '') + '. 시험 알림을 보내 확인하세요.</p>' : '') +
       (set() ? '<div class="btn-row">' + (live() ? '<button class="btn tonal" data-act="alertTest">시험 알림 보내기</button>' : '') + '<button class="btn ghost" data-act="alertOff">끄기</button></div>' +
-        (live() ? '<p class="hint" id="alert-try">' + (trial || '누른 뒤 10초 안에 화면을 끄세요. 워치를 차고 있으면 워치로도 올 수 있습니다.') + '</p>' : '')
+        (live() ? '<p class="hint" id="alert-try">' + (trial[0] || '누른 뒤 10초 안에 화면을 끄세요. 워치를 차고 있으면 워치로도 올 수 있습니다.') + '</p>' : '')
         : look()[0] === 'ok' ? '<div class="btn-row"><button class="btn tonal" data-act="alertOn">켜기</button></div>' : '') +
       (phone() === 'android' ? gx + ip : ip + gx) +
       '<p class="hint">알림을 받으면 앱을 열어 “녹음 중” 표시를 확인하세요. 알림이 늦거나 오지 않을 수 있으니, 수업 중에는 이 앱 화면을 켜 둡니다.</p></section>';
   }
 
+  // ---------- 요청 알림의 화면(대표 계정에만) ----------
+  var OWN = '선생님이 횟수 승인을 요청하면 앱을 열지 않아도 알림이 오고, 누르면 승인 화면이 열립니다. 받아쓰기나 AI의 잔액이 떨어졌을 때도 알립니다.';
+  // last = 켜는 단추가 어디에 있는지. 첫 화면의 칸은 알림을 받는 기기가 하나도 없을 때만 나온다
+  function ios(last) { return li(['사파리에서 공유 버튼 → “홈 화면에 추가”를 누릅니다. 이미 만들어 둔 PT 수업일지 아이콘이 있으면 그것을 씁니다.', '홈 화면의 그 아이콘으로 열어 대표님 계정으로 로그인하고, “시작하기”가 나오면 누릅니다.', last + ' 물으면 “허용”을 누릅니다.']); }
+  var OWN_APART = '그 아이콘으로 연 앱은 사파리와 자료가 따로라 회원이 보이지 않습니다. 알림과 승인에만 쓰고, 수업은 지금처럼 사파리에서 하세요.';
+  function li(l) { return '<ol class="help">' + l.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>'; }
+  // 첫 화면: 요청 알림을 받는 기기가 하나도 없을 때만 권한다. 켠 자리에서는 시험해 보게 한다
+  function ownHome() {
+    var h = '', c, close = '<button class="btn ghost" data-act="ownLater">';
+    if (boss() && !nat() && osrv() === 1 && !NG.M.live()) {
+      c = can(1);
+      if (st.own && perm() === 'denied') h = '<h2>요청 알림이 막혀 있습니다</h2><p class="sub">' + unblock() + '</p>';
+      else if (just && set(1)) h = '<h2>요청 알림을 켰습니다</h2><p class="hint">' + (trial[1] || (phone() ? '시험 알림을 누른 뒤 10초 안에 화면을 끄고 기다려 보세요.' : '시험 알림을 눌러 이 기기에 오는지 보세요.')) + '</p><div class="btn-row">' + close + '닫기</button><button class="btn tonal" data-act="ownTest">시험 알림 보내기</button></div>';
+      else if (set(1) || st.noc || NG.Cnt.owns() !== 0) h = '';
+      else if (c === 'ok') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + OWN + '</p><div class="btn-row">' + close + '나중에</button><button class="btn primary" data-act="ownOn">알림 켜기</button></div>';
+      else if (c === 'install') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + OWN + ' 아이폰에서는 홈 화면에 추가한 앱에만 알림이 옵니다. 한 번만 해 두면 됩니다.</p>' + ios('첫 화면의 “알림 켜기”를 누릅니다.') + '<p class="hint">' + OWN_APART + '</p><div class="btn-row">' + close + '닫기</button></div>';
+    }
+    return '<div id="alert-ohome">' + (h ? '<section class="card">' + h + '</section>' : '') + '</div>';
+  }
+  function ownLater() { just = false; put({ noc: 1 }); draw(); }
+  // 횟수 관리 화면의 칸
+  function ownCard() {
+    var w, c = can(1), many = NG.Cnt.owns(); if (!boss() || nat()) return '<div id="alert-own" hidden></div>';
+    w = words(1);
+    return '<section class="card" id="alert-own"><h2>요청 알림</h2><p class="sub">' + OWN + '</p>' +
+      '<div class="conn"><span class="conn-l">이 기기</span><span class="conn-v"><i class="dot ' + w[0] + '"></i>' + esc(w[1]) + '</span></div>' +
+      (many === null ? '' : '<div class="conn"><span class="conn-l">알림을 받는 기기</span><span class="conn-v">' + (many ? many + '대' : '없음') + '</span></div>') + (w[2] ? '<p class="hint">' + esc(w[2]) + '</p>' : '') +
+      (set(1) && lastBad(1) ? '<p class="hint warn-t">마지막 알림을 보내지 못했습니다' + (st.olast.at ? '(' + esc(NG.U.mdw(st.olast.at) + ' ' + NG.U.hm(st.olast.at)) + ')' : '') + '. 시험 알림을 보내 확인하세요.</p>' : '') +
+      (set(1) ? '<div class="btn-row">' + (live(1) ? '<button class="btn tonal" data-act="ownTest">시험 알림 보내기</button>' : '') + '<button class="btn ghost" data-act="ownOff">끄기</button></div>' + (live(1) && trial[1] ? '<p class="hint">' + trial[1] + '</p>' : '')
+        : c === 'ok' ? '<div class="btn-row"><button class="btn tonal" data-act="ownOn">켜기</button></div>' : '') +
+      '<details' + (c === 'install' ? ' open' : '') + '><summary>아이폰에서 켜는 순서</summary>' + ios('설정에서 “횟수 관리 열기”를 누르고, 이 칸의 “켜기”를 누릅니다.') + '<p class="hint">' + OWN_APART + '</p></details>' +
+      steps('갤럭시나 컴퓨터에서 켜는 순서', ['크롬으로 이 앱을 열어 대표님 계정으로 로그인합니다.', '이 화면의 “켜기”를 누르고, 물으면 “허용”을 누릅니다.', '컴퓨터에는 크롬이 켜져 있을 때 알림이 옵니다.']) +
+      '<p class="hint">아이폰이 잠겨 있고 애플워치를 차고 있으면 워치에 뜹니다. 집중 모드나 방해 금지 모드에서는 늦게 보일 수 있습니다. 답하지 않은 요청은 하루에 한 번 다시 알립니다.</p></section>';
+  }
+  // 설정 화면의 횟수 관리 칸 안 한 줄
+  function ownLine() {
+    var many = NG.Cnt.owns(), w = boss() && !nat() ? words(1) : null;
+    return '<div id="alert-oline">' + (w ? '<p class="hint' + (w[0] === 'bad' && set(1) ? ' warn-t' : '') + '">요청 알림: ' + (set(1) ? '이 기기에서 ' + (w[0] === 'good' ? '받습니다.' : '확인이 필요합니다. “횟수 관리 열기”를 눌러 보세요.') : many ? '다른 기기 ' + many + '대에서 받습니다.' : many === 0 ? '받는 기기가 없습니다. “횟수 관리 열기”에서 켜세요.' : '이 기기에서는 꺼져 있습니다.') + '</p>' : '') + '</div>';
+  }
+  // 승인 화면을 열었거나 기다리는 요청이 없어졌다: 떠 있는 요청 알림을 치운다
+  function cntSeen() {
+    if (nat() || !st.own) return;
+    mine().then(function (reg) { return reg ? reg.getNotifications({ tag: 'own-cnt' }) : []; }).then(function (l) { l.forEach(function (x) { if (x.tag === 'own-cnt') x.close(); }); }).catch(function () { });
+  }
+
   // ---------- 듣는 일 ----------
   // 창(window)에서 먼저 받는다(capture): 녹음(rec.js)과 저장(app.js)이 문서에서 듣는 같은 일보다 앞서, 화면이 사라진 것을 가장 먼저 알린다
   try {
-    g.addEventListener('visibilitychange', function () { if (hidden()) left(); else { step(); tellEnd(); } }, true);
+    g.addEventListener('visibilitychange', function () { if (hidden()) left(); else { step(); tellEnd(); if (st.own && !run && Date.now() - syncAt > 21600000) sync(); } }, true);   // 아이폰은 앱을 며칠씩 닫지 않고 재워 둔다: 요청 알림의 등록이 살아 있는지 여섯 시간에 한 번 본다
     g.addEventListener('online', tellEnd);
     g.addEventListener('pagehide', left, true);
     g.addEventListener('freeze', left, true);
@@ -437,12 +515,18 @@
       if (d.ngpt === 'ask' && p) p.postMessage({ run: !!run, fine: !hidden() && (run ? !run.open && run.ok : !read().run) });   // 이 창에 없는 녹음은 다른 창의 것일 수 있다
       else if (d.ngpt === 'rec') { d = NG.M.live(); if (!d || g.location.hash !== '#/lesson/' + d.id) g.location.hash = '#rec'; }
       else if (d.ngpt === 'sub') sync();
+      else if (d.ngpt === 'cnt') NG.Cnt.sync();   // 요청 알림이 왔다: 열려 있는 화면도 바로 새로 그린다
+      else if (d.ngpt === 'go' && (d.to === '#/counts' || d.to === '#/settings')) {
+        if (d.test && trial[1]) { trial[1] = CAME; draw(); }   // 받아서 눌렀는데 "화면을 끄세요"가 남아 있지 않게
+        if (g.location.hash === d.to) NG.Cnt.sync(); else g.location.hash = d.to;
+      }
     });
   } catch (e) { }
 
   NG.Alert = {
-    can: can, on: on, off: off, test: test, later: later, begin: begin, end: end, leave: leave, boot: boot, sync: sync,
+    can: function () { return can(); }, on: function () { return on(); }, off: function () { return off(); }, test: function () { return test(); }, later: later, begin: begin, end: end, leave: leave, boot: boot, sync: sync,
     homeCard: homeCard, barLine: barLine, setCard: setCard, draw: draw,
+    own: function () { return !!st.own; }, ownOn: function () { return on(1); }, ownOff: function () { return off(1); }, ownTest: function () { return test(1); }, ownLater: ownLater, ownHome: ownHome, ownCard: ownCard, ownLine: ownLine, cntSeen: cntSeen,
     _t: { look: look, run: function () { return run; }, step: step, K: { BEAT: BEAT, TICK: TICK, FAST: FAST, FLOW: FLOW, BAD: BAD, LOCAL: LOCAL, LATE: LATE, FIN: FIN, WAIT: WAIT } }
   };
   NG.F = NG.F || {}; NG.F.alert = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다

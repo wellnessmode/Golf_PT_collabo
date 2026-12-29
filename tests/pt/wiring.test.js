@@ -88,7 +88,7 @@ const handlers = { A: {}, I: {} };
 each(/(?<![\w$.])(?:NG\.)?([AI])\.([A-Za-z_$][\w$]*)\s*=(?!=)/, (m, f) => { if (f !== 'logic.js') handlers[m[1]][m[2]] = f; });
 // 이름을 변수로 끼워 넣는 자리는 셋뿐이고, 그 자리에 들어가는 이름은 아래에서 모은다.
 const DYN = {
-  'views.js:data-act:act': () => collectArg(/memberListHtml\s*\(/, 1, ['startFor']),   // V.memberListHtml(q, act, mf)
+  'views.js:data-act:act': () => collectArg(/pickList\s*\(/, 0, []),                  // V.memberListHtml(q, act, dir) ← app.js pickList(act)
   'app.js:data-act:shareAct': () => collectArg(/previewSheet\s*\(/, 1, []),            // previewSheet(url, shareAct, …)
   "app.js:data-inp:set' + k": () => ['setw', 'setr']
 };

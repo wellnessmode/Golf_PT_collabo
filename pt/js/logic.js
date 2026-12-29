@@ -403,6 +403,14 @@
       (crm ? 'CRM의 등록 횟수를 먼저 확인하세요.' : '재등록한 횟수가 있으면 전체에 더해 적으세요.');
   };
 
+  // 회원이 들어 있는 곳: 'on' 유효회원 · 'done' 만료회원(등록한 횟수를 모두 진행했거나, 트레이너가 옮겨 둠: m.out = 옮긴 때) · 'ib' 인바디 측정으로 저절로 등록되고 아직 수업도 횟수도 없는 사람.
+  // 적어 두지 않고 볼 때마다 횟수에서 정한다: 등록을 추가하거나 차감을 취소하면 저절로 유효회원이 된다. 횟수를 적지 않은 회원은 끝났는지 알 수 없으므로 유효회원이다
+  L.dirOf = function (m, ledger, lessons) {
+    if (m.out) return 'done';
+    if (m.src === 'inbody' && !lessons && !ledger.length) return 'ib';
+    var p = L.packInfo(ledger); return p.total > 0 && p.remain <= 0 ? 'done' : 'on';
+  };
+
   // ---------- 다음 수업 계획의 근거 자료 ----------
   // 수업 목록에서 부위별 완료 세트 수. {하체: 9, 코어: 3}
   L.partSetCounts = function (sessions) {

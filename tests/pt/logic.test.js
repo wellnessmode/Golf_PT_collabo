@@ -2440,6 +2440,16 @@ test('받아쓰기 비교: 여러 번의 점수를 엔진마다 모은다. 말�
   eq(L.cmpSum([run('legs', { a: loud, b: loud }), run('back', { a: loud, b: loud }), run('chest', { a: loud, b: loud }), run('like', { a: calm, b: calm, c: calm }), run('quiet', { d: [0] })]), { rows: { a: row(4, 32, 44, 3, 78, 0, 0), b: row(4, 32, 44, 3, 78, 0, 0), d: row(0, 0, 0, 0, 0, 1, 0) }, n: 4, out: { c: 1 } });
   eq([L.cmpSum([]), L.cmpSum([run('quiet', { a: [3] })])], [{ rows: {}, n: 0, out: {} }, { rows: { a: row(0, 0, 0, 0, 0, 1, 1) }, n: 0, out: {} }]);
 });
+test('회원이 들어 있는 곳: 등록한 횟수를 모두 진행했거나 옮겨 둔 사람은 만료회원, 인바디로 등록만 된 사람은 따로, 나머지는 유효회원', () => {
+  const r = (id, type, qty, o) => Object.assign({ id, memberId: 'm', type, qty, at: 1000 }, o), D = (m, led, ses) => L.dirOf(m, led || [], ses);
+  assert.deepStrictEqual([D({}), D({}, [], true), D({}, [r('u', 'use', -1)], true)], ['on', 'on', 'on'], '횟수를 적지 않은 회원은 끝났는지 알 수 없다');
+  assert.deepStrictEqual([D({}, [r('a', 'add', 10), r('p', 'prior', -9)]), D({}, [r('a', 'add', 10), r('p', 'prior', -10)]), D({}, [r('a', 'add', 10), r('p', 'prior', -12)])], ['on', 'done', 'done'], '남은 횟수 1 · 0 · 더 진행함');
+  const a = r('a', 'add', 10), p = r('p', 'prior', -9), u = r('use_s1', 'use', -1, { at: 2000, sessionId: 's1' });
+  assert.deepStrictEqual([D({}, [a, p, u]), D({}, [a, p, u, r('b', 'add', 10, { at: 3000 })]), D({}, [a, p])], ['done', 'on', 'on'], '다시 등록하거나 차감을 취소하면 저절로 돌아온다');
+  const fix = (t, n) => Object.assign({ id: 'f', memberId: 'm' }, L.countFix([a, p, u], t, n, 3000)); assert.deepStrictEqual([D({}, [a, p, u, fix(20, 10)]), D({}, [a, p, u, fix(12, 12)]), D({}, [a, p, fix(12, 12), L.undoRow([a, p, u, fix(12, 12)], u, 4000)])], ['on', 'done', 'on'], '횟수를 고치면 고친 수로 정하고, 거기 들어 있던 수업을 취소해도 돌아온다');
+  assert.deepStrictEqual([D({ out: 5 }), D({ out: 5 }, [r('a', 'add', 10)], true), D({ out: 5, src: 'inbody' })], ['done', 'done', 'done'], '옮겨 둔 회원은 횟수가 남아 있어도 만료회원 폴더에 있다');
+  assert.deepStrictEqual([D({ src: 'inbody' }), D({ src: 'inbody' }, [], true), D({ src: 'inbody' }, [r('a', 'add', 10)]), D({ src: 'inbody' }, [r('a', 'add', 1), r('u', 'use', -1)], true)], ['ib', 'on', 'on', 'done'], '인바디로 등록된 사람도 수업을 하거나 횟수를 적으면 회원이다');
+});
 test('받아쓰기 비교: 우연으로도 벌어질 만한 차이는 차이로 치지 않는다', () => {
   const top = (total, ...v) => L.cmpTop(v.map(([hit, extra]) => ({ hit, extra, total }))).length;
   eq([top(11, [11, 0], [8, 0], [7, 0]), top(34, [34, 0], [31, 0], [30, 0]), top(34, [34, 0], [32, 1], [32, 2]), top(136, [130, 0], [123, 0], [122, 0]), top(11, [3, 0]), L.cmpTop([]).length], [2, 2, 2, 2, 1, 0]);
