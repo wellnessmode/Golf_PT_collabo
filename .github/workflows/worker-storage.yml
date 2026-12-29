@@ -1,0 +1,115 @@
+name: Deploy storage worker (golf-pt-storage)
+
+# 저장 서버(Cloudflare 워커 golf-pt-storage)를 컴퓨터 없이 배포한다.
+# - main 에 worker/golf-pt-storage-worker.js 가 바뀌어 들어오면 자동 배포
+# - Actions 탭에서 수동 실행(ref 에 커밋 번호를 넣으면 그 판으로 되돌리기)
+# 스크립트 내용만 바꾸고 R2·시크릿·변수 같은 설정은 건드리지 않는다(Cloudflare "script content" API).
+# 필요한 것: 저장소 시크릿 CF_WORKERS_TOKEN (Cloudflare API 토큰, 권한 Account · Workers Scripts · Edit).
+# 시크릿이 없으면 아무것도 바꾸지 않고 안내만 남긴다.
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["worker/golf-pt-storage-worker.js"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "올릴 판(커밋 번호 또는 브랜치). 비우면 main"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-storage
+  cancel-in-progress: false
+
+env:
+  CF_ACCOUNT: fc99b9bcace872d6587a271e79cc2402
+  CF_SCRIPT: golf-pt-storage
+  WORKER_URL: https://golf-pt-storage.ceo-fc9.workers.dev
+  SRC: worker/golf-pt-storage-worker.js
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+
+      - name: Check token
+        id: tok
+        env:
+          CF_TOKEN: ${{ secrets.CF_WORKERS_TOKEN }}
+        run: |
+          if [ -z "$CF_TOKEN" ]; then
+            echo "::warning::CF_WORKERS_TOKEN 시크릿이 없어 저장 서버를 배포하지 않았습니다."
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Syntax check
+        if: steps.tok.outputs.have == '1'
+        run: |
+          cp "$SRC" /tmp/w.mjs
+          node --check /tmp/w.mjs
+          node -e "import('/tmp/w.mjs').then(m => { if (typeof m.default.fetch !== 'function') { console.error('no fetch handler'); process.exit(1); } })"
+
+      - name: Deploy
+        if: steps.tok.outputs.have == '1'
+        env:
+          CF_TOKEN: ${{ secrets.CF_WORKERS_TOKEN }}
+        run: |
+          set -euo pipefail
+          BUILD="$(git rev-parse --short=12 HEAD)"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          sed "s/^const BUILD = 'repo';/const BUILD = '$BUILD';/" "$SRC" > /tmp/worker.js
+          deploy() {
+            curl -sS -o /tmp/cf.json -w '%{http_code}' -X PUT \
+              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$CF_SCRIPT/content" \
+              -H "Authorization: Bearer $CF_TOKEN" \
+              -F 'metadata={"main_module":"worker.js"};type=application/json' \
+              -F "worker.js=@$1;type=application/javascript+module"
+          }
+          code="$(deploy /tmp/worker.js)"
+          ok="$(node -e "try{process.stdout.write(String(require('/tmp/cf.json').success))}catch(e){process.stdout.write('false')}")"
+          echo "Cloudflare HTTP $code success=$ok"
+          if [ "$ok" != "true" ]; then
+            node -e "try{console.log(JSON.stringify(require('/tmp/cf.json').errors))}catch(e){}"
+            exit 1
+          fi
+
+      - name: Smoke test (실패하면 직전 판으로 되돌림)
+        if: steps.tok.outputs.have == '1'
+        env:
+          CF_TOKEN: ${{ secrets.CF_WORKERS_TOKEN }}
+        run: |
+          set -uo pipefail
+          check() {
+            local v a s
+            v="$(curl -sS "$WORKER_URL/__ver?t=$(date +%s)" || true)"
+            a="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$WORKER_URL/pt-auth" -H 'Content-Type: application/json' --data '{"op":"state","u":"최현승"}' || true)"
+            s="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$WORKER_URL/stt" -H 'Content-Type: audio/mp4' --data-binary '' || true)"
+            echo "ver=$v pt-auth=$a stt(no key)=$s"
+            [ "$a" = "200" ] && [ "$s" = "401" ] && echo "$v" | grep -q "\"$1\""
+          }
+          for i in 1 2 3 4 5 6; do
+            if check "$BUILD"; then echo "배포 확인됨: $BUILD"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::새 판 확인 실패 — 직전 판으로 되돌립니다."
+          PREV="$(git log -n 2 --format=%H -- "$SRC" | sed -n 2p)"
+          if [ -z "$PREV" ]; then echo "::error::되돌릴 판을 찾지 못했습니다."; exit 1; fi
+          git show "$PREV:$SRC" > /tmp/prev.js
+          curl -sS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$CF_SCRIPT/content" \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -F 'metadata={"main_module":"worker.js"};type=application/json' \
+            -F "worker.js=@/tmp/prev.js;type=application/javascript+module" > /tmp/rb.json
+          echo "되돌린 판: $PREV"
+          node -e "try{console.log('rollback success=' + require('/tmp/rb.json').success)}catch(e){}"
+          exit 1
