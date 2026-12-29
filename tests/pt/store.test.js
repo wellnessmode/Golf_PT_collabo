@@ -1046,6 +1046,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     const e = (id) => S.sessions.reduce((l, x) => l.concat(x.entries), []).filter((x) => x.id === id)[0];
     assert.strictEqual(M.renameExercise('rn', { from: '승리의 스탭', name: '승리 스텝업', scope: 'one', sid: 'rn1', eid: 'a' }), 1);
     M.renameExercise('rn', { from: '승리 스텝업', name: '빅토리 스텝업', scope: 'one', sid: 'rn1', eid: 'a' }); assert.deepStrictEqual([e('a').name, e('a').ren, S.sessions[0].aiNo], ['빅토리 스텝업', '승리의 스탭', { 승리의스탭: 2, 승리스텝업: 2 }]);   // 두 번 고쳐도 처음 이름
+    { const s = S.sessions[0]; s.aiNo[U.norm('빅토리 스텝업')] = 1; M.renameExercise('rn', { from: '빅토리 스텝업', name: '빅토리 스텝', scope: 'one', sid: 'rn1', eid: 'a' }); assert.strictEqual(s.aiNo[U.norm('빅토리 스텝업')], 1); s.aiNo = { 승리의스탭: 2, 승리스텝업: 2 }; e('a').name = '빅토리 스텝업'; }   // 아님이라고 한 이름(1)은 이름을 고쳐도 약해지지 않는다
     M.renameExercise('rn', { from: '스쿼트', name: '박스 스쿼트', scope: 'one', sid: 'rn1', eid: 'b' }); assert.deepStrictEqual([e('b').name, e('b').ren], ['박스 스쿼트', undefined]);   // 손으로 적은 이름은 잘못 들린 말이 아니다
     M.renameExercise('rn', { from: '승리의 스탭', name: '빅토리 스텝업', scope: 'one', sid: 'rn2', eid: 'c' }); assert.deepStrictEqual([e('c').ren, e('d').name, e('d').ren], ['승리의 스탭', '승리의 스탭', undefined]);   // 같은 이름의 다른 줄은 그대로
     M.renameExercise('rn', { from: '승리의 스탭', name: '승리의  스탭', scope: 'all' }); assert.strictEqual(e('d').ren, undefined);   // 띄어쓰기만 고친 것
