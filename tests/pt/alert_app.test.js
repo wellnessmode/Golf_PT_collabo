@@ -437,7 +437,7 @@ async function lesson(o) {
     const is = (o, re, why) => { const S = boss(o), h = S.A.ownHome(); assert(re ? re.test(h) : h === none, why + ': ' + h); return S; };
     is({ perm: 'default' }, /data-act="ownOn">알림 켜기</, '대표 계정, 알림을 받는 기기가 하나도 없다');
     is({ perm: 'default', admin: false }, null, '트레이너 계정'); is({ perm: 'default', token: '' }, null, '로그인이 풀림'); is({ perm: 'default', owns: 1 }, null, '다른 기기에서 이미 받는다'); is({ perm: 'default', owns: null }, null, '몇 대인지 아직 듣지 못했다');
-    is({ perm: 'default', count: 0 }, null, '승인 길이 없는 서버'); is({ perm: 'default', push: -1 }, null, '서버의 답을 아직 듣지 못했다'); is({ native: true }, null, '설치형 앱'); is({ perm: 'default', store: { noc: 1 } }, null, '닫아 두었다'); is({ perm: 'denied' }, null, '알림을 막아 둔 기기에는 권하지 않는다'); is({ inapp: true }, null, '카카오톡 안');
+    is({ perm: 'default', count: 0 }, null, '승인 길이 없는 서버'); is({ ua: UA.safari, noPush: true, count: 0 }, null, '그런 서버면 켜는 순서도 보이지 않는다'); is({ store: OWN, perm: 'denied', count: 0 }, null, '막혀 있다는 말도'); is({ perm: 'default', push: -1 }, null, '서버의 답을 아직 듣지 못했다'); is({ native: true }, null, '설치형 앱'); is({ perm: 'default', store: { noc: 1 } }, null, '닫아 두었다'); is({ perm: 'denied' }, null, '알림을 막아 둔 기기에는 권하지 않는다'); is({ inapp: true }, null, '카카오톡 안');
     is({ ua: UA.win, touch: 0, perm: 'default' }, /ownOn/, '컴퓨터에서도 켤 수 있다'); is({ ua: UA.mac, touch: 0, perm: 'default' }, /ownOn/, '맥에서도'); is({ ua: UA.iphone, alone: true, perm: 'default' }, /ownOn/, '아이폰 홈 화면 앱');
     let S = is({ ua: UA.safari, noPush: true }, /홈 화면에 추가[^]*대표님 계정으로 로그인[^]*첫 화면의 “알림 켜기”[^]*수업은 지금처럼 사파리에서[^]*data-act="ownLater">닫기</, '아이폰 사파리에는 홈 화면에 추가하는 순서'); assert(!/ownOn/.test(S.A.ownHome()));
     is({ ua: UA.safari163, noPush: true }, null, 'iOS 16.3'); S = boss({ perm: 'default' }); S.live = { id: 's1' }; assert.strictEqual(S.A.ownHome(), none, '수업 중에는 권하지 않는다'); S.live = null;
@@ -452,6 +452,7 @@ async function lesson(o) {
     assert.deepStrictEqual([S.sent[1].own, S.sent[1].os, S.sent[1].app, S.sent[1].sub.endpoint.slice(-1)], [1, 'android', BASE, '1']); assert.deepStrictEqual([S.st().own, S.st().on, S.A.own(), S.cnt], [1, undefined, true, 1], '받는 기기가 몇 대인지 새로 듣는다');
     assert(/요청 알림을 켰습니다[^]*data-act="ownTest"/.test(S.els['alert-ohome'].outerHTML), '켠 자리에서 시험해 보게 한다'); S.A.ownLater(); assert.strictEqual(S.A.ownHome(), none);
     S.sent = []; await S.lesson(); await S.adv(30000); S.hide(); await S.adv(9000); S.show(); await S.stop(); assert.deepStrictEqual(S.sent, [], '녹음을 지키는 신호는 나가지 않는다'); assert.strictEqual(S.timers.length, 0);
+    for (const o of [{ admin: false }, { count: 0 }]) { const X = boss(Object.assign({ store: OWN, perm: 'default' }, o)), q = X.A.on(); X.answer('granted'); assert((await q).ok); assert.deepStrictEqual(jobs(X), ['key', 'sub'], '대표가 로그인하지 않았거나 승인 길이 없는 서버면, 녹음 끊김 알림을 켤 때 요청 알림은 적지 않는다'); }
     const W = boss({ perm: 'default', ua: UA.win, touch: 0 }); const q = W.A.ownOn(); W.answer('granted'); assert((await q).ok); assert.strictEqual(W.sent[1].os, 'pc'); assert.strictEqual(W.A.ownHome(), none, '횟수 관리에서 켰으면 첫 화면에는 아무것도 나오지 않는다');
     ok('요청 알림 켜기: 서버에 이 기기를 따로 적고, 녹음 끊김 알림은 건드리지 않는다');
   }
@@ -497,6 +498,7 @@ async function lesson(o) {
   {
     const S = boss({ store: OWN, ua: UA.iphone, alone: true }); await open(S); S.sent = []; const r = await S.A.ownTest(); assert.deepStrictEqual([r.ok, S.sent.map((x) => [x.op, x.own, x.wait])], [true, [['test', 1, 10]]]); assert(/지금 화면을 끄세요/.test(S.A.ownCard()) && !/지금 화면을 끄세요/.test(S.A.setCard()));
     S.replies.sub = { status: 200, j: { ok: 1, last: { st: 201, at: 99, kind: 'test' } } }; await S.adv(15000); assert(/시험 알림을 보냈습니다/.test(S.A.ownCard()));
+    await S.A.ownTest(); S.swSay({ ngpt: 'go', to: '#/counts', test: true }); assert(/시험 알림이 왔습니다\./.test(S.A.ownCard())); S.replies.sub = { status: 200, j: { ok: 1, last: { st: 201, at: 120, kind: 'test' } } }; await S.adv(15000); assert(/시험 알림이 왔습니다\./.test(S.A.ownCard()), '받아서 눌렀으면, 뒤늦게 들은 결과로 바꾸지 않는다');
     let miss = 1; S.sent = []; S.replies.test = () => ({ status: 200, j: miss-- > 0 ? { ok: 0, st: 0, sub: false } : { ok: 1 } }); assert((await S.A.ownTest()).ok); assert.deepStrictEqual(jobs(S), ['test:own', 'key', 'sub:own', 'test:own'], '서버가 이 기기를 잊었으면 다시 적고 한 번 더');
     await S.adv(15000); S.net = 'down'; const f = await S.A.ownTest(); assert(!f.ok && /연결하지 못했습니다/.test(f.msg)); S.net = 'ok'; await S.adv(15000); S.live = { id: 's1' }; assert(/수업 중에는/.test((await S.A.ownTest()).msg));
     const P = boss({ store: OWN, ua: UA.win, touch: 0 }); await open(P); await P.A.ownTest(); assert(/그대로 기다리세요/.test(P.A.ownCard()) && !/화면을 끄세요/.test(P.A.ownCard()));

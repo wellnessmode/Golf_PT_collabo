@@ -518,6 +518,12 @@ await boss('첫 알림이 그 기기에 가지 못했으면 다음 것은 소리
 for (const [name, bad] of [['5xx', () => new Response('', { status: 503 })], ['429', () => new Response('', { status: 429 })], ['연결 실패', () => { throw new TypeError('fetch failed'); }]]) await boss('알림 서버가 잠깐 안 되면(' + name + ') 다시 보낸다', async (W) => {
   W.reply = (rec, n) => (n === 1 ? bad() : new Response('', { status: 201 })); await W.ask('kim', 'l_1'); await W.to(60); assert.deepEqual(W.got(), [['cnt', 0], ['cnt', 2]]);
 });
+await boss('다른 알림이나 어제의 알림이 간 것을, 방금 못 간 요청 알림이 간 것으로 보지 않는다', async (W) => {
+  const down = () => new Response('', { status: 500 }), last = () => { const p = W.push[W.push.length - 1]; return [p.kind, !!p.notification.silent]; };
+  W.reply = down; await W.ask('kim', 'l_1'); await W.to(20); W.reply = null; await W.send('test', { own: 1, t: W.who.admin, dev: B1 }); await W.to(60); assert.deepEqual([last(), W.B.json('__live/ol/' + B1).st], [['test', false], 201]); await W.ask('kim', 'l_2'); await W.to(80); assert.deepEqual(last(), ['cnt', false], '그 사이에 시험 알림만 갔다');
+  await W.decide(['l_1', 'l_2'], true); await W.to(DAY); W.reply = down; W.B.fail = (what, key) => (what === 'put' && /__live\/ol/.test(String(key)) ? 'down' : ''); await W.ask('kim', 'l_3'); await W.to(DAY + 20); W.reply = W.B.fail = null;
+  assert.equal(W.B.json('__live/ol/' + B1).st, 201); await W.ask('kim', 'l_4'); await W.to(DAY + 40); assert.deepEqual(last(), ['cnt', false], '적힌 것은 어제의 결과다');
+});
 await boss('알림 서버가 답하지 않아도 30초 안에 그치고, 요청은 이미 받아 두었다', async (W) => {
   W.reply = hang; const r = await W.ask('kim', 'l_1'); assert.deepEqual([r.status, r.took], [200, 0]); await W.to(60); assert.ok(W.push.length >= 2 && W.push.length <= 3 && r.done, String(W.push.length)); assert.equal((await W.poll('admin', '')).json.req.length, 1);
 });
@@ -538,11 +544,21 @@ await boss('대표에게는 알림을 받는 기기가 몇 대인지 알려 준�
 });
 await boss('답하지 않은 요청은 하루가 지나 선생님 폰이 물을 때 한 번 더 알린다. 하루에 한 번까지', async (W) => {
   const H = 3600; await W.ask('kim', 'l_1'); await W.to(5 * H); await W.ask('lee', 'l_2'); await W.to(5 * H + 10); W.push.length = 0;
-  await W.to(23 * H); await W.poll('kim', 'l_1'); await W.to(24.5 * H); await W.poll('kim', 'l_1'); await W.to(24.6 * H); assert.equal(W.push.length, 0, '마지막으로 알린 지 하루가 안 됐다');
+  await W.to(23 * H); await W.poll('kim', 'l_1'); await W.to(24.5 * H); let read = 0; W.B.fail = (what, key) => { if (key === '__meta/ptcount/open.json') read++; return ''; }; await W.poll('kim', 'l_1'); await W.to(24.6 * H); W.B.fail = null; assert.deepEqual([W.push.length, read], [0, 1], '마지막으로 알린 지 하루가 안 됐다. 답하느라 읽은 것으로 알고, 다시 읽지 않는다');
   await W.to(29.5 * H); await Promise.all([W.poll('kim', 'l_1'), W.poll('lee', 'l_2', 1), W.poll('lee', 'l_2', 1)]); await W.to(29.6 * H);
   assert.deepEqual([W.rang(), W.push[0].notification.body], [[[29.5 * H, '횟수 승인 요청 2건', false]], '하루 넘게 답을 기다리는 요청이 있습니다. 누르면 승인 화면이 열립니다.'], '여러 폰이 함께 물어도 한 번');
   await W.to(53 * H); await W.poll('kim', 'l_1'); await W.to(53.1 * H); assert.equal(W.push.length, 1); await W.poll('admin', ''); await W.to(54 * H); await W.poll('kim', 'l_1'); await W.to(54.1 * H); assert.equal(W.push.length, 2, '다음 날 한 번 더');
   await W.decide(['l_1', 'l_2'], true); await W.to(90 * H); await W.poll('kim', 'l_1'); await W.to(90.1 * H); assert.equal(W.push.length, 2, '답했으면 그친다');
+});
+await boss('다시 알리는 것은 하루를 넘긴 요청이 있을 때만이다. 먼저 온 요청에 답했으면 남은 요청의 나이로 센다', async (W) => {
+  await W.ask('kim', 'l_1'); await W.to(240); await W.ask('kim', 'l_2'); await W.to(300); await W.decide(['l_1'], true); assert.equal(W.push.length, 2);
+  await W.to(DAY + 60); await W.poll('kim', 'l_2'); await W.to(DAY + 90); assert.equal(W.push.length, 2, '알린 지는 하루가 넘었지만 남은 요청은 아직이다');
+  await W.to(DAY + 300); await W.poll('kim', 'l_2'); await W.to(DAY + 330); assert.deepEqual(W.rang().slice(2), [[DAY + 300, '횟수 승인 요청', false]]);
+});
+await boss('두 폰이 같은 순간에 물어 둘 다 하루가 지난 것을 보아도 한 번만 알린다', async (W) => {
+  await W.ask('kim', 'l_1'); await W.to(DAY + 60); W.push.length = 0; const get0 = W.B.get, held = [];
+  W.B.get = async function (k, o) { const r = await get0.call(this, k, o); if (k === '__meta/ptcount/open.json' && held.length < 3) await new Promise((go) => { held.push(go); if (held.length === 3) held.forEach((f) => f()); }); return r; };   // 셋이 모두 옛것을 읽은 다음에야 이어 간다
+  await Promise.all([W.poll('kim', 'l_1'), W.poll('lee', 'x', 1), W.poll('kim', 'l_1', 1)]); await W.to(DAY + 120); assert.deepEqual([held.length, W.rang()], [3, [[DAY + 60, '횟수 승인 요청', false]]]);
 });
 await boss('요청을 거두면 다시 알리지 않는다. 저절로 지나간 하루만으로는(폰이 묻지 않으면) 알리지 않는다', async (W) => {
   await W.ask('kim', 'l_1'); await W.to(10); await W.hit('kim', 'POST', '/pt-count', { op: 'cancel', id: 'l_1' }); await W.to(DAY * 2); await W.poll('kim', 'l_1'); await W.cron(); await W.to(DAY * 2 + 60); assert.equal(W.push.length, 1);
@@ -565,12 +581,12 @@ const bill = { ai: null, stt: null, groq: null }, noAi = (type, message, st) => 
 const EMPTY = noAi('invalid_request_error', 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.', 400), SPENT = noAi('invalid_request_error', 'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.', 400);
 const NET = { env: { ANTHROPIC_API_KEY: 'test-ai-key', OPENROUTER_API_KEY: 'test-or-key', GROQ_API_KEY: 'test-groq-key' }, net: [{ match: AIURL, reply: () => bill.ai() }, { match: STTURL, reply: () => bill.stt() }, { match: GROQURL, reply: () => bill.groq() }] };
 const GOOD = { ai: () => jsonRes({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 5, output_tokens: 5 } }), stt: () => jsonRes({ text: '스쿼트 열 개', usage: { seconds: 60, cost: 0.002 } }), groq: () => jsonRes({ text: '스쿼트 열 개', duration: 60, segments: [{ start: 0, end: 5, text: '스쿼트 열 개', no_speech_prob: 0.01, avg_logprob: -0.2, compression_ratio: 1.1 }] }) };
-const money = (name, fn) => boss(name, async (W) => {
+const money = (name, fn, more) => boss(name, async (W) => {
   Object.assign(bill, GOOD); const model = (await get(W.iso[0], W.env, 'GET', '/__ver')).json.claude.models[0], wav = new Uint8Array(4000); wav.set([0x52, 0x49, 0x46, 0x46, 0x10, 0x27, 0, 0, 0x57, 0x41, 0x56, 0x45]);
   W.ai = async (more, k) => { const r = await W.hit('kim', 'POST', '/claude', { model, max_tokens: 100, system: '수업', messages: [{ role: 'user', content: '정리' }], ...more }, { 'X-API-Key': KEY }, k); await W.clock.run(1000); return r; };
   W.stt = async () => { const r = await W.hit('kim', 'POST', '/stt?app=pt&v=2&eng=v5', wav, { 'X-API-Key': KEY, 'Content-Type': 'audio/wav' }); await W.clock.run(1000); return r; };
   W.mark(); await fn(W);
-}, NET);
+}, more ? { env: { ...NET.env, ...more.env }, net: more.net.concat(NET.net) } : NET);
 await money('AI 잔액이 떨어지면 대표에게 알린다. 같은 까닭은 반나절에 한 번. 선생님이 받는 답은 그대로다', async (W) => {
   assert.equal((await W.ai()).status, 200); assert.equal(W.push.length, 0); bill.ai = EMPTY;
   const r = await W.ai(); assert.deepEqual([r.status, /credit balance is too low/.test(r.text), r.took], [400, true, 0]);
@@ -592,6 +608,12 @@ await money('받아쓰기 잔액·한도·열쇠 문제를 대표에게 알린�
   bill.stt = no('User not found.', 401); bill.groq = no('down', 500); await at(100); assert.deepEqual([W.push.length, last()], [3, ['받아쓰기 열쇠가 맞지 않습니다', '저장 서버의 OPENROUTER_API_KEY 값을 확인해 주세요. 그때까지 받아쓰지 못합니다.']]);
   Object.assign(bill, GOOD); await at(120); bill.stt = no('down', 500); for (const m of [130, 145, 160, 200]) await at(m); assert.equal(W.push.length, 3); await W.clock.run(20000);
 });
+let el = null;
+await money('앞 엔진이 일레븐랩스면 일레븐랩스를 고치라고 한다', async (W) => {
+  const no = (status, message) => () => jsonRes({ detail: { status, message } }, 401), last = () => W.push.map((p) => [p.notification.title, p.notification.body]).pop();
+  el = no('quota_exceeded', 'This request exceeds your quota'); const r = await W.stt(); assert.equal(r.status, 200); assert.deepEqual([W.push.length, last()], [1, ['받아쓰기 잔액이 떨어졌습니다', 'ElevenLabs 를 충전해 주세요. 그때까지 예비 엔진으로 받아씁니다.']]);
+  await W.to(1200); el = no('invalid_api_key', 'Invalid API key'); await W.stt(); assert.deepEqual([W.push.length, last()], [2, ['받아쓰기 열쇠가 맞지 않습니다', '저장 서버의 ELEVENLABS_API_KEY 값을 확인해 주세요. 그때까지 예비 엔진으로 받아씁니다.']]);
+}, { env: { ELEVENLABS_API_KEY: 'test-el-key', PT_STT_ORDER: 'scribe,mai,large' }, net: [{ match: 'https://api.elevenlabs.io/', reply: () => el() }] });
 await money('알린 표시는 어느 기기에든 갔을 때만 남는다. 하나도 못 갔으면 다음 실패 때 다시 알린다', async (W) => {
   bill.ai = EMPTY; W.reply = () => new Response('', { status: 500 }); await W.ai(); await W.to(30); assert.deepEqual([W.push.length, W.B.json(OWNTOLD)], [3, {}]); W.reply = null; await W.ai(); await W.to(60); assert.deepEqual([W.push.length, Object.keys(W.B.json(OWNTOLD))], [4, ['own-ai']]);
   await W.send('unsub', { own: 1, t: W.who.admin, dev: B1 }); bill.ai = SPENT; const n = W.B.ops.a; await W.ai(); await W.to(90); assert.deepEqual([W.push.length, W.B.json(OWNTOLD)['own-ai'].why], [4, 'q'], '받을 기기가 없으면 적지 않는다'); assert.ok(W.B.ops.a - n <= 4);

@@ -234,9 +234,9 @@
   // 횟수를 처음 적는다: 등록한 횟수와, 이 앱을 쓰기 전에 이미 진행한 횟수
   M.addPack = function (mid, packQty, doneQty) {
     if (!(packQty > 0)) return;
-    var done = doneQty || 0;
-    M.addLedger(mid, 'add', packQty, 'PT ' + packQty + '회 등록');
-    if (done > 0) M.addLedger(mid, 'prior', -done, '이 앱 쓰기 전 ' + done + '회 진행');
+    var done = doneQty || 0, at = Date.now();
+    M.addLedger(mid, 'add', packQty, 'PT ' + packQty + '회 등록', '', at);
+    if (done > 0) M.addLedger(mid, 'prior', -done, '이 앱 쓰기 전 ' + done + '회 진행', '', at - 1);   // 함께 적은 두 줄의 차례가 볼 때마다 바뀌지 않게: 내역에서 늘 등록 아래에 온다
   };
   M.deleteMember = function (mid) {
     // 회원을 지우면 저장 서버의 운동일지와 사진·영상도 지운다(지금 못 지우면 적어 두었다가 지운다)

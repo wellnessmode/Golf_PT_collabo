@@ -273,9 +273,10 @@ async function t(name, fn) {
     assert.ok(asked > 700, '요청 ' + asked);
   });
   await t('요청 알림을 받는 기기 수(owns): 대표가 목록을 들을 때 알고, 달라지면 화면에 알린다. 답에 없으면 앞의 것을 지키고, 승인 길이 없는 서버에서는 모른다', async () => {
-    await setup('boss'); eq(NG.Cnt.owns(), null, '듣기 전에는 모른다'); await NG.Cnt.sync(); eq(NG.Cnt.owns(), 0); let k = note.length; await NG.Cnt.sync(); eq([NG.Cnt.owns(), note.length], [0, k], '그대로면 화면을 건드리지 않는다');
+    await setup('boss'); const tell = async (id) => { let done = 0; as('kim', { op: 'ask', id, mkey: 'm_9', name: '박회원', was: { t: 10, u: 1 }, to: { t: 10, u: 2 }, why: '맞춤', at: clock }).then(() => { done = 1; }); while (!done) await (timers.length ? pass(1000) : turn(1)); };   // 지어낸 기기에는 알림이 가지 않으므로, 서버가 두 번 더 해 보는 동안 시계를 돌린다
+    eq(NG.Cnt.owns(), null, '듣기 전에는 모른다'); await NG.Cnt.sync(); eq(NG.Cnt.owns(), 0); let k = note.length; await NG.Cnt.sync(); eq([NG.Cnt.owns(), note.length], [0, k], '그대로면 화면을 건드리지 않는다');
     const sub = (id) => env.BUCKET.put('__live/own/' + id.repeat(32), JSON.stringify({ ep: 'https://fcm.googleapis.com/fcm/send/' + id, p256dh: 'x', auth: 'y', app: 'https://a.test/pt/', os: 'ios', at: new Date(clock).toISOString() })); await sub('a'); await NG.Cnt.sync(); eq([NG.Cnt.owns(), note.length], [1, k + 1], '늘었으면 다시 그린다');
-    await sub('b'); await as('kim', { op: 'ask', id: 'cr_owns00001', mkey: 'm_9', name: '박회원', was: { t: 10, u: 1 }, to: { t: 10, u: 2 }, why: '맞춤', at: clock }); await NG.Cnt.sync(); eq(NG.Cnt.owns(), 2); await NG.Cnt.decide(NG.Cnt.waiting().map((x) => x.id), true); eq(NG.Cnt.owns(), 2, '누른 것의 답에는 이 수가 없다');
+    await sub('b'); await tell('cr_owns00001'); await NG.Cnt.sync(); eq(NG.Cnt.owns(), 2); eq(await NG.Cnt.decide(NG.Cnt.all().map((x) => x.id), true), true); eq([NG.Cnt.owns(), NG.Cnt.all().map((x) => x.st)], [2, ['ok']], '누른 것의 답에는 이 수가 없다');
     net = () => 404; await NG.Cnt.sync(); eq(NG.Cnt.owns(), null); net = null; await setup('kim'); await NG.Cnt.sync(); eq(NG.Cnt.owns(), null, '선생님은 듣지 않는다');
   });
   await t('회원의 운동일지에는 대표가 승인한 것만 한 줄로 간다', async () => {
@@ -290,4 +291,5 @@ async function t(name, fn) {
   });
 
   say('\n' + (fails ? fails + '개 실패' : '모두 통과') + ' (' + n + ')'); process.exit(fails ? 1 : 0);
-})();
+})().catch((e) => { process.stderr.write('실패: ' + String((e && e.name) || e) + '\n'); process.exit(1); });
+process.on('beforeExit', () => { say('끝나지 않은 검사가 있다: 기다리던 답이 오지 않은 채 할 일이 없어졌다'); process.exit(1); });

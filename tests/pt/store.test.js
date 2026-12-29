@@ -467,6 +467,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     const was = [S.members, S.sessions, S.ledger], at = Date.now() - 9 * 86400000, row = (id, mid, type, qty) => ({ id, memberId: mid, type, qty, note: '', at }), dir = (id) => M.dirOf(M.member(id));
     S.members = ['d_on', 'd_end', 'd_ib', 'd_new'].map((id) => ({ id, name: '김회원', createdAt: at })); S.members[2].src = 'inbody'; S.sessions = []; S.ledger = [row('l1', 'd_on', 'add', 10), row('l2', 'd_end', 'add', 10), row('l3', 'd_end', 'prior', -10)];
     assert.deepStrictEqual(M.dirs(), { d_on: 'on', d_end: 'done', d_ib: 'ib', d_new: 'on' }); S.members.forEach((m) => assert.strictEqual(M.dirOf(m), M.dirs()[m.id], m.id));
+    S.sessions.push({ id: 's_ib', memberId: 'd_ib', startAt: at, status: 'draft', entries: [] }); assert.deepStrictEqual([M.dirs().d_ib, dir('d_ib')], ['on', 'on'], '인바디로 들어온 회원도 수업을 시작했으면 유효회원이다'); S.sessions = [];
     const led = JSON.stringify(S.ledger); await M.setOut(M.member('d_on'), true); assert.deepStrictEqual([dir('d_on'), M.member('d_on').out > at, JSON.stringify(S.ledger) === led, S.members.length], ['done', true, true, 4], '옮겨도 횟수와 기록은 그대로다');
     await M.setOut(M.member('d_on'), false); assert.deepStrictEqual([dir('d_on'), 'out' in M.member('d_on')], ['on', false], '도로 꺼낸다');
     await M.setOut(M.member('d_on'), true); M.addLedger('d_on', 'add', -2, ''); M.addLedger('d_on', 'use', -1, ''); assert.strictEqual(dir('d_on'), 'done', '등록 추가가 아니면 폴더에 그대로 있다'); M.addLedger('d_on', 'add', 10, ''); assert.deepStrictEqual([dir('d_on'), M.member('d_on').out], ['on', undefined], '등록을 추가하면 저절로 나온다');
@@ -671,7 +672,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     // 등록한 것보다 더 진행한 회원으로도 고칠 수 있다
     S.members.push({ id: 'n5', name: '김회원' }); M.addPack('n5', 10, 12); assert.deepStrictEqual(M.pack('n5'), { total: 10, remain: -2, used: 12 }); M.fixCount('n5', 10, 13, '재등록 전'); assert.deepStrictEqual(M.pack('n5'), { total: 10, remain: -3, used: 13 });
     // 횟수를 처음 적을 때
-    S.members.push({ id: 'n3', name: '김회원' }); M.addPack('n3', 30, 12); assert.deepStrictEqual([M.pack('n3'), M.ledgerOf('n3').map((l) => l.type).sort()], [{ total: 30, remain: 18, used: 12 }, ['add', 'prior']]);
+    S.members.push({ id: 'n3', name: '김회원' }); M.addPack('n3', 30, 12); assert.deepStrictEqual([M.pack('n3'), S.ledger.reverse() && M.ledgerOf('n3').map((l) => l.type)], [{ total: 30, remain: 18, used: 12 }, ['add', 'prior']]);
     M.addPack('n4', 0, 5); assert.strictEqual(M.ledgerOf('n4').length, 0);
     // 옮긴 기록은 적혀 있던 회차, 횟수를 등록하지 않은 회원은 등록 횟수 없이
     lesson('ni', 'n1', -9, { imp: 1, no: 7, tot: 10 }); assert.deepStrictEqual(M.lessonNo(M.session('ni')), { no: 7, tot: 10 });
