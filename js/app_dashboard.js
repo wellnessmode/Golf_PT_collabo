@@ -1321,7 +1321,7 @@ function renderPerformance(){
 
   // ===== 체형 기능 평가 추이 (측정 샷 없어도 표시) =====
   if(data.assess && data.assess.length){
-    html+='<div class="pv-sec"><div class="pv-sec-h"><div class="pv-sec-t"><i>'+_sn()+'</i>체형 기능 평가</div><div class="pv-sec-x">'+(data.assess.length>1?data.assess.length+'회 기록':'현재')+'</div></div>';
+    html+='<div class="pv-sec"><div class="pv-sec-h"><div class="pv-sec-t"><i>'+_sn()+'</i>'+NFPT_NAME+' 체형 기능 평가</div><div class="pv-sec-x">'+(data.assess.length>1?data.assess.length+'회 기록':'현재')+'</div></div>';
     if(data.assess.length>=2){
       html+='<div class="pv-chart">'+svgLine(data.assess.map(function(a){return a.score;}), data.assess.map(function(a){return a.date;}), {w:560,h:150,color:'#3868d6',unit:'점'})+'</div>';
       var _af=data.assess[0].score, _al=data.assess[data.assess.length-1].score;

@@ -6,24 +6,64 @@
 //  - 비어 있거나 네트워크 실패 시: localStorage 기반 로컬 모드 (file:// 로도 동작)
 
 // ============ 상수 ============
+// 체형 기능 평가 = NFPT (Nationalgym Functional & Posture Test). 항목 설명(cp)은 2026-12-29 에 정한 방법대로 (v10.15)
+const NFPT_NAME = 'NFPT';
+const NFPT_FULL = 'Nationalgym Functional & Posture Test';
 const ASSESSMENT_ITEMS = [
   {key:'static_posture',name:'Static Posture Assessment',cp:'Anterior / L-Lateral / Posterior / R-Lateral'},
   {key:'overhead_squat',name:'Overhead Squat',cp:'Ankle Inversion / Pelvic Rotation'},
   {key:'pelvic_tilt',name:'Pelvic Tilt',cp:'Anterior / Posterior Tilt'},
   {key:'pelvic_rotation',name:'Pelvic Rotation',cp:'Lt. / Rt.'},
   {key:'thoracic_rotation',name:'Thoracic Rotation',cp:'Lt. / Rt.'},
-  {key:'slr_test',name:'SLR Test',cp:'Lt. / Rt. O.A / Shortness'},
+  {key:'slr_test',name:'SLR Test',cp:'햄스트링 검사 · 무릎을 편 채 한 다리씩 올려 Lt. / Rt. 비교'},
   {key:'90_90_standing',name:'90/90 Test - Standing',cp:'Lt. / Rt.'},
   {key:'90_90_address',name:'90/90 Test - Address',cp:'Lt. / Rt.'},
-  {key:'patrick_test',name:'Patrick Test',cp:'Ant. / Post.'},
+  {key:'patrick_test',name:'Patrick Test',cp:'불편한 곳 Ant.(앞) / Post.(뒤) · 더 타이트한 쪽 표시'},
   {key:'hip_extension',name:'Hip Extension Test',cp:'Ant. Tilt / Post. Tilt'},
   {key:'ql_palpation',name:'Q.L Palpation',cp:'Lt. / Rt.'},
-  {key:'one_leg_bridge',name:'One Leg Bridge',cp:'Under 10s / 30s / Over 60s'},
+  {key:'one_leg_bridge',name:'One Leg Bridge',cp:'든 다리를 편 자세 · 수평이 무너질 때까지 · Lt. / Rt. 초 (최대 60초)'},
   {key:'neck_palpation',name:'Neck Palpation',cp:'Cervical Curve / S.C.M / Scalene / U.Trap (Lt./Rt.)'},
-  {key:'calf_palpation',name:'Calf Palpation',cp:'Bump / Achilles / Calf Palpation (Lt./Rt.)'}
+  {key:'calf_palpation',name:'Calf Palpation',cp:'Achilles / Calf Palpation (Lt./Rt.) · 20초 안에'}
 ];
 
 const RESULT_OPTIONS = ['미검사','정상','경미한 제한','주의 필요','제한'];
+// 평가 항목의 추가 입력 (v10.15) — One Leg Bridge 좌·우 버틴 초, Patrick 좌·우 불편한 곳과 더 타이트한 쪽.
+// 값은 그 항목의 특이사항(note) 앞머리에 글로 담는다 — DB 칸을 새로 만들지 않고, 특이사항을 보여 주는 곳(인수인계 요약 등)에 그대로 읽힌다.
+//  one_leg_bridge: '좌 35초 · 우 28초 | 메모'      patrick_test: '좌 앞쪽 · 우 뒤쪽 · 왼쪽이 더 타이트 | 메모'
+// 앞머리가 이 모양이 아니면(예전에 적은 특이사항) 전부 메모로 본다.
+const ASSESS_X_SPOT = ['앞쪽','뒤쪽','불편 없음'];
+const ASSESS_X_TIGHT = ['왼쪽이 더 타이트','오른쪽이 더 타이트','좌우 비슷'];
+function assessXKind(key){ return key==='one_leg_bridge' ? 'sec' : (key==='patrick_test' ? 'spot' : ''); }
+function assessXParse(key, note){
+  note=String(note==null?'':note);
+  var k=assessXKind(key), d=function(x){ return (x==null || x==='-') ? '' : x; }, m;
+  if(k==='sec'){
+    m=note.match(/^좌 (\d{1,2}|-)초 · 우 (\d{1,2}|-)초(?: \| ([\s\S]*))?$/);
+    return m ? {l:d(m[1]), r:d(m[2]), memo:m[3]||''} : {l:'', r:'', memo:note};
+  }
+  if(k==='spot'){
+    m=note.match(/^좌 (앞쪽|뒤쪽|불편 없음|-) · 우 (앞쪽|뒤쪽|불편 없음|-) · (왼쪽이 더 타이트|오른쪽이 더 타이트|좌우 비슷|-)(?: \| ([\s\S]*))?$/);
+    return m ? {l:d(m[1]), r:d(m[2]), tight:d(m[3]), memo:m[4]||''} : {l:'', r:'', tight:'', memo:note};
+  }
+  return {memo:note};
+}
+function assessXSec(v){   // 0~60 의 정수(초). 비었거나 숫자가 아니면 ''
+  v=String(v==null?'':v).trim(); if(v==='') return '';
+  var n=Math.round(parseFloat(v)); if(!isFinite(n)) return '';
+  return String(Math.max(0, Math.min(60, n)));
+}
+function assessXCompose(key, o){
+  o=o||{};
+  var k=assessXKind(key), memo=String(o.memo==null?'':o.memo).trim(), head='', e=function(x){ return x ? x : '-'; };
+  if(k==='sec'){
+    var l=assessXSec(o.l), r=assessXSec(o.r);
+    if(l!=='' || r!=='') head='좌 '+e(l)+'초 · 우 '+e(r)+'초';
+  } else if(k==='spot'){
+    var sl=ASSESS_X_SPOT.indexOf(o.l)!==-1 ? o.l : '', sr=ASSESS_X_SPOT.indexOf(o.r)!==-1 ? o.r : '', st=ASSESS_X_TIGHT.indexOf(o.tight)!==-1 ? o.tight : '';
+    if(sl || sr || st) head='좌 '+e(sl)+' · 우 '+e(sr)+' · '+e(st);
+  }
+  return head ? (memo ? head+' | '+memo : head) : memo;
+}
 const AVATAR_COLORS = ['av-green','av-blue','av-amber','av-coral'];
 const BAY_COLORS = ['bay-blue','bay-amber','bay-green'];
 
@@ -344,9 +384,12 @@ async function pwClaimAfterLogin(role,user){
 }
 
 const APP_VERSION = {
-  version:'v10.14',
-  date:'2026-12-23',
+  version:'v10.15',
+  date:'2026-12-29',
   changes:[
+    '클럽별 테스트 버튼 — 수업 센터 타석 카드의 [📏 측정 시작]을 [아이언 테스트 시작] · [드라이버 테스트 시작]으로 나눔. 누르고 → 치고 → 다 되면 [아이언 테스트 종료], 그다음 [드라이버 테스트 시작] → [드라이버 테스트 종료]. 누를 때 묻는 창은 없앰(누르기 전에 친 샷은 테스트 중 화면의 [이 샷도 넣기]로). 테스트 중에는 받은 구 수(7 / 10구)가 크게 보이고, 버튼 위에 타석 · 회원 이름이 크게 나옴.',
+    '늘어나는 거리 · 측정 수치 글씨 키움 — 회원 리포트와 성과 리포트 화면의 [트랙맨 측정] 칸에서 볼스피드 · 캐리 · 좌우 탄착 폭을 한 줄에 하나씩 큰 글씨로(항목 이름 · 단위 · ± 포함), 늘어나는 거리(정타가 평균이 되면 · 헤드 속도가 1 m/s 오르면)는 가장 크게. 테스트를 종료하면 타석 카드에도 바로 나옴.',
+    'NFPT 체형 기능 평가 — 평가 칸 이름에 NFPT(Nationalgym Functional & Posture Test) 표시. SLR은 햄스트링 검사 설명으로, Calf Palpation에서 Bump를 빼고, One Leg Bridge는 좌 · 우 버틴 초(최대 60초)를 적고, Patrick은 좌 · 우 불편한 곳(앞 · 뒤)과 더 타이트한 쪽을 고름.',
     '체험 회원 리포트 — 체험 회원에게도 전과 같이 리포트를 공유함. v10.13에서 막았던 체험 회원의 [리포트 공유] · [검토 완료]와 검토 대기 표시를 되돌림.',
     '트랙맨 측정 칸 고침 — 같은 날 클럽을 따로 재거나 다시 재도 그날 친 클럽이 모두 보임(회원 화면 요약 · 비포 → 애프터 비교 · 일지 [트랙맨] 줄 · 회원 리포트). 같은 날 같은 클럽을 다시 쟀으면 10구를 채운 가장 나중 기록을 쓰고, 안 쓰는 기록에는 "같은 날 다시 측정함"으로 표시. 측정 횟수와 비포 · 애프터는 날짜 기준.',
     '[📏 측정 시작] 안내 — 버튼에 "치기 전에 먼저 누르세요"를 표시. 치고 나서 눌렀으면 이번 수업에서 이미 친 샷(최근 20분)을 측정에 넣을지 물어봄. 측정 중에도 타석 카드에 클럽별 볼스피드 · 캐리 평균 ± 표준편차와 좌우 탄착 폭이 바로 보이고, [측정 마침] 뒤에도 카드에 남음.',
@@ -744,7 +787,7 @@ const BODY_SWING_MAP = {
   pelvic_tilt:'어드레스 척추각도 불안정 — S/C-Posture 위험',
   pelvic_rotation:'다운스윙 골반 회전 감소 — X-Factor 감소, 비거리 손실',
   thoracic_rotation:'백스윙 상체 회전 부족 — 팔로만 올리는 동작 유발',
-  slr_test:'팔로스루 시 하체 안정성 저하 — 체중이동 불완전',
+  slr_test:'햄스트링 유연성 제한 — 무릎을 편 채 올린 다리가 낮거나 좌우가 다름',
   '90_90_standing':'백스윙 탑 포지션 제한 — 어깨 회전 범위 감소',
   '90_90_address':'어드레스 어깨 가동성 부족 — 플라잉 엘보 연관',
   patrick_test:'다운스윙 골반 회전 제한 — 스웨이/슬라이드 발생 가능',

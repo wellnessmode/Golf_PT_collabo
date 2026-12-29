@@ -1008,6 +1008,29 @@ function updateAssess(key, field, val){
   syncAssessUp(mid, key, v);
 }
 
+// 평가 항목의 추가 입력(v10.15) — 좌·우 초(One Leg Bridge), 좌·우 불편한 곳과 더 타이트한 쪽(Patrick). 값은 특이사항 앞머리에 글로 담는다(app_core.js assessXCompose)
+function assessXHtml(key, note, disabled){
+  var k=assessXKind(key), p=assessXParse(key, note), dis=disabled ? 'disabled ' : '', h='<div class="assess-x">';
+  var opt=function(list, cur, blank){ return '<option value="">'+blank+'</option>'+list.map(function(o){ return '<option value="'+esc(o)+'"'+(cur===o?' selected':'')+'>'+esc(o)+'</option>'; }).join(''); };
+  if(k==='sec'){
+    ['l','r'].forEach(function(side){
+      h+='<label>'+(side==='l'?'좌':'우')+' <input type="number" inputmode="numeric" min="0" max="60" step="1" placeholder="0~60" value="'+esc(p[side])+'" '+dis+'onchange="updateAssessX(\''+key+'\',\''+side+'\',this.value);this.value=assessXSec(this.value)"> 초</label>';
+    });
+  } else if(k==='spot'){
+    ['l','r'].forEach(function(side){
+      h+='<label>'+(side==='l'?'좌':'우')+' <select '+dis+'onchange="updateAssessX(\''+key+'\',\''+side+'\',this.value)">'+opt(ASSESS_X_SPOT, p[side], '불편한 곳')+'</select></label>';
+    });
+    h+='<label><select '+dis+'onchange="updateAssessX(\''+key+'\',\'tight\',this.value)">'+opt(ASSESS_X_TIGHT, p.tight, '더 타이트한 쪽')+'</select></label>';
+  }
+  return h+'</div><input class="assess-note-input" placeholder="특이사항" value="'+esc(p.memo)+'" '+dis+'onchange="updateAssessX(\''+key+'\',\'memo\',this.value)" />';
+}
+function updateAssessX(key, part, val){
+  var mid=S.selectedMember; if(!mid || !assessXKind(key)) return;
+  var cur=((S.assessments[mid]||{})[key]||{}).note, p=assessXParse(key, cur);
+  p[part]=val;
+  updateAssess(key, 'note', assessXCompose(key, p));
+}
+
 function snapshotAssessment(){
   const mid = S.selectedMember;
   if(!mid || !S.assessments[mid]) return;
