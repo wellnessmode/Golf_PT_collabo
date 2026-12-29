@@ -3196,8 +3196,8 @@ async function ptPushJob(request, env, L, say) {
   if (op === 'end') return livePut(env, R.dir + 'end', {});
   if (op === 'back') {
     await livePut(env, R.dir + 'b' + n, {});
-    if (R.far) await Promise.all([open(), farAgain(env, R, stop)].map(function (p) { return p.catch(function () {}); }));
-    return liveWatch(env, R, n, 'rec', t0, stop);   // 다시 이어졌다는 말도 살아 있다는 신호다 → 여기서부터 다시 지켜본다
+    // 다시 이어졌다는 말도 살아 있다는 신호다 → 여기서부터 다시 지켜본다. 알림 서버가 답하지 않는다고 뒤로 미루면 그사이 온 새 신호를 옛 것으로 덮으므로 나란히 한다
+    return Promise.all([liveWatch(env, R, n, 'rec', t0, stop)].concat(R.far ? [open(), farAgain(env, R, stop)].map(function (p) { return p.catch(function () {}); }) : []));
   }
   return gone();
 }

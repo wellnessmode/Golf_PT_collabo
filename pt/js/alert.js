@@ -23,7 +23,7 @@
   var WAIT = 9000;               // 서버의 답을 기다리는 한도(BEAT 보다 짧게: 신호가 겹치지 않는다)
   var REST = 120000;             // 사파리: 알림을 받을 폰이 하나도 없으면 이만큼마다 한 번만 보낸다(그사이에 켰는지 본다)
   var DEAD = 25000;              // 서버는 신호가 이만큼 없으면 녹음이 멈춘 것 같다고 알린다(서버의 LIVE_BEAT_MS)
-  var LONG = 120000;             // 사파리: 화면이 꺼지고 이만큼 지나서도 신호가 나가면, 꺼진 화면에서 신호가 나가는 폰이다
+  var LONG = 60000;              // 사파리: 화면이 꺼지고 이만큼 지나서도 신호가 나가면, 꺼진 화면에서 신호가 나가는 폰이다. 그 뒤에 끊긴 것은 인터넷 탓이다
   var LULL = 22000;              // 사파리: 신호가 이만큼 만에 다시 닿았으면 이어지고 있다고 따로 말한다(back). 그사이 끊겼다고 알렸으면 서버가 그 말을 전한다
   // 서버가 보내는 알림과 같은 글(서버: worker/golf-pt-storage-worker.js). 안드로이드가 스스로 띄울 때와 알림을 치울 때 쓴다
   var CUT = ['녹음이 멈췄습니다', '앱을 열고 “녹음 중” 표시를 확인하세요. 마이크 허용을 물으면 허용을 누르세요.'], LOST = '녹음 신호가 끊겼습니다';
@@ -223,7 +223,7 @@
   // ---------- 녹음 한 번(run) ----------
   // far 사파리의 녹음, none 알림을 받을 폰이 없음, heard 서버가 신호를 받았다고 답한 마지막 때, dy·dx 꺼진 화면에서 닿은·닿지 않은 신호의 수
   // out 화면이 꺼진 때, got 무엇이든 서버의 답이 온 마지막 때, miss 그 뒤로 꺼진 화면에서 답이 오지 않은 신호의 수, lit 헛알림이 갔을 법한 채로 화면이 켜진 때
-  // lu 이번에 꺼진 동안 답이 오래 끊긴 적이 있음, pr·pn 쉬는 동안 마지막으로 물어본 때와 잇따라 답이 온 수
+  // doubt 이번에 꺼진 동안 답이 끊기면 폰 탓일 수 있음, pr 쉬는 동안 마지막으로 물어본 때, pn 꺼진 화면에서 잇따라 답이 온 수
   // { id, n 몇 번째 끊김, q 서버가 지켜본다고 답한 신호의 수, open 아직 이어지지 않은 끊김, hid 화면이 사라짐, ok 지금 소리가 들어옴, good·bad 그렇게 된 때, told 화면이 보이는 채 멈춘 것을 알림, due 이어졌다고 알릴 끊김(-1 없음, 0 신호만 끊겼던 것), eye 화면을 꺼도 녹음이 이어지는 폰이라 알리지 않고 지켜보는 중 … }
   var run = null;
   function hidden() { return document.visibilityState === 'hidden'; }
@@ -249,25 +249,34 @@
   // 사파리의 녹음(far)은 화면이 꺼져도 멈췄다고 하지 않고 신호를 이어서 보낸다: 폰이 사파리를 멈추거나 닫으면 신호가 멎어 서버가 알아챈다. 꺼진 화면에서는 신호가 나가지 않는 폰이면(deaf) 서버를 쉬게 한다
   function left(ev) {
     var r = run; if (!r || (r.hid && !(ev && r.eye))) return;
-    if (!r.hid) { r.out = Date.now(); r.lit = r.lu = r.pn = 0; }
+    if (!r.hid) { r.out = Date.now(); r.lit = r.pn = 0; r.doubt = r.out - r.got < LULL; }   // 꺼지기 전부터 답이 없었으면 인터넷 탓이다
     r.hid = true; r.eye = !ev && (r.far || lit());
     if (!r.eye) cut('hide'); else if (!r.open && (!r.far || deaf())) hush(r);
   }
-  // 녹음은 이어지는데 꺼진 화면에서 신호가 나가지 않는 폰이다. 그대로 보내면 화면을 끌 때마다 헛알림이 간다: 잇따라 두 번 그랬으면 꺼진 동안 서버를 쉬게 하고 물어만 본다(probe). 이레 뒤에는 다시 보내 본다
-  function deaf() { return st.dn >= 2 && Date.now() - st.dnAt < 7 * 86400000; }
-  // 화면이 다시 보인다. 꺼진 동안 소리가 이어졌고 보낸 신호마다 답이 없었으면 헛알림이 갔을 것이다. 폰이 막은 것인지 인터넷이 끊겼던 것인지는 지금 바로 보내는 신호로 가른다(beat).
-  // 폰이 재웠던 앱은 보낸 신호가 없다: 그때의 알림은 헛알림이 아니다
-  function lightUp(r, now) {
-    if (!r.far || r.none || deaf()) return;
-    if (now - r.got <= DEAD) { if (st.dn && !r.lu && now - r.out >= LONG) put({ dn: 0 }); }
-    else if (r.miss > 1 && r.ok && r.good && now - r.good > DEAD) { r.lit = now; r.beatAt = 0; }
+  // 녹음은 이어지는데 꺼진 화면에서 신호가 나가지 않는 폰이다. 그대로 보내면 화면을 끌 때마다 헛알림이 간다: 잇따라 두 번 그랬으면 꺼진 동안 서버를 쉬게 하고 물어만 본다(probe). 이레 뒤에는 잊고 다시 보내 본다
+  function dull() { return Date.now() - st.dnAt < 7 * 86400000 ? st.dn : 0; }
+  function deaf() { return dull() > 1; }
+  function mark(n) { var was = deaf(); put({ dn: n, dnAt: Date.now() }); if (was !== deaf()) draw(); }   // 수업 화면의 줄이 이것을 말한다
+  // 소리는 이어지는데 화면이 꺼질 무렵부터 신호마다 답이 없다: 서버는 멈춘 것 같다고 알렸을 것이고, 그것은 헛알림이다
+  function falsely(r, now) { return r.doubt && !r.none && r.miss && now - r.got > DEAD && r.good && now - r.good > DEAD; }
+  // 신호나 물음의 답이 왔거나(on) 오지 않았다. dark = 꺼진 화면에서 보냈고 아직 꺼져 있다. 서버가 거절했어도 폰의 신호는 나간 것이다
+  function reply(r, on, dark) {
+    var now = Date.now();
+    if (!on) { if (dark) { r.dx++; r.miss++; r.pn = 0; } return; }
+    // 화면이 켜지자 바로 답이 왔거나(오지 않으면 인터넷이 끊긴 것이다), 꺼진 채로 다시 왔다(온 알림이 화면을 잠깐 켜면 그사이에 나가기도 한다)
+    if (r.lit ? now - r.lit < 15000 : dark && !deaf() && falsely(r, now)) mark(dull() + 1);
+    r.lit = r.miss = 0; r.got = now;
+    if (!dark) return;
+    r.dy++;
+    if (++r.pn > 2 && now - r.out >= LONG) { r.doubt = false; if (st.dn) mark(0); }   // 알림이 켠 화면에서는 두 번까지만 나간다
   }
-  // 쉬는 동안: 서버가 지켜보기 시작하지 않는 물음을 1분에 한 번 보낸다. 화면이 꺼진 채로 답이 오면 10초마다 더 물어, 세 번 잇따라 오면 신호가 나가는 폰이다(인터넷이 끊겼던 것을 잘못 보았다). 어쩌다 한 번만 나가는 폰은 그대로 쉰다
+  // 쉬는 동안: 서버가 지켜보기 시작하지 않는 물음을 1분에 한 번 보낸다. 화면이 꺼진 채로 답이 오면 10초마다 더 물어, 세 번 잇따라 오면 다시 지켜보게 한다. 어쩌다 한 번만 나가는 폰은 그대로 쉰다
   function probe(r, now) {
     r.pr = now;
     ask('far').then(function (a) {
       if (run !== r || !r.hid || !hidden()) return;
-      if (a.st) { r.dy++; r.heard = r.got = Date.now(); if (++r.pn > 2) { put({ dn: 0 }); draw(); } } else { r.dx++; r.pn = 0; }
+      if (a.st) r.heard = Date.now();
+      reply(r, a.st, true);
     });
   }
   // 안드로이드는 숨은 화면도 한동안 돈다: 인터넷이 없어도 앱이 스스로 띄운다. 뒤에 오는 서버의 알림은 tag 가 같아 이것을 바꿔 놓기만 한다(sw.js)
@@ -295,25 +304,25 @@
       if (run !== r || r.due !== n) return;
       if (a.st === 200) r.heard = Date.now();
       if (a.st !== 200 && bad(a) === 'net' && (r.far || r.tries < 5)) r.dueAt = Date.now() + (r.tries < 5 ? 3000 : BEAT); else r.due = -1;
+      if (r.hid && r.due < 0) step();   // 꺼진 화면에서는 신호가 나가는 사이가 짧을 수 있다: 다음에 할 말을 바로 잇는다
     });
   }
   function beat(r, now) {
-    var ok = r.ok && !r.open, n = r.n, dark = r.hid, id = r.id;
+    var ok = !r.open, n = r.n, dark = r.hid, id = r.id;   // 막 끊긴 소리는 8초가 지나 끊겼다고 말한 뒤부터 끊긴 채라고 한다: 그 전에 말하면 서버가 끊겼다는 말을 놓친 줄 안다
     if (r.busy) return;
     r.busy = true; r.beatAt = now;
     ask('beat', { run: id, q: r.q + 1, n: n, st: ok ? 'rec' : 'mute' }).then(function (a) {
       var h = a.st === 200 ? 'ok' : bad(a);
       r.busy = false;
       if (run !== r) return;
-      if (dark && r.hid) { if (a.st) r.dy++; else { r.dx++; r.miss++; } }   // 서버가 거절했어도 폰의 신호는 나간 것이다
-      if (a.st) { if (Date.now() - r.got > DEAD) r.lu = 1; r.got = Date.now(); r.miss = 0; if (r.lit) { if (r.got - r.lit < 15000) put({ dn: (st.dn || 0) + 1, dnAt: r.got }); r.lit = 0; } }
+      reply(r, a.st, dark && r.hid);
       if (h === 'ok') {
         if (r.id === id && a.j.sub !== false) r.q++;   // 서버는 1번 신호에서 이 녹음을 적어 둔다: 지켜본다는 답을 들을 때까지 1번으로 보낸다
         if (r.far && !r.none && Date.now() - r.heard > LULL) { r.due = r.n; r.dueAt = r.tries = 0; }
         if (!r.far && ok && r.due <= n) r.due = -1;
         r.heard = Date.now();
       }
-      if (r.far) { if (h === 'ok' && !!a.j.sub === r.none) { r.none = !r.none; farAsk(1); } farBad(h === 'ok' ? '' : h); return; }
+      if (r.far) { if (h === 'ok' && !!a.j.sub === r.none) { r.none = !r.none; farAsk(1); } farBad(h === 'ok' ? '' : h); if (r.hid && r.due >= 0) step(); return; }
       if (h === 'ok' && a.j.sub === false) { if (Date.now() - syncAt > 60000) sync(); }   // 서버가 이 폰을 잊었다
       else if (h !== 'net' && h !== health && !/^(perm|sw|sub)$/.test(health)) ail(h);
     });
@@ -321,21 +330,27 @@
   function step() {
     var r = run, now = Date.now(); if (!r) return;
     if (hidden()) { left(); if (!r.eye) return; }   // 화면이 사라진 것을 알림 없이 놓쳤을 때를 위해
+    if (now - r.at > DEAD) r.doubt = false;   // 앱의 시계가 서버가 기다려 주는 것보다 오래 서 있었다: 폰이 앱을 재웠으니 그때의 알림은 맞는 알림이다
     r.ok = sound(now);
-    if (r.hid && !hidden()) { lightUp(r, now); r.hid = r.eye = r.told = false; r.good = r.bad = 0; clearTimeout(r.lt); }
+    if (r.hid && !hidden()) { if (falsely(r, now)) { r.lit = now; r.beatAt = 0; } r.hid = r.eye = r.told = false; r.good = r.bad = 0; clearTimeout(r.lt); }
     if (r.ok) { r.bad = 0; if (!r.good) r.good = now; } else { r.good = 0; if (!r.bad) r.bad = now; }
     if (r.open && r.ok && now - r.good >= FLOW) { r.told = false; if (r.eye && (!r.far || deaf())) hush(r); else { r.due = r.open; r.open = r.dueAt = r.tries = 0; sweep(r.id); } }
     if (!r.ok && !r.told && now - r.bad >= BAD) { r.told = true; cut('mute'); }
-    if (r.eye && (!r.far || deaf())) { if (r.far && now - r.out >= LONG && now - r.pr >= (r.pn ? BEAT : 60000)) probe(r, now); return; }
     if (r.due >= 0 && r.ok && !r.open && now >= r.dueAt) tellBack(r);
-    if (now - r.beatAt >= (r.none ? REST : BEAT)) beat(r, now);
+    if (r.eye && (!r.far || deaf())) {
+      if (!r.far) return;
+      if (r.q && r.due < 0 && !r.open) hush(r);   // 꺼진 채로 그런 폰인 줄 알았다: 이어지고 있다는 말을 마치고 서버를 쉬게 한다
+      if (now - r.out >= LONG && now - r.pr >= (r.pn ? BEAT : 60000)) probe(r, now);
+      return;
+    }
+    if (now - r.beatAt >= (r.none ? REST : BEAT) && !(r.open && r.ok)) beat(r, now);   // 막 돌아온 소리는 이어졌다는 말이 먼저 간다
   }
   function tick() { var r = run; if (!r) return; try { step(); } catch (e) { } r.tt = setTimeout(tick, r.open && !r.hid ? FAST : TICK); }
   function begin() {
     if (!live() && !far()) return;
     if (run || st.run) end();
     var now = Date.now();
-    run = { far: !live(), none: fars.n === 0, heard: now, got: now, out: 0, miss: 0, lit: 0, lu: 0, pr: 0, pn: 0, dy: 0, dx: 0, id: rnd(8), n: 0, q: 0, open: 0, hid: false, eye: false, ok: true, good: 0, bad: 0, told: false, due: -1, dueAt: 0, tries: 0, beatAt: 0, busy: false, at: now, gap: Number(NG.Rec.gapMs()) || 0 };
+    run = { far: !live(), none: fars.n === 0, heard: now, got: now, out: 0, miss: 0, lit: 0, doubt: false, pr: 0, pn: 0, dy: 0, dx: 0, id: rnd(8), n: 0, q: 0, open: 0, hid: false, eye: false, ok: true, good: 0, bad: 0, told: false, due: -1, dueAt: 0, tries: 0, beatAt: 0, busy: false, at: now, gap: Number(NG.Rec.gapMs()) || 0 };
     put({ run: run.id });
     if (!run.far && known !== tok()) sync();   // 앱을 연 뒤에 로그인했거나, 열 때 인터넷이 없었다
     tick();

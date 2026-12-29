@@ -430,6 +430,10 @@ await far('이어지고 있다고 알린 바로 뒤에 정말 멈췄으면 그�
   // far 가 아닌 녹음은 전과 같이 3분을 띄운다(이어졌다고 알리지 않으므로)
   W.mark(); for (let s = 0; s <= 100; s += 50) { await W.to(s); await W.send('beat', { run: 'c', q: 1, n: 0, st: 'rec' }); } await W.to(400); assert.deepEqual(W.got(), [['lost', 25]]);
 });
+await far('이어지고 있다고 알리는 데 오래 걸려도, 그사이 온 신호는 제때 지켜본다', async (W) => {
+  // 신호 하나가 사라진 것(82)은 기다려 주고, 정말 멎으면(132) 알린다
+  await W.beats(0, 20); await W.to(60); W.reply = hang; await W.f('back', { n: 0 }); await W.beats(62, 72); await W.to(80); W.reply = null; await W.beats(92, 132); await W.to(400); assert.deepEqual(W.got().filter((x) => x[0] !== 'again'), [['lost', 45], ['lost', 157]]); assert.ok(W.got().some((x) => x[0] === 'again'));
+});
 await far('알림 서버가 잠깐 거절하면 한 번 더 해 본다. 시간이 모자라면 하지 않는다', async (W) => {
   W.reply = (rec, n) => new Response('', { status: n === 1 ? 503 : 201 }); await W.rec(); await W.to(300); assert.deepEqual(W.got(), [['lost', 25], ['lost', 26.5]]); await W.f('end');
   await W.to(330); W.mark(); W.q = 0; W.reply = () => new Response('', { status: 503 }); await W.rec(0, { run: 'b' }); await W.to(300); assert.deepEqual(W.got(), [['lost', 25], ['lost', 26.5]], '두 번까지'); await W.f('end', { run: 'b' });

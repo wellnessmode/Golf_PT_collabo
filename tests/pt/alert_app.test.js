@@ -29,7 +29,7 @@ const BASE = 'https://app.example/x/pt/';
 /* 한 폰. o: ua, touch, alone(홈 화면 아이콘), perm, push(서버의 판, -1 이면 아직 모름), store(저장해 둔 설정), token, native, inapp, noPush */
 function phone(o) {
   o = Object.assign({ ua: UA.android, touch: 5, alone: false, perm: 'granted', push: 1, token: 'tok-1' }, o);
-  const S = { now: 1766600000000, timers: [], sent: [], log: [], els: {}, shown: [], closed: [], net: 'ok', beacon: true, replies: {}, store: {}, asked: 0, subs: [], unsubs: 0, live: null, made: 0, admin: !!o.admin, owns: o.owns === undefined ? 0 : o.owns, cnt: 0, members: [{ id: 'm1' }] };
+  const S = { now: 1766600000000, timers: [], sent: [], log: [], els: {}, shown: [], closed: [], net: 'ok', held: [], beacon: true, replies: {}, store: {}, asked: 0, subs: [], unsubs: 0, live: null, made: 0, admin: !!o.admin, owns: o.owns === undefined ? 0 : o.owns, cnt: 0, members: [{ id: 'm1' }] };
   if (o.store) S.store.ngpt_alert = JSON.stringify(o.store);
   // 녹음기: 끊긴 동안 공백이 실제 시간만큼 는다(rec.js 의 gapMs 와 같다)
   const rec = { on: false, tap: false, gap: 0, since: 0 };
@@ -72,7 +72,9 @@ function phone(o) {
       assert(!i.headers, '머리말을 붙이면 미리 묻는 요청(preflight)이 생긴다'); assert.strictEqual(i.credentials, 'omit');
       if (S.net === 'down') return Promise.reject(new TypeError('Failed to fetch'));
       if (S.net === 'hang') return new Promise((_, no) => { if (i.signal) i.signal.addEventListener('abort', () => no(new Error('abort'))); });
-      const r = reply(b); return Promise.resolve({ status: r.status, json: async () => r.j });
+      const good = () => { const r = reply(b); return { status: r.status, json: async () => r.j }; };
+      if (S.net === 'wait') return new Promise((yes, no) => { const x = { b, go: () => yes(good()) }; S.held.push(x); if (i.signal) i.signal.addEventListener('abort', () => { S.held = S.held.filter((y) => y !== x); no(new Error('abort')); }); });   // 폰이 쥐고 있다가 내보낸다
+      return Promise.resolve(good());
     }
   };
   if (o.noPush) { delete box.PushManager; }
@@ -436,10 +438,17 @@ async function lesson(o) {
     // 그 말이 신호보다 먼저 닿았으면, 뒤이어 닿은 신호를 보고 또 말하지 않는다
     const Y = await saf(1), good = Y.replies.beat; Y.mute(); await Y.adv(30000); Y.net = 'down'; Y.unmute(); await Y.adv(60000); Y.replies.beat = () => ({ status: 503, j: {} }); Y.net = 'ok'; Y.sent = []; await Y.adv(12000); Y.replies.beat = good; await Y.adv(30000); assert.deepStrictEqual([Y.ops('back').length, Y.ops('beat').length > 2], [1, true]);
     // 인터넷이 돌아왔을 때 마침 소리가 끊겨 있었다(아직 8초가 안 됨): 소리가 돌아온 뒤에 말한다
-    const Z = await saf(1); await Z.adv(15000); Z.net = 'down'; await Z.adv(40000); Z.sent = []; while (!Z.ops('beat').length) await Z.adv(500); await Z.adv(5000); Z.mute(); Z.net = 'ok'; Z.sent = []; await Z.adv(6500); assert.deepStrictEqual([Z.ops('beat').map((x) => x.st), Z.ops('back').length], [['mute'], 0]); Z.unmute(); await Z.adv(2000); assert.deepStrictEqual([Z.ops('back').map((x) => x.n), Z.ops('hid').length], [[0], 0]);
+    const Z = await saf(1); await Z.adv(15000); Z.net = 'down'; await Z.adv(40000); Z.sent = []; while (!Z.ops('beat').length) await Z.adv(500); await Z.adv(5000); Z.mute(); Z.net = 'ok'; Z.sent = []; await Z.adv(6500); assert.deepStrictEqual([Z.ops('beat').map((x) => x.st), Z.ops('back').length], [['rec'], 0]); Z.unmute(); await Z.adv(2000); assert.deepStrictEqual([Z.ops('back').map((x) => x.n), Z.ops('hid').length], [[0], 0]);
     // 사파리가 아닌 녹음은 신호가 닿으면 그것으로 된다
     const Q = phone({ store: ON }); Q.A.boot(); await Q.adv(10); await Q.lesson(); await Q.adv(15000); Q.hide(); await Q.adv(3000); Q.replies.back = () => ({ status: 503, j: {} }); Q.sent = []; Q.show(); await Q.adv(40000); assert(Q.ops('back').length <= 3 && Q.ops('beat').length >= 3, opw(Q));
     ok('인터넷이 한참 끊겼다 돌아오면, 녹음이 되고 있을 때 이어지고 있다고 한 번 말한다');
+    // 끊긴 채라는 신호는 끊겼다고 말한 뒤부터 소리가 돌아올 때까지만 보낸다. 그 앞뒤에 보내면 서버가 그 말을 놓친 줄 알고 알린다. 사파리가 아니어도 같다
+    for (const o of [null, { store: ON }]) {
+      const V = o ? phone(o) : await saf(1), due = async () => { while (V.now - V.ops('beat').slice(-1)[0].at < 9900) await V.adv(50); V.sent = []; }; if (o) { V.A.boot(); await V.adv(10); await V.lesson(); }
+      await V.adv(11000); await due(); V.mute(); await V.adv(7900); assert.deepStrictEqual(V.sent.map((x) => [x.op, x.st]), [['beat', 'rec']], '8초가 되기 전에는 끊긴 채라고 하지 않는다. 앱이 살아 있다는 신호는 거르지 않는다'); V.sent = []; await V.adv(13000); assert.deepStrictEqual(V.sent.slice(0, 2).map((x) => [x.op, x.n, x.st]), [['hid', 1, undefined], ['beat', 1, 'mute']]);
+      await due(); V.unmute(); await V.adv(400); assert.deepStrictEqual(opw(V), []); await V.adv(1200); assert.deepStrictEqual(V.sent.map((x) => [x.op, x.n, x.st]).sort(), [['back', 1, undefined], ['beat', 1, 'rec']]);
+    }
+    ok('끊긴 채라는 신호는 끊겼다고 말한 뒤부터 소리가 돌아올 때까지만 보낸다');
   }
   {
     // 알림을 받을 기기가 하나도 없다: 2분에 한 번만 보내고, 그사이에 켜면 알아챈다
@@ -459,27 +468,54 @@ async function lesson(o) {
   {
     // 꺼진 화면에서 신호가 나가지 않는 폰(소리는 이어진다): 헛알림이 잇따라 두 번 갔으면 꺼진 동안은 서버를 쉬게 한다. 짧게 끄고 켜도 센다
     const one = { store: { dev: ON.dev, dn: 1, dnAt: 1766600000000 } }, dull = async (S, ms, net) => { S.net = net || 'down'; S.hide(); await S.adv(ms || 45000); S.net = 'ok'; S.show(); await S.adv(net === 'hang' ? 12000 : 1500); };
-    for (const net of ['down', 'hang']) { const H = await saf(1); await dull(H, 0, net); assert.strictEqual(H.st().dn, 1, net); if (net === 'hang') assert.deepStrictEqual(plain(H.A.dark()), [0, 3], '꺼진 채로 답이 없던 것만 센다'); await H.adv(9000); await dull(H, 0, net); assert.strictEqual(H.st().dn, 2, net); }
-    const S = await saf(1), bar = S.els['alert-bar'] = { outerHTML: '' }; await dull(S); await S.adv(5000); assert(!/멈추거나 닫으면/.test(bar.outerHTML)); await dull(S, 35000); assert(/멈추거나 닫으면/.test(bar.outerHTML), '떠 있는 줄도 바로 바뀐다'); S.sent = []; S.hide(); assert.deepStrictEqual(opw(S), ['end'], '서버를 쉬게 한다'); await S.adv(60000); assert.strictEqual(S.sent.length, 1); S.mute(); await S.adv(15000); assert.deepStrictEqual(opw(S), ['end', 'hid:mute'], '소리가 끊긴 것은 그래도 알려 본다'); S.unmute(); await S.adv(5000);
+    for (const net of ['down', 'hang']) { const H = await saf(1); await dull(H, 0, net); await H.adv(10000); assert.strictEqual(H.st().dn, 1, net + ': 한 번 꺼진 것은 한 번으로 센다'); if (net === 'hang') assert.deepStrictEqual(plain(H.A.dark()), [0, 3], '꺼진 채로 답이 없던 것만 센다'); await H.adv(9000); await dull(H, 0, net); assert.strictEqual(H.st().dn, 2, net); }
+    const S = await saf(1), bar = S.els['alert-bar'] = { outerHTML: '' }; await dull(S); await S.adv(5000); assert(!/멈추거나 닫으면/.test(bar.outerHTML)); await dull(S, 35000); assert(/멈추거나 닫으면/.test(bar.outerHTML), '떠 있는 줄도 바로 바뀐다'); S.sent = []; S.hide(); assert.deepStrictEqual(opw(S), ['end'], '서버를 쉬게 한다'); await S.adv(35000); assert.strictEqual(S.sent.length, 1); S.mute(); await S.adv(15000); assert.deepStrictEqual(opw(S), ['end', 'hid:mute'], '소리가 끊긴 것은 그래도 알려 본다'); S.unmute(); await S.adv(5000);
     S.show(); await S.adv(12000); assert(/켜짐\. 화면을 끈 동안 폰이 앱을 멈추거나 닫으면 알림이 오지 않을 수 있습니다/.test(S.A.barLine()), S.A.barLine()); S.sent = []; await S.adv(21000); assert.strictEqual(S.ops('beat').length, 2, '화면이 보이는 동안은 지켜본다');
-    // 쉬는 동안에도 2분 뒤부터 1분마다 물어만 본다. 꺼진 채로 세 번 잇따라 답이 오면 잘못 본 것이다: 다시 지켜보게 한다. 어쩌다 온 답으로는 바꾸지 않는다
-    const x0 = S.A.dark()[1]; S.net = 'down'; S.sent = []; S.hide(); await S.adv(118000); assert.deepStrictEqual(opw(S), ['end']); await S.adv(3000); assert.deepStrictEqual(opw(S), ['end', 'far']); await S.adv(120000); assert.deepStrictEqual([opw(S), S.st().dn, S.A.dark()[1] - x0], [['end', 'far', 'far', 'far'], 2, 3]);
+    // 쉬는 동안에도 1분마다 물어만 본다. 꺼진 채로 세 번 잇따라 답이 오면 잘못 본 것이다: 다시 지켜보게 한다. 어쩌다 온 답으로는 바꾸지 않는다
+    const x0 = S.A.dark()[1]; S.net = 'down'; S.sent = []; S.hide(); await S.adv(58000); assert.deepStrictEqual(opw(S), ['end']); await S.adv(3000); assert.deepStrictEqual(opw(S), ['end', 'far']); await S.adv(120000); assert.deepStrictEqual([opw(S), S.st().dn, S.A.dark()[1] - x0], [['end', 'far', 'far', 'far'], 2, 3]);
     for (const k of [1, 2]) { S.net = 'ok'; S.sent = []; while (S.ops('far').length < k) await S.adv(500); S.net = 'down'; await S.adv(50000); assert.deepStrictEqual([opw(S), S.st().dn], [Array(k + 1).fill('far'), 2], '어쩌다 온 답 ' + k); }
     S.net = 'ok'; S.sent = []; await S.adv(82000); assert.deepStrictEqual([opw(S).slice(0, 4), S.ops('beat')[0].q, S.ops('beat')[0].run === S.st().run, S.st().dn], [['far', 'far', 'far', 'beat'], 1, true, 0]); assert(/켜짐/.test(bar.outerHTML) && !/멈추거나 닫으면/.test(bar.outerHTML)); assert(S.ops('far')[2].at - S.ops('far')[0].at <= 22000); S.show(); await S.adv(12000); assert.deepStrictEqual([S.st().dn, S.ops('back').length], [0, 0]);
     // 어쩌다 온 답 두 번 뒤에 화면을 켰다: 잊지 않고, 다음에 꺼지면 처음부터 다시 센다
     { const L = await saf(1, { store: { dev: ON.dev, dn: 2, dnAt: 1766600000000 } }); L.hide(); while (L.ops('far').length < 2) await L.adv(500); L.show(); await L.adv(12000); assert.strictEqual(L.st().dn, 2); L.sent = []; L.hide(); while (L.ops('far').length < 1) await L.adv(500); L.net = 'down'; await L.adv(30000); assert.strictEqual(L.st().dn, 2); }
+    // 끊긴 채로 화면을 껐으면 쉬게 하지 않는다: 쉬게 하면 막 보낸 끊겼다는 말까지 거두어들인다. 소리가 돌아오면 그때 쉬게 한다
+    { const L = await saf(1, { store: { dev: ON.dev, dn: 2, dnAt: 1766600000000 } }); await L.adv(12000); L.mute(); await L.adv(9500); assert.strictEqual(L.ops('hid').length, 1); L.sent = []; L.hide(); await L.adv(30000); assert.deepStrictEqual(opw(L), []); L.unmute(); await L.adv(3000); assert.deepStrictEqual(opw(L), ['end']); }
     // 물음의 답이 화면을 켠 뒤에 왔으면 꺼진 화면에서 신호가 나간 것이 아니다
-    { const P = await saf(1, { store: { dev: ON.dev, dn: 2, dnAt: 1766600000000 } }); let go = null; P.hide(); await P.adv(135000); assert.strictEqual(P.ops('far').length, 2); P.replies.far = () => ({ status: 200, j: new Promise((r) => { go = go || (() => r({ ok: 1, n: 1, last: null })); }) }); while (!go) await P.adv(500); P.show(); go(); await P.adv(10); assert.strictEqual(P.st().dn, 2); }
+    { const P = await saf(1, { store: { dev: ON.dev, dn: 2, dnAt: 1766600000000 } }); let go = null; P.hide(); await P.adv(75000); assert.strictEqual(P.ops('far').length, 2); P.replies.far = () => ({ status: 200, j: new Promise((r) => { go = go || (() => r({ ok: 1, n: 1, last: null })); }) }); while (!go) await P.adv(500); P.show(); go(); await P.adv(10); assert.strictEqual(P.st().dn, 2); }
     const T = await saf(1, { store: { dev: ON.dev, dn: 2, dnAt: 1766600000000 - 8 * 86400000 } }); T.hide(); await T.adv(130000); assert(T.ops('beat').length >= 12, '이레 뒤에는 다시 보내 본다'); T.show(); await T.adv(1500); assert.strictEqual(T.st().dn, 0, '잘 닿으면 잊는다');
-    const K = await saf(1, one); K.hide(); await K.adv(100000); K.show(); await K.adv(1500); assert.strictEqual(K.st().dn, 1, '잠깐 껐다 켠 것으로는 잊지 않는다: 처음 얼마만 신호가 나가는 폰일 수 있다');
+    const K = await saf(1, one); K.hide(); await K.adv(55000); K.show(); await K.adv(1500); assert.strictEqual(K.st().dn, 1, '잠깐 껐다 켠 것으로는 잊지 않는다: 처음 얼마만 신호가 나가는 폰일 수 있다'); K.hide(); await K.adv(75000); assert.strictEqual(K.st().dn, 0, '1분이 지나서도 잇따라 닿으면 켜지 않아도 잊는다');
+    { const V = await saf(1, { store: { dev: ON.dev, dn: 1, dnAt: 1766600000000 - 8 * 86400000 } }); await dull(V); assert.strictEqual(V.st().dn, 1, '한 번뿐이던 것도 이레가 지나면 잊는다'); }
+    // 꺼진 화면에서 신호가 나가지 않는 것이 이어지면 쉬는 기한도 늘어난다: 이레마다 헛알림을 다시 보내지 않는다
+    { const V = await saf(1, { store: { dev: ON.dev, dn: 2, dnAt: 1766600000000 - 6 * 86400000 } }), was = V.st().dnAt; await dull(V, 130000); assert(V.st().dn >= 2 && V.st().dnAt > was); V.sent = []; V.hide(); assert.deepStrictEqual(opw(V), ['end']); }
     // 소리가 멈춰 있었거나 방금 돌아왔으면 그때의 알림은 헛알림이 아니다
     for (const back of [0, 1, 2]) { const U = await saf(1, one); U.net = 'down'; U.hide(); U.mute(); await U.adv(150000); if (back) U.unmute(); if (back === 1) await U.freeze(900); if (back === 2) await U.adv(10000); U.net = 'ok'; U.show(); await U.adv(1500); assert.strictEqual(U.st().dn, 1, '그대로 둔다 ' + back); }
     { const U = await saf(1, one); U.net = 'down'; U.hide(); await U.adv(45000); U.mute(); await U.freeze(60000); U.net = 'ok'; U.show(); await U.adv(1500); assert.strictEqual(U.st().dn, 1, '폰이 앱을 재운 사이에 소리가 멈췄다'); }
     // 폰이 앱을 재웠다가 열 때 깨웠다(그 순간에는 소리가 이어진 것처럼 보인다): 재우기 직전에 보낸 신호 하나가 사라졌어도 신호가 나가지 않는 폰으로 보지 않는다
-    for (const net of ['ok', 'hang', 'down']) { const N = await saf(1); N.hide(); await N.adv(15000); N.net = 'down'; await N.adv(40000); N.net = 'ok'; await N.adv(15000); N.show(); await N.adv(5000); for (let i = 0; i < 3; i++) { N.hide(); await N.adv(12000); N.net = net; await N.adv(9000); await N.freeze(180000); N.net = 'ok'; N.show(); await N.adv(20000); } assert.strictEqual(N.st().dn, undefined, net); }
-    // 인터넷이 끊겼던 것: 화면을 켠 뒤에도 신호가 바로 닿지 않는다. 꺼진 동안 끊겼다 이어진 것은 폰 탓인지 알 수 없다: 세지도 잊지도 않는다
+    for (const net of ['ok', 'hang', 'down']) { const N = await saf(1); N.hide(); await N.adv(65000); N.net = 'down'; await N.adv(40000); N.net = 'ok'; await N.adv(15000); N.show(); await N.adv(5000); for (let i = 0; i < 3; i++) { N.hide(); await N.adv(12000); N.net = net; await N.adv(9000); await N.freeze(180000); N.net = 'ok'; N.show(); await N.adv(20000); } assert.strictEqual(N.st().dn, undefined, net); }
+    // 신호 두 개가 사라진 뒤에 재웠거나, 깨어나서 두 개가 사라졌어도 같다: 그때 멈췄다고 알린 것은 맞는 알림이다
+    for (const wake of [0, 1]) { const N = await saf(1); for (let i = 0; i < 2; i++) { N.net = wake ? 'ok' : 'down'; N.hide(); await N.adv(wake ? 5000 : 24000); await N.freeze(300000); if (wake) { N.net = 'down'; await N.adv(40000); } N.net = 'ok'; N.show(); await N.adv(20000); } assert.strictEqual(N.st().dn, undefined, '깨어난 뒤 ' + wake); }
+    // 인터넷이 끊겼던 것: 화면을 켠 뒤에도 신호가 바로 닿지 않는다
     { const W = await saf(1); for (let i = 0; i < 3; i++) { W.net = 'down'; W.hide(); await W.adv(60000); W.show(); await W.adv(16000); W.net = 'ok'; await W.adv(20000); } assert.strictEqual(W.st().dn, undefined); }
-    { const X = await saf(1, one); X.hide(); await X.adv(60000); X.net = 'down'; await X.adv(40000); X.net = 'ok'; await X.adv(60000); X.show(); await X.adv(1500); assert.strictEqual(X.st().dn, 1); X.hide(); await X.adv(130000); X.show(); await X.adv(1500); assert.strictEqual(X.st().dn, 0); }
+    // 신호 하나만 사라졌다가 곧 다시 닿은 것은 세지 않는다(서버는 그만큼 기다려 준다). 꺼지기 전부터 끊겨 있다가 꺼진 사이에는 보낸 신호가 없는 것, 켠 뒤에도 신호가 사라진 것도 세지 않는다
+    { const X = await saf(1), one1 = async (up) => { while (X.now - X.A._t.run().beatAt < 9500) await X.adv(100); X.net = 'down'; await X.adv(1000); if (up) X.net = 'ok'; };
+      await X.adv(20000); X.hide(); await one1(1); await X.adv(12000); assert.deepStrictEqual([X.st().dn, plain(X.A.dark())[1]], [undefined, 1]); X.show(); await X.adv(12000);
+      await one1(); await X.adv(9700); X.hide(); await X.adv(5500); assert.strictEqual(plain(X.A.dark())[1], 1); X.net = 'ok'; X.show(); await X.adv(12000); assert.strictEqual(X.st().dn, undefined, '꺼진 사이에 보낸 신호가 없었다');
+      X.hide(); await one1(); await X.adv(1000); X.show(); await X.adv(28000); X.net = 'ok'; await X.adv(12000); assert.deepStrictEqual([X.st().dn, plain(X.A.dark())[1]], [undefined, 2], '켠 뒤에도 신호가 사라졌다'); }
+    // 꺼진 화면에서도 1분 넘게 잘 닿다가 끊긴 것, 화면을 끄기 한참 전부터 끊겨 있던 것도 인터넷 탓이다. 인터넷이 돌아오자마자 화면을 켰어도(밀려 있던 알림이 그때 온다) 그렇다
+    for (const look of [0, 15000]) { const X = await saf(1); for (let i = 0; i < 3; i++) { X.hide(); await X.adv(75000); X.net = 'down'; await X.adv(50000); X.net = 'ok'; await X.adv(look); X.show(); await X.adv(20000); } assert.strictEqual(X.st().dn, undefined, '켠 때 ' + look); }
+    { const X = await saf(1); for (let i = 0; i < 3; i++) { await X.adv(12000); X.net = 'down'; await X.adv(33000); X.hide(); await X.adv(45000); X.net = 'ok'; X.show(); await X.adv(20000); } assert.strictEqual(X.st().dn, undefined); }
+    // 화면이 꺼질 무렵에 끊겼다가 꺼진 채로 이어졌다: 한 번으로 세지만, 그 뒤로 잘 닿으면 그 자리에서 잊는다
+    { const X = await saf(1); X.net = 'down'; X.hide(); await X.adv(45000); X.net = 'ok'; await X.adv(11000); assert.strictEqual(X.st().dn, 1); await X.adv(35000); assert.strictEqual(X.st().dn, 0); }
+    // 두 번째로 센 것이 꺼진 사이였다: 이어지고 있다는 말이 닿은 뒤에, 기다리지 않고 바로 서버를 쉬게 한다(그 말보다 먼저 닿으면 서버는 끝난 녹음으로 보고 말하지 않는다)
+    { const X = await saf(1, one); let go = null; await X.adv(20000); X.hide(); X.net = 'down'; await X.adv(30000); X.replies.back = () => ({ status: 200, j: new Promise((r) => { go = () => r({ ok: 1 }); }) }); X.net = 'ok'; X.sent = []; while (!go) await X.adv(100); await X.adv(3000); assert.deepStrictEqual([opw(X), X.st().dn], [['beat', 'back'], 2]); go(); await X.adv(10); assert.deepStrictEqual(opw(X), ['beat', 'back', 'end']); }
+    // 알림이 와서 화면이 켜진 몇 초 동안만 신호가 나가는 폰: 꺼진 채로 답이 온 것도 센다. 헛알림은 첫 수업에서 두 번까지만 가고, 이어지고 있다고 알린 뒤에 서버를 쉬게 한다
+    // net 막힌 신호가 바로 실패하거나(down) 화면이 켜질 때 나간다(wait), ms 알림이 화면을 켜 두는 시간, look 알림을 보고 수업 화면을 여는 데 걸린 시간(없으면 열지 않음)
+    for (const net of ['down', 'wait']) for (const ms of net === 'wait' ? [1500, 9000] : [6000, 9000]) for (const look of [0, 10000, 30000]) {
+      const D = await saf(1), many = []; let last = D.now, lit = 0, out = 0, bad = 0, on = true, told = 0;
+      const got = (x) => { if (x.op !== 'far') last = x.op === 'end' ? Infinity : D.now; if (x.op === 'back' && out) { out = 0; lit = D.now + ms; } }, heard = () => { D.sent.splice(0).forEach(got); };
+      const go = async (t) => { for (const e = D.now + t; D.now < e && !(look && told && D.now - told > look);) { D.net = on || D.now < lit ? 'ok' : net; if (D.net === 'ok') D.held.splice(0).forEach((x) => { x.go(); got(x.b); }); await D.adv(200); if (D.net === 'ok') heard(); D.sent = []; if (!out && D.now - last > 25000) { out = 1; bad++; lit = D.now + ms; told = told || D.now; } } };
+      for (let i = 0; i < 3; i++) { bad = 0; for (let j = 0; j < 6; j++) { on = true; told = 0; D.net = 'ok'; D.sent = []; D.show(); heard(); await go(20000 + j * 3700); D.hide(); heard(); on = false; await go(400000); if (!look) assert.strictEqual(out, 0, '마지막 말은 이어지고 있다는 것이다'); } many.push(bad); }
+      assert.deepStrictEqual(many, [2, 0, 0], [net, ms, look].join(' '));
+    }
     // 켠 화면에서 보낸 신호의 답이, 화면이 또 꺼진 뒤에 왔다: 세지 않는다
     { const Q = await saf(1); let go = null; Q.net = 'down'; Q.hide(); await Q.adv(45000); Q.net = 'ok'; Q.replies.beat = () => ({ status: 200, j: new Promise((r) => { go = () => r({ ok: 1, sub: true }); }) }); Q.show(); while (!go) await Q.adv(100); Q.hide(); go(); await Q.adv(10); assert.strictEqual(Q.st().dn, undefined); }
     // 서버가 거절한 것(로그인이 풀림, 잠깐 안 됨)도 폰 탓이 아니다
