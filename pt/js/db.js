@@ -178,8 +178,8 @@
     });
   }
 
-  // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함), 횟수 승인에서 아직 보내지 못한 것
-  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ', 'dark', 'cnt', 'cntQ'];
+  // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함), 횟수 승인에서 아직 보내지 못한 것, 확인 기록을 어디까지 올렸는지와 센터에서 받은 운동 이름
+  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ', 'dark', 'cnt', 'cntQ', 'look'];
   // 저장소를 통째로 바꾼다. data = { 저장소: [줄…] }. 한 번에 묶어 쓰므로, 도중에 꺼지거나 공간이 모자라면 예전 자료가 그대로 남는다.
   // 백업을 가져오거나 자료를 지워도 이 기기의 값(DEVICE_KV)은 그대로 둔다(오늘 사용량의 한도를 되돌리는 길이 되지 않게).
   // del = { 저장소: [번호…] } 를 주면 비우지 않고, 그 줄만 지우고 data 를 더한다(백업 합치기).
@@ -290,5 +290,5 @@
     merge: function (put, del) { return swap(put, del || {}); },
     wipe: function () { var data = {}; STORES.forEach(function (n) { data[n] = []; }); return swap(data); }
   };
-  NG.F = NG.F || {}; NG.F.db = '2.2.1';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.db = '2.2.2';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

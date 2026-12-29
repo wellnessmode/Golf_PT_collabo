@@ -9,7 +9,7 @@ require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.r
   t.secrets.names.push('박회원', '최회원', '정회원', '강회원');
   const les = (id, mid, ago, o) => { const s = D.session17(id, mid, now - ago * D.DAY, Object.assign({ no: null, tot: 30, entries: [D.entry17('스쿼트', '하체', [[20, 12]])] }, o)); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너' }; return s; };
   const s1 = les('s_1', 'm_a', 9), s2 = les('s_2', 'm_a', 3, { status: 'draft', tx: [], txt: '' }), row = (id, mid, type, qty) => ({ id, memberId: mid, type, qty, note: '', at }); delete s2.confirm; s2.tx = [];
-  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.1' }), led = [D.added('m_a', 30, at), row('l_p', 'm_a', 'prior', -13), D.usedBy(s1), D.added('m_b', 20, at), D.added('m_c', 10, at)];
+  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.2' }), led = [D.added('m_a', 30, at), row('l_p', 'm_a', 'prior', -13), D.usedBy(s1), D.added('m_b', 20, at), D.added('m_c', 10, at)];
   const { boss, hide, acc, open, log, bucket } = await P.two(t, { settings: set, sessions: [s1, s2], members: [D.member17('m_a', '김회원'), D.member17('m_b', '박회원'), D.member17('m_c', '정회원'), D.member17('m_d', '이회원')], ledger: led }, { settings: set, sessions: [], members: [D.member17('m_z', '최회원')], ledger: [D.added('m_z', 10, at)] });
   const fix = async (p, mid, total, used, why, re) => { await p.go('#/member/' + mid); await p.act('countForm').click(); await p.page.waitForSelector('#nf-used'); if (total) await p.page.fill('#nf-total', String(total)); await p.page.fill('#nf-used', String(used)); if (why) await p.page.fill('#nf-why', why); const b = p.sheetAct('countSave'), w = await b.textContent(); await p.quiet(); await b.click(); await p.toast(re); return w; };
   const has = (re, what) => boss.wait((r) => new RegExp(r).test(document.querySelector('#app').textContent), re.source, 9000, what || re.source), rows = () => boss.page.$$eval('[data-act="cntRow"]', (l) => l.map((x) => [...x.querySelectorAll('.row-t,.row-s')].slice(0, 2).map((y) => y.textContent.trim()).join(' | ')));
@@ -61,6 +61,6 @@ require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.r
 
   step('선생님 계정: 이 화면도, 설정의 칸도 없다. 도움말은 계정에 맞게 나온다');
   await t.go('#/counts'); ok(/대표님 계정에서만 볼 수 있는 화면입니다/.test(await t.see('#app')) && await t.page.locator('[data-act="cntLock"]').count() === 0); await t.go('#/settings'); eq(await t.page.locator('#cnt-card').evaluate((x) => x.hidden), true);
-  await t.go('#/help'); ok(/횟수를 고치려면 대표님 승인이 필요합니다/.test(await t.see('#app')) && /저장 서버에 올라가는 것은 셋입니다/.test(await t.see('#app'))); await boss.go('#/help'); ok(/요청은 대표님의 첫 화면과 설정 → 횟수 관리에 나옵니다/.test(await boss.see('#app')));
+  await t.go('#/help'); ok(/횟수를 고치려면 대표님 승인이 필요합니다/.test(await t.see('#app')) && /저장 서버에 올라가는 것: 운동일지 주소를 보낸 회원의.*횟수를 고치거나 되돌린 기록\(.*일지 확인 기록\(6판 동의서에.*선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름\(어느 회원의 수업인지는 적지 않음\)\./.test(await t.see('#app'))); await boss.go('#/help'); ok(/요청은 대표님의 첫 화면과 설정 → 횟수 관리에 나옵니다/.test(await boss.see('#app')));
   void hide;
 });

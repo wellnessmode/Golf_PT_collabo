@@ -313,7 +313,7 @@ function start(opt) {
 
   async function mock(req, res, u, body) {
     const p = u.pathname.slice(4) || '/', name = p.split('/')[1];
-    const route = { __ver: 'ver', stt: 'stt', claude: 'claude', 'pt-auth': 'pt-auth', 'pt-ib': 'pt-ib', 'pt-usage': 'pt-usage', 'pt-push': 'pt-push', __ok: 'ok' }[name] || 'object';
+    const route = { __ver: 'ver', stt: 'stt', claude: 'claude', 'pt-auth': 'pt-auth', 'pt-ib': 'pt-ib', 'pt-usage': 'pt-usage', 'pt-push': 'pt-push', 'pt-look': 'pt-look', 'pt-words': 'pt-words', __ok: 'ok' }[name] || 'object';
     const r = rec(req, route, p, body);
     // 브라우저는 여기서 같은 주소로 부르므로 CORS 검사를 하지 않는다 → 서버의 허용 목록과 직접 견준다(어기면 진짜처럼 연결이 끊긴다)
     const allow = storageOf(r) ? cors : corsAi;
@@ -324,6 +324,7 @@ function start(opt) {
       if (route === 'pt-auth') r.text = '';
       return opt.real(req, res, u, body, r, storageOf(r));
     }
+    if (route === 'pt-look' || route === 'pt-words') { complain('그 길을 알리지 않은 서버로 ' + p + ' 를 보냈습니다'); return send(res, r, 404, { error: 'not found' }); }   // 이 두 길은 진짜 워커로만 본다(flow-zzc)
     if (route === 'ver') return ver(req, res, r);
     if (route === 'stt') return stt(req, res, r, body);
     if (route === 'claude') return claude(req, res, r, body);

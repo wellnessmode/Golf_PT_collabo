@@ -141,7 +141,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   // ---------- 버전·서비스 워커 목록 ----------
   (function () {
     const ver = NG.VER;
-    assert.strictEqual(ver, '2.2.1');
+    assert.strictEqual(ver, '2.2.2');
     const sw = fs.readFileSync(PT + 'sw.js', 'utf8');
     assert(sw.indexOf("var VER = '" + ver + "';") >= 0, 'sw.js VER');
     const core = eval('(function(){ var VER = ' + JSON.stringify(ver) + '; return ' + /var CORE = (\[[\s\S]*?\]);/.exec(sw)[1] + '; })()');
@@ -156,7 +156,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert((html.match(/\?v=[\w.]+/g) || []).every((x) => x === '?v=' + ver), f + ' 에 다른 버전이 남아 있다');
     });
     core.filter((u) => /^(js|css)\//.test(u)).forEach((u) => assert(fs.existsSync(PT + u.split('?')[0]), 'CORE 의 ' + u + ' 파일이 없다'));
-    ok('버전 2.2.1 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
+    ok('버전 2.2.2 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
   })();
 
   // ---------- 설정 기본값 ----------
@@ -179,7 +179,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   // ---------- 5판(Microsoft·OpenRouter) ----------
   (function () {
     const cs = (v, o) => ({ consent: Object.assign({ rec: true, auto: true, at: T0 }, v ? { v: v } : {}, o) }), vs = [0, 2, 3, 4, 5, 6];
-    assert.strictEqual(L.CONSENT_VER, 5);
+    assert.strictEqual(L.CONSENT_VER, 6);
     assert.deepStrictEqual([null, undefined, {}, { consent: null }].map(M.sttMaiOk), [false, false, false, false]);
     assert.deepStrictEqual(vs.map((v) => M.sttMaiOk(cs(v))), [false, false, false, false, true, true]);
     // 녹음 구간에 적어 두는 값: 그 회원이 서명한 문구에 적힌 업체까지만
@@ -189,7 +189,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     const re = (v, was) => cs(v, { was: was }), old = T0 - 1;
     assert.deepStrictEqual([[re(5, 4), old], [re(5, 3), old], [re(5, 0), old], [re(5, 5), old], [re(5, 4), T0], [re(5, 4)], [cs(4), old], [re(3, 5), old]].map((x) => M.sttEng(x[0], x[1])), ['', 'groq', 'groq', 'v5', 'v5', 'v5', '', 'groq']);
     // 4판으로 하던 것은 5판이 나와도 하나도 멈추지 않는다
-    assert.deepStrictEqual([M.sttNewOk(cs(4)), M.liveLogOk(cs(4)), M.recOk(cs(4)), M.consentTimeRule(cs(4)), M.consentOld(cs(4)), M.consentOld(cs(5))], [true, true, true, false, true, false]);
+    assert.deepStrictEqual([M.sttNewOk(cs(4)), M.liveLogOk(cs(4)), M.recOk(cs(4)), M.consentTimeRule(cs(4)), M.consentOld(cs(4)), M.consentOld(cs(5)), M.consentOld(cs(6))], [true, true, true, false, true, true, false]);
     ok('sttMaiOk·sttEng: 5판 동의만 새 차례(v5)로, 4판은 지금 엔진(빈 값), 그 앞은 Groq 로만');
 
     // 새 문구로 서명하면 받아쓰기가 나아지는 회원인가: 서버에 그 엔진이 정말 있을 때만 그렇다
@@ -1037,6 +1037,86 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       } finally { DB.merge = mg; M.load = ld; if (had) globalThis.location = loc; else delete globalThis.location; } }
     ok('백업 합치기: 저장한 뒤 다시 읽지 못하면 앱을 다시 연다');
   })();
+
+  // ---- 운동 이름을 고치면 고치기 전의 이름이 남는다(e.ren): 다시 정리해도 같은 운동인 줄 알고, 그렇게 들린 말을 배운다 ----
+  {
+    const mem = S.members, was = S.sessions, ai = (id, name, o) => Object.assign({ id, name, part: '하체', unit: 'rep', sets: [{ w: null, r: 10, done: true }], src: 'ai', ai: { q: name + ' 갈게요', said: name, seg: 1 } }, o);
+    const les = (id, entries, o) => Object.assign({ id, memberId: 'rn', status: 'draft', startAt: T0, endAt: T0 + 3e6, entries, updatedAt: 1 }, o);
+    S.members = [{ id: 'rn', name: '김회원' }]; S.sessions = [les('rn1', [ai('a', '승리의 스탭'), ai('b', '스쿼트', { src: 'manual', ai: null })]), les('rn2', [ai('c', '승리의 스탭'), ai('d', '승리의 스탭')], { status: 'done' })];
+    const e = (id) => S.sessions.reduce((l, x) => l.concat(x.entries), []).filter((x) => x.id === id)[0];
+    assert.strictEqual(M.renameExercise('rn', { from: '승리의 스탭', name: '승리 스텝업', scope: 'one', sid: 'rn1', eid: 'a' }), 1);
+    M.renameExercise('rn', { from: '승리 스텝업', name: '빅토리 스텝업', scope: 'one', sid: 'rn1', eid: 'a' }); assert.deepStrictEqual([e('a').name, e('a').ren, S.sessions[0].aiNo], ['빅토리 스텝업', '승리의 스탭', { 승리의스탭: 1, 승리스텝업: 1 }]);   // 두 번 고쳐도 처음 이름
+    M.renameExercise('rn', { from: '스쿼트', name: '박스 스쿼트', scope: 'one', sid: 'rn1', eid: 'b' }); assert.deepStrictEqual([e('b').name, e('b').ren], ['박스 스쿼트', undefined]);   // 손으로 적은 이름은 잘못 들린 말이 아니다
+    M.renameExercise('rn', { from: '승리의 스탭', name: '빅토리 스텝업', scope: 'one', sid: 'rn2', eid: 'c' }); assert.deepStrictEqual([e('c').ren, e('d').name, e('d').ren], ['승리의 스탭', '승리의 스탭', undefined]);   // 같은 이름의 다른 줄은 그대로
+    M.renameExercise('rn', { from: '승리의 스탭', name: '승리의  스탭', scope: 'all' }); assert.strictEqual(e('d').ren, undefined);   // 띄어쓰기만 고친 것
+    assert.strictEqual(M.renameExercise('rn', { from: '승리의 스탭', name: '빅토리 스텝업', scope: 'all' }), 1); assert.strictEqual(U.norm(e('d').ren), '승리의스탭');
+    // AI가 짐작한 이름(ai.guess)을 고치면 더는 짐작이 아니다. 같은 이름의 운동이 이미 있어 합칠 때도 같다
+    S.sessions = [les('rn3', [ai('g', '메디신볼 와이드 스쿼트', { need: true, ai: { q: '레버 파인드 스쿼트 갈게요', said: '레버 파인드 스쿼트', seg: 1, guess: 1 } }), ai('h', '런지')])];
+    M.renameExercise('rn', { from: '메디신볼 와이드 스쿼트', name: '메디신볼 스모 스쿼트', scope: 'one', sid: 'rn3', eid: 'g' }); assert.deepStrictEqual([e('g').name, e('g').ren, e('g').ai.guess, e('g').ai.said, e('g').need], ['메디신볼 스모 스쿼트', '메디신볼 와이드 스쿼트', undefined, '레버 파인드 스쿼트', true]);
+    S.members = mem; S.sessions = was; ok('운동 이름 고치기: AI가 적은 첫 이름을 남긴다');
+  }
+  // ---- 받아쓴 글과 일지를 확인 기록으로 올려도 되는 수업 ----
+  {
+    const cs = (v, o) => ({ id: 'x', name: '김회원', consent: Object.assign({ v, rec: true, at: 1000 }, o) }), les = (startAt) => ({ startAt });
+    assert.deepStrictEqual([[cs(6), 1000], [cs(6), 999], [cs(5), 5000], [cs(6, { rec: false }), 5000], [{ id: 'x', name: '김회원' }, 5000], [cs(7), 5000]].map(([m, at]) => !!M.lookOk(m, les(at))), [true, false, false, false, false, true]);
+    assert.deepStrictEqual([cs(4), cs(5), cs(6), cs(5, { rec: false }), { id: 'x' }].map((m) => !!M.lookAsk(m)), [false, true, false, false, false]);   // 4판 회원에게는 받아쓰기 업체까지 함께 묻는 창이 따로 있다
+    ok('일지 확인: 그 내용이 적힌 문구로 서명한 뒤의 수업만, 다시 서명을 권하는 것은 5판 회원에게만');
+  }
+
+  // ---- 밖으로 나가는 글에서 이름 가리기 ----
+  {
+    const h = (name, l, all) => l.map((x) => M.hideName(name, x, '', all));
+    // 이름 칸에 무엇을 더 적어 두었어도 그 사람의 이름을 찾는다. 성을 띄어 적거나, 이름만 적어 두었거나, 부르는 말이 달라도 가린다
+    ['오나래', '오나래 회원님', '오 나래', '★오나래(오전반)', '오나래 010-0000-0000', '나래님'].forEach((name) => assert.deepStrictEqual(
+      h(name, ['오나래 회원님 오셨어요', '나래님 스쿼트 갈게요', '나래 언니', '나래야 천천히', '나래한테 물어봐', '나래 쌤']), ['회원 회원님 오셨어요', '회원님 스쿼트 갈게요', '회원 언니', '회원야 천천히', '회원한테 물어봐', '회원 쌤'], name));
+    assert.deepStrictEqual(h('오나래/정다솜', ['오나래 정다솜', '다솜님, 나래님']), ['회원 회원', '회원님, 회원님']);
+    assert.deepStrictEqual(h('Emma Stone', ['emma stone 회원님', 'Emma, 하나 더', 'stones']), ['회원 회원님', '회원, 하나 더', 'stones']);
+    // AI에 보내는 글에서는 다른 말의 일부일 수 있는 자리를 건드리지 않고, 저장 서버에 두는 글(all)에서는 이름으로 시작하는 낱말을 모두 바꾼다
+    assert.deepStrictEqual([h('오나래', ['나래가 했어요', '날개나래']), h('오나래', ['나래가 했어요', '날개나래'], true)], [['나래가 했어요', '날개나래'], ['회원가 했어요', '날개나래']]);
+    // 수업에서 흔히 하는 말이기도 한 이름: 사람을 부른 것만 가린다
+    assert.deepStrictEqual(h('정하나', ['하나 둘 셋. 하나 더요', '하나님 오셨어요', '정하나 회원님'], true), ['하나 둘 셋. 하나 더요', '회원님 오셨어요', '회원 회원님']);
+    assert.deepStrictEqual(h('이대로', ['이대로 유지하세요', '이대로 님 좋아요', '대로 가면'], true), ['이대로 유지하세요', '회원 님 좋아요', '대로 가면']);
+    assert.deepStrictEqual(h('고정하', ['무릎 고정하고 버티세요', '고정하 회원님', '정하님'], true), ['무릎 고정하고 버티세요', '회원 회원님', '회원님']);
+    assert.deepStrictEqual(h('한구름', ['하늘의 구름은 높다', '구름이 예쁘네', '구름이는 스쿼트', '구름아 천천히', '한구름이 왔어요']), ['하늘의 구름은 높다', '구름이 예쁘네', '회원는 스쿼트', '회원아 천천히', '회원이 왔어요']);
+    assert.deepStrictEqual([h('정하나', ['하나야 천천히', '하나한테 줘']), h('정하나', ['하나야 천천히', '하나한테 줘'], true)], [['하나야 천천히', '하나한테 줘'], ['회원야 천천히', '회원한테 줘']]);   // "이제 하나야"일 수도 있다
+    assert.deepStrictEqual(h('김로우', ['시티드 로우 열 개', '로우 님 오셨어요', '김로우 회원님'], true), ['시티드 로우 열 개', '회원 님 오셨어요', '회원 회원님']);   // 운동 이름에 쓰는 말이기도 하다
+    assert.deepStrictEqual(M.hideName('오나래', { a: ['나래님', 3, null], b: { c: '오나래입니다' } }), { a: ['회원님', 3, null], b: { c: '회원입니다' } });
+    // 이름 칸의 메모("왼쪽 무릎", "통증")는 이름이 아니다: 글에서 지우지 않는다. 이름인지 모르는 말은 부르는 말이 붙은 것만 가린다
+    const say = '왼쪽 무릎 통증 있으세요? 유산소 이십 분, squat 열 개'; ['오나래 (왼쪽 무릎)', '오나래(통증)', '오나래 유산소', '오나래 squat', '오나래 필라'].forEach((name) => assert.deepStrictEqual(h(name, [say, '필라 가시죠'], true), [say, '필라 가시죠'], name));
+    assert.deepStrictEqual([h('오나래 필라', ['필라님, 나래님']), h('나래/다솜', ['다솜님 다솜 씨 다솜이는', '다솜 하네'])], [['회원님, 회원님'], ['회원님 회원 씨 회원는', '다솜 하네']]); assert.deepStrictEqual(h('박상권/정다솜', ['상권이 좋네요', '상권님, 박상권님', '다솜이가']), ['상권이 좋네요', '회원님, 회원님', '회원이가']);
+    ['오나래화목', '오나래맘', '여 오나래', '오나래정다솜'].forEach((name) => assert.deepStrictEqual(h(name, ['오나래 회원님', '나래님'], true), ['회원 회원님', '회원님'], name)); assert.deepStrictEqual(h('오나래', ['\uC624\uB098\u1105\u1162 회원님']), ['회원 회원님'], '낱자로 풀어 적힌 글자');
+    // 이름을 알 수 없는 칸은 그대로 둔다
+    assert.deepStrictEqual([M.hideName('', '나래님'), M.hideName('회원', '회원님 안녕하세요')], ['나래님', '회원님 안녕하세요']);
+    // 다른 회원과 선생님의 이름까지: 저장 서버에 두는 글
+    const mem = S.members, tr = S.set.trainer; S.members = [{ id: 'a', name: '오나래' }, { id: 'b', name: '정다솜 어머님' }, { id: 'c', name: '한구름' }, { id: 'd', name: '샘플솔잎', sample: 1 }]; S.set.trainer = '박트레이너';
+    assert.deepStrictEqual(M.hideAll(S.members[0], { t: '나래님, 어제 다솜님이랑 박트레이너 선생님이 그러셨어요', u: ['구름이는 안 왔어요', '샘플솔잎'] }), { t: '회원님, 어제 다른 회원님이랑 선생님 선생님이 그러셨어요', u: ['다른 회원는 안 왔어요', '샘플솔잎'] });
+    // 이 폰이 모르는 사람이거나 이름을 잘못 받아쓴 것: 부르는 말이 붙었으면 뺀다. 이름이 아닌 부름말과 보통 말은 그대로다
+    assert.deepStrictEqual(M.hideAll(S.members[0], ['나레님 스쿼트 갈게요', '오나레 회원님', '오나레회원님', '문가온 씨도', '문가온쌤이', '정하나님', '의사선생님이', '박선생님, 선생님', '어머님 모시고 오세요', '손님이 많네요', '여기서 회원님 앉으세요', '지금은 회원님 차례', '오늘 회원님 컨디션', '하나님', '아저씨', '날씨 좋네요', '우리형님 오셨어요', '오늘손님 많네요']),
+      ['회원님 스쿼트 갈게요', '회원 회원님', '회원님', '회원 씨도', '회원쌤이', '회원님', '회원선생님이', '박선생님, 선생님', '어머님 모시고 오세요', '손님이 많네요', '여기서 회원님 앉으세요', '지금은 회원님 차례', '오늘 회원님 컨디션', '하나님', '아저씨', '날씨 좋네요', '우리형님 오셨어요', '오늘손님 많네요']);
+    S.members = mem; S.set.trainer = tr;
+    // 이름을 가린 글에서 옮겨 적은 근거 문장을 원래 문장으로 되돌린다: 검토 화면에서 그 말을 찾을 수 있게
+    const src = { segs: [{ i: 1, t: '나래님 스쿼트 열두 개 갈게요. 오 나래 회원님 무릎 조심하세요. 오나래 회원님 다음은 런지요.' }], recap: '', memos: [] }, back = (q) => M.realQuote('오나래 회원님', q, src);
+    assert.deepStrictEqual([back('회원님 스쿼트 열두 개 갈게요'), back('회원 회원님 다음은 런지요'), back('회원님 플랭크 할게요')], ['나래님 스쿼트 열두 개 갈게요', '오나래 회원님 다음은 런지요', '회원님 플랭크 할게요']);
+    // 가린 자리가 여럿이거나, 글에 정말 "회원"이라고 한 말이 섞였거나, 두 구간에 걸쳤거나, 메모에 있거나, 말한 사람 표시가 끼어 있어도 되돌린다
+    const s2 = { segs: [{ i: 1, t: 'A: 나래님 어깨 내리시고 다솜님 팔 드세요. 회원님 좋아요. 다음은 나래' }, { i: 2, t: '님 플랭크 삼십 초. B: 네' }, { i: 4, t: '회원님 런지' }], recap: '오늘 나래님은 스쿼트를 했어요', memos: ['오 나래 허리 조심'] }, b2 = (q) => M.realQuote('오나래/정다솜', q, s2);
+    assert.deepStrictEqual(['회원님 어깨 내리시고 회원님 팔 드세요. 회원님 좋아요', 'A: 회원님 어깨 내리시고', '회원님 좋아요. 다음은', '삼십 초. B: 네. 회원님 런지', '오늘 회원님은 스쿼트를', '회원 허리 조심', '님 플랭크 삼십 초', '없는 말 회원님 갑니다', '회원', ''].map(b2),
+      ['나래님 어깨 내리시고 다솜님 팔 드세요. 회원님 좋아요', 'A: 나래님 어깨 내리시고', '회원님 좋아요. 다음은', '삼십 초. B: 네. 회원님 런지', '오늘 나래님은 스쿼트를', '오 나래 허리 조심', '님 플랭크 삼십 초', '없는 말 회원님 갑니다', '회원', '']);
+    assert.strictEqual(b2('회원님 팔 드세요. 회원님 좋아요. 다음은 나래님 플랭크 삼십 초'), '다솜님 팔 드세요. 회원님 좋아요. 다음은 나래님 플랭크 삼십 초', '이어진 두 구간에 걸친 문장');
+    { let n = 0; const seen = { get segs() { n++; return s2.segs; }, recap: '', memos: [] }; for (let i = 0; i < 9; i++) M.realQuote('오나래/정다솜', '회원님 어깨 내리시고', seen); assert.strictEqual(n, 1, '글은 한 번만 가린다'); }
+    // 긴 수업(3만 자)에 회원을 여러 번 부른 문장이 스무 개 있어도 화면이 멈추지 않는다
+    { const seg = '나래님 다리 드시고 왼쪽 무릎 굽히세요. 다솜님 어깨 내리시고 숨 쉬세요. 하나 둘 셋 넷 다섯. ', big = { segs: Array.from({ length: 30 }, (_, i) => ({ i: i + 1, t: seg.repeat(20) + i })), recap: '', memos: [] }, a = Date.now();
+      for (let i = 0; i < 20; i++) assert.strictEqual(M.realQuote('오나래/정다솜', '회원님 다리 드시고 회원님 팔 내리시고 회원님 숨 쉬고 회원 ' + i, big).indexOf('회원님'), 0); assert.strictEqual(M.realQuote('오나래/정다솜', '회원님 어깨 내리시고 숨', big), '다솜님 어깨 내리시고 숨'); const ms = Date.now() - a; assert.ok(ms < 1000, ms + 'ms'); }
+    ok('이름 가리기: 여러 가지로 적은 이름과 부르는 말, 흔한 말이기도 한 이름, 다른 회원과 선생님');
+  }
+  // ---- 달리 적은 같은 운동의 지난 기록 ----
+  {
+    const D1 = DAY, mem = S.members, was = S.sessions, les = (id, day, name, w) => ({ id, memberId: 'nk', status: 'done', startAt: T0 + day * D1, endAt: T0 + day * D1 + 3e6, updatedAt: 1, entries: [{ id: 'e' + id, name, part: '하체', unit: 'rep', src: 'manual', sets: [{ w, r: 10, done: true }] }] });
+    S.members = [{ id: 'nk', name: '김회원' }]; S.sessions = [les('k1', 1, '브릿지', 10), les('k2', 2, '글루트 브릿지', 15), les('k3', 3, '와이드 스쿼트', 20)];
+    assert.strictEqual((M.prevRecord('nk', '힙 브릿지', 'k3') || {}).at, T0 + 2 * D1);   // 부르는 말이 달라도 같은 운동
+    assert.deepStrictEqual([L.exHistory(S.sessions, '글루트 브릿지').map((r) => [r.sid, r.v, r.pr]), L.prOf(S.sessions, S.sessions[1], S.sessions[1].entries[0]).prev], [[['k1', 10, false], ['k2', 15, true]], 10]);
+    assert.deepStrictEqual(L.memberExercises(S.sessions).map((x) => [x.name, x.n]), [['와이드 스쿼트', 1], ['글루트 브릿지', 2]]);   // 마지막에 쓴 이름으로 한 줄
+    S.members = mem; S.sessions = was; ok('달리 적은 같은 운동(브릿지 · 글루트 브릿지)의 지난 기록과 최고 기록을 잇는다');
+  }
 
   console.log('\n' + n + '개 통과' + (stubbed.length ? ' (logic.js 에 아직 없어 이 파일 안에서 계약대로 채운 것: ' + stubbed.join(', ') + ')' : '')); process.exit(process.exitCode || 0);
 })().catch(function (e) { console.error('실패', e); process.exit(1); });

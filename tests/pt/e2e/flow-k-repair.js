@@ -67,7 +67,7 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
   t.script.plan = [{ status: 500, body: { error: 'mock' } }];
   await reopen('redo'); await t.act('reorganize').click(); await t.waitAi('s_redo', 'ok', 20000); await t.waitPlan('s_redo');
   const req = JSON.stringify(t.aiCalls('organize').pop().json.messages);
-  ok(req.indexOf(LAT) < 0, 'AI 에 하지 않은 운동을 사실로 보내지 않는다', req.slice(0, 600));
+  { const facts = req.replace(/\\"known_names\\":\[[^\]]*\]/, ''); ok(facts !== req && facts.indexOf(LAT) < 0, 'AI 에 하지 않은 운동을 사실로 보내지 않는다(이름의 표기를 알려 주는 목록은 사실이 아니다)', facts.slice(0, 600)); }
   eq(await cards(), [['스쿼트', true]], '새 정리가 찾은 운동만 제안');
   await t.answer('스쿼트', 'aiOk'); await skipLost(1); await check('redo', ['스쿼트']);
 

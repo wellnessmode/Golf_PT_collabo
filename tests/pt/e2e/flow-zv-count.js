@@ -27,7 +27,7 @@ require('./lib').flow('zv-count', '등록된 회원의 횟수 고치기', { mode
   const save = async (re) => { await inSheet('countSave').click(); await t.wait((r) => new RegExp(r).test((document.querySelector('#toast-root') || {}).textContent || ''), re.source, 4000, '알림 ' + re.source); };
 
   step('앞 버전의 안내를 이미 본 폰에도 이번에 앱에서 달라진 것이 한 번 나온다');
-  await t.go('#/home'); eq([await page.locator('#news li').count(), /“횟수 고치기”에서 바로잡으세요/.test(await t.text('#news'))], [4, true]); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await page.evaluate(() => [window.NG.S.set.news, window.NG.S.set.newsApp, window.NG.V.newsCard()]), ['2.2', '2.2.1', ''], '앞에서 본 것이 되돌아가지 않는다');
+  await t.go('#/home'); eq([await page.locator('#news li').count(), /“횟수 고치기”에서 바로잡으세요/.test(await t.text('#news'))], [4, true]); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await page.evaluate(() => [window.NG.S.set.news, window.NG.S.set.newsApp, window.NG.V.newsCard()]), ['2.2', '2.2.1', ''], '앞에서 본 것이 되돌아가지 않는다. 일지 확인을 받지 않는 서버에서는 그 안내를 보지 않은 것으로 둔다');
 
   step('회원 화면 맨 위에 “횟수 고치기”가 있고, 지금 적힌 수가 칸에 들어 있다');
   await t.go('#/member/m_a'); me = await page.evaluate(() => window.NG.Auth.user()); ok(!!me, '로그인한 이름'); eq([await big(), await nos(), await t.text('.remain-card [data-act="countForm"]')], [['14', '/ 30회', '남은 16회'], [14, 13], '횟수 고치기']);

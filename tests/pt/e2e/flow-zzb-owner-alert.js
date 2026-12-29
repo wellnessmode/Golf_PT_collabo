@@ -8,7 +8,7 @@ const D = require('./data'), P = require('./phones-lib'), phone = require('./pho
 require('./lib').flow('zzb-owner-alert', '대표에게 온 요청 알림', phone.opt({ real: P.real }), async (t) => {
   const { ok, eq, step } = t, now = Date.now(), at = now - 60 * D.DAY, row = (id, mid, type, qty) => ({ id, memberId: mid, type, qty, note: '', at });
   t.secrets.names.push('박회원', '최회원'); t.script.swPass = true;
-  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.1' });
+  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.2' });
   const { boss, hide, open, bucket } = await P.two(t, { settings: set, sessions: [], members: [D.member17('m_a', '김회원'), D.member17('m_b', '박회원'), D.member17('m_c', '이회원')], ledger: [D.added('m_a', 30, at), row('l_p', 'm_a', 'prior', -13), D.added('m_b', 20, at), D.added('m_c', 20, at)] },
     { settings: set, sessions: [], members: [D.member17('m_z', '최회원')], ledger: [D.added('m_z', 10, at)] }, false, (b) => phone.install(b, keys));
   const mine = () => bucket.keys('__live/own/'), pushes = () => t.requests('pt-push'), B = boss.page;

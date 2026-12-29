@@ -2,6 +2,7 @@
 // 가짜 클라우드플레어(_fake_cloudflare.mjs)를 이 컴퓨터 안에 띄워 놓고 한다. 밖으로 나가는 요청은 없다.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createECDH } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -26,7 +27,7 @@ const binds = () => [{ name: 'BUCKET', type: 'r2_bucket', bucket_name: 'MARK-BUC
 let n = 0, count = 0;
 async function setup(o) {
   o = o || {};
-  const F = await fake({ code: o.code || OLD, bindings: binds() }), dir = path.join(TMP, 'b' + (++n)), lines = [], state = {};
+  const F = await fake({ code: o.code || OLD, bindings: o.bindings || binds() }), dir = path.join(TMP, 'b' + (++n)), lines = [], state = {};
   const go = async (argv, more) => {
     lines.length = 0;
     const code = await main(argv, { state, print: (s) => lines.push(s), sleep: () => new Promise((r) => setTimeout(r, 0)), runTests: () => true, home: TMP, preview: (id) => F.base + '/pre-' + id.slice(0, 8),
@@ -214,6 +215,42 @@ await t('back: 코드를 읽을 수 없어도 틀린 기대를 말하지 않는�
   const { F, cmd } = await set({ code: NEW }); F.addVersion({ code: OLD, bindings: binds() }); F.deploy([[F.versions[1].id, 100]]); F.noExact = true;
   assert.equal(await cmd('back'), 2); assert.equal(served(F).n, 1); assert.ok(!/보이지 않는지/.test(F.out), F.out); assert.match(F.out, /요청들의 답은 정상이지만/);
   const b = await setup(); assert.equal(await b.cmd('up'), 0); b.F.addVersion({ code: OLD, bindings: binds() }); b.F.deploy([[b.F.versions[2].id, 100]]); b.F.noExact = true; assert.equal(await b.cmd('back', '00000002'), 0, b.F.out); assert.match(b.F.out, /확인 끝: REV \d{10}/); b.F.close();
+});
+
+// ---------- 읽는 공개 열쇠만 바꾸기 ----------
+const pair = () => createECDH('prime256v1').generateKeys().toString('base64url'), K1 = pair(), K2 = pair(), withPub = (b) => binds().concat({ name: 'PT_LOOK_PUB', ...b });
+await t('pub: 공개 열쇠 하나만 바뀐다. 코드(BUILD 까지)와 다른 설정과 키는 서비스 중인 것 그대로다', async (set) => {
+  const LIVE = stamp(NEW, 'abc1234 2026-12-29T00:00Z') + '\n// MARK-HAND\n', { F, cmd, dir } = await set({ code: LIVE });   // 저장소의 파일과 다른 서버라도 그 코드를 그대로 둔다
+  assert.equal(await cmd('pub', K1), 0, F.out); let v = served(F); assert.equal(v.n, 2); assert.equal(v.code, LIVE); assert.deepEqual(v.bindings, withPub({ type: 'plain_text', text: K1 }));
+  assert.deepEqual(F.lastMeta.bindings.map((b) => b.name + ' ' + b.type), ['BUCKET inherit', 'GROQ_KEY inherit', 'API_KEY inherit', 'SOME_KEY inherit', 'PT_LOOK_PUB plain_text']); assert.deepEqual([v.date, v.flags, v.limits, v.placement], ['2025-01-01', ['nodejs_compat'], { cpu_ms: 50 }, { mode: 'smart' }]);
+  assert.ok(!F.out.includes(K1), '값은 화면에 내지 않는다'); assert.match(F.out, /하나만 바꿉니다/); assert.equal(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0], 'server.js'), 'utf8'), LIVE);
+  assert.equal(await cmd('pub', K1), 0); assert.equal(F.uploads, 1); assert.match(F.out, /이미 이 공개 열쇠를/);
+  assert.equal(await cmd('pub', K2), 0); v = served(F); assert.equal(v.n, 3); assert.deepEqual(v.bindings, withPub({ type: 'plain_text', text: K2 }));
+  // 코드를 새로 올려도 이어진다
+  assert.equal(await cmd('up', '--yes'), 0); v = served(F); assert.equal(v.n, 4); assert.equal(stamp(v.code, 'repo'), NEW); assert.deepEqual(v.bindings, withPub({ type: 'plain_text', text: K2 }));
+});
+await t('pub: 서비스 중인 버전이 가장 새 버전이 아니어도, 서비스 중인 코드와 설정에 열쇠만 더한다', async (set) => {
+  const { F, cmd } = await set({ code: NEW }); F.addVersion({ code: OLD, bindings: binds().map((b) => (b.name === 'API_KEY' ? { ...b, text: 'MARK-WRONG' } : b)) });
+  assert.equal(await cmd('pub', K1), 0, F.out); assert.equal(served(F).n, 3); assert.equal(served(F).code, NEW); assert.deepEqual(served(F).bindings, withPub({ type: 'plain_text', text: K1 }));
+});
+await t('pub: 공개 열쇠가 아닌 글자, 이 설정을 모르는 서버, 이미 서버 파일에 든 열쇠에는 아무것도 올리지 않는다', async (set) => {
+  const { F, cmd, go } = await set({ code: NEW }), priv = createECDH('prime256v1'); priv.generateKeys();
+  for (const bad of ['abc', priv.getPrivateKey('base64url'), 'A' + K1.slice(1), K1 + 'A', '']) { assert.equal(await cmd('pub', bad), 1); assert.match(F.out, /모양이 아닙니다/); if (bad) assert.ok(!F.out.includes(bad) || bad === 'abc'); }
+  assert.equal(await go(['pub']), 1); assert.equal(await cmd('pub', K1, K2), 1); assert.equal(await cmd('pub', K1, '--file', 'x.js'), 1); assert.equal(F.log.length, 0, '클라우드플레어에 가기 전에 멈춘다');
+  assert.equal(await cmd('pub', /^const LOOK_PUB = '([\w-]+)';/m.exec(NEW)[1]), 0); assert.match(F.out, /이미 이 공개 열쇠를/); assert.equal(F.uploads, 0);
+  const b = await setup({ code: NEW.split('env.PT_LOOK_PUB').join('env.PT_OTHER') }); assert.equal(await b.cmd('pub', K1), 1); assert.match(b.F.out, /모르는 판입니다/); assert.equal(b.F.uploads, 0); b.F.close();
+});
+await t('pub: 읽기를 막으려고 넣어 둔 값은 --yes 없이 덮지 않는다', async () => {
+  for (const b of [{ type: 'plain_text', text: 'MARK-OFF' }, { type: 'secret_text', text: 'MARK-S' }]) {
+    const { F, cmd } = await setup({ code: NEW, bindings: withPub(b) }); assert.equal(await cmd('pub', K1), 1); assert.equal(F.uploads, 0); assert.match(F.out, /일부러 막아 둔 것일 수 있어/);
+    assert.equal(await cmd('pub', K1, '--yes'), 0, F.out); assert.deepEqual(served(F).bindings, withPub({ type: 'plain_text', text: K1 })); F.close();
+  }
+});
+await t('pub: 다른 설정이 함께 달라지면 서비스하지 않고, 서비스한 뒤 답이 이상하면 되돌린다', async (set) => {
+  const { F, cmd } = await set({ code: NEW }); F.twist = { bindings: binds().map((b) => (b.name === 'BUCKET' ? { ...b, bucket_name: 'MARK-OTHER' } : b)) };
+  assert.equal(await cmd('pub', K1), 1); assert.equal(served(F).n, 1); assert.equal(F.deploys, 0); assert.match(F.out, /BUCKET 의 값이 달라짐, 설정 PT_LOOK_PUB 이\(가\) 빠짐/);
+  const b = await setup({ code: NEW }); b.F.answer = ({ v, preview, path: p }) => (v.n > 1 && !preview && p === '/claude' ? { status: 500, json: { error: 'x' } } : null);
+  assert.equal(await b.cmd('pub', K1), 1); assert.equal(served(b.F).n, 1); assert.deepEqual(served(b.F).bindings, binds()); assert.match(b.F.out, /되돌림: 앞의 버전/); b.F.close();
 });
 
 await t('손으로 고친 서버는 --yes 없이 덮지 않는다', async (set) => { const { F, cmd } = await set({ code: OLD + '\n// MARK-HAND\n' }); assert.equal(await cmd('up'), 1); assert.equal(F.uploads, 0); assert.match(F.out, /어느 파일과도 다릅니다/); assert.equal(await cmd('up', '--yes'), 0); assert.equal(served(F).n, 2); });
