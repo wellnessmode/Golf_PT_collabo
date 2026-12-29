@@ -99,6 +99,12 @@ async function t(name, fn) {
   await t('기록에는 회원이 보는 글, 아님으로 뺀 이름과 그렇게 들린 말, 물어본 이름이 들어가고, 거기에서도 이름을 뺀다', async () => {
     await setup(); ses('s_1', 'm_6', clock - DAY, talk({ summary: '하늘님과 스쿼트', coaching: '무릎을 폅니다', homework: '물 마시기', high: '김하늘 회원님 최고', cond: '좋음', aiNo: { 프렌치프레스: '프리치', 김하늘로우: 1 }, susAsk: { 바다님스텝: 2 } })); await NG.Look.sync(); const r = one('s_1');
     eq(r.shown, { summary: '회원님과 스쿼트', coaching: '무릎을 폅니다', homework: '물 마시기', high: '회원 회원님 최고', cond: '좋음' }); eq([r.rej, r.ask], [[['프렌치프레스', '프리치'], ['회원로우', '']], [['다른 회원님스텝', 2]]]);
+    // 이름을 고친 것(2)은 아님이 아니다: 그 카드에 앞의 이름(ren)으로 남으므로 뺀 이름에 넣지 않는다
+    await setup(); ses('s_1', 'm_6', clock - DAY, talk({ aiNo: { 스쿼트: 2, 런지: 1 } })); await NG.Look.sync(); eq(one('s_1').rej, [['런지', '']]);
+  });
+  await t('건강 동의가 없으면 병이나 약 이야기, 몸이 불편하다는 문장도 뺀다', async () => {
+    await setup(); S.members[0].consent.health = false; const say = ['오십견 때문에 팔이 안 올라가세요', '갑상선 약 드시고 계시죠', '우울증 약을 드신다고 하셨죠', '항암 끝나신 지 얼마 안 됐죠'], X = '(건강 내용은 뺌)';
+    ses('s_1', 'm_6', clock - DAY, talk({ tx: [{ q: 0, t: say.map((x) => x + '. 스쿼트 열 개 갈게요.').join(' '), at: 0, dur: 9 }] })); await NG.Look.sync(); eq(one('s_1').txt, [say.map(() => X + ' 스쿼트 열 개 갈게요.').join(' ')]);
   });
   await t('자료가 상한 수업 하나 때문에 다른 수업이 올라가지 못하거나, 지워 달라는 일이 멈추지 않는다', async () => {
     await setup(); const bad = ses('s_bad', 'm_6', clock - DAY, talk({ entries: [null, 7], tx: [null] })); ses('s_1', 'm_6', clock - 2 * DAY, talk()); eq(await NG.Look.sync(true), true); assert.ok(ids().indexOf('s_1') >= 0); sent = []; await NG.Look.sync(true); eq(puts(), [], '되풀이하지 않는다');
@@ -185,8 +191,8 @@ async function t(name, fn) {
     S.members[1].consent.rec = false; me = 'lee'; await NG.Look.sync(true); eq([last().fix, last().ex.map((x) => x[0])], [[], ['빅토리 스텝']]); eq([S.sessions[0].aiNo.글루트브릿지, S.sessions[0].entries[0].ai.said], ['뿌릿지', '레버 파인드 스텝'], '폰의 일지는 그대로다');
   });
   await t('운동 이름에는 회원과 선생님의 이름이 나가지 않고, 어느 회원의 어느 수업인지도 나가지 않는다', async () => {
-    await setup(); NG.Auth.USERS = ['최나래']; own('s_1', '바다님 스페셜 스쿼트'); own('s_2', '이바다 스텝'); own('s_3', '나래 스트레칭'); own('s_4', '회원님 전용 동작'); own('s_5', '빅토리 스텝'); await NG.Look.sync(true); NG.Auth.USERS = [];
-    const b = sent.filter((r) => /pt-words/.test(r.p)).map((r) => r.b).join(' '); assert.ok(/빅토리 스텝/.test(b)); assert.ok(!/바다|나래|회원|s_1|s_5|m_5|하늘|구름|박트레이너/.test(b), b.slice(0, 400));
+    await setup(); NG.Auth.USERS = ['최나래']; own('s_1', '바다님 스페셜 스쿼트'); own('s_2', '이바다 스텝'); own('s_3', '나래 스트레칭'); own('s_4', '회원님 전용 동작'); own('s_5', '빅토리 스텝'); own('s_6', '항암 회복 운동'); S.members.push({ id: 'm_k', name: '김행자 (연산동)' }); own('s_7', '김행자 스텝업'); own('s_8', '행자님 스텝업'); await NG.Look.sync(true); NG.Auth.USERS = [];
+    const b = sent.filter((r) => /pt-words/.test(r.p)).map((r) => r.b).join(' '); assert.ok(/빅토리 스텝/.test(b)); assert.ok(!/바다|나래|회원|s_1|s_5|m_5|하늘|구름|박트레이너|행자|항암/.test(b), b.slice(0, 400));
   });
   await t('손으로 뺀 말은 그 말을 배운 폰에서도 쓰지 않는다. 앱을 다시 열어도 그렇다', async () => {
     await setup(); const e = { id: 'e', name: '빅토리 스텝', part: '하체', unit: 'rep', src: 'manual', sets: [{ w: null, r: 10, done: true }], ai: { q: '비토리 스탭 갈게요', said: '비토리 스탭' } }; ses('s_1', 'm_5', clock - DAY, { status: 'done', entries: [e] });

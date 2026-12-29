@@ -234,7 +234,7 @@ await t('pub: 서비스 중인 버전이 가장 새 버전이 아니어도, 서�
   assert.equal(await cmd('pub', K1), 0, F.out); assert.equal(served(F).n, 3); assert.equal(served(F).code, NEW); assert.deepEqual(served(F).bindings, withPub({ type: 'plain_text', text: K1 }));
 });
 await t('pub: 공개 열쇠가 아닌 글자, 이 설정을 모르는 서버, 이미 서버 파일에 든 열쇠에는 아무것도 올리지 않는다', async (set) => {
-  const { F, cmd, go } = await set({ code: NEW }), priv = createECDH('prime256v1'); priv.generateKeys();
+  const { F, cmd, go } = await set({ code: NEW }), priv = createECDH('prime256v1'); do priv.generateKeys(); while (priv.getPrivateKey('base64url')[0] === '-');   // 줄표로 시작하면 선택 사항으로 읽혀 다른 말로 멈춘다
   for (const bad of ['abc', priv.getPrivateKey('base64url'), 'A' + K1.slice(1), K1 + 'A', '']) { assert.equal(await cmd('pub', bad), 1); assert.match(F.out, /모양이 아닙니다/); if (bad) assert.ok(!F.out.includes(bad) || bad === 'abc'); }
   assert.equal(await go(['pub']), 1); assert.equal(await cmd('pub', K1, K2), 1); assert.equal(await cmd('pub', K1, '--file', 'x.js'), 1); assert.equal(F.log.length, 0, '클라우드플레어에 가기 전에 멈춘다');
   assert.equal(await cmd('pub', /^const LOOK_PUB = '([\w-]+)';/m.exec(NEW)[1]), 0); assert.match(F.out, /이미 이 공개 열쇠를/); assert.equal(F.uploads, 0);
@@ -251,6 +251,26 @@ await t('pub: 다른 설정이 함께 달라지면 서비스하지 않고, 서�
   assert.equal(await cmd('pub', K1), 1); assert.equal(served(F).n, 1); assert.equal(F.deploys, 0); assert.match(F.out, /BUCKET 의 값이 달라짐, 설정 PT_LOOK_PUB 이\(가\) 빠짐/);
   const b = await setup({ code: NEW }); b.F.answer = ({ v, preview, path: p }) => (v.n > 1 && !preview && p === '/claude' ? { status: 500, json: { error: 'x' } } : null);
   assert.equal(await b.cmd('pub', K1), 1); assert.equal(served(b.F).n, 1); assert.deepEqual(served(b.F).bindings, binds()); assert.match(b.F.out, /되돌림: 앞의 버전/); b.F.close();
+});
+
+await t('pub: 배포가 되지 않았으면 바뀌었다고 말하지 않는다. 두 버전이 같은 판 번호를 말하므로 공개 주소가 정상으로 답하는 것은 증거가 아니다', async () => {
+  for (const how of [[503, 0, ''], 'cut']) {
+    const { F, cmd } = await setup({ code: NEW }); F.hook = (k) => (/^POST.*deployments/.test(k) ? how : null);
+    assert.equal(await cmd('pub', K1), 1, F.out); assert.equal(served(F).n, 1); assert.equal(F.deploys, 0); assert.ok(!/확인 끝|트래픽 100% 를 줌/.test(F.out), F.out); assert.match(F.out, /배포 요청이 처리되지 않았습니다/); assert.match(F.out, /서비스 중인 서버는 바뀌지 않았습니다/);
+    F.hook = null; assert.equal(await cmd('pub', K1), 0, F.out); assert.deepEqual(served(F).bindings, withPub({ type: 'plain_text', text: K1 })); F.close();   // 다시 실행하면 된다
+  }
+  // 배포는 됐는데 답만 끊겼으면 배포 목록에서 보고 이어 간다
+  const c = await setup({ code: NEW }); c.F.hook = (k) => (/^POST.*deployments/.test(k) ? 'cut-after' : null); assert.equal(await c.cmd('pub', K1), 0, c.F.out); assert.equal(c.F.deploys, 1); assert.match(c.F.out, /배포 목록에서 확인함/); c.F.close();
+});
+await t('pub: 배포 목록이 잠깐 옛것을 보여 주면 기다리고, 끝내 옛것이면 모른다고 말한다', async () => {
+  for (const [lag, rc] of [[12, 0], [9999, 1]]) {
+    const { F, cmd } = await setup({ code: NEW }), was = F.deployments.slice(); let n = 0; F.hook = (k) => (k === 'GET /workers/scripts/deployments' && F.deploys && n++ < lag ? { result: { deployments: was } } : null);
+    assert.equal(await cmd('pub', K1), rc, F.out); assert.equal(served(F).n, 2); assert.equal(F.deploys, 1, '받아들여진 요청은 다시 보내지 않는다'); if (rc) { assert.ok(!/확인 끝/.test(F.out)); assert.match(F.out, /배포 목록에는 앞의 버전이 보입니다[\s\S]*같은 명령을 다시 실행하세요/); } F.close();
+  }
+});
+await t('pub: 서비스한 뒤 답이 이상해서 되돌렸는데 답이 여전히 이상해도, 되돌리기를 되풀이하지 않는다', async (set) => {
+  const { F, cmd } = await set({ code: NEW }); F.answer = ({ preview, path: p }) => (F.deploys && !preview && p === '/claude' ? { status: 500, json: { error: 'x' } } : null);   // 새 버전 때문이 아니라 그 무렵 서버가 이상해진 경우
+  assert.equal(await cmd('pub', K1), 1); assert.equal(served(F).n, 1); assert.equal(F.deploys, 2, F.out); assert.ok(!/다시 보냅니다/.test(F.out), F.out); assert.match(F.out, /되돌렸지만 답이 아직 앞과 다릅니다/);
 });
 
 await t('손으로 고친 서버는 --yes 없이 덮지 않는다', async (set) => { const { F, cmd } = await set({ code: OLD + '\n// MARK-HAND\n' }); assert.equal(await cmd('up'), 1); assert.equal(F.uploads, 0); assert.match(F.out, /어느 파일과도 다릅니다/); assert.equal(await cmd('up', '--yes'), 0); assert.equal(served(F).n, 2); });

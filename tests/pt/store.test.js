@@ -875,7 +875,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     assert.deepStrictEqual([a.high, a.cond, a.homework, a.tnote], ['시티드 로우가 좋아졌습니다.', '시티드 로우 뒤 피로', '시티드 로우 뒤로 스트레칭', '시티드 로우로 시작']);
     assert.deepStrictEqual([a.next.focus, a.next.items.map((i) => i.name), a.next.items[0].note], ['시티드 로우 무게', ['시티드 로우', '스쿼트'], '시티드 로우와 같은 무게']);
     assert.deepStrictEqual([a.entries[1].fb.w, a.entries[1].fb.c, a.entries[1].ai.q, a.tx[0].t], ['시티드 로우에서 잘 당기셨습니다.', ['시티드 로우 팔꿈치'], '랫풀다운 할게요', '랫풀다운 할게요']);   // 실제로 한 말은 그대로
-    assert.deepStrictEqual([a.ai2.sum[0].about, a.ai2.coach[0], a.ai2.hw[0].t, a.ai2.seen, a.aiNo], [['시티드 로우'], { t: '시티드 로우는 팔꿈치', about: '시티드 로우' }, '시티드 로우를 연습', ['스쿼트', '시티드 로우'], { [LAT]: 1 }]);
+    assert.deepStrictEqual([a.ai2.sum[0].about, a.ai2.coach[0], a.ai2.hw[0].t, a.ai2.seen, a.aiNo], [['시티드 로우'], { t: '시티드 로우는 팔꿈치', about: '시티드 로우' }, '시티드 로우를 연습', ['스쿼트', '시티드 로우'], { [LAT]: 2 }]);   // 2 = 이름을 고친 카드의 자리만 랫풀다운이 아니다. '아님'(1)과 다르다
     assert.deepStrictEqual(m.nextPlan.items.map((i) => i.name), ['시티드 로우', '스쿼트']);
     assert.strictEqual(JSON.stringify(b), b0, '다른 수업은 그대로');
     // 지난 기록까지: 모든 수업과 다음 계획. 옮긴 기록은 운동 이름만
@@ -1045,7 +1045,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     S.members = [{ id: 'rn', name: '김회원' }]; S.sessions = [les('rn1', [ai('a', '승리의 스탭'), ai('b', '스쿼트', { src: 'manual', ai: null })]), les('rn2', [ai('c', '승리의 스탭'), ai('d', '승리의 스탭')], { status: 'done' })];
     const e = (id) => S.sessions.reduce((l, x) => l.concat(x.entries), []).filter((x) => x.id === id)[0];
     assert.strictEqual(M.renameExercise('rn', { from: '승리의 스탭', name: '승리 스텝업', scope: 'one', sid: 'rn1', eid: 'a' }), 1);
-    M.renameExercise('rn', { from: '승리 스텝업', name: '빅토리 스텝업', scope: 'one', sid: 'rn1', eid: 'a' }); assert.deepStrictEqual([e('a').name, e('a').ren, S.sessions[0].aiNo], ['빅토리 스텝업', '승리의 스탭', { 승리의스탭: 1, 승리스텝업: 1 }]);   // 두 번 고쳐도 처음 이름
+    M.renameExercise('rn', { from: '승리 스텝업', name: '빅토리 스텝업', scope: 'one', sid: 'rn1', eid: 'a' }); assert.deepStrictEqual([e('a').name, e('a').ren, S.sessions[0].aiNo], ['빅토리 스텝업', '승리의 스탭', { 승리의스탭: 2, 승리스텝업: 2 }]);   // 두 번 고쳐도 처음 이름
     M.renameExercise('rn', { from: '스쿼트', name: '박스 스쿼트', scope: 'one', sid: 'rn1', eid: 'b' }); assert.deepStrictEqual([e('b').name, e('b').ren], ['박스 스쿼트', undefined]);   // 손으로 적은 이름은 잘못 들린 말이 아니다
     M.renameExercise('rn', { from: '승리의 스탭', name: '빅토리 스텝업', scope: 'one', sid: 'rn2', eid: 'c' }); assert.deepStrictEqual([e('c').ren, e('d').name, e('d').ren], ['승리의 스탭', '승리의 스탭', undefined]);   // 같은 이름의 다른 줄은 그대로
     M.renameExercise('rn', { from: '승리의 스탭', name: '승리의  스탭', scope: 'all' }); assert.strictEqual(e('d').ren, undefined);   // 띄어쓰기만 고친 것
@@ -1083,7 +1083,8 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     assert.deepStrictEqual(M.hideName('오나래', { a: ['나래님', 3, null], b: { c: '오나래입니다' } }), { a: ['회원님', 3, null], b: { c: '회원입니다' } });
     // 이름 칸의 메모("왼쪽 무릎", "통증")는 이름이 아니다: 글에서 지우지 않는다. 이름인지 모르는 말은 부르는 말이 붙은 것만 가린다
     const say = '왼쪽 무릎 통증 있으세요? 유산소 이십 분, squat 열 개'; ['오나래 (왼쪽 무릎)', '오나래(통증)', '오나래 유산소', '오나래 squat', '오나래 필라'].forEach((name) => assert.deepStrictEqual(h(name, [say, '필라 가시죠'], true), [say, '필라 가시죠'], name));
-    assert.deepStrictEqual([h('오나래 필라', ['필라님, 나래님']), h('나래/다솜', ['다솜님 다솜 씨 다솜이는', '다솜 하네'])], [['회원님, 회원님'], ['회원님 회원 씨 회원는', '다솜 하네']]); assert.deepStrictEqual(h('박상권/정다솜', ['상권이 좋네요', '상권님, 박상권님', '다솜이가']), ['상권이 좋네요', '회원님, 회원님', '회원이가']);
+    assert.deepStrictEqual([h('오나래 뽀미', ['뽀미님, 나래님', '뽀미 하네']), h('나래/다솜', ['다솜님 다솜 씨 다솜이는', '다솜 하네'])], [['회원님, 회원님', '뽀미 하네'], ['회원님 회원 씨 회원이는', '회원 하네']]); assert.deepStrictEqual(h('박상권/정다솜', ['상권이 좋네요', '상권님, 박상권님', '다솜이가']), ['회원이 좋네요', '회원님, 회원님', '회원이가']);
+    ['오나래 (이두근)', '오나래 유연성', '오나래 (고중량)', '오나래/주삼회'].forEach((name) => assert.deepStrictEqual(h(name, ['이두근 스트레칭, 유연성 운동, 고중량 스쿼트, 주삼회 오세요', '나래님'], true), ['이두근 스트레칭, 유연성 운동, 고중량 스쿼트, 주삼회 오세요', '회원님'], name)); assert.deepStrictEqual(h('나래 (남천동)', ['나래가 오늘 잘하네. 나래 좋아'], true), ['회원가 오늘 잘하네. 회원 좋아']);
     ['오나래화목', '오나래맘', '여 오나래', '오나래정다솜'].forEach((name) => assert.deepStrictEqual(h(name, ['오나래 회원님', '나래님'], true), ['회원 회원님', '회원님'], name)); assert.deepStrictEqual(h('오나래', ['\uC624\uB098\u1105\u1162 회원님']), ['회원 회원님'], '낱자로 풀어 적힌 글자');
     // 이름을 알 수 없는 칸은 그대로 둔다
     assert.deepStrictEqual([M.hideName('', '나래님'), M.hideName('회원', '회원님 안녕하세요')], ['나래님', '회원님 안녕하세요']);
@@ -1093,6 +1094,9 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     // 이 폰이 모르는 사람이거나 이름을 잘못 받아쓴 것: 부르는 말이 붙었으면 뺀다. 이름이 아닌 부름말과 보통 말은 그대로다
     assert.deepStrictEqual(M.hideAll(S.members[0], ['나레님 스쿼트 갈게요', '오나레 회원님', '오나레회원님', '문가온 씨도', '문가온쌤이', '정하나님', '의사선생님이', '박선생님, 선생님', '어머님 모시고 오세요', '손님이 많네요', '여기서 회원님 앉으세요', '지금은 회원님 차례', '오늘 회원님 컨디션', '하나님', '아저씨', '날씨 좋네요', '우리형님 오셨어요', '오늘손님 많네요']),
       ['회원님 스쿼트 갈게요', '회원 회원님', '회원님', '회원 씨도', '회원쌤이', '회원님', '회원선생님이', '박선생님, 선생님', '어머님 모시고 오세요', '손님이 많네요', '여기서 회원님 앉으세요', '지금은 회원님 차례', '오늘 회원님 컨디션', '하나님', '아저씨', '날씨 좋네요', '우리형님 오셨어요', '오늘손님 많네요']);
+    // 성 없이 이름만 부른 것, 끝 글자가 조사처럼 보이는 이름도
+    assert.deepStrictEqual(M.hideAll(S.members[0], ['지우 회원님', '민서 쌤이', '예은 님', '하늘 씨는', '문가은 회원님', '이도한 쌤', '뽀미쌤 저기요', '지우 언니가', '지은이 엄마가', '도윤 선생님']), ['회원 회원님', '회원 쌤이', '회원 님', '회원 씨는', '회원 회원님', '회원 쌤', '회원쌤 저기요', '회원 언니가', '회원 엄마가', '회원 선생님']);
+    { const same = ['이제 회원님 시작할게요', '근데 쌤 저요', '아니 쌤 이거요', '우리 언니가요', '오신 회원님들', '기존 회원 분들', '여성 회원님', '헬스쌤이', '의사 선생님이', '친구 어머님이', '마음씨가 고와요', '아가씨 같아요', '스쿼트 회원님 열 개', '하나 둘 셋 회원님', '고정해요 회원님']; assert.deepStrictEqual(M.hideAll(S.members[0], same), same); }
     S.members = mem; S.set.trainer = tr;
     // 이름을 가린 글에서 옮겨 적은 근거 문장을 원래 문장으로 되돌린다: 검토 화면에서 그 말을 찾을 수 있게
     const src = { segs: [{ i: 1, t: '나래님 스쿼트 열두 개 갈게요. 오 나래 회원님 무릎 조심하세요. 오나래 회원님 다음은 런지요.' }], recap: '', memos: [] }, back = (q) => M.realQuote('오나래 회원님', q, src);

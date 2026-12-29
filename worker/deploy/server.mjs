@@ -286,6 +286,8 @@ async function verify({ ask, d, o }, base, want, before) {
   }
   return bad;
 }
+// 두 버전이 같은 판 번호를 말하는가. 공개 열쇠만 바꾸면(pub) 코드가 그대로라 그렇다. 그때 공개 주소의 답은 어느 버전이 서비스 중인지 알려 주지 못하므로 배포 목록만 믿는다
+const alike = (a, b) => !!a && !!b && a.rev === b.rev && a.build === b.build;
 // 공개 주소가 지금 이 판을 말하는가(한 번이라도)
 async function saysNow({ ask, d }, base, want, tries) {
   for (let t = 0; t < tries; t++) {
@@ -312,7 +314,7 @@ async function goBack(x, { to, toV, toF, toWant, bad, badWant, stale, before, fo
     q = open ? await verify(x, base, toWant, before) : [];
     // 목록과 공개 주소를 둘 다 본다. 늦게 처리된 앞의 배포 요청이 새 버전을 다시 올려놓았을 수도 있다
     const now = await w.active().catch((e) => { if (e instanceof ApiError) return null; throw e; });
-    still = (!!now && alone(now) === bad) || (q.length > 0 && open && await saysNow(x, base, badWant, 1));
+    still = (!!now && alone(now) === bad) || (q.length > 0 && open && !alike(badWant, toWant) && await saysNow(x, base, badWant, 1));
     if (still) { gone.push(dep.id); say('아직 새 버전이 서비스 중입니다. 되돌리기를 다시 보냅니다.'); }
   }
   if (still) { state.now = '이상한 새 버전이 아직 서비스 중일 수 있습니다. ' + hand; throw new Stop('되돌리기를 여러 번 보냈지만 바뀐 것을 확인하지 못했습니다.'); }
@@ -458,7 +460,7 @@ async function up(x) {
     if (e.foreign) { state.now = '지금 무엇이 서비스 중인지 look 으로 확인하세요. ' + WARN; throw e; }
     if (e.refused || (e instanceof ApiError && e.sure && e.kind !== 'blocked')) { state.now = KEPT + ' ' + WARN; await leave(e, true); }
     // 됐는지 모르는 채 두면 이상한 버전이 확인 없이 계속 서비스될 수 있다. 공개 주소가 새 판을 말하면 이미 된 것이므로 확인을 이어 간다
-    if (!open || !await saysNow(x, base, want, 5)) {
+    if (!open || alike(want, wantOf(old)) || !await saysNow(x, base, want, 5)) {
       if (e.same) state.now = KEPT + ' 다만 요청이 늦게 처리될 수 있으니 1분 뒤 look 으로 확인하세요. 되돌리려면: back ' + oldId + '. ' + WARN;
       throw e;
     }
@@ -472,8 +474,12 @@ async function up(x) {
   let p;
   try { p = open ? await verify(x, base, want, before) : []; } catch (e) { p = ['확인하다 오류가 남']; }
   if (!p.length) {
-    const now = await w.active();
+    let now = await w.active();
+    // 판 번호가 앞뒤로 같으면 배포 목록에서 새 버전을 볼 때까지 기다리고, 끝내 못 봤으면 바뀌었다고 말하지 않는다
+    for (let t = 0; key && t < 10 && now.id === dep.id; t++) { await d.sleep(3000); now = await w.active(); }
+    if (key && now.id === dep.id) { state.now = '열쇠가 바뀌었는지 아직 모릅니다. 1분 뒤 같은 명령을 다시 실행하세요. 이미 바뀌었으면 확인만 하고, 아니면 다시 바꿉니다.'; throw new Stop('배포했다는 답은 받았지만 배포 목록에는 앞의 버전이 보입니다.'); }
     if (alone(now) !== id && (now.id !== dep.id || live.seen)) { state.now = '지금 무엇이 서비스 중인지 look 으로 확인하세요.'; throw new Stop('확인하는 사이 다른 배포가 생겼습니다.'); }
+    if (key) say('새 열쇠가 든 버전이 서비스 중인 것을 배포 목록에서 확인함. 읽히는지는 node worker/deploy/look.mjs list 로 확인하세요.');
     return done(x, open, want);
   }
   say('이상함: ' + p.join(', ') + '. 앞의 버전으로 되돌립니다.');

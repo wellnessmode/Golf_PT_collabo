@@ -2236,43 +2236,102 @@
   function renamed(e, x) {
     var ev = L.evNorm, v = e.ai || e, y = x.ai || x, a = ev(v.q || ''), b = ev(y.q || '');
     if (a.length < 6 || b.length < 6) return likeName(e.name, x.name);
-    var j = joinQ(a, b); if (!j) return false;
+    var j = L.joinQ(a, b); if (!j) return false;
     // 그 문장에서 이 운동을 부른 말: 정식 이름이 그대로 있으면 그것, 없으면 AI가 적어 준 말
     var t = j.all, word = function (n, said) { n = ev(n); said = ev(said || ''); return said && (t.indexOf(n) < 0 || said.length > n.length) ? said : n; };
     var p = word(e.name, v.said), q = word(x.name, y.said);
     var lo = p.length > q.length ? p : q, sh = lo === p ? q : p;
     if (j.both && (lo.indexOf(sh) < 0 || j.both.indexOf(sh) < 0)) return false;   // 겹친 자리에서 부른 말이 아니면 따로 부른 것이다
+    // 두 이름을 가르는 말을 그 자리에서 다 했으면 다른 운동이다("스쿼트 와이드로 열 개 하고 내로우로 열 개")
+    var apart = function (a, b) { b = ev(b); return String(a).split(/\s+/).map(ev).some(function (w) { return w.length > 1 && b.indexOf(w) < 0 && t.indexOf(w) >= 0; }); };
+    if (apart(e.name, x.name) && apart(x.name, e.name)) return false;
     if (p === q) return true;
     if (lo.indexOf(sh) < 0) return t.indexOf(q) < 0;
     // "고블릿 스쿼트"를 덜어 내고도 "스쿼트"가 남으면 둘 다 부른 것이다
     return t.indexOf(lo) < 0 || t.split(lo).join(' ').indexOf(sh) < 0;
   }
-  // 두 근거 글이 같은 자리의 말인가: 한쪽이 다른 쪽을 품거나, 한쪽의 끝이 다른 쪽의 처음이다(모델은 답할 때마다 문장을 조금 앞이나 뒤에서 끊어 옮긴다).
-  // all = 이어 붙인 글, both = 끝과 처음이 겹쳤을 때 겹친 글(품고 있으면 ''). 겹치지 않으면 null
-  function joinQ(a, b) {
-    if (a.indexOf(b) >= 0) return { all: a, both: '' };
-    if (b.indexOf(a) >= 0) return { all: b, both: '' };
-    for (var n = Math.min(a.length, b.length) - 1; n > 5; n--) {
-      if (a.slice(-n) === b.slice(0, n)) return { all: a + b.slice(n), both: b.slice(0, n) };
-      if (b.slice(-n) === a.slice(0, n)) return { all: b + a.slice(n), both: a.slice(0, n) };
-    }
-    return null;
+  // 확인이 필요한 항목(x)의 대목을 다른 이름으로 적은 카드. 둘 다 남기면 한 번 한 것이 두 번이 된다
+  function spotOf(s, x) {
+    return !x.q || x.seg < 0 ? null : (s.entries || []).filter(function (e) {
+      return e && e.name && (e.need || perf(e)) && L.quotesOf(e).concat((e.say && e.say.more && e.say.from) || []).some(function (w) { return renamed({ name: e.name, ai: w }, x); });
+    })[0] || null;
   }
-  // 이번 답의 운동(p)이 전부터 있던 카드의 그것인가. 이름이 달라도 카드를 하나 더 만들지 않는다:
-  // 달리 부른 같은 운동(고관절 돌리기 · 고관절 회전), 트레이너가 이름을 바꾸기 전에 같은 이름이던 것(e.ren), 한 문장에서 같은 말로 부른 것.
-  // ans = 이번 답에 나온 이름과, 이번 답의 다른 운동이 이미 차지한 카드의 이름. 거기 있으면 이것은 같은 말로 부른 다른 운동이다("스쿼트 와이드로 열 개, 내로우로 열 개").
-  // all = 이번 답의 운동들. 같은 말로 부른 것이 둘이면 어느 쪽이 그 카드인지 알 수 없으므로 둘 다 묻는다: 한쪽을 말없이 없애지 않는다
-  function samePrior(l, p, ans, all) {
-    var k = L.nameKey(p.name), hit = null, rank = function (e) { return perf(e) ? 2 : e.need ? 1 : 0; };
-    l.forEach(function (e) {
-      if (!e || !e.name || (hit && rank(e) <= rank(hit))) return;
-      if (L.nameKey(e.name) === k || (e.ren && L.nameKey(e.ren) === k) || (!ans[L.nameKey(e.name)] && sameCall(p, e) && !all.some(function (q) { return L.nameKey(q.name) !== k && sameCall(q, e); }))) hit = e;
-    });
-    return hit;
+  // 이번 답의 운동(p)을 줄마다 나눈 것. 거르는 문(gateAi)은 같은 이름의 줄을 한 운동으로 모으고 줄마다의 근거를 parts 에 남긴다
+  function rowsOf(p) { var a = (p && p.ai) || p || {}; return Array.isArray(p && p.parts) && p.parts.length ? p.parts : [{ q: a.q || '', seg: a.seg, said: a.said || '', sets: (p && p.sets) || [], unit: p && p.unit, ok: p && p.ok != null ? p.ok : 1 }]; }
+  function withRows(p, l) {
+    var a = Object.assign({}, p.ai, { q: l[0].q, seg: l[0].seg, said: l[0].said }); delete a.more;
+    if (l.length > 1) a.more = l.slice(1).map(function (x) { return { q: x.q, seg: x.seg, said: x.said }; });
+    return Object.assign({}, p, { parts: l, sets: l.reduce(function (o, x) { return o.concat(x.sets || []); }, []).slice(0, 10), ai: a });
+  }
+  // 이번 답(r)의 줄들이 전부터 있던 카드(l)의 그것인지 가리는 것. 이름이 달라도 카드를 하나 더 만들지 않는다: 달리 부른 같은 운동(고관절 돌리기 · 고관절 회전), 한 자리에서 같은 말로 부른 것.
+  // 반대로 그 카드의 것이 아닌 줄은 말없이 없애지 않는다.
+  function matcher(l, r) {
+    var named = function (p) { return p && p.name; }, key = function (x) { return L.nameKey(x.name); }, ans = {}, got = [];
+    var sure = (r.exercises || []).filter(named), weak = (r.suspects || []).filter(named), all = sure.concat(weak), ps = all.concat((r.more || []).filter(named));
+    var rs = ps.map(function (p, i) { return i < sure.length || i >= all.length ? rowsOf(p) : rowsOf(p).map(function (t) { return Object.assign({}, t, { ok: p.why === L.MAYBE ? 0 : -1 }); }); });   // 이번 답의 줄들
+    all.map(function (p) { return p.name; }).concat(r.mine || []).forEach(function (n) { ans[L.nameKey(n)] = 1; });   // 이번 답에 나온 이름(r.mine = 이미 있는 운동이라 걸러진 것)
+    function rows(p) { return rs[ps.indexOf(p)] || rowsOf(p); }
+    // 카드 e 의 근거 w 는 이번 답에서 이미 임자가 있는가: 카드와 같은 이름의 줄이 그 자리에 있으면, 같은 자리의 다른 이름은 같은 말로 부른 다른 운동이다.
+    // 그 이름이 답에 있는데 어느 자리인지 알 수 없을 때도 그렇게 본다. 다른 자리에 있으면 이 자리의 임자는 아니다
+    function taken(e, w) {
+      var l = []; ps.forEach(function (p, i) { if (key(p) === key(e)) l = l.concat(rs[i].filter(function (t) { return !!t.q; })); });
+      return l.length ? l.some(function (t) { return L.samePlace(t.q, w.q); }) : !!ans[key(e)];
+    }
+    // 이름이 다른 줄(t)이 카드 e 의 한 근거와 같은 자리에서 같은 말로 부른 것인가. 같은 말로 부른 것이 이번 답에 둘이면 어느 쪽이 그 카드인지 알 수 없으므로 둘 다 묻는다
+    function called(n, t, e) {
+      return L.quotesOf(e).some(function (w) {
+        return sameCall({ name: n, ai: t }, { name: e.name, ai: w }) && !taken(e, w) && !all.some(function (q) { return key(q) !== L.nameKey(n) && rows(q).some(function (y) { return sameCall({ name: q.name, ai: y }, { name: e.name, ai: w }); }); });
+      });
+    }
+    function rank(e) { return perf(e) ? 2 : e.need ? 1 : 0; }
+    function best(f) { return l.reduce(function (hit, e) { return e && e.name && !(hit && rank(e) <= rank(hit)) && f(e) ? e : hit; }, null); }
+    function call(n, t) { return best(function (e) { return called(n, t, e); }); }
+    function was(n) { var k = L.nameKey(n); return best(function (e) { return !!e.ren && L.nameKey(e.ren) === k; }); }   // 트레이너가 이름을 바꾸기 전에 이 이름이던 카드
+    // 이름을 짐작한 카드를 트레이너가 고쳤는데, 이번 답이 그 말을 또 같은 이름으로 짐작했다: 고친 카드의 줄이다
+    function again(p) { var c = p.ai && p.ai.guess ? was(p.name) : null; return c && L.quotesOf(c).some(function (w) { return U.norm(w.said) === U.norm(p.ai.said); }) ? c : null; }
+    // 카드 e 의 줄 가운데 카드에 없는 세트를 말한 것(L.extraRows). 같은 자리를 다른 이름으로 적은 줄도 카드의 세트를 쓴다. 같은 말로 부른 다른 카드의 자리이면 그 카드의 것이다
+    function extra(e) {
+      var i = l.indexOf(e), k = key(e), qs = L.quotesOf(e), o = [];
+      if (i < 0 || !qs.length) return o;
+      if (!got[i]) {
+        ps.forEach(function (p, n) {
+          var own = key(p) === k || again(p) === e;
+          rs[n].forEach(function (t) { if (own ? qs.some(function (w) { return L.samePlace(w.q, t.q); }) || !call(p.name, t) : called(p.name, t, e)) o.push(t); });
+        });
+        got[i] = L.extraRows(e, o);
+      }
+      return got[i];
+    }
+    return {
+      rows: rows, call: call, was: was, again: again, extra: extra,
+      name: function (n) { var k = L.nameKey(n); return best(function (e) { return key(e) === k; }); },
+      other: function (n, t) { return all.some(function (p) { return key(p) !== L.nameKey(n) && rows(p).some(function (y) { return sameCall({ name: p.name, ai: y }, { name: n, ai: t }); }); }); }   // 이번 답은 그 대목(t)을 다른 운동으로 읽었는가
+    };
+  }
+  // 이름을 고친 카드(c)의 예전 이름으로 온 줄(l) 가운데 그 카드의 것이 아닐 수 있는 것: 다른 자리의 말이다.
+  // 말로 정리한 글에서는 그 카드를 예전 이름으로 부르기도 하므로 숫자까지 다를 때만 그렇게 본다. 카드의 자리를 모르면 가릴 수 없다
+  function apart(c, l) {
+    var q = L.quotesOf(c);
+    return !q.length ? [] : l.filter(function (t) { return t.seg === 0 ? !L.hasSets(c, t) : !q.some(function (w) { return L.samePlace(w.q, t.q); }); });
   }
   function sameCall(p, e) {
-    var ev = L.evNorm, v = p.ai || p, w = e.ai || {}, a = ev(v.q || ''), b = ev(w.q || ''), x = ev(v.said || ''), z = ev(w.said || ''), j = a.length > 5 && b.length > 5 && x.length > 1 && z.length > 1 && joinQ(a, b);
+    var ev = L.evNorm, v = p.ai || p, w = e.ai || {}, a = ev(v.q || ''), b = ev(w.q || ''), x = ev(v.said || ''), z = ev(w.said || ''), j = a.length > 5 && b.length > 5 && x.length > 1 && z.length > 1 && L.joinQ(a, b);
     return !!j && j.all.indexOf(x) >= 0 && j.all.indexOf(z) >= 0 && renamed(p, e);
+  }
+  // 트레이너가 뺀 이름(s.aiNo)마다 무엇을 뺀 것인가. 1 = 그 운동 · { said } = 그렇게 들린 말을 그 이름으로 읽은 것 · { q, to } = 카드의 이름을 고쳤다(그 카드의 자리만 그 운동이 아니다. aiNo 에는 2)
+  function noWhy(s) {
+    var o = {};
+    Object.keys(s.aiNo || {}).forEach(function (k) {
+      var h = s.aiNo[k], c = h === 2 ? (s.entries || []).filter(function (e) { return e && e.ren && U.norm(e.ren) === k; }) : [];
+      o[k] = typeof h === 'string' ? { said: h } : c.length ? { to: c[0].name, q: c.reduce(function (l, e) { return l.concat(L.quotesOf(e).map(function (w) { return w.q; })); }, []) } : 1;
+    });
+    return o;
+  }
+  // 뺀 이름이라 넣지 않을 것인가. 어떤 말을 그 이름으로 짐작한 것을 뺐으면, 그 이름을 제대로 부른 운동은 받는다
+  function isNo(s, p) {
+    var k = U.norm(p.name), h = (s.aiNo || {})[k], v = p.ai || p;
+    if (h === 2) return !(s.entries || []).some(function (e) { return e && e.ren && U.norm(e.ren) === k; });   // 이름을 고친 카드마저 뺐으면 하지 않은 운동이다
+    return !!h && !(typeof h === 'string' && !v.guess && !!v.said && U.norm(v.said) !== U.norm(h) && L.nameKey(v.said) === L.nameKey(p.name));
   }
   // 빼고 확정한 운동이라도, 그 뒤에 말로 정리하며 새로 말한 문장(recap.add)이 근거이면 다시 묻는다. recap.no = 그 말을 듣고 이미 답한 운동
   function saidAgain(s, k, v) {
@@ -2295,19 +2354,39 @@
       return false;
     });
     // 이름 하나에 카드 하나: 한 운동 → 맞음을 기다리는 카드 → 그 밖의 줄 차례로 짝을 찾는다
-    var have = {}, prior = s.entries.slice(), ans = {}, all = (r.exercises || []).concat(r.suspects || []).filter(function (p) { return p && p.name; });   // prior = 이번 답이 오기 전부터 있던 카드, ans = 이번 답에 나온 이름(r.mine = 이미 있는 운동이라 걸러진 것)
-    all.map(function (p) { return p.name; }).concat(r.mine || []).forEach(function (n) { ans[L.nameKey(n)] = 1; });
+    var have = {}, held = [], tell = [], find = matcher(s.entries.slice(), r);   // find = 이번 답이 오기 전부터 있던 카드에서 찾는다. held = 카드로 올리지 않고 물을 것, tell = 알릴 말
     s.entries.forEach(function (e) { var k = U.norm(e.name); if (k && !have[k]) have[k] = sameEntry(s, k); });
     (r.exercises || []).concat(r.suspects || []).forEach(function (p) { var k = p && p.name ? U.norm(p.name) : ''; if (k && s.susAsk && s.susAsk[k] && saidAgain(s, k, p.ai || p)) delete s.susAsk[k]; });
     (r.exercises || []).forEach(function (p, sq) {
       if (!p || !p.name) return;
       if (p.sq != null) sq = p.sq;
-      var k = U.norm(p.name), on = have[k] || samePrior(prior, p, ans, all); if (on) ans[L.nameKey(on.name)] = 1; if (!k || no[k] || (s.susAsk && s.susAsk[k] === 2 && !(on && (on.need || perf(on))))) return;   // 트레이너가 아님이라고 했거나 빼고 확정한 이름은 다시 제안하지 않는다
+      var k = U.norm(p.name), on = have[k] || find.name(p.name) || find.again(p), rows = find.rows(p), l = rows, c = null, w;
+      if (!on) {
+        // 모은 줄 가운데 이미 있는 카드의 것을 덜어 낸다: 모은 채로 보면 나머지 세트까지 그 카드의 것이 되어 사라지거나, 그 카드의 세트가 새 카드에 또 들어간다
+        l = rows.filter(function (t) { var e = find.call(p.name, t); c = c || e; return !e; });
+        w = find.was(p.name); if (w && !w.need && !perf(w)) w = null;
+        // 이름을 고친 카드의 예전 이름이다. 그 카드의 자리가 아니면 정말 그 운동일 수 있다: 그 카드를 달리 불렀으면 새 카드로 올리고, 같은 말로 불렀으면 묻는다
+        if (l.length && w) { l = apart(w, l); c = w; }
+        if (!l.length) on = c;
+        else {
+          if (l.length < rows.length) p = withRows(p, l);
+          if (w && !isNo(s, p) && L.quotesOf(w).some(function (q) { return L.nameKey(q.said || '') === L.nameKey(p.name); })) {
+            held.push({ name: p.name, part: p.part, why: '이름을 고친 ' + w.name + L.josa(w.name, '과', '와') + ' 같은 운동일 수 있음', q: p.ai.q, seg: p.ai.seg, said: p.ai.said, unit: p.unit, sets: p.sets, fb: p.fb, sq: sq, miss: p.ai.miss });
+            return;
+          }
+        }
+      }
+      if (!k || isNo(s, p) || (s.susAsk && s.susAsk[k] === 2 && !(on && (on.need || perf(on))))) return;   // 트레이너가 아님이라고 했거나 빼고 확정한 이름은 다시 제안하지 않는다
+      if (no[k] === 2 && !on) delete no[k];   // 이름을 고친 카드와 따로 그 운동을 했다
       var ex = on, fb = p.fb && typeof p.fb === 'object' ? p.fb : noFb, ev = p.ai && typeof p.ai === 'object' ? p.ai : noEv;
       if (ex) {
         if (ex.sq == null) ex.sq = sq;
         // 손댄 채 확인을 기다리던 제안: 근거와, 트레이너가 고치지 않은 피드백만 새것으로. 말로 정리한 숫자가 적어 둔 숫자와 다르면 카드에서 묻는다
-        if (ex.need) { if (ev.seg === 0 && ex.touched && has(L, 'saidSets')) askSay(s, ex, Object.assign({ q: ev.q }, L.saidSets(L.filledSets(ex), ex.unit, p, ev.q))); ex.ai = ev; if (!ex.fbEd && (!hasFb(ex) || hasFb({ fb: fb }))) ex.fb = fb; return; }
+        if (ex.need) { if (ev.seg === 0 && ex.touched && has(L, 'saidSets')) askSay(s, ex, Object.assign({ q: ev.q }, L.saidSets(L.filledSets(ex), ex.unit, p, ev.q)));
+          // 다른 대목에서 한 번 더 나온 줄은 근거로 삼지 않고 세트를 더할지 묻는다(아래 askMore)
+          l = rows.filter(function (x) { return find.extra(ex).indexOf(x) < 0; });
+          if (l.length) ex.ai = l.length < rows.length ? withRows(p, l).ai : ev;
+          if (!ex.fbEd && (!hasFb(ex) || hasFb({ fb: fb }))) ex.fb = fb; return; }
         // 이미 한 운동으로 확인된 것: 피드백이 비어 있을 때만 채운다(트레이너가 일부러 지운 피드백은 비워 둔다). 숫자 없이 완료만 눌러 둔 줄인데 무게·횟수를 들었으면 버리지 않고 제안으로 바꿔 묻는다
         if (perf(ex) && !(bareRow(ex) && L.filledSets({ sets: p.sets || [] }).length)) { if (!hasFb(ex) && !ex.fbEd) { ex.fb = fb; if (!ex.ai) ex.fbAi = {}; } return; }
         // 완료한 세트가 없는 줄(손으로 넣은 것): 카드를 하나 더 만들지 않고 그 줄을 제안으로 바꾼다. 처음으로 녹음에서 찾은 것이면 놓여 있던 자리(하기 전에 미리 넣어 둔 자리일 수 있다)가 아니라 한 차례를 따른다
@@ -2318,15 +2397,17 @@
       var e = Object.assign(old[k] || { id: p.id || U.uid('e') }, { name: String(p.name).slice(0, 40), part: p.part || '기타', unit: p.unit || 'rep', sets: aiSets(p.sets), note: p.note || '', src: 'ai', aiNew: true, need: true, ai: ev, fb: fb, sq: sq });
       s.entries.push(e); have[k] = e;
     });
+    s.entries.forEach(function (e) { if (e.need || perf(e)) askMore(e, find.extra(e), find, tell); });   // 카드에 없는 세트를 말한 대목이 있으면 더할지 묻는다
     // 이번 결과에 없지만 트레이너가 사진·영상을 찍어 둔 제안은 카드째로 남겨 다시 묻는다(찍은 것이 말없이 없어지지 않게)
-    Object.keys(old).forEach(function (k) { var e = old[k]; if ((e.media || []).length && !have[k] && !no[k]) { s.entries.push(e); have[k] = e; } });
+    Object.keys(old).forEach(function (k) { var e = old[k]; if ((e.media || []).length && !have[k] && !isNo(s, e)) { s.entries.push(e); have[k] = e; } });
     L.orderEntries(s, was);   // 수업에서 한 차례대로 놓는다(이미 확인한 운동끼리의 차례는 처음 한 번만 정한다)
     // 손으로 넣은 운동에 대한 피드백
     (r.fbManual || []).forEach(function (x) { var ex = x && have[U.norm(x.name)]; if (ex && perf(ex) && !hasFb(ex) && !ex.fbEd && x.fb && typeof x.fb === 'object') { ex.fb = x.fb; ex.fbAi = {}; } });   // fbAi: AI가 쓴 피드백이라는 표시(composeAi 가 지운 운동을 말하는 줄을 뺄 수 있게)
     // 이미 확인했거나 손으로 적은 운동의 숫자를 말로 정리하며 다르게 말한 것: 기록은 그대로 두고 카드에서 묻는다
     (r.diff || []).forEach(function (x) { var ex = x && have[U.norm(x.name)]; if (ex && !ex.need && perf(ex)) askSay(s, ex, x); });
     // 답하지 않은 채 이번 결과에서 빠진 운동(gone)과, 앞에서 그렇게 두었는데 아직 답하지 않은 것. 이번 결과에 이름이 같거나 한쪽에 들어 있는 운동이 있으면 빠진 것이 아니다
-    var sus = (r.suspects || []).filter(function (x) { var k = x && x.name ? U.norm(x.name) : '', on = have[k] || (k && samePrior(prior, x, ans, all)); return k && !no[k] && !(s.susAsk && s.susAsk[k] === 2) && !(on && (on.need || perf(on))); });   // 이미 카드에 있는 운동을 한 번 더 묻지 않는다
+    var sus = (r.suspects || []).filter(function (x) { var k = x && x.name ? U.norm(x.name) : '', on = have[k] || (k && (find.name(x.name) || find.call(x.name, x))), w = k && !on && find.was(x.name); if (w && !apart(w, find.rows(x)).length) on = w; return k && !isNo(s, x) && !(s.susAsk && s.susAsk[k] === 2) && !(on && (on.need || perf(on))); });   // 이미 카드에 있는 운동을 한 번 더 묻지 않는다
+    held.forEach(function (x) { var k = U.norm(x.name); if (have[k] || (s.susAsk && s.susAsk[k] === 2) || sus.some(function (y) { return U.norm(y.name) === k; })) return; delete no[k]; sus.push(x); });
     gone.forEach(function (x) { if (s.susAsk) delete s.susAsk[U.norm(x.name)]; });
     var now = s.entries.filter(function (e) { return e.need || perf(e); }).concat(sus), asked = s.susAsk || {};
     // 앞선 정리가 확신하지 못해 물으려던 운동도 무게·횟수까지 들었으면 같다. 빼기로 한 것(asked 2)과 오늘 한 운동이 아닌 것으로 읽은 이름은 이어 가지 않는다
@@ -2339,15 +2420,16 @@
       var k = U.norm(x.name);
       // 추가를 눌렀던 운동을 새 답이 오늘 한 것이 아니라고 읽어도 접힌 목록에만 두지 않고 다시 묻는다
       if (x.want) { var keep = function (e) { return !(U.norm(e.name) === k && notToday(e)); }; sus = sus.filter(keep); now = now.filter(keep); }
-      if (!k || no[k] || now.some(function (e) { var n = U.norm(e.name); return n === k || L.nameKey(n) === L.nameKey(k) || (!had[n] && !notToday(e) && renamed(e, x)); }) || sus.some(function (e) { return U.norm(e.name) === k; })) return;
+      if (!k || isNo(s, x) || now.some(function (e) { var n = U.norm(e.name); return n === k || L.nameKey(n) === L.nameKey(k) || (!had[n] && !notToday(e) && renamed(e, x)); }) || sus.some(function (e) { return U.norm(e.name) === k; })) return;
       sus.push(x); lost = lost.filter(function (n) { return U.norm(n) !== k; });
     });
     // 앞에서 일지에 올랐던 이름(seen)과 이번에 빠진 제안, 트레이너가 뺀 운동의 이름을 이어 적는다: 그 운동을 말하는 문장과 계획이 남지 않는다.
     // 이번에 더 긴 이름(바벨 스쿼트)으로 정리된 운동의 짧은 이름(스쿼트)은 빠진 것이 아니다.
     var seen = ((s.ai2 && s.ai2.seen) || []).concat(lost).filter(function (n) { var k = U.norm(n); return k && !s.entries.some(function (e) { return U.norm(e.name).indexOf(k) >= 0; }) && !sus.some(function (x) { return x.lost && U.norm(x.name) === k; }); }).concat(goneOf(s));
+    sus.forEach(function (x) { var t = spotOf(s, x); if (t) x.twin = t.name; else delete x.twin; });
     s.ai2 = {
       v: 2, q: r.quality || '', why: r.why || '', model: r.model || '', mode: r.mode || '', fell: r.fell || '', at: Date.now(),
-      sum: r.sum || [], coach: r.coach || [], hw: r.hw || [], hl: r.hl || [], cond: r.cond || '', said: r.said || [], tnote: r.tnote || '', uncertain: r.uncertain || [],
+      sum: r.sum || [], coach: r.coach || [], hw: r.hw || [], hl: r.hl || [], cond: r.cond || '', said: r.said || [], tnote: r.tnote || '', uncertain: tell.concat(r.uncertain || []).slice(0, 8),
       suspects: sus, seen: seen
     };
     s.uncertain = s.ai2.uncertain;
@@ -2366,6 +2448,21 @@
     e.say = { unit: x.unit, sets: x.sets.map(function (t) { return { w: t.w, r: t.r }; }), q: String(x.q || ''), was: sig };
     if (x.bare) e.say.bare = 1;
   }
+  // 이미 있는 운동이 녹음의 다른 대목(rows)에서 한 번 더 나왔다: 숫자를 스스로 바꾸지 않고 카드에서 세트를 더할지 묻는다(e.say.more). 그대로 두기로 답한 대목(e.moreNo)은 다시 묻지 않는다
+  function askMore(e, rows, find, tell) {
+    var b = e.say, open = b && L.sayDiff(e), u = L.filledSets(e).length ? e.unit || 'rep' : '';
+    if (open && !b.more) return;   // 말로 정리하며 고친 숫자를 먼저 묻는다
+    // 앞선 정리에서 물었는데 답하지 않은 대목은 이번 답에 나오지 않아도 이어서 묻는다. 이번 답이 그 대목을 다른 운동으로 읽었으면 그 운동에서 묻는다
+    if (open) rows = b.from.filter(function (x) { return !rows.some(function (y) { return L.samePlace(x.q, y.q); }) && !find.other(e.name, x); }).concat(rows);
+    if (b && b.more) delete e.say;
+    rows = rows.filter(function (x) {
+      if ((e.moreNo || []).some(function (q) { return L.samePlace(q, x.q); })) return false;
+      if (x.ok === 0) { tell.push(L.weakNote(e.name, x.unit, x.sets)); return false; }
+      u = u || x.unit || 'rep'; if ((x.unit || 'rep') === u) return true;
+      tell.push(L.unitNote(e.name, x.unit, x.sets)); return false;
+    }).map(function (x) { return { q: x.q, seg: x.seg, said: x.said, unit: u, sets: x.sets.slice(0, 10).map(function (t) { return { w: t.w == null ? null : t.w, r: t.r == null ? null : t.r }; }) }; });
+    if (rows.length) e.say = { more: 1, unit: u, sets: rows.reduce(function (o, x) { return o.concat(x.sets); }, []).slice(0, 10), q: rows.map(function (x) { return x.q; }).join(' … '), from: rows, was: L.numSig(e) };
+  }
   // 그 문장이 처음 들어온 말로 정리 때 적혀 있던 숫자들 { 운동 id: 숫자 }. 모르면 null
   function recapRec(s, q) {
     var r = s.recap, k = has(L, 'evNorm') ? L.evNorm(q) : '', l = r ? (r.h || []).concat([{ t: r.t, rec: r.rec }]) : [];
@@ -2376,11 +2473,17 @@
   function saySet(s, e, use) {
     var a = e.say; if (!a) return;
     sayDone(s, e, a);
-    if (use) {
+    if (a.more) {
+      if (use) {
+        e.sets = L.filledSets(e).concat(a.sets.map(function (x) { return { w: x.w, r: x.r, done: !e.need }; })).slice(0, 20); e.unit = a.unit || e.unit;
+        e.ai = Object.assign({}, e.ai, { more: ((e.ai && e.ai.more) || []).concat(a.from.map(function (x) { return { q: x.q, seg: x.seg, said: x.said }; })) });
+      }
+      else e.moreNo = (e.moreNo || []).concat(a.from.map(function (x) { return x.q; })).slice(-20);
+    } else if (use) {
       var done = L.filledSets(e).filter(function (x) { return x.done; }), left = e.need || a.sets.length !== done.length ? [] : L.filledSets(e).filter(function (x) { return !x.done; });
       e.sets = a.sets.map(function (x) { return { w: x.w, r: x.r, done: !e.need }; }).concat(left);
       e.unit = a.unit || e.unit;
-      if (e.ai && a.q) e.ai = Object.assign({}, e.ai, { q: a.q, seg: 0 });
+      if (e.ai && a.q) e.ai = Object.assign({}, e.ai, { q: a.q, seg: 0, more: L.quotesOf(e) });   // 녹음에서 찾은 자리도 남긴다: 다시 정리했을 때 그 대목을 한 번 더 한 것으로 묻지 않게
     } else e.sayNo = L.numSig(a);
     delete e.say; e.touched = true;
   }
@@ -2402,8 +2505,9 @@
     if (Date.now() - sayAt < 300) return;   // 두 번 톡톡 누르면 밑에서 올라온 다음 카드까지 바뀌지 않게
     sayAt = Date.now();
     if (!L.sayDiff(e)) { refreshEntries(s); return; }
+    var more = !!e.say.more;
     saySet(s, e, use); afterConfirm(s, use && numPlan(s, e));
-    toast(use ? e.name + ' 기록을 말한 숫자로 바꿨습니다.' : e.name + ' 기록을 그대로 두었습니다. 같은 숫자는 다시 묻지 않습니다.', '', 3000);
+    toast(use ? e.name + (more ? ' 기록에 세트를 더했습니다.' : ' 기록을 말한 숫자로 바꿨습니다.') : e.name + ' 기록을 그대로 두었습니다. 같은 ' + (more ? '부분은' : '숫자는') + ' 다시 묻지 않습니다.', '', 3000);
     if (use) tellNum(s, e);   // 직접 쓴 글에 고치기 전 숫자가 남아 있으면 알린다
   }
   A.sayUse = function (el) { sayAct(el, true); };
@@ -2416,9 +2520,10 @@
   }
   function memoTexts(s) { return (s.memos || []).map(function (x) { return x && x.text; }).filter(Boolean); }
   function organizeInput(s) {
-    var m = M.member(s.memberId) || {}, ho = healthOk(m);
+    var m = M.member(s.memberId) || {}, ho = healthOk(m), no = noWhy(s);
     // 건강 내용 기록에 동의하지 않은 회원: 건강 내용이 든 메모와 종목 메모는 보내지 않는다
     var sick = function (t) { return !ho && L.HEALTH_RE.test(String(t || '')); };
+    var full = function (k) { var x = L.matchExercise(k); return x && U.norm(x.n) === k ? x.n : k; };   // 뺀 이름은 띄어쓰기 없이 적어 두었으므로 목록의 표기로 보낸다
     return hideName(m, {
       lesson: { date: U.ymd(s.startAt), minutes: Math.max(0, Math.round(((s.endAt || Date.now()) - s.startAt) / 60000)), session_no: M.lessonNo(s).no },
       health_consent: ho,
@@ -2426,7 +2531,7 @@
       recap: String((s.recap && s.recap.t) || '').trim(),
       manual_entries: perfEntries(s).filter(function (e) { return !bareRow(e); }).map(function (e) { return { name: e.name, unit: e.unit || 'rep', sets: L.filledSets(e).filter(function (x) { return x.done; }).map(function (x) { return { w: x.w, r: x.r }; }), note: sick(e.note) ? '' : e.note || '' }; }),
       memos: memoTexts(s).filter(function (t) { return !sick(t); }),
-      rejected: Object.keys(s.aiNo || {}),
+      rejected: Object.keys(no).map(function (k) { var w = no[k]; return w === 1 ? full(k) : full(k) + (w.said ? '(“' + w.said + '”' + L.josa(w.said, '이라고', '라고') + ' 들린 대목만)' : '(' + w.to + L.josa(w.to, '으로', '로') + ' 이름을 고친 대목만)'); }),
       // 잘못 적힌 운동 이름을 바로잡을 때 견주어 볼 이름들(이 회원이 해 온 운동, 이 센터에서 쓰는 이름)과, 받아쓰기가 전에 잘못 적은 말
       known_names: has(L, 'aiNames') ? L.aiNames(doneNames(s), NG.Look.people()) : [],
       misheard: has(L, 'learnedFix') ? L.learnedFix().slice(0, 60).map(function (p) { return { heard: p[0], name: p[1] }; }) : []
@@ -2481,7 +2586,7 @@
       s.aiState = 'run'; s.aiErr = ''; delete s.aiBusy; M.putSession(s); refreshReview(s);
       try { if (has(AI, 'capsLoad')) await AI.capsLoad(); } catch (e0) { }
       if (noAi(s)) return;
-      var r = await AI.organize(input, s.startAt);
+      var r = await AI.organize(input, s.startAt, hideName(M.member(s.memberId) || {}, noWhy(s)));
       s = M.session(sid); if (!s || s.status !== 'draft' || ui.orgBusy[sid] !== tk) return;   // 기다리는 사이에 확정했으면 확정한 내용을 바꾸지 않는다
       if (noAi(s)) return;
       applyAi(s, realQuotes(s, r));
@@ -3553,7 +3658,7 @@
     if (has(L, 'numSig')) (s.entries || []).forEach(function (e) { rec[e.id] = L.numSig(e); });
     s.recap = { t: t, at: Date.now(), rec: rec }; delete s.recapD;
     // 고친 글에서 빠진 문장에 대해서는 더 묻지 않는다
-    (s.entries || []).forEach(function (e) { if (e.say && (!has(L, 'evNorm') || L.evNorm(t).indexOf(L.evNorm(e.say.q)) < 0)) delete e.say; });
+    (s.entries || []).forEach(function (e) { if (e.say && !e.say.more && (!has(L, 'evNorm') || L.evNorm(t).indexOf(L.evNorm(e.say.q)) < 0)) delete e.say; });
     if (was && was.t && was.rec) s.recap.h = (was.h || []).concat([{ t: was.t, rec: was.rec }]).slice(-6);
     // 트레이너가 직접 말한 운동은 앞에서 아님으로 지웠거나 빼고 확정했더라도 다시 찾게 한다.
     // 앞서 반영한 글에 그대로 있던 문장은 보지 않는다: 그 문장의 운동은 그 뒤에 아님·빼기로 답한 것이다.
@@ -3788,28 +3893,29 @@
   }
   // 근거가 약해 제안에 올리지 않은 운동 가운데 아직 묻지 않은 것. 다음에 하겠다는 말이나 이름만 나온 것은 묻지 않는다. x.k = 이름, x.sig = 보여 준 내용
   function heldList(s) {
-    var asked = s.susAsk || {}, no = s.aiNo || {}, have = {};
+    var asked = s.susAsk || {}, have = {};
     perfEntries(s).forEach(function (e) { have[U.norm(e.name)] = have[L.nameKey(e.name)] = 1; });
     return ((!s.imp && s.ai2 && Array.isArray(s.ai2.suspects) && s.ai2.suspects) || []).filter(function (x) {
       var k = x && x.name ? U.norm(x.name) : '';
-      return k && !asked[k] && !no[k] && !have[k] && !have[L.nameKey(x.name)] && !notToday(x);
+      return k && !asked[k] && !isNo(s, x) && !have[k] && !have[L.nameKey(x.name)] && !notToday(x);
     });
   }
   // why = 확신하지 못한 까닭, off = AI가 적은 근거 문장이 받아쓴 글에 없음(실제로 한 말처럼 보이지 않게 한다). 근거 문장이 처음부터 없던 1.7 의 운동(old)은 그렇게 보지 않는다
-  function heldRow(x) { return { why: x.why || '', off: x.seg < 0 && !x.old, name: x.name, unit: x.unit || 'rep', sets: Array.isArray(x.sets) ? x.sets : [], need: true, ai: { q: x.q, miss: x.miss, said: x.said, guess: x.guess } }; }
+  function heldRow(x) { return { why: x.why || '', off: x.seg < 0 && !x.old, twin: x.twin || '', name: x.name, unit: x.unit || 'rep', sets: Array.isArray(x.sets) ? x.sets : [], need: true, ai: { q: x.q, miss: x.miss, said: x.said, guess: x.guess } }; }
   // 창에서 추가를 골라도 바로 확정하지 않고 카드에서 하나씩 물을 것
-  function heldAsk(r) { return r.off || askOne(r); }
+  function heldAsk(r) { return r.off || !!r.twin || askOne(r); }
   // 추가를 앞세우는 것은 이번 정리가 근거와 함께 찾은 운동뿐이다. 받아쓴 글에서 찾지 못한 숫자·문장이 있거나 이름을 짐작했거나 이번 정리에서 빠진 운동(lost)이 섞여 있으면 돌아가서 고르는 쪽을,
   // 모두 지난 일지에만 있던 운동(근거 문장 없음)이면 빼는 쪽을 앞세운다: 잘못 나간 일지를 고치러 온 사람이 하지 않은 운동을 한 번에 다시 넣지 않게.
   function heldGate(s, o, held) {
-    var rows = held.map(heldRow), n = rows.length, odd = rows.some(function (e) { return e.off || missNum(e); }), ng = rows.some(function (e) { return !!V.guess(e); }), more = addedText(s, held);
-    var past = held.filter(function (x) { return x.old; }).length === n, main = past ? 1 : odd || ng || held.some(function (x) { return x.lost; }) ? 2 : 0;
+    var rows = held.map(heldRow), n = rows.length, odd = rows.some(function (e) { return e.off || missNum(e); }), ng = rows.some(function (e) { return !!V.guess(e); }), tw = rows.some(function (e) { return !!e.twin; }), more = addedText(s, held);
+    var past = held.filter(function (x) { return x.old; }).length === n, main = past ? 1 : odd || ng || tw || held.some(function (x) { return x.lost; }) ? 2 : 0;
     var cls = function (i) { return i === main ? 'primary' : i === 2 ? 'ghost' : 'tonal'; };
     var bs = ['<button class="btn ' + cls(0) + '" data-act="finSusAdd">모두 추가하고 확정</button>', '<button class="btn ' + cls(1) + '" data-act="finSusSkip">빼고 확정</button>', '<button class="btn ' + cls(2) + '" data-act="finSusBack">돌아가서 확인</button>'];
     o.more = more.map(String); o.had = nameSet(s); o.held = {}; held.forEach(function (x, i) { o.held[U.norm(x.name)] = { sig: needSig(rows[i]), x: U.clone(x) }; });
     openSheet('susgate', (past ? '지난 일지에만 있는 운동 ' : 'AI가 확신하지 못한 운동 ') + n + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">' +
       (past ? '하지 않은 운동이면 빼고 확정해 주세요. 실제로 한 운동이면 추가해 주세요.' : '오늘 실제로 한 운동이면 추가해 주세요. 빼고 확정하면 회원 리포트에 나가지 않습니다.') +
-      (odd || ng ? ' ' + [odd ? '받아쓴 글에서 찾지 못한 숫자나 문장이 있는 운동' : '', ng ? '이름을 AI가 짐작한 운동' : ''].filter(Boolean).join('과 ') + '은 추가해도 바로 확정하지 않고 하나씩 다시 묻습니다.' : '') + '</p>' + quoteRows(rows) +
+      (odd || ng || tw ? ' ' + [odd ? '받아쓴 글에서 찾지 못한 숫자나 문장이 있는 운동' : '', ng ? '이름을 AI가 짐작한 운동' : '', tw ? '다른 카드와 같은 대목인 운동' : ''].filter(Boolean).join('과 ') + '은 추가해도 바로 확정하지 않고 하나씩 다시 묻습니다.' : '') + '</p>' +
+      quoteRows(rows.map(function (r, i) { var t = V.twinHint(s, held[i]); return t ? Object.assign({}, r, { why: (r.why ? r.why + '. ' : '') + t }) : r; })) +
       moreHtml(more, '추가하면 아래 내용도 회원에게 나갑니다.') +
       '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
@@ -3941,10 +4047,11 @@
   function sayGate(s, o, l) {
     o.say = {}; l.forEach(function (e) { o.say[e.id] = L.numSig(e.say) + '|' + L.numSig(e); });
     var more = gateText(s, function (b) { sayList(b).forEach(function (e) { saySet(b, e, true); }); }); o.more = more.map(String);
-    openSheet('saygate', '말로 정리한 숫자와 기록이 다른 운동 ' + l.length + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">어느 쪽이 맞는지 골라 주세요. 고른 숫자가 회원에게 나갑니다.</p><div class="gate-list">' + l.map(function (e) {
+    var nm = l.filter(function (e) { return e.say.more; }).length, all = nm === l.length;   // nm = 녹음의 다른 부분에서 한 번 더 나온 운동의 수
+    openSheet('saygate', (all ? '녹음에서 한 번 더 나온 운동 ' : nm ? '기록과 다르게 들린 운동 ' : '말로 정리한 숫자와 기록이 다른 운동 ') + l.length + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">' + (all ? '세트를 더할지 골라 주세요.' : '어느 쪽이 맞는지 골라 주세요.') + ' 고른 숫자가 회원에게 나갑니다.</p><div class="gate-list">' + l.map(function (e) {
       var d = L.sayDiff(e);
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + '</span><span class="row-s">기록: ' + esc(d.rec || '숫자 없음') + '</span><span class="need-miss">말한 숫자: ' + esc(d.said) + '</span>' + (d.q ? '<span class="row-s q">“' + esc(d.q) + '”</span>' : '') + '</span></div>';
-    }).join('') + '</div>' + moreHtml(more, '말한 대로 바꾸면 아래 내용도 회원에게 나갑니다.') + '<div class="btn-col"><button class="btn primary" data-act="finSayUse">말한 대로 바꾸고 확정</button><button class="btn tonal" data-act="finSayKeep">기록 그대로 확정</button><button class="btn ghost" data-act="finSayBack">돌아가서 확인</button></div></div>');
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + '</span><span class="row-s">기록: ' + esc(d.rec || '숫자 없음') + '</span><span class="need-miss">' + (d.more ? '더하면: ' : '말한 숫자: ') + esc(d.said) + '</span>' + (d.q ? '<span class="row-s q">“' + esc(d.q) + '”</span>' : '') + '</span></div>';
+    }).join('') + '</div>' + moreHtml(more, (nm ? '더하거나 바꾸면' : '말한 대로 바꾸면') + ' 아래 내용도 회원에게 나갑니다.') + '<div class="btn-col"><button class="btn primary" data-act="finSayUse">' + (all ? '세트를 더하고 확정' : nm ? '들린 대로 고치고 확정' : '말한 대로 바꾸고 확정') + '</button><button class="btn tonal" data-act="finSayKeep">기록 그대로 확정</button><button class="btn ghost" data-act="finSayBack">돌아가서 확인</button></div></div>');
   }
   function finSay(use) {
     if (use) seenMore();
@@ -5194,7 +5301,7 @@
     try { NG.Media.flush(); lookMedia().catch(function () { }); } catch (e) { }
   }
   NG.boot = boot; NG._flushStale = flushStale;
-  NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput,
+  NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput, noWhy: noWhy,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
     prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed, kpTick: kpTick, kp: function () { return kp; } };
   NG.F = NG.F || {}; NG.F.app = '2.2.2';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다

@@ -399,13 +399,14 @@
     as = '$1' + (as || '회원');
     return eachText(v, function (x) { res.forEach(function (r) { x = x.replace(r, as); }); return x; });
   };
-  // 이 폰이 모르는 사람이거나 이름을 잘못 받아쓴 것("나레님", "오나레 회원님"): 부르는 말이 붙었으면 누구인지 몰라도 뺀다. "선생님", "어머님"은 이름이 아니다
+  // 이 폰이 모르는 사람이거나 이름을 잘못 받아쓴 것("나레님", "오나레 회원님", "다솜 언니"): 부르는 말이 붙었으면 누구인지 몰라도 뺀다. "선생님", "어머님"은 이름이 아니다
   var NOT_WHO = new RegExp('(?:선생님?|회원님?|고객|트레이너|코치|대표|원장|관장|실장|팀장|점장|센터장|매니저|사장|사모|어머|아버|부모|학부모|할머|할아버|아주머|도련|서방|형|누|손|스|따|아드|며느|장모|장인|하느|신부|목사|집사|권사|장로|교수|강사|의사|기사|약사|간호사|치료사|상담사|변호사|박사|작가|감독|프로|회장|이사|상무|전무|부장|차장|과장|대리|주임|반장|소장|국장|여사|이모|고모|삼촌|선배|주인|임금)$');
   function strangers(t) {
     return t.replace(/(^|[^가-힣])([가-힣]{2,7})님/g, function (all, pre, w) {
       var c = w.replace(NOT_WHO, ''), role = w.slice(c.length);
       return c.length < 2 || c === '하나' || (role.length === 1 && !L.realName(c)) ? all : pre + '회원' + (/^(?:회원|고객)$/.test(role) ? '' : role) + '님';
-    }).replace(/(^|[^가-힣])([가-힣]{3,4})(?=\s?(?:씨|쌤)(?:이?(?:가|는|를|도|랑|한테|에게|네|만)|은|을|이|의|과|와)?(?![가-힣])|\s(?:회원|고객)?님)/g, function (all, pre, w) { return L.realName(w) ? pre + '회원' : all; });
+    }).replace(/(^|[^가-힣])([가-힣]{2,4})(?=(?:씨|쌤|샘)(?:이?(?:가|는|를|도|랑|한테|에게|네|만)|은|을|이|의|과|와)?(?![가-힣]))/g, function (all, pre, w) { return L.someone(w, true) ? pre + '회원' : all; })
+      .replace(/(^|[^가-힣])([가-힣]{2,4})(?=\s님|\s(?:씨|쌤|샘)(?:이?(?:가|는|를|도|랑|한테|에게|네|만)|은|을|이|의|과|와)?(?![가-힣])|\s?(?:회원|고객|선생|코치|트레이너|팀장|점장|실장|원장|관장|대표|매니저|사장|사모|누나|언니|오빠|어머|아버|엄마|아빠|할머니|할아버지|이모|삼촌))/g, function (all, pre, w) { return L.someone(w) ? pre + '회원' : all; });
   }
   // 저장 서버의 일지 확인 기록으로 나가는 글: 이 회원뿐 아니라 이 폰이 아는 다른 회원과 선생님의 이름도 뺀다
   M.hideAll = function (m, v) {
@@ -582,8 +583,8 @@
       first(e); e.name = name; if (o.part) e.part = o.part; n++;
       if (e.ai) delete e.ai.guess;   // 선생님이 이름을 정해 주었다: 더는 짐작이 아니다
       if (e.need || e.id === o.eid) e.touched = true;   // 직접 고친 제안이므로 다시 정리해도 없애지 않는다
-      // AI가 잘못 알아들은 이름이다. 다시 정리해도 옛 이름으로 또 제안하지 않게 한다
-      if (e.src === 'ai' && s.status !== 'live' && !s.imp && from !== U.norm(name)) { s.aiNo = s.aiNo || {}; s.aiNo[from] = 1; }
+      // AI가 잘못 알아들은 이름이다. 다시 정리해도 옛 이름으로 또 제안하지 않게 한다(2 = 이 카드의 자리만. 다른 대목에서 정말 그 운동을 했으면 받는다)
+      if (e.src === 'ai' && s.status !== 'live' && !s.imp && from !== U.norm(name)) { s.aiNo = s.aiNo || {}; if (s.aiNo[from] !== 1) s.aiNo[from] = 2; }
     }
     function planOf(p) {
       var was = JSON.stringify(p);

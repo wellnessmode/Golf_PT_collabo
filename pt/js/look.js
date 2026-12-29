@@ -66,10 +66,10 @@
   function num(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v === true ? 1 : undefined; }
   var NUMS = ['startAt', 'endAt', 'planMin', 'doneAt', 'sttOk', 'sttEmpty', 'emptyRun', 'sttBad', 'sttLost', 'sttCut', 'sttDead', 'gapMs', 'recIssue', 'recCut', 'recMore', 'autoExt', 'micFell', 'aiTry', 'aiAt', 'aiTx', 'aiLate', 'txLate'];
   // 건강 내용 기록에 동의하지 않은 회원의 것이면, 받아쓴 글이든 일지든 건강 내용이 든 문장을 뺀다. 문장 부호 없이 길게 적힌 글에서는 그 말의 앞뒤만 뺀다
-  var SICK = new RegExp('[^\n]{0,60}(?:' + L.HEALTH_RE.source + ')[^\n]{0,60}', 'g'), CUT = '(건강 내용은 뺌)';
+  var ILL = new RegExp(L.HEALTH_RE.source + '|' + L.SICK_RE.source, 'i'), SICK = new RegExp('[^\n]{0,60}(?:' + ILL.source + ')[^\n]{0,60}', 'gi'), CUT = '(건강 내용은 뺌)';
   function well(v) {
-    if (typeof v === 'string') return !L.HEALTH_RE.test(v) ? v : v.split('\n').map(function (l) {
-      return l.replace(/([.!?。])\s+/g, '$1\n').split('\n').map(function (x) { return !L.HEALTH_RE.test(x) ? x : x.length > 160 ? x.replace(SICK, ' ' + CUT + ' ') : CUT; }).join(' ');
+    if (typeof v === 'string') return !ILL.test(v) ? v : v.split('\n').map(function (l) {
+      return l.replace(/([.!?。])\s+/g, '$1\n').split('\n').map(function (x) { return !ILL.test(x) ? x : x.length > 160 ? x.replace(SICK, ' ' + CUT + ' ') : CUT; }).join(' ');
     }).join('\n');
     if (Array.isArray(v)) return v.map(well);
     if (!v || typeof v !== 'object') return v;
@@ -89,7 +89,7 @@
     };
     if (!full) return M.hideAll(m, U.clone(o));
     // 건강 내용 기록에 동의하지 않은 회원이면 손으로 적은 건강 메모는 뺀다(AI에 보낼 때와 같다). 나머지 글은 끝에서 문장마다 본다
-    var ho = !!(m.consent && m.consent.health), sick = function (t) { return !ho && L.HEALTH_RE.test(String(t || '')); };
+    var ho = !!(m.consent && m.consent.health), sick = function (t) { return !ho && ILL.test(String(t || '')); };
     o.no = s.no; o.tot = s.tot;
     o.txt = tx.map(function (x) { return String(x.t || ''); });
     if (s.recap) o.recap = { t: s.recap.t, h: (s.recap.h || []).map(function (x) { return x && x.t; }) };
@@ -99,7 +99,8 @@
     });
     if (a) o.ai2 = a;
     // 운동 이름을 열쇠로 둔 것은 [이름, 값]으로 푼다: 사람 이름을 빼는 일은 글에만 한다
-    o.rej = Object.keys(s.aiNo || {}).map(function (k) { return [k, typeof s.aiNo[k] === 'string' ? s.aiNo[k] : '']; }); o.ask = Object.keys(s.susAsk || {}).map(function (k) { return [k, s.susAsk[k]]; });
+    o.rej = Object.keys(s.aiNo || {}).filter(function (k) { return s.aiNo[k] !== 2; }).map(function (k) { return [k, typeof s.aiNo[k] === 'string' ? s.aiNo[k] : '']; });   // 2 = 이름을 고친 것. 그 카드에 ren 으로 적혀 있다
+    o.ask = Object.keys(s.susAsk || {}).map(function (k) { return [k, s.susAsk[k]]; });
     ['summary', 'coaching', 'homework', 'high', 'cond'].forEach(function (k) { if (typeof s[k] === 'string' && s[k]) (o.shown = o.shown || {})[k] = s[k]; });   // 회원이 보는 글
     return M.hideAll(m, ho ? U.clone(o) : well(U.clone(o)));
   }

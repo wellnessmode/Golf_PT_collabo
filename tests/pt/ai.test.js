@@ -666,6 +666,16 @@ test('organize: 잡담과 남의 이야기는 어느 칸에도 적지 않고, �
   has(8, '바로 이어서 하겠다는 뜻일 때가 많습니다.', '오늘 한 운동("done")입니다.', '"mentioned" 입니다. 오늘 한 운동이 아닙니다.'); has(9, '이름이 가장 온전하게 들리는 토막을 고릅니다.');
   has(11, '원문 표현과 함께 uncertain 에 적습니다.', '앞 무게를 알 때만 더해서 적습니다.', '합쳐서 한 세트이고');
 });
+test('organize: 뺀 이름마다 무엇을 뺀 것인지 넘기면, 짐작을 뺀 말만 막고 제 이름으로 부른 대목은 돌려준다. AI에게도 그렇게 시킨다', async () => {
+  const LV = '레버 파인드 스쿼트 열다섯 개 갈게요', MB = '메디신볼 와이드 스쿼트 열두 개 할게요', N = '메디신볼 와이드 스쿼트', one = (said, quote, seg, r) => ex({ name: N, said_as: said, quote, seg, sets: [{ w: null, r }], fix: '' });
+  const inp = Object.assign({}, INPUT, { health_consent: true, segments: [{ i: 1, min: 0, t: LV + '. 공은 가슴 앞에 두세요. 하나 둘 셋.' }, { i: 2, min: 3, t: MB + '. 하나 둘 셋.' }], rejected: [N + '(“레버 파인드 스쿼트”라고 들린 대목만)'], recap: '말로 정리', memos: ['메모'] });
+  const no = { 메디신볼와이드스쿼트: { said: '레버 파인드 스쿼트' } }, c = AI.gateCtx(inp, 77, no);
+  assert.deepStrictEqual([c.segs, c.recap, c.memos, c.manual, c.record, c.rejected, c.soft, c.healthOk, c.at], [inp.segments, '말로 정리', ['메모'], ['플랭크'], inp.manual_entries, ['메디신볼와이드스쿼트'], no, true, 77]);
+  assert.deepStrictEqual([AI.gateCtx(INPUT).rejected, AI.gateCtx(INPUT).soft, AI.gateCtx(INPUT).healthOk, AI.gateCtx(INPUT).at], [['랫풀다운'], {}, false, 0], '넘기지 않으면 보낸 목록 그대로');
+  const run = async (w) => { fresh({ on: () => msg(Object.assign({}, RAW, { exercises: [one('레버 파인드 스쿼트', LV, 1, 15), one(N, MB, 2, 12)] })) }); const r = await AI.organize(inp, 77, w); return r.exercises.map((x) => x.name + ' ' + x.sets.map((y) => y.r).join()); };
+  assert.deepStrictEqual([await run(no), await run({ 메디신볼와이드스쿼트: 1 })], [[N + ' 12'], []]);
+  const s = calls[0].body.system; assert.ok(/\n13\. rejected 에 있는 운동은 exercises 에 넣지 않습니다\. 이름 뒤 괄호에 "대목만"이라고 적혀 있으면 [^\n]*그 이름을 분명히 부르고 한 다른 대목이 있으면 넣습니다\./.test(s)); assert.ok(JSON.stringify(calls[0].body.messages).indexOf('라고 들린 대목만)') > 0);
+});
 test('organize: 옛 저장 서버면 AI 전용 서버로(허용된 두 머리말만, stream 없음)', async () => {
   fresh({ ver: null, on: () => msg(RAW) });
   const r = await AI.organize(INPUT);

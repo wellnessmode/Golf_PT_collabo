@@ -2658,9 +2658,17 @@ test('회원 이름 칸에 적힌 것에서 사람 이름만 고른다. 어떻�
   eq(['오나래맘', '오나래신규', '오나래화목', '오나래오전반', '여 오나래', '오 지인', '남궁 솔잎', '오나래 어머니', '김 어머님', '김 회원', '오나래 (왼쪽 무릎)', '오나래(통증)', '오나래 허리디스크', '오나래 유산소', '오나래 squat', '오나래 (만 65세)', '오나래 대리'].map(of),
     [['오나래/나래'], ['오나래/나래'], ['오나래/나래'], ['오나래/나래'], ['오나래/나래'], ['오지인/지인'], ['남궁솔잎/솔잎/궁솔잎'], ['오나래/나래'], [], []].concat(Array(7).fill(['오나래/나래'])));
   eq(['오나래정다솜', '오나래님정다솜님', '오나래와 정다솜', '오나래&정다솜'].map(of), Array(4).fill(['오나래/나래', '정다솜/다솜'])); eq(of('\uC624\uB098\u1105\u1162'), ['오나래/나래'], '낱자로 풀어 적힌 글자');
-  // 이름인지 메모인지 모르는 말은 약하게(weak) 본다: 뒤에 부르는 말이 붙은 것만 사람이다
-  eq(['나래/다솜', '오나래 필라', 'Emma (오나래)', '박상권/정다솜'].map((t) => L.personOf(t).map((p) => p.full + (p.weak ? '~' : ''))), [['나래', '다솜~'], ['오나래', '필라~'], ['오나래', 'Emma~'], ['박상권~', '정다솜']]);
-  eq([L.nameOk('필라 스텝', ['오나래 필라']), L.nameOk('필라님 스텝', ['오나래 필라']), L.nameOk('나래 스텝', ['오나래 필라']), L.nameOk('왼쪽 무릎 당기기 스텝', ['오나래 (왼쪽 무릎)'])], [true, false, false, true]);
+  // 성과 이름을 다 적었거나 괄호 밖에서 이름에 쓰는 글자로만 된 것은 틀림없는 사람이다. 이름인지 메모인지 모르는 말은 약하게(weak) 본다: 뒤에 부르는 말이 붙은 것만 사람이다
+  const who = (t) => L.personOf(t).map((p) => p.full + (p.weak ? '~' : '')).join(' ');
+  eq(['나래/다솜', '강남 나래', '나래와 다솜', '나래랑 다솜', '나래하고 다솜', '오나래하고 정다솜', '박상권/정다솜', '오나래/예은', '오나래 필라', '오나래 뽀미', '뽀미 (오나래)', 'Emma (오나래)', '오나래 Emma', '유리/하나'].map(who),
+    ['나래 다솜', '강남 나래', '나래 다솜', '나래랑 나래 다솜', '나래 다솜', '오나래 정다솜', '박상권 정다솜', '오나래 예은', '오나래', '오나래 뽀미~', '뽀미 오나래', '오나래 Emma', '오나래 Emma~', '유리 하나~']);
+  // 괄호 안의 말은 메모일 때가 많다: 괄호 밖의 이름을 메모로 밀어내지 않는다. 괄호 안이라도 성까지 적었거나 소개·담당이 곁에 있으면 사람이다
+  eq(['나래 (남천동)', '김행자 (연산동)', '나래 (다솜 소개)', '오나래(다솜맘)', '오나래 (정다솜님)', '오나래 (다솜)', '제이크[다솜 담당]'].map(who), ['나래 남천동', '김행자 연산동', '나래 다솜', '오나래 다솜', '오나래 정다솜', '오나래 다솜~', '제이크 다솜']);
+  // 성씨로 시작하는 석 자라 이름처럼 보이는 수업 말과 문장: 사람으로 보면 일지에서 그 말이 지워진다. 그런 말이 정말 이름인 회원은 부르는 말이 붙을 때만 사람으로 본다
+  '이두근 전완근 장요근 이상근 유연성 안정성 고중량 고강도 저염식 주삼회 이십분 오십대 이대일 이단계 오전만 화목만 전화만 연수중 하복부 오다리 왕초보 정형외과 유학생 조심하세요 고정하고 허리가 오늘은 지난주 사이드 안정화'.split(' ').forEach((w) => eq([who('오나래 (' + w + ')'), who(w + ' 오나래'), who('나래 ' + w)], ['오나래', '오나래', '나래'], w));
+  eq(['이상근', '유지은', '정도은', '하나은', '예은', '오세만', '이동기', '정지용', '유연성'].map((n) => [who(n), L.wordy(n)]), [['이상근', true], ['유지은', false], ['정도은', false], ['하나은', false], ['예은', false], ['오세만', false], ['이동기', false], ['정지용', false], ['유연성', true]]);
+  eq(['허준허리디스크', '허준왼무릎', '고등학생 나래', '하늘 골프', '전신 하늘'].map(who), ['허준', '허준', '나래', '하늘', '하늘']);
+  eq([L.nameOk('뽀미 스텝', ['오나래 뽀미']), L.nameOk('뽀미님 스텝', ['오나래 뽀미']), L.nameOk('나래 스텝', ['오나래 뽀미']), L.nameOk('왼쪽 무릎 당기기 스텝', ['오나래 (왼쪽 무릎)']), L.nameOk('이두근 당기기 스텝', ['오나래 (이두근)']), L.nameOk('김뽀미 스텝업', ['오나래 김뽀미'])], [true, false, false, true, true, false]);
   // 흔한 이름은 모두 성과 이름으로 읽는다
   const G = '민준 서준 도윤 예준 하준 지호 지후 준우 건우 우진 선우 연우 정우 승우 지훈 유찬 은우 시우 영수 영호 영철 상훈 성훈 병철 철수 춘자 영자 순자 말순 갑수 상득 서연 지우 서현 하은 하윤 민서 지유 윤서 채원 수아 지아 다은 예은 수빈 소율 예린 지은 유진 가을 하늘 바다 구름 슬기 보람 아름 한솔 새롬 가람 다솜 나래 이슬 초롱 샛별 단비'.split(' ');
   eq('김 이 박 최 정 강 조 윤 장 임 한 오 서 신 권 황 안 송 류 전 홍 고 문 양 손 배 백 허 유 남 심 노 하 곽 성 차 주 우 구 민 진 지 엄 채 원 천 방 공 현 함 변 염 여 추 도 소 석 선 설 마 길 표 명 기 반 라 왕 금 옥 육 인 맹 제 모 탁 국 어 은 편 용 예 경 봉 사 부 황 가 복 태 목 형 계 피 두 감 음 빈 동 온 호'.split(' ').reduce((l, s) => l.concat(G.filter((g) => { const p = L.personOf('발레 ' + s + g); return !(p.length === 1 && p[0].full === s + g && !p[0].weak); }).map((g) => s + g)), []).filter((n) => !/^[계피두감음]/.test(n)), []);
@@ -2726,6 +2734,11 @@ test('다른 이름으로 모으기로 한 이름은 따로 두지 않고 그 �
   fresh(); eq(L.setLearned({ ex: [['빅토리 스텝', '하체', 'rep'], ['승리의 스텝', '하체', 'rep']], fix: [['승리의 스텝', '빅토리 스텝']], no: [] }), 1);
   eq([L.learned().map((x) => x.n), L.nameKey('승리의 스텝') === L.nameKey('빅토리 스텝')], [['빅토리 스텝'], true]); fresh();
 });
+test('적는 법만 다른 두 이름 가운데 하나를 쓰지 않기로 했으면 남은 이름은 쓴다. 손으로 뺀 말은 어떻게 적었든 쓰지 않는다', () => {
+  const know = (d) => { fresh(); L.setLearned(d); const r = L.learned().map((x) => x.n); fresh(); return r; }, A = ['짱구 row', '등', 'rep', 3, 0, 0, '202612', ''], B = ['짱구 로우', '등', 'rep', 2, 0, 0, '202612', ''], srv = { ex: [['짱구 row', '등', 'rep']], fix: [], no: ['짱구 로우'] };
+  eq([know(srv), know(L.learnMix({ ex: [A, B], fix: [] }, srv)), know(L.learnMix({ ex: [B], fix: [] }, srv)), know(L.learnMix({ ex: [B], fix: [] }, { ex: [], fix: [], no: ['짱구 로우'] })), know({ ex: [B], fix: [], no: ['짱구로우'] })], [['짱구 row'], ['짱구 row'], ['짱구 row'], [], []]);
+  const drop = Object.assign({}, srv, { off: ['짱구 로우'] }); eq([know(drop), know(L.learnMix({ ex: [A, B], fix: [] }, drop)), know({ ex: [A, B], fix: [], no: ['짱구 row', '짱구 로우'] })], [[], [], []]);
+});
 test('받아쓰기에 알려 줄 말: 배운 이름이 먼저, 겹치지 않게 560개까지. 사람 이름과 흔한 말은 넣지 않는다', () => {
   fresh(); L.setLearned({ ex: [['빅토리 스텝', '하체', 'rep'], ['지우 드릴', '하체', 'rep']], fix: [], no: [] });
   const w = L.sttWords(PEOPLE); eq([w[0], w.indexOf('지우 드릴'), w.length <= 560, new Set(w.map((x) => x.toLowerCase())).size === w.length, L.sttWords(PEOPLE, 7).length], ['빅토리 스텝', -1, true, true, 7]);
@@ -2749,6 +2762,54 @@ test('한 번의 답에 같은 운동이 두 이름으로 오면 카드 하나�
   eq(see(gate([a, Object.assign({}, b, { status: 'mentioned' })], { segs })), [[[A, 1]], []]);
   const s2 = segsOf('A: 이제 누워서 브릿지 열다섯 개 갈게요. 하나 둘 셋 넷 다섯.', 'A: 글루트 브릿지 열다섯 개 한 세트 더 갈게요. 하나 둘 셋 넷 다섯.'), R = [{ w: null, r: 15 }];
   eq(see(gate([row('브릿지', '브릿지', '이제 누워서 브릿지 열다섯 개 갈게요', { sets: R }), row('글루트 브릿지', '글루트 브릿지', '글루트 브릿지 열다섯 개 한 세트 더 갈게요', { seg: 2, sets: R })], { segs: s2 })), [[['브릿지', 2]], []]);
+});
+
+// ---- 다시 정리했을 때: 이미 있는 운동이 다른 대목에서 한 번 더 나온 것 ----
+const REPS = (...r) => r.map((x) => ({ w: null, r: x })), RA = '런지 맨몸으로 열 개씩 두 세트 할게요', RB = '아까 하던 런지 한 번 더 열다섯 개 갈게요', repsOf = (l) => l.map((x) => (x.sets || []).map((y) => y.r).join());
+test('카드에 없는 세트를 말한 대목만 고른다: 같은 자리의 말, 이미 적힌 세트, 근거를 모르는 카드, 말로 정리한 글은 묻지 않는다', () => {
+  const card = (o) => Object.assign({ name: '런지', unit: 'rep', sets: REPS(10, 10), ai: { q: RA, seg: 1, said: '런지' } }, o), r = (q, sets, o) => Object.assign({ q, seg: 2, said: '런지', unit: 'rep', sets }, o), f = (e, l) => repsOf(L.extraRows(e, l));
+  eq([[RA, '하나 둘. ' + RA + '. 무릎 조심'], ['자 이제 ' + RA, RA + '. 하나 둘 셋'], [RA, RB], ['', ''], ['런지', '런지'], ['런지', '런지 할게요'], [RA, null]].map((x) => L.samePlace(x[0], x[1])), [true, true, false, false, true, false, false]);
+  eq([L.quotesOf(card()).length, L.quotesOf(card({ ai: { q: RA, more: [{ q: RB, said: '런지' }, null, { q: '' }] } })).map((x) => x.q), L.quotesOf({}), L.quotesOf(null)], [1, [RA, RB], [], []]);
+  eq(f(card(), [r(RA, REPS(10, 10)), r(RB, REPS(15))]), ['15'], '다른 대목의 세트'); eq(f(card(), [r(RB, REPS(10, 10))]), [], '같은 세트를 다른 문장으로 옮긴 것');
+  eq(f(card(), [r(RA, REPS(10, 10)), r(RB, REPS(10))]), ['10'], '그 자리의 줄이 카드의 세트를 다 썼으면, 숫자가 같아도 한 번 더 한 것이다'); eq(f(card({ sets: REPS(10, 10, 15) }), [r(RA, REPS(10, 10)), r(RB, REPS(15))]), [], '손으로 더해 둔 세트');
+  eq(f(card({ sets: REPS(12, 12) }), [r(RA, REPS(10, 10)), r(RB, REPS(12))]), ['12'], '트레이너가 숫자를 고쳤어도 그 자리의 세트다'); eq(f(card({ sets: REPS(10, 10, 15), ai: { q: RA, more: [{ q: RB, said: '런지' }] } }), [r(RB, REPS(15)), r(RA, REPS(10, 10))]), [], '한 카드로 모은 근거');
+  eq(f(card({ sets: [{ w: 20, r: 10 }] }), [r(RB, [{ w: 30, r: 10 }])]), ['10'], '무게가 다르면 다른 세트다'); eq(f(card({ sets: [{ w: 20, r: 10 }] }), [r(RB, REPS(10))]), [], '무게를 말하지 않은 줄'); eq(f(card(), [r(RB, REPS(10), { unit: 'sec' })]), ['10'], '단위가 다르면 다른 세트다');
+  eq([f(card({ ai: null }), [r(RB, REPS(15))]), f(card(), [r(RB, REPS(15), { seg: 0 })]), f(card(), [r(RB, [])]), f(card(), [r(RB, REPS(15), { ok: -1 })]), f(card(), [r(RB, REPS(15), { ok: 0 })]), f(card(), null)], [[], [], [], [], ['15'], []]);
+  eq([L.hasSets(card(), r(RB, REPS(10))), L.hasSets(card(), r(RB, REPS(10, 15))), L.hasSets(card(), r(RB, [])), L.hasSets(null, r(RB, REPS(1)))], [true, false, true, false]);
+});
+test('카드에서 물을 글: 기록과 더한 모습. 물어본 뒤에 숫자를 고쳤으면 묻지 않는다', () => {
+  const e = { name: '런지', unit: 'rep', sets: REPS(10, 10).map((x) => Object.assign(x, { done: true })).concat({ w: null, r: 8, done: false }) }; e.say = { more: 1, unit: 'rep', sets: REPS(15), q: RB, from: [], was: L.numSig(e) };
+  eq(L.sayDiff(e), { more: 1, rec: '10회 × 2세트', said: '10회, 10회, 15회', q: RB }); eq(L.sayDiff(Object.assign({}, e, { need: true })).said, '10회, 10회, 8회, 15회', '확인 전 카드는 적힌 세트가 모두 기록이다'); e.sets[0].r = 12; eq(L.sayDiff(e), null);
+  eq([L.weakNote('스쿼트', 'rep', REPS(20)), L.unitNote('런지', 'sec', REPS(30))], ['스쿼트는 녹음의 다른 부분에 20회 × 1세트로도 들렸지만 확실하지 않아 더하지 않았습니다. 실제로 더 했으면 세트를 더해 주세요.', '런지는 녹음의 다른 부분에 30초 × 1세트로도 나옵니다. 단위가 달라 세트를 더하지 않았습니다. 실제로 더 했으면 직접 추가해 주세요.']);
+});
+test('gateAi: 이미 있는 운동의 이름으로 온 줄은 카드로 올리지 않고, 대목마다 얼마나 분명한지와 함께 돌려준다', () => {
+  const segs = segsOf(RA + '. 하나 둘 셋. 무릎 조심하세요.', RB + '. 하나 둘 셋. 좋아요.', '런지는 원래 스무 개씩 하는 분도 있어요.'), a = row('런지', '런지', RA, { sets: REPS(10, 10) }), b = (o) => row('런지', '런지', RB, Object.assign({ seg: 2, sets: REPS(15) }, o)), have = { segs, manual: ['런지'], record: [{ name: '런지', unit: 'rep', sets: REPS(10, 10) }] };
+  const f = (l, c) => { const g = gate(l, c || have); return [g.exercises.length, g.suspects.length, g.more.map((x) => [x.name, x.seg, x.sets.map((y) => y.r).join(), x.said, x.ok])]; };
+  eq(f([a, b()]), [0, 0, [['런지', 1, '10,10', '런지', 1], ['런지', 2, '15', '런지', 1]]]);
+  eq([b({ confidence: 'low' }), b({ said_as: '사이드 런지' }), b({ said_as: '' }), b({ quote: '아까 하던 런지 한 번만 더 열다섯 개요' })].map((x) => f([x])[2].map((y) => y[4]).join()), ['0', '-1', '-1', '-1'], '확신이 낮으면 0, 그 글에 없는 말이거나 문장을 옮겨 적지 못했으면 -1');
+  // 새 운동이면 한 카드로 모으고, 줄마다의 근거를 남긴다
+  const g = gate([a, b()], { segs }), e = g.exercises[0]; eq([g.exercises.length, g.more, e.sets.map((x) => x.r), e.ai.q, e.ai.more, e.parts.map((x) => [x.q, x.seg, x.said, x.sets.map((y) => y.r).join(), x.unit, x.ok])], [1, [], [10, 10, 15], RA, [{ q: RB, seg: 2, said: '런지' }], [[RA, 1, '런지', '10,10', 'rep', 1], [RB, 2, '런지', '15', 'rep', 1]]]);
+  // 확신하지 못한 줄이 같은 이름의 카드에 가려지면 알린다. 같은 자리의 말이면 알릴 것이 없다
+  const w = (l) => gate(l, { segs }).uncertain.filter((x) => /확실하지 않아 더하지 않았습니다/.test(x)); eq([w([a, b({ confidence: 'low' })]).length, w([b({ confidence: 'low' }), a]).length, w([a, row('런지', '런지', RA, { sets: REPS(12), confidence: 'low' })]).length], [1, 1, 0]); eq(w([a, b({ confidence: 'low' })])[0], L.weakNote('런지', 'rep', REPS(15)));
+  // 단위가 다른 대목은 한 카드에 섞지 않는다
+  const U1 = '플랭크로 삼십 초 버틸게요', U2 = '마운틴 클라이머 열 개 갈게요', U3 = '마운틴 클라이머로 삼십 초 갈게요', us = segsOf(U2 + '. 하나 둘 셋.', U3 + '. 좋아요.', U1), u = gate([row('마운틴 클라이머', '마운틴 클라이머', U2, { sets: REPS(10) }), row('마운틴 클라이머', '마운틴 클라이머', U3, { seg: 2, unit: 'sec', sets: REPS(30) })], { segs: us });
+  eq([u.exercises.map((x) => [x.name, x.unit, x.sets.map((y) => y.r)]), u.uncertain.filter((x) => /단위가 달라/.test(x))], [[['마운틴 클라이머', 'rep', [10]]], [L.unitNote('마운틴 클라이머', 'sec', REPS(30))]]);
+});
+test('gateAi: 뺀 이름은 무엇을 뺀 것인지에 따라 막는다. 아님은 어디에서나, 짐작을 뺀 것은 그 말만, 이름을 고친 것은 그 자리만', () => {
+  const LV = '레버 파인드 스쿼트 열다섯 개 갈게요', MB = '메디신볼 와이드 스쿼트 열두 개 할게요', SA = '스쿼트 열 개 할게요', SB = '스쿼트 한 번 더 스무 개 갈게요', segs = segsOf(LV + '. 공은 가슴 앞에요. ' + SA + '.', MB + '. 하나 둘 셋. ' + SB + '.'), N = '메디신볼 와이드 스쿼트', k = '메디신볼와이드스쿼트';
+  const g1 = row(N, '레버 파인드 스쿼트', LV, { sets: REPS(15) }), m1 = row(N, N, MB, { seg: 2, sets: REPS(12) }), s1 = row('스쿼트', '스쿼트', SA, { sets: REPS(10) }), s2 = row('스쿼트', '스쿼트', SB, { seg: 2, sets: REPS(20) });
+  const f = (l, soft) => { const g = gate(l, { segs, rejected: Object.keys(soft), soft }); return g.exercises.map((x) => x.name + ' ' + x.sets.map((y) => y.r).join()).concat(g.suspects.map((x) => '?' + x.name)); };
+  eq([f([g1, m1], {}), f([g1, m1], { [k]: 1 }), f([g1], { [k]: { said: '레버 파인드 스쿼트' } }), f([g1, m1], { [k]: { said: '레버 파인드 스쿼트' } })], [[N + ' 12'], [], [], [N + ' 12']]);
+  eq([f([s1, s2], {}), f([s1, s2], { 스쿼트: 1 }), f([s1, s2], { 스쿼트: { q: [SA], to: '와이드 스쿼트' } }), f([s1], { 스쿼트: { q: [SA], to: '와이드 스쿼트' } }), f([s1, s2], { 스쿼트: { q: [], to: '와이드 스쿼트' } })], [['스쿼트 10,20'], [], ['스쿼트 20'], [], ['스쿼트 10,20']]);
+  // 어떤 값이 와도 멈추지 않는다
+  [null, 7, 'x', { said: 3 }, { q: 'x' }, { q: [null, 3] }, []].forEach((v) => gate([s1, g1], { segs, rejected: ['스쿼트', N], soft: { 스쿼트: v, [k]: v } })); gate([s1], { segs, rejected: ['스쿼트'], soft: 'x' });
+});
+test('건강을 말하는 이름은 배우지 않는다. 목록에 있는 운동 이름은 하나도 걸리지 않는다', () => {
+  ['항암 회복 운동', '우울증 호흡', '족저근막염 스트레칭', '허리 협착증 운동', '오십견 스트레칭', '골다공증 운동', '투석 환자 운동'].forEach((n) => { eq(L.nameOk(n, []), false, n); eq(L.heardOk(n, []), false, n); });
+  ['빅토리 스텝', '메디신볼 와이드 스쿼트', '스틱 스탠딩 골반 회전', '암 서클', '유산소 인터벌', '우드찹', '위로 밀기 프레스'].forEach((n) => eq([L.nameOk(n, []), L.SICK_RE.test(n)], [true, false], n));
+  const all = globalThis.NG.EX_RAW.map((r) => r[0]); ok(all.length > 1300); eq(all.filter((n) => L.SICK_RE.test(n)), []);
+  ['오십견 때문에 팔이 안 올라가세요', '족저근막염이 있어서 발바닥이요', '갑상선 약 드시고 계시죠', '우울증 약을 드신다고 하셨죠', '항암 끝나신 지 얼마 안 됐죠', '무릎이 안 좋으시니까 살살', '이석증 있다고 하셨잖아요'].forEach((t) => ok(L.SICK_RE.test(t) || L.HEALTH_RE.test(t), t));
+  ['스쿼트 열 개 갈게요', '유산소 이십 분', '위로 올리세요', '팔은 암 서클처럼 돌리세요', '간격 넓게 서세요', '폐활량 좋으시네요'].forEach((t) => ok(!L.SICK_RE.test(t), t));
 });
 
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');
