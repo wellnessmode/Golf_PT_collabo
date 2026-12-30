@@ -1069,7 +1069,7 @@ async function verTests() {
     const worker = await loadNew();
     const a = await call(worker, { ...baseEnv(), ELEVENLABS_API_KEY: EL, ADMIN_KEY: ADMIN }, 'GET', '/__ver');
     assert.equal(a.status, 200);
-    assert.deepEqual(a.json, { build: 'repo', rev: 2026122902, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'], bad: null, words: { v: 1 } }, claude: { v: 2, models: ALL, stream: true }, push: { v: 1 }, count: { v: 1 }, look: { v: 1 } });
+    assert.deepEqual(a.json, { build: 'repo', rev: 2026123001, stt: { v: 2, engines: ['scribe', 'groq'], cmp: ['turbo', 'large', 'scribe'], order: ['scribe', 'large', 'turbo'], bad: null, words: { v: 1 } }, claude: { v: 2, models: ALL, stream: true }, push: { v: 2 }, count: { v: 1 }, look: { v: 1 }, mid: { v: 1 }, job: { v: 1 } });
     assert.equal(a.headers['cache-control'], 'no-store');
     assert.equal(a.headers['access-control-allow-origin'], '*');
     assert.equal(a.headers['x-content-type-options'], 'nosniff');
@@ -1224,6 +1224,24 @@ async function claudeV2Tests() {
     const y = await s.post(v2Body(), [jsonRes({ type: 'error', error: { type: 'invalid_request_error', message: 'schema is invalid' } }, 400)]);
     assert.equal(y.calls.length, 2, '두 번 다 400 이면 거기서 끝'); assert.equal(y.r.status, 400); assert.equal(y.r.json.error.message, 'schema is invalid');
     assert.equal(s.env.BUCKET.first('__meta/ai-pt/').n, 2);
+  });
+  await t('claude v2: 수업 중간 정리는 일지 정리와 따로 센다. 설정으로 끄면 받지 않고, /__ver 에서도 빠진다', async () => {
+    const MID = '당신은 퍼스널 트레이닝 수업을 옆에서 따라 듣는 보조자입니다.', H = 'claude-haiku-5-5', okH = [jsonRes(antOk(H))], mid = (o) => v2Body({ model: H, system: MID, ...(o || {}) });
+    const s = await v2Setup({ PT_AI_DAILY_CAP: '1', PT_MID_DAILY_CAP: '2' }), n = (k) => (s.env.BUCKET.first('__meta/' + k + '/') || {}).n;
+    for (let i = 0; i < 2; i++) { const x = await s.post(mid(), okH); assert.deepEqual([x.r.status, x.calls.length], [200, 1]); }
+    const over = await s.post(mid(), okH); assert.deepEqual([over.r.status, over.r.json.error, over.calls.length], [429, 'daily-cap', 0]);
+    assert.deepEqual([n('ai-mid'), n('ai-pt')], [2, undefined], '일지 정리의 횟수는 그대로다');
+    assert.equal((await s.post(v2Body(), [jsonRes(antOk('claude-opus-5-6'))])).r.status, 200, '중간 정리가 한도를 다 써도 일지는 정리한다');
+    assert.equal((await s.post(mid({ model: 'claude-opus-5-6' }), okH)).r.status, 429, '비싼 모델은 중간 정리라고 적어 보내도 일지 정리의 횟수로 센다'); assert.deepEqual([n('ai-mid'), n('ai-pt')], [2, 1]);
+    const u = s.env.BUCKET.first('__meta/aiuse/'); assert.deepEqual([u.apps['pt-mid'].n, u.apps['pt-mid'].usd, u.apps.pt.n], [2, 0.0004, 1]);
+    const off = await v2Setup({ PT_MID: ' 0 ' }), y = await off.post(mid(), okH); assert.deepEqual([y.r.status, y.r.json.error, y.calls.length, off.env.BUCKET.keys('__meta/ai-').length], [501, 'mid-off', 0, 0]);
+    assert.equal((await off.post(v2Body({ model: H }), okH)).r.status, 200, '다른 일에 쓰는 것은 그대로');
+    const ver = async (env) => { const j = (await call(s.worker, { ...baseEnv(), ...env }, 'GET', '/__ver')).json; return ['mid' in j, j.job]; };
+    assert.deepEqual([await ver({}), await ver({ PT_MID: '0' }), await ver({ PT_AI_MODELS: 'claude-opus-5-6,claude-sonnet-5-6' }), await ver({ PT_MID: '1' })], [[true, { v: 1 }], [false, { v: 1 }], [false, { v: 1 }], [true, { v: 1 }]]);
+  });
+  await t('claude v2: 말로 고치기는 사용량에 pt-fix 로 적는다', async () => {
+    const s = await v2Setup(); await s.post(v2Body({ model: 'claude-haiku-5-5', system: '당신은 퍼스널 트레이닝 운동 카드 한 장을 트레이너의 말대로 고치는 보조자입니다.' }), [jsonRes(antOk('claude-haiku-5-5'))]);
+    assert.deepEqual([Object.keys(s.env.BUCKET.first('__meta/aiuse/').apps), s.env.BUCKET.first('__meta/ai-pt/').n], [['pt-fix'], 1]);
   });
   await t('claude v2: haiku-5-5 는 fallbacks 없이, 400 이어도 다시 보내지 않음', async () => {
     const s = await v2Setup();

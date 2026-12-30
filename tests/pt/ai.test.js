@@ -906,6 +906,18 @@ test('plan: 요청 모양과 정돈(건강 동의 없으면 건강 메모를 비
   fresh({ ver: VER_S, on: () => sse(start() + textBlock(0, JSON.stringify(PLAN)) + fin('end_turn'), 9) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual([calls[0].body.stream, calls[0].body.max_tokens], [true, 8000]);
   fresh({ ver: null, cfg: { AI_WORKER_URL: '' }, on: () => hai(JSON.stringify(PLAN).slice(1)) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual(where(), ['store:haiku-4-5']);
 });
+test('fix(말로 고치기): 값싼 모델에 얕게 묻고, 서버가 그 모델을 받지 않으면 고른 모델로 묻는다. 답이 깨졌거나 옛 서버면 null', async () => {
+  const IN = { card: { name: '내외반 운동', heard: '내외반 운동', unit: 'rep', sets: [{ w: null, r: 15 }], quote: '' }, near: '', said: '누워서 하는 거요', candidates: ['수파인 골반 내회전'], known_names: [] };
+  const A1 = { name: '수파인 골반 내회전', alts: ['밴드 골반 내회전'], change_sets: false, unit: 'rep', sets: [], not_done: false }, all = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], ver = { stt: { v: 2, engines: ['groq'] }, claude: { v: 2, models: all } };
+  fresh({ ver, on: (c) => msg(A1, { model: c.body.model }) }); const r = await AI.fix(IN), b = calls[0].body;
+  assert.deepStrictEqual([r, where(), b.output_config.effort, b.max_tokens], [A1, ['store:haiku-5-5'], 'low', 4000]); assert.deepStrictEqual(b.output_config.format.schema, L.fixSchema()); assert.deepStrictEqual(JSON.parse(b.messages[0].content), IN);
+  assert.ok(b.system.indexOf('당신은 퍼스널 트레이닝 운동 카드 한 장을') === 0); assert.deepStrictEqual([AI.usage().ai, AI.lastModel], [1, '']);   // lastModel 은 수업 정리만 바꾼다
+  fresh({ on: (c) => msg(A1, { model: c.body.model }) }); assert.deepStrictEqual([(await AI.fix(IN)).name, where()], ['수파인 골반 내회전', ['store:opus-5-6']]);   // 목록에 없는 모델은 부르지 않는다
+  fresh({ ver, cfg: { AI_WORKER_URL: '' }, on: (c) => (/haiku/.test(c.body.model) ? msg('', { stop_reason: 'refusal' }) : msg(A1, { model: c.body.model })) }); assert.deepStrictEqual([(await AI.fix(IN)).name, where()], ['수파인 골반 내회전', ['store:haiku-5-5', 'store:sonnet-5-6']]);
+  fresh({ ver, cfg: { AI_WORKER_URL: '' }, on: () => msg('{"name": "수파') }); assert.strictEqual(await AI.fix(IN), null);
+  fresh({ ver, cfg: { AI_WORKER_URL: '' }, on: () => { throw new TypeError('x'); } }); assert.strictEqual(await AI.fix(IN), null);
+  fresh({ ver: null, on: () => msg(A1) }); assert.deepStrictEqual([await AI.fix(IN), calls.length], [null, 0]);
+});
 // ---- 말로 고쳐 말한 숫자(이미 적은 운동): 기록은 바꾸지 않고 diff 로만 알린다 ----
 const S3 = (w, r, n) => Array.from({ length: n || 3 }, () => ({ w, r }));
 const fixIn = (recap, rec) => Object.assign({}, INPUT, { recap, manual_entries: rec || [{ name: '스쿼트', unit: 'rep', sets: S3(20, 12), note: '' }], rejected: [] });
@@ -1116,6 +1128,128 @@ test('옛 함수: claude·periodSummary·checkAi·checkStt·putLog·delLog·prob
   assert.strictEqual((await AI.checkStt()).ok, true); assert.strictEqual((await AI.putLog('a1', {})).ok, true); assert.strictEqual((await AI.delLog('a1')).ok, true); assert.strictEqual(await AI.probe('https://x.example.test'), true);
   assert.deepStrictEqual(calls.slice(1, 3).map((c) => c.method + ' ' + c.u), ['PUT ' + ST + '/ptr/a1.json', 'DELETE ' + ST + '/ptr/a1.json']);
 });
+
+// ================= 수업 중간 정리 =================
+const VER_M = { stt: { v: 2, engines: ['groq'], order: ['mai', 'scribe', 'large', 'turbo'] }, claude: { v: 2, models: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], stream: true }, mid: { v: 1 } };
+const MID_A = { exercises: [{ i: 2, name: '스쿼트', heard: '스커트', sure: 'high', why: '' }], fixes: [], words: ['스쿼트'] }, MID_IN = { segments: [{ i: 1, t: '가' }, { i: 2, t: '나' }], new_from: 2, so_far: { exercises: [], fixes: [] }, known_names: ['스쿼트'], misheard: [] };
+test('mid: 저장 서버의 값싼 모델에 한 번만 묻고, 안 되면 그만둔다', async () => {
+  fresh({ ver: VER_M, on: (c) => msg(MID_A, { model: c.body.model, usage: { input_tokens: 5000, output_tokens: 700 } }) }); const r = await AI.mid(MID_IN), b = calls[0].body;
+  assert.deepStrictEqual(r, { raw: MID_A, use: { input_tokens: 5000, output_tokens: 700 } });
+  assert.deepStrictEqual([where(), b.stream, b.output_config.effort, b.max_tokens, b.messages, uses.length], [['store:haiku-5-5'], undefined, 'medium', 6000, [{ role: 'user', content: JSON.stringify(MID_IN) }], 0]);
+  assert.ok(b.system.indexOf('당신은 퍼스널 트레이닝 수업을 옆에서') === 0, '저장 서버가 이 첫 문장으로 알아보고 따로 센다'); assert.deepStrictEqual(b.output_config.format.schema, L.midSchema());
+  assert.deepStrictEqual([AI.midV(), AI.usage().mid, AI.usage().midCap, AI.usage().ai, AI.left('mid')], [1, 1, 300, 0, 299], '수업 뒤의 정리와 따로 센다');
+  // 어떤 실패에도 다른 모델이나 AI 전용 서버로 가지 않는다
+  for (const on of [() => { throw new TypeError('x'); }, () => js({ error: 'mid-off' }, 501), () => js({ error: 'overloaded' }, 529), () => js({ error: 'daily-cap' }, 429), () => msg('', { stop_reason: 'refusal' }), () => msg('{"exercises": [{"i"', { stop_reason: 'max_tokens' }), () => msg('{"words":[]}'), () => js({ error: 'model not allowed' }, 400)]) {
+    fresh({ ver: VER_M, on }); assert.strictEqual(await AI.mid(MID_IN), null, String(on)); assert.ok(calls.length && where().every((x) => x === 'store:haiku-5-5'), String(on) + ' ' + where());
+  }
+});
+test('mid: 그 길이나 모델이 없는 서버, 다 쓴 횟수에는 묻지 않는다', async () => {
+  for (const ver of [Object.assign({}, VER_M, { mid: undefined }), Object.assign({}, VER_M, { claude: { v: 2, models: ['claude-opus-5-6'] } }), Object.assign({}, VER_M, { claude: { v: 1, models: [] } }), null]) { fresh({ ver, on: () => msg(MID_A) }); assert.deepStrictEqual([await AI.mid(MID_IN), AI.midV(), calls.length, AI.usage().mid], [null, 0, 0, 0]); }
+  fresh({ ver: VER_M, on: () => msg(MID_A) }); kv.budget = { d: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), stt: 1, ai: 2, mid: 300 };
+  assert.deepStrictEqual([await AI.mid(MID_IN), calls.length, AI.left('mid'), AI.left('ai')], [null, 0, 0, 78]);
+  fresh({ ver: VER_M, on: () => msg(MID_A) }); kv.budget = { d: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), stt: 5, ai: 7 };   // 앞 판이 적어 둔 것에는 그 칸이 없다
+  await AI.mid(MID_IN); assert.deepStrictEqual([kv.budget.stt, kv.budget.ai, kv.budget.mid], [5, 7, 1]);
+});
+test('stt: 이 수업에서 알아낸 말은 낱말 목록을 받는 차례(v5)에만 싣는다', async () => {
+  const ans = () => js({ v: 2, text: '바벨 스쿼트 갈게요', engine: 'microsoft/mai-transcribe-2.5', dur: 30, turns: [{ s: 0, e: 3, t: '바벨 스쿼트 갈게요' }], words: 310, hint: 2 }), W = ['바벨 스쿼트', '레그 컬'], head = () => decodeURIComponent(calls[0].h['X-STT-Prompt']);
+  fresh({ ver: VER_M, on: ans }); const r = await AI.stt(blob(), { eng: 'v5', words: W }); assert.deepStrictEqual([calls[0].u, head(), r.words, r.hint], [ST + '/stt?app=pt&v=2&eng=v5&hint=1', '바벨 스쿼트|레그 컬', 310, 2]);
+  for (const o of [{ eng: 'v5' }, { eng: 'v5', words: [] }, { eng: '', words: W }, { eng: 'groq', words: W }]) { fresh({ ver: VER_M, on: ans }); await AI.stt(blob(), o); assert.deepStrictEqual([/hint/.test(calls[0].u), head()], [false, L.STT_NEUTRAL], JSON.stringify(o)); }
+  // 많으면 앞의 것부터 서버가 받는 만큼만. 낱말 안의 나눔표는 지운다
+  fresh({ ver: VER_M, on: ans }); await AI.stt(blob(), { eng: 'v5', words: ['가|나'].concat(Array.from({ length: 200 }, (_, i) => '스탠딩 케이블 숄더 내회전 ' + i)) }); const h = calls[0].h['X-STT-Prompt'], l = decodeURIComponent(h).split('|');
+  assert.ok(h.length <= 6000 && l.length <= 40 && l.length > 20 && l[0] === '가 나' && l[1] === '스탠딩 케이블 숄더 내회전 0', h.length + ' ' + l.length);
+  // 머리말 때문에 연결이 막히면 안내말 없이 한 번 더 보낸다: 그때는 주소에도 표시를 붙이지 않는다
+  fresh({ ver: VER_M, on: (c, n) => { if (n === 1) throw new TypeError('cors'); return ans(); } }); await AI.stt(blob(), { eng: 'v5', words: W }); assert.deepStrictEqual([calls.length, calls[1].u, calls[1].h['X-STT-Prompt']], [2, ST + '/stt?app=pt&v=2&eng=v5', undefined]);
+});
+
+// ================= 앱을 나가도 이어지는 정리 =================
+const VER_J = Object.assign({}, VER_S, { claude: { v: 2, models: ['claude-opus-5-6', 'claude-sonnet-5-6'], stream: true }, job: { v: 1 } }), ORG = start() + textBlock(0, JSON.stringify(RAW)) + fin('end_turn');
+// 시계를 손으로 감는다. nap = 폰이 잠들어 시계만 갔다: 그사이에 할 일은 깨어난 뒤에 몰려서 한다
+async function clocked(fn) {
+  const was = [G.setTimeout, G.clearTimeout, G.setInterval, G.clearInterval, Date.now], T = Date.now(); let now = 0, q = [], id = 1;
+  const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+  const adv = async (ms) => { const end = now + ms; for (;;) { await settle(); const n = q.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!n) break; now = Math.max(now, n.at); q = q.filter((x) => x !== n); n.f(); } now = end; await settle(); };
+  G.setTimeout = (f, ms) => { q.push({ id: ++id, at: now + (ms || 0), f }); return id; }; G.clearTimeout = G.clearInterval = (i) => { q = q.filter((x) => x.id !== i); };
+  G.setInterval = (f, ms) => { const me = ++id, go = () => { q.push({ id: me, at: now + ms, f: () => { go(); f(); } }); }; go(); return me; };
+  Date.now = () => T + now;
+  try { await fn({ adv, nap: async (ms) => { await settle(); now += ms; await adv(0); }, at: () => now, left: () => q.length }); } finally { [G.setTimeout, G.clearTimeout, G.setInterval, G.clearInterval, Date.now] = was; }
+}
+// 저장 서버: /pt-job 에는 o.put·o.post·o.get·o.del, 물음에는 o.ai. 말하지 않은 것은 진짜 서버의 보통 답
+function jobSrv(o) {
+  fresh({ ver: o.ver || VER_J, cfg: { AI_WORKER_URL: '' }, on: (c) => {
+    c.at = Date.now(); const m = /\/pt-job\?id=(.*)$/.exec(c.u); if (!m) { c.k = 'ai'; return o.ai ? o.ai(c, calls.filter((x) => x.k === 'ai').length) : sse(ORG); }
+    c.k = c.method; c.id = m[1]; const f = o[{ PUT: 'put', POST: 'post', GET: 'get', DELETE: 'del' }[c.method]], k = calls.filter((x) => x.k === c.k).length;
+    return f ? f(c, k) : c.method === 'PUT' ? js({ ok: true, on: true }) : c.method === 'POST' ? js({ ok: true, st: 'wait' }) : c.method === 'GET' ? js({ error: 'not found' }, 404) : js({ ok: true });
+  } });
+}
+const kinds = () => calls.map((c) => c.k), JOB = (o) => Object.assign({ id: 's1', old: false, told: [], tell(on) { this.told.push(on); } }, o);
+const run = (job, input) => { const r = { v: null, e: null }; AI.organize(input || INPUT, 0, {}, job).then((x) => { r.v = x; }, (x) => { r.e = x; }); return r; };
+const slowly = (every, n, all) => (c) => { let k = 0; return new Response(new ReadableStream({ pull: (s) => new Promise((go) => G.setTimeout(() => { if (k++ < n) s.enqueue(Buffer.from(PING)); else { s.enqueue(Buffer.from(all)); s.close(); } go(); }, every)) }), { status: 200, headers: { 'content-type': 'text/event-stream' } }); };
+const dead = (c) => new Promise((_, no) => c.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+const run1 = (ms) => js({ ok: true, st: 'run', ms: ms || 9000 });
+
+test('job: 물으면서 같은 물음을 맡기고, 묻는 동안 15초마다 소식을 보낸다. 다 받으면 지운다', () => clocked(async (k) => {
+  jobSrv({ ai: slowly(10000, 6, ORG) }); const j = JOB(), r = run(j); await k.adv(65000); assert.deepStrictEqual([r.v, r.e, j.told], [null, null, [true]]);
+  assert.deepStrictEqual([kinds(), calls.map((c) => c.id)], [['PUT', 'ai', 'POST', 'POST', 'POST', 'POST'], ['s1', undefined, 's1', 's1', 's1', 's1']]); assert.ok(calls.slice(2).every((c, i) => Math.abs(c.at - calls[0].at - 15000 * (i + 1)) <= 3000), calls.map((c) => c.at - calls[0].at).join());
+  assert.strictEqual(calls[0].raw, calls[1].raw, '폰이 묻는 것과 똑같은 물음'); assert.deepStrictEqual([calls[0].h['X-PT-Token'], calls[0].h['X-API-Key'], calls[0].h['Content-Type']], ['pt-test-token', undefined, 'application/json']);
+  await k.adv(10000); assert.strictEqual(r.v.mode, 'v2'); assert.deepStrictEqual([r.v.exercises.length, uses.length], [1, 1]);
+  await k.adv(60000); assert.strictEqual(kinds().filter((x) => x === 'POST').length, 4, '다 받은 뒤에는 소식을 보내지 않는다'); assert.strictEqual(k.left(), 0, '남은 시계가 없다');
+  await AI.jobDrop('s1'); assert.deepStrictEqual(kinds().slice(-1).concat(calls.slice(-1)[0].id), ['DELETE', 's1']);
+}));
+test('job: 앞서 맡긴 것이 있으면 그 답부터 받는다. 서버가 묻고 있으면 기다린다', () => clocked(async (k) => {
+  jobSrv({ get: () => sse(ORG) }); let r = run(JOB({ old: true })); await k.adv(0); assert.deepStrictEqual([kinds(), r.v.model, r.v.exercises.length, uses.length], [['GET'], 'claude-opus-5-6', 1, 1], '다시 묻지 않고, 쓴 토큰은 알린다');
+  jobSrv({ get: (c, n) => (n < 4 ? run1(n * 5000) : sse(ORG)) }); r = run(JOB({ old: true })); await k.adv(14000); assert.deepStrictEqual([kinds(), r.v], [['GET', 'GET', 'GET'], null]); await k.adv(2000); assert.deepStrictEqual([kinds().length, r.v.mode], [4, 'v2']);
+  // 서버에 답이 없거나, 하던 서버가 사라졌거나, 알 수 없으면 스스로 묻고 다시 맡긴다
+  for (const get of [() => js({ error: 'not found' }, 404), () => js({ ok: true, st: 'wait' }), () => run1(560000), () => { throw new TypeError('x'); }, () => js({ error: 'x' }, 500)]) { jobSrv({ get }); r = run(JOB({ old: true })); await k.adv(0); assert.deepStrictEqual([kinds(), !!r.v], [['GET', 'PUT', 'ai'], true], String(get)); }
+  // 받은 답이 잘렸거나 깨졌으면 스스로 묻는다. 같은 답을 두 번 읽지 않는다
+  for (const [t, e] of [[start() + textBlock(0, '{"ex') + fin('max_tokens'), 'medium'], [start() + fin('schema_enforcement_failed'), 'high']]) { jobSrv({ get: () => sse(t) }); r = run(JOB({ old: true })); await k.adv(0); assert.deepStrictEqual([kinds(), !!r.v, calls[2].body.output_config.effort], [['GET', 'PUT', 'ai'], true, e]); }
+}));
+test('job: 폰이 잠든 사이에 서버가 끝냈으면, 깨어나 바로 그 답을 쓴다', () => clocked(async (k) => {
+  // 하던 요청이 깨어난 뒤에도 조용하다
+  let ready = false; const get = () => (ready ? sse(ORG) : js({ ok: true, st: 'wait' }));
+  jobSrv({ ai: dead, get }); let r = run(JOB()); await k.adv(20000); assert.deepStrictEqual(kinds(), ['PUT', 'ai', 'POST']); ready = true; await k.nap(50000); assert.ok(r.v && r.v.mode === 'v2', JSON.stringify([kinds(), r.e && r.e.message])); assert.strictEqual(calls[1].signal.aborted, true, '하던 요청은 끊는다'); await k.adv(100000); assert.strictEqual(k.left(), 0);
+  // 하던 요청이 깨어나자마자 끊긴다. 서버는 아직 묻는 중이다
+  let cut; jobSrv({ ai: () => new Promise((_, no) => { cut = () => no(new TypeError('Load failed')); }), get: (c, n) => (n < 3 ? run1() : sse(ORG)) }); r = run(JOB()); await k.adv(1000); cut(); await k.adv(4000); assert.deepStrictEqual([r.v, r.e, kinds()], [null, null, ['PUT', 'ai', 'GET']]); await k.adv(7000); assert.deepStrictEqual([!!r.v, kinds().length], [true, 5]);
+  // 서버도 아직 맡지 않았으면 끊긴 것으로 끝난다: 앱이 곧 다시 한다
+  jobSrv({ ai: () => new Promise((_, no) => { cut = () => no(new TypeError('Load failed')); }), get: () => js({ ok: true, st: 'wait' }) }); r = run(JOB()); await k.adv(1000); cut(); await k.adv(100); assert.deepStrictEqual([r.v, r.e.net, kinds()], [null, true, ['PUT', 'ai', 'GET']]);
+  // 답이 오다가 시간 한도를 넘긴 것은 끊긴 것이 아니다: 소식을 보내고 있었으니 서버에는 답이 없다. 찾지 않는다
+  jobSrv({ ai: slowly(10000, 99, ORG) }); r = run(JOB()); await k.adv(425000); assert.deepStrictEqual([kinds().indexOf('GET'), calls[1].signal.aborted], [-1, true], kinds().join());
+}));
+test('job: 맡기는 일이 안 되어도 정리는 예전과 같다. 서버가 버린 것에는 소식을 보내지 않는다', () => clocked(async (k) => {
+  for (const [put, told] of [[() => { throw new TypeError('x'); }, []], [() => js({ error: 'unauthorized' }, 401), [false]], [() => js({ error: 'x' }, 500), [false]], [() => js({ ok: true, on: false }), [false]], [() => new Promise(() => { }), []]]) {
+    const j = JOB(); jobSrv({ put, ai: slowly(10000, 5, ORG) }); const r = run(j); await k.adv(61000); assert.deepStrictEqual([!!r.v, j.told], [true, told], String(put)); assert.strictEqual(kinds().filter((x) => x === 'POST').length, /on: false/.test(String(put)) ? 4 : 0, String(put));
+  }
+  const j = JOB(); jobSrv({ post: () => js({ error: 'not found' }, 404), ai: slowly(10000, 9, ORG) }); const r = run(j); await k.adv(101000); assert.deepStrictEqual([!!r.v, j.told, kinds().filter((x) => x === 'POST').length], [true, [true, false], 1]);
+  // 지우는 것은 맡기는 일이 끝난 뒤에 간다. 안 되면 한 번 더
+  let go; jobSrv({ put: () => new Promise((y) => { go = () => y(js({ ok: true, on: true })); }), del: (c, n) => { if (n === 1) throw new TypeError('x'); return js({ ok: true }); } }); const q = run(JOB()); await k.adv(0); assert.ok(q.v); AI.jobDrop('s1'); await k.adv(1000); assert.deepStrictEqual(kinds(), ['PUT', 'ai']); go(); await k.adv(0); assert.deepStrictEqual(kinds(), ['PUT', 'ai', 'DELETE']); await k.adv(16000); assert.deepStrictEqual(kinds().slice(2), ['DELETE', 'DELETE']); await k.adv(60000); assert.strictEqual(calls.length, 4);
+}));
+test('job: 그 길이 없거나 흘려 받지 않는 서버에는 맡기지 않고, 기다리는 사이에 정리할 것이 없어지면 묻지 않는다', () => clocked(async (k) => {
+  for (const ver of [VER_S, Object.assign({}, VER_J, { claude: { v: 2, models: ['claude-opus-5-6'] } })]) { jobSrv({ ver, ai: () => (ver === VER_S ? sse(ORG) : msg(RAW)) }); const r = run(JOB({ old: true })); await k.adv(0); assert.deepStrictEqual([kinds(), !!r.v, AI.jobV()], [['ai'], true, 0]); await AI.jobDrop('s1'); assert.strictEqual(calls.length, 1); }
+  jobSrv({}); let r = run(null); await k.adv(0); assert.deepStrictEqual([kinds(), !!r.v, AI.jobV()], [['ai'], true, 1], '맡기지 말라는 수업');
+  let gone = false; jobSrv({ get: () => run1() }); r = run(JOB({ old: true, gone: () => gone })); await k.adv(6000); gone = true; await k.adv(6000); assert.deepStrictEqual([r.v, !!r.e, r.e.net, kinds().indexOf('ai')], [null, true, undefined, -1]);
+  // 고른 모델이 답하지 못해 다른 모델에 물을 때도 그 물음을 맡긴다
+  jobSrv({ ai: (c, n) => (n === 1 ? js({ error: { type: 'overloaded_error', message: 'x' } }, 529) : sse(start('claude-sonnet-5-6') + textBlock(0, JSON.stringify(RAW)) + fin('end_turn'))) }); r = run(JOB()); await k.adv(0); assert.deepStrictEqual([kinds(), calls.filter((c) => c.k === 'PUT').map((c) => c.body.model), r.v.model], [['PUT', 'ai', 'PUT', 'ai'], ['claude-opus-5-6', 'claude-sonnet-5-6'], 'claude-sonnet-5-6']);
+}));
+test('job: 정리를 그만둔 뒤에는 다른 모델에 묻지도, 지운 글을 다시 맡기지도 않는다', () => clocked(async (k) => {
+  // 첫 모델을 기다리는 사이에 확정했거나, 수업을 지웠거나, 동의를 거두었다
+  let gone = false; const busy = () => js({ error: { type: 'overloaded_error', message: 'x' } }, 529);
+  jobSrv({ ai: (c, n) => new Promise((y) => G.setTimeout(() => y(n === 1 ? busy() : sse(ORG)), 20000)) }); let r = run(JOB({ gone: () => gone })); await k.adv(10000); gone = true; await AI.jobDrop('s1'); await k.adv(120000);
+  assert.deepStrictEqual([kinds().filter((x) => x !== 'POST'), r.v, !!r.e, r.e.net, r.e.busy], [['PUT', 'ai', 'DELETE'], null, true, undefined, undefined]);
+  // 물음을 고쳐 다시 물을 때도 같다
+  gone = false; jobSrv({ ai: () => { gone = true; return sse(start() + textBlock(0, '{"ex') + fin('max_tokens')); } }); r = run(JOB({ gone: () => gone })); await k.adv(0); assert.deepStrictEqual([kinds(), r.v, !!r.e], [['PUT', 'ai'], null, true]);
+}));
+test('job: 다른 모델로 다시 맡기는 것이 안 되었어도 앞서 맡긴 것에 소식을 보낸다. 서버에 없으면 그만둔다', () => clocked(async (k) => {
+  const two = (put, post) => jobSrv({ put, post, ai: (c, n) => (n === 1 ? js({ error: { type: 'overloaded_error', message: 'x' } }, 529) : slowly(10000, 9, start('claude-sonnet-5-6') + textBlock(0, JSON.stringify(RAW)) + fin('end_turn'))(c)) }), posts = () => kinds().filter((x) => x === 'POST').length;
+  for (const no of [() => js({ error: 'x' }, 503), () => { throw new TypeError('x'); }]) { two((c, n) => (n === 1 ? js({ ok: true, on: true }) : no())); const j = JOB(), r = run(j); await k.adv(70000); assert.deepStrictEqual([kinds().slice(0, 4), posts(), j.told[j.told.length - 1]], [['PUT', 'ai', 'PUT', 'ai'], 4, true], String(no)); await k.adv(60000); assert.ok(r.v); }
+  two((c, n) => (n === 1 ? js({ ok: true, on: true }) : js({ error: 'x' }, 503)), () => js({ error: 'not found' }, 404)); let j = JOB(); run(j); await k.adv(120000); assert.deepStrictEqual([posts(), j.told[j.told.length - 1]], [1, false], '서버가 버렸다');
+  two(() => js({ error: 'x' }, 503)); j = JOB(); run(j); await k.adv(120000); assert.deepStrictEqual([posts(), j.told.indexOf(true)], [0, -1], '한 번도 맡기지 못했다');
+  // 첫 모델을 기다리는 사이에 서버가 버렸다고 답했으면, 다시 맡기지 못한 뒤에 나가도 된다고 하지 않는다
+  jobSrv({ put: (c, n) => (n === 1 ? js({ ok: true, on: true }) : js({ error: 'x' }, 503)), post: () => js({ error: 'not found' }, 404), ai: (c, n) => (n === 1 ? new Promise((y) => G.setTimeout(() => y(js({ error: { type: 'overloaded_error', message: 'x' } }, 529)), 20000)) : slowly(10000, 9, ORG)(c)) });
+  j = JOB(); run(j); await k.adv(90000); assert.deepStrictEqual([kinds(), j.told.lastIndexOf(true), j.told[j.told.length - 1]], [['PUT', 'ai', 'POST', 'PUT', 'ai'], 0, false], j.told.join());
+}));
+test('job: 지우기가 안 되면 조금 뒤에 다시 한다. 그사이 같은 내용을 새로 맡겼으면 지우지 않는다', () => clocked(async (k) => {
+  jobSrv({ del: () => js({ error: 'x' }, 500) }); await AI.capsLoad(); calls.length = 0; AI.jobDrop('s1'); await k.adv(0); assert.strictEqual(calls.length, 1); await k.adv(16000); assert.strictEqual(calls.length, 2); await k.adv(61000); assert.strictEqual(calls.length, 3); await k.adv(241000); assert.strictEqual(calls.length, 4); await k.adv(3600000); assert.strictEqual(calls.length, 4, '끝없이 하지 않는다. 하루 뒤에는 서버가 지운다');
+  jobSrv({ del: (c, n) => js(n === 1 ? { error: 'x' } : { ok: true }, n === 1 ? 500 : 200), ai: slowly(10000, 9, ORG) }); await AI.capsLoad(); calls.length = 0; AI.jobDrop('s1'); await k.adv(5000); const r = run(JOB()); await k.adv(60000); assert.deepStrictEqual(kinds().filter((x) => x !== 'POST'), ['DELETE', 'PUT', 'ai'], '새로 맡긴 것은 그대로 둔다'); await k.adv(60000); assert.ok(r.v);
+}));
 
 (async () => {
   let bad = 0, n = 0;

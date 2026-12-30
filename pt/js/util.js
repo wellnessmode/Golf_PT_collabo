@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
-  NG.VER = '2.2.2';
+  NG.VER = '2.2.3';
   var U = NG.U = {};
 
   U.esc = function (s) {
@@ -11,6 +11,7 @@
     });
   };
   U.uid = function (p) { return (p || '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
+  U.hash = function (t) { var h = 2166136261; for (var i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36) + t.length.toString(36); };   // 글이 달라졌는지 견주는 짧은 표식
   U.pad = function (n) { return (n < 10 ? '0' : '') + n; };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   U.ymd = function (d) { d = new Date(d); return d.getFullYear() + '-' + U.pad(d.getMonth() + 1) + '-' + U.pad(d.getDate()); };
@@ -166,5 +167,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
-  NG.F = NG.F || {}; NG.F.util = '2.2.2';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.util = '2.2.3';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

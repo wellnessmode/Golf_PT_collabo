@@ -197,5 +197,5 @@
     month: async function (ym) { var r = await req('GET', '?log=' + ym); return r.ok && Array.isArray(r.j.log) ? r.j.log : null; }   // 그 달에 달라진 횟수. 못 읽으면 null
   };
   try { g.addEventListener('online', function () { if (S.ready && !M.live()) sync().then(function () { if (q.length) flush(); }); }); } catch (e) { }   // 자료를 되살리는 동안(S.ready 전)에는 저장소의 값을 읽지 않는다
-  NG.F = NG.F || {}; NG.F.count = '2.2.2';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.count = '2.2.3';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

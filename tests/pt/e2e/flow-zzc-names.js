@@ -31,7 +31,7 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
 
   step('새 판의 안내: 일지를 저절로 확인하는 것과 이름을 기억하는 것');
   await t.wait(() => window.NG.AI.lookV() && window.NG.AI.wordsV(), null, 8000, '서버에 두 길이 있는 것을 안다'); await t.go('#/members'); await t.go('#/home');
-  { const n = await t.text('#news'); ok(/운동 목록에 없는 이름도 앱이 기억합니다/.test(n) && /동의 문구가 6판으로 바뀌었습니다.*이름을 뺀 받아쓴 글과 일지를 30일 동안/.test(n), '첫 화면의 안내', n); await t.shot('0-news'); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await t.page.evaluate(() => window.NG.S.set.newsApp), '2.2.2'); }
+  { const n = await t.text('#news'); ok(/운동 목록에 없는 이름도 앱이 기억합니다/.test(n) && /동의 문구가 6판으로 바뀌었습니다.*이름을 뺀 받아쓴 글과 일지를 30일 동안/.test(n), '첫 화면의 안내', n); await t.shot('0-news'); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await t.page.evaluate(() => window.NG.S.set.newsApp), '2.2.3'); }
 
   step('5판으로 서명한 회원: 무엇이 바뀌었는지 묻는다. 다음에 받기로 하면 바로 수업을 시작한다');
   await t.tapStart('m_a'); await t.sheet(/동의 문구가 바뀌었습니다.*6판으로 바뀌었습니다.*이름을 빼고 30일 동안.*새 문구로 동의 받기.*다음에 받고 수업 시작/); await t.shot('1-ask');
@@ -60,7 +60,7 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
 
   step('그 폰의 수업: 받아쓰기와 AI 정리에 그 이름이 함께 나가고, 똑같이 잘못 들려도 맞는 이름의 제안이 된다');
   const m = up.mai.length, z = await lesson(boss); eq([up.mai[m][0], up.mai[m].length > 300, up.mai[m].some((w) => /회원/.test(w))], [NAME, true, false], '받아쓰기 엔진에 알려 준 말');
-  { const o = up.org[up.org.length - 1]; eq([o.known_names.indexOf(NAME) >= 0, o.misheard], [true, [{ heard: SAID, name: NAME }]], 'AI 정리에 알려 준 말'); }
+  { const o = up.org[up.org.length - 1]; eq([o.known_names.indexOf(NAME) >= 0, o.misheard[0], o.misheard.filter((x) => x.name === NAME).length], [true, { heard: SAID, name: NAME }, 1], 'AI 정리에 알려 준 말: 이 센터에서 배운 것이 먼저, 그다음 앱에 넣어 둔 본보기'); }
   eq([(await boss.cards()).map((c) => [c.name, c.need]), (await boss.s(z)).ai2.suspects.length], [[[NAME, true]], 0]); await boss.until(() => rec1(z), 9000, '이 수업도 올라감'); ok(!/정다솜/.test(rec1(z).t), '이름 없이');
 
   step('설정에서 두 가지가 돌고 있는 것이 보인다');

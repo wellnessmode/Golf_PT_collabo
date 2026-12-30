@@ -386,11 +386,150 @@ await sim('Cron: 끊긴 지 10분이 넘었으면 보내지 않는다. 서버가
 await sim('Cron: 알림 서버가 안 되면 다음 분에 다시', async (W) => {
   await W.send('hid', { run: 'b', n: 1 }); await W.to(100); W.push.length = 0; W.reply = () => new Response('', { status: 500 }); await W.cron(); W.reply = null; await W.to(160); await W.cron(); await W.to(220); await W.cron(); assert.deepEqual(W.got(), [['cut', 100], ['cut', 160]]);
 });
-await sim('Cron: 볼 것이 없으면 목록 한 번으로 끝난다. 목록에 깨진 것이 있거나 저장소가 없어도 멈추지 않는다', async (W) => {
-  await W.cron(); await W.to(60); W.B.ops = { a: 0, b: 0, d: 0 }; const done = await W.cron(); assert.deepEqual([done(), W.B.ops], [1, { a: 1, b: 0, d: 0 }]);
+await sim('Cron: 볼 것이 없으면 목록 두 번(끊긴 녹음, 맡겨 둔 정리)으로 끝난다. 목록에 깨진 것이 있거나 저장소가 없어도 멈추지 않는다', async (W) => {
+  await W.cron(); await W.to(60); W.B.ops = { a: 0, b: 0, d: 0 }; const done = await W.cron(); assert.deepEqual([done(), W.B.ops], [1, { a: 2, b: 0, d: 0 }]);
   await W.B.put('__live/open/bad1', '{broken'); await W.B.put('__live/open/bad2', '{}'); await W.B.put('__live/open/bad3', '{"i":0,"dev":"x","run":5}'); await W.send('hid', { run: RUN, n: 1 }); await W.to(160); W.push.length = 0; await W.cron(); assert.deepEqual([W.got(), W.B.keys('__live/open/').length], [[['cut', 160]], 1]);
   for (const env of [{}, undefined, { BUCKET: { list: async () => { throw new Error('down'); } } }]) await W.iso[0].scheduled({}, env, {});
   assert.deepEqual([Object.keys(W.iso[0]).sort(), W.lines().length > 0], [['fetch', 'scheduled'], true]);
+});
+
+// ───────────────────────── 7-1. 알림을 받을 수 없는 화면의 녹음(far): 아이폰의 사파리 ─────────────────────────
+// 녹음하는 사파리(TAB)에는 등록이 없다. 알림은 같은 계정으로 알림을 켜 둔 홈 화면 앱(DEV)이 받는다
+const TAB = 'safari-tab-0123456789', FCUT = { title: '녹음이 멈췄습니다', body: '사파리를 열고 수업 화면의 “녹음 중” 표시를 확인하세요. 마이크 허용을 물으면 허용을 누르세요.' }, FLOST = { title: '녹음이 멈춘 것 같습니다', body: '사파리를 열고 수업 화면의 “녹음 중” 표시를 확인하세요.' }, FBACK = { title: '녹음이 이어지고 있습니다', body: '조금 전 멈췄다고 알려 드린 녹음이 지금은 잘 되고 있습니다.' };
+const far = (name, fn, o) => sim('far: ' + name, async (W) => {
+  if (!(o && o.none)) await W.join('web.push.apple.com', { os: 'ios' });
+  W.q = 0; W.f = (op, f, k) => W.send(op, { dev: TAB, far: 1, run: RUN, ...f }, k); W.rec = (n, f, k) => W.f('beat', { q: ++W.q, n: n || 0, st: 'rec', ...f }, k);
+  W.beats = async (from, to, n) => { for (let s = from; s <= to; s += 10) { await W.to(s); await W.rec(n, {}, W.q % 2); } };   // 신호마다 다른 서버가 받는다
+  await W.clock.run(2000); W.mark(); W.B.ops = { a: 0, b: 0, d: 0 }; await fn(W);
+}, { bare: true, ...o });
+await far('10초마다 신호가 오는 동안은 조용하고, 멎으면 25초 뒤 홈 화면 앱으로 알린다', async (W) => {
+  assert.deepEqual((await W.rec()).json, { ok: 1, sub: true }, '사파리에는 등록이 없어도 지켜본다'); await W.beats(10, 300); assert.deepEqual(W.got(), []);
+  await W.to(330); assert.deepEqual([W.got(), W.push[0].phone, W.push[0].notification, W.push[0].head.topic, W.push[0].head.urgency], [[['lost', 325]], 0, { ...FLOST, navigate: APP + '#far', tag: 'far-' + RUN, lang: 'ko' }, 'rec-' + RUN, 'high']);
+  await W.to(900); assert.equal(W.push.length, 1, '말없이 사라진 채면 한 번뿐(더 알리는 것은 Cron)');
+  W.mark(); W.q = 0; for (let s = 0; s <= 40; s += 10) { await W.to(s); await W.rec(0, { run: 'fin' }); } await W.f('end', { run: 'fin' }); await W.to(200); assert.deepEqual(W.got(), [], '수업을 끝냈으면 조용하다');
+});
+await far('마이크가 끊겼다는 말이 오면 6초 뒤와 27초 뒤. 이어졌다고 하면 그것도 한 번 알린다', async (W) => {
+  await W.beats(0, 20); await W.to(25); await W.f('hid', { n: 1, why: 'mute' }); await W.to(30); await W.f('beat', { q: 9, n: 1, st: 'mute' }); await W.to(33); assert.deepEqual([W.got(), W.push[0].notification], [[['cut', 31]], { ...FCUT, navigate: APP + '#far', tag: 'far-' + RUN, lang: 'ko' }]);
+  await W.to(40); await W.f('back', { n: 1 }); await W.to(41); assert.deepEqual([W.got()[1], W.push[1].notification], [['again', 40], { ...FBACK, navigate: APP + '#/', tag: 'far-' + RUN, lang: 'ko' }], '이어졌다는 말은 앱의 첫 화면으로');
+  await W.beats(42, 82, 1); await W.f('back', { n: 1 }); await W.to(88); assert.equal(W.push.length, 2, '같은 알림에 이어졌다는 말은 한 번만'); await W.f('end'); await W.to(200); assert.equal(W.push.length, 2);
+  W.mark(); W.q = 0; await W.rec(0, { run: 'b' }); await W.to(3); await W.f('hid', { run: 'b', n: 1, why: 'mute' }); await W.to(7); await W.f('back', { run: 'b', n: 1 }); await W.to(8); await W.f('end', { run: 'b' }); await W.to(60); assert.deepEqual(W.got(), [], '알리기 전에 이어졌으면 아무 말도 하지 않는다');
+  // 화면이 닫힐 때 보낸 말(hide)도 같다. 끝난 녹음에는 이어졌다고 하지 않는다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'c' }); await W.to(4); await W.f('hid', { run: 'c', n: 1, why: 'hide' }); await W.to(35); assert.deepEqual(W.got(), [['cut', 10], ['cut', 31]]); await W.f('end', { run: 'c' }); await W.to(37); await W.f('back', { run: 'c', n: 1 }); await W.to(120); assert.equal(W.push.length, 2);
+});
+await far('인터넷이 잠깐 끊겨 헛알림이 갔으면, 신호가 다시 닿을 때 이어지고 있다고 알린다', async (W) => {
+  await W.beats(0, 50); await W.to(100); await W.rec(); await W.f('back', { n: 0 }); await W.beats(110, 150); await W.f('end'); await W.to(300); assert.deepEqual(W.got(), [['lost', 75], ['again', 100]]);
+  W.mark(); W.q = 0; for (let s = 0; s <= 700; s += 50) { await W.to(s); await W.rec(0, { run: 'weak' }); if (s) await W.f('back', { run: 'weak', n: 0 }); } await W.f('end', { run: 'weak' }); await W.to(900); assert.deepEqual(W.got(), [25, 75, 125, 175, 225, 275, 475, 675].flatMap((s) => [['lost', s], ['again', s + 25]]), '몹시 약한 인터넷: 여섯 번 뒤로는 3분에 한 번, 이어졌다는 말도 알림마다 한 번');
+});
+await far('이어지고 있다고 알린 바로 뒤에 정말 멈췄으면 그것도 알린다', async (W) => {
+  await W.beats(0, 300); await W.to(340); await W.rec(); await W.f('back', { n: 0 }); await W.beats(350, 380); await W.to(1200); assert.deepEqual(W.got(), [['lost', 325], ['again', 340], ['lost', 405]]);
+  W.mark(); W.q = 0; await W.rec(0, { run: 'b' }); await W.to(3); await W.f('hid', { run: 'b', n: 1, why: 'mute' }); await W.to(35); await W.f('back', { run: 'b', n: 1 }); await W.to(40); await W.rec(1, { run: 'b' }); await W.to(900); assert.deepEqual(W.got(), [['cut', 9], ['cut', 30], ['again', 35], ['lost', 65]]);
+  // 앞 끊김이 이어졌다는 말이 늦게 왔는데 그사이 다시 끊겼다: 이어지고 있다고 하지 않는다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'd' }); await W.to(3); await W.f('hid', { run: 'd', n: 1, why: 'mute' }); await W.to(15); await W.f('hid', { run: 'd', n: 2, why: 'mute' }); await W.f('back', { run: 'd', n: 1 }); await W.to(20); assert.deepEqual(W.got(), [['cut', 9]]); await W.to(25); await W.f('back', { run: 'd', n: 2 }); await W.to(26); assert.deepEqual(W.got().slice(-1), [['again', 25]]); await W.f('end', { run: 'd' }); await W.to(300);
+  // 알린 뒤로 녹음이 이어진 적이 없으면(소리가 끊긴 채 신호만 닿음) 또 알리지 않는다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'e' }); await W.to(40); await W.rec(0, { run: 'e', st: 'mute' }); await W.to(150); assert.deepEqual(W.got(), [['lost', 25]]);
+  // far 가 아닌 녹음은 전과 같이 3분을 띄운다(이어졌다고 알리지 않으므로)
+  W.mark(); for (let s = 0; s <= 100; s += 50) { await W.to(s); await W.send('beat', { run: 'c', q: 1, n: 0, st: 'rec' }); } await W.to(400); assert.deepEqual(W.got(), [['lost', 25]]);
+});
+await far('이어지고 있다고 알리는 데 오래 걸려도, 그사이 온 신호는 제때 지켜본다', async (W) => {
+  // 신호 하나가 사라진 것(82)은 기다려 주고, 정말 멎으면(132) 알린다
+  await W.beats(0, 20); await W.to(60); W.reply = hang; await W.f('back', { n: 0 }); await W.beats(62, 72); await W.to(80); W.reply = null; await W.beats(92, 132); await W.to(400); assert.deepEqual(W.got().filter((x) => x[0] !== 'again'), [['lost', 45], ['lost', 157]]); assert.ok(W.got().some((x) => x[0] === 'again'));
+});
+await far('알림 서버가 잠깐 거절하면 한 번 더 해 본다. 시간이 모자라면 하지 않는다', async (W) => {
+  W.reply = (rec, n) => new Response('', { status: n === 1 ? 503 : 201 }); await W.rec(); await W.to(300); assert.deepEqual(W.got(), [['lost', 25], ['lost', 26.5]]); await W.f('end');
+  await W.to(330); W.mark(); W.q = 0; W.reply = () => new Response('', { status: 503 }); await W.rec(0, { run: 'b' }); await W.to(300); assert.deepEqual(W.got(), [['lost', 25], ['lost', 26.5]], '두 번까지'); await W.f('end', { run: 'b' });
+  await W.to(330); W.mark(); W.q = 0; W.reply = () => new Promise((r) => { setTimeout(() => r(new Response('', { status: 503 })), 2000); }); await W.rec(0, { run: 'c' }); await W.to(300); assert.deepEqual(W.got(), [['lost', 25]]); await W.f('end', { run: 'c' });
+  await W.to(330); W.mark(); W.q = 0; W.reply = () => new Response('', { status: 400 }); await W.rec(0, { run: 'd' }); await W.to(300); assert.deepEqual(W.got(), [['lost', 25]], '다시 해도 소용없는 답'); await W.f('end', { run: 'd' }); W.reply = null;
+  // 다시 보내기 전에 수업이 끝났거나, 신호가 다시 닿았거나, 끊겼다는 말이 왔으면 보내지 않는다(끊겼다는 말은 제 길로 알린다)
+  const n = {}; for (const [run, op, f, more] of [['e', 'end', {}, []], ['f', 'beat', { q: 2, n: 0, st: 'rec' }, [['lost', 51]]], ['g', 'hid', { n: 1, why: 'mute' }, [['cut', 32], ['cut', 53]]]]) {
+    await W.to(330); W.mark(); W.q = 0; n[run] = 0; W.reply = () => new Response('', { status: ++n[run] === 1 ? 503 : 201 }); await W.rec(0, { run }); await W.to(26); await W.f(op, { run, ...f }); await W.to(300); assert.deepEqual(W.got(), [['lost', 25], ...more], run); await W.f('end', { run });
+  }
+  // 이어지고 있다는 말도 한 번 더. 그사이 끝났거나 또 끊겼으면 하지 않고, 두 번까지이며, 다시 해도 소용없는 답이면 그만둔다
+  for (const [run, st, op, f, want] of [['h', [503, 201], '', 0, 2], ['i', [503, 503, 201], '', 0, 2], ['j', [400, 201], '', 0, 1], ['k', [503, 201], 'end', {}, 1], ['l', [503, 201], 'hid', { n: 2, why: 'mute' }, 1], ['m', [0, 201], '', 0, 2], ['o', [429, 201], '', 0, 2]]) {
+    await W.to(330); W.mark(); W.q = 0; W.reply = null; await W.rec(0, { run }); await W.to(3); await W.f('hid', { run, n: 1, why: 'mute' }); await W.to(12); let k = 0; W.reply = (rec, i) => { if (W.push[i - 1].kind !== 'again') return new Response('', { status: 201 }); const s = st[k++]; if (!s) throw new TypeError('down'); return new Response('', { status: s }); };
+    await W.f('back', { run, n: 1 }); await W.to(12.6); if (op) await W.f(op, { run, ...f }); await W.to(18); if (op !== 'end') { await W.f('back', { run, n: 2 }); await W.to(19); await W.f('end', { run }); }
+    await W.to(300); assert.deepEqual(W.got().filter((x) => x[0] === 'again'), [['again', 12], ['again', 13.5]].slice(0, want), run);
+  }
+  W.reply = null;
+});
+await far('끊겼다는 말이 오다가 사라졌으면, 끊긴 채라는 다음 신호를 그 말로 본다', async (W) => {
+  const mute = (n, f, k) => W.f('beat', { q: ++W.q, n, st: 'mute', ...f }, k);
+  await W.beats(0, 20); for (const s of [30, 40, 50, 60, 70]) { await W.to(s); await mute(1, {}, W.q % 2); } assert.deepEqual([W.got(), W.push[0].notification.title], [[['cut', 36], ['cut', 57]], FCUT.title]); assert.equal(Math.round((W.B._store.get(W.dir() + 'h1').uploaded - W.zero) / 1000), 30, '끊긴 때는 처음 안 때 그대로 둔다'); await W.to(71); await W.f('back', { n: 1 }); await W.to(72); assert.deepEqual(W.got().slice(2), [['again', 71]]); await W.f('end'); await W.to(200);
+  // 늦게라도 그 말이 오면 겹쳐 알리지 않는다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'b' }); await W.to(10); await mute(1, { run: 'b' }); await W.to(11); await W.f('hid', { run: 'b', n: 1, why: 'mute' }, 1); await W.to(20); await mute(1, { run: 'b' }); await W.to(41); assert.deepEqual(W.got(), [['cut', 16], ['cut', 37]]); await W.f('end', { run: 'b' }); await W.to(120);
+  // 번호가 없거나(끊긴 적 없음), 이어졌다고 한 번호거나, 앞 번호거나, 끝난 녹음이면 아니다: 소리가 막 작아졌을 때의 신호다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'c' }); await W.to(5); await mute(0, { run: 'c' }); await W.to(20); await W.f('back', { run: 'c', n: 1 }); await W.to(25); await mute(1, { run: 'c' }); await W.to(40); await W.f('hid', { run: 'c', n: 2, why: 'mute' }); await W.to(41); await mute(1, { run: 'c' }); await W.to(47); assert.deepEqual(W.got(), [['cut', 46]]); await W.f('back', { run: 'c', n: 2 }); await W.to(50); await W.f('end', { run: 'c' }); await W.to(51); await mute(3, { run: 'c' }); await W.to(150); assert.deepEqual([W.got(), W.B.keys('__live/r/').filter((k) => /\/c\/h/.test(k)).map((k) => k.slice(-2))], [[['cut', 46], ['again', 47]], ['h2']]);
+  W.mark(); W.q = 0; await mute(0, { run: 'h' }); await W.to(10); await W.rec(0, { run: 'h' }); await W.to(20); await W.rec(1, { run: 'h' }); await W.to(30); await W.f('end', { run: 'h' }); await W.to(120); assert.deepEqual(W.got(), [], '끊겼다는 말과 이어졌다는 말이 모두 사라졌어도, 지금 녹음 중이면 조용하다');
+  // 6초 안에 이어지면 조용하다. Cron 도 이 녹음을 이어서 본다. 홈 화면 앱과 갤럭시의 녹음도 같다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'd' }); await W.to(10); await mute(1, { run: 'd' }); await W.to(14); await W.f('back', { run: 'd', n: 1 }); await W.to(20); await W.f('end', { run: 'd' }); await W.to(100); assert.deepEqual(W.got(), []);
+  W.mark(); await W.send('beat', { run: 'e', q: 1, n: 0, st: 'rec' }); await W.to(10); await W.send('beat', { run: 'e', q: 2, n: 1, st: 'mute' }); await W.to(60); await W.cron(); await W.to(90); await W.cron(1); assert.deepEqual([W.got(), W.push[0].notification.title, W.push[0].notification.navigate], [[['cut', 16], ['cut', 37], ['cut', 90]], CUT.title, APP + '#rec']); await W.send('end', { run: 'e' });
+  // 저장소의 목록이 잠깐 안 됐으면 다음 신호에서
+  W.mark(); W.q = 0; await W.rec(0, { run: 'f' }); await W.to(10); W.B.fail = (what, key) => (what === 'list' && /\/f\/$/.test(String(key && key.prefix || key)) && W.s() < 15 ? 'down' : ''); await mute(1, { run: 'f' }); await W.to(20); W.B.fail = null; await mute(1, { run: 'f' }); await W.to(30); assert.deepEqual(W.got(), [['cut', 26]]); await W.f('end', { run: 'f' });
+});
+await far('쓰고 있는 등록은 앱을 열지 않아도 지워지지 않게 한 달마다 새로 적는다. 컴퓨터와 요청 알림의 등록은 그대로 둔다', async (W) => {
+  await W.join('fcm.googleapis.com', { dev: 'office-pc-0123456789', os: 'pc' }); const keys = W.B.keys('__live/sub/'), age = (d) => { for (const k of keys) W.B._store.get(k).uploaded = new Date(W.clock.now() - d * 86400000); }, days = () => keys.map((k) => Math.floor((W.clock.now() - W.B._store.get(k).uploaded) / 86400000)), was = keys.map((k) => W.B.json(k)); await W.clock.run(1500);
+  age(29); await W.f('far', { run: undefined }); assert.deepEqual(days(), [29, 29]); age(31); await W.f('far', { run: undefined }); assert.deepEqual(days(), keys.map((k) => /office-pc/.test(k) ? 31 : 0)); assert.deepEqual(keys.map((k) => W.B.json(k)), was, '내용은 그대로');
+  // 읽은 뒤에 앱이 새로 적었으면 옛 것으로 덮지 않는다
+  await W.clock.run(1500); age(31); const k0 = keys.find((k) => !/office-pc/.test(k)), get = W.env.BUCKET.get; W.env.BUCKET.get = async function (k) { const o = await get.apply(this, arguments); if (k === k0) { W.B._store.set(k0, { ...W.B._store.get(k0), etag: 'new', buf: new TextEncoder().encode(JSON.stringify({ ...was[keys.indexOf(k0)], app: 'new' })) }); } return o; };
+  await W.f('far', { run: undefined }); W.env.BUCKET.get = get; assert.equal(W.B.json(k0).app, 'new');
+});
+await far('같은 폰에 다른 선생님이 로그인하면 앞사람의 등록은 지운다', async (W) => {
+  const all = [...newSource().match(/const PT_USERS = \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]), mine = W.tok; await W.join('fcm.googleapis.com', { dev: 'second-phone-01234567' }); await W.clock.run(1500);
+  W.tok = await mintPtToken(W.iso[0], W.env, all[1]); await W.send('sub', { sub: W.phones[0].sub, app: APP, os: 'ios' }); await W.clock.run(1500); assert.deepEqual(W.B.keys('__live/sub/').map((k) => /\/(\d+)-(.{6})/.exec(k).slice(1, 3)), [['0', 'second'], ['1', DEV.slice(0, 6)]]);
+  assert.equal((await W.f('far', { run: undefined }, 1)).json.n, 1); W.tok = mine; assert.equal((await W.f('far', { run: undefined }, 1)).json.n, 1, '앞사람의 다른 폰은 그대로');
+});
+await far('알림을 켠 폰이 없으면 아무것도 적지 않고 그렇다고 답한다. 켜면 다음 신호부터 지켜본다', async (W) => {
+  const a = await W.f('far', { run: undefined }); assert.deepEqual(a.json, { ok: 1, n: 0, last: null }); assert.deepEqual((await W.rec()).json, { ok: 1, sub: false }); await W.f('hid', { n: 1 }); await W.f('back', { n: 1 }); await W.f('end'); await W.to(40); assert.deepEqual([W.B.keys('__live/'), W.push.length], [[], 0]);
+  assert.deepEqual((await W.f('test', { run: undefined, wait: 0 })).json, { ok: 0, st: 0, sub: false });
+  assert.equal((await W.rec(1, { run: 'two' }, 1)).json.sub, false); await W.join('web.push.apple.com', { os: 'ios' }, 1); await W.to(48); assert.equal((await W.rec(1, { run: 'two' }, 1)).json.sub, true, '등록을 받은 서버는 바로'); await W.to(110); assert.equal((await W.rec(1, { run: 'two' }, 0)).json.sub, true, '다른 서버도 1분 안에'); await W.f('end', { run: 'two' });
+  assert.equal((await W.rec(0, { run: 'four' }, 1)).json.sub, true); await W.f('end', { run: 'four' }, 1); await W.send('unsub', {}, 1); await W.to(115); assert.equal((await W.rec(0, { run: 'three' }, 1)).json.sub, false); await W.to(190); assert.equal((await W.rec(0, { run: 'three' }, 0)).json.sub, false);
+}, { none: true });
+await far('이 계정의 폰 모두에 보낸다. 컴퓨터와 다른 사람의 폰은 아니다. 한 대라도 받으면 된다', async (W) => {
+  const all = [...newSource().match(/const PT_USERS = \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  await W.join('fcm.googleapis.com', { dev: 'second-phone-01234567', app: APP2 }); await W.join('fcm.googleapis.com', { dev: 'office-pc-0123456789', os: 'pc' }); const mine = W.tok; await W.clock.run(1500); W.tok = await mintPtToken(W.iso[0], W.env, all[1]); await W.join('web.push.apple.com', { dev: 'other-phone-01234567', os: 'ios' }); W.tok = mine;
+  // 번호가 이 계정의 번호로 시작하는 다른 계정(1과 10)의 폰도 아니다
+  const k0 = W.B.keys('__live/sub/')[0], i0 = /sub\/(\d+)-/.exec(k0)[1]; await W.env.BUCKET.put('__live/sub/' + i0 + '0-tenth-phone-012345678', JSON.stringify({ ...W.B.json(k0), os: 'ios', ep: 'https://web.push.apple.com/tenth' }));
+  // 같은 폰(같은 연결)이 두 번 적혀 있으면 한 번만
+  await W.send('sub', { sub: W.phones[0].sub, app: APP, os: 'ios', dev: 'same-phone-old-01234' }); await W.clock.run(1500); W.mark();
+  assert.equal((await W.f('far', { run: undefined })).json.n, 2); await W.rec(); await W.to(30); assert.deepEqual(W.push.map((p) => [p.phone, Math.floor(p.s), p.notification.navigate]).sort(), [[0, 25, APP + '#far'], [1, 25, APP2 + '#far']]);
+  W.mark(); W.reply = (rec) => new Response('', { status: rec.url === W.phones[0].endpoint ? 410 : 201 }); await W.f('hid', { run: 'x', n: 1 }); await W.to(20); assert.deepEqual(W.got().map((x) => Math.floor(x[1])), [6, 6], '한 대가 받았으면 다시 보내지 않는다'); await W.to(40); assert.equal((await W.f('far', { run: undefined }, 1)).json.n, 1, '사라진 연결은 지운다. 같은 폰의 옛 등록도 다음 알림에서'); await W.f('end', { run: 'x' });
+  W.reply = null; await W.to(60); await W.join('web.push.apple.com', { os: 'ios' }); await W.clock.run(2000); W.mark(); W.reply = () => new Response('', { status: 503 }); await W.f('hid', { run: 'y', n: 1 }); await W.to(12); assert.deepEqual(W.got().map((x) => Math.floor(x[1])), [6, 6, 10, 10], '모두 잠깐 실패했으면 다시 보낸다'); await W.f('end', { run: 'y' });
+  await W.to(30); W.mark(); const head = W.phones[W.phones.length - 1].endpoint; W.reply = (rec) => new Response('', { status: rec.url === head ? 503 : 201 }); await W.f('hid', { run: 'z', n: 1 }); await W.to(20); assert.equal(W.push.length, 2, '한 대만 잠깐 실패했으면 받은 폰에 또 보내지 않는다'); await W.f('end', { run: 'z' });
+  await W.to(40); W.mark(); W.reply = (rec) => new Response('', { status: rec.url === head ? 410 : 503 }); await W.f('hid', { run: 'w', n: 1 }); await W.to(12); assert.deepEqual(W.got().map((x) => Math.floor(x[1])), [6, 6, 10], '사라진 연결은 빼고, 잠깐 실패한 폰에는 다시 보낸다'); await W.f('end', { run: 'w' });
+});
+await far('시험 알림: 켜 둔 폰으로 간다. 마지막 결과를 far 로 물어 안다', async (W) => {
+  assert.deepEqual((await W.f('test', { run: undefined, wait: 0 })).json, { ok: 1, st: 201 }); assert.deepEqual(W.push[0].notification, { title: '시험 알림입니다', body: '사파리에서 하는 수업의 녹음이 멈추면 이렇게 알려 드립니다.', navigate: APP + '#/', tag: 'far-test', lang: 'ko' });
+  const at = W.clock.now(); assert.deepEqual((await W.f('far', { run: undefined })).json, { ok: 1, n: 1, last: { st: 201, at, kind: 'test' } });
+  await W.join('fcm.googleapis.com', { dev: 'second-phone-01234567', app: APP2 }); const two = W.B.keys('__live/sub/').map((k) => k.replace('/sub/', '/last/')); assert.equal(two.length, 2); for (const [a, b] of [[at + 1, at + 2], [at + 4, at + 3]]) { await W.clock.run(1100); await W.env.BUCKET.put(two[0], JSON.stringify({ st: 201, at: a, kind: 'cut' })); await W.env.BUCKET.put(two[1], JSON.stringify({ st: 201, at: b, kind: 'lost' })); assert.equal((await W.f('far', { run: undefined })).json.last.at, Math.max(a, b), '가장 최근 것'); }
+  await W.send('unsub', { dev: 'second-phone-01234567' });
+  W.mark(); assert.deepEqual((await W.f('test', { run: undefined, wait: 10 })).json, { ok: 1, n: 1 }); await W.to(9.9); assert.equal(W.push.length, 0); await W.to(11); assert.deepEqual(W.got(), [['test', 10]]);
+  W.mark(); await W.f('test', { run: undefined, wait: 10 }); await W.to(5); await W.send('unsub'); await W.to(30); assert.deepEqual(W.got(), [], '그 사이에 껐으면 보내지 않는다');
+});
+await far('Cron: 끊긴 채면 모두 세 번까지. 이어졌거나 끝났으면 보내지 않는다. 잘 되는 녹음은 건드리지 않는다', async (W) => {
+  const cron = async (from, to) => { for (let s = from; s <= to; s += 60) { await W.to(s); await W.cron(s / 60 % 2); } };
+  await W.rec(); await W.to(5); const [open] = W.B.keys('__live/open/'); assert.deepEqual(W.B.json(open), { i: W.B.json(open).i, dev: TAB, run: RUN, far: 1 }, '첫 신호부터 적어 둔다');
+  await W.beats(10, 170); await W.cron(); assert.deepEqual([W.got(), W.B.keys('__live/open/').length], [[], 1]); await cron(240, 900); assert.deepEqual(W.got(), [['lost', 195], ['lost', 240], ['lost', 300]]); assert.deepEqual(W.B.keys('__live/open/'), []);
+  await W.rec(); await W.f('back', { n: 0 }); await W.to(905); assert.equal(W.B.keys('__live/open/').length, 1, '다시 이어지면 다시 지켜본다'); await W.f('end'); await W.to(960); await W.cron();
+  W.mark(); W.q = 0; await W.rec(0, { run: 'b' }); await W.to(30); await cron(120, 120); assert.deepEqual(W.got(), [['lost', 25], ['lost', 120]]); await W.to(130); await W.rec(0, { run: 'b' }); await W.f('back', { run: 'b', n: 0 }); await W.to(140); await W.rec(0, { run: 'b' }); await W.to(142); await W.f('end', { run: 'b' }); await cron(180, 400); assert.deepEqual(W.got().slice(2), [['again', 130]]); assert.deepEqual(W.B.keys('__live/open/'), []);
+  // 신호를 지켜보던 서버가 도중에 사라졌다: Cron 이 첫 알림을 보낸다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'c' }); await W.to(26); W.B.keys('__live/r/').filter((k) => /\/c\/lost-/.test(k)).forEach((k) => W.B._store.delete(k)); W.B._store.get(W.B.keys('__live/open/')[0]).uploaded = new Date(W.zero); W.push.length = 0; await cron(60, 400); assert.deepEqual(W.got(), [['lost', 60], ['lost', 120], ['lost', 180]]);
+  // 처음에 적어 두지 못했어도(저장소가 말썽) 알린 뒤에는 이어서 지켜본다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'e' }); W.B.keys('__live/open/').forEach((k) => W.B._store.delete(k)); await cron(60, 240); assert.deepEqual(W.got(), [['lost', 25], ['lost', 120], ['lost', 180]]);
+  // 자꾸 끊기는 인터넷: 여섯 번을 넘게 알렸고 앞서 알린 지 3분이 안 되었으면 Cron 도 기다린다
+  W.mark(); W.q = 0; for (let s = 0; s <= 300; s += 50) { await W.to(s); await W.rec(0, { run: 'f' }); if (s) await W.f('back', { run: 'f', n: 0 }); } W.push.length = 0; await cron(360, 900); assert.deepEqual(W.got(), [['lost', 480], ['lost', 540], ['lost', 600]]);
+  // 한참 전에 멎은 채 끝났다는 말이 오지 않은 것(Cron 을 나중에 건 때): 뒤늦게 알리지 않고 지운다
+  W.mark(); W.q = 0; await W.rec(0, { run: 'g' }); await W.to(1500); await W.cron(); assert.deepEqual([W.got(), W.B.keys('__live/open/')], [[['lost', 25]], []]);
+  // 막 켠 녹음: 여기에만 적히고 상태는 아직 없다
+  W.mark(); const mark = '__live/open/' + 'n'.repeat(24); W.B._store.set(mark, { ...W.B._store.values().next().value }); W.B._store.delete(mark); await W.env.BUCKET.put(mark, JSON.stringify({ i: 0, dev: TAB, run: 'new', far: 1 })); await W.cron(); assert.deepEqual([W.got(), W.B.keys('__live/open/')], [[], [mark]]); W.B._store.delete(mark);
+  // 끊겼다는 말(hid)이 온 것은 전과 같은 길로
+  W.mark(); W.q = 0; await W.rec(0, { run: 'd' }); await W.to(3); await W.f('hid', { run: 'd', n: 1 }); await W.to(40); await cron(60, 400); assert.deepEqual([W.got(), W.push[2].notification.title], [[['cut', 9], ['cut', 30], ['cut', 120]], FCUT.title]);
+});
+await far('저장소가 말썽이어도 헛되이 멈추지 않는다. 받을 폰을 찾지 못했으면 있는 것으로 보고 지켜본다', async (W) => {
+  W.B.fail = (what, key) => (what === 'list' && /__live\/sub/.test(String(key && key.prefix || key)) && W.s() < 5 ? 'down' : ''); const r = await W.rec(); await W.to(6); assert.deepEqual(r.json, { ok: 1, sub: true }); await W.to(40); assert.deepEqual(W.got(), [['lost', 25]]);
+  W.B.fail = null; W.mark(); let n = 0; W.reply = () => (++n === 1 ? new Response('', { status: 500 }) : new Response('', { status: 201 })); await W.f('hid', { run: 'b', n: 1 }); await W.to(60); assert.deepEqual(W.got(), [['cut', 6], ['cut', 10], ['cut', 27]]); await W.f('end', { run: 'b' });
+});
+await sim('far 가 아닌 녹음은 전과 같이 그 폰으로만 알린다', async (W) => {
+  await W.join('web.push.apple.com', { dev: 'icon-app-0123456789a', os: 'ios' }); await W.to(3); W.mark(); await W.send('beat', { run: RUN, q: 1, n: 0, st: 'rec' }); await W.to(100); assert.deepEqual([W.push.map((p) => [p.phone, p.kind, p.s]), W.B.keys('__live/open/')], [[[0, 'lost', 25]], []]);
+  W.mark(); assert.deepEqual((await W.send('beat', { run: RUN, q: 1, n: 0, st: 'rec', dev: TAB })).json, { ok: 1, sub: false }, '옛 앱의 사파리'); await W.send('back', { run: RUN, n: 1 }); await W.to(20); await W.send('end', { run: RUN }); assert.deepEqual(W.got(), [], '이어졌다는 알림은 far 에만');
 });
 
 // ───────────────────────── 8. 지난 것 지우기 ─────────────────────────
@@ -434,7 +573,7 @@ await sim('골프 앱의 길은 그대로: 목록·올리기·받기·지우기�
   const H = { 'X-API-Key': KEY }, k = 'bay1/tm_bay1_1766800000_scene.mp4', body = new Uint8Array(3000).fill(5), strip = (r) => { const h = { ...r.headers }; delete h.etag; return { ...r, headers: h, text: r.text.replace(/"etag":"[^"]*"/g, ''), json: 0, logs: r.logs.map((x) => { const c = { ...x }; delete c.t; delete c.ms; return c; }) }; };
   for (const [m, p, h, b] of [['GET', '/__list', H], ['PUT', '/' + encodeURIComponent(k), { ...H, 'Content-Type': 'video/mp4' }, body], ['HEAD', '/' + k, {}], ['GET', '/' + k, { Range: 'bytes=0-99' }], ['GET', '/' + k, {}], ['GET', '/__list', H], ['DELETE', '/' + k, H], ['GET', '/' + k, {}],
     ['POST', '/stt', H, ''], ['POST', '/db', H, '{}'], ['GET', '/r/__ping', {}], ['OPTIONS', '/' + k, {}], ['DELETE', '/__meta/x', H], ['PUT', '/nope.txt', { ...H, 'Content-Type': 'text/plain' }, 'x'], ['GET', '/nope', {}]]) assert.deepEqual(strip(await get(W.iso[0], W.env, m, p, h, b)), strip(await get(old, was, m, p, h, b)), m + ' ' + p);
-  const v = await get(W.iso[0], W.env, 'GET', '/__ver'); assert.deepEqual(v.json.push, { v: 1 });
+  const v = await get(W.iso[0], W.env, 'GET', '/__ver'); assert.deepEqual(v.json.push, { v: 2 });
 });
 
 // ───────────────────────── 10. 대표에게 온 요청 알리기(own) ─────────────────────────
@@ -476,6 +615,14 @@ await boss('own: 등록과 시험은 대표 계정만 된다. 지우기는 그 �
   await W.clock.run(1500); await W.join('web.push.apple.com', { t: W.who.admin, dev: B1 }); assert.deepEqual((await W.send('unsub', { own: 1, t: W.who.kim, dev: B1 })).json, { ok: 1 }, '대표가 잠깐 로그인했던 선생님 폰'); assert.deepEqual([W.B.keys('__live/sub/').length, ownKeys(W)], [1, []]);
   for (const own of [true, '1', 2, {}]) { await W.clock.run(1500); await W.join('web.push.apple.com', { t: W.who.kim, own }); } assert.equal(ownKeys(W).length, 0);
   assert.deepEqual(W.lines().filter((l) => /^own/.test(l.op)).map((l) => l.op.slice(4) + l.st).join(), 'sub200,sub403,test403,sub403,test403,unsub200', '로그에 요청 알림의 일이라고 남는다');
+});
+await boss('대표 계정으로 사파리에서 하는 수업은 요청 알림만 켜 둔 폰으로도 알린다. 다른 선생님의 수업은 아니다', async (W) => {
+  const tab = (t, op, f) => W.send(op, { t, dev: TAB, far: 1, ...f }); W.mark();
+  assert.deepEqual([(await tab(W.who.admin, 'far')).json.n, (await tab(W.who.kim, 'far')).json.n], [1, 0]);
+  for (const t of [W.who.admin, W.who.kim]) await tab(t, 'beat', { run: 'r1', q: 1, n: 0, st: 'rec' }); await W.to(40); assert.deepEqual([W.got(), W.push[0].notification], [[['lost', 25]], { ...FLOST, navigate: APP + '#far', tag: 'far-r1', lang: 'ko' }]);
+  await W.join('web.push.apple.com', { t: W.who.admin, dev: B1, os: 'ios' }); await W.clock.run(61000); W.mark(); const n = (await tab(W.who.admin, 'far')).json.n; await tab(W.who.admin, 'test', { wait: 0 }); assert.equal(W.push.length, n, '켜 둔 등록마다 한 번');
+  // 요청 알림의 등록은 새로 적지 않는다: 적힌 때로 어느 기기의 것이 오래되었는지 가린다
+  const was = new Date(W.clock.now() - 90 * 86400000); W.B._store.get('__live/own/' + B1).uploaded = was; await W.clock.run(61000); assert.equal((await tab(W.who.admin, 'far')).json.n, n); assert.equal(+new Date(W.B._store.get('__live/own/' + B1).uploaded), +was);
 });
 await boss('own test: 요청이 오면 어떻게 보이는지 그대로. 등록이 없으면 없다고 답한다', async (W) => {
   const a = await W.send('test', { own: 1, t: W.who.admin, dev: B1, wait: 0 });
@@ -631,6 +778,14 @@ await sim('50분 수업 한 번에 드는 요청과 저장소 횟수: 무료로 
   const { a, b } = W.B.ops, month = 500; assert.deepEqual(W.got().map((x) => x[1]), [606, 627, 1506, 1527, 2406, 2427]);
   say('   (요청 ' + reqs + ', 쓰기·목록 ' + a + ', 읽기 ' + b + ' → 한 달 수업 500번: 요청 ' + reqs * month + ', 쓰기·목록 ' + a * month + ' / 무료 1,000,000, 읽기 ' + b * month + ' / 무료 10,000,000)');
   assert.ok(reqs <= 310 && a <= 340 && b <= 900, [reqs, a, b].join());   // 읽기: 신호마다 둘(등록 확인, 다시 읽기) + 서버마다 1분에 한 번 계정 확인
+});
+
+await far('50분 수업 한 번에 드는 요청과 저장소 횟수', async (W) => {
+  const go = async (op, f) => { W.reqs = (W.reqs || 0) + 1; await W.f(op, f, W.reqs % 2); };
+  for (let s = 0; s < 3000; s += 10) { await W.to(s); await go('beat', { q: ++W.q, n: 0, st: 'rec' }); } await go('end'); await W.to(3040);
+  const { a, b } = W.B.ops, month = 500; assert.deepEqual(W.got(), []);
+  say('   (far: 요청 ' + W.reqs + ', 쓰기·목록 ' + a + ', 읽기 ' + b + ' → 한 달 수업 500번: 요청 ' + W.reqs * month + ', 쓰기·목록 ' + a * month + ' / 무료 1,000,000, 읽기 ' + b * month + ' / 무료 10,000,000)');
+  assert.ok(W.reqs === 301 && a <= 460 && b <= 900, [W.reqs, a, b].join());
 });
 
 console.log('\n' + (fails ? 'FAILED ' + fails + ' / ' + count : 'all ' + count + ' passed'));

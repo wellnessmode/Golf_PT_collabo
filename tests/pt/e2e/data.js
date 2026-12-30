@@ -16,7 +16,7 @@ const SEG2 = { dur: 8, turns: [
 const SEG3 = { dur: 5, turns: [{ sp: 0, t: '물 한 잔 드시고 마무리 스트레칭까지 하고 가시면 됩니다.' }] };
 const RECAP = '오늘 레그프레스 60킬로로 15개 세 세트 했습니다. 끝까지 힘을 일정하게 준 점이 좋았고 다음에는 발 위치를 조금 더 높게 놓겠습니다.';
 
-const ex = (o) => Object.assign({ name: '', part: '기타', said_as: '', status: 'done', quote: '', seg: 0, confidence: 'high', unit: 'rep', sets: [], well: '', fix: '', cues: [] }, o);
+const ex = (o) => Object.assign({ name: '', part: '기타', said_as: '', alts: [], status: 'done', quote: '', seg: 0, confidence: 'high', unit: 'rep', sets: [], well: '', fix: '', cues: [] }, o);
 const SQUAT = ex({ name: '스쿼트', said_as: '스쿼트', quote: '스쿼트 20킬로로 12개씩 세 세트 갈게요', seg: 1, sets: [{ w: 20, r: 12 }, { w: 20, r: 12 }, { w: 20, r: 12 }],
   well: '앉는 깊이가 지난번보다 깊어졌습니다.', fix: '일어날 때 무릎이 안쪽으로 모이지 않게 합니다.', cues: ['무릎은 발끝 방향으로'] });
 const LUNGE = ex({ name: '런지', said_as: '런지', quote: '런지 맨몸으로 10개씩 두 세트 할게요', seg: 2, sets: [{ w: null, r: 10 }, { w: null, r: 10 }], fix: '상체를 세우고 천천히 내려갑니다.' });

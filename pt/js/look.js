@@ -65,6 +65,16 @@
   }
   function num(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v === true ? 1 : undefined; }
   var NUMS = ['startAt', 'endAt', 'planMin', 'doneAt', 'sttOk', 'sttEmpty', 'emptyRun', 'sttBad', 'sttLost', 'sttCut', 'sttDead', 'gapMs', 'recIssue', 'recCut', 'recMore', 'autoExt', 'micFell', 'aiTry', 'aiAt', 'aiTx', 'aiLate', 'txLate'];
+  // 녹음 중에 생긴 일 [수업 시작부터 몇 초, 종류, 값]. 값은 숫자이거나 정해 둔 말뿐이다: 마이크의 이름 같은 글은 올리지 않는다. 녹음이 끊긴 까닭을 찾는 데 쓴다
+  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'seek', 'wd', 'stop', 'gone'];
+  function evs(s) {
+    return (Array.isArray(s.recLog) ? s.recLog : []).filter(function (x) { return x && EVS.indexOf(x.k) >= 0 && x.t > 0; }).slice(-80).map(function (x) {
+      var v = String(x.v || ''), o = [Math.round((x.t - s.startAt) / 1000), x.k];
+      if (x.k === 'visible' || x.k === 'dead' || x.k === 'seek') v = parseInt(v, 10); else if (x.k === 'stop') v = parseInt(v.slice(4), 10); else if (x.k !== 'gone' && x.k !== 'reacq-fail') v = '';
+      else v = v.replace(/[^A-Za-z_ -]/g, '').slice(0, 40);
+      if (v === 0 || v) o.push(v); return o;
+    });
+  }
   // 건강 내용 기록에 동의하지 않은 회원의 것이면, 받아쓴 글이든 일지든 건강 내용이 든 문장을 뺀다. 문장 부호 없이 길게 적힌 글에서는 그 말의 앞뒤만 뺀다
   var ILL = new RegExp(L.HEALTH_RE.source + '|' + L.SICK_RE.source, 'i'), SICK = new RegExp('[^\n]{0,60}(?:' + ILL.source + ')[^\n]{0,60}', 'gi'), CUT = '(건강 내용은 뺌)';
   function well(v) {
@@ -81,11 +91,13 @@
     NUMS.forEach(function (k) { var v = num(s[k]); if (v !== undefined) n[k] = v; });
     o = {
       v: 1, app: NG.VER, full: full ? 1 : 0, cs: M.consentVer(m), dev: dev(), up: Date.now(), st: s.status, n: n,
-      mic: (s.mics || []).map(micKind), want: s.micWant ? micKind(s.micWant) : undefined, rec: s.recInfo ? { raw: s.recInfo.raw === false ? 0 : 1, rate: num(Number(s.recInfo.rate)) } : undefined,
+      mic: (s.mics || []).map(micKind), want: s.micWant ? micKind(s.micWant) : undefined, ins: Array.isArray(s.micIns) ? s.micIns.slice(0, 3).map(function (x) { return num(Number(x)); }) : undefined, rec: s.recInfo ? { raw: s.recInfo.raw === false ? 0 : 1, rate: num(Number(s.recInfo.rate)) } : undefined,
+      ev: s.recLog ? evs(s) : undefined, holes: s.holes ? s.holes.map(function (x) { return [Math.round((x[0] - s.startAt) / 1000), Math.round((x[1] - s.startAt) / 1000)]; }) : undefined, sig: s.recSig,   // sig: 꺼진 화면에서 서버에 보낸 신호 [닿은 수, 닿지 않은 수]
       snd: (s.snd || []).slice(0, 200),
       tx: tx.map(function (x) { return { q: x.q, at: num(x.at), dur: num(x.dur), eng: x.eng || '', len: String(x.t || '').length }; }),
       ai: { st: s.aiState || '', err: s.aiErr ? String(s.aiErr).slice(0, 200) : undefined, model: a ? a.model : undefined, mode: a ? a.mode : undefined, q: a ? a.q : undefined, at: a ? num(a.at) : undefined, ex: (s.entries || []).filter(function (e) { return e && e.src === 'ai'; }).length, sus: a ? (a.suspects || []).length : undefined },
-      recap: s.recap ? { len: String(s.recap.t || '').length } : undefined
+      recap: s.recap ? { len: String(s.recap.t || '').length } : undefined,
+      mid: NG.Mid ? NG.Mid.count(s) : undefined   // 수업 중간 정리: 물은 횟수, 받지 못한 횟수, 쓴 토큰
     };
     if (!full) return M.hideAll(m, U.clone(o));
     // 건강 내용 기록에 동의하지 않은 회원이면 손으로 적은 건강 메모는 뺀다(AI에 보낼 때와 같다). 나머지 글은 끝에서 문장마다 본다
@@ -98,6 +110,7 @@
       return { name: e.name, part: e.part, unit: e.unit, src: e.src, need: e.need ? 1 : 0, did: L.performed(e) ? 1 : 0, sets: (e.sets || []).map(function (x) { return [x.w == null ? null : x.w, x.r == null ? null : x.r, x.done ? 1 : 0]; }), fb: e.fb, fbEd: e.fbEd ? 1 : undefined, touched: e.touched ? 1 : undefined, ren: e.ren, note: e.note && !sick(e.note) ? e.note : undefined, ai: e.ai };
     });
     if (a) o.ai2 = a;
+    if (s.mid) o.mid = Object.assign({ ex: s.mid.ex, fix: s.mid.fix, w: s.mid.w }, o.mid);
     // 운동 이름을 열쇠로 둔 것은 [이름, 값]으로 푼다: 사람 이름을 빼는 일은 글에만 한다
     o.rej = Object.keys(s.aiNo || {}).filter(function (k) { return s.aiNo[k] !== 2; }).map(function (k) { var h = s.aiNo[k]; return [k, typeof h === 'string' ? h : (h && h.g) || '']; });   // 2 = 이름을 고친 것. 그 카드에 ren 으로 적혀 있다
     o.ask = Object.keys(s.susAsk || {}).map(function (k) { return [k, s.susAsk[k]]; });
@@ -158,10 +171,9 @@
       return Object.assign({}, s, { aiNo: no, entries: (s.entries || []).map(function (e) { return e && Object.assign({}, e, { ai: null }); }) });
     }), people()); apply();
   }
-  function hash(t) { var h = 2166136261; for (var i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36) + t.length.toString(36); }
   async function words() {   // 가장 가까운 이름(ex 의 마지막 칸)만 달라졌으면 다시 올리지 않는다: 이름이 센터 목록에 들어가면 비워지는 칸이다
     for (var i = 0; i < 2; i++) {   // 받은 이름이 엔진에 알려 줄 말에도 들어가므로 한 번 더 볼 수 있다
-      var b = { words: L.sttWords(people()), ex: own.ex, fix: own.fix }, sig = who() + ':' + hash(JSON.stringify([b.words, b.ex.map(function (r) { return r.slice(0, 7); }), b.fix])), v = st.dic && st.dic.v ? '?v=' + encodeURIComponent(st.dic.v) : '';
+      var b = { words: L.sttWords(people()), ex: own.ex, fix: own.fix }, sig = who() + ':' + U.hash(JSON.stringify([b.words, b.ex.map(function (r) { return r.slice(0, 7); }), b.fix])), v = st.dic && st.dic.v ? '?v=' + encodeURIComponent(st.dic.v) : '';
       var put = sig !== st.sig, r = put ? await req('PUT', '/pt-words' + v, JSON.stringify(b)) : i ? null : await req('GET', '/pt-words' + v);
       if (!r) break;
       if (!r.ok) { gone(r); return false; }
@@ -218,6 +230,7 @@
       ['ms', 'peak', 'rms95', 'rms50', 'floor', 'clip', 'act', 'mutedMs', 'hiddenMs'].forEach(function (k) { var v = num(i[k]); if (v !== undefined) o[k] = v; });
       if (i.label) o.mic = micKind(i.label);
       if (r && r.words) o.words = r.words;
+      if (r && r.hint) o.hint = r.hint;
       if (i.raw === false) o.raw = 0;
       s.snd = (s.snd || []).filter(function (x) { return x.q !== o.q; }).concat([o]).slice(-200);
     },
@@ -226,5 +239,5 @@
     _t: { st: function () { return st; }, micKind: micKind, pend: pend, words: words }
   };
   try { g.addEventListener('online', function () { if (S.ready && !M.live() && (st.del.length || fails)) sync(); }); } catch (e) { }
-  NG.F = NG.F || {}; NG.F.look = '2.2.2';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.look = '2.2.3';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

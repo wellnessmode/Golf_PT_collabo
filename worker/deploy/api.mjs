@@ -121,6 +121,16 @@ export function makeWorker(api, account, sleep) {
       return { set, crons: cron && Array.isArray(cron.schedules) ? cron.schedules.map((x) => String(x.cron)).sort() : undefined, sub: sub && sub.subdomain };
     },
 
+    // 예약 전체를 이 목록으로 바꾼다. 몇 번을 보내도 같은 결과라, 답을 못 받았으면 다시 보낸다
+    async setCrons(list) {
+      for (let t = 0; ; t++) {
+        try { await api.once('PUT', S + '/schedules', { json: list.map((cron) => ({ cron })) }); return; } catch (e) {
+          if (!(e instanceof ApiError) || e.sure || t >= 3) throw e;
+          await sleep(e.wait || 2000 * 2 ** t);
+        }
+      }
+    },
+
     // 새 버전을 서비스에 쓰지 않는 상태로 올린다.
     // 답을 못 받았으면 이 실행의 표시(tag)로 찾아본다. 찾지 못해도 다시 보내지 않고 멈춘다. 늦게 나타나면 같은 것이 둘이 되기 때문이다.
     // 다시 보내는 것은 클라우드플레어가 "너무 많아 처리하지 않았다"(429)고 분명히 답했을 때뿐이다.

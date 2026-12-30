@@ -77,6 +77,7 @@ export async function fake(first) {
     if (key === 'GET /workers/scripts/settings') { const v = F.versions[F.versions.length - 1]; return good({ bindings: v.bindings.map(view), placement: v.placement }); }
     if (key === 'GET /workers/scripts/script-settings') return good({ observability: { enabled: true }, logpush: false, ...F.extra });
     if (key === 'GET /workers/scripts/schedules') return good({ schedules: F.crons.map((cron) => ({ cron, created_on: 'x' })) });
+    if (key === 'PUT /workers/scripts/schedules') { const l = JSON.parse(body); if (!Array.isArray(l) || !l.every((x) => typeof x.cron === 'string' && Object.keys(x).length === 1)) return bad(400, 10026, 'bad body'); F.crons = l.map((x) => x.cron); return finish({ schedules: l }); }
     if (key === 'GET /workers/workers') return good({ id: 'w', subdomain: { enabled: true, previews_enabled: true, preview_url_suffix: '-golf-pt-storage.example.workers.dev' } });
     let m = /^GET \/workers\/(scripts|workers)\/versions\/([\w-]+)$/.exec(key);
     if (m) {

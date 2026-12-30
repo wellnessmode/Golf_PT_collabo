@@ -141,7 +141,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   // ---------- 버전·서비스 워커 목록 ----------
   (function () {
     const ver = NG.VER;
-    assert.strictEqual(ver, '2.2.2');
+    assert.strictEqual(ver, '2.2.3');
     const sw = fs.readFileSync(PT + 'sw.js', 'utf8');
     assert(sw.indexOf("var VER = '" + ver + "';") >= 0, 'sw.js VER');
     const core = eval('(function(){ var VER = ' + JSON.stringify(ver) + '; return ' + /var CORE = (\[[\s\S]*?\]);/.exec(sw)[1] + '; })()');
@@ -156,7 +156,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert((html.match(/\?v=[\w.]+/g) || []).every((x) => x === '?v=' + ver), f + ' 에 다른 버전이 남아 있다');
     });
     core.filter((u) => /^(js|css)\//.test(u)).forEach((u) => assert(fs.existsSync(PT + u.split('?')[0]), 'CORE 의 ' + u + ' 파일이 없다'));
-    ok('버전 2.2.2 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
+    ok('버전 2.2.3 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
   })();
 
   // ---------- 설정 기본값 ----------
@@ -767,6 +767,11 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       // 백업에서 되살린 회원의 주소는 지우지 않는다
       seed(); Live.drop(RID); await new Promise((r) => keepSt(r, 20)); assert.deepStrictEqual(dels, []); M.member('v1').rid = ''; await Live.sweep(); assert.deepStrictEqual(dels, ['ptr/' + RID]);
       ok('회원·수업 삭제: 올려 둔 것을 함께 지우고, 다른 수업이 쓰는 사진은 남긴다');
+      { const jobs = [], two = () => { seed(); M.session('v-a').job = 'h1'; M.session('v-b').job = 'h2'; jobs.length = 0; }; NG.AI.jobDrop = (id) => { jobs.push(id); };
+        two(); await M.deleteSession('v-a'); assert.deepStrictEqual(jobs, ['v-a-h1'], '맡긴 일의 이름에는 내용의 표식이 들어 있다');
+        two(); M.withdraw(M.member('v1')); assert.deepStrictEqual([jobs.sort(), M.session('v-a').job], [['v-a-h1', 'v-b-h2'], undefined]);
+        two(); delete M.session('v-b').job; await M.deleteMember('v1'); assert.deepStrictEqual(jobs, ['v-a-h1'], '맡긴 적이 없는 수업은 부르지 않는다'); delete NG.AI.jobDrop; await wait(() => !Live.trashLeft()); }
+      ok('수업·회원 삭제와 동의 철회: 저장 서버에 맡겨 둔 정리도 지운다');
 
       // 동의 철회: 주소가 없는 회원의 사진·영상도 셀 수 있고, 한 번에 지울 수 있다(아직 못 올린 것은 세지 않는다)
       seed(); M.member('v1').rid = ''; M.session('v-b').entries[0].media.push({ k: key('v-b', 'n1'), t: 'p' }); assert.deepStrictEqual([Live.shots('v1'), Live.shots('v2'), Live.shots('none')], [3, 1, 0]);

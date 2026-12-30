@@ -11,7 +11,7 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
   const les = (id, mid, ago, o) => { const s = D.session17(id, mid, now - ago * D.DAY, Object.assign({ no: null, tot: 30, entries: [D.entry17('스쿼트', '하체', [[20, 12]])] }, o)); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너' }; return s; };
   const last = les('s_last', 'm_a', 0.1, { status: 'draft' }); delete last.confirm; last.tx = [];   // 마지막 한 회를 아직 확인하지 않았다
   const rec = les('s_rec', 'm_c', 5), old = les('s_old', 'm_d', 40), rows = {   // 마지막 수업의 차례가 이름의 차례와 반대다
-    settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.2' }),
+    settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }),
     members: [D.member17('m_a', '김회원', { goal: '하체 근력' }), D.member17('m_b', '박회원'), D.member17('m_c', '최회원'), D.member17('m_d', '정회원'), D.member17('m_e', '이회원'), D.member17('m_i', '강회원', { src: 'inbody', ibAt: now, phone: '010-0000-1234' })],
     sessions: [last, old, rec], inbody: [],
     ledger: [D.added('m_a', 10, at), row('p_a', 'm_a', 'prior', -9), D.added('m_b', 30, at), row('p_b', 'm_b', 'prior', -12), D.added('m_c', 20, at), row('p_c', 'm_c', 'prior', -19), D.usedBy(old), D.added('m_d', 10, at), row('p_d', 'm_d', 'prior', -10), D.usedBy(rec)]

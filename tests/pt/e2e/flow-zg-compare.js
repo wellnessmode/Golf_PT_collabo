@@ -16,7 +16,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   const shut = () => page.locator('.sheet-f [data-act="sheetClose"]').click();
   t.okNet.push(['/stt', 502], ['/stt', 501]);
   await t.ctx.addInitScript(() => { window.__wake = 0; Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.__wake++; return { addEventListener() { }, release() { window.__wake--; } }; } } }); });
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.0', newsApp: '2.2.2' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.0', newsApp: '2.2.3' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
 
   step('서버를 올리기 전에는 쓸 수 없다고 말한다');
   await t.go('#/home'); eq(await page.locator('#news').count(), 0, '2.0 의 안내를 본 폰에는, 비교할 수 있는 서버가 올라오기 전까지 안내가 없다');

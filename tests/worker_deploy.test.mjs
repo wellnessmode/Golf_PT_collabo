@@ -217,6 +217,22 @@ await t('back: 코드를 읽을 수 없어도 틀린 기대를 말하지 않는�
   const b = await setup(); assert.equal(await b.cmd('up'), 0); b.F.addVersion({ code: OLD, bindings: binds() }); b.F.deploy([[b.F.versions[2].id, 100]]); b.F.noExact = true; assert.equal(await b.cmd('back', '00000002'), 0, b.F.out); assert.match(b.F.out, /확인 끝: REV \d{10}/); b.F.close();
 });
 
+// ---------- 1분마다 살피는 예약 ----------
+await t('cron: 예약만 바꾼다. 다른 예약과 서비스 중인 버전은 그대로다', async (set) => {
+  const { F, cmd, go } = await set({ code: NEW }), puts = () => F.log.filter((x) => /^PUT/.test(x.key)).length; F.crons = ['0 3 * * *'];
+  assert.equal(await cmd('cron', 'on'), 0, F.out); assert.deepEqual(F.crons.slice().sort(), ['* * * * *', '0 3 * * *']); assert.match(F.out, /예약을 걸었습니다.*다른 예약 1개는 그대로/); assert.deepEqual([F.uploads, F.deploys, puts()], [0, 0, 1]);
+  assert.equal(await cmd('cron', 'on'), 0); assert.match(F.out, /이미 걸려 있습니다/); assert.equal(puts(), 1);
+  assert.equal(await cmd('cron', 'off'), 0); assert.deepEqual(F.crons, ['0 3 * * *']); assert.match(F.out, /예약을 지웠습니다/); assert.equal(await cmd('cron', 'off'), 0); assert.match(F.out, /걸려 있지 않습니다/); assert.equal(puts(), 2);
+  F.log.length = 0; for (const bad of [[], ['ON'], ['on', 'off'], ['on', '--file', 'x.js']]) assert.equal(await cmd('cron', ...bad), 1); assert.equal(await go(['cron']), 1); assert.equal(F.log.length, 0, '클라우드플레어에 가기 전에 멈춘다');
+});
+await t('cron: 답을 못 받으면 다시 보내고, 읽지 못하거나 거절되거나 그 서버가 예약을 받지 못하면 바꾸지 않는다', async (set) => {
+  const { F, cmd } = await set({ code: NEW }); F.crons = []; F.hook = (k, c) => (/^PUT/.test(k) ? (c === 1 ? [503, 0, ''] : c === 2 ? 'cut-after' : null) : null); assert.equal(await cmd('cron', 'on'), 0, F.out); assert.deepEqual(F.crons, ['* * * * *']);
+  F.crons = []; F.hook = (k) => (/^PUT/.test(k) ? [403, 10000, 'Authentication error'] : null); assert.equal(await cmd('cron', 'on'), 1); assert.match(F.out, /이 일을 할 수 없습니다.*Editor/s); assert.deepEqual(F.crons, []);
+  F.hook = (k) => (k === 'GET /workers/scripts/schedules' ? [403, 10000, 'Authentication error'] : null); assert.equal(await cmd('cron', 'on'), 1); assert.match(F.out, /읽지 못했습니다/); assert.deepEqual(F.crons, []);
+  F.hook = (k) => (/^PUT/.test(k) ? { result: {} } : null); assert.equal(await cmd('cron', 'on'), 1); assert.match(F.out, /뜻한 것과 다릅니다/);
+  F.hook = null; F.versions[0].handlers = ['fetch']; assert.equal(await cmd('cron', 'on'), 1); assert.match(F.out, /예약을 받는지 확인하지 못했습니다/); assert.deepEqual(F.crons, []);
+});
+
 // ---------- 읽는 공개 열쇠만 바꾸기 ----------
 const pair = () => createECDH('prime256v1').generateKeys().toString('base64url'), K1 = pair(), K2 = pair(), withPub = (b) => binds().concat({ name: 'PT_LOOK_PUB', ...b });
 await t('pub: 공개 열쇠 하나만 바뀐다. 코드(BUILD 까지)와 다른 설정과 키는 서비스 중인 것 그대로다', async (set) => {
