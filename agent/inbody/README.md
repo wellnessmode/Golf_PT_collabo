@@ -5,7 +5,9 @@
 | 지점 | 보내는 곳 | 설정 파일 |
 |---|---|---|
 | 피티앤골프(3호점) | 피티앤골프 앱 + PT 수업일지 앱 | config.json(골프) + config.pt.json(PT) |
-| 피티샵(1호점) | PT 수업일지 앱 | config.json 하나(config.pt-shop.sample.json 을 복사) |
+| 피티샵(1호점) | PT 수업일지 앱 | config.json 하나 |
+
+설정 파일은 설치할 때 지점을 고르면 저절로 만들어집니다.
 
 PT 수업일지 앱으로 보내는 방법은 아래 "PT 수업일지 앱으로 보내기"에 있습니다.
 
@@ -41,40 +43,31 @@ PT 수업일지 앱으로 보내는 방법은 아래 "PT 수업일지 앱으로 
 - 앱 회원 정보의 연락처와 숫자가 같으면 같은 사람으로 봅니다. 기록 보관 동의 기록은 따로 확인하지 않습니다(2026-12-18 대표님 지시).
 - 대기함으로 가는 것은 넣을 회원을 정할 수 없는 경우뿐입니다. 앱의 회원 연락처를 고치면 다음 측정부터 바로 들어갑니다.
 
-## 설치 — 피티샵(1호점) 공용 PC
+## 처음 설치 (1호점, 3호점 같음)
 
-1. Node.js LTS 설치(https://nodejs.org).
-2. 피티샵 설치 묶음(인바디_자동업로드_피티샵.zip)을 풀어 공용 PC에 둡니다(예: `C:\NationalGym\inbody`).
-   묶음의 config.sample.json 은 PT 앱으로만 보내는 설정입니다.
-   (저장소 폴더를 그대로 쓸 때는 config.pt.sample.json 을 지우고 config.pt-shop.sample.json 을 config.json 으로 복사합니다.)
-3. 인바디_설치_자동시작.bat 더블클릭. config.json 이 생기고, 잠시 뒤 PT앱_인바디_연결코드.txt 가 생깁니다.
-4. CSV 저장 폴더가 `C:\LookinBody120\EMR\CSV` 가 아니면 인바디_중지.bat → config.json 의 watchDir 수정 → 설치 bat 다시 실행.
-5. 그 코드를 피티샵 트레이너 폰의 PT 앱에 넣고, 인바디 1건을 재서 PT 앱에 들어오는지 확인합니다.
+1. Node.js LTS 를 설치합니다(https://nodejs.org).
+2. 이 폴더(agent/inbody) 전체를 공용 PC에 둡니다(예: `C:\NationalGym\inbody`). 압축 파일이면 먼저 풉니다.
+3. 인바디_설치_자동시작.bat 을 더블클릭하고, 1호점이면 1, 3호점이면 3 을 누릅니다.
+   PC를 켤 때마다 창 없이 실행되게 등록하고 바로 켭니다. 켜질 때까지 기다렸다가 결과를 창에 보여 줍니다.
+4. 창에 지점, 보내는 앱, 인바디 폴더, 가장 최근 파일을 읽었는지가 나옵니다. [주의] 줄이 있으면 그 내용을 확인합니다.
+   인바디 폴더가 `C:\LookinBody120\EMR\CSV` 가 아니면 config.json 의 watchDir 을 고치고(경로의 \ 는 \\ 로 두 번) 설치 bat 을 다시 누릅니다.
+5. 메모장에 열린 연결 코드(NGIB1. 로 시작하는 한 줄)를 그 지점 트레이너의 PT 앱에 한 번 넣습니다.
+6. 인바디 1건을 재서 앱에 들어오는지 확인합니다.
 
-## 피티앤골프(3호점) 공용 PC — PT 앱 보내기 추가
+## 새 파일로 바꾸기
 
-이미 설치한 PC 에서:
-1. 인바디_중지.bat 실행(30초 안에 멈춤).
-2. 새 inbody-agent.js, 인바디_설치_자동시작.bat, 인바디_기존자료_올리기.bat, config.pt.sample.json 을 설치 폴더에 덮어씁니다. config.json 과 state.json 은 그대로 둡니다.
-3. 인바디_설치_자동시작.bat 더블클릭. config.pt.json 이 생기고 다시 켜집니다. 골프 앱으로 보내는 것은 전과 같습니다.
-4. PT앱_인바디_연결코드.txt 의 코드를 피티앤골프에서 PT 수업을 하는 트레이너 폰에 넣습니다.
+1. 새 파일을 설치 폴더에 모두 덮어씁니다. 묶음에는 config.json, config.pt.json, state.json 이 없으니 쓰던 설정과 기록은 그대로 남습니다.
+2. 인바디_설치_자동시작.bat 을 더블클릭합니다. 돌고 있던 것을 멈춘 뒤 새것 하나만 켭니다. 먼저 중지를 누르지 않아도 되고, 몇 번을 눌러도 하나만 켜집니다.
+
+PT 앱으로 보내기 전에 설치한 3호점 PC 도 같습니다. config.pt.json 이 생기고, 골프 앱으로 보내는 것은 전과 같습니다.
 이미 처리한 옛 측정은 PT 앱으로 보내지 않습니다. 다음 측정부터 갑니다.
 
-## 설치 — 피티앤골프(3호점) 처음 설치
-
-준비물: Node.js LTS (https://nodejs.org), 이 폴더(agent/inbody) 전체
+## 3호점 참고
 
 3호점(InBody270, LookinBody120 5.4)은 측정 한 번에 `C:\LookinBody120\EMR\CSV` 에 `회원번호_검사일시.csv` 파일이 하나씩 생깁니다.
 칸 이름 앞에 번호가 붙은 영어 칸("15. Weight", "33. SMM (Skeletal Muscle Mass)" 등), EUC-KR 글자이며 그대로 읽습니다
 (columns 설정 필요 없음, tests/inbody_agent.test.js 로 확인). config.sample.json 은 이 폴더와 앱 서버 주소·공개 키로 채워져 있습니다.
 
-1. Node.js LTS 설치.
-2. 이 폴더를 공용 PC에 복사(예: `C:\GolfPT\inbody`).
-3. 인바디_설치_자동시작.bat 더블클릭. config.json 이 없으면 config.sample.json 을 복사해 만들고,
-   PC를 켤 때마다 창 없이 실행되게 등록한 뒤 바로 실행합니다.
-4. 다음 인바디 측정 1건 뒤 이 폴더의 inbody-agent.log 에 "회원 기록" 또는 "대기함" 줄이 생기는지 확인.
-
-다른 매장·다른 폴더라면 config.json 의 watchDir 을 고칩니다(경로의 \ 는 \\ 로 두 번).
 서버 잠금(worker/supabase_lock.sql)을 켜기 전에 인바디 PC 토큰을 넣어 둡니다(안 넣으면 잠근 뒤 피티앤골프 앱으로 안 올라감).
 1. Supabase → SQL Editor 에서 `select private.issue_inbody_token('피티앤골프');` (400일짜리, 회원 목록 읽기와 인바디 기록 넣기만 됨)
 2. 나온 글자 전체를 이 폴더 config.json 의 `"INBODY_TOKEN": ""` 따옴표 사이에 넣고 저장(예전 config 는 `STAFF_TOKEN` 칸에 넣어도 됨)
@@ -102,9 +95,11 @@ PT 수업일지 앱으로 보내는 방법은 아래 "PT 수업일지 앱으로 
 
 ## 확인과 중지
 
+- 상태: 인바디_설치_자동시작.bat 을 한 번 더 누르면 켜졌는지, 인바디 폴더와 가장 최근 파일이 읽히는지, 연결 코드를 다시 보여 줍니다. 창에는 회원 이름과 번호가 나오지 않습니다.
 - 기록: 이 폴더의 inbody-agent.log (올린 날짜·체중·회원 기록/대기함 여부, 오류)
-- 시작 실패: node-crash.log
-- 중지: 인바디_중지.bat (이 프로그램만 멈춤, 타석 프로그램 등 다른 것은 그대로)
+- 시작 실패: node-crash.log, 실행기 기록: launcher.log
+- 중지: 인바디_중지.bat (이 프로그램만 멈춤, 타석 프로그램 등 다른 것은 그대로). 정말 멈췄는지 확인하고 알려 줍니다.
+  설치를 두 번 눌러 실행기가 둘 떠 있던 예전 판에서는 중지가 듣지 않는 일이 있었습니다. 그때는 PC 를 다시 시작합니다.
 - 자동 실행 끄기: 시작프로그램 폴더(Win+R → shell:startup)의 GolfPT-InBody 바로가기 삭제
 
 ## 하는 일과 안 하는 일
@@ -113,6 +108,12 @@ PT 수업일지 앱으로 보내는 방법은 아래 "PT 수업일지 앱으로 
 - 한 번 보낸 측정은 다시 보내지 않습니다(state.json). 앱에서 고치거나 지운 기록을 되돌려 쓰지 않습니다.
 - 회원 기록에는 이름·전화번호를 싣지 않습니다. 대기함에는 이름과 번호 끝 4자리만 남깁니다.
 - 앱 서버 구조(표)는 바꾸지 않습니다. 기존 assessments, reports 표를 씁니다.
+
+## 시험 (개발용)
+
+- `node tests/inbody_agent.test.js`, `node tests/inbody_pt.test.js`
+- 설치·중지 파일은 GitHub 의 윈도우에서 직접 눌러 봅니다: tests/inbody_windows.js, .github/workflows/inbody-windows.yml (agent/inbody 를 고쳐 올릴 때마다 돕니다)
+- bat 파일은 CP949 와 CRLF, start-hidden.vbs 는 영문만 씁니다.
 
 ## 저장 형식 (개발용)
 

@@ -87,6 +87,7 @@ function reboot(){                                                 // PC 를 껐
   kill(procs());
   cp.execFileSync('cmd.exe', ['/d', '/s', '/c', '"start "" "' + LNK + '""'], {windowsVerbatimArguments:true});
 }
+function target(){ return cp.execFileSync('powershell', ['-NoProfile', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject WScript.Shell).CreateShortcut('" + LNK + "').Arguments"], {encoding:'utf8'}).trim(); }
 function kill(p){ p.launcher.concat(p.node).forEach(function(id){ try{ process.kill(id, 'SIGKILL'); }catch(e){} }); }
 function shut(){ try{ cp.execFileSync('taskkill', ['/f', '/im', 'notepad.exe'], {stdio:'ignore'}); }catch(e){} }
 function show(r){ console.log(r.out.split('\n').filter(function(l){ return l.trim(); }).map(function(l){ return '        | ' + l; }).join('\n')); }
@@ -131,19 +132,26 @@ function show(r){ console.log(r.out.split('\n').filter(function(l){ return l.tri
   var two = await Promise.all([press(A, SETUP), press(A, SETUP)]); shut(); await sleep(16000); p = procs();
   ok(two.every(function(x){ return x.code === 0; }) && p.launcher.length === 1 && p.node.length === 1 && codeOf(A) === code, '한꺼번에 눌러도 하나만 돎 — ' + count(p));
 
-  say('라. PC 를 다시 켬');
-  fs.unlinkSync(path.join(A, 'agent.on')); reboot();
-  ok(await until(function(){ return has(A, 'agent.on'); }, 40), '저절로 켜짐');
-  p = procs(); ok(p.launcher.length === 1 && p.node.length === 1, '하나만 돎 — ' + count(p));
-
-  say('마. 중지를 누름');
+  say('라. 중지를 누름');
   r = await press(A, HALT); show(r); p = procs();
   ok(r.code === 0 && /\[완료\] 멈췄습니다/.test(r.out), '멈췄다고 알림');
   ok(p.launcher.length === 0 && p.node.length === 0 && !has(A, 'agent.stop'), '다 꺼짐 — ' + count(p));
   ok(p.other.length === 1 && other.exitCode === null, '같은 PC 의 다른 프로그램은 그대로');
 
+  // 시작프로그램 바로가기에는 그 윈도우의 지역 글자만 담긴다. 시험하는 윈도우는 영문이라 한글 폴더 이름이 물음표가 되므로
+  // (한글 윈도우에서는 그대로 담긴다) 다시 켜는 시험만 영문 폴더에서 한다.
+  say('참고  한글 폴더의 바로가기가 가리키는 곳: ' + target());
+  say('마. PC 를 다시 켬');
+  var F = path.join(ROOT, 'desk top', 'inbody'); put('HEAD', F, csv);
+  fs.copyFileSync(path.join(F, 'config.sample.json'), path.join(F, 'config.json'));
+  r = await press(F, SETUP); shut(); ok(r.code === 0 && target().indexOf(path.join(F, 'start-hidden.vbs')) >= 0, '시작프로그램에 등록됨');
+  fs.unlinkSync(path.join(F, 'agent.on')); reboot();
+  ok(await until(function(){ return has(F, 'agent.on'); }, 40), '저절로 켜짐');
+  p = procs(); ok(p.launcher.length === 1 && p.node.length === 1, '하나만 돎 — ' + count(p));
+
   say('바. 고치기 전 판(PT 앱 설정까지 있음)에서 PC 를 다시 켬');
-  var B = path.join(ROOT, '바탕 화면', '옛 폴더', 'inbody'); put(V2, B, csv);
+  kill(procs()); await sleep(1000);
+  var B = path.join(ROOT, 'old desk', 'inbody'); put(V2, B, csv);
   fs.copyFileSync(path.join(B, 'config.sample.json'), path.join(B, 'config.json'));
   launch(B); await until(function(){ return /시작 =====/.test(text(B, 'inbody-agent.log')); }, 30);
   kill(procs()); await sleep(1000);
