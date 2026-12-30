@@ -17,7 +17,7 @@ require('./lib').flow('zzf-dim', '사파리로 하는 수업: 어두운 화면�
   eq(await page.evaluate(() => {   // 서버가 무엇을 할 수 있는지 아직 모를 때 누른 “확인했습니다”: 칸이 그대로 남지 않고, 그 서버를 알게 되면 보지 못한 것만 나온다
     const { AI, S, V } = window.NG, was = S.set.newsApp, f = AI.lookV, n = () => { const d = document.createElement('div'); d.innerHTML = V.newsCard(); return d.querySelectorAll('li').length; }, r = [];
     S.set.newsApp = '2.2.0'; AI.lookV = () => 0; r.push(n()); S.set.newsApp = V.newsAppVer(); r.push(n()); AI.lookV = () => 1; r.push(n()); S.set.newsApp = V.newsAppVer(); r.push(n(), S.set.newsApp); AI.lookV = f; S.set.newsApp = was; return r;
-  }), [8, 0, 2, 0, '2.2.3'], '본 것만 본 것으로 적는다');
+  }), [9, 0, 2, 0, '2.2.3'], '본 것만 본 것으로 적는다');
   await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 4000, '달라진 점을 닫음'); await t.act('alertLater').click(); eq(await t.text('#alert-home'), '', '닫으면 사라진다');
   await t.go('#/settings'); const st = await t.text('#alert-card'); ok(/꺼짐/.test(st) && /아래 순서대로 한 번만 켜 두세요/.test(st) && (await page.evaluate(() => document.querySelectorAll('#alert-card [data-act]').length)) === 0, '설정에는 순서가 그대로 있다', st); await t.shot('2-settings-off');
 

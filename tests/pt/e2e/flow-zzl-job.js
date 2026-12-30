@@ -82,4 +82,5 @@ require('./lib').flow('zzl-job', '앱을 나가도 저장 서버가 이어서 �
 
   step('7) 5판에 서명한 회원: 받아쓴 글을 맡기지 않는다. 정리는 예전처럼 된다');
   talk = TALK.replace('문가온', '오나래'); n = jobs().length; a = await lesson('m_b', [2500], true); await says(STAY); await got(a); eq([jobs(n), (await t.s(a)).job], [[], undefined], '맡기지 않았다');
+  await t.go('#/help'); { const h = await t.text('#app'); ok(/AI 정리 칸에 나가도 된다고 적혀 있으면 화면을 끄거나 다른 앱을 써도 끝까지 됩니다/.test(h) && /앱을 나가도 이어서 정리하려고 잠시 맡기는, 이름을 뺀 받아쓴 글\(6판 동의서에 서명한 회원만\. 정리가 끝나면 바로, 늦어도 이틀 안에 지워짐\)/.test(h) && /“지금까지 알아들은 운동”에 방금 한 운동이 없으면/.test(h), '사용법에 적혀 있다', h.slice(0, 900)); await t.shot('4-help'); }
 });

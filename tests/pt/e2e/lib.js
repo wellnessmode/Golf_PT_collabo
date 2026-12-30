@@ -283,8 +283,8 @@ async function hygiene(t) {
   web.forEach((x) => note('브라우저 저장소 ' + x.split('=')[0], hit(x, A)));
   t.ok(!leaks.length, '회원 이름·받아쓴 글·열쇠가 가면 안 되는 곳에 없다(/claude 본문·주소·머리말·콘솔·운동일지)', Array.from(new Set(leaks)));
   // 받아쓰기 안내말은 정해진 한 문장뿐(운동 이름을 보내면 그 이름이 글에 되돌아온다). 낱말 목록을 받는 길에만 이 수업에서 알아낸 짧은 말들이 그 자리에 간다(hint=1)
-  const neutral = await t.page.evaluate(() => window.NG.L.STT_NEUTRAL);
-  const badHint = t.requests('stt').filter((r) => r.size && (r.hint ? r.hint.length > 40 || r.hint.some((x) => x.length > 30 || /\d/.test(x)) : r.prompt !== (r.cmp ? undefined : neutral))).map((r) => String(r.prompt));   // 비교 요청은 안내말을 아예 보내지 않는다
+  const neutral = await t.page.evaluate(() => window.NG.L.STT_NEUTRAL), dig = await t.page.evaluate(() => window.NG.L.exList().map((e) => e.n).filter((n) => /\d/.test(n)));   // 숫자가 든 말은 목록에 있는 운동 이름("4포인트 로테이션")뿐이어야 한다
+  const badHint = t.requests('stt').filter((r) => r.size && (r.hint ? r.hint.length > 40 || r.hint.some((x) => x.length > 30 || (/\d/.test(x) && dig.indexOf(x) < 0)) : r.prompt !== (r.cmp ? undefined : neutral))).map((r) => String(r.prompt));   // 비교 요청은 안내말을 아예 보내지 않는다
   t.ok(!badHint.length, '/stt 안내말(X-STT-Prompt)은 중립 문장 하나뿐이다', badHint);
 }
 
