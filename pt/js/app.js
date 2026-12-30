@@ -90,7 +90,7 @@
   // ---------- 아래에서 올라오는 창 ----------
   var sheetOpen = null;
   function openSheet(name, title, body, foot, opt) {
-    opt = opt || {}; dimOff();
+    opt = opt || {}; ui.fix = null; dimOff();
     if (sheetOpen === 'recap') recapKeep();   // clipEnd 보다 먼저: 말하던 녹음을 버리지 않고 받아쓰기로 넘긴다
     clipEnd();
     if (sheetOpen === 'mic' && name !== 'mic') micRelease();
@@ -129,7 +129,7 @@
     if (sheetOpen === 'mic') micRelease();
     if (sheetOpen === 'cmp') cmpLeave();
     if (sheetOpen === 'cam' && NG.Media) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }
-    sheetOpen = null; ui.voice = null; ui.onOk = null; ui.recapS = null;
+    sheetOpen = null; ui.voice = null; ui.fix = null; ui.onOk = null; ui.recapS = null;
     $('sheet-root').innerHTML = '';
     document.body.classList.remove('has-sheet');
     if (ui.staleReview) setTimeout(function () { if (NG._flushStale) NG._flushStale(); }, 50);
@@ -407,7 +407,7 @@
     });
   };
   // 대표 계정: AI 정리 토큰 사용량(저장 서버 기록, 최근 31일)
-  var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-fix': 'PT 앱 다시 정리', 'pt-plan': 'PT 앱 다음 수업 계획', 'pt-period': 'PT 앱 기간 리포트', 'pt-words': 'PT 앱 운동 이름 고르기', check: '연결 확인' };
+  var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-fix': 'PT 앱 말로 고치기', 'pt-plan': 'PT 앱 다음 수업 계획', 'pt-period': 'PT 앱 기간 리포트', 'pt-words': 'PT 앱 운동 이름 고르기', check: '연결 확인' };
   function usd(inT, outT) { return (inT / 1e6) * 1 + (outT / 1e6) * 5; }
   function nf(n) { return Math.round(n).toLocaleString('ko-KR'); }
   function usageTable(map, label) {
@@ -1964,6 +1964,7 @@
     var v = ui.voice, l, i, x;
     if (!sheetOpen || sheetOpen === 'autoend' || sheetOpen === 'memo' || sheetOpen === 'recap') return false;
     if (sheetOpen === 'voice') return !!v && (v.phase === 'rec' || v.phase === 'stt' || !!v.opening || v.items.length > 0 || !!val('voice-text'));
+    if (sheetOpen === 'fix') return !!ui.fix && (ui.fix.phase !== 'idle' || !!ui.fix.opening || fixAny(ui.fix.d) || !!val('fix-text'));
     l = $('sheet-root').querySelectorAll('input,textarea');
     for (i = 0; i < l.length; i++) {
       x = l[i]; if (x.readOnly || /^(search|file|hidden|button)$/.test(x.type)) continue;
@@ -2676,8 +2677,19 @@
       rejected: Object.keys(no).map(function (k) { var w = no[k]; return w === 1 ? full(k) : full(k) + (w.to ? '(' + w.to + L.josa(w.to, '으로', '로') + ' 이름을 고친 대목만)' : w.said ? '(“' + w.said + '”' + L.josa(w.said, '이라고', '라고') + ' 들린 대목만)' : '(이름을 부르지 않은 대목만)'); }),
       // 잘못 적힌 운동 이름을 바로잡을 때 견주어 볼 이름들(이 회원이 해 온 운동, 이 센터에서 쓰는 이름)과, 받아쓰기가 전에 잘못 적은 말
       known_names: has(L, 'aiNames') ? L.aiNames(doneNames(s), NG.Look.people()) : [],
-      misheard: has(L, 'learnedFix') ? L.learnedFix().slice(0, 60).map(function (p) { return { heard: p[0], name: p[1] }; }) : []
+      misheard: heardPairs()
     });
+  }
+  // 받아쓰기가 전에 잘못 적은 말과 그때의 맞는 이름: 이 폰에서 이름을 고친 카드(최근 것부터), 센터에서 배운 것, 앱에 적어 둔 본보기. 한 번 고친 것도 다음 수업부터 바로 쓴다
+  function heardPairs() {
+    var seen = {}, out = [], who = NG.Look.people();
+    function add(h, n) { var k = U.norm(h); if (!k || !n || seen[k] || k === U.norm(n) || out.length >= 80) return; seen[k] = 1; out.push({ heard: String(h).slice(0, 40), name: n }); }
+    S.sessions.filter(function (x) { return x.status === 'done' && !x.imp && (x.entries || []).some(function (e) { return e && e.ren && e.ai && e.ai.said; }); }).sort(function (a, b) { return b.startAt - a.startAt; }).slice(0, 40).forEach(function (x) {
+      perfEntries(x).forEach(function (e) { if (e.ren && e.ai && e.ai.said && L.heardOk(e.ai.said, who) && L.heardOk(e.name, who)) add(e.ai.said, e.name); });
+    });
+    if (has(L, 'learnedFix')) L.learnedFix().slice(0, 60).forEach(function (p) { add(p[0], p[1]); });
+    (L.HEARD || []).forEach(function (p) { add(p[0], p[1]); });
+    return out;
   }
   // 이름을 가리고 보냈으므로, 돌아온 근거 문장(q)은 받아쓴 글에 있는 그대로 되돌려 둔다
   function realQuotes(s, r) {
@@ -3311,12 +3323,14 @@
   }
   function susPart(x) { return L.PARTS.indexOf(x.part) >= 0 ? x.part : '기타'; }   // 목록에 없는 운동은 정리할 때 적어 둔 부위를 쓴다
   // 받아쓴 글에서 찾지 못한 숫자나 문장이 든 항목과 이름을 짐작한 항목은 확인 전 카드로만 올린다(맞음을 눌러야 회원에게 나간다)
-  function susCard(s, i) {
-    var x = s.ai2.suspects.splice(i, 1)[0], k = U.norm(x.name), mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), ex = sameEntry(s, x.name);
+  // own = 같은 이름의 카드가 있어도 따로 올린다(고치기: 곧 다른 이름이 된다)
+  function susCard(s, i, own) {
+    var x = s.ai2.suspects.splice(i, 1)[0], k = U.norm(x.name), mx = L.matchExercise(x.name), hit = !!(mx && U.norm(mx.n) === k), ex = own ? null : sameEntry(s, x.name);
     if (ex && (ex.need || perf(ex))) return;
     var ai = { q: String(x.q || ''), seg: typeof x.seg === 'number' ? x.seg : -1, conf: 'low', said: String(x.said || ''), sets: L.onlyNums(x.sets) }, fb = x.fb && typeof x.fb === 'object' ? x.fb : { w: '', f: '', c: [] }, dup = x.twin || x.one;
     if (x.miss && x.miss.length) ai.miss = x.miss;
     if (x.guess) ai.guess = 1;
+    if (x.alts && x.alts.length) ai.alts = x.alts;
     if (ex) { toNeed(ex, x.sets, x.unit, ai, fb); ex.want = 1; if (dup) ex.dup = dup; return; }
     ex = { id: U.uid('e'), name: hit ? mx.n : String(x.name).slice(0, 40), part: hit ? mx.p : susPart(x), note: x.note || '', want: 1 };
     ex.unit = x.unit || (hit ? mx.u : '') || 'rep'; ex.sets = aiSets(x.sets); ex.src = 'ai'; ex.aiNew = true; ex.need = true; ex.ai = ai; ex.fb = fb;
@@ -4015,10 +4029,11 @@
     toast((pre ? pre + ' ' : '') + '일지를 확정했습니다.' + ({ plan: ' 다음 수업 계획을 회원에게 저장했습니다.', focus: ' 다음 수업 초점을 회원에게 저장했습니다. 전에 세운 계획의 운동은 그대로 둡니다.', newer: ' 다음 수업 계획은 더 최근 수업의 것을 그대로 둡니다.' }[kept] || '') + (m && m.rid && NG.Live.usable(m) ? ' 회원 운동일지 주소에도 올립니다.' : ''), '', pre ? 5000 : 3500);
     render(true);
   }
-  function quoteRows(list) {
+  // fix = 줄마다 “고치기”를 단다(그 자리에서 고치고 확정을 이어 간다. A.finFix)
+  function quoteRows(list, fix) {
     return '<div class="gate-list">' + list.map(function (e) {
       var st = L.filledSets(e).length ? L.setsSummary(e, false) : '', miss = has(L, 'numMiss') ? L.numMiss(e) : [];
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? ' · ' + esc(st) : '') + '</span>' + (miss.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="row-s">' + esc(e.why) + '</span>' : '') + (V.guess(e) ? '<span class="row-s">' + V.guess(e) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '받아쓴 글에 없는 문장: ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span></div>';
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? ' · ' + esc(st) : '') + '</span>' + (miss.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="row-s">' + esc(e.why) + '</span>' : '') + (V.guess(e) ? '<span class="row-s">' + V.guess(e) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '받아쓴 글에 없는 문장: ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span>' + (fix ? '<button class="btn ghost sm" data-act="finFix" ' + (e.id ? 'data-e="' + e.id + '"' : 'data-k="' + esc(U.norm(e.name)) + '"') + ' aria-label="' + esc(e.name) + ' 고치기">고치기</button>' : '') + '</div>';
     }).join('') + '</div>';
   }
   // 회원에게 보일 내용이 하나도 없을 때. 확정할 때와 보낼 때 같은 창을 쓴다.
@@ -4038,7 +4053,7 @@
     var fc = finShape(U.clone(s)), cd = String(fc.cond || ''), less = newSays(s.cond, cd) ? [['회원 상태', cd]] : [];
     openSheet('needgate', '음성에서 찾은 운동 ' + need.length + '개를 아직 확인하지 않았습니다', '<div class="gate' + (more.length || less.length ? ' two' : '') + '"><p class="sub">' + (o.fresh ? '묻는 사이에 새로 찾은 운동이 있습니다. ' : '') +
       [only ? '' : '회원 리포트에는 맞음으로 확인한 운동만 나갑니다.', miss ? missText(miss, need) : '', ng ? '이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.' : '', dp ? dupText(dp) : ''].filter(Boolean).join(' ') +
-      (need.some(function (e) { return (e.media || []).length; }) ? ' 빼면 이 운동의 사진·영상도 지웁니다.' : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { why: w }) : e; })) + moreHtml(more, '모두 맞음으로 확정하면 다음 수업 계획은 이렇게 나갑니다.') + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
+      (need.some(function (e) { return (e.media || []).length; }) ? ' 빼면 이 운동의 사진·영상도 지웁니다.' : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { why: w }) : e; }), true) + moreHtml(more, '모두 맞음으로 확정하면 다음 수업 계획은 이렇게 나갑니다.') + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + (old ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="finOkAll">모두 맞음으로 확정</button>' : only ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button>'
         : '<button class="btn primary" data-act="finOkAll">모두 맞음으로 확정</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="needBack">돌아가서 확인</button>') + '</div></div>');
   }
@@ -4066,7 +4081,7 @@
     openSheet('susgate', (past ? '지난 일지에만 있는 운동 ' : 'AI가 확신하지 못한 운동 ') + n + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">' +
       (past ? '하지 않은 운동이면 빼고 확정해 주세요. 실제로 한 운동이면 추가해 주세요.' : '오늘 실제로 한 운동이면 추가해 주세요. 빼고 확정하면 회원 리포트에 나가지 않습니다.') +
       (odd || ng || tw ? ' ' + [odd ? '받아쓴 글에서 찾지 못한 숫자나 문장이 있는 운동' : '', ng ? '이름을 AI가 짐작한 운동' : '', tw ? '다른 카드와 겹칠 수 있는 운동' : ''].filter(Boolean).join('과 ') + '은 추가해도 바로 확정하지 않고 하나씩 다시 묻습니다.' : '') + '</p>' +
-      quoteRows(rows.map(function (r, i) { var t = V.twinHint(s, held[i]); return t ? Object.assign({}, r, { why: (r.why ? r.why + '. ' : '') + t }) : r; })) +
+      quoteRows(rows.map(function (r, i) { var t = V.twinHint(s, held[i]); return t ? Object.assign({}, r, { why: (r.why ? r.why + '. ' : '') + t }) : r; }), true) +
       moreHtml(more, '추가하면 아래 내용도 회원에게 나갑니다.') +
       '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
@@ -4636,6 +4651,261 @@
     await shareUrl(url, '[내셔널짐] ' + m.name + ' 회원님, 최근 ' + ui.weeks + '주 운동 리포트입니다.');
   }
 
+  // ---------- 고치기: 운동 카드 하나의 이름과 숫자를 말로 ----------
+  // 말하거나 적은 글(L.parseFix)과 누른 추천 문구가 d(고칠 내용)에 모이고, “이대로 고치기”를 눌러야 카드가 바뀐다. 코드가 다 읽지 못한 말만 AI가 한 번 더 풀어 본다(AI.fix)
+  // ui.fix = { sid, eid, x: 확인이 필요한 항목을 고치는 것이면 그 항목(e = 카드 모양으로 바꾼 것), gate: 확정 창에서 왔으면 그 창의 선택, phase, text, err, p: 지금 글을 읽기 전까지 고친 것, d: 고칠 내용, r: 읽은 것, n: 바뀔 때마다 하나씩 느는 수, ai: AI가 풀어 보는 중 }
+  var FIX_MAX = 30000, FIX_NO = '바꿀 이름이나 숫자를 찾지 못했습니다. 다시 말하거나 아래에서 골라 주세요.';
+  // 이 센터에서 해 온 운동일수록 먼저 고르게 하는 값(L.fitNames 의 use): 이 회원이 해 온 운동은 1, 다른 회원과 한 운동은 한 수업의 수에 따라 0.8까지
+  function useOf(s) {
+    var k = s.id + ':' + S.sessions.length, c = ui.useMap, o = {}, n = {}; if (c && c.k === k) return c.o;
+    S.sessions.forEach(function (x) {
+      if (x.id === s.id || x.status !== 'done') return;
+      perfEntries(x).forEach(function (e) { var q = L.nameKey(e.name); if (q) { if (x.memberId === s.memberId) o[q] = 1; else n[q] = (n[q] || 0) + 1; } });
+    });
+    Object.keys(n).forEach(function (q) { if (!o[q]) o[q] = Math.min(0.8, 0.4 + 0.1 * n[q]); });
+    ui.useMap = { k: k, o: o }; return o;
+  }
+  // 근거 문장의 앞뒤에서 한 말. 자세와 도구는 이름과 따로 말해 둘 때가 많다("누워 볼게요. 밴드 걸게요")
+  function nearOf(s, e) {
+    var a = e.ai || {}, q = String(a.q || '').trim(), sg = q ? segmentsOf(s).filter(function (x) { return x.i === a.seg; })[0] : null, t = String((sg && sg.t) || ''), at = t.indexOf(q);
+    if (at < 0 && a.said) at = t.indexOf(String(a.said));
+    return at < 0 ? q : t.slice(Math.max(0, at - 200), at + q.length + 160);
+  }
+  function fixCtx(s, e, n) { return { near: nearOf(s, e), use: useOf(s), n: n || 6 }; }
+  // 이 카드의 맞는 이름일 수 있는 운동, 그럴듯한 것부터 [{ n, p, u, v }]: AI가 함께 적어 준 이름, 그다음 들린 말과 지금 이름에 가까운 이름. 이미 카드가 있는 운동은 뒤로 보낸다
+  function recNames(s, e, min) {
+    var a = e.ai || {}, said = String(a.said || '').trim(), alts = a.alts || [], c = ui.recC = ui.recC || {}, seen = {}, have = {}, out;
+    if (Object.keys(c).length > 60) c = ui.recC = {};
+    var k = [s.id, e.name, said, a.seg, a.q, alts.join('/'), (s.entries || []).map(function (x) { return x.name; }).join('/')].join('|');
+    if (!(out = c[k])) {
+      out = c[k] = []; seen[L.nameKey(e.name)] = 1;
+      (s.entries || []).forEach(function (x) { if (x !== e && x.id !== e.id) have[L.nameKey(x.name)] = 1; });
+      var o = fixCtx(s, e), put = function (x, v) { var q = L.nameKey(x.n); if (seen[q]) return; seen[q] = 1; out.push({ n: x.n, p: x.p, u: x.u, v: v, has: !!have[q] }); };
+      alts.forEach(function (n) { put(L.known(n) || { n: n, p: e.part || '기타', u: e.unit || 'rep' }, 2); });
+      (said && U.norm(said) !== U.norm(e.name) ? L.fitNames(said, o) : []).concat(L.fitNames(e.name, o)).sort(function (x, y) { return y.v - x.v; }).forEach(function (x) { put(x.x, x.v); });
+      out.sort(function (x, y) { return x.has - y.has; });
+    }
+    return out.filter(function (x) { return x.v >= min; });
+  }
+  NG.recNames = recNames;
+  function fixS(f) { return f ? M.session(f.sid) : null; }
+  function fixE(f) { var s = fixS(f); return !s ? null : f.x ? f.e : entryOf(s, f.eid); }
+  function sus2e(x) { return Object.assign(heldRow(x), { id: 'sus', part: susPart(x), src: 'ai', ai: { q: x.q, seg: x.seg, said: x.said, guess: x.guess, alts: x.alts, miss: x.miss } }); }
+  // 고칠 내용(d)을 얹은 카드의 모습. 이어서 한 말("한 세트 더")은 여기서부터 센다
+  function fixOn(e, d) {
+    var o = Object.assign({}, e);
+    if (d.name) { o.name = d.name; o.part = d.part; if (d.nu && !L.filledSets(e).length) o.unit = d.nu; }
+    if (d.sets) { o.unit = d.unit; o.sets = d.sets.map(function (x) { return { w: x.w, r: x.r, done: true }; }); }
+    return o;
+  }
+  // 읽은 것(r)을 고칠 내용(p)에 얹는다. 말하지 않은 것은 그대로 둔다
+  function fixPut(p, r, e) {
+    var d = Object.assign({}, p); if (r.no) return { no: true };
+    if (r.name || r.sets) delete d.no;
+    if (r.name) { d.name = r.name; d.part = r.part; d.nu = r.unit; d.known = r.known; if (L.nameKey(d.name) === L.nameKey(e.name)) { delete d.name; delete d.part; delete d.nu; delete d.known; } }
+    if (r.sets) { d.sets = r.sets; d.unit = r.unit; }
+    return d;
+  }
+  function fixAny(d) { return !!(d.no || d.name || d.sets); }
+  // 새로 말한 글(fresh)이나 고쳐 적은 글을 읽는다. 추천 이름이나 숫자를 누른 뒤 글에 다른 것만 더 적었으면 누른 것을 그대로 둔다
+  function fixRead(f, t, fresh) {
+    var s = fixS(f), e = fixE(f), r = null; if (!s || !e) return;
+    if (fresh) { f.p = f.d; f.skip = f.skipN = ''; }
+    f.text = t; f.n++; f.ai = false; f.err = '';
+    if (String(t).trim()) {
+      r = L.parseFix(t, fixOn(e, f.p), fixCtx(s, e));
+      if (f.skip && r.say === f.skip) r.name = '';
+      if (f.skipN && JSON.stringify(r.sets) === f.skipN) r.sets = null;
+    }
+    f.r = r; f.d = r ? fixPut(f.p, r, e) : f.p;
+  }
+  // 아무것도 읽지 못했다 · 이름을 읽었지만 목록의 이름과 덜 맞는다: 이때만 AI가 풀어 본다
+  function fixNone(r) { return !r.no && !r.name && !r.sets && !r.known && !r.off; }
+  function fixHazy(r) { return fixNone(r) || (!!r.name && !(r.known && r.v >= 0.85)); }
+  async function fixAsk(f) {
+    var s = fixS(f), e = fixE(f), r = f.r, n = f.n, m = s && M.member(s.memberId), raw = null, o, c, l, got;
+    if (!e || !r || !f.rec || !fixHazy(r) || !has(AI, 'fix') || (f.asked || 0) >= 6 || AI.left('ai') < 5) { if (r && fixNone(r)) f.err = FIX_NO; return; }
+    f.asked = (f.asked || 0) + 1; f.ai = true; fixTick();
+    o = fixOn(e, f.p); c = fixCtx(s, e, 12); l = L.fitNames(f.text, c).map(function (x) { return x.x.n; });
+    try {
+      raw = await AI.fix(hideName(m, {
+        said: f.text, near: c.near, candidates: l.concat(recNames(s, e, 0.4).map(function (x) { return x.n; })).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 18), known_names: L.aiNames(doneNames(s), NG.Look.people(), 80),
+        card: { name: o.name, heard: String((e.ai && e.ai.said) || ''), unit: o.unit || 'rep', sets: L.filledSets(o).map(function (x) { return { w: U.num(x.w), r: U.num(x.r) }; }), quote: String((e.ai && e.ai.q) || '') }
+      }));
+    } catch (x) { }
+    if (ui.fix !== f || f.n !== n) return;   // 그 사이에 다시 말했거나 직접 골랐다
+    f.ai = false; e = fixE(f); if (!e) return;
+    got = L.gateFix(raw, fixOn(e, f.p));
+    if (!got && raw && !r.known) got = { no: false, off: false, say: '', name: '', known: false, v: 0, names: [], sets: null };   // AI도 이름을 듣지 못했다: 이름이 아닌 말이었다
+    if (got) {
+      if (!got.sets && r.sets) { got.sets = r.sets; got.unit = r.unit; }   // 숫자를 말한 것이 분명하면 그 숫자를 쓴다
+      got.names = got.names.concat(r.names); f.r = got; f.d = fixPut(f.p, got, e);
+    }
+    if (!fixAny(f.d)) f.err = FIX_NO;
+    if (f.phase === 'idle' && document.activeElement !== $('fix-text')) fixDraw(); else fixTick();
+  }
+  function fixLine(k, now, was) { return '<p class="fix-l"><i>' + k + '</i><span>' + (was ? '<s>' + esc(was) + '</s>' : '') + '<b' + (was ? ' class="on"' : '') + '>' + esc(now) + '</b></span></p>'; }
+  // 맨 위의 “이렇게 바꿉니다”
+  function fixTop(f, s, e) {
+    var d = f.d, was = needSets(e), now = needSets(fixOn(e, d)), said = String((e.ai && e.ai.said) || '').trim(), tw;
+    if (d.no) return '<p class="fix-l"><b class="on">' + esc(e.name) + '</b></p><p class="hint">오늘 하지 않은 운동으로 뺍니다.</p>';
+    tw = d.name ? (s.entries || []).filter(function (x) { return x !== e && x.id !== e.id && L.nameKey(x.name) === L.nameKey(d.name); })[0] : null;
+    return fixLine('이름', d.name || e.name, d.name ? e.name : '') + fixLine('기록', now || '무게·횟수 없음', d.sets && now !== was ? was || '없음' : '') +
+      (f.ai ? '<p class="fix-ai"><i class="spin"></i><span>AI가 말을 풀어 보는 중입니다.</span></p>' : '') +
+      (tw ? '<p class="need-heard">' + esc(tw.name) + ' 카드가 이미 있습니다' + (needSets(tw) ? '(' + esc(needSets(tw)) + ')' : '') + '. 한 번 한 운동이면 고치지 말고 이 카드를 빼 주세요.</p>' : '') +
+      (d.name && !d.known && !f.ai ? '<p class="hint">앱에 미리 넣어 둔 운동 이름 목록에는 없는 이름입니다. 맞는 이름이면 그대로 써도 됩니다.</p>' : '') +
+      (said && L.heardOk(said) && !d.name && U.norm(said) !== U.norm(e.name) ? '<p class="hint">들린 말: “' + esc(said) + '”</p>' : '');
+  }
+  // 누르면 바로 들어가는 숫자. 말로는 이렇게 하면 된다는 본보기이기도 하다
+  function fixNums(s, e, o) {
+    var l = [], seen = {}, now = L.filledSets(o), x = L.known(o.name), prev = lastEntry(s.memberId, o.name, s.id), sec = o.unit === 'sec' || o.unit === 'min', dr = (x && x.dr) || 15, ds = (x && x.ds) || 3;
+    function put(t, sets, unit) { var k = L.setsSummary({ unit: unit, sets: sets || [] }, false); if (!k || seen[k] || l.length >= 6) return; seen[k] = 1; l.push({ t: t, sets: sets, unit: unit }); }
+    seen[L.setsSummary(o, false) || '-'] = 1;
+    if (prev) { var ps = L.filledSets(prev).filter(function (y) { return y.done; }).map(function (y) { return { w: U.num(y.w), r: U.num(y.r) }; }); put('지난번처럼 ' + L.setsSummary({ unit: prev.unit, sets: ps }, false), ps, prev.unit || 'rep'); }
+    (sec ? ['30초 3세트', '1분 3세트'] : [dr + '개씩 ' + ds + '세트', '15개씩 2세트', '15개씩 3세트', '20개씩 3세트'].slice(0, x ? 4 : 3)).concat(now.length ? ['한 세트 더'] : [], now.some(function (y) { return U.num(y.w) != null; }) ? ['맨몸'] : [])
+      .forEach(function (t) { var r = L.parseFix(t, o); if (r.sets) put(t, r.sets, r.unit); });
+    return l;
+  }
+  function fixRec(f, s, e) {
+    var o = fixOn(e, f.d), seen = {}, l = [], h = ''; seen[L.nameKey(o.name)] = 1;
+    ((f.r && f.r.names) || []).concat(recNames(s, e, 0.4)).forEach(function (x) { var k = L.nameKey(x.n); if (!seen[k] && l.length < 6) { seen[k] = 1; l.push(x); } });
+    f.nums = f.d.no ? [] : fixNums(s, e, o);
+    if (l.length) h += '<p class="fix-h">추천 이름</p><div class="chips">' + l.map(function (x) { return '<button class="chip" data-act="fixName" data-n="' + esc(x.n) + '" data-p="' + esc(x.p) + '" data-u="' + esc(x.u) + '">' + esc(x.n) + '</button>'; }).join('') + '</div>';
+    if (f.nums.length) h += '<p class="fix-h">추천 숫자</p><div class="chips">' + f.nums.map(function (x, i) { return '<button class="chip" data-act="fixNum" data-i="' + i + '">' + esc(x.t) + '</button>'; }).join('') + '</div>';
+    return h ? h + '<p class="hint">누르면 바로 들어갑니다. 이렇게 말해도 됩니다.</p>' : '';
+  }
+  function fixHtml(f, s, e) {
+    var on = f.phase === 'rec', stt = f.phase === 'stt';
+    return '<div class="fix-now" id="fix-now" aria-live="polite">' + fixTop(f, s, e) + '</div>' +
+      (stt ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중입니다.</span></div>' : !f.rec ? '' : '<button class="mic-btn' + (on ? ' on' : '') + '" data-act="fixMic">' + V.IC.mic + '<span>' + (on ? '듣고 있습니다 · 다 말했으면 누르세요' : f.text ? '더 말하기' : '눌러서 말로 고치기') + '</span></button>') +
+      (f.err ? '<p class="rec-err">' + esc(f.err) + '</p>' : '') +
+      fld(f.rec ? '말한 내용 (고쳐 적어도 됩니다)' : '바꿀 이름이나 숫자', '<textarea id="fix-text" data-inp="fixq" rows="1" maxlength="300" placeholder="예: 누워서 밴드 골반 내회전, 15개씩 2세트">' + esc(f.text) + '</textarea>') +
+      '<div id="fix-rec">' + fixRec(f, s, e) + '</div>' +
+      (f.rec ? '' : '<p class="hint">녹음 동의를 받지 않은 회원이라 말로 고치기는 쓰지 않습니다.</p>') +
+      (e.need ? '<p class="fix-x"><button class="link danger" data-act="fixNo">오늘 한 운동이 아닙니다</button></p>' : '');
+  }
+  function fixDraw() {
+    if (calm('fix', fixDraw)) return;
+    var f = ui.fix, b = $('sheet-b'), s = fixS(f), e = fixE(f); if (!f || !b || sheetOpen !== 'fix') return;
+    if (!e) { closeSheet(); toast('그 사이에 이 운동이 목록에서 없어졌습니다. AI 정리 칸을 확인해 주세요.', 'warn', 5000); return; }
+    b.innerHTML = fixHtml(f, s, e); fitAreas(b); fixBtn(f);
+  }
+  // 글을 치는 칸은 두고 위의 결과와 아래의 추천만 바꾼다
+  function fixTick() {
+    if (calm('fixt', fixTick)) return;
+    var f = ui.fix, a = $('fix-now'), b = $('fix-rec'), s = fixS(f), e = fixE(f); if (!f || !a || !b || !e || sheetOpen !== 'fix') return;
+    a.innerHTML = fixTop(f, s, e); b.innerHTML = fixRec(f, s, e); fixBtn(f);
+  }
+  function fixBtn(f) { var b = document.querySelector('.sheet-f [data-act="fixSave"]'), e = fixE(f); if (b) { b.disabled = !fixAny(f.d) || f.phase === 'rec' || f.phase === 'stt'; b.textContent = f.d.no ? '빼기' : e && e.need ? '고치고 맞음' : '이대로 고치기'; } }
+  function fixOpen(s, e, x, gate) {
+    openSheet('fix', '운동 고치기', '', '<button class="btn ghost" data-act="fixStop">' + (gate ? '돌아가기' : '취소') + '</button><button class="btn primary" data-act="fixSave" disabled>이대로 고치기</button>');
+    if (gate) ui.finO = Object.assign({ sid: s.id }, gate);   // 확정을 이어 가는 중이다: 늦은 자동 확인을 계속 미룬다
+    ui.fix = { sid: s.id, eid: e.id, x: x || null, e: x ? e : null, gate: gate || null, phase: 'idle', text: '', err: '', p: {}, d: {}, r: null, n: 0, ai: false, rec: recOk(M.member(s.memberId)) };
+    fixDraw();
+  }
+  A.fixEx = function (el) { var s = curSession(), e = s && entryOf(s, el.getAttribute('data-e')); if (!e) { goneCard(); return; } fixOpen(s, e); };
+  A.susFix = function (el) { var s = curSession(), l = s && s.ai2 && s.ai2.suspects, x = l && l[+el.getAttribute('data-i')]; if (x && x.name) fixOpen(s, sus2e(x), x); };
+  // 확정 창의 줄에서: 고친 뒤 확정을 이어 간다
+  A.finFix = function (el) {
+    var s = curSession(), id = el.getAttribute('data-e'), k = el.getAttribute('data-k'), m = k ? heldSeen(s)[k] : null, o = finOpt(s), e, i; if (!s || s.status !== 'draft') return;
+    if (id) e = entryOf(s, id); else { i = susAt(s, k, m && m.sig); if (i >= 0) { fixOpen(s, sus2e(s.ai2.suspects[i]), s.ai2.suspects[i], o); return; } }
+    if (e && e.need) { fixOpen(s, e, null, o); return; }
+    o.fresh = true; finalizeNext(s, o);   // 창 뒤에서 들어온 새 정리가 그 운동을 바꿨다
+  };
+  I.fixq = function (el) {
+    var f = ui.fix; if (!f || f.phase === 'rec' || f.phase === 'stt') return;
+    clearTimeout(f.t); f.t = setTimeout(function () { fixTyped(f); f.t = setTimeout(function () { if (ui.fix === f && f.r && !f.ai) fixAsk(f); }, 1300); }, 200);
+  };
+  // 친 글을 읽는다. 단추를 누를 때는 기다리지 않고 바로 읽는다
+  function fixTyped(f) { var t = $('fix-text'); if (ui.fix !== f || !t || t.value === f.text) return; clearTimeout(f.t); fixRead(f, t.value); fixTick(); }
+  A.fixName = function (el) {
+    var f = ui.fix, e = fixE(f), n = el.getAttribute('data-n'), x = L.known(n); if (!e) return; fixTyped(f);
+    f.n++; f.ai = false; f.err = ''; f.skip = (f.r && f.r.say) || '';
+    var r = { name: n, part: el.getAttribute('data-p') || '기타', unit: el.getAttribute('data-u') || 'rep', known: !!x };
+    f.p = fixPut(f.p, r, e); f.d = fixPut(f.d, r, e); fixDraw();
+  };
+  A.fixNum = function (el) {
+    var f = ui.fix, e = fixE(f), x = f && f.nums && f.nums[+el.getAttribute('data-i')]; if (!e || !x) return;
+    f.n++; f.ai = false; f.err = ''; f.skipN = f.r && f.r.sets ? JSON.stringify(f.r.sets) : '';
+    f.p = fixPut(f.p, x, e); f.d = fixPut(f.d, x, e); fixDraw();
+  };
+  A.fixMic = async function () {
+    var f = ui.fix; if (!f || f.phase === 'stt' || f.opening) return;
+    if (f.phase === 'rec') {
+      clearTimeout(ui.clipT); f.phase = 'stt'; fixDraw();
+      var blob = await Rec.clipStop(), s = fixS(f), t = '';
+      if (ui.fix !== f) return;
+      f.phase = 'idle';
+      if (!blob) f.err = (f.cut ? '녹음이 끊겼습니다.' : '소리가 녹음되지 않았습니다.') + ' 다시 눌러 말해 주세요.';
+      else {
+        f.phase = 'stt';
+        try { t = plainTx(sttRes(await AI.stt(blob, { eng: sttEng(M.member(s && s.memberId)) })).text); if (!t) f.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
+        catch (x) { f.err = '받아쓰기 실패: ' + ((x && x.message) || x) + ' 아래 칸에 글로 적을 수 있습니다.'; }
+        if (ui.fix !== f) return;
+        f.phase = 'idle'; if (t) { fixRead(f, t, true); fixAsk(f); }
+      }
+      fixDraw(); return;
+    }
+    fixTyped(f); f.err = ''; f.cut = false; f.opening = true;   // 마이크를 여는 동안 한 번 더 눌러도 두 번 시작하지 않는다
+    try {
+      await Rec.clipStart();
+      if (ui.fix !== f) { clipEnd(); return; }
+      f.phase = 'rec'; clearTimeout(ui.clipT);
+      var stop = function (cut) { if (ui.fix === f && f.phase === 'rec') { f.cut = cut; A.fixMic(); } }, at = Date.now(), chk = setInterval(function () {
+        if (ui.fix !== f || f.phase !== 'rec') { clearInterval(chk); return; }
+        if (Date.now() - at > 1500 && !clipOn()) { clearInterval(chk); stop(true); }   // 수업 마이크를 다시 잡으면 이 녹음도 끊긴다: 그때까지 말한 것을 받아쓴다
+      }, 500);
+      ui.clipT = setTimeout(function () { stop(false); }, FIX_MAX);
+    } catch (x) { f.err = (x && x.message) || '녹음을 시작하지 못했습니다.'; }
+    f.opening = false; if (ui.fix === f) fixDraw();
+  };
+  // 카드를 고친다. 확인을 기다리던 카드는 맞음으로 확인한 것이 된다. 바꾼 것을 알리는 말을 돌려준다
+  function fixDo(s, e, d) {
+    var was = e.name, need = !!e.need, live = s.status === 'live', old = e.sets || [], open = live && !need && old.some(function (x) { return !x.done; }), pl = false;
+    M.flush();
+    if (d.name) M.renameExercise(s.memberId, { from: e.name, name: d.name, part: d.part || e.part, scope: 'one', sid: s.id, eid: e.id });
+    if (d.name && d.nu && !d.sets && !L.filledSets(e).length) e.unit = d.nu;
+    if (d.sets) {
+      touch(s, e); e.unit = d.unit; delete e.cut;
+      e.sets = d.sets.map(function (x, i) { return { w: x.w, r: x.r, done: open ? !!(old[i] && old[i].done) : x.w != null || x.r != null }; });
+    }
+    if (need) confirmEntry(e);
+    if (live) { M.putSession(s); refreshEntries(s); }
+    else { if (d.sets && !s.imp) pl = numPlan(s, e); afterConfirm(s, pl || !!d.name); if (d.sets && !s.imp) tellNum(s, e); }
+    return (d.name ? '‘' + was + '’' + L.josa(was, '을', '를') + ' ‘' + d.name + '’' + L.josa(d.name, '으로', '로') : e.name + ' 기록을') + (need ? ' 고치고 맞음으로 확인했습니다.' : ' 고쳤습니다.');
+  }
+  A.fixSave = function () {
+    var f = ui.fix, s, e, d, o, i, was, msg; if (!f || f.phase === 'rec' || f.phase === 'stt') return;
+    fixTyped(f); s = fixS(f); e = fixE(f); d = f.d; o = f.gate;
+    if (!s || !e) { fixDraw(); return; }
+    if (!fixAny(d)) { toast('바꿀 이름이나 숫자를 말하거나 추천 문구를 눌러 주세요.', 'warn', 4000); return; }
+    if (d.no) { A.fixNo(); return; }
+    if (f.x) {
+      i = ((s.ai2 && s.ai2.suspects) || []).indexOf(f.x);
+      if (i < 0) { closeSheet(); redraw('그 사이에 새로 정리한 내용이 들어왔습니다. AI 정리 칸을 확인해 주세요.'); return; }
+      was = {}; (s.entries || []).forEach(function (x) { was[x.id] = 1; });
+      if (d.name) { susCard(s, i, true); e = s.entries.filter(function (x) { return !was[x.id]; })[0]; } else e = susPut(s, i);
+    } else if (ui.unseen && e.need && !needShown(e)) { closeSheet(); redraw('그 사이에 새로 정리한 내용이 들어왔습니다. 카드를 확인한 뒤 다시 고쳐 주세요.'); return; }
+    closeSheet(); msg = fixDo(s, e, d); if (f.x) msg = e.name + ' 운동을 고쳐서 오늘 한 운동에 넣었습니다.';
+    toast(msg, '', 3500);
+    if (o) finalizeNext(s, o);
+  };
+  // “오늘 한 운동이 아닙니다”, 또는 안 했다고 말한 것
+  A.fixNo = function () {
+    var f = ui.fix, s = fixS(f), e = fixE(f), o = f && f.gate, i; if (!f || !s || !e) return;
+    closeSheet();
+    if (f.x) { i = ((s.ai2 && s.ai2.suspects) || []).indexOf(f.x); if (i >= 0) { s.ai2.suspects.splice(i, 1); rejectName(s, f.x.name, f.x.said, f.x.guess); afterConfirm(s); tellLeft(s, f.x.name); } }
+    else { var el = { getAttribute: function (k) { return k === 'data-e' ? e.id : null; } }; if (e.need) A.aiNo(el); else A.delEntry(el); }
+    if (o && !sheetOpen) finalizeNext(s, o);
+  };
+  A.fixStop = function () { var f = ui.fix, s = fixS(f), o = f && f.gate; closeSheet(); if (o && s) finalizeNext(s, o); };
+  // 카드에 보인 추천 이름을 바로 누른 것: 이름을 고치고 맞음으로 확인한다
+  A.fixPick = function (el) {
+    var s = curSession(), e = s && entryOf(s, el.getAttribute('data-e')), n = el.getAttribute('data-n'), x = L.known(n); if (!e || !e.need) { goneCard(); return; }
+    if (ui.unseen && !needShown(e)) { redraw('그 사이에 새로 정리한 내용이 들어왔습니다. 확인한 뒤 다시 눌러 주세요.'); return; }
+    toast(fixDo(s, e, { name: n, part: el.getAttribute('data-p') || '기타', nu: (x && x.u) || e.unit, known: !!x }), '', 3500);
+  };
+
   // ---------- 운동 이름 수정 ----------
   function rnParts() {
     return L.PARTS.map(function (p) { return '<button class="chip' + (ui.rn && ui.rn.part === p ? ' on' : '') + '" data-act="rnPart" data-v="' + p + '">' + p + '</button>'; }).join('');
@@ -4647,8 +4917,10 @@
   // 이름을 고칠 때 고를 이름: 아직 고치지 않았으면 지금 이름과 소리가 비슷한 것, 치기 시작했으면 찾은 것
   function rnList() {
     var r = ui.rn; if (!r) return '';
-    var q = r.q == null ? r.from : r.q, k = U.norm(q), l = k === U.norm(r.from) ? L.nearNames(r.from, 5) : k ? L.searchExercise(q, '', 5) : [];
-    return l.filter(function (x) { return x.k !== k; }).map(function (x) { return '<button class="chip" data-act="rnPick" data-n="' + esc(x.n) + '" data-p="' + esc(x.p) + '">' + esc(x.n) + '</button>'; }).join('');
+    var q = r.q == null ? r.from : r.q, k = U.norm(q), s = r.eid ? M.session(r.sid) : null, e = s && entryOf(s, r.eid), l = [];
+    if (k === U.norm(r.from) && e) l = recNames(s, e, 0.4).slice(0, 5);
+    else if (k) { l = k === U.norm(r.from) ? [] : L.searchExercise(q, '', 5); if (!l.length) l = L.fitNames(q, { n: 5 }).map(function (x) { return x.x; }); }   // "누워서 내회전"처럼 풀어서 적어도 찾는다
+    return l.filter(function (x) { return U.norm(x.n) !== k; }).map(function (x) { return '<button class="chip" data-act="rnPick" data-n="' + esc(x.n) + '" data-p="' + esc(x.p) + '">' + esc(x.n) + '</button>'; }).join('');
   }
   I.rnq = function (el) { if (!ui.rn) return; ui.rn.q = el.value; var b = $('rn-list'); if (b) b.innerHTML = rnList(); };
   A.rnPick = function (el) {

@@ -2857,6 +2857,49 @@ test('건강을 말하는 이름은 배우지 않는다. 목록에 있는 운동
   ['오십견 때문에 팔이 안 올라가세요', '족저근막염이 있어서 발바닥이요', '갑상선 약 드시고 계시죠', '우울증 약을 드신다고 하셨죠', '항암 끝나신 지 얼마 안 됐죠', '무릎이 안 좋으시니까 살살', '이석증 있다고 하셨잖아요'].forEach((t) => ok(L.SICK_RE.test(t) || L.HEALTH_RE.test(t), t));
   ['스쿼트 열 개 갈게요', '유산소 이십 분', '위로 올리세요', '팔은 암 서클처럼 돌리세요', '간격 넓게 서세요', '폐활량 좋으시네요'].forEach((t) => ok(!L.SICK_RE.test(t), t));
 });
+// ---------- 카드에서 말로 고치기(2.2.3) ----------
+const LIE = '매트에 누워 볼게요. 무릎 위에 밴드 걸어 드릴게요. 내외반 운동 열다섯 개씩 두 세트 하겠습니다. 하나 둘 셋.', PIR = '밴드 수파인 골반 내회전';
+const fits = (x, o) => L.fitNames(x, o).map((y) => y.x.n);
+test('fitNames: 받아쓰기가 "내외반"으로 적은 내회전을 알아보고, 앞에서 말해 둔 자세와 도구로 이름을 고른다', () => {
+  eq(fits('내외반 운동', { near: LIE })[0], PIR); ok(fits('내외반 운동').some((n) => /골반 내회전/.test(n))); ok(fits('내외반 운동').every((n) => /회전|턴/.test(n)), '비슷한 소리라고 엉뚱한 운동이 끼지 않는다: ' + fits('내외반 운동'));
+  // 발목을 안팎으로 꺾는 운동은 정말로 "발목 내외반"이라고 부른다
+  ok(!/내회전/.test(fits('발목 내외반 운동')[0] || ''), '발목 내외반: ' + fits('발목 내외반 운동')); eq(L.known('내외반'), null); eq(L.matchExercise('내외반 운동'), null, '이름을 말없이 바꿔 적지는 않는다');
+  [['누워서 내회전', '수파인 골반 내회전'], ['누워서 밴드 끼고 골반 안으로 돌리기', PIR], ['스페이스 스쿼트', '스플릿 스쿼트'], ['불가리안 스페이스 스퀏 플러스 로테이션', '불가리안 스플릿 스쿼트 로테이션'], ['원 온 레이크 데드리프트', '싱글 레그 데드리프트'], ['카프레제', '카프 레이즈'],
+    ['막대기 잡고 서서 골반 돌리기', '스틱 스탠딩 골반 회전'], ['까치발 들기', '카프 레이즈'], ['다리 뒤로 접는 기계', '레그 컬'], ['옆으로 누워서 어깨 바깥으로 돌리기', '사이드라잉 외회전'], ['메디신볼 들고 와이드 스쿼트', '메디신볼 와이드 스쿼트'], ['스쿼트', '스쿼트']].forEach((c) => eq(fits(c[0])[0], c[1], c[0]));
+  // 이름에 든 숫자는 숫자끼리만 맞춘다: 부르지 않은 "4포인트"나 "1+1/4"이 앞서지 않는다
+  ok(fits('내외반 운동').indexOf('4포인트 로테이션') < 0 && fits('스쿼트').indexOf('1+1/4 스쿼트') < 0); eq(fits('4포인트 로테이션')[0], '4포인트 로테이션'); eq(fits('90/90 힙 트위스트')[0], '90/90 힙 트위스트');
+  // 이 센터에서 해 온 운동을 조금 앞세운다. 분명히 부른 이름을 밀어내지는 않는다
+  const use = { [L.nameKey('밴드 골반 내회전')]: 1 }; eq(fits('골반 내회전 밴드', { use })[0], '밴드 골반 내회전'); eq(fits('스쿼트', { use: { [L.nameKey('백 스쿼트')]: 1 } })[0], '스쿼트');
+  eq([null, undefined, '', '   ', '???', 12].map((x) => fits(x).length), [0, 0, 0, 0, 0, 0]); ok(['하나 둘 셋', '네 알겠습니다', '물 드시고 오세요'].every((x) => L.fitNames(x).every((y) => y.v < 0.6)), '운동을 부르지 않은 말');
+});
+test('parseFix: 카드를 보며 한 말에서 바꿀 이름과 숫자만 찾는다. 말하지 않은 것은 건드리지 않는다', () => {
+  const N0 = { name: '내외반 운동', unit: 'rep', sets: [{ w: null, r: null }], ai: { said: '내외반 운동' } }, SQ = { name: '스쿼트', unit: 'rep', sets: [{ w: 20, r: 15 }, { w: 20, r: 15 }, { w: 20, r: 15 }] };
+  const f = (x, e, o) => { const r = L.parseFix(x, e || SQ, o || (e === N0 ? { near: LIE } : {})); return [r.no ? '안 함' : r.name + (r.name && !r.known ? '*' : ''), r.sets ? r.sets.map((s) => (s.w == null ? '' : s.w + 'x') + (s.r == null ? '?' : s.r)).join(' ') + (r.unit === 'rep' ? '' : ' ' + r.unit) : '-']; };
+  [['누워서 내회전 운동 하는 거야', [PIR, '-']], ['내외반이 아니라 누워서 밴드 골반 내회전이고 열다섯 개씩 두 세트', [PIR, '15 15']], ['내회전 운동 열다섯 개 세 세트입니다', [PIR, '15 15 15']], ['이름을 밴드 골반 내회전으로 바꿔줘', ['밴드 골반 내회전', '-']],
+    ['내외반 운동 아니야', ['', '-']], ['이거 안 했어', ['안 함', '-']], ['안 했어요. 빼 주세요.', ['안 함', '-']], ['이건 맞아', ['', '-']], ['좋아요', ['', '-']], ['다시 해볼게요', ['', '-']], ['', ['', '-']]].forEach((c) => eq(f(c[0], N0), c[1], c[0]));
+  ok(L.parseFix('내외반 운동 아니야', N0, { near: LIE }).off && L.parseFix('내외반 운동 아니야', N0, { near: LIE }).names.length > 1, '이름이 틀렸다고만 하면 고를 이름을 보여 준다');
+  [['두 세트만 했어', ['', '20x15 20x15']], ['한 세트 더 했어', ['', '20x15 20x15 20x15 20x15']], ['무게는 25킬로', ['', '25x15 25x15 25x15']], ['열두 개씩', ['', '20x12 20x12 20x12']], ['마지막 세트는 열두 개', ['', '20x15 20x15 20x12']], ['세 번째 세트만 10개', ['', '20x15 20x15 20x10']], ['마지막 세트는 못 했어', ['', '20x15 20x15']],
+    ['10킬로 15개, 12킬로 12개, 14킬로 10개', ['', '10x15 12x12 14x10']], ['맨몸으로 20개씩 4세트', ['', '20 20 20 20']], ['15개 아니고 12개', ['', '20x12 20x12 20x12']], ['세 세트 말고 네 세트', ['', '20x15 20x15 20x15 20x15']], ['15회 3세트 마지막은 12회', ['', '20x15 20x15 20x12']],
+    ['스쿼트 맞고 무게만 30킬로로', ['', '30x15 30x15 30x15']], ['고블릿 스쿼트 24킬로 12개 3세트', ['고블릿 스쿼트', '24x12 24x12 24x12']], ['와이드 스쿼트 메디신볼 들고', ['메디신볼 와이드 스쿼트', '-']], ['플랭크 40초 3세트', ['플랭크', '40 40 40 sec']], ['러닝머신 10분', ['러닝머신', '10 min']], ['시리즈 로우라고 적혔는데 시티드 로우야', ['시티드 로우', '-']], ['새우 자세로 등 말기', ['새우 자세로 등 말기*', '-']]].forEach((c) => eq(f(c[0]), c[1], c[0]));
+  [null, undefined, 7, '\u0000'].forEach((x) => { const r = L.parseFix(x, null, null); ok(r && !r.name && !r.no); }); eq(SQ.sets, [{ w: 20, r: 15 }, { w: 20, r: 15 }, { w: 20, r: 15 }], '카드는 그대로다');
+});
+test('gateFix: AI가 풀어 준 답에서 쓸 수 있는 것만 받는다', () => {
+  const e = { name: '내외반 운동', unit: 'rep', sets: [{ w: null, r: 15 }] }, A = (o) => Object.assign({ name: '', alts: [], change_sets: false, unit: 'rep', sets: [], not_done: false }, o), f = (o, c) => { const r = L.gateFix(A(o), c || e); return r && [r.no, r.name, r.known, r.names.map((x) => x.n), r.sets, r.unit]; };
+  eq(f({ name: PIR, alts: ['골반 내회전', PIR, '내외반 운동', '골반 내회전'] }), [false, PIR, true, ['골반 내회전'], null, 'rep'], '같은 이름과 지금 이름은 다시 권하지 않는다');
+  eq(f({ name: '스틱 짚고 힐업 스쿼트', change_sets: true, sets: [{ w: null, r: 15 }, { w: null, r: 12 }] }), [false, '스틱 짚고 힐업 스쿼트', false, [], [{ w: null, r: 15 }, { w: null, r: 12 }], 'rep']);
+  eq(f({ change_sets: false, sets: [{ w: 99, r: 9 }] }), null, '숫자를 바꾸지 않는다고 했으면 숫자는 버린다'); eq(f({ change_sets: true, unit: 'sec', sets: [{ w: null, r: 40 }] })[5], 'sec'); eq(f({ not_done: true, name: PIR })[0], true);
+  eq(f({ name: '내외반 운동' }), null); eq(f({ name: '허리 협착증 운동' }), null, '건강을 말하는 이름은 받지 않는다'); [null, 7, 'x', [], {}, { name: 3, alts: 'x', sets: {}, change_sets: 'true' }].forEach((x) => eq(L.gateFix(x, e), null));
+  const sc = L.fixSchema(); eq(sc.additionalProperties, false); eq(sc.required.slice().sort(), Object.keys(sc.properties).sort());
+});
+test('gateAi: "내외반"으로 들린 내회전은 짐작이 아니라 카드로 올라오고, AI가 함께 적은 다른 이름은 카드와 확인할 항목에 남는다', () => {
+  const Q = '내외반 운동 열다섯 개씩 두 세트 하겠습니다', segs = segsOf(LIE), S2 = [{ w: null, r: 15 }, { w: null, r: 15 }], one = (o) => gate(row(PIR, '내외반 운동', Q, Object.assign({ sets: S2 }, o)), { segs });
+  const g = one({ alts: ['수파인 골반 내회전', PIR, ' 골반 내회전 ', '수파인 골반 내회전', '케이블 내회전', '고관절 내회전'] }), e = g.exercises[0]; eq([e.name, e.sets.length, e.ai.guess || 0, e.ai.alts], [PIR, 2, 0, ['수파인 골반 내회전', '골반 내회전', '케이블 내회전']]);
+  eq(one({ alts: [] }).exercises[0].ai.alts, undefined); [null, 'x', 7, [null, {}, 3]].forEach((alts) => eq(one({ alts }).exercises.length, 1));
+  eq(one({ confidence: 'low', alts: ['골반 내회전'] }).suspects.map((x) => x.alts), [['골반 내회전']]);
+  // 발목을 말한 문장이면 내회전으로 보지 않는다
+  const AQ = '발목 내외반 운동 열다섯 개씩 두 세트 하겠습니다', a = gate(row(PIR, '발목 내외반 운동', AQ, { sets: S2 }), { segs: segsOf(AQ + '. 하나 둘 셋.') }); ok(!a.exercises.length || a.exercises[0].ai.guess, '발목');
+  eq(L.aiSchema('').properties.exercises.items.required.indexOf('alts') > 0, true);
+});
 
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');
 process.exit(bad.length ? 1 : 0);

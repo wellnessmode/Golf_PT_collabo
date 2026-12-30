@@ -12,7 +12,7 @@
  *               'ok' 받아쓴다 · 'fmt' WAV 가 아니면 형식을 거절한다 · 'nowav' WAV 도 까닭 없이 거절한다 · 'q' 잔액이 없다 · 'key' 열쇠가 틀리다 · 'slow' maiMs 동안 답하지 않아 다음 엔진이 받아쓴다
  *   maiMs       MAI 가 답하는 데 걸리는 시간(ms)
  *   v5          false: 그 차례를 모르는 앞선 서버(/__ver 에 stt.order 가 없다). 앱이 여기로 eng=v5 를 보내면 실패다
- *   organize    [답,…] 수업 정리, 다 쓰면 마지막 것 되풀이.   plan: 같은 방식(다음 수업 계획)
+ *   organize    [답,…] 수업 정리, 다 쓰면 마지막 것 되풀이.   plan: 같은 방식(다음 수업 계획).   fix: 말로 고치기(운동 카드 한 장)
  *               답 = {json} | {status, body} | {cut:'<이 글자까지 보내고>', clean:bool} | {abort:true} | {stop:'refusal'|…}
  *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
  *   v2Fail      {status, body}: 있는 동안 새 모델 요청은 어느 서버로 가든, 무엇을 묻든 모두 이 답이다(Anthropic 이 거절하거나 붐비는 때). only:'opus' 면 그 모델만
@@ -33,7 +33,7 @@ const LEGACY_MODEL = 'claude-haiku-4-5';
 const V2_BODY = ['model', 'max_tokens', 'system', 'messages', 'output_config', 'stream'];   // 이 밖의 칸은 Anthropic 이 400 으로 거절하거나 앱이 보내면 안 되는 것
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
-const ORG = '당신은 퍼스널 트레이닝 수업 기록', PLAN = '당신은 퍼스널 트레이닝 다음 수업 계획';
+const ORG = '당신은 퍼스널 트레이닝 수업 기록', PLAN = '당신은 퍼스널 트레이닝 다음 수업 계획', FIX = '당신은 퍼스널 트레이닝 운동 카드 한 장';
 // 브라우저가 스스로 붙이는 머리말(CORS 허용 목록과 견줄 때 뺀다)
 const BROWSER = new Set(['accept', 'accept-encoding', 'accept-language', 'cache-control', 'pragma', 'connection', 'content-length', 'transfer-encoding', 'cookie', 'host', 'origin', 'referer', 'user-agent', 'dnt', 'priority', 'range', 'if-none-match', 'if-modified-since', 'upgrade-insecure-requests', 'x-mock-host']);
 const SIMPLE_CT = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
@@ -89,7 +89,7 @@ function pieces(buf, seed) {
   for (let at = 0; at < buf.length;) { k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff; const n = 1 + (k >> 8) % 700; out.push(buf.subarray(at, at + n)); at += n; }
   return out;
 }
-const kindOf = (sys) => { const s = String(sys || ''); return s.indexOf(ORG) === 0 ? 'organize' : s.indexOf(PLAN) === 0 ? 'plan' : 'other'; };
+const kindOf = (sys) => { const s = String(sys || ''); return s.indexOf(ORG) === 0 ? 'organize' : s.indexOf(PLAN) === 0 ? 'plan' : s.indexOf(FIX) === 0 ? 'fix' : 'other'; };
 
 function start(opt) {
   const root = path.resolve(opt.root);
@@ -97,7 +97,7 @@ function start(opt) {
   const t0 = Date.now();
   const st = {
     requests: [], statics: [], complaints: [], objects: new Map(), tokens: new Map(), push: new Map(), pw: {}, n: 0,
-    script: { mode: 'scribe', aiHost: '', stt: [], sttDefault: { text: '' }, organize: [], plan: [], cutAll: false }
+    script: { mode: 'scribe', aiHost: '', stt: [], sttDefault: { text: '' }, organize: [], plan: [], fix: [], cutAll: false }
   };
   const S = () => st.script;
   const complain = (s) => { st.complaints.push(s); };
@@ -213,7 +213,7 @@ function start(opt) {
     else if (b.output_config) complain('claude-haiku-4-5 요청에 output_config 가 있습니다');
     if (isV2 && S().v2Fail && (!S().v2Fail.only || String(b.model).indexOf(S().v2Fail.only) >= 0)) return send(res, r, S().v2Fail.status, S().v2Fail.body);
     // 이 서버까지 온 요청만 답 순서를 쓴다(거절된 것은 쓰지 않는다)
-    const src = r.kind === 'organize' ? S().organize : r.kind === 'plan' ? S().plan : [{ text: '확인' }];
+    const src = r.kind === 'organize' ? S().organize : r.kind === 'plan' ? S().plan : r.kind === 'fix' ? S().fix : [{ text: '확인' }];
     let it = S().cutAll ? { abort: true } : next(src, { status: 500, body: { error: 'mock: ' + r.kind + ' 답을 정하지 않았습니다' } });
     if (S().cutAll && b.stream === true && storage && isV2) it = Object.assign({}, src[0], { cut: S().cutAll === true ? 0.5 : S().cutAll });
     if (it.abort) return drop(res, r, 'abort');

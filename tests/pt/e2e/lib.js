@@ -220,7 +220,11 @@ function helpers(t) {
   t.pack = (mid) => page.evaluate((id) => window.NG.M.pack(id), mid);
   // 화면에 보이는 운동 카드들
   t.cards = () => page.$$eval('#entries .ex', (l) => l.map((e) => ({ name: e.querySelector('.ex-n').textContent.trim(), need: e.classList.contains('need'), ev: ((e.querySelector('.ev') || {}).textContent || '').replace(/\s+/g, ' ').trim(), ok: !!e.querySelector('[data-act="aiOk"]'), no: !!e.querySelector('[data-act="aiNo"]') })));
-  t.answer = async (name, act) => { await page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: new RegExp('^' + name + '$') }) }).locator('[data-act="' + act + '"]').click(); };
+  t.answer = async (name, act) => {
+    const c = page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: new RegExp('^' + name + '$') }) }), b = c.locator('[data-act="' + act + '"]');
+    if (act === 'renameEx' && !(await b.isVisible())) await c.locator('details > summary', { hasText: '직접 적기' }).click();   // 확인 전 카드의 "이름 수정"은 접힌 칸 안에 있다
+    await b.click();
+  };
   t.field = (f) => page.inputValue('#app [data-inp="sfield"][data-f="' + f + '"]');
   t.recap = async (text) => {
     await page.waitForSelector('#sheet-root #recap-t', { timeout: 6000 });

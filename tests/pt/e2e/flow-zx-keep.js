@@ -47,7 +47,7 @@ require('./lib').flow('zx-keep', '확인한 차례와 저장된 계획 지키기
   await page.evaluate((id) => { const s = window.NG.M.session(id); s.tx.push({ q: 5, at: 16 * 60000, dur: 60000, t: '레그 컬 15킬로로 12개씩 두 세트 갈게요. 하나 둘 셋.' }); s.seq = s.sttOk = 5; window.NG.M.putSession(s); }, sid);
   await t.act('addEx').first().click(); await page.locator('#sheet-root input').first().fill('레그 컬'); await t.sleep(300); await page.locator('#sheet-root [data-act="exPick"]').filter({ hasText: /^레그 컬/ }).first().click(); await t.sleep(400); eq((await cards()).slice(-1), ['레그 컬']);
   const CURL = mk('레그 컬', '하체', 15, 5, 2, '레그 컬 15킬로로 12개씩 두 세트 갈게요'); answer([CURL]); await again(() => t.act('reorganize').click()); eq(await cards(), ['힙 쓰러스트', '스쿼트', '레그 컬?', '런지', '랫풀다운']);
-  const curl = page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: /^레그 컬/ }) }); await curl.locator('summary', { hasText: '무게·횟수·피드백 고치기' }).click(); await t.sleep(400); await curl.locator('[data-act="exUp"]').click(); await t.sleep(400); eq(await cards(), ['힙 쓰러스트', '레그 컬?', '스쿼트', '런지', '랫풀다운']);
+  const curl = page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: /^레그 컬/ }) }); await curl.locator('summary', { hasText: '무게·횟수·피드백 직접 적기' }).click(); await t.sleep(400); await curl.locator('[data-act="exUp"]').click(); await t.sleep(400); eq(await cards(), ['힙 쓰러스트', '레그 컬?', '스쿼트', '런지', '랫풀다운']);
   answer([CURL]); await again(() => t.act('reorganize').click()); eq(await cards(), ['힙 쓰러스트', '레그 컬?', '스쿼트', '런지', '랫풀다운'], '옮긴 자리를 지킨다'); await t.answer('레그 컬', 'aiOk'); await t.sleep(400);
   await t.act('finalize').click(); await t.sleep(600); eq([(await t.s(sid)).status, (await t.payload(sid)).ex.map((x) => x[0])], ['done', ['힙 쓰러스트', '레그 컬', '스쿼트', '런지', '랫풀다운']]);
 

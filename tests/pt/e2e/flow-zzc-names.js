@@ -60,7 +60,7 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
 
   step('그 폰의 수업: 받아쓰기와 AI 정리에 그 이름이 함께 나가고, 똑같이 잘못 들려도 맞는 이름의 제안이 된다');
   const m = up.mai.length, z = await lesson(boss); eq([up.mai[m][0], up.mai[m].length > 300, up.mai[m].some((w) => /회원/.test(w))], [NAME, true, false], '받아쓰기 엔진에 알려 준 말');
-  { const o = up.org[up.org.length - 1]; eq([o.known_names.indexOf(NAME) >= 0, o.misheard], [true, [{ heard: SAID, name: NAME }]], 'AI 정리에 알려 준 말'); }
+  { const o = up.org[up.org.length - 1]; eq([o.known_names.indexOf(NAME) >= 0, o.misheard[0], o.misheard.filter((x) => x.name === NAME).length], [true, { heard: SAID, name: NAME }, 1], 'AI 정리에 알려 준 말: 이 센터에서 배운 것이 먼저, 그다음 앱에 넣어 둔 본보기'); }
   eq([(await boss.cards()).map((c) => [c.name, c.need]), (await boss.s(z)).ai2.suspects.length], [[[NAME, true]], 0]); await boss.until(() => rec1(z), 9000, '이 수업도 올라감'); ok(!/정다솜/.test(rec1(z).t), '이름 없이');
 
   step('설정에서 두 가지가 돌고 있는 것이 보인다');

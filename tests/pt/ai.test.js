@@ -906,6 +906,18 @@ test('plan: 요청 모양과 정돈(건강 동의 없으면 건강 메모를 비
   fresh({ ver: VER_S, on: () => sse(start() + textBlock(0, JSON.stringify(PLAN)) + fin('end_turn'), 9) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual([calls[0].body.stream, calls[0].body.max_tokens], [true, 8000]);
   fresh({ ver: null, cfg: { AI_WORKER_URL: '' }, on: () => hai(JSON.stringify(PLAN).slice(1)) }); assert.strictEqual((await AI.plan(PLAN_IN)).items.length, 1); assert.deepStrictEqual(where(), ['store:haiku-4-5']);
 });
+test('fix(말로 고치기): 값싼 모델에 얕게 묻고, 서버가 그 모델을 받지 않으면 고른 모델로 묻는다. 답이 깨졌거나 옛 서버면 null', async () => {
+  const IN = { card: { name: '내외반 운동', heard: '내외반 운동', unit: 'rep', sets: [{ w: null, r: 15 }], quote: '' }, near: '', said: '누워서 하는 거요', candidates: ['수파인 골반 내회전'], known_names: [] };
+  const A1 = { name: '수파인 골반 내회전', alts: ['밴드 골반 내회전'], change_sets: false, unit: 'rep', sets: [], not_done: false }, all = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], ver = { stt: { v: 2, engines: ['groq'] }, claude: { v: 2, models: all } };
+  fresh({ ver, on: (c) => msg(A1, { model: c.body.model }) }); const r = await AI.fix(IN), b = calls[0].body;
+  assert.deepStrictEqual([r, where(), b.output_config.effort, b.max_tokens], [A1, ['store:haiku-5-5'], 'low', 4000]); assert.deepStrictEqual(b.output_config.format.schema, L.fixSchema()); assert.deepStrictEqual(JSON.parse(b.messages[0].content), IN);
+  assert.ok(b.system.indexOf('당신은 퍼스널 트레이닝 운동 카드 한 장을') === 0); assert.deepStrictEqual([AI.usage().ai, AI.lastModel], [1, '']);   // lastModel 은 수업 정리만 바꾼다
+  fresh({ on: (c) => msg(A1, { model: c.body.model }) }); assert.deepStrictEqual([(await AI.fix(IN)).name, where()], ['수파인 골반 내회전', ['store:opus-5-6']]);   // 목록에 없는 모델은 부르지 않는다
+  fresh({ ver, cfg: { AI_WORKER_URL: '' }, on: (c) => (/haiku/.test(c.body.model) ? msg('', { stop_reason: 'refusal' }) : msg(A1, { model: c.body.model })) }); assert.deepStrictEqual([(await AI.fix(IN)).name, where()], ['수파인 골반 내회전', ['store:haiku-5-5', 'store:sonnet-5-6']]);
+  fresh({ ver, cfg: { AI_WORKER_URL: '' }, on: () => msg('{"name": "수파') }); assert.strictEqual(await AI.fix(IN), null);
+  fresh({ ver, cfg: { AI_WORKER_URL: '' }, on: () => { throw new TypeError('x'); } }); assert.strictEqual(await AI.fix(IN), null);
+  fresh({ ver: null, on: () => msg(A1) }); assert.deepStrictEqual([await AI.fix(IN), calls.length], [null, 0]);
+});
 // ---- 말로 고쳐 말한 숫자(이미 적은 운동): 기록은 바꾸지 않고 diff 로만 알린다 ----
 const S3 = (w, r, n) => Array.from({ length: n || 3 }, () => ({ w, r }));
 const fixIn = (recap, rec) => Object.assign({}, INPUT, { recap, manual_entries: rec || [{ name: '스쿼트', unit: 'rep', sets: S3(20, 12), note: '' }], rejected: [] });
