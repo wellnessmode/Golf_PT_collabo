@@ -221,8 +221,8 @@ function start(opt) {
     let it = S().cutAll ? { abort: true } : next(src, { status: 500, body: { error: 'mock: ' + r.kind + ' 답을 정하지 않았습니다' } });
     if (S().cutAll && b.stream === true && storage && isV2) it = Object.assign({}, src[0], { cut: S().cutAll === true ? 0.5 : S().cutAll });
     if (it.abort) return drop(res, r, 'abort');
-    if (it.status && it.status !== 200) return send(res, r, it.status, it.body || { error: 'mock' });
     if (it.delay) await sleep(it.delay);
+    if (it.status && it.status !== 200) return send(res, r, it.status, it.body || { error: 'mock' });
     if (isV2 && it.json) {
       const f = b.output_config && b.output_config.format, d = f && f.type === 'json_schema' ? schemaDiff(f.schema, it.json) : 'output_config.format 이 없습니다';
       if (d) complain('/claude ' + r.kind + ' 답과 schema 가 다릅니다 — ' + d);

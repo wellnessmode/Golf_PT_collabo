@@ -41,6 +41,9 @@ require('./lib').flow('zzm-fix2', '말로 고치기: 어긋나기 쉬운 자리'
   t.script.fix = [{ json: FIX({ change_sets: true, sets: [{ w: 20, r: 15 }, { w: 20, r: 15 }, { w: 20, r: 12 }] }), delay: 900 }, { status: 500, body: { error: 'mock' } }]; t.okNet.push(['/claude', 500]);   // 마지막 답은 되풀이된다: 두 번째 물음부터는 모두 서버 오류
   await open('x1'); await type('한 세트만 12개'); eq(await act('fixSave').isDisabled(), true); await t.sheet(/AI가 말을 풀어 보는 중입니다/, 4000); eq(await act('fixSave').isDisabled(), true, '답을 기다리는 동안'); await idle(); ok(/20kg × 15회, 20kg × 15회, 20kg × 12회/.test(await now1()), 'AI가 읽은 숫자', await now1()); eq([fixes(), await act('fixSave').isDisabled()], [1, false]);
   await type('총 45개'); await t.sheet(/숫자를 다 알아듣지 못해 넣지 않았습니다/, 6000); eq([await act('fixSave').isDisabled(), fixes() > 1], [true, true], 'AI도 답하지 못했다');
+  // 이름은 알아들었고 숫자는 모르겠다: 답이 오기 전에 이름만 들어간 채로 누를 수 없다. AI도 숫자를 말하지 않으면 숫자는 넣지 않았다고 알린다
+  t.script.fix = [{ json: FIX({ name: '런지' }), delay: 900 }]; await type('런지 한 세트만 12개'); await t.sheet(/AI가 말을 풀어 보는 중입니다/, 4000); eq([/런지/.test(await now1()), await act('fixSave').isDisabled()], [true, true], '답을 기다리는 동안');
+  await idle(); await t.sheet(/숫자를 다 알아듣지 못해 넣지 않았습니다/, 4000); eq([/런지/.test(await now1()), /20kg × 15회 × 3세트/.test(await now1()), await act('fixSave').isDisabled()], [true, true, false], '이름만 고칠 수 있다');
   // 숫자는 코드가 다 알아들었고 이름만 모르겠으면, AI에게서는 이름만 받는다
   const n1 = fixes(); t.script.fix = [{ json: FIX({ name: '레그 프레스', change_sets: true, sets: [{ w: 1, r: 1 }] }) }];
   await type('발로 밀어내는 큰 거 10개씩 두 세트'); await t.until(() => fixes() > n1, 5000, 'AI에 물음'); await idle(); await t.sleep(200); ok(/레그 프레스/.test(await now1()) && /20kg × 10회 × 2세트/.test(await now1()), '이름은 AI, 숫자는 말한 대로', await now1()); await save(); eq([await E('g3', 'x1'), fixes() - n1], [['레그 프레스 20x10 20x10'], 1]);
@@ -48,7 +51,7 @@ require('./lib').flow('zzm-fix2', '말로 고치기: 어긋나기 쉬운 자리'
   step('트레이너가 지은 이름: AI가 답하지 못해도 말한 그대로 넣거나, 말한 그대로를 골라 넣는다');
   t.script.fix = [{ status: 500, body: { error: 'mock' } }]; const chips = () => page.$$eval('#fix-rec [data-act="fixName"]', (l) => l.map((x) => x.textContent.trim()));
   await t.go('#/review/g7'); await open('x1'); { const n = fixes(); await type('고블릿 스쿼트 무릎이 아파서 12개, 아니 10개씩 두 세트만 했어'); ok(/^이름스쿼트기록/.test(await now1()) && /20kg × 10회 × 2세트/.test(await now1()) && (await chips())[0] === '고블릿 스쿼트' && fixes() === n, '까닭을 이어 말한 이름은 바꾸지 않고 맨 앞에 추천한다. 숫자는 고쳐 말한 대로', [await now1(), await chips(), fixes() - n]); await act('fixStop').click(); await t.sleep(300); await open('x1'); }
-  await type('날개뼈 모으기 15개씩 2세트'); await idle(); await t.sheet(/목록에는 없는 이름입니다\. 맞는 이름이면 그대로 써도 됩니다/, 6000); ok(/날개뼈 모으기/.test(await now1()) && /20kg × 15회 × 2세트/.test(await now1()), '이름과 숫자', await now1()); await save();
+  t.script.fix = [{ status: 500, body: { error: 'mock' }, delay: 900 }, { status: 500, body: { error: 'mock' } }]; await type('날개뼈 모으기 15개씩 2세트'); await t.sheet(/AI가 말을 풀어 보는 중입니다/, 4000); eq([/날개뼈 모으기/.test(await now1()), await act('fixSave').isDisabled()], [true, true], '운동에 쓰는 낱말이 없는 이름은 AI가 보는 동안 누를 수 없다'); await idle(); await t.sheet(/목록에는 없는 이름입니다\. 맞는 이름이면 그대로 써도 됩니다/, 6000); ok(/날개뼈 모으기/.test(await now1()) && /20kg × 15회 × 2세트/.test(await now1()), '이름과 숫자', await now1()); await save();
   await open('x2'); await type('풋 도밍 10개씩'); await idle(); await t.sheet(/이름은 알아듣지 못했습니다/, 6000); eq((await chips()).slice(-1), ['“풋 도밍” 그대로'], '추천의 맨 끝'); await page.locator('#fix-rec [data-act="fixName"]').last().click(); await t.sleep(200); ok(/풋 도밍/.test(await now1()) && /10회 × 2세트/.test(await now1()), '누르면 이름만 들어가고 숫자는 말한 대로다', await now1()); await save();
   await open('x1'); await type('무릎 대고 푸쉬업'); await idle(); { const c = await chips(); ok(c[0] === '니 푸쉬업' && c.indexOf('“무릎 대고 푸쉬업” 그대로') > 0 && c.length <= 6, '풀어 말한 동작은 목록의 이름이 앞에 나온다', c); } await act('fixStop').click(); await t.sleep(300);
   eq(await E('g7'), ['날개뼈 모으기 20x15 20x15', '풋 도밍 10 10']);
@@ -58,10 +61,10 @@ require('./lib').flow('zzm-fix2', '말로 고치기: 어긋나기 쉬운 자리'
   await open('p3'); await type('3세트'); await t.sheet(/횟수나 무게를 함께 말해 주세요\. 예: 15개씩 3세트/, 4000); eq([await act('fixSave').isDisabled(), fixes() - n2], [true, 0]); await type('40초 3세트'); await save(); eq([await E('g1', 'p3'), (await t.s('g1')).entries[2].unit], [['플랭크 40 40 40'], 'sec']);
 
   step('창을 열어 둔 사이에 새 정리가 그 운동의 숫자를 바꾸었다: 다시 보게 하고, 한 번 더 눌러야 고친다');
-  t.script.organize = [{ delay: 1500, json: D.organize({ exercises: [Object.assign({}, D.SQUAT, { quote: '스쿼트 30킬로로 8개씩 네 세트 갈게요', sets: [0, 1, 2, 3].map(() => ({ w: 30, r: 8 })), well: '', fix: '', cues: [] })] }) }];
+  t.script.organize = [{ delay: 3500, json: D.organize({ exercises: [Object.assign({}, D.SQUAT, { quote: '스쿼트 30킬로로 8개씩 네 세트 갈게요', sets: [0, 1, 2, 3].map(() => ({ w: 30, r: 8 })), well: '', fix: '', cues: [] })] }) }];
   await t.go('#/review/g4'); await page.locator('#ai-card [data-act="reorganize"]').click(); await t.sleep(300); await open('x1'); await type('고블릿 스쿼트'); ok(/20kg × 15회 × 3세트/.test(await now1()), '지금 숫자', await now1());
   await t.wait(() => window.NG.M.session('g4').aiState === 'ok' && !window.NG.ui.orgBusy.g4, null, 15000, '새 정리'); await t.sleep(300); const g4 = await E('g4'); ok(/30x8/.test(g4[0]), '새 정리의 숫자', g4);
-  if (await page.evaluate(() => !window.NG.ui.fix.old)) { await act('fixSave').click(); await t.sleep(300); eq(await E('g4'), g4, '보지 못한 숫자에 이름을 붙이지 않는다'); }
+  await page.evaluate(() => { if (!window.NG.ui.fix.old) document.querySelector('.sheet-f [data-act="fixSave"]').click(); }); await t.sleep(300); eq(await E('g4'), g4, '보지 못한 숫자에 이름을 붙이지 않는다');   // 알림이 아직 없을 때만 누른다. 보고 나서 누르는 사이에 알림이 뜨지 않게 한 번에 한다
   await t.sheet(/그 사이에 새로 정리한 내용이 들어와 이 운동이 바뀌었습니다/, 3000); ok(/30kg × 8회 × 4세트/.test(await now1()) && /고블릿 스쿼트/.test(await now1()), '새 숫자가 보이고 적은 말은 남는다', await now1()); await t.sleep(1800); ok(/이 운동이 바뀌었습니다/.test(await sheet()), '알림은 그대로 있다', await sheet()); await save(); eq(await E('g4'), ['고블릿 스쿼트 30x8 30x8 30x8 30x8']);
 
   step('확정하다가 사진이 있는 운동을 오늘 한 운동이 아니라고 하면, 사진을 지울지 물은 뒤 확정이 이어진다');
