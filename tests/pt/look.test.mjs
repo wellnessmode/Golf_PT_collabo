@@ -328,6 +328,19 @@ await t('받아쓰기: 그 선생님의 목록을 MAI 에 함께 보내고, 몇 
     assert.deepEqual([q.r.json.engine, (last.form || last.json).model, last.form ? terms(last).length : 'keyterms' in last.json, q.r.json.words], ['elevenlabs/scribe-v3', 'elevenlabs/scribe-v3', last.form ? 0 : false, undefined], '다음 엔진으로 넘어가면 목록을 빼고 보낸다'); }
   s.env.PT_STT_WORDS = '0'; const off = await stt(s, '&eng=v5', okMai); assert.deepEqual([off.r.json.words, terms(off.mai[0])], [undefined, []], '설정으로 끌 수 있다');
 });
+await t('받아쓰기: 이 수업에서 알아들은 말(hint=1)은 목록 맨 앞에 넣고, 몇 개인지 답에 적는다. 없던 때와 옛 앱의 머리말은 예전 그대로다', async () => {
+  const s = await setup(ENV), H = (l) => ({ 'X-STT-Prompt': encodeURIComponent(l.join('|')) }); await s.pt('kim', 'PUT', '/pt-words', JSON.stringify({ words: ['버드독', '글루트 브릿지'] }));
+  const a = await stt(s, '&eng=v5&hint=1', okMai, H(['누워서 골반 내회전', '글루트 브릿지', '열 개', 'x', '', '가'.repeat(60)]));
+  assert.deepEqual([a.r.status, terms(a.mai[0]), a.r.json.words, a.r.json.hint], [200, ['누워서 골반 내회전', '글루트 브릿지', '열 개', '가'.repeat(40), '버드독'], 5, 4], '한 글자는 빼고 긴 것은 자르고 겹치는 것은 한 번만');
+  const plain = await stt(s, '&eng=v5', okMai, H(['누워서 골반 내회전'])); assert.deepEqual([terms(plain.mai[0]), 'hint' in plain.r.json], [['버드독', '글루트 브릿지'], false], '예전 앱은 이 머리말에 안내 문장을 적는다: hint=1 이 있을 때만 본다');
+  for (const h of [{}, { 'X-STT-Prompt': '%E0%A4%A' }, { 'X-STT-Prompt': '|||' }]) { const b = await stt(s, '&eng=v5&hint=1', okMai, h); assert.deepEqual([b.r.status, terms(b.mai[0]), b.r.json.words, 'hint' in b.r.json], [200, ['버드독', '글루트 브릿지'], 2, false]); }
+  s.who = 'lee'; const l = await stt(s, '&eng=v5&hint=1', okMai, H(['누워서 골반 내회전'])); assert.deepEqual([terms(l.mai[0]), l.r.json.words, l.r.json.hint], [['누워서 골반 내회전'], 1, 1], '목록을 올리지 않은 선생님도'); s.who = 'kim';
+  const many = await stt(s, '&eng=v5&hint=1', okMai, H(Array.from({ length: 300 }, (_, i) => '말 ' + i))); assert.deepEqual([many.r.json.hint, many.r.json.words], [80, 82], '많아야 여든 개');
+  const g = await stt(s, '&eng=v5&hint=1', (c) => ((c.form || c.json).model === MAI ? no(500, 'oops')() : okMai()), H(['내회전'])); assert.deepEqual([g.r.json.engine, 'hint' in g.r.json], ['elevenlabs/scribe-v3', false], '다른 엔진에는 보내지 않는다');
+  s.env.PT_STT_WORDS = '0'; const off = await stt(s, '&eng=v5&hint=1', okMai, H(['내회전'])); assert.deepEqual([terms(off.mai[0]), 'hint' in off.r.json], [[], false], '목록을 끄면 이것도 보내지 않는다'); delete s.env.PT_STT_WORDS;
+  const r = await stt(s, '&eng=v5&hint=1', [no(400, 'keyterms'), okMai], H(['내회전'])); assert.deepEqual([r.mai.map((c) => terms(c).length), 'hint' in r.r.json], [[3, 0], false], '엔진이 거절하면 목록 없이 다시');
+  const rest = await stt(s, '&eng=v5&hint=1', okMai, H(['내회전'])); assert.deepEqual([terms(rest.mai[0]), 'hint' in rest.r.json], [[], false], '그 뒤 한 시간은 보내지 않는다');
+});
 await t('받아쓰기: 목록 때문에 거절당하면 목록 없이 한 번 더 받아쓰고, 까닭을 적어 두고, 한 시간은 보내지 않는다', async () => {
   for (const [st, msg] of [[400, 'keyterms are not supported by this model'], [404, 'No endpoints found that support the requested parameters'], [422, 'invalid media: keyterms'], [413, 'too many keyterms']]) {
     const s = await setup(ENV); await s.pt('kim', 'PUT', '/pt-words', '{"words":["버드독"]}');

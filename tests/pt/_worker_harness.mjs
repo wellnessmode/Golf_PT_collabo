@@ -1,6 +1,6 @@
 // 저장 워커(worker/golf-pt-storage-worker.js)를 node 에서 돌려 보는 도구.
 // 가짜 R2 버킷 + 가짜 외부 호출(fetch) + 가짜 시계 + ctx.waitUntil. 실제 서버로는 아무것도 나가지 않는다.
-// 사용: tests/pt/worker.test.mjs, tests/pt/alert.test.mjs, tests/pt/count.test.mjs, tests/pt/look.test.mjs
+// 사용: tests/pt/worker.test.mjs, tests/pt/alert.test.mjs, tests/pt/count.test.mjs, tests/pt/look.test.mjs, tests/pt/job.test.mjs
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

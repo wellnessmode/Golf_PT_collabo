@@ -386,8 +386,8 @@ await sim('Cron: 끊긴 지 10분이 넘었으면 보내지 않는다. 서버가
 await sim('Cron: 알림 서버가 안 되면 다음 분에 다시', async (W) => {
   await W.send('hid', { run: 'b', n: 1 }); await W.to(100); W.push.length = 0; W.reply = () => new Response('', { status: 500 }); await W.cron(); W.reply = null; await W.to(160); await W.cron(); await W.to(220); await W.cron(); assert.deepEqual(W.got(), [['cut', 100], ['cut', 160]]);
 });
-await sim('Cron: 볼 것이 없으면 목록 한 번으로 끝난다. 목록에 깨진 것이 있거나 저장소가 없어도 멈추지 않는다', async (W) => {
-  await W.cron(); await W.to(60); W.B.ops = { a: 0, b: 0, d: 0 }; const done = await W.cron(); assert.deepEqual([done(), W.B.ops], [1, { a: 1, b: 0, d: 0 }]);
+await sim('Cron: 볼 것이 없으면 목록 두 번(끊긴 녹음, 맡겨 둔 정리)으로 끝난다. 목록에 깨진 것이 있거나 저장소가 없어도 멈추지 않는다', async (W) => {
+  await W.cron(); await W.to(60); W.B.ops = { a: 0, b: 0, d: 0 }; const done = await W.cron(); assert.deepEqual([done(), W.B.ops], [1, { a: 2, b: 0, d: 0 }]);
   await W.B.put('__live/open/bad1', '{broken'); await W.B.put('__live/open/bad2', '{}'); await W.B.put('__live/open/bad3', '{"i":0,"dev":"x","run":5}'); await W.send('hid', { run: RUN, n: 1 }); await W.to(160); W.push.length = 0; await W.cron(); assert.deepEqual([W.got(), W.B.keys('__live/open/').length], [[['cut', 160]], 1]);
   for (const env of [{}, undefined, { BUCKET: { list: async () => { throw new Error('down'); } } }]) await W.iso[0].scheduled({}, env, {});
   assert.deepEqual([Object.keys(W.iso[0]).sort(), W.lines().length > 0], [['fetch', 'scheduled'], true]);
