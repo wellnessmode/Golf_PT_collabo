@@ -587,6 +587,7 @@ h2 { font-size: 16.5px; font-weight: 800; letter-spacing: -.01em; }
 .rec-grid.three small { font-size: 11.5px; }
 .rec-note { font-size: 12.5px; color: var(--tx-3); margin-top: 8px; }
 .rec-note .link { font-size: 12.5px; padding: 4px 0; }
+.rec-mid b { color: var(--tx-2); font-weight: 600; }
 .rec-note .link::after { inset: -9px -6px; }
 .btn.rec-dim { margin-top: 10px; gap: 7px; }
 .btn.rec-dim + .rec-note { margin-top: 6px; }
@@ -618,6 +619,8 @@ body.dimmed #toast-root { top: calc(12px + env(safe-area-inset-top, 0px)); botto
 .rec-warn.tap:active { background: var(--ac-2); }
 .rec-warn.soft { background: transparent; color: var(--ac); border-color: var(--ac-d); font-size: 14px; font-weight: 700; }
 .rec-warn.soft .rw-i { background: var(--ac); color: var(--on-ac); }
+.rec-warn.tap.soft { animation: none; text-align: left; }
+.rec-warn.tap.soft:active { background: var(--in); }
 @keyframes ring { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 0, .32); } }
 /* 방금 받아쓴 말 */
 .lasttx { display: flex; flex-direction: column; gap: 3px; width: 100%; margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg); color: var(--tx); text-align: left; }

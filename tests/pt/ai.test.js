@@ -1129,6 +1129,38 @@ test('옛 함수: claude·periodSummary·checkAi·checkStt·putLog·delLog·prob
   assert.deepStrictEqual(calls.slice(1, 3).map((c) => c.method + ' ' + c.u), ['PUT ' + ST + '/ptr/a1.json', 'DELETE ' + ST + '/ptr/a1.json']);
 });
 
+// ================= 수업 중간 정리 =================
+const VER_M = { stt: { v: 2, engines: ['groq'], order: ['mai', 'scribe', 'large', 'turbo'] }, claude: { v: 2, models: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], stream: true }, mid: { v: 1 } };
+const MID_A = { exercises: [{ i: 2, name: '스쿼트', heard: '스커트', sure: 'high', why: '' }], fixes: [], words: ['스쿼트'] }, MID_IN = { segments: [{ i: 1, t: '가' }, { i: 2, t: '나' }], new_from: 2, so_far: { exercises: [], fixes: [] }, known_names: ['스쿼트'], misheard: [] };
+test('mid: 저장 서버의 값싼 모델에 한 번만 묻고, 안 되면 그만둔다', async () => {
+  fresh({ ver: VER_M, on: (c) => msg(MID_A, { model: c.body.model, usage: { input_tokens: 5000, output_tokens: 700 } }) }); const r = await AI.mid(MID_IN), b = calls[0].body;
+  assert.deepStrictEqual(r, { raw: MID_A, use: { input_tokens: 5000, output_tokens: 700 } });
+  assert.deepStrictEqual([where(), b.stream, b.output_config.effort, b.max_tokens, b.messages, uses.length], [['store:haiku-5-5'], undefined, 'medium', 6000, [{ role: 'user', content: JSON.stringify(MID_IN) }], 0]);
+  assert.ok(b.system.indexOf('당신은 퍼스널 트레이닝 수업을 옆에서') === 0, '저장 서버가 이 첫 문장으로 알아보고 따로 센다'); assert.deepStrictEqual(b.output_config.format.schema, L.midSchema());
+  assert.deepStrictEqual([AI.midV(), AI.usage().mid, AI.usage().midCap, AI.usage().ai, AI.left('mid')], [1, 1, 300, 0, 299], '수업 뒤의 정리와 따로 센다');
+  // 어떤 실패에도 다른 모델이나 AI 전용 서버로 가지 않는다
+  for (const on of [() => { throw new TypeError('x'); }, () => js({ error: 'mid-off' }, 501), () => js({ error: 'overloaded' }, 529), () => js({ error: 'daily-cap' }, 429), () => msg('', { stop_reason: 'refusal' }), () => msg('{"exercises": [{"i"', { stop_reason: 'max_tokens' }), () => msg('{"words":[]}'), () => js({ error: 'model not allowed' }, 400)]) {
+    fresh({ ver: VER_M, on }); assert.strictEqual(await AI.mid(MID_IN), null, String(on)); assert.ok(calls.length && where().every((x) => x === 'store:haiku-5-5'), String(on) + ' ' + where());
+  }
+});
+test('mid: 그 길이나 모델이 없는 서버, 다 쓴 횟수에는 묻지 않는다', async () => {
+  for (const ver of [Object.assign({}, VER_M, { mid: undefined }), Object.assign({}, VER_M, { claude: { v: 2, models: ['claude-opus-5-6'] } }), Object.assign({}, VER_M, { claude: { v: 1, models: [] } }), null]) { fresh({ ver, on: () => msg(MID_A) }); assert.deepStrictEqual([await AI.mid(MID_IN), AI.midV(), calls.length, AI.usage().mid], [null, 0, 0, 0]); }
+  fresh({ ver: VER_M, on: () => msg(MID_A) }); kv.budget = { d: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), stt: 1, ai: 2, mid: 300 };
+  assert.deepStrictEqual([await AI.mid(MID_IN), calls.length, AI.left('mid'), AI.left('ai')], [null, 0, 0, 78]);
+  fresh({ ver: VER_M, on: () => msg(MID_A) }); kv.budget = { d: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), stt: 5, ai: 7 };   // 앞 판이 적어 둔 것에는 그 칸이 없다
+  await AI.mid(MID_IN); assert.deepStrictEqual([kv.budget.stt, kv.budget.ai, kv.budget.mid], [5, 7, 1]);
+});
+test('stt: 이 수업에서 알아낸 말은 낱말 목록을 받는 차례(v5)에만 싣는다', async () => {
+  const ans = () => js({ v: 2, text: '바벨 스쿼트 갈게요', engine: 'microsoft/mai-transcribe-2.5', dur: 30, turns: [{ s: 0, e: 3, t: '바벨 스쿼트 갈게요' }], words: 310, hint: 2 }), W = ['바벨 스쿼트', '레그 컬'], head = () => decodeURIComponent(calls[0].h['X-STT-Prompt']);
+  fresh({ ver: VER_M, on: ans }); const r = await AI.stt(blob(), { eng: 'v5', words: W }); assert.deepStrictEqual([calls[0].u, head(), r.words, r.hint], [ST + '/stt?app=pt&v=2&eng=v5&hint=1', '바벨 스쿼트|레그 컬', 310, 2]);
+  for (const o of [{ eng: 'v5' }, { eng: 'v5', words: [] }, { eng: '', words: W }, { eng: 'groq', words: W }]) { fresh({ ver: VER_M, on: ans }); await AI.stt(blob(), o); assert.deepStrictEqual([/hint/.test(calls[0].u), head()], [false, L.STT_NEUTRAL], JSON.stringify(o)); }
+  // 많으면 앞의 것부터 서버가 받는 만큼만. 낱말 안의 나눔표는 지운다
+  fresh({ ver: VER_M, on: ans }); await AI.stt(blob(), { eng: 'v5', words: ['가|나'].concat(Array.from({ length: 200 }, (_, i) => '스탠딩 케이블 숄더 내회전 ' + i)) }); const h = calls[0].h['X-STT-Prompt'], l = decodeURIComponent(h).split('|');
+  assert.ok(h.length <= 6000 && l.length <= 40 && l.length > 20 && l[0] === '가 나' && l[1] === '스탠딩 케이블 숄더 내회전 0', h.length + ' ' + l.length);
+  // 머리말 때문에 연결이 막히면 안내말 없이 한 번 더 보낸다: 그때는 주소에도 표시를 붙이지 않는다
+  fresh({ ver: VER_M, on: (c, n) => { if (n === 1) throw new TypeError('cors'); return ans(); } }); await AI.stt(blob(), { eng: 'v5', words: W }); assert.deepStrictEqual([calls.length, calls[1].u, calls[1].h['X-STT-Prompt']], [2, ST + '/stt?app=pt&v=2&eng=v5', undefined]);
+});
+
 (async () => {
   let bad = 0, n = 0;
   for (const [name, fn] of T) {

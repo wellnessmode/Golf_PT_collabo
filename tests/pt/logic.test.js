@@ -2901,5 +2901,45 @@ test('gateAi: "내외반"으로 들린 내회전은 짐작이 아니라 카드�
   eq(L.aiSchema('').properties.exercises.items.required.indexOf('alts') > 0, true);
 });
 
+// ---------- 수업 중간 정리의 메모 ----------
+const MSEG = [{ i: 3, t: 'A: 자 스커트 갈게요. 열두 개씩 두 세트. 하나 둘 셋.' }, { i: 4, t: 'A: 다음은 렉컬 할게요. 무릎 아프시면 말씀하세요. B: 네.' }, { i: 5, t: '이거 올렸다가 내려요. 하나 둘 셋 넷 다섯.' }];
+const mx = (o) => Object.assign({ i: 3, name: '', heard: '', sure: 'high', why: '' }, o), mid1 = (exercises, fixes, words, segs) => L.gateMid({ exercises: exercises || [], fixes: fixes || [], words: words || [] }, segs || MSEG, ['홍길동', '김나래']);
+test('gateMid: 보낸 글에 있는 말만, 사람과 병과 뜻 없는 이름은 빼고 받는다', () => {
+  const n = (o) => (mid1([mx(o)]).ex[0] || { n: null }), short = (o) => { const e = n(o); return e.n === null ? null : [e.q, e.n, e.h, e.s, e.w]; };
+  eq(short({ name: '바벨 스쿼트', heard: '스커트', why: '하체' }), [3, '바벨 스쿼트', '스커트', 2, ''], '이름을 알면 까닭은 적지 않는다'); eq(short({ i: 4, name: '라잉 레그 컬', heard: '렉 컬', sure: 'medium' }), [4, '라잉 레그 컬', '렉 컬', 1, ''], '띄어쓰기가 달라도 같은 말이다');
+  eq(short({ name: '바벨 스쿼트', heard: '벤치프레스' }), [3, '바벨 스쿼트', '', 2, ''], '글에 없는 말은 들린 말이 아니다'); eq(short({ i: 5, name: '', heard: '', sure: 'low', why: '올렸다가 내리는 동작' }), [5, '', '', 0, '올렸다가 내리는 동작']); eq(short({ i: 5, name: '운동', why: '' }), [5, '', '', 2, '운동'], '이름이 못 되는 말은 모르는 운동으로 둔다');
+  [{ name: '' }, { name: '홍길동 스쿼트' }, { name: '허리 협착증 운동' }, { name: '스트레칭' }, { name: '마사지' }, { why: '무릎 통증 때문에 쉬는 동작' }].forEach((o) => eq(short(o), null, JSON.stringify(o)));
+  [[99, 5], [1, 5], [null, 5], ['x', 5], [4, 4]].forEach((c) => eq(n({ i: c[0], name: '런지' }).q, c[1], '보낸 구간 밖의 번호는 마지막 구간으로 본다'));
+  eq(mid1(Array.from({ length: 30 }, (_, i) => mx({ name: L.exList()[i].n }))).ex.length <= 12, true);
+  const f = (h, m) => mid1([], [{ heard: h, meant: m }]).fix[0] || null; eq(f('스커트', '스쿼트'), ['스커트', '스쿼트']); eq(f('렉컬', '레그 컬'), ['렉컬', '레그 컬']);
+  [['데드리프트', '스쿼트'], ['스커트', '스 커트'], ['스커트', ''], ['스커트', '열 개 12번'], ['무릎', '런지'], ['스커트', '홍길동'], ['스커트', '허리 디스크']].forEach((c) => eq(f(c[0], c[1]), null, c.join(' → ')));
+  eq(mid1([], [], ['스쿼트', ' 스쿼트 ', '무릎', '코어', '천천히', '레그 컬', '12개', '김나래', '허리 디스크 운동', null, 7, '바벨 스쿼트']).w, ['스쿼트', '레그 컬', '바벨 스쿼트'], '운동에 쓰는 말만, 한 번씩');
+  [null, 7, 'x', [], { exercises: 'x', fixes: 7, words: {} }, { exercises: [null, 3, []], fixes: [null], words: [[]] }].forEach((x) => { const r = L.gateMid(x, MSEG, []); ok(r === null || (!r.ex.length && !r.fix.length && !r.w.length), JSON.stringify(x)); });
+  eq([L.gateMid({ exercises: [] }, [], []), L.gateMid({ exercises: [] }, null, null)], [null, null]);
+  const sc = L.midSchema(), row = sc.properties.exercises.items; [sc, row].forEach((o) => { eq(o.additionalProperties, false); eq(o.required.slice().sort(), Object.keys(o.properties).sort()); });
+});
+test('midMerge: 같은 운동은 하나로, 모르던 운동의 이름을 알아내면 그 이름으로, 같은 말을 더 또렷이 읽으면 고친다', () => {
+  const run = (...l) => { const m = {}; l.forEach((x) => L.midMerge(m, Object.assign({ ex: [], fix: [], w: [] }, x))); return m; }, e = (q, n, h, s, w) => ({ q, n, h: h || '', s: s == null ? 2 : s, w: w || '' }), show = (m) => m.ex.map((x) => x.q + ':' + (x.n || '?' + x.w) + ':' + x.s);
+  eq(show(run({ ex: [e(3, '바벨 스쿼트', '스커트', 1)] }, { ex: [e(5, '바벨 스쿼트', '', 2), e(4, '런지')] })), ['3:바벨 스쿼트:2', '4:런지:2'], '처음 나온 구간과 더 또렷한 쪽'); eq(run({ ex: [e(3, '런지')] }, { ex: [e(3, '런지', '런치')] }).ex[0].h, '런치');
+  eq(show(run({ ex: [e(3, '', '', 0, '눕는 동작')] }, { ex: [e(3, '브릿지')] })), ['3:브릿지:2']); eq(show(run({ ex: [e(3, '브릿지')] }, { ex: [e(3, '', '', 0, '눕는 동작'), e(4, '', '', 0, '앉는 동작')] })), ['3:브릿지:2', '4:?앉는 동작:0'], '알아들은 운동이 있는 구간에는 모르는 운동을 적지 않는다');
+  eq(show(run({ ex: [e(3, '스모 스쿼트', '스커트', 1)] }, { ex: [e(4, '바벨 스쿼트', '스커트', 2)] })), ['3:바벨 스쿼트:2']); eq(show(run({ ex: [e(3, '바벨 스쿼트', '스커트', 2)] }, { ex: [e(3, '스모 스쿼트', '스커트', 1)] })), ['3:바벨 스쿼트:2'], '덜 또렷한 것으로 바꾸지 않는다');
+  eq(show(run({ ex: [e(3, '바벨 스쿼트', '스커트', 2)] }, { ex: [e(6, '스모 스쿼트', '스커트', 2)] })), ['3:바벨 스쿼트:2', '6:스모 스쿼트:2'], '같은 말로 부른 다른 운동일 수 있다'); eq(show(run({ ex: [e(3, '스트레칭 밴드 워킹', '스트레칭', 1)] }, { ex: [e(6, '폼롤러 등 풀기', '스트레칭', 2)] })).length, 2, '아무 데나 나오는 말로는 같은 운동이라고 보지 않는다');
+  eq(show(run({ ex: [e(5, '런지')] }, { ex: [e(2, '플랭크')] })), ['2:플랭크:2', '5:런지:2'], '늦게 온 앞 구간은 앞에 선다');
+  const m = run({ fix: [['스커트', '스쿼트'], ['렉컬', '레그 컬']], w: ['가'] }, { fix: [['스 커트', '바벨 스쿼트']], w: ['나'] }); eq([m.fix, m.w], [[['렉컬', '레그 컬'], ['스 커트', '바벨 스쿼트']], ['나']], '같은 말은 새로 읽은 것으로, 이어서 나올 말은 방금 것만');
+  eq(run({ fix: Array.from({ length: 60 }, (_, i) => ['말' + i, '맞는 말' + i]) }).fix.length, 40);
+});
+test('midWords: 이 수업에서 나온 말만 받아쓰기에 알려 준다', () => {
+  const mid = { ex: [{ q: 1, n: '벤치딥스', h: '', s: 2, w: '' }, { q: 2, n: '레그프레스', h: '', s: 0, w: '' }, { q: 3, n: '바벨 스쿼트', h: '스커트', s: 2, w: '' }, { q: 5, n: '', h: '', s: 0, w: '올렸다 내리기' }], fix: [['렉컬', '레그 컬'], ['먹게', '어깨']], w: ['스쿼트', '랫풀다운', '바벨 스쿼트', '밸런스 패드', '렉컬', '홍길동 스쿼트'] };
+  const said = MSEG.concat({ i: 6, t: '스쿼트 한 세트 더 갈게요.' });
+  eq(L.midWords(mid, said, ['홍길동'], 40), ['바벨 스쿼트', '벤치딥스', '레그 컬', '스쿼트', '밸런스 패드', '렉컬'], '짐작만 한 운동(레그프레스)과 이 수업에서 부르지 않은 운동(랫풀다운), 몸의 부위(어깨)는 알려 주지 않는다');
+  eq(L.midWords(mid, said, ['홍길동'], 2), ['바벨 스쿼트', '벤치딥스']); ok(L.midWords(mid, said.concat({ i: 7, t: '다음은 레그프레스요' }), [], 40).indexOf('레그프레스') >= 0, '글에 있는 이름이면 알려 준다');
+  eq([L.midWords(null, said, []), L.midWords({}, said, []), L.midWords(mid, null, null).slice(0, 1)], [[], [], ['바벨 스쿼트']]);
+});
+test('midNotes · quietVoice', () => {
+  eq(L.midNotes({ ex: [{ q: 3, n: '바벨 스쿼트', h: '스커트', s: 2, w: '' }, { q: 5, n: '', h: '', s: 0, w: '앉는 동작' }], fix: [['렉컬', '레그 컬']], w: ['가'], did: [1] }), { exercises: [{ i: 3, name: '바벨 스쿼트', heard: '스커트', sure: 'high', why: '' }, { i: 5, name: '', heard: '', sure: 'low', why: '앉는 동작' }], fixes: [{ heard: '렉컬', meant: '레그 컬' }] });
+  eq([L.midNotes(null), L.midNotes({}), L.midNotes({ ex: [], fix: [], w: ['가'] })], [null, null, null]);
+  eq([{ rms95: 0.002, chars: 300 }, { rms95: 0.003, chars: 300 }, { rms95: 0.002, chars: 40 }, { rms95: 0, chars: 300 }, { chars: 300 }, null].map(L.quietVoice), [true, false, false, false, false, false]);
+});
+
 console.log(bad.length ? '\n실패 ' + bad.length + '/' + ran : '\n모두 통과 (' + ran + ')');
 process.exit(bad.length ? 1 : 0);

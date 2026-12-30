@@ -96,7 +96,8 @@
       snd: (s.snd || []).slice(0, 200),
       tx: tx.map(function (x) { return { q: x.q, at: num(x.at), dur: num(x.dur), eng: x.eng || '', len: String(x.t || '').length }; }),
       ai: { st: s.aiState || '', err: s.aiErr ? String(s.aiErr).slice(0, 200) : undefined, model: a ? a.model : undefined, mode: a ? a.mode : undefined, q: a ? a.q : undefined, at: a ? num(a.at) : undefined, ex: (s.entries || []).filter(function (e) { return e && e.src === 'ai'; }).length, sus: a ? (a.suspects || []).length : undefined },
-      recap: s.recap ? { len: String(s.recap.t || '').length } : undefined
+      recap: s.recap ? { len: String(s.recap.t || '').length } : undefined,
+      mid: NG.Mid ? NG.Mid.count(s) : undefined   // 수업 중간 정리: 물은 횟수, 받지 못한 횟수, 쓴 토큰
     };
     if (!full) return M.hideAll(m, U.clone(o));
     // 건강 내용 기록에 동의하지 않은 회원이면 손으로 적은 건강 메모는 뺀다(AI에 보낼 때와 같다). 나머지 글은 끝에서 문장마다 본다
@@ -109,6 +110,7 @@
       return { name: e.name, part: e.part, unit: e.unit, src: e.src, need: e.need ? 1 : 0, did: L.performed(e) ? 1 : 0, sets: (e.sets || []).map(function (x) { return [x.w == null ? null : x.w, x.r == null ? null : x.r, x.done ? 1 : 0]; }), fb: e.fb, fbEd: e.fbEd ? 1 : undefined, touched: e.touched ? 1 : undefined, ren: e.ren, note: e.note && !sick(e.note) ? e.note : undefined, ai: e.ai };
     });
     if (a) o.ai2 = a;
+    if (s.mid) o.mid = Object.assign({ ex: s.mid.ex, fix: s.mid.fix, w: s.mid.w }, o.mid);
     // 운동 이름을 열쇠로 둔 것은 [이름, 값]으로 푼다: 사람 이름을 빼는 일은 글에만 한다
     o.rej = Object.keys(s.aiNo || {}).filter(function (k) { return s.aiNo[k] !== 2; }).map(function (k) { var h = s.aiNo[k]; return [k, typeof h === 'string' ? h : (h && h.g) || '']; });   // 2 = 이름을 고친 것. 그 카드에 ren 으로 적혀 있다
     o.ask = Object.keys(s.susAsk || {}).map(function (k) { return [k, s.susAsk[k]]; });
@@ -229,6 +231,7 @@
       ['ms', 'peak', 'rms95', 'rms50', 'floor', 'clip', 'act', 'mutedMs', 'hiddenMs'].forEach(function (k) { var v = num(i[k]); if (v !== undefined) o[k] = v; });
       if (i.label) o.mic = micKind(i.label);
       if (r && r.words) o.words = r.words;
+      if (r && r.hint) o.hint = r.hint;
       if (i.raw === false) o.raw = 0;
       s.snd = (s.snd || []).filter(function (x) { return x.q !== o.q; }).concat([o]).slice(-200);
     },

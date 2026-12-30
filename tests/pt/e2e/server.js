@@ -14,6 +14,7 @@
  *   v5          false: 그 차례를 모르는 앞선 서버(/__ver 에 stt.order 가 없다). 앱이 여기로 eng=v5 를 보내면 실패다
  *   organize    [답,…] 수업 정리, 다 쓰면 마지막 것 되풀이.   plan: 같은 방식(다음 수업 계획).   fix: 말로 고치기(운동 카드 한 장)
  *               답 = {json} | {status, body} | {cut:'<이 글자까지 보내고>', clean:bool} | {abort:true} | {stop:'refusal'|…}
+ *   mid         [답,…] 수업 중간 정리, 다 쓰면 마지막 것 되풀이. 없으면 그 길을 알리지 않는 서버다(앱이 물으면 실패)
  *   cutAll      true 인 동안: 흘려보내는 답은 중간에 끊고, 나머지 /claude 는 연결을 끊는다
  *   v2Fail      {status, body}: 있는 동안 새 모델 요청은 어느 서버로 가든, 무엇을 묻든 모두 이 답이다(Anthropic 이 거절하거나 붐비는 때). only:'opus' 면 그 모델만
  *   models      저장 서버가 허용하는 새 모델(서버 변수 PT_AI_MODELS 흉내). 없으면 전부. /__ver 가 이 목록을 알리고 저장 서버의 /claude 가 그 밖의 모델을 400 으로 거절한다(AI 전용 서버는 그대로 전부 받는다)
@@ -33,7 +34,7 @@ const LEGACY_MODEL = 'claude-haiku-4-5';
 const V2_BODY = ['model', 'max_tokens', 'system', 'messages', 'output_config', 'stream'];   // 이 밖의 칸은 Anthropic 이 400 으로 거절하거나 앱이 보내면 안 되는 것
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
-const ORG = '당신은 퍼스널 트레이닝 수업 기록', PLAN = '당신은 퍼스널 트레이닝 다음 수업 계획', FIX = '당신은 퍼스널 트레이닝 운동 카드 한 장';
+const ORG = '당신은 퍼스널 트레이닝 수업 기록', PLAN = '당신은 퍼스널 트레이닝 다음 수업 계획', FIX = '당신은 퍼스널 트레이닝 운동 카드 한 장', MID = '당신은 퍼스널 트레이닝 수업을 옆에서';
 // 브라우저가 스스로 붙이는 머리말(CORS 허용 목록과 견줄 때 뺀다)
 const BROWSER = new Set(['accept', 'accept-encoding', 'accept-language', 'cache-control', 'pragma', 'connection', 'content-length', 'transfer-encoding', 'cookie', 'host', 'origin', 'referer', 'user-agent', 'dnt', 'priority', 'range', 'if-none-match', 'if-modified-since', 'upgrade-insecure-requests', 'x-mock-host']);
 const SIMPLE_CT = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
@@ -89,7 +90,7 @@ function pieces(buf, seed) {
   for (let at = 0; at < buf.length;) { k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff; const n = 1 + (k >> 8) % 700; out.push(buf.subarray(at, at + n)); at += n; }
   return out;
 }
-const kindOf = (sys) => { const s = String(sys || ''); return s.indexOf(ORG) === 0 ? 'organize' : s.indexOf(PLAN) === 0 ? 'plan' : s.indexOf(FIX) === 0 ? 'fix' : 'other'; };
+const kindOf = (sys) => { const s = String(sys || ''); return s.indexOf(ORG) === 0 ? 'organize' : s.indexOf(PLAN) === 0 ? 'plan' : s.indexOf(FIX) === 0 ? 'fix' : s.indexOf(MID) === 0 ? 'mid' : 'other'; };
 
 function start(opt) {
   const root = path.resolve(opt.root);
@@ -127,7 +128,7 @@ function start(opt) {
   function ver(req, res, r) {
     if (S().mode === 'legacy') return send(res, r, 404, { error: 'not found' });
     if (req.method !== 'GET') return send(res, r, 405, { error: 'use GET' });
-    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122604, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order(), bad: S().mai ? st.bad || null : null }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: S().push > 1 ? S().push : 1 } });
+    return send(res, r, 200, { build: 'repo', rev: S().v5 === false ? 2026122501 : 2026122604, stt: Object.assign({ v: 2, engines: S().mode === 'scribe' ? ['scribe', 'groq'] : ['groq'] }, S().cmp ? { cmp: Object.keys(S().cmp) } : {}, S().v5 === false ? {} : { order: order(), bad: S().mai ? st.bad || null : null }), claude: { v: 2, stream: true, models: S().models || V2_MODELS }, push: S().push === false ? undefined : { v: S().push > 1 ? S().push : 1 }, mid: S().mid ? { v: 1 } : undefined });
   }
 
   // ---------- POST /stt ----------
@@ -156,6 +157,7 @@ function start(opt) {
     if (!body.length) return send(res, r, 400, { error: 'empty audio' });
     r.sha = crypto.createHash('sha1').update(body).digest('hex'); r.head = body.slice(0, 4).toString('latin1');
     const q = new URL(req.url, 'http://x').searchParams, v2 = S().mode !== 'legacy' && q.get('app') === 'pt';
+    if (q.get('hint') === '1') { r.hint = String(r.prompt || '').split('|').filter(Boolean); if (!r.hint.length) complain('알려 줄 말 없이 hint=1 을 붙였습니다'); if (q.get('eng') !== 'v5') complain('낱말 목록을 받지 않는 길로 알려 줄 말을 보냈습니다'); }
     r.eng = q.get('eng') || ''; r.login = !!user(req); const login = r.login || S().v5 === false;
     if (S().mode === 'legacy' && req.headers['x-pt-token']) { r.eng = q.get('eng') || ''; return drop(res, r, 'cors'); }   // 옛 서버는 이 머리말을 허용하지 않아 브라우저가 요청을 막는다
     if (v2 && q.has('cmp') && S().cmp) return !login && paid(q.get('cmp')) ? send(res, r, 403, { error: 'stt-login' }) : cmp(res, r, q.get('cmp'));
@@ -174,7 +176,7 @@ function start(opt) {
     r.engine = e5 || (S().mode === 'scribe' && r.eng !== 'groq' && login ? 'scribe_v3' : 'whisper-large-v3');
     const scribe = /scribe/.test(r.engine);
     return send(res, r, 200, Object.assign({ v: 2, text, engine: r.engine, dur, ev: [], kept: turns.length, dropped: 0, tried: miss.map((x) => ({ e: 'microsoft/mai-transcribe-2.5', st: x.st, ms: 30 })).concat({ e: r.engine, st: 200, ms: 40 }),
-      turns: turns.map((x, i) => { const o = { s: Math.round(dur * i / turns.length * 10) / 10, e: Math.round(dur * (i + 1) / turns.length * 10) / 10, t: x.t }; if (scribe) o.sp = x.sp || 0; return o; }) }, by5 ? { miss } : {}, mai ? { usd: 0.0075 } : {}));
+      turns: turns.map((x, i) => { const o = { s: Math.round(dur * i / turns.length * 10) / 10, e: Math.round(dur * (i + 1) / turns.length * 10) / 10, t: x.t }; if (scribe) o.sp = x.sp || 0; return o; }) }, by5 ? { miss } : {}, mai ? { usd: 0.0075, words: 300 + (r.hint || []).length } : {}, mai && r.hint ? { hint: r.hint.length } : {}));
   }
 
   // 받아쓰기 비교: script.cmp = { 엔진: 답 | 답의 차례(배열) }. 답 = { text, ms, wait } 또는 { fail: tried 의 한 줄 }. rd = Groq 의 하루 요청 한도, usd = 이 요청에 든 값
@@ -213,7 +215,9 @@ function start(opt) {
     else if (b.output_config) complain('claude-haiku-4-5 요청에 output_config 가 있습니다');
     if (isV2 && S().v2Fail && (!S().v2Fail.only || String(b.model).indexOf(S().v2Fail.only) >= 0)) return send(res, r, S().v2Fail.status, S().v2Fail.body);
     // 이 서버까지 온 요청만 답 순서를 쓴다(거절된 것은 쓰지 않는다)
-    const src = r.kind === 'organize' ? S().organize : r.kind === 'plan' ? S().plan : r.kind === 'fix' ? S().fix : [{ text: '확인' }];
+    if (r.kind === 'mid' && !S().mid) complain('수업 중간 정리를 알리지 않은 서버로 물었습니다');
+    if (r.kind === 'mid' && b.stream) complain('수업 중간 정리는 흘려받지 않는다(토큰을 서버가 센다)');
+    const src = r.kind === 'organize' ? S().organize : r.kind === 'plan' ? S().plan : r.kind === 'fix' ? S().fix : r.kind === 'mid' ? S().mid || [] : [{ text: '확인' }];
     let it = S().cutAll ? { abort: true } : next(src, { status: 500, body: { error: 'mock: ' + r.kind + ' 답을 정하지 않았습니다' } });
     if (S().cutAll && b.stream === true && storage && isV2) it = Object.assign({}, src[0], { cut: S().cutAll === true ? 0.5 : S().cutAll });
     if (it.abort) return drop(res, r, 'abort');

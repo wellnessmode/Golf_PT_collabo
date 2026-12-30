@@ -45,7 +45,7 @@
   }
   // AI.stt 결과를 한 모양으로 맞춘다(옛 ai.js 는 글자만 돌려줬다)
   function sttRes(r) {
-    if (r && typeof r === 'object') return { text: String(r.text || ''), turns: r.turns || null, engine: String(r.engine || ''), dur: Number(r.dur) || 0, v: r.v || 0, miss: r.miss || [], usd: Number(r.usd) || 0, words: Number(r.words) || 0 };
+    if (r && typeof r === 'object') return { text: String(r.text || ''), turns: r.turns || null, engine: String(r.engine || ''), dur: Number(r.dur) || 0, v: r.v || 0, miss: r.miss || [], usd: Number(r.usd) || 0, words: Number(r.words) || 0, hint: Number(r.hint) || 0 };
     return { text: cleanStt(r), turns: null, engine: '', dur: 0, v: 0, miss: [], usd: 0, words: 0 };
   }
   // 혼자 말한 녹음(말로 기록·말로 정리·마이크 점검)에는 말한 사람 표시가 필요 없다
@@ -407,7 +407,7 @@
     });
   };
   // 대표 계정: AI 정리 토큰 사용량(저장 서버 기록, 최근 31일)
-  var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-fix': 'PT 앱 말로 고치기', 'pt-plan': 'PT 앱 다음 수업 계획', 'pt-period': 'PT 앱 기간 리포트', 'pt-words': 'PT 앱 운동 이름 고르기', check: '연결 확인' };
+  var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-mid': 'PT 앱 수업 중간 정리', 'pt-fix': 'PT 앱 말로 고치기', 'pt-plan': 'PT 앱 다음 수업 계획', 'pt-period': 'PT 앱 기간 리포트', 'pt-words': 'PT 앱 운동 이름 고르기', check: '연결 확인' };
   function usd(inT, outT) { return (inT / 1e6) * 1 + (outT / 1e6) * 5; }
   function nf(n) { return Math.round(n).toLocaleString('ko-KR'); }
   function usageTable(map, label) {
@@ -1282,7 +1282,7 @@
         throw Object.assign(new Error(FILE_MSG), { file: true });
       }
       if (lockLost || !M.session(it.sessionId)) throw new Error('보내지 않음');   // 파일을 읽는 사이에 수업을 지웠거나 동의를 철회했다
-      var r = sttRes(await AI.stt(it.blob, { eng: it.eng, ms: sndMs(it.info), stop: function () { return lockLost || gone(it); } }));
+      var r = sttRes(await AI.stt(it.blob, { eng: it.eng, ms: sndMs(it.info), words: NG.Mid.words(M.session(it.sessionId)), stop: function () { return lockLost || gone(it); } }));
       if (lockLost) { Q.cur = null; Q.busy = false; return; }   // 다른 창이 이어받았다: 조각은 저장소에 남아 그 창이 처리한다
       S.sttErr = ''; Q.net = 0; Q.srv = false; Q.full = 0;
       var text = r.text, ss = M.session(it.sessionId);
@@ -1346,6 +1346,7 @@
     onRecState();
     autoSweep();
     if (Q.items.length) later(SEND_GAP);
+    NG.Mid.look(M.session(it.sessionId), nameRefs).catch(function (e) { try { console.error(e); } catch (_) { } });   // 수업 중간 정리. 기다리지 않는다
   }
   async function loadQueue(late) {   // late: 앱을 열 때 읽지 못해 뒤늦게 다시 읽는 것
     var rows;
@@ -1632,9 +1633,17 @@
     openSheet('tx', '받아쓴 글', '<p class="hint">받아쓴 구간 ' + segs.length + '개' + (pend ? ' · 받아쓰기를 기다리는 구간 ' + pend + '개' : '') + '. 수업이 끝나면 AI가 이 글에서 운동과 코칭 내용을 찾아 정리합니다.</p><div class="tx">' + body + '</div>',
       '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
   };
+  // 녹음은 이어지고 있지만 고른 마이크를 찾지 못해 폰 마이크로 받고 있는가(멈춘 것을 먼저 알려야 할 때는 아니다)
+  function micOff() { return Rec.isOn() && Rec.fellBack() && !(ui.recWarn && (ui.recWarn.kind === 'dead' || ui.recWarn.kind === 'needtap')) && !(has(Rec, 'needTap') && Rec.needTap()); }
+  NG.micOff = micOff;
   // 녹음 줄의 경고를 눌렀을 때: 누른 그 순간에 마이크를 다시 잡는다(아이폰은 손으로 누른 때에만 마이크를 다시 열 수 있다)
   A.recHeal = function () {
     var c = Nat ? Nat.cutCode() : ''; if (c === 'perm' || c === 'bat') return Nat.settings(c === 'bat' ? 'bat' : 'app');   // 마이크 사용이 꺼졌거나 배터리 사용이 제한됐다: 폰 설정에서만 바꿀 수 있다
+    if (micOff()) {   // 녹음은 이어지고 있는데 고른 마이크가 아니다: 처음부터 다시 잡으며 그 마이크를 찾는다
+      Rec.reset(); toast('고른 마이크를 다시 찾는 중입니다.');
+      setTimeout(function () { if (micOff()) toast('고른 마이크를 찾지 못했습니다. 수신기를 뺐다가 다시 꽂고 눌러 주세요. 오늘은 폰 마이크로 하려면 “마이크 바꾸기”에서 폰 마이크를 고르면 됩니다.', 'warn', 7000); onRecState(); }, 3500);
+      return;
+    }
     try { if (has(Rec, 'heal')) Rec.heal(true); } catch (e) { }
     toast('녹음을 다시 이어가는 중입니다.');
     setTimeout(onRecState, 800);
@@ -2689,7 +2698,7 @@
     // 건강 내용 기록에 동의하지 않은 회원: 건강 내용이 든 메모와 종목 메모는 보내지 않는다
     var sick = function (t) { return !ho && L.HEALTH_RE.test(String(t || '')); };
     var full = function (k) { var x = L.matchExercise(k); return x && U.norm(x.n) === k ? x.n : k; };   // 뺀 이름은 띄어쓰기 없이 적어 두었으므로 목록의 표기로 보낸다
-    return hideName(m, {
+    var o = {
       lesson: { date: U.ymd(s.startAt), minutes: Math.max(0, Math.round(((s.endAt || Date.now()) - s.startAt) / 60000)), session_no: M.lessonNo(s).no },
       health_consent: ho,
       segments: segmentsOf(s),
@@ -2697,11 +2706,13 @@
       manual_entries: perfEntries(s).filter(function (e) { return !bareRow(e); }).map(function (e) { return { name: e.name, unit: e.unit || 'rep', sets: L.filledSets(e).filter(function (x) { return x.done; }).map(function (x) { return { w: x.w, r: x.r }; }), note: sick(e.note) ? '' : e.note || '' }; }),
       memos: memoTexts(s).filter(function (t) { return !sick(t); }),
       rejected: Object.keys(no).map(function (k) { var w = no[k]; return w === 1 ? full(k) : full(k) + (w.to ? '(' + w.to + L.josa(w.to, '으로', '로') + ' 이름을 고친 대목만)' : w.said ? '(“' + w.said + '”' + L.josa(w.said, '이라고', '라고') + ' 들린 대목만)' : '(이름을 부르지 않은 대목만)'); }),
-      // 잘못 적힌 운동 이름을 바로잡을 때 견주어 볼 이름들(이 회원이 해 온 운동, 이 센터에서 쓰는 이름)과, 받아쓰기가 전에 잘못 적은 말
-      known_names: has(L, 'aiNames') ? L.aiNames(doneNames(s), NG.Look.people()) : [],
-      misheard: heardPairs()
-    });
+    }, mid = NG.Mid.notes(s);
+    if (mid) o.notes = mid;   // 수업 중간 정리의 메모
+    return hideName(m, Object.assign(o, nameRefs(s)));
   }
+  // 잘못 적힌 운동 이름을 바로잡을 때 견주어 볼 이름들(이 회원이 해 온 운동, 이 센터에서 쓰는 이름)과, 받아쓰기가 전에 잘못 적은 말
+  NG.Mid.on = function () { onRecState(); };   // 중간 정리의 답이 오면 녹음 줄을 다시 그린다
+  function nameRefs(s) { return { known_names: has(L, 'aiNames') ? L.aiNames(doneNames(s), NG.Look.people()) : [], misheard: heardPairs() }; }
   // 받아쓰기가 전에 잘못 적은 말과 그때의 맞는 이름: 이 폰에서 이름을 고친 카드(최근 것부터), 센터에서 배운 것, 앱에 적어 둔 본보기. 한 번 고친 것도 다음 수업부터 바로 쓴다
   function heardPairs() {
     var seen = {}, out = [], who = NG.Look.people();
@@ -3667,7 +3678,7 @@
       if (ui.voice !== v) return;
       if (!blob) { v.phase = 'idle'; v.err = (cut ? (Nat ? '' : '마이크가 바뀌면서 ') + '녹음이 끊겼습니다.' : '소리가 녹음되지 않았습니다.') + ' 다시 눌러 말해 주세요.'; voiceRefresh(); return; }
       try {
-        var vs = curSession(), t = plainTx(sttRes(await AI.stt(blob, { eng: vs ? sttEng(M.member(vs.memberId)) : 'groq' })).text);
+        var vs = curSession(), t = plainTx(sttRes(await AI.stt(blob, { eng: vs ? sttEng(M.member(vs.memberId)) : 'groq', words: NG.Mid.words(vs) })).text);
         if (ui.voice !== v) return;
         if (!t) { v.phase = 'idle'; v.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
         else { v.text = t; v.items = L.parseVoice(t); v.phase = 'result'; v.err = cut || end ? (cut ? (Nat ? '' : '마이크가 바뀌면서 ') + '녹음이 끊겨' : '한 번에 말할 수 있는 ' + VOICE_MAX / 1000 + '초가 지나') + ' 여기까지만 받아썼습니다. 빠진 운동은 추가한 뒤 다시 말해 주세요.' : ''; }
@@ -3817,7 +3828,7 @@
       return;
     }
     try {
-      var rs = M.session(r.sid), t = plainTx(sttRes(await AI.stt(b, { eng: rs ? sttEng(M.member(rs.memberId)) : 'groq' })).text);
+      var rs = M.session(r.sid), t = plainTx(sttRes(await AI.stt(b, { eng: rs ? sttEng(M.member(rs.memberId)) : 'groq', words: NG.Mid.words(rs) })).text);
       drop();
       if (t) recapPut(r.sid, t); else r.err = '받아쓴 글이 없습니다. 조금 더 크게 말하거나 아래 칸에 글로 적어 주세요.';
     } catch (e) {
@@ -4851,6 +4862,8 @@
     f.n++; f.ai = false; f.err = ''; f.skipN = f.r && f.r.sets ? JSON.stringify(f.r.sets) : '';
     f.p = fixPut(f.p, x, e); f.d = fixPut(f.d, x, e); fixDraw();
   };
+  // 받아쓸 때 엔진에 먼저 알려 줄 말: 화면에 보이는 추천 이름과 이 수업에서 알아낸 말. 지금 말하는 것은 대개 이 가운데 하나다
+  function fixWords(f, s) { var e = s && fixE(f); return ((f.r && f.r.names) || []).concat(e ? recNames(s, e, 0.4) : []).map(function (x) { return x.n; }).concat(NG.Mid.words(s)).filter(function (n, i, a) { return a.indexOf(n) === i; }); }
   A.fixMic = async function () {
     var f = ui.fix; if (!f || f.phase === 'stt' || f.opening) return;
     if (f.phase === 'rec') {
@@ -4861,7 +4874,7 @@
       if (!blob) f.err = (f.cut ? '녹음이 끊겼습니다.' : '소리가 녹음되지 않았습니다.') + ' 다시 눌러 말해 주세요.';
       else {
         f.phase = 'stt';
-        try { t = plainTx(sttRes(await AI.stt(blob, { eng: sttEng(M.member(s && s.memberId)) })).text); if (!t) f.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
+        try { t = plainTx(sttRes(await AI.stt(blob, { eng: sttEng(M.member(s && s.memberId)), words: fixWords(f, s) })).text); if (!t) f.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
         catch (x) { f.err = '받아쓰기 실패: ' + ((x && x.message) || x) + ' 아래 칸에 글로 적을 수 있습니다.'; }
         if (ui.fix !== f) return;
         f.phase = 'idle'; if (t) { fixRead(f, t, true); fixAsk(f); }

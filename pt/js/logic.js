@@ -1642,6 +1642,81 @@
     return sObj({ name: sStr(), alts: sArr(sStr()), change_sets: { type: 'boolean' }, unit: sEnum(['rep', 'sec', 'min']), sets: sArr(sObj({ w: sNum(), r: sNum() })), not_done: { type: 'boolean' } });
   };
 
+  // ---------- 수업 중간 정리 ----------
+  // 수업하는 동안 받아쓴 구간이 올 때마다 값싼 AI가 앞뒤 말을 견주어 메모를 적는다(mid.js). 그 메모에서 다음 구간의 받아쓰기에 알려 줄 말을 고르고(midWords), 수업 뒤의 정리가 견주어 볼 자료를 만든다(midNotes).
+  // 메모는 틀릴 수 있다. 일지에 곧바로 넣지 않고, 글에 없는 말과 이 수업에서 하지 않은 운동의 이름이 받아쓰기로 흘러가지 않게 여기서 거른다
+  // mid = { ex: [{ q: 구간, n: 이름('' = 알아듣지 못함), h: 들린 말, s: 2 또렷함 · 1 앞뒤로 보아 · 0 짐작, w: 이름을 모를 때 아는 것 }], fix: [[들린 말, 맞는 말]], w: [이어서 나올 만한 말] }
+  L.midSchema = function () {
+    return sObj({ exercises: sArr(sObj({ i: sNum(), name: sStr(), heard: sStr(), sure: sEnum(['high', 'medium', 'low']), why: sStr() })), fixes: sArr(sObj({ heard: sStr(), meant: sStr() })), words: sArr(sStr()) });
+  };
+  function plainWord(w) { return [JUNK_WORD, BODY_WORD, TALK_WORD, PLAIN_WORD].some(function (re) { return re.test(w); }); }
+  // 받아쓰기에 미리 알려 줄 만한 꼴인가: 숫자 없는 짧은 말
+  function term(t) { return t.length >= 2 && t.length <= 30 && /[가-힣a-z]{2}/i.test(t) && !/\d/.test(t) && t.split(' ').length <= 5; }
+  // 운동에 쓰는 낱말이 하나는 들어 있는가. 몸의 부위나 보통 말(무릎, 천천히, 등받이)은 엔진이 이미 잘 알아듣고, 알려 주면 엉뚱한 자리에 적을 수 있다
+  function gymWord(t) { return koWords(t).split(/[\s()\/,+·]+/).some(function (w) { var k = L.evNorm(w); return k.length > 1 && !plainWord(k) && madeOf(k); }); }
+  function textOf(segs) { return list(segs).map(function (x) { return L.evNorm(stripSpk(x.t)); }).join(' '); }
+  function saidIn(all, t) { var k = L.evNorm(t); return k.length > 1 && all.indexOf(k) >= 0; }
+  // 받은 답에서 쓸 수 있는 것만 → { ex, fix, w } 또는 null. segs = 보낸 구간 [{ i, t }], people = 이 폰에 있는 회원과 선생님의 이름
+  L.gateMid = function (raw, segs, people) {
+    if (!isObj(raw) || !list(segs).length) return null;
+    var lo = segs[0].i, hi = segs[segs.length - 1].i, all = textOf(segs), res = { ex: [], fix: [], w: [] };
+    function clean(t, n) { t = nameTidy(cut(t, n)); return !t || hasHealth(t) || L.SICK_RE.test(t) || UNWELL.test(t) || hasPerson(t, people) ? '' : t; }
+    list(raw.exercises).filter(isObj).slice(0, 12).forEach(function (x) {
+      var n = clean(x.name, 30), h = clean(x.heard, 30), w = clean(x.why, 30), q = Math.round(Number(x.i)), k = n && exExact(n);
+      if (!n && cut(x.name, 30)) return;   // 사람이나 병을 말하는 이름
+      if (/^(?:스트레칭|마사지|호흡|휴식|워밍업|웜업|몸풀기|쿨다운|이완)(?: ?운동| ?동작)?$/.test(n)) return;   // 무엇을 했는지 말해 주지 않는 이름
+      if (k) n = k.n; else if (n && !L.nameOk(n, people)) { if (CARE.test(n)) return; w = w || n; n = ''; }   // "운동"처럼 이름이 못 되는 것은 모르는 운동으로 둔다
+      if (n || w) res.ex.push({ q: q >= lo && q <= hi ? q : hi, n: n, h: saidIn(all, h) ? h : '', s: x.sure === 'high' ? 2 : x.sure === 'medium' ? 1 : 0, w: n ? '' : w });
+    });
+    list(raw.fixes).filter(isObj).forEach(function (x) {
+      var h = clean(x.heard, 30), m = clean(x.meant, 30);
+      if (res.fix.length < 8 && term(m) && saidIn(all, h) && !plainWord(L.evNorm(h)) && L.evNorm(h) !== L.evNorm(m)) res.fix.push([h, m]);
+    });
+    list(raw.words).slice(0, 40).forEach(function (t) { t = clean(t, 30); if (res.w.length < 20 && res.w.indexOf(t) < 0 && term(t) && gymWord(t)) res.w.push(t); });
+    return res;
+  };
+  // 앞의 메모(mid)에 새 메모를 더한다. 같은 운동은 하나로 모으고, 같은 말을 다른 이름으로 다시 읽었으면 더 확실한 쪽을 쓴다
+  L.midMerge = function (mid, got) {
+    var ex = list(mid.ex).slice(), fix = list(mid.fix).slice();
+    got.ex.forEach(function (x) {
+      var k = x.n && L.nameKey(x.n), h = L.evNorm(x.h), old;
+      if (!k) { if (!ex.some(function (y) { return y.q === x.q; })) ex.push(x); return; }   // 그 구간에서 알아들은 운동이 있으면 모르는 운동은 적지 않는다
+      ex = ex.filter(function (y) { return y.n || y.q !== x.q; });   // 이름을 알아냈다
+      old = ex.filter(function (y) { return y.n && L.nameKey(y.n) === k; })[0];
+      if (old) { old.q = Math.min(old.q, x.q); old.s = Math.max(old.s, x.s); old.h = old.h || x.h; return; }
+      old = h && !plainWord(h) && ex.filter(function (y) { return y.n && L.evNorm(y.h) === h && (y.q === x.q || x.s > y.s); })[0];   // 다른 구간에서 똑같이 또렷하면 같은 말로 부른 다른 운동일 수 있다
+      if (old) { if (x.s >= old.s) { old.n = x.n; old.s = x.s; } return; }
+      ex.push(x);
+    });
+    got.fix.forEach(function (p) { fix = fix.filter(function (o) { return L.evNorm(o[0]) !== L.evNorm(p[0]); }); fix.push(p); });
+    mid.ex = ex.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return a[0].q - b[0].q || a[1] - b[1]; }).map(function (p) { return p[0]; }).slice(0, 40);
+    mid.fix = fix.slice(-40); mid.w = got.w;
+    return mid;
+  };
+  // 다음 구간의 받아쓰기에 먼저 알려 줄 말: 방금 한 운동, 바로잡은 말, 이어서 나올 만한 말, 앞서 한 운동의 차례. segs = 이 수업에서 받아쓴 구간 모두
+  // 이 수업에서 부르지도 하지도 않은 운동의 이름은 넣지 않는다: 비슷한 소리가 그 이름으로 적혀 하지 않은 운동이 생긴다
+  L.midWords = function (mid, segs, people, max) {
+    if (!isObj(mid)) return [];
+    var all = textOf(segs), ex = list(mid.ex).filter(function (x) { return x.n && (x.s > 0 || saidIn(all, x.n)); }).reverse(), did = {}, seen = {}, out = [];
+    ex.forEach(function (x) { did[L.nameKey(x.n)] = 1; });
+    function add(t, word) {
+      var k = L.evNorm(t), x = word && exExact(t);
+      if (out.length >= (max || 40) || seen[k] || !term(t) || (x && !did[L.nameKey(x.n)] && !saidIn(all, t)) || hasPerson(t, people)) return;
+      seen[k] = 1; out.push(t);
+    }
+    ex.slice(0, 5).forEach(function (x) { add(x.n); });
+    list(mid.fix).slice(-10).reverse().forEach(function (p) { if (gymWord(p[1])) add(p[1]); });
+    list(mid.w).forEach(function (t) { add(t, true); });
+    ex.slice(5).forEach(function (x) { add(x.n); });
+    return out;
+  };
+  // 수업 뒤의 AI 정리에 함께 보낼 메모. 적은 것이 없으면 null
+  L.midNotes = function (mid) {
+    var ex = list(mid && mid.ex).map(function (x) { return { i: x.q, name: x.n, heard: x.h, sure: ['low', 'medium', 'high'][x.s] || 'low', why: x.w }; });
+    var fix = list(mid && mid.fix).map(function (p) { return { heard: p[0], meant: p[1] }; });
+    return ex.length || fix.length ? { exercises: ex, fixes: fix } : null;
+  };
+
   // 두 문장이 같은 말인가. 회원 리포트에서 같은 말이 두 번 나오지 않게 쓴다. "○○를 할 때"와 "주세요·안내했습니다" 같은 끝말을 걷고 이어진 두 글자씩 견준다.
   // 거의 같거나(72% 이상), a 가 말한 것이 b 에 거의 다 들어 있을 때(85% 이상)만 같은 말로 본다
   function sayGrams(t) {
@@ -3851,6 +3926,8 @@
         return { i: q >= 1 ? Math.floor(q) : n + 1, min: x.at != null && isFinite(Number(x.at)) ? Math.round(Number(x.at) / 60000) : null, t: t };
       }).filter(function (x) { return x.t; });
   };
+  // 받아쓴 글은 있는데 말소리가 작게 들어온 구간인가(마이크가 멀다). x = 구간의 소리(look.js 의 piece). 이런 구간에서는 운동 이름을 잘못 받아쓰는 일이 많다
+  L.quietVoice = function (x) { return isObj(x) && x.rms95 > 0 && x.rms95 < 0.0025 && x.chars >= 100; };
   // 받아쓴 글의 양. segs = 글이 있는 구간 수, chars = 뜻 있는 글자 수, cpm = 녹음 1분당 글자 수, empty = 빈 구간, lost = 받아쓰지 못한 구간
   L.txQuality = function (s) {
     s = s || {};

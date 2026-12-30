@@ -870,10 +870,16 @@
     nospeech: '2분 넘게 말소리가 잡히지 않습니다.',
     clip: '소리가 너무 커서 깨집니다. 마이크를 입에서 조금 떼세요.'
   };
-  function recWarnHtml() {
+  // 멈추거나 깨지는 일이 없으면, 소리가 작게 들어올 까닭이 있는지 알린다: 고른 마이크가 아니다 → 방금 받아쓴 구간의 말소리가 작다
+  function recWarnHtml(s) {
     var w = ui.recWarn, kind = w && w.kind, cut = cutText();
     if (rc('needTap', false) === true) kind = 'needtap';
     else if (cut) return '<div class="rec-warn soft" role="alert"><i class="rw-i">!</i><span class="rw-t">' + esc(cut) + '</span></div>';   // 설치형 앱: 사람이 할 일이 없는 끊김(통화 중 등)
+    if (!kind && tryFn(function () { return NG.micOff(); }, false)) {
+      var fell = '<i class="rw-i">!</i><span class="rw-t">고른 마이크' + (S.set.micLabel ? '(' + esc(S.set.micLabel) + ')' : '') + '를 찾지 못해 폰 마이크로 녹음하고 있습니다. 폰이 멀면 말을 많이 놓칩니다. 수신기가 꽂혀 있는지 확인하세요.</span>';
+      return nat() ? '<div class="rec-warn soft" role="alert">' + fell + '</div>' : '<button class="rec-warn tap soft" data-act="recHeal" role="alert">' + fell + '<span class="rw-go">눌러서 고른 마이크 다시 찾기</span></button>';   // 설치형 앱은 수신기를 꽂으면 폰이 저절로 옮겨 간다
+    }
+    if (!kind && L.quietVoice((s.snd || []).slice(-1)[0])) return '<div class="rec-warn soft" role="alert"><i class="rw-i">!</i><span class="rw-t">말소리가 작게 들어옵니다. 마이크를 더 가까이 두면 더 정확히 받아씁니다.</span></div>';
     if (!kind || !REC_WARN[kind]) return '';
     var msg = esc(kind === 'needtap' && cut ? cut : w && w.kind === kind && w.msg ? w.msg : REC_WARN[kind]);
     if (kind === 'needtap' || kind === 'dead') {
@@ -922,6 +928,12 @@
     return '<div class="lasttx none"><span class="lt-h"><b>방금 받아쓴 말</b><small>' + ago + '</small></span><span class="lt-t">' +
       (!okN && !pend && sg && sg.n === 1 ? '아직 없습니다. 첫 받아쓰기는 녹음을 켜고 30초 뒤에 나옵니다. 그 뒤로는 3분마다 나옵니다.' : pend ? '받아쓰는 중입니다.' : '아직 없습니다.') + '</span></div>';
   }
+  // 수업 중간 정리(mid.js)가 지금까지 알아들은 운동. 빠진 것이 있으면 수업 중에 이름을 한 번 더 말할 수 있게 보여 준다. 일지에 넣을지는 수업 뒤에 정한다
+  function midHtml(s) {
+    var l = NG.Mid ? tryFn(function () { return NG.Mid.line(s); }, null) : null; if (!l) return '';
+    return (l.n.length ? '<p class="rec-note rec-mid">지금까지 알아들은 운동 ' + l.n.length + '개: <b>' + l.n.map(function (x) { return esc(x.n) + (x.sure ? '' : '(확실하지 않음)'); }).join(', ') + '</b></p>' : '') +
+      (l.ask ? '<p class="rec-err rec-mid">방금 한 운동의 이름을 알아듣지 못했습니다. 운동 이름을 한 번 더 또렷이 말해 주세요.</p>' : '');
+  }
   // 녹음이 비어 있던 때: “10:05부터 10:40까지는”. 적어 둔 때가 없으면(옛 수업, 잠깐씩 빈 것) none
   function holeText(s, none) {
     var l = (Array.isArray(s.holes) ? s.holes : []).filter(function (x) { return x && x[1] > x[0]; });
@@ -946,7 +958,7 @@
       var okN = s.sttOk || 0, lost = s.sttLost || 0, sent = okN + lost;
       var raw = info ? (info.raw !== false ? '소리 그대로' : '폰 처리') : '';
       var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap') || !!cutText();   // 멈춘 동안에는 REC 로 보이지 않게
-      html = '<div class="rec on rec-live">' + recWarnHtml() +
+      html = '<div class="rec on rec-live">' + recWarnHtml(s) +
         '<div class="rec-top">' + (halt ? '<span class="rec-badge halt">녹음 멈춤</span>' : '<span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span>') + '<b class="rec-clock' + (halt ? ' halt' : '') + '" id="rec-clock">' + (t0 ? mmss(now - t0) : '00:00') + '</b>' +
         '<button class="btn ghost sm" data-act="recToggle" data-v="off">녹음 끄기</button></div>' +
         '<span class="lv big' + ll.cls + '" title="들어오는 소리 크기"><i id="rec-lv"></i></span>' +
@@ -958,7 +970,7 @@
         '<div><span>받아쓴 글</span><b>' + chars.toLocaleString() + '<small>자</small></b></div>' +
         '<div><span>다음 받아쓰기</span><b id="rec-next">' + (sg ? mmss(sg.at + sg.len - now) : '-') + '</b></div>' +
         '</div>' +
-        lastTxHtml(s, sg, okN, pend) +
+        lastTxHtml(s, sg, okN, pend) + midHtml(s) +
         (gap > 5000 ? '<p class="rec-err">녹음 공백 ' + mmss(gap) + ' · ' + holeText(s, '이 시간만큼은') + ' 녹음되지 않았습니다.</p>' : '') +
         (lost ? '<p class="rec-err">받아쓰지 못하고 버린 구간 ' + lost + '개' + (sent ? ' (' + sent + '구간 중)' : '') + '</p>' : '') +
         (s.sttBad ? '<p class="rec-err">소리를 읽을 수 없어 받아쓰지 못한 구간 ' + s.sttBad + '개</p>' : '') +
@@ -1174,6 +1186,7 @@
     if (s.recMore) bits.push('종료 시각 뒤에 다시 들린 말소리는 담지 않음');
     if (s.recCut) bits.push((s.recCut > 1 ? U.hm(s.recCut) : '종료 시각') + '에 폰의 녹음이 꺼져 그 뒤의 말소리는 없음');
     if (s.recIssue) bits.push('녹음 중 소리가 안 들어온다는 알림 ' + s.recIssue + '번');
+    var low = (s.snd || []).filter(L.quietVoice).length; if (low) bits.push('말소리가 작게 들어온 구간 ' + low + '개(마이크가 멀어 잘못 받아쓴 말이 많을 수 있습니다)');
     var body = segs.length ? segs.map(function (x, i) {
       var min = x.at != null && isFinite(x.at) ? Math.max(0, Math.round(Number(x.at) / 60000)) : null;
       return '<div class="tx-seg"><span class="tx-h">' + (x.q || i + 1) + '번째 구간' + (min != null ? ' · ' + (min ? '수업 ' + min + '분부터' : '수업 시작부터') : '') + '</span><p>' + esc(str(x.t).trim()) + '</p></div>';
