@@ -153,7 +153,8 @@
   // q 찾는 글 · act 줄을 누르면 할 일(없으면 그 회원 화면으로 간다) · dir 연 폴더.
   // 폴더를 열지 않았으면 유효회원과 폴더들이 나오고, 이름을 적으면 폴더 안까지 모두 찾는다. 회원 화면의 폴더(only)에서는 그 안에서만 찾는다
   V.memberListHtml = function (q, act, dir, only) {
-    var k = U.norm(q), l = dirLists(k), none = function (t) { return '<p class="empty">' + t + '</p>'; };
+    var k = U.norm(q), l = dirLists(k), no = act && ui.pk && ui.pk.no, none = function (t) { return '<p class="empty">' + t + '</p>'; };
+    if (no) Object.keys(l).forEach(function (x) { l[x] = l[x].filter(function (m) { return m.id !== no; }); });
     var rows = function (x) { return '<div class="rows">' + l[x].map(function (m) { return memberRow(m, act, x); }).join('') + '</div>'; };
     if (only) return l[dir].length ? rows(dir) : none(k ? '이 폴더에 찾는 회원이 없습니다.' : dir === 'done' ? '아직 만료회원이 없습니다.' : '인바디로 등록만 된 사람이 없습니다.');
     if (k) {
@@ -459,23 +460,26 @@
     return '<svg class="spark' + (cls ? ' ' + cls : '') + '" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" aria-hidden="true"><polyline points="' + pts.join(' ') + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle class="sp-end" cx="' + lastPt[0] + '" cy="' + lastPt[1] + '" r="3.2"/></svg>';
   }
   function arrow(d) { d = String(d || ''); return d.charAt(0) === '+' ? '▲ ' + d.slice(1) : d.charAt(0) === '-' ? '▼ ' + d.slice(1) : d; }
-  // 번호와 이름이 둘 다 맞아서 넣은 것이 아닐 때, 무엇을 보고 넣었는지
-  function ibHow(m) {
-    var q = m.ibNm, I = NG.IB, tail = '끝자리가 ' + q.p.slice(-4) + '입니다.';
-    return !I.other(q.nm, m) ? '이름이 같아 넣은 인바디입니다. 인바디에 넣은 번호는 ' + tail : I.tel(m) ? '연락처가 같아 넣은 인바디입니다. 인바디에 적힌 이름은 ' + q.nm + '입니다.' : '인바디에 적힌 이름은 ' + q.nm + ', 번호는 ' + tail;
+  // 번호와 이름이 다 맞아서 넣은 것이 아닌 인바디: 무엇을 보고 넣었는지(x = IB.links 의 한 줄)
+  function ibHow(x) {
+    var how = x.by === 't' ? '골라서 넣은 인바디입니다. ' : x.by === 'p' ? '연락처가 같아 넣은 인바디입니다. ' : x.by === 'o' ? '지금 연락처에 없는 번호로 잰 인바디입니다. ' : x.other ? '' : '이름이 같아 넣은 인바디입니다. ';
+    if (x.other) return how + '인바디에 적힌 이름은 ' + x.nm + (x.by === 'p' ? '입니다.' : x.tail ? ', 번호는 끝자리가 ' + x.tail + '입니다.' : '이고 번호는 없습니다.');
+    return how + (x.tail ? '인바디에 넣은 번호는 끝자리가 ' + x.tail + '입니다.' : x.nm ? '인바디에 넣은 번호는 없습니다.' : '인바디에 이름과 번호가 없습니다.');
   }
-  // 인바디 칸 맨 위: 그렇게 넣은 것이면 알리고 옮길 길을 둔다. 이름이 같은데 번호가 달라 따로 등록된 사람이 있으면 여기서 고른다
-  function ibWho(m, list) {
-    var I = NG.IB, h = ''; if (!I) return '';
-    if (m.ibNm && list.some(function (r) { return r.ph === m.ibNm.k; })) h += '<p class="hint ib-who">' + esc(ibHow(m)) + ' <button class="link" data-act="ibNo" data-id="' + esc(m.id) + '">다른 사람 것이면 옮기기</button></p>';
+  // 그 줄과, 다른 사람의 것일 때 옮길 길
+  function ibLine(m, x) { return '<p class="hint ib-who">' + esc(ibHow(x)) + ' <button class="link" data-act="ibNo" data-id="' + esc(m.id) + '" data-v="' + esc(x.v) + '">다른 사람 것이면 옮기기</button></p>'; }
+  V.ibLine = ibLine;
+  // 인바디 칸 맨 위: 그런 줄들. 그 아래에 이름이나 번호가 같은데 따로 등록돼 있는 사람들: 이 회원의 것인지 여기서 고른다
+  function ibWho(m) {
+    var I = NG.IB; if (!I) return '';
     var l = I.twins(m.id).slice(0, 5);
-    return h + (l.length ? '<div class="rows ib-twins">' + l.map(function (x) {
-      return '<div class="row ib-row"><span class="row-main"><span class="row-t">같은 이름의 인바디가 따로 있습니다</span><span class="row-s">' + (x.tail ? '번호 끝자리 ' + esc(x.tail) + ' · ' : '') + '측정 ' + x.n + '건 · 최근 ' + esc(x.last) + '</span></span>' +
-        '<span class="row-r ib-act"><button class="btn tonal sm" data-act="ibTwin" data-id="' + esc(m.id) + '" data-v="' + esc(x.id) + '">이 회원에게 넣기</button><button class="link" data-act="ibApart" data-v="' + esc(x.id) + '">다른 사람</button></span></div>';
+    return I.links(m).map(function (x) { return ibLine(m, x); }).join('') + (l.length ? '<div class="rows ib-twins">' + l.map(function (x) {
+      return '<div class="row ib-row"><span class="row-main"><span class="row-t">' + (x.nm ? esc(x.nm) + ' 인바디가 따로 있습니다' : '같은 이름의 인바디가 따로 있습니다') + '</span><span class="row-s">' + (x.tail ? '번호 끝자리 ' + esc(x.tail) : '번호 없음') + ' · 측정 ' + x.n + '건 · 최근 ' + esc(x.last) + '</span></span>' +
+        '<span class="row-r ib-act"><button class="btn tonal sm" data-act="ibTwin" data-id="' + esc(m.id) + '" data-v="' + esc(x.id) + '">이 회원에게 넣기</button><button class="link" data-act="ibApart" data-id="' + esc(m.id) + '" data-v="' + esc(x.id) + '">다른 사람</button></span></div>';
     }).join('') + '</div>' : '');
   }
   function inbodyHtml(m) {
-    var list = M.inbodyOf(m.id), html = ibWho(m, list);
+    var list = M.inbodyOf(m.id), html = ibWho(m);
     if (!list.length) return html + '<p class="empty">인바디 기록이 없습니다.</p>';
     var cur = list[list.length - 1], prev = list.length > 1 ? list[list.length - 2] : null, first = list[0];
     if (list.length > 1) {
@@ -1273,7 +1277,8 @@
       return '<tr><td><a class="link" href="#/ex/' + m.id + '/' + encodeURIComponent(x.name) + '">' + esc(x.name) + '</a></td><td>' + (x.first ? U.fnum(x.first) + 'kg' : '-') + '</td><td>' + (x.last ? U.fnum(x.last) + 'kg' : '-') + '</td><td>' + (x.first && x.last ? L.delta(x.last, x.first) : '-') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<p class="empty">기록이 없습니다.</p>') + '</section>';
     if (st.inbodyFirst && st.inbodyLast) {
-      var how = NG.IB && m.ibNm && [st.inbodyFirst, st.inbodyLast].some(function (r) { return r.ph === m.ibNm.k; }) ? '<p class="hint">' + esc(ibHow(m)) + ' 보내기 전에 이 회원의 것이 맞는지 보세요.</p>' : '';   // 선생님만 본다: 리포트에는 나가지 않는다
+      var how = NG.IB ? [st.inbodyFirst, st.inbodyLast].map(function (r) { return NG.IB.from(m, r); }).filter(function (x, i, a) { return x && !/[to]/.test(x.by) && !(i && a[0] && a[0].v === x.v); }) : [];   // 선생님만 본다: 리포트에는 나가지 않는다
+      how = how.length ? '<p class="hint">' + how.map(function (x) { return esc(ibHow(x)); }).join(' ') + ' 보내기 전에 이 회원의 것이 맞는지 보세요.</p>' : '';
       html += '<section class="card"><h2>인바디 변화</h2><p class="sub">' + esc(st.inbodyFirst.date) + ' → ' + esc(st.inbodyLast.date) + '</p>' + how + '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>항목</th><th>처음</th><th>최근</th><th>변화</th></tr></thead><tbody>' +
         L.INBODY_FIELDS.filter(function (f) { return st.inbodyFirst[f[0]] != null && st.inbodyLast[f[0]] != null; }).map(function (f) {
           return '<tr><td>' + f[1] + '</td><td>' + U.fnum(st.inbodyFirst[f[0]]) + f[2] + '</td><td>' + U.fnum(st.inbodyLast[f[0]]) + f[2] + '</td><td>' + L.delta(st.inbodyLast[f[0]], st.inbodyFirst[f[0]]) + '</td></tr>';
@@ -1346,18 +1351,19 @@
       '<p class="hint">' + (NG.Auth && NG.Auth.token() ? '로그인한 폰 한 대에서 지점마다 한 번만 넣으면, 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.' : '저장 서버 업데이트 뒤 로그인하면, 한 폰에서 넣은 코드가 다른 선생님 폰에도 저절로 연결됩니다. 그 전에는 폰마다 넣어야 합니다.') + ' 코드는 공용 PC 인바디 프로그램 폴더의 연결 코드 파일에 있습니다.</p></section>';
   }
   V.ibCard = ibCard;
-  // 오늘 화면: 회원에게 아직 넣지 못한 인바디 측정
+  // 오늘 화면: 누구인지 정하지 못한 인바디. 이름이 같은 회원이 여럿이거나 번호가 여럿인 사람(id: 저장은 해 두었다)과, 넣지 않은 측정(k: 지운 회원, 이름·번호 없음)
   function ibRow(p) {
-    var why = p.reason === 'many' ? '번호나 이름이 같은 사람 여러 명' : p.reason === 'gone' ? '이 폰에서 지운 회원' : '이름·번호 없음';
-    return '<div class="row ib-row"><span class="row-main"><span class="row-t">' + esc(p.name || '이름 없음') + (p.tail ? ' · ' + esc(p.tail) : '') + '</span><span class="row-s">' + esc(p.date.slice(5).replace('-', '/')) + (p.time ? ' ' + esc(p.time.slice(0, 5)) : '') + (p.branch ? ' · ' + esc(p.branch) : '') + ' · ' + why + '</span></span>' +
-      '<span class="row-r ib-act"><button class="btn tonal sm" data-act="ibPick" data-v="' + esc(p.k) + '">회원 고르기</button><button class="link" data-act="ibHide" data-v="' + esc(p.k) + '">숨기기</button></span></div>';
+    var why = p.id ? '이름이나 번호가 같은 회원이 있음' : p.reason === 'gone' ? '이 폰에서 지운 회원' : '이름·번호 없음';
+    return '<div class="row ib-row"><span class="row-main"><span class="row-t">' + esc(p.name || '이름 없음') + (p.tail ? ' · ' + esc(p.tail) : '') + '</span><span class="row-s">' + esc(p.date.slice(5).replace('-', '/')) + (p.time ? ' ' + esc(p.time.slice(0, 5)) : '') + (p.branch ? ' · ' + esc(p.branch) : '') + (p.n > 1 ? ' · 측정 ' + p.n + '건' : '') + ' · ' + why + '</span></span>' +
+      '<span class="row-r ib-act">' + (p.id ? '<button class="btn tonal sm" data-act="ibJoin" data-id="' + esc(p.id) + '">회원 고르기</button><button class="link" data-act="ibApart" data-v="' + esc(p.id) + '">다른 사람</button>'
+        : '<button class="btn tonal sm" data-act="ibPick" data-v="' + esc(p.k) + '">회원 고르기</button><button class="link" data-act="ibHide" data-v="' + esc(p.k) + '">숨기기</button>') + '</span></div>';
   }
   function ibInbox() {
     var I = NG.IB; if (!I || !I.on()) return '';
     var p = I.pending(), n = p.mine.length + p.none.length;
     if (!n) return '';
     return '<section class="card"><div class="card-h"><h2>인바디 대기함</h2><span class="count warn">' + n + '</span></div>' +
-      '<p class="sub">누구에게 넣을지 정하지 못한 측정입니다. “회원 고르기”에서 회원을 고르거나 새로 등록합니다.</p>' +
+      '<p class="sub">누구의 인바디인지 정하지 못했습니다. “회원 고르기”를 누르고 그 회원을 고르세요.</p>' +
       '<div class="rows">' + p.mine.concat(p.none).map(ibRow).join('') + '</div>' +
       '</section>';
   }
@@ -1621,7 +1627,7 @@
       sec('녹음이 잘 되게 하려면', (nat() ? ['이 앱의 마이크와 알림을 허용합니다. 설정 화면 맨 아래의 “설치형 앱” 줄에 꺼진 것이 있으면 적힌 단추를 눌러 켭니다.', '수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다. 통화 중이거나 다른 앱이 마이크를 쓰는 동안에는 멈추고, 멈춘 시간은 수업 화면에 “녹음 공백”으로 나옵니다.']
         : ['크롬(안드로이드)이나 사파리(아이폰)에서 열고 마이크를 허용합니다. 카카오톡 안에서 연 화면은 녹음이 안 될 수 있습니다.', '수업 중에는 이 화면을 켜 둡니다. 어둡게 두려면 녹음 칸의 “화면 어둡게”를 누릅니다. 화면이 까맣게 되고 앱의 버튼이 눌리지 않으며, 한 번 눌러 나오는 “화면 켜기”를 누르면 돌아옵니다.', '화면을 끄거나 다른 앱으로 넘어가면 녹음이 이어질 때도 있지만 끊길 수 있습니다. 전화나 보이스톡이 오면 그동안 멈추고, 화면이 꺼져 있었으면 앱을 다시 볼 때까지 비어 있을 수 있습니다. 아이폰은 수업 전에 방해금지 모드를 켜 두면 줄일 수 있습니다. 비어 있던 시간은 수업 화면에 “녹음 공백”으로, 검토 화면 맨 위에 몇 시부터 몇 시까지인지 나옵니다.']).concat(['녹음이 시작되지 않으면 이유와 함께 “다시 시도”, “녹음 없이 진행”을 묻는 창이 뜹니다.', '인터넷이 끊기거나 서버가 바쁘면 녹음을 이 폰에 보관했다가 다시 보냅니다. 3일 안에 보내지 못한 녹음' + (nat() ? '과 수업이 끝난 뒤의 소리는' : '은') + ' 지워집니다.', '녹음이 안 된 수업도 “말로 정리하기”나 손 입력만으로 일지를 만들 수 있습니다.', '받아쓰기와 AI 정리는 피티앤골프 앱과 같은 서버를 쓰기 때문에, 이 기기에서 하루에 받아쓰기 ' + esc(use.sttCap != null ? use.sttCap : '-') + '회, AI 정리 ' + esc(use.aiCap != null ? use.aiCap : '-') + '회까지만 씁니다. 받아쓰기 횟수를 다 쓰면 녹음은 폰에 보관했다가 다음 날 이어서 받아씁니다. 오늘 쓴 횟수는 설정의 “연결 상태”에 보입니다.'])) +
       sec('로그인', ['이름을 고르고 비밀번호를 넣습니다. 처음에는 이름을 누르면 바로 비밀번호를 정하는 화면이 나옵니다.', '비밀번호를 잊으면 대표님 계정의 설정 → 로그인 → 선생님 비밀번호 초기화로 풀고, 다음 로그인 때 새로 정합니다.', '한 번 로그인하면 30일 동안 다시 묻지 않습니다. 앱을 열 때마다 기간이 다시 늘어납니다.', '비밀번호를 10번 틀리면 10분 동안 그 이름으로 로그인할 수 없습니다.', '비밀번호는 설정 → 로그인 → 비밀번호 바꾸기에서 바꿉니다. 바꾸면 다른 폰에 로그인해 둔 것은 풀립니다.', '로그아웃해도 이 폰의 자료는 지워지지 않습니다.']) +
-      sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 로그인한 폰 한 대에서 설정 → 인바디 자동 받기에 지점 연결 코드(NGIB1. 로 시작)를 한 번 넣으면, 로그인한 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 연락처와 번호가 같은 회원에게 바로 들어갑니다.', '연락처가 비어 있는 회원은 이름으로 찾아 넣습니다. 같은 이름이 둘이면 횟수를 적고 지금 수업하는 회원에게 들어갑니다. 다른 사람 것이 들어갔으면 회원 화면의 인바디 칸에서 “다른 사람 것이면 옮기기”를 누르세요.', '맞는 회원이 없으면 자동으로 등록해 회원 화면의 “인바디 등록” 폴더에 넣습니다. 수업을 하거나 횟수를 적으면 유효회원으로 옮겨집니다. 이미 있는 회원이면 그 사람을 열고 “기존 회원에게 옮기기”를 누르세요.', '번호나 이름이 같은 사람이 여러 명이라 정할 수 없거나, 이 폰에서 지운 회원이거나, 이름·번호가 모두 없으면 오늘 화면의 인바디 대기함에 모입니다. “회원 고르기”로 넣거나 새로 등록하고, “숨기기”로 치웁니다.', '앱을 열 때, 오늘·회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 인바디 기록을 지우면 다시 들어오지 않습니다.']) +
+      sec('인바디 자동 받기', ['지점 공용 PC의 인바디 결과를 이 앱으로 받습니다. 로그인한 폰 한 대에서 설정 → 인바디 자동 받기에 지점 연결 코드(NGIB1. 로 시작)를 한 번 넣으면, 로그인한 다른 선생님 폰은 앱을 열 때 저절로 연결됩니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 회원 정보의 연락처와 번호가 같은 회원에게 바로 들어갑니다.', '연락처가 비어 있는 회원은 이름으로 찾아 넣습니다. 같은 이름이 둘이면 횟수를 적고 지금 수업하는 회원에게 들어갑니다. 다른 사람 것이 들어갔으면 회원 화면의 인바디 칸에서 “다른 사람 것이면 옮기기”를 누르세요.', '연락처에 적은 번호와 다른 번호로 쟀으면 그 회원 화면의 인바디 칸에 따로 보입니다. 그 회원의 것이면 “이 회원에게 넣기”를 누르세요.', '맞는 회원이 없으면 자동으로 등록해 회원 화면의 “인바디 등록” 폴더에 넣습니다. 수업을 하거나 횟수를 적으면 유효회원으로 옮겨집니다. 이미 있는 회원이면 그 사람을 열고 “기존 회원에게 옮기기”를 누르세요.', '이름이 같은 사람이 여러 명이라 정할 수 없으면 “인바디 등록” 폴더에 저장해 두고 오늘 화면의 인바디 대기함에서 묻습니다. “회원 고르기”로 그 회원을 고르고, 이 앱에 없는 사람이면 “다른 사람”을 누르세요.', '이 폰에서 지운 회원의 것과 이름·번호가 모두 없는 것도 대기함에 모입니다. “회원 고르기”로 넣거나 새로 등록하고, “숨기기”로 치웁니다.', '앱을 열 때, 오늘·회원 화면을 열 때 받아 옵니다. 바로 받으려면 설정의 “지금 받기”를 누릅니다.', '자동으로 들어온 인바디 기록을 지우면 다시 들어오지 않습니다.']) +
       (nat() ? sec('쓰던 앱의 자료 옮기기', ['브라우저나 홈 화면 앱에서 쓰던 자료는 이 앱으로 저절로 넘어오지 않습니다.', '쓰던 앱의 설정에서 “백업 파일 내보내기”를 눌러 파일을 저장합니다.', '이 앱의 설정에서 “백업 파일 가져오기”를 누르고 그 파일을 고릅니다.', '회원과 수업이 보이면 그 뒤로는 이 앱에서만 씁니다.', '며칠 써 보고 빠진 것이 없으면 홈 화면에 있던 예전 아이콘과 폰의 “다운로드”에 남은 백업 파일을 지웁니다. 백업 파일에는 서명과 회원 자료가 들어 있습니다.']) : sec('홈 화면에 추가', ['안드로이드 크롬: 오른쪽 위 메뉴 → “홈 화면에 추가”. 그 아이콘으로 열면 주소창 없이 앱처럼 열리고 자료가 더 안전하게 유지됩니다.', '아이폰: 수업은 사파리에서 합니다. 홈 화면 아이콘으로 연 앱은 화면이 꺼지면 녹음이 끊기므로 알림을 받는 데만 씁니다. 추가하려면 사파리에서 공유 버튼 → “홈 화면에 추가”를 누릅니다.', '아이폰은 사파리와 홈 화면 앱의 자료가 따로 저장됩니다. 홈 화면 앱에 회원을 이미 입력했다면, 그 앱의 설정에서 백업 파일을 내보낸 뒤 사파리에서 가져오면 됩니다.', '같은 폰에서 창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.'])) +
       sec('자료 보관', ['회원과 수업 자료는 이 기기 안에 저장됩니다. 다른 폰에서는 보이지 않습니다.', '저장 서버에 올라가는 것: ' + ['운동일지 주소를 보낸 회원의 확정한 수업 최근 ' + L.LOG_MAX + '개', '수업 중에 찍은 사진·영상(주소를 아는 사람만 열람)'].concat(NG.Cnt.ready() ? '횟수를 고치거나 되돌린 기록(회원 이름, 바뀐 횟수, 이유. 대표님만 보고 열두 달 뒤 지워짐)' : [], lookOn() ? '일지 확인 기록(' + L.CONSENT_VER + '판 동의서에 서명한 회원은 이름을 뺀 받아쓴 글과 일지, 그 밖의 회원은 녹음 상태를 나타내는 숫자. 대표님과 AI가 보고 30일 뒤 지워짐)' : [], jobOn() ? '앱을 나가도 이어서 정리하려고 잠시 맡기는, 이름을 뺀 받아쓴 글(' + L.CONSENT_VER + '판 동의서에 서명한 회원만. 정리가 끝나면 바로, 늦어도 이틀 안에 지워짐)' : [], wordsOn() ? '선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름(어느 회원의 수업인지는 적지 않음)' : []).join(', ') + '.', '인바디 자동 받기를 켜면 측정한 사람의 이름, 휴대폰 번호, 측정값이 로그인한 모든 선생님 폰에 들어갑니다. 저장 서버의 잠근 상자에도 최근 60일 치가 있습니다. 한 폰에서 회원을 지워도 다른 폰과 상자에는 남습니다.', '폰을 잃어버렸거나 회원을 지워서 앱에 주소가 없으면, 설정 → “받은 주소로 운동일지 끄기”에 회원이 받은 주소를 붙여 넣어 끕니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.', '폰을 바꿀 때는 새 폰에서 “백업 파일 가져오기”를 하면 됩니다.', '“백업 파일 합치기”는 이 기기의 자료를 지우지 않고 다른 기기의 백업을 더합니다.', '“표로 지난 기록 가져오기”는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.']) +
       '</main>';

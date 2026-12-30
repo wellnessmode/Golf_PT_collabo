@@ -702,8 +702,8 @@ test('인바디: 지운 회원은 번호와 이름 대신 표식만 남고, 인�
     return [G.NG.IB, async (k) => (F.data.kv.get(k) || {}).val, F];
   };
   let [IB, kv, F] = await world([['ib', { codes: code }]]); IB.dropMember(who); await F.run(IB.load()); await adv(50);
-  assert.deepStrictEqual([Object.keys(await kv('ibGone')).length, /[pn]:|0000|1111|회원/.test(Object.keys(await kv('ibGone')).join()), Object.keys(await kv('ibHide'))], [2, false, ['k0']], '표식만 남는다');
-  assert.deepStrictEqual([IB._t.target(it('이회원', '')), IB._t.target(it('다른 이름', '01000001111')), IB._t.target(it('다른 이름', '01000002222')), IB._t.target(it('박회원', ''))], [{ why: 'gone' }, { why: 'gone' }, { make: true }, { make: true }], '그 사람만 대기함에 둔다');
+  assert.deepStrictEqual([Object.keys(await kv('ibGone')).length, /[pnd]:|0000|1111|회원/.test(Object.keys(await kv('ibGone')).join()), Object.keys(await kv('ibHide'))], [3, false, ['k0']], '표식만 남는다(번호, 이름, 수업한 회원을 지웠다는 것)');
+  assert.deepStrictEqual([IB._t.target(it('이회원', '')), IB._t.target(it('다른 이름', '01000001111')), IB._t.target(it('다른 이름', '01000002222')), IB._t.target(it('박회원', ''))], [{ why: 'gone' }, { why: 'gone' }, { make: true, ask: false }, { make: true, ask: false }], '그 사람만 대기함에 둔다');
   [IB, kv, F] = await world([]); IB.dropMember(who); await F.run(IB.load()); await adv(50); assert.deepStrictEqual(await kv('ibGone'), {}, '인바디를 연결하지 않은 기기');
   // 2.1.0 까지 그대로 적어 둔 것: 앱을 열면 표식으로 바뀌고, 뜻은 그대로다
   for (const c of [code, []]) { [IB, kv, F] = await world([['ib', { codes: c }], ['ibGone', { 'p:01000001111': 5, 'n:이회원': 6 }]]); await F.run(IB.load()); await adv(50); const v = await kv('ibGone'); assert.deepStrictEqual([Object.keys(v).length, /[pn]:|0000|회원/.test(Object.keys(v).join()), IB._t.target(it('이회원', '')).why], [2, false, 'gone']); }
