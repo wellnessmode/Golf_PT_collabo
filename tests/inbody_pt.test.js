@@ -150,5 +150,48 @@ function fakeServer(){
   assert.ok(calls.every(function(u){ return u.indexOf('/pti/') < 0; }), '옛 호출은 PT 받은편지함을 건드리지 않음');
   assert.strictEqual(st2.files[f2], undefined, '실패하면 다음 차례에 다시');
 
+  // 설치 창에 보이는 확인 몇 줄: 창을 사진으로 보낼 수 있으니 이름·번호·측정값은 나오지 않는다
+  t = freshAgent(); A = t.A;
+  var wc2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ibck-'));
+  cfg = {SUPABASE_URL:'https://x.supabase.co', SUPABASE_ANON_KEY:'anon', PT_INBOX:A.newPtCode(), R2_WORKER_URL:'https://r2.example.test', branch:'피티앤골프', watchDir:wc2, columns:{}};
+  var told = function(c){ return A.checkup(c).join('\n'); };
+  assert.ok(told(cfg).indexOf('지점: 피티앤골프\n보내는 앱: 피티앤골프 앱, PT 수업일지 앱\n인바디 폴더: ' + wc2 + '\n[주의] 아직 측정 파일이 없습니다.') === 0, told(cfg));
+  fs.writeFileSync(path.join(wc2, 'a.csv'), csv([meas('가나다', '010-1234-5678', today + '093000', '71.3')]));
+  assert.ok(/\n측정 파일: 1개, 가장 최근 \d{4}-\d\d-\d\d \d\d:\d\d\n가장 최근 파일: 읽었습니다\.$/.test(told(cfg)), told(cfg));
+  assert.ok(!/가나다|1234|5678|71\.3|NGIB1/.test(told(cfg)), '이름·번호·측정값·연결 코드는 보이지 않음');
+  var old = new Date(Date.now() - 3600000); fs.utimesSync(path.join(wc2, 'a.csv'), old, old);
+  fs.writeFileSync(path.join(wc2, 'b.csv'), csv([meas('가나다', '-', today + '103000', '71.3')]));
+  assert.ok(/측정 파일: 2개[^]*\[주의\] 가장 최근 측정에 휴대폰 번호가 없습니다\./.test(told(cfg)), told(cfg));
+  fs.unlinkSync(path.join(wc2, 'b.csv')); fs.writeFileSync(path.join(wc2, 'c.csv'), '이름,전화,키\r\n가나다,01012345678,170\r\n');
+  assert.ok(/\[주의\] 가장 최근 파일을 읽지 못했습니다\.\n칸 이름: 이름 \| 전화 \| 키$/.test(told(cfg)), told(cfg));
+  fs.writeFileSync(path.join(wc2, 'c.csv'), '가나다,01012345678,170\r\n');
+  assert.ok(/\n첫 줄에 칸 이름이 없습니다\.$/.test(told(cfg)) && !/가나다|0101234/.test(told(cfg)), '칸 이름이 없는 파일은 첫 줄(회원 측정)을 보이지 않음');
+  assert.ok(/보내는 앱: PT 수업일지 앱\n[^]*\[주의\] 이 폴더가 없습니다\./.test(told({PT_INBOX:cfg.PT_INBOX, R2_WORKER_URL:cfg.R2_WORKER_URL, branch:'피티샵', watchDir:path.join(wc2, 'none')})), 'PT 만 쓰는 지점, 없는 폴더');
+  assert.ok(/보내는 앱: 없음\n\[주의\] 보낼 앱이 정해지지 않았습니다\./.test(told({watchDir:wc2})), '보낼 앱이 없음');
+
+  // 진짜로 켜 보기: 켜졌다는 표시, 코드 파일 다시 만들기, 중지 요청은 2초마다 봄
+  var cp = require('child_process'), run = function(d, a){ return cp.spawnSync(process.execPath, [path.join(d, 'inbody-agent.js')].concat(a), {encoding:'utf8'}); };
+  t = freshAgent({'config.json':JSON.stringify({PT_INBOX:'new', R2_WORKER_URL:'https://127.0.0.1:9', branch:'피티샵', watchDir:path.join(wc2, 'none')})});
+  assert.strictEqual(run(t.dir, ['--code']).status, 1, '아직 코드가 없으면 메모장을 열지 않게 실패로 답함');
+  assert.ok(!fs.existsSync(path.join(t.dir, 'agent.on')) && !fs.existsSync(path.join(t.dir, 'state.json')) && /지점: 피티샵/.test(run(t.dir, ['--check']).stdout), '확인만 할 때는 켜지지 않음');
+  var kid = cp.spawn(process.execPath, [path.join(t.dir, 'inbody-agent.js')], {stdio:'ignore'}), gone = new Promise(function(r){ kid.on('exit', r); });
+  for (var z = 0; z < 100 && !fs.existsSync(path.join(t.dir, 'agent.on')); z++) await new Promise(function(r){ setTimeout(r, 50); });
+  var note = path.join(t.dir, 'PT앱_인바디_연결코드.txt'), made = fs.readFileSync(note, 'utf8');
+  assert.ok(fs.existsSync(path.join(t.dir, 'agent.on')) && /^NGIB1\./m.test(made), '켜졌다는 표시가 생길 때는 코드 파일도 있음');
+  fs.unlinkSync(note); assert.strictEqual(run(t.dir, ['--code']).status, 0); assert.strictEqual(fs.readFileSync(note, 'utf8'), made, '지운 코드 파일을 같은 코드로 다시 만듦');
+  var asked = Date.now(); fs.writeFileSync(path.join(t.dir, 'agent.stop'), ''); assert.strictEqual(await gone, 0); assert.ok(Date.now() - asked < 4000, '중지 요청 뒤 4초 안에 꺼짐');
+
+  // 윈도우 파일: 한글 윈도우가 읽는 글자(CP949)와 줄바꿈. 실행기는 영문만(지역 글자로 읽힘)
+  var IB = path.join(__dirname, '../agent/inbody'), bats = fs.readdirSync(IB).filter(function(f){ return /\.bat$/.test(f); });
+  assert.strictEqual(bats.length, 3);
+  bats.forEach(function(f){
+    var s = new TextDecoder('euc-kr', {fatal:true}).decode(fs.readFileSync(path.join(IB, f)));
+    assert.ok(/인바디/.test(s) && /\r\n$/.test(s) && !/[^\r]\n/.test(s), f + ': CP949, CRLF');
+    (s.match(/%~dp0[\w.-]+/g) || []).map(function(x){ return x.slice(5); }).forEach(function(x){
+      assert.ok(fs.existsSync(path.join(IB, x)) || ['config.json', 'config.pt.json', 'node-path.txt', 'agent.on', 'PT'].indexOf(x) >= 0, f + ' 가 부르는 파일이 없음: ' + x);
+    });
+  });
+  assert.ok(fs.readFileSync(path.join(IB, 'start-hidden.vbs')).every(function(c){ return c < 128; }), 'start-hidden.vbs 는 영문만');
+
   console.log('inbody_pt: 통과');
 })().catch(function(e){ console.error('inbody_pt: 실패\n', e && e.stack || e); process.exit(1); });

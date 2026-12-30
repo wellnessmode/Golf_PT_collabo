@@ -1,1 +1,2 @@
 agent/*.bat -text
+agent/inbody/*.bat -text
