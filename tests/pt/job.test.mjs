@@ -92,6 +92,11 @@ await t('묻는 사이에 폰이 돌아와 같은 이름으로 새로 맡겼으�
     assert.equal((await s.go('POST', id)).status, 200); assert.ok(JSON.stringify(s.B.json(s.B.keys(DIR + 'q/').find((k) => k.endsWith(id)))).includes('새로 물을 글')); await s.go('DELETE', id);
   }
 });
+await t('뒤늦게 실패한 앞의 물음은, 그사이 다시 맡은 물음을 건드리지 않는다', async (s) => {
+  const end = []; s.ai(() => new Promise((r) => { end.push(r); })); await s.go('PUT', 'j1', BODY()); await s.clock.run(80000); await s.cron(); await s.clock.run(11 * MIN); await s.cron(); assert.equal(s.net.length, 2);
+  end[0](jsonRes({ type: 'error', error: { type: 'overloaded_error', message: 'x' } }, 529)); await s.clock.run(1000); assert.equal((await s.go('GET', 'j1')).json.st, 'run'); await s.cron(); assert.equal(s.net.length, 2, '세 번째로 묻지 않는다');
+  end[1](answer()()); await s.clock.run(1000); assert.deepEqual(s.keys(), ['a/j1']);
+});
 await t('같은 것을 1초 안에 또 맡겨도(고른 모델이 바로 붐빈다고 답함) 받는다. 저장소가 끝내 받지 않으면 실패로 알린다', async (s) => {
   s.env.BUCKET = s.B = fakeBucket({ strict: true });
   assert.equal((await s.go('PUT', 'j1', BODY())).status, 200); const p = s.go('PUT', 'j1', BODY({ model: 'claude-sonnet-5-6' })); await s.clock.run(4000); const r = await p; assert.deepEqual([r.status, r.json.ok], [200, true]);

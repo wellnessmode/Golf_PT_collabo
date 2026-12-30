@@ -1242,6 +1242,9 @@ test('job: 다른 모델로 다시 맡기는 것이 안 되었어도 앞서 맡�
   for (const no of [() => js({ error: 'x' }, 503), () => { throw new TypeError('x'); }]) { two((c, n) => (n === 1 ? js({ ok: true, on: true }) : no())); const j = JOB(), r = run(j); await k.adv(70000); assert.deepStrictEqual([kinds().slice(0, 4), posts(), j.told[j.told.length - 1]], [['PUT', 'ai', 'PUT', 'ai'], 4, true], String(no)); await k.adv(60000); assert.ok(r.v); }
   two((c, n) => (n === 1 ? js({ ok: true, on: true }) : js({ error: 'x' }, 503)), () => js({ error: 'not found' }, 404)); let j = JOB(); run(j); await k.adv(120000); assert.deepStrictEqual([posts(), j.told[j.told.length - 1]], [1, false], '서버가 버렸다');
   two(() => js({ error: 'x' }, 503)); j = JOB(); run(j); await k.adv(120000); assert.deepStrictEqual([posts(), j.told.indexOf(true)], [0, -1], '한 번도 맡기지 못했다');
+  // 첫 모델을 기다리는 사이에 서버가 버렸다고 답했으면, 다시 맡기지 못한 뒤에 나가도 된다고 하지 않는다
+  jobSrv({ put: (c, n) => (n === 1 ? js({ ok: true, on: true }) : js({ error: 'x' }, 503)), post: () => js({ error: 'not found' }, 404), ai: (c, n) => (n === 1 ? new Promise((y) => G.setTimeout(() => y(js({ error: { type: 'overloaded_error', message: 'x' } }, 529)), 20000)) : slowly(10000, 9, ORG)(c)) });
+  j = JOB(); run(j); await k.adv(90000); assert.deepStrictEqual([kinds(), j.told.lastIndexOf(true), j.told[j.told.length - 1]], [['PUT', 'ai', 'POST', 'PUT', 'ai'], 0, false], j.told.join());
 }));
 test('job: 지우기가 안 되면 조금 뒤에 다시 한다. 그사이 같은 내용을 새로 맡겼으면 지우지 않는다', () => clocked(async (k) => {
   jobSrv({ del: () => js({ error: 'x' }, 500) }); await AI.capsLoad(); calls.length = 0; AI.jobDrop('s1'); await k.adv(0); assert.strictEqual(calls.length, 1); await k.adv(16000); assert.strictEqual(calls.length, 2); await k.adv(61000); assert.strictEqual(calls.length, 3); await k.adv(241000); assert.strictEqual(calls.length, 4); await k.adv(3600000); assert.strictEqual(calls.length, 4, '끝없이 하지 않는다. 하루 뒤에는 서버가 지운다');
