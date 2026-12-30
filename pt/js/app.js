@@ -1566,6 +1566,7 @@
     var on = Rec.isOn(); if (on) noteRec(s);
     if (Nat && s && s.rec && Nat.has(s.id)) on = true;   // 폰의 녹음기가 먼저 꺼져 있어도 남은 소리와 공백은 이 수업의 것이다
     try { await Rec.stop(s, keep); } catch (e) { }
+    ui.held = holding();   // 곧 그릴 카드의 말과 같게 둔다(holdTick)
     if (rl === was) rlOff();
     if (!on || !s) return;
     try {
@@ -2753,11 +2754,25 @@
       if (s && s.status === 'draft' && s.aiState === 'wait' && !ui.orgBusy[sid] && (s.aiTry || 0) < AI_TRY && !offScreen()) organize(sid);
     }, 1000 * AI_GAP[busy ? 'busy' : 'net'][Math.max(1, Math.min(4, n)) - 1]);
   }
+  // 정리를 저장 서버에도 맡겨 둔다: 앱을 나가 소식이 끊기면 서버가 이어서 묻고, 다시 열면 그 답을 받는다(ai.js 의 jobPost). 보낼 내용이 앞서 맡긴 것과 같으면(old) 그 답부터 찾는다.
+  // 받아쓴 글을 잠시 서버에 두는 일이라 일지 확인 기록과 같은 동의(6판)를 받은 수업에서만 한다. cp = 서버가 알린 기능
+  function jobOf(s, input, cp, tk) {
+    if (!has(AI, 'jobV') || !(cp && cp.at)) return null;   // 어떤 서버인지 모른다: 앞서 맡긴 것은 그대로 둔다
+    if (!AI.jobV() || !M.lookOk(M.member(s.memberId), s)) { M.dropJob(s); return null; }
+    var sid = s.id, h = U.hash(JSON.stringify([input.segments, input.recap, input.manual_entries, input.memos, input.rejected])), old = s.job === h;
+    s.job = h; M.putSession(s);
+    return {
+      id: sid, old: old,
+      gone: function () { var x = M.session(sid); return !x || x.status !== 'draft' || ui.orgBusy[sid] !== tk || !recOk(M.member(x.memberId)); },
+      tell: function (on) { ui.jobOn[sid] = on; var x = M.session(sid); if (x && cur.name === 'review' && cur.id === sid) aiCard(x); }
+    };
+  }
   async function organize(sid) {
     var s = M.session(sid); if (!s || ui.orgBusy[sid]) return;
     if (s.status !== 'draft') return;   // 확정한 일지는 '다시 고치기'로 연 뒤에만 정리한다
     // 이번 정리의 표. 기다리는 사이에 확정하면 표가 지워지고(doFinalize), 늦게 온 결과는 — 다시 고치기로 열었더라도 — 쓰지 않는다.
-    var tk = ui.orgBusy[sid] = { at: Date.now() }, ok = false, nTx = 0;
+    var tk = ui.orgBusy[sid] = { at: Date.now() }, ok = false, nTx = 0, cp = null, later = false;
+    delete ui.jobOn[sid];
     try {
       if (noAi(s)) return;
       s.aiState = 'wait'; onRecState();
@@ -2771,9 +2786,9 @@
       // 인터넷이 없으면 부르지 않고 기다린다(몇 번을 거쳐도 다시 시도한 횟수로 쌓지 않는다. 1 은 화면에 '연결되면 다시 시도'를 보이기 위한 값). 연결되면 online 신호에서 recoverAi 가 이어서 한다.
       if (g.navigator && navigator.onLine === false) { s.aiTry = Math.max(1, s.aiTry || 0); s.aiErr = '인터넷 연결이 없습니다.'; delete s.aiBusy; return; }
       s.aiState = 'run'; s.aiErr = ''; delete s.aiBusy; M.putSession(s); refreshReview(s);
-      try { if (has(AI, 'capsLoad')) await AI.capsLoad(); } catch (e0) { }
+      try { if (has(AI, 'capsLoad')) cp = await AI.capsLoad(); } catch (e0) { }
       if (noAi(s)) return;
-      var r = await AI.organize(input, s.startAt, hideName(M.member(s.memberId) || {}, noWhy(s)));
+      var r = await AI.organize(input, s.startAt, hideName(M.member(s.memberId) || {}, noWhy(s)), jobOf(s, input, cp, tk));
       s = M.session(sid); if (!s || s.status !== 'draft' || ui.orgBusy[sid] !== tk) return;   // 기다리는 사이에 확정했으면 확정한 내용을 바꾸지 않는다
       if (noAi(s)) return;
       applyAi(s, realQuotes(s, r));
@@ -2786,6 +2801,7 @@
         // 다시 하면 될 일(e.net · e.busy)만 저절로 다시 한다. 답은 받았는데 앱이 넣다가 난 오류까지 되풀이하면 같은 값만 여러 번 든다
         s.aiErr = (e && e.message) || 'AI 호출 실패'; delete s.aiBusy;
         if (e && !e.budget && (e.net || e.busy)) {
+          later = true;   // 맡겨 둔 것은 그대로 둔다: 저절로 다시 하거나 "다시 시도"를 누를 때 서버가 이미 끝냈을 수 있다
           s.aiTry = (s.aiTry || 0) + 1; s.aiState = s.aiTry < AI_TRY ? 'wait' : 'fail';
           if (!e.net) s.aiBusy = 1;   // 기다리는 까닭을 화면에 가려 적는다(끊김 · 붐빔)
           if (s.aiState === 'wait') retryLater(sid, s.aiTry, !e.net);
@@ -2796,6 +2812,7 @@
       if (ui.orgBusy[sid] === tk) {
         delete ui.orgBusy[sid];
         if (s) {
+          if (!later && s.aiState !== 'wait') { delete ui.jobOn[sid]; M.dropJob(s); }
           if (s.status === 'draft') { fallbackDraft(s); prunePlan(s); rulePlan(s); s.aiSg = actSig(s); }
           else if (s.aiState === 'wait' || s.aiState === 'run') s.aiState = s.ai2 ? 'ok' : '';
           syncPlan(s); M.putSession(s); refreshReview(s);
@@ -4041,7 +4058,7 @@
   function doFinalize(s, pre) {
     M.flush();
     // 아직 도는 정리·계획은 여기서 끊는다(늦게 온 결과는 organize·planAi 가 버린다)
-    delete ui.orgBusy[s.id]; delete ui.orgAgain[s.id]; delete ui.planBusy[s.id]; ui.finO = null;
+    delete ui.orgBusy[s.id]; delete ui.orgAgain[s.id]; delete ui.planBusy[s.id]; delete ui.jobOn[s.id]; ui.finO = null; M.dropJob(s);
     finShape(s);
     // 앞선 정리에서 나왔다가 빠진 운동은 여기까지 오면서 물었다. 다시 고치기로 열어 다시 정리해도 또 꺼내지 않는다
     ((s.ai2 && s.ai2.suspects) || []).forEach(function (x) { var k = x && x.name ? U.norm(x.name) : ''; if (x && x.lost) x.lost = 2; else if (k && s.susAsk && s.susAsk[k] === 1) s.susAsk[k] = 3; });
@@ -5506,11 +5523,11 @@
         // 파일의 수업에 든 사진이 이 폰에서 아직 올라가기를 기다리면 지우지 않는다: 그 사진은 여기에만 있다
         var here = await hereNow(), ph = {};
         (Array.isArray(dump.data.sessions) ? dump.data.sessions : []).forEach(function (s) { if (!s) return; L.fromFile(s, here(s.id)); NG.Live.mediaKeys(s).forEach(function (k) { ph['mq:' + k] = 1; }); });
-        var seen = NG.Cnt.watch(), had = M.lately(S.sessions);
+        var seen = NG.Cnt.watch(), had = M.lately(S.sessions), jobs = S.sessions.filter(function (s) { return s.job; });
         try { await DB.importAll(dump, function (k) { return !!ph[k]; }); }
         catch (e) { if (kp) kp.free(); toast('저장하지 못해 가져오지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); return; }
         try { await M.load(); } catch (e) { location.reload(); return; }   // 가져온 자료를 읽지 못했다: 이 창의 옛 자료가 덮어쓰지 않게 앱을 다시 연다
-        seen(); NG.Look.drop(had.filter(function (id) { return !M.session(id); }));   // 파일에 없어 사라진 수업의 확인 기록도 서버에서 지운다
+        seen(); NG.Look.drop(had.filter(function (id) { return !M.session(id); })); jobs.filter(function (s) { return !M.session(s.id); }).forEach(M.dropJob);   // 파일에 없어 사라진 수업의 확인 기록과 맡겨 둔 정리도 서버에서 지운다
         if (kp && !(await kp.free(true))) { location.reload(); return; }
         if (Nat) { natMic(); Nat.sweep(); }
         if (NG.IB) NG.IB.moved();

@@ -241,6 +241,8 @@
   // 확인 기록(look.js)이 저장 서버에 남아 있을 수 있는 수업들의 id: 서버는 수업한 날부터 30일만 둔다
   function lately(l) { return l.filter(function (s) { return s.startAt > Date.now() - 32 * 86400000; }).map(function (s) { return s.id; }); }
   M.lately = lately;
+  // 이 수업의 정리를 저장 서버에 맡겨 두었으면(ai.js 의 jobPost) 지운다. s.job = 맡긴 내용의 표식
+  M.dropJob = function (s) { if (!s || !s.job) return; delete s.job; if (NG.AI && NG.AI.jobDrop) NG.AI.jobDrop(s.id); };
   M.deleteMember = function (mid) {
     // 회원을 지우면 저장 서버의 운동일지와 사진·영상도 지운다(지금 못 지우면 적어 두었다가 지운다)
     var gone = M.member(mid), out = gone && gone.rid ? ['ptr/' + gone.rid] : [], put = null;
@@ -249,6 +251,7 @@
     S.inbody.filter(function (r) { return r.memberId === mid; }).forEach(function (r) { DB.del('inbody', r.id).catch(function () { }); });
     S.ledger.filter(function (l) { return l.memberId === mid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
     if (NG.Look) NG.Look.drop(lately(S.sessions.filter(function (s) { return s.memberId === mid; })));
+    M.sessionsOf(mid).forEach(M.dropJob);
     S.sessions = S.sessions.filter(function (s) { return s.memberId !== mid; });
     S.inbody = S.inbody.filter(function (r) { return r.memberId !== mid; });
     S.ledger = S.ledger.filter(function (l) { return l.memberId !== mid; });
@@ -286,6 +289,7 @@
     S.sessions = S.sessions.filter(function (s) { return s.id !== sid; });
     delete dirty[sid];
     if (NG.Look) NG.Look.drop([sid]);
+    M.dropJob(was);
     // 확정한 수업, 그리고 확정했다가 다시 고치던 수업(운동일지에 예전 내용이 올라가 있다)을 지우면 운동일지도 새로 올린다. 차감된 수업이면 회차가 바뀐다.
     if (was && (was.status === 'done' || reopened(was) || used)) liveMark(was.memberId);
     if (was && NG.Live && NG.Live.trash) put = NG.Live.trash(NG.Live.mediaKeys(was));   // 이 수업의 사진·영상도 저장 서버에서 지운다
@@ -334,6 +338,7 @@
     m.consent = null; delete m.mediaOk;
     if (NG.Live && NG.Live.cutUnsent) NG.Live.cutUnsent(m.id);
     if (NG.Look) NG.Look.drop(lately(M.sessionsOf(m.id)));   // 올려 둔 확인 기록도 지운다
+    M.sessionsOf(m.id).forEach(M.dropJob);
     M.putMember(m);
     return true;
   };

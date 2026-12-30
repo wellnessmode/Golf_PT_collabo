@@ -110,12 +110,13 @@
   // 응답 머리말뿐 아니라 본문을 다 받을 때까지 시간을 잰다. total = 전체 한도, idle = 아무 글자도 오지 않는 시간의 한도(없으면 재지 않음).
   // 돌려주는 값: { status, ok, text, sse } — 흘려 보내는 응답(SSE)이면 sse 에 읽은 결과가, 아니면 text 에 본문이 들어 있다.
   // 통신 실패·시간 초과는 err.net = true 로 던진다(전체 한도를 넘긴 것이면 err.total = true).
-  async function exchange(url, init, total, idle) {
+  // o.tick = 답이 조각조각 올 때마다 부른다, o.stop() = 부르는 쪽이 더 기다리지 않고 끊는다(여기서 채운다)
+  async function exchange(url, init, total, idle, o) {
     var ac = typeof AbortController !== 'undefined' ? new AbortController() : null, tAll = null, tIdle = null, stop = null, over = false;
     var halt = new Promise(function (_, rej) {
       stop = function (all) { if (over) return; var e = new Error('응답 시간 초과'); e.net = true; e.total = all === true; rej(e); if (ac) { try { ac.abort(); } catch (x) { } } };
     });
-    halt.catch(function () { });
+    halt.catch(function () { }); if (o) o.stop = function () { stop(false); };
     var beat = function () { if (!idle) return; clearTimeout(tIdle); tIdle = setTimeout(function () { stop(false); }, idle); };
     var wait = function (p) { return Promise.race([p, halt]); };
     tAll = setTimeout(function () { stop(true); }, total); beat();
@@ -130,7 +131,7 @@
         for (;;) {
           var c = await wait(rd.read());
           if (c.done) break;
-          beat();
+          beat(); if (o && o.tick) o.tick();
           var t = dec.decode(c.value, { stream: true });
           if (!live) { out.text += t; continue; }
           live.push(t);
@@ -226,6 +227,7 @@
     o.count = Number(j && j.count && (j.count.v || j.count)) || 0;   // 횟수 승인(count.js)
     o.look = Number(j && j.look && (j.look.v || j.look)) || 0;   // 일지 확인 기록(look.js)
     o.mid = Number(j && j.mid && (j.mid.v || j.mid)) || 0;   // 수업 중간 정리(mid.js)
+    o.job = Number(j && j.job && (j.job.v || j.job)) || 0;   // 앱을 나가도 이어지는 정리(jobPost)
     o.words = Number((s.words && (s.words.v || s.words)) || (j && j.words)) || 0;   // 센터가 함께 쓰는 운동 이름(look.js)
     return o;
   }
@@ -339,13 +341,61 @@
     return status === 401 ? 'AI 서버 인증 실패(401)' : 'AI 서버 오류 ' + status + errTail(body);
   }
   // 요청 하나. 저장 서버(to.store)에는 로그인 토큰을 붙이고, AI 전용 서버에는 그 서버가 허용하는 두 머리말만 붙인다.
-  async function postV2(to, body, c, total) {
+  async function postV2(to, body, c, total, o) {
     var h = to.store ? aiHeaders(to.base, c) : { 'Content-Type': 'application/json' }, key = to.store ? (c.sttKey || c.key) : c.key;
     if (key) h['X-API-Key'] = key;
     var idle = body.stream ? 75000 : 0, init = { method: 'POST', headers: h, body: JSON.stringify(body) };
-    var r = await exchange(to.base + '/claude', init, total, idle), tok = r.status === 401 && to.store ? staffToken() : '';
-    if (tok) { try { r = await exchange(to.base + '/claude', Object.assign({}, init, { headers: Object.assign({}, h, { 'X-Staff-Token': tok }) }), total, idle); } catch (e) { } }
+    var r = await exchange(to.base + '/claude', init, total, idle, o), tok = r.status === 401 && to.store ? staffToken() : '';
+    if (tok) { try { r = await exchange(to.base + '/claude', Object.assign({}, init, { headers: Object.assign({}, h, { 'X-Staff-Token': tok }) }), total, idle, o); } catch (e) { } }
     return r;
+  }
+  // ---------- 앱을 나가도 이어지는 정리 ----------
+  // 정리를 물으면서 같은 물음을 저장 서버에도 맡긴다(/pt-job). 묻는 동안에는 소식을 보내고, 폰이 잠들거나 앱이 꺼져 소식이 끊기면 서버가 대신 묻는다. 앱을 다시 열어 같은 표식으로 물으면 그 답을 그대로 받는다.
+  // 맡기는 일이 안 되어도 정리는 예전과 같다. job = { id: 표식, old: 같은 내용을 앞서 맡긴 적이 있다, gone(): 이제 정리할 것이 없다(지웠거나 동의를 거두었다), tell(on): 앱을 나가도 되는지가 바뀌었다 }
+  // 소식을 보내는 간격 · 서버가 하고 있을 때 다시 보는 간격 · 이만큼 멈춰 있었으면 잠들었던 것이다 · 하던 서버가 사라졌다고 보는 시간
+  var JOB_BEAT = 15000, JOB_PEEK = 5000, JOB_SLEPT = 45000, JOB_LOST = 540000, puts = {};   // puts = 맡기는 중인 것
+  function jobSend(base, c, method, id, body) {
+    return exchange(base + '/pt-job?id=' + encodeURIComponent(id), { method: method, headers: aiHeaders(base, c), body: body }, 45000).then(function (r) {
+      var j = null; if (!r.sse) try { j = JSON.parse(r.text); } catch (e) { }
+      return { status: r.status, ok: r.ok, sse: r.ok && r.sse ? r : null, j: isObj(j) ? j : {} };
+    });
+  }
+  // 앞서 맡긴 것의 답. 서버가 묻고 있으면 끝날 때까지 기다린다. 없거나 알 수 없으면 null: 스스로 묻는다
+  async function jobTake(base, c, job, until) {
+    for (;;) {
+      var r = null; try { r = await jobSend(base, c, 'GET', job.id); } catch (e) { return null; }
+      if (r.sse) return r.sse;
+      if (r.j.st !== 'run' || !(r.j.ms < JOB_LOST) || Date.now() + JOB_PEEK > until || (job.gone && job.gone())) return null;
+      if (job.tell) job.tell(true);   // 서버가 하고 있으니 나가도 된다
+      await new Promise(function (go) { setTimeout(go, JOB_PEEK); });
+    }
+  }
+  async function jobPost(to, body, c, total, job) {
+    var sent = Date.now(), seen = sent, till = sent + total, kept = false, over = false, busy = false, own = { tick: tick }, found, doc = g.document;
+    var other = new Promise(function (go) { found = go; });
+    function keep(on, go) { kept = on; if (job.tell && !over) job.tell(on && go); }
+    // 잠들었다 깨어났다: 하던 요청은 끊겼을 것이다. 서버가 이어받았으면 그 답을 쓴다
+    function look() {
+      if (busy || over) return; busy = true;
+      jobSend(to.base, c, 'GET', job.id).then(function (r) { busy = false; if (r.sse) found(r.sse); else if (r.j.st === 'run' && !over) setTimeout(look, JOB_PEEK); }, function () { busy = false; });
+    }
+    function tick() {
+      var now = Date.now(), slept = now - seen > JOB_SLEPT; seen = now;
+      if (!kept || over) return;
+      if (slept) look();
+      if (now - sent < JOB_BEAT - 1000) return;
+      sent = now; jobSend(to.base, c, 'POST', job.id).then(function (r) { if (r.status === 404) keep(false); }, function () { });   // 404: 서버도 답을 받을 수 없는 물음이라 버렸다
+    }
+    puts[job.id] = jobSend(to.base, c, 'PUT', job.id, JSON.stringify(body)).then(function (r) { keep(r.ok, r.j.on === true); }, function () { });
+    var tm = setInterval(tick, JOB_PEEK); if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', tick);
+    function end() { over = true; clearInterval(tm); if (doc && doc.removeEventListener) doc.removeEventListener('visibilitychange', tick); if (own.stop) own.stop(); }
+    try { var r = await Promise.race([postV2(to, body, c, total, own), other]); end(); return r; }
+    catch (e) {   // 끊겼다: 그사이 서버가 이어받았으면 그 답을 기다린다
+      var was = kept && !(e && e.total), got = null; end();
+      if (was) got = await jobTake(to.base, c, job, till);
+      if (got) return got;
+      throw e;
+    }
   }
   // 흘려 받은 답의 토큰 수를 저장 서버에 알린다(사용량 화면용). 서버는 그 답을 손대지 않고 넘기므로 스스로 셀 수 없다.
   // 기다리지 않고, 실패해도 아무 일 없다(옛 서버는 405 로 답한다). 하루 한도에도 세지 않는다.
@@ -357,7 +407,7 @@
   }
   // 새 모델(구조화된 답) 길: 저장 서버 v2 → AI 전용 서버. 고른 모델이 답하지 못하면 Sonnet 으로 한 번 더.
   // q = { app(사용량을 나눠 적는 이름), system, user, max, maxStream, effort, schema, ms, msStream, until(고른 모델이 쓸 수 있는 끝 시각), end(Sonnet 까지 모두 끝낼 시각),
-  //       read(글) → 값 또는 null(못 쓰는 답), probe(답의 내용은 보지 않고 요청을 받아 주는지만 본다), one(저장 서버에만, 고른 모델에만 묻는다) }
+  //       read(글) → 값 또는 null(못 쓰는 답), probe(답의 내용은 보지 않고 요청을 받아 주는지만 본다), one(저장 서버에만, 고른 모델에만 묻는다), job(저장 서버에 맡겨 둘 표식: jobPost) }
   // 성공하면 { val, model, use(쓴 토큰) }, 모두 실패하면 null 이고 이유는 fail 에 남는다. 하루 한도는 부르는 쪽에서 센다.
   // fail.why = 새 모델을 받는 저장 서버가 이번에 답하지 못한 첫 이유(그런 서버가 아니면 빈 글). 뒤이어 물은 다른 길의 오류가 덮지 않게 따로 둔다: 화면에 보이는 것은 이것이다.
   // fail.again = 그 서버에 다시 물으면 될 일인가: 'net'(연결이 끊겼다) | 'busy'(붐비거나 잠깐 고장이다) | ''(다시 물어도 같다). 부르는 쪽은 이것을 보고 저절로 다시 한다.
@@ -382,10 +432,14 @@
         body.output_config = { effort: effort };
         if (q.schema) body.output_config.format = { type: 'json_schema', schema: q.schema };
         if (to.stream) body.stream = true;
-        var r, m;
+        var r = null, m, jb = q.job && to.store && AI.jobV() ? q.job : null;
+        if (jb && jb.old) {
+          jb.old = false; r = await jobTake(to.base, c, jb, until || Infinity);
+          if (!r && jb.gone && jb.gone()) throw new Error('정리를 멈췄습니다.');
+        }
         var lim = Math.min(to.stream ? q.msStream : q.ms, (until || Infinity) - Date.now());
-        if (lim < LEAST_MS) { bad(SLOW, '', 'busy'); return null; }
-        try { r = await postV2(to, body, c, lim); }
+        if (!r && lim < LEAST_MS) { bad(SLOW, '', 'busy'); return null; }
+        try { r = r || await (jb ? jobPost(to, body, c, lim, jb) : postV2(to, body, c, lim)); }
         catch (e) {
           bad(netWhy(e), '', e && e.total ? 'busy' : 'net');
           if (e && e.total) fail.long = true;
@@ -549,7 +603,7 @@
     // 형식의 칸이 하나도 없는 답({} 등)은 답으로 치지 않는다 — 빈 일지가 "정리됨"으로 보이지 않게
     function shaped(o) { return isObj(o) && keys.some(function (k) { return o[k] !== undefined; }) ? o : null; }
     var a = await askV2({
-      app: q.app, system: q.system, user: packInput(q.input, 520 * 1024), schema: q.schema, effort: q.effort, max: q.max, maxStream: q.maxStream, ms: q.ms, msStream: q.msStream, until: until - LAST_MS, end: v2 ? until : until - LAST_MS,
+      app: q.app, system: q.system, user: packInput(q.input, 520 * 1024), schema: q.schema, effort: q.effort, max: q.max, maxStream: q.maxStream, ms: q.ms, msStream: q.msStream, until: until - LAST_MS, end: v2 ? until : until - LAST_MS, job: q.job,
       read: function (t) { try { return shaped(JSON.parse(t)); } catch (e) { return null; } }
     }, fail);
     if (a) { AI.lastError = ''; return { raw: a.val, model: a.model, mode: 'v2' }; }
@@ -940,6 +994,7 @@
     countV: function () { return capsNow().count || 0; },   // 횟수 승인 길이 있는가
     lookV: function () { return capsNow().look || 0; },     // 일지 확인 기록 길이 있는가
     midV: function () { var c = capsNow(); return c.claude.v >= 2 && modelOk({ id: FIX_MODEL }) ? c.mid || 0 : 0; },   // 수업 중간 정리를 받는가
+    jobV: function () { var c = capsNow(); return c.claude.v >= 2 && c.claude.stream ? c.job || 0 : 0; },   // 정리를 맡아 두는가
     wordsV: function () { return capsNow().words || 0; },   // 운동 이름을 모아 나누는 길이 있는가
     capsLoad: function (force) {
       if (capsP && !force) return capsP;
@@ -1092,12 +1147,16 @@
     // 수업 기록 → 일지 초안. 모델이 준 답은 어느 길로 왔든 L.gateAi 로 받아쓴 글과 대조한 뒤에만 돌려준다.
     // 돌려주는 값: L.gateAi 결과 + { model, mode }. 실패하면 던진다(err.net = 연결이 끊김 · err.busy = 서버가 붐빔: 둘 다 잠시 뒤 다시 해 볼 만함, err.budget = 이 기기 한도).
     // at = 수업 시각. AI 에는 보내지 않고 "다음 달"이 다음 수업일 수 있는지 볼 때만 쓴다. no = 트레이너가 뺀 이름마다 무엇을 뺀 것인지({ 이름: 1 | { said } | { q, to } }, L.gateAi 의 soft)
-    organize: async function (input, at, no) {
+    organize: async function (input, at, no, job) {
       input = isObj(input) ? input : {};
-      var a = await ladder({ app: 'pt', system: SYS_ORG, input: input, schema: L.aiSchema(), main: 'exercises', effort: 'high', max: 16000, maxStream: 32000, ms: 240000, msStream: 420000, all: 600000 });
+      var a = await ladder({ app: 'pt', system: SYS_ORG, input: input, schema: L.aiSchema(), main: 'exercises', effort: 'high', max: 16000, maxStream: 32000, ms: 240000, msStream: 420000, all: 600000, job: job });
       var r = L.gateAi(a.raw, AI.gateCtx(input, at, no));
       r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode;
       return r;
+    },
+    // 맡겨 둔 정리를 지운다: 답을 받았거나, 이제 정리할 것이 없다. 지금 안 되면 한 번 더 하고, 그래도 안 되면 하루 뒤 서버가 지운다
+    jobDrop: function (id, again) {
+      return Promise.all([AI.capsLoad(), puts[id]]).then(function () { delete puts[id]; return AI.jobV() ? jobSend(cfg().stt, cfg(), 'DELETE', id) : null; }).catch(function () { if (!again) setTimeout(function () { AI.jobDrop(id, true); }, 15000); });
     },
     // 다음 수업 계획(L.planInput 의 결과를 받는다) → { focus, items:[{name,part,unit,sets,reps,w,note}], by:'ai' }
     plan: async function (input) {

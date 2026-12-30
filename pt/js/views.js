@@ -6,7 +6,7 @@
   var NG = g.NG = g.NG || {};
   var U = NG.U, L = NG.L, S = NG.S, M = NG.M;
   var esc = U.esc;
-  var ui = NG.ui = { q: '', dq: '', ibf: 'weight', exq: '', expart: '', logf: 'all', weeks: 4, obBranch: '피티샵', consent: null, conn: { stt: null, ai: null, stt2: null, ai2: null, busy: false }, voice: null, exTarget: 'session', lastTx: null, recWarn: null, needOpen: {} };
+  var ui = NG.ui = { q: '', dq: '', ibf: 'weight', exq: '', expart: '', logf: 'all', weeks: 4, obBranch: '피티샵', consent: null, conn: { stt: null, ai: null, stt2: null, ai2: null, busy: false }, voice: null, exTarget: 'session', lastTx: null, recWarn: null, needOpen: {}, jobOn: {} };
   var V = NG.V = {};
 
   // ---------- 다른 모듈을 부를 때 쓰는 안전 장치 ----------
@@ -1047,7 +1047,7 @@
     }
     var late = !done && pend ? '<small class="warn-t">' + left + (more ? '바뀌면 이어서 정리합니다.' : '바뀌면 “다시 정리”로 넣을 수 있습니다.') + '</small>' : !done && lateTx(s) ? '<small class="warn-t">받아쓴 글이 더 도착했습니다. “다시 정리”를 누르면 새 글까지 넣어 정리합니다.</small>' : '';
     var held = !nat() && rc('held', false) === true;   // 정리가 끝날 때까지 마이크를 열어 두고 있다(app.js 의 holdMs)
-    var stay = nat() ? '끝날 때까지 이 화면을 열어 두세요.' : held ? '화면을 끄거나 다른 앱을 써도 됩니다. 그동안 멈추지 않게 마이크만 켜 두고(소리는 담지 않습니다), 끝나면 끕니다.' : '이 화면을 켜 두세요.';   // 설치형 앱에서도 이 일은 화면이 한다(그동안 화면이 저절로 꺼지지 않게 해 둔다)
+    var stay = !held && ui.jobOn[s.id] ? '앱을 나가도 됩니다. 저장 서버가 이어서 정리해 두고, 다시 열면 바로 보입니다.' : nat() ? '끝날 때까지 이 화면을 열어 두세요.' : held ? '화면을 끄거나 다른 앱을 써도 됩니다. 그동안 멈추지 않게 마이크만 켜 두고(소리는 담지 않습니다), 끝나면 끕니다.' : '이 화면을 켜 두세요.';   // 설치형 앱에서도 이 일은 화면이 한다(그동안 화면이 저절로 꺼지지 않게 해 둔다)
     var again = function (label, strong) { return done ? '' : '<button class="btn ' + (strong ? 'primary' : 'ghost') + ' sm" data-act="reorganize">' + label + '</button>'; };
     if (st === 'wait') {
       if (!pend && s.aiTry) return '<div class="ai-st run"><i class="spin"></i><span>' + (s.aiBusy ? 'AI 서버가 붐벼 정리를 마치지 못했습니다. 잠시 뒤 자동으로 다시 시도합니다.' : '인터넷 연결이 끊겨 AI 정리를 마치지 못했습니다. 연결되면 자동으로 다시 시도합니다.') +

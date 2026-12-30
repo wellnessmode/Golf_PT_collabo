@@ -171,10 +171,9 @@
       return Object.assign({}, s, { aiNo: no, entries: (s.entries || []).map(function (e) { return e && Object.assign({}, e, { ai: null }); }) });
     }), people()); apply();
   }
-  function hash(t) { var h = 2166136261; for (var i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36) + t.length.toString(36); }
   async function words() {   // 가장 가까운 이름(ex 의 마지막 칸)만 달라졌으면 다시 올리지 않는다: 이름이 센터 목록에 들어가면 비워지는 칸이다
     for (var i = 0; i < 2; i++) {   // 받은 이름이 엔진에 알려 줄 말에도 들어가므로 한 번 더 볼 수 있다
-      var b = { words: L.sttWords(people()), ex: own.ex, fix: own.fix }, sig = who() + ':' + hash(JSON.stringify([b.words, b.ex.map(function (r) { return r.slice(0, 7); }), b.fix])), v = st.dic && st.dic.v ? '?v=' + encodeURIComponent(st.dic.v) : '';
+      var b = { words: L.sttWords(people()), ex: own.ex, fix: own.fix }, sig = who() + ':' + U.hash(JSON.stringify([b.words, b.ex.map(function (r) { return r.slice(0, 7); }), b.fix])), v = st.dic && st.dic.v ? '?v=' + encodeURIComponent(st.dic.v) : '';
       var put = sig !== st.sig, r = put ? await req('PUT', '/pt-words' + v, JSON.stringify(b)) : i ? null : await req('GET', '/pt-words' + v);
       if (!r) break;
       if (!r.ok) { gone(r); return false; }

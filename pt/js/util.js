@@ -11,6 +11,7 @@
     });
   };
   U.uid = function (p) { return (p || '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
+  U.hash = function (t) { var h = 2166136261; for (var i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36) + t.length.toString(36); };   // 글이 달라졌는지 견주는 짧은 표식
   U.pad = function (n) { return (n < 10 ? '0' : '') + n; };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   U.ymd = function (d) { d = new Date(d); return d.getFullYear() + '-' + U.pad(d.getMonth() + 1) + '-' + U.pad(d.getDate()); };
