@@ -799,7 +799,10 @@
     var n = M.inbodyOf(m.id).length, r = NG.IB.again(), j = ibMoved(r), p = r.parted.filter(function (x) { return x.id === m.id; })[0];
     ibDid(r, j ? j.id : m.id); ibT = setTimeout(ibTell, 1000);   // 다른 회원에게 함께 생긴 일은 이 알림 뒤에
     if (j) return ' ' + j.name + ' 회원이 이미 있어 하나로 합쳤습니다.';
-    if (p) return ' 이 연락처와 다른 번호(끝자리 ' + p.tail + ')로 잰 인바디는 따로 두었습니다. 이 회원의 것이면 “이 회원에게 넣기”를 누르세요.';
+    if (p) {
+      var y = M.member(p.to), t = y && NG.IB.twins(m.id).some(function (x) { return x.id === y.id; });   // t = 이 회원 화면에서 고를 수 있다. y 가 없으면 이름이 같은 다른 회원과 바로 합쳐졌다
+      return ' 이 연락처와 다른 번호(끝자리 ' + p.tail + ')로 잰 인바디는 ' + (!y ? '이름이 같은 다른 회원에게 넣었습니다.' : '따로 두었습니다. 이 회원의 것이면 ' + (t ? '“이 회원에게 넣기”' : '인바디 등록 폴더의 ' + y.name + ' 화면에서 “기존 회원에게 옮기기”') + '를 누르세요.');
+    }
     n = M.inbodyOf(m.id).length - n;
     return n > 0 ? ' 인바디 ' + n + '건을 이 회원에게 넣었습니다.' : '';
   }
@@ -5519,15 +5522,19 @@
   }
   // 파일의 수업이 들어왔다: 이 폰의 수업에서 하다 만 정리를 잇고(L.fromFile 이 다른 폰의 것은 멈춰 두었다), 올라갔는지 모르는 사진은 서버에 묻는다
   function fileIn(t) { toast(t); render(false); recoverAi(); lookMedia().catch(function () { }); }
-  async function mergeIn(res) { await kpHold(); var seen = NG.Cnt.watch(), ok = await M.applyMerge(res); if (ok) seen(); if (kp && !(await kp.free(ok))) location.reload(); return ok; }
+  // 파일의 것을 다 적을 때까지 인바디 맞추기를 멈춘다. 그동안 미룬 것은 끝난 뒤에 한다
+  async function ibStill(f) { if (!NG.IB) return f(); NG.IB.pause(true); try { return await f(); } finally { NG.IB.pause(false); setTimeout(ibLater, 50); } }
+  async function mergeIn(res) {   // res = 합칠 것, 또는 그것을 만드는 일
+    var ok = await ibStill(async function () { if (typeof res === 'function') res = await res(); await kpHold(); var seen = NG.Cnt.watch(), ok = await M.applyMerge(res); if (ok) seen(); if (kp && !(await kp.free(ok))) location.reload(); return ok; });
+    if (ok && NG.IB && ibDid(NG.IB.again())) ibT = setTimeout(ibTell, 1000);   // 두 폰에 저마다 인바디로 등록돼 있던 같은 사람을 하나로 모은다
+    return ok;
+  }
   function notMerged() { toast('저장하지 못해 합치지 않았습니다. 이 기기의 자료는 그대로입니다.', 'warn', 5000); }
   A.mergeGo = async function () {
-    var r = ui.mergeIn, here, res; ui.mergeIn = null; closeSheet();
+    var r = ui.mergeIn, ok; ui.mergeIn = null; closeSheet();
     if (!r || !noLive()) return;
-    here = await hereNow(); M.flush(); res = L.mergeDump(M.current(), r.data, Object.assign({ here: here }, r.opt));   // 창을 읽는 사이에 이 폰의 수업에 글이 더 들어왔을 수 있다: 지금 것과 다시 견준다
-    if (!(await mergeIn(res))) { notMerged(); return; }
-    if (NG.IB && ibDid(NG.IB.again())) ibT = setTimeout(ibTell, 1000);   // 두 폰에 저마다 인바디로 등록돼 있던 같은 사람을 하나로 모은다
-    fileIn('합쳤습니다.');
+    ok = await mergeIn(async function () { var here = await hereNow(); M.flush(); return L.mergeDump(M.current(), r.data, Object.assign({ here: here }, r.opt)); });   // 창을 읽는 사이에 이 폰의 수업에 글이 더 들어왔을 수 있다: 지금 것과 다시 견준다
+    if (ok) fileIn('합쳤습니다.'); else notMerged();
   };
   A.tableSheet = function () {
     if (!noLive()) return;
@@ -5659,7 +5666,7 @@
       }
       confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.' +
         (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 ' + (NG.Auth.isAdmin() ? '다시 지워 주세요.' : '대표님에게 알려 주세요.') : '') +
-        (gone ? ' 이 기기에만 있거나 파일을 만든 뒤에 바뀐 수업 ' + gone + '건은 받아쓴 글과 수업 확인까지 사라지고 되살릴 수 없습니다. 남기려면 취소하고 “백업 파일 합치기”를 누르세요.' : ''), '가져오기', async function () {
+        (gone ? ' 이 기기에만 있거나 파일을 만든 뒤에 바뀐 수업 ' + gone + '건은 받아쓴 글과 수업 확인까지 사라지고 되살릴 수 없습니다. 남기려면 취소하고 “백업 파일 합치기”를 누르세요.' : ''), '가져오기', function () { return ibStill(async function () {
         M.flush(); await kpHold();
         M.carryOver(ms, Date.parse(dump.at) || 0);
         // 파일의 수업에 든 사진이 이 폰에서 아직 올라가기를 기다리면 지우지 않는다: 그 사진은 여기에만 있다
@@ -5672,9 +5679,9 @@
         seen(); NG.Look.drop(had.filter(function (id) { return !M.session(id); })); jobs.filter(function (s) { return !M.session(s.id); }).forEach(M.dropJob);   // 파일에 없어 사라진 수업의 확인 기록과 맡겨 둔 정리도 서버에서 지운다
         if (kp && !(await kp.free(true))) { location.reload(); return; }
         if (Nat) { natMic(); Nat.sweep(); }
-        if (NG.IB) NG.IB.moved();
+        if (NG.IB) await NG.IB.moved();
         fileIn('백업을 가져왔습니다.');
-      }, true);
+      }); }, true);
     };
     rd.readAsText(file);
   }
