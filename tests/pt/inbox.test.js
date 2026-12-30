@@ -67,7 +67,8 @@ const get = (l) => { T.set(l); return IB.apply(); };
   {
     const a = it('김 회원', P1), m = mem('a', '김회원', { memo: '그대로' });
     eq([world({ members: [m, mem('b', '이회원')], items: [a] }), of('a'), ids(), m.phone, by('a'), IB.from(m, M.inbodyOf('a')[0]).v === v('a')], [1, ks(a), ['a', 'b'], '', ['n 김 회원 1111 1'], true], '연락처는 트레이너가 적는 칸이라 채우지 않고 따로 적는다');
-    const b = it('김회원', P1), c = it('', P1), d = it('아무개', P1); eq([get([a, b, c, d]), of('a'), ids(), by('a')], [3, ks(a, b, c, d), ['a', 'b'], ['n 김 회원 1111 4']], '다음부터는 그 번호로 들어간다(이름을 달리 적거나 적지 않고 재어도). 옮길 때도 함께 나간다');
+    const b = it('김회원', P1), c = it('', P1), d = it('아무개', P1); eq([get([a, b, c, d]), of('a'), made(), by('a')], [3, ks(a, b, c), ['아무개 ' + P1], ['n 김 회원 1111 3']], '다음부터는 그 번호로 들어간다(이름 없이 재어도). 옮길 때도 함께 나간다');
+    eq([IB.twins('a').map((x) => x.nm + ' ' + x.tail + ' ' + x.n), IB.twins('b'), ask()], [['아무개 1111 1'], [], []], '이름으로 찾은 번호는 짐작이다: 그 번호를 함께 쓰는 다른 사람(어머니)까지 따라 들어가지 않고, 회원 화면에서 권한다');
     m.phone = P1; const r = IB.again(); eq([of('a').length, ids(), r.parted, by('a')], [4, ['a', 'b'], [], ['p 아무개 1111 1']], '연락처에 그 번호를 적으면 맞는 것이라 표시가 없어진다. 이름이 다른 것만 남아 보인다');
     IB.split('a', v('a'), null); eq([of('a'), by('a')], [ks(a, b, c), []]); m.phone = P2; IB.again(); eq([of('a'), by('a')], [ks(a, b, c), ['o 김 회원 1111 3']], '연락처에 적어 맞는 것이 된 번호는, 연락처를 또 바꾸어도 따로 빼지 않는다');
   }
@@ -109,6 +110,26 @@ const get = (l) => { T.set(l); return IB.apply(); };
     world({ members: [mem('a', '김회원1111'), mem('b', '김회원')], ledger: both(), items: [a] }); eq([of('a'), of('b')], [ks(a), []], '뒷자리까지 맞는 회원이 먼저다');
   }
   ok('같은 이름이 여럿이면 횟수를 적고 지금 수업하는 회원에게 들어간다');
+  {
+    const a = it('김회원', P1), b = it('김회원', P1), c = it('김회원', ''), d = it('김회원', ''), one = (o, led, l) => world({ members: [mem('o', '김회원', o)], ledger: led, items: l || [a] }), neu = (q) => { S.members.push(mem('w', '김회원')); if (q) S.ledger = S.ledger.concat(add('w', q)); };
+    const then = (l) => { T.set(l); const r = IB.again(); return [of('o'), of('w'), r.named.length + r.joined.length]; };   // 끝의 수: 다른 회원을 거쳐서 들어갔으면 0 이 아니다
+    one({}, add('o', 30, 30)); eq([of('o'), M.dirOf(M.member('o'))], [ks(a), 'done'], '만료회원뿐이면 그 회원에게 넣는다'); neu(20);
+    { const r = IB.again(); eq([of('o'), of('w'), by('w'), r.joined.map((x) => [x.from, x.id, x.n])], [[], ks(a), ['n 김회원 1111 1'], [['', 'w', 1]]], '같은 이름으로 다시 등록해 수업하면 그쪽으로 모은다'); }
+    get([a, b, c]); eq([of('o'), of('w'), ask()], [[], ks(a, b, c), []]); S.ledger = S.ledger.filter((x) => x.memberId !== 'w').concat(add('w', 20, 20)); IB.again(); eq([of('o'), of('w').length], [[], 3], '그 뒤에 끝나도 되돌아가지 않는다');
+    one({}, add('o', 30, 30), [c]); eq(of('o'), ks(c)); neu(20); IB.again(); eq([of('o'), of('w')], [[], ks(c)], '번호 없이 잰 것도 같다');
+    one({ phone: P2 }, add('o', 30, 30), [c]); IB.again(); eq([of('o'), S.members.length], [ks(c), 1], '연락처가 적힌 회원에게서 번호 없이 잰 것을 떼어 내지 않는다');
+    one({}, []); neu(20); IB.again(); eq([of('o'), of('w')], [[], ks(a)], '횟수를 적지 않은 회원에게 넣어 두었다가, 횟수를 적은 같은 이름의 회원이 생겼다');
+    one({}, []); S.ledger = add('o', 10, 1); IB.again(); neu(20); IB.again(); eq([of('o'), of('w')], [ks(a), []], '그 회원이 먼저 수업을 시작했으면 그대로 둔다'); S.ledger = add('o', 10, 10).concat(add('w', 20)); IB.again(); eq([of('o'), of('w')], [ks(a), []], '그 뒤에 끝나도 남는다');
+    one({}, add('o', 30, 3), [a, c]); S.ledger = add('o', 30, 30); neu(20); IB.again(); eq([of('o'), of('w')], [ks(a, c), []], '수업하는 동안 들어온 것은 끝난 뒤에도 그 회원에게 남는다'); get([a, b, c, d]); eq([of('o'), of('w'), ask()], [ks(a, c), ks(b, d), []], '끝난 뒤에 재는 것은 같은 이름으로 지금 수업하는 회원에게 넣는다');
+    { const f = it('김회원', P1); IB.split('w', v('w'), 'o'); get([a, b, c, d, f]); eq([of('o').includes(f.k), of('w').includes(f.k)], [true, false], '아니라고 옮기면 그 뒤로는 옮긴 쪽이다'); }
+    one({}, add('o', 30, 3)); neu(20); eq(then([a, b]), [ks(a, b), [], 0], '아직 수업하는 회원이면 같은 이름의 회원이 또 생겨도 그대로다');
+    one({}, add('o', 30, 3)); S.ledger = add('o', 30, 30); neu(); eq(then([a, b]).slice(0, 2), [ks(a), ks(b)], '횟수를 아직 적지 않은 유효회원이어도 만료회원보다 먼저다');
+    one({}, add('o', 30, 3)); S.ledger = add('o', 30, 30).concat(add('w', 20, 20)); neu(); eq(then([a, b]), [ks(a, b), [], 0], '둘 다 만료회원이면 넣어 두었던 쪽이다');
+    one({ phone: P1 }, add('o', 30, 30)); neu(20); eq(then([a, b]), [ks(a, b), [], 0], '연락처에 적은 번호면 만료회원이어도 그 회원이다');
+    one({ phone: P1 }, add('o', 30, 3)); M.member('o').phone = P2; S.ledger = add('o', 30, 30); neu(20); eq(then([a, b]), [ks(a, b), [], 0], '전에 연락처에 적어 두었던 번호도 같다');
+    world({ members: [mem('o', '김회원', { phone: P2 })], ledger: add('o', 30, 30), items: [a] }); IB.merge(auto('1111').id, 'o'); neu(20); eq(then([a, b]), [ks(a, b), [], 0], '골라서 넣은 것이면 그 회원이다');
+  }
+  ok('이름으로 넣어 둔 회원이 만료회원이면, 같은 이름으로 다시 등록해 수업하는 회원에게 들어간다');
   {
     const a = it('김회원', P1); world({ members: two(), ledger: both(), items: [a] }); let x = auto('1111');
     eq([of('a'), of('b'), of(x.id), ask(), IB.count(), ['a', 'b'].map((m) => IB.twins(m).length), IB.made()], [[], [], ks(a), [['김회원', '1111', 'many']], 1, [1, 1], 0], '둘 다 수업 중이면 정할 수 없다: 저장해 두고 대기함과 두 회원 화면에서 묻는다');
@@ -182,15 +203,37 @@ const get = (l) => { T.set(l); return IB.apply(); };
   }
   ok('트레이너가 연락처를 적으면 이름으로 찾은 것보다 그것을 따른다');
   {
+    const a = it('김회원', P1), b = it('김회원', P1), e = it('김산', P1), eve = (o) => mem('a', '김회원 저녁', o), z = () => mem('z', '김회원');
+    world({ members: [eve({ phone: P1 }), z()], items: [a] }); eq([of('a'), of('z'), by('a')], [ks(a), [], ['p 김회원 1111 1']], '이름만 같은 회원보다 그 번호를 적은 회원이다'); world({ members: [eve({ phone: P1 }), z()] }); T.set([a]); { const r = IB.again(); eq([of('a'), r.named, r.joined], [ks(a), [], []], '다른 회원을 거치지 않고 바로 들어간다'); }
+    { const f = it('이모란', P1); world({ members: [mem('a', '이모란 저녁', { phone: P1 }), mem('z', '이모란')], items: [f] }); eq([of('a'), of('z')], [ks(f), []], '이름에 든 글자는 가족을 이르는 말로 보지 않는다'); }
+    { const f = it('김회원 저녁', P1); world({ members: [eve()], items: [f] }); get([f, a]); eq([of('a'), by('a'), IB.twins('a').map((x) => x.nm)], [ks(f), ['n 김회원 저녁 1111 1'], ['김회원']], '번호를 적어 두지 않았으면 이름이 비슷해도 저절로 넣지 않고 권한다'); }
+    world({ members: [mem('a', '이회원 (김회원 소개)')], items: [a] }); eq(IB.twins('a'), [], '괄호 안의 이름은 그 회원의 이름이 아니다');
+    world({ members: [mem('b', '박회원', { phone: P1 })], items: [a] }); eq(by('b'), ['p 김회원 1111 1']); S.members.push(eve({ phone: P1 })); IB.again(); eq([of('a'), of('b')], [ks(a), []], '번호를 함께 쓰는 다른 이름의 회원에게 있던 것은, 그 이름의 회원을 적으면 그 회원에게 간다');
+    S.members.push(mem('c', '김회원 오전', { phone: P1 })); eq([IB.again().joined, of('a'), of('c')], [[], ks(a), []], '비슷한 이름의 회원끼리 서로 넘기지 않는다');
+    world({ members: [eve({ phone: P1 })], items: [a] }); IB.split('a', v('a'), null); S.members.push(z()); IB.again(); eq([of('a'), of('z')], [[], ks(a)], '아니라고 한 회원에게는 번호가 적혀 있어도 도로 가지 않는다');
+    world({ members: [z()], items: [a] }); S.members.push(mem('b', '김회원', { phone: P1 }), mem('c', '김회원', { phone: P1 })); S.ledger = add('b', 10, 1).concat(add('c', 10, 1)); IB.again(); eq(of('z'), ks(a), '그 번호를 적은 회원이 둘이면 옮기지 않는다');
+    world({ members: [eve({ phone: P1 })], items: [a] }); S.members.push(z()); get([a, b]); eq([of('a'), of('z'), IB.twins('z')], [ks(a, b), [], []], '같은 이름의 회원을 나중에 적어도 넘어가지 않는다');
+    world({ members: [eve(), z()], items: [a] }); eq([of('z'), by('z')], [ks(a), ['n 김회원 1111 1']]); M.member('a').phone = P1; const r = IB.again(); eq([of('a'), of('z'), r.joined.map((x) => [x.from, x.id, x.n]), by('a')], [ks(a), [], [['', 'a', 1]], ['p 김회원 1111 1']], '이름으로 넣어 두었어도 나중에 적은 번호를 따른다');
+    for (const w of ['김회원 어머니', '김회원 딸', '김회원 남편']) { world({ members: [mem('a', w, { phone: P1 }), z()], items: [a] }); eq([of('a'), of('z')], [[], ks(a)], w + ': 번호를 함께 쓰는 가족이다'); }
+    for (const [w, to] of [['김산 저녁', 'a'], ['저녁 김산', 'a'], ['김산호', 'z']]) { world({ members: [mem('a', w, { phone: P1 }), mem('z', '김산')], items: [e] }); eq(of(to), ks(e), '두 글자 이름은 띄어 적은 것만 본다: ' + w); }
+    world({ members: [mem('a', '김산 저녁'), mem('b', '김산호')], items: [e] }); eq(['a', 'b'].map((x) => IB.twins(x).length), [1, 0]);
+    world({ members: [eve()], items: [a] }); IB.apart(auto('1111').id, 'a'); eq([IB.twins('a'), of('a')], [[], []]); M.member('a').phone = P1; get([a, b]); eq([of('a'), made()], [ks(a, b), []], '다른 사람이라고 한 뒤에 그 번호를 적었으면 나중에 적은 것을 따른다');
+  }
+  ok('이름에 다른 말이 더 붙어 있어도 그 번호를 연락처에 적은 회원의 것이고, 가족을 이르는 말이면 아니다');
+  {
     const a = it('김회원', P1), b = it('', P1), c = it('이회원', P1), m = mem('a', '김회원', { phone: P1 }), all = [a, b, c]; world({ members: [m], items: all }); eq(by('a'), ['p 이회원 1111 1']);
     m.phone = P2; const r = IB.again(), y = auto('1111'); eq([of('a'), by('a'), y.name, of(y.id), r.parted.length], [ks(a, b), ['o 김회원 1111 2'], '이회원', ks(c), 1], '번호를 바꾸어 적으면: 그 번호와 이름으로 들어온 것은 남고, 이름이 다르던 것은 따로 둔다');
-    const d = it('김회원', P1), e = it('김회원', P2), f = it('이회원', P1), g = it('박회원', P1); get(all.concat(d, e, f, g)); eq([of('a'), of(y.id), S.members.length], [ks(a, b, d, e), ks(c, f), 3], '전에 쓰던 번호로 재어도 이름이 같으면 이 회원의 것이고, 이름이 다르면 아니다');
+    const d = it('김회원', P1), e = it('김회원', P2), f = it('이회원', P1), g = it('박회원', P1); get(all.concat(d, e, f, g)); eq([of('a'), of(y.id), S.members.length], [ks(a, b, d, e), ks(c, f), 3], '전에 쓰던 번호로 재어도 이름이 같으면 이 회원의 것이고, 이름이 다르면 아니다'); IB.merge(S.members.find((x) => x.name === '박회원').id, 'a'); const w = it('최회원', P1); get(all.concat(d, e, f, g, w)); eq([of('a'), IB.twins('a').map((x) => x.nm).sort()], [ks(a, b, d, e, g), ['이회원', '최회원']], '그 가운데 한 사람을 골라 넣었어도 또 다른 이름은 따라 들어가지 않는다'); IB.split('a', IB.links(m).find((x) => x.nm === '박회원').v, null);
     IB.split('a', v('a'), null); eq([of('a'), by('a'), m.phone], [ks(e), [], P2], '다른 사람의 번호였으면 그 번호로 잰 것만 옮긴다'); eq(get(all.concat(d, e, f, g, it('김회원', P1))), 1); eq(of('a'), ks(e));
     const n = two(); n[0].phone = P1; world({ members: n, items: [a, b] }); eq([of('a'), by('a')], [ks(a, b), []]); n[0].phone = ''; IB.again(); eq([of('a'), by('a')], [ks(a, b), ['o 김회원 1111 2']], '번호를 지워도 측정은 남고, 옮길 수 있다');
     n[1].phone = P1; IB.again(); eq([of('a'), of('b'), by('a'), by('b')], [[], ks(a, b), [], []], '같은 이름의 다른 회원에게 잘못 적었던 번호를 제 회원에게 옮겨 적으면 측정도 따라간다');
     world({ members: [mem('a', '김회원', { phone: P1 })], items: [a] }); M.member('a').name = '이회원'; IB.again(); eq([of('a'), by('a')], [ks(a), ['p 김회원 1111 1']], '이름을 고치면 인바디에 적힌 이름과 다르다고 보인다');
     const x = bare('x', '김회원', { phone: P1 }); world({ members: [x], items: [a] }); x.phone = P2; S.members.push(mem('a', '김회원')); IB.again(); eq([of('x'), IB.twins('a').length], [ks(a), 1], '따로 등록된 사람의 연락처를 트레이너가 고쳤으면 이름만 보고 합치지 않는다');
     M.member('a').phone = P2; IB.again(); eq([of('a'), by('a')], [ks(a), ['o 김회원 1111 1']], '번호와 이름이 맞으면 합치고, 다른 번호로 잰 것은 보인다');
+  }
+  {
+    const a = it('박회원', ''); world({ members: [mem('a', '김회원', { phone: P3 })], items: [a] }); auto('').phone = P3; IB.again(); eq([ids(), of('a')], [['a'], ks(a)]); M.member('a').phone = P1;
+    eq([IB.again().parted, ids(), of('a')], [[], ['a'], ks(a)], '그 번호로 잰 것이 하나도 없으면 빈 사람을 따로 만들지 않는다');
   }
   ok('연락처를 바꾸거나 잘못 적은 번호를 고쳐도 측정이 남고, 다른 사람의 것이면 옮길 수 있다');
   for (const [name, o] of [['수업', { sessions: [{ id: 's1', memberId: 'x', status: 'done', startAt: NOW, entries: [], tx: [] }] }], ['횟수', { ledger: add('x', 10) }], ['동의', { m: { consent: { rec: true, at: 1 } } }], ['철회한 동의', { m: { consentWas: { at: 1 } } }], ['운동일지 주소', { m: { rid: 'r' } }], ['횟수 요청', { m: { cr: { id: 1 } } }], ['CRM 번호', { m: { crmId: 'C1' } }], ['다음 계획', { m: { nextPlan: [{}] } }], ['기간 총평', { m: { period: { text: '글' } } }]]) {
@@ -206,6 +249,7 @@ const get = (l) => { T.set(l); return IB.apply(); };
     world({ members: [bare('x', '이름 없음 1111', { phone: P1 }), mem('a', '김회원', { phone: P1 })], inbody: [old('r1', 'x')] }); eq([ids(), by('a')], [['a'], []], '이름 없이 잰 사람은 번호로 합치고 따로 표시하지 않는다');
     world({ members: [bare('x', '김회원', { phone: P1 }), Object.assign(mem('a', '김회원'), { sample: true }), Object.assign(mem('b', '김회원'), { archived: true })], inbody: [old('r1', 'x')] }); eq(ids(), ['a', 'b', 'x'], '샘플과 보관한 회원에게는 넣지 않는다');
     world({ members: [bare('x', '김회원', { phone: P1 }), bare('y', '김회원', { phone: P1 }), bare('z', '이름 없음 1111', { phone: P1 }), bare('w', '이회원', { phone: P1 })], inbody: [old('r1', 'x'), old('r2', 'y'), old('r3', 'z'), old('r4', 'w')] }); eq([ids(), of('x')], [['w', 'x', 'z'], ['bbbbr1', 'bbbbr2']], '같은 번호와 이름으로 두 번 등록된 사람은 하나로 모은다(이름이 다르면 두고, 이름 없는 것은 누구 것인지 모르면 둔다)');
+    S.members.push(bare('v', '이회원', { phone: P1 })); eq(IB.again().joined, [{ from: 'v', id: 'w', name: '이회원', n: 0, ib: true }], '회원과 합친 것이 아니라고 알린다');
   }
   {
     world({ members: [bare('x', '이회원', { phone: P1, memo: '오전' }), mem('a', '김회원', { phone: P1 })], inbody: [old('r1', 'x')] }); eq([ids(), IB.twins('a').map((t) => t.nm)], [['a', 'x'], ['이회원']], '번호는 같고 이름이 다른 사람도 따로 있으면 회원 화면에 보인다');
@@ -218,6 +262,18 @@ const get = (l) => { T.set(l); return IB.apply(); };
     IB.hold = null; const r = IB.again(); eq([ids().includes('x'), IB.late(), IB.went('x'), r.named.map((m) => m.id)], [false, false, 'a', ['a']], '닫힌 뒤에 합치고, 없어진 사람이 누구에게 갔는지 안다');
   }
   ok('창이 열려 있으면 합치기를 미루고, 미룬 것이 있다고 알린다');
+
+  {
+    // 2.2.3 까지는 번호만 보고 넣었고, 누가 쟀는지는 적지 않았다
+    const a = it('김회원', P1), b = it('이회원', P1), c = it('이회원', P1), was = (x, mid) => old('ib' + x.k, mid, { k: x.k }), y0 = mem('a', '김회원', { phone: P1 });
+    world({ members: [y0], inbody: [was(a, 'a'), was(b, 'a'), old('r1', 'a')], items: [a, b] }); eq([of('a').length, by('a')], [3, ['p 이회원 1111 1']], '다른 이름으로 잰 것이 섞여 있으면 보인다'); get([a, b, c]); eq(by('a'), ['p 이회원 1111 2']);
+    { const y = IB.split('a', v('a'), null).member; eq([of(y.id), of('a').length, by('a')], [ks(b, c), 2, []], '옮기면 전에 들어온 것까지 함께 나간다'); }
+    world({ members: [mem('a', '김회원', { phone: P1 }), mem('b', '이회원')], inbody: [was(a, 'a'), was(b, 'a')], items: [a, b] }); eq([of('a'), of('b'), by('b')], [ks(a), ks(b), ['n 이회원 1111 1']], '그 이름의 회원이 따로 있으면 그 회원에게 옮긴다');
+    world({ members: [bare('x', '김회원', { phone: P1 })], inbody: [was(a, 'x'), was(b, 'x')], items: [a, b] }); eq([of('x'), made()], [ks(a), ['김회원 ' + P1, '이회원 ' + P1]], '등록만 된 사람에게 섞여 있던 것은 이름대로 나눈다');
+    world({ members: [mem('a', '박회원')], inbody: [was(b, 'a')], items: [b] }); eq(by('a'), ['t 이회원 1111 1'], '연락처에 없는 번호이고 이름도 다르면 대기함에서 골라 넣은 것이다'); world({ members: [mem('a', '이회원')], inbody: [was(b, 'a')], items: [b] }); eq(by('a'), ['o 이회원 1111 1']);
+    world({ members: [mem('a', '김회원', { phone: P1 })], inbody: [was(b, 'a')], items: [] }); eq([of('a'), by('a'), S.inbody[0].nk], [ks(b), [], undefined], '상자에 이미 없는 측정은 알 길이 없어 그대로 둔다');
+  }
+  ok('2.2.3 이 번호만 보고 넣어 둔 기록도 상자에 남아 있으면 누가 쟀는지 적고 지금 규칙으로 다시 본다');
 
   // ---- 다른 사람의 것이었을 때 ----
   {
@@ -238,6 +294,10 @@ const get = (l) => { T.set(l); return IB.apply(); };
     IB.split('a', v('a'), x.id); eq([of('a'), of(x.id), IB.again().joined], [[], ks(a, b), []], '같은 이름으로 따로 등록된 사람에게 옮겨도 도로 합쳐지지 않는다');
     const q = IB.split(x.id, v(x.id), null); eq([q.ok, q.member.id === x.id, of(x.id), of(q.member.id)], [true, false, ks(b), ks(a)], '등록만 된 사람에게서도 뺄 수 있다');
   }
+  {
+    const l = [it('이회원', P1), it('이회원2', P1), it('표회원', P1)]; world({ members: [mem('a', '김회원', { phone: P3 })], items: [l[0]] }); IB.merge(auto('1111').id, 'a'); get(l);
+    eq(IB.links(M.member('a')).map((x) => [x.by, x.nm, x.more, x.n]), [['t', '이회원', ['표회원'], 3]], '골라 넣은 번호로 잰 것은 이름이 달라도 함께 들어가고 함께 옮긴다. 다른 이름을 모두 알린다');
+  }
   ok('다른 사람의 것이었으면 그 사람이 잰 것만 옮기고, 다시 섞이지 않는다');
   {
     const a = it('김회원', P1), b = it('김회원', P1); world({ members: [mem('a', '김회원')], items: [a, b] });
@@ -255,6 +315,19 @@ const get = (l) => { T.set(l); return IB.apply(); };
     eq(Object.keys(JSON.parse(was)).every((k) => hand[k] === JSON.parse(was)[k]), true);
     world({ members: [mem('a', '김회원')], items: [a], inbody: [{ id: 'i1', memberId: 'a', date: TODAY, weight: 65 }] }); eq(M.inbodyOf('a').length, 2, '숫자가 다르면 둘 다 둔다');
     world({ members: [bare('x', '김회원', { phone: P1 }), mem('a', '김회원')], inbody: [old('r1', 'x', { date: TODAY, weight: 61.3 }), { id: 'i1', memberId: 'a', date: TODAY, weight: 61.3 }] }); eq([S.inbody.map((r) => [r.id, r.k])], [[['i1', 'bbbbr1']]], '합칠 때도 같다');
+  }
+  {
+    const a = it('김회원', P1), b = it('이회원', P1), hand = (id, mid, x, o) => Object.assign({ id, memberId: mid, date: TODAY, weight: x.rec.w, memo: '무릎 쉬는 중' }, o), auto1 = (mid) => S.inbody.push(Object.assign(old('ib' + a.k, mid, { k: a.k, date: TODAY, weight: a.rec.w }), { ph: T.mark('p:' + num(P1)), nk: T.nmark('김회원') }));
+    world({ members: [bare('x', '김회원', { phone: P1 })], inbody: [hand('h', 'x', a)], items: [a] }); eq(S.inbody.map((r) => [r.id, r.k]), [['h', a.k]]); S.members.push(mem('a', '김회원')); auto1('a'); IB.apply();
+    eq(S.inbody.map((r) => [r.id, r.memberId, r.k, r.memo]), [['h', 'a', a.k, '무릎 쉬는 중']], '같은 측정이 합칠 회원에게 이미 있으면(백업 파일을 합쳤다) 손으로 적은 쪽을 남긴다');
+    world({ members: [bare('x', '김회원', { phone: P1 }), mem('b', '이회원')], inbody: [hand('h', 'x', a)], items: [a] }); auto1('b'); S.members.push(mem('a', '김회원')); IB.apply();
+    eq(S.inbody.map((r) => [r.id, r.memberId, r.k, r.smm, r.memo]).sort(), [['h', 'a', undefined, null, '무릎 쉬는 중'], ['ib' + a.k, 'b', a.k, undefined, undefined]], '다른 회원에게 있으면 손으로 적은 것만 옮긴다');
+    b.rec.w = a.rec.w; world({ members: [bare('x', '김회원'), mem('a', '김회원', { phone: P1 })], inbody: [hand('h', 'x', a)] }); IB.merge('x', 'a'); get([b]); eq([S.inbody.map((r) => [r.id, r.memberId, r.k]).sort(), by('a')], [[['h', 'a', undefined], ['ib' + b.k, 'a', b.k]], ['t 김회원  1', 'p 이회원 1111 1']], '다른 사람의 것으로 적어 둔 기록에는 체중이 같아도 합치지 않는다');
+    const c = it('김회원', P2, { rec: a.rec }); world({ members: [bare('x', '김회원', { phone: P1 }), mem('a', '김회원', { phone: P2 })], inbody: [hand('h', 'x', a)] }); IB.merge('x', 'a'); get([c]); eq(S.inbody.map((r) => [r.id, r.memberId, r.k]).sort(), [['h', 'a', undefined], ['ib' + c.k, 'a', c.k]], '이름이 같아도 번호가 다르면 같다');
+  }
+  {
+    const a = it('김회원', P1), hand = (id, mid, memo) => ({ id, memberId: mid, date: TODAY, weight: a.rec.w, memo }); world({ members: [bare('x', '김회원', { phone: P1 }), mem('a', '김회원')], inbody: [hand('h', 'x', '무릎'), hand('i', 'a', '허리')], items: [a] });
+    IB.merge('x', 'a'); eq(S.inbody.map((r) => [r.id, r.memberId, r.memo]).sort(), [['h', 'a', '무릎'], ['i', 'a', '허리']], '두 사람에게 저마다 손으로 적어 둔 것이면 글을 잃지 않게 둘 다 둔다');
   }
   ok('결과지를 보고 손으로 먼저 적어 둔 날은 두 번 들어가지 않고, 도로 나누면 손으로 적은 것만 남는다');
 
@@ -279,7 +352,8 @@ const get = (l) => { T.set(l); return IB.apply(); };
     const w = () => ({ members: [bare('x', '김회원', { phone: P1 }), mem('a', '김회원')], inbody: [old('r1', 'x'), old('r2', 'x')] });
     await tick(); log.length = 0;   // 앞의 시험들이 남긴 저장이 끝나기를 기다린다
     world(w()); eq(log.filter((x) => /^del/.test(x)), []); await tick(); eq(log.filter((x) => !/members a$/.test(x)), ['put inbody r1', 'put inbody r2', 'del members x'], '옮긴 기록이 다 적힌 뒤에 지운다');
-    { const a = it('김회원', P1), b = it('김회원', P1); world({ members: [mem('a', '김회원')], items: [a] }); await tick(); log.length = 0; get([a, b]); await tick(); eq(log, ['put inbody ib' + b.k], '이미 아는 사람이 또 재면 측정만 적는다'); }
+    { const a = it('김회원', P1), b = it('김회원', P1); world({ members: [mem('a', '김회원')], items: [a] }); await tick(); log.length = 0; get([a, b]); await tick(); eq(log, ['put inbody ib' + b.k], '이미 아는 사람이 또 재면 측정만 적는다');
+      log.length = 0; world({ members: [mem('a', '김회원', { phone: P1 })], inbody: [old('ib' + a.k, 'a', { k: a.k })], items: [a] }); await tick(); eq(log.filter((x) => /inbody/.test(x)), ['put inbody ib' + a.k], '2.2.3 이 넣어 둔 기록에 누가 쟀는지 적은 것도 저장한다'); }
     log.length = 0; bad = true; world(w()); await tick(); eq([log.filter((x) => /^del/.test(x)), of('a').length], [[], 2], '적지 못했으면 저장소에서 지우지 않는다: 다음에 이어서 합친다');
     DB.put = put; DB.del = del;
     S.ready = false; S.members = w().members; eq([IB.apply(), S.members.length], [0, 2], '회원을 읽기 전에는 아무것도 하지 않는다'); S.ready = true; DB.frozen = true; eq([IB.apply(), S.members.length], [0, 2]); DB.frozen = false;
@@ -309,13 +383,24 @@ const get = (l) => { T.set(l); return IB.apply(); };
   }
   ok('옮긴 기록을 저장한 뒤에만 따로 있던 사람을 지우고, 도중에 꺼져도 측정이 사라지지 않는다');
 
+  {
+    const a = it('김회원', P1), b = it('김회원', P1), cl = (o) => JSON.parse(JSON.stringify(o)), dump = () => cl({ members: S.members, sessions: [], inbody: S.inbody, ledger: S.ledger }), up = (x, y) => [...new Map(x.concat(cl(y)).map((o) => [o.id, o])).values()];
+    const into = (file, items) => { const c = dump(), r = NG.L.mergeDump(c, file, {}); world({ members: up(c.members, r.put.members), inbody: up(c.inbody, r.put.inbody), ledger: up(c.ledger, r.put.ledger), items }); };
+    world({ members: [mem('a', '김회원', { memo: '저 폰' })], items: [a, b] }); const file = dump();
+    world({ members: [mem('a', '김회원', { memo: '이 폰' })] }); into(file); eq([of('a'), by('a'), M.member('a').memo], [ks(a, b), ['n 김회원 1111 2'], '이 폰'], '이름으로 찾아 넣은 기록이 들어오면 그 표시도 함께 들어온다'); IB.split('a', v('a'), null); eq(of('a'), []);
+    world({ members: [mem('a', '김회원'), mem('b', '박회원')], items: [a, b] }); IB.split('a', v('a'), 'b'); into(file); eq([of('a'), of('b'), by('a')], [[], ks(a, b), []], '이 폰에서 다른 회원에게 옮겨 둔 측정은 다시 들어오지 않는다');
+    world({ members: [bare('y', '이회원', { phone: P2 })], items: [a, b, it('이회원', P2)] }); const n1 = S.inbody.length; into({ members: [bare('q', '이회원', { phone: P2 })], sessions: [], ledger: [], inbody: S.inbody.filter((r) => r.memberId === 'y').map((r) => Object.assign({}, r, { memberId: 'q' })) }); eq([S.inbody.length, made()], [n1, ['김회원 ' + P1, '이회원 ' + P2]], '두 폰에 저마다 등록돼 있던 같은 사람은 하나로 모인다');
+  }
+  ok('백업 파일을 합쳐도 무엇을 보고 넣은 것인지 남고, 한 측정은 한 번만 들어간다');
+
   // ---- 아무렇게나 섞어도 지켜야 할 것 ----
   let sd = 7; const rnd = (k) => { sd = (sd * 1103515245 + 12345) % 2147483648; return Math.floor(sd / 65536) % k; };
   for (let i = 0; i < 400; i++) {
-    const nm = i % 2 ? ['김회원', '이회원', '박회원', ''] : ['김회원', '김회원2', '김회원1111', ''], ph = [P1, P2, P3, '', '', '0000-2222'], ms = [], led = [], rs = [];
+    const nm = i % 2 ? ['김회원', '이회원', '박회원', ''] : i % 4 ? ['김회원', '김회원 저녁', '이회원', ''] : ['김회원', '김회원2', '김회원1111', ''], ph = [P1, P2, P3, '', '', '0000-2222'], ms = [], led = [], rs = [];
     for (let j = 0, c = 1 + rnd(5); j < c; j++) { const id = 'm' + j, b = rnd(3) === 0; ms.push((b ? bare : mem)(id, nm[rnd(3)], { phone: ph[rnd(6)], memo: rnd(4) ? '' : '글' + j })); if (!b && rnd(2)) led.push(...add(id, 10, rnd(11))); if (rnd(2)) rs.push(old('q' + j, id)); }
     const its = []; for (let j = 0, c = rnd(6); j < c; j++) its.push(it(nm[rnd(4)], ph[rnd(5)]));
-    const real = ms.filter((m) => m.src !== 'inbody').map((m) => [m.id, m.phone]), before = rs.length, texts = ms.map((m) => m.memo).filter(Boolean);
+    its.forEach((x) => { if ((x.who.name || x.who.phone) && rnd(5) === 0) rs.push(old('ib' + x.k, ms[rnd(ms.length)].id, { k: x.k })); });   // 2.2.3 이 넣어 둔 것
+    const real = ms.filter((m) => m.src !== 'inbody').map((m) => [m.id, m.phone]), before = rs.filter((r) => !its.some((x) => x.k === r.k)).length, texts = ms.map((m) => m.memo).filter(Boolean);
     world({ members: ms, ledger: led, inbody: rs, items: its });
     const look = (t) => {
       const none = its.filter((x) => why(x) === 'none' && !S.inbody.some((r) => r.k === x.k)).length;

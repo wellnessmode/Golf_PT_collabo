@@ -462,8 +462,9 @@
   function arrow(d) { d = String(d || ''); return d.charAt(0) === '+' ? '▲ ' + d.slice(1) : d.charAt(0) === '-' ? '▼ ' + d.slice(1) : d; }
   // 번호와 이름이 다 맞아서 넣은 것이 아닌 인바디: 무엇을 보고 넣었는지(x = IB.links 의 한 줄)
   function ibHow(x) {
+    var nms = [x.nm].concat(x.more).filter(Boolean);
     var how = x.by === 't' ? '골라서 넣은 인바디입니다. ' : x.by === 'p' ? '연락처가 같아 넣은 인바디입니다. ' : x.by === 'o' ? '지금 연락처에 없는 번호로 잰 인바디입니다. ' : x.other ? '' : '이름이 같아 넣은 인바디입니다. ';
-    if (x.other) return how + '인바디에 적힌 이름은 ' + x.nm + (x.by === 'p' ? '입니다.' : x.tail ? ', 번호는 끝자리가 ' + x.tail + '입니다.' : '이고 번호는 없습니다.');
+    if (x.other || nms.length > 1) return how + '인바디에 적힌 이름은 ' + nms.join(', ') + (x.by === 'p' ? '입니다.' : x.tail ? ', 번호는 끝자리가 ' + x.tail + '입니다.' : '이고 번호는 없습니다.');
     return how + (x.tail ? '인바디에 넣은 번호는 끝자리가 ' + x.tail + '입니다.' : x.nm ? '인바디에 넣은 번호는 없습니다.' : '인바디에 이름과 번호가 없습니다.');
   }
   // 그 줄과, 다른 사람의 것일 때 옮길 길
