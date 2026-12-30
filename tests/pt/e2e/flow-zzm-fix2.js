@@ -47,7 +47,8 @@ require('./lib').flow('zzm-fix2', '말로 고치기: 어긋나기 쉬운 자리'
 
   step('트레이너가 지은 이름: AI가 답하지 못해도 말한 그대로 넣거나, 말한 그대로를 골라 넣는다');
   t.script.fix = [{ status: 500, body: { error: 'mock' } }]; const chips = () => page.$$eval('#fix-rec [data-act="fixName"]', (l) => l.map((x) => x.textContent.trim()));
-  await t.go('#/review/g7'); await open('x1'); await type('날개뼈 모으기 15개씩 2세트'); await idle(); await t.sheet(/목록에는 없는 이름입니다\. 맞는 이름이면 그대로 써도 됩니다/, 6000); ok(/날개뼈 모으기/.test(await now1()) && /20kg × 15회 × 2세트/.test(await now1()), '이름과 숫자', await now1()); await save();
+  await t.go('#/review/g7'); await open('x1'); { const n = fixes(); await type('고블릿 스쿼트 무릎이 아파서 12개, 아니 10개씩 두 세트만 했어'); ok(/^이름스쿼트기록/.test(await now1()) && /20kg × 10회 × 2세트/.test(await now1()) && (await chips())[0] === '고블릿 스쿼트' && fixes() === n, '까닭을 이어 말한 이름은 바꾸지 않고 맨 앞에 추천한다. 숫자는 고쳐 말한 대로', [await now1(), await chips(), fixes() - n]); await act('fixStop').click(); await t.sleep(300); await open('x1'); }
+  await type('날개뼈 모으기 15개씩 2세트'); await idle(); await t.sheet(/목록에는 없는 이름입니다\. 맞는 이름이면 그대로 써도 됩니다/, 6000); ok(/날개뼈 모으기/.test(await now1()) && /20kg × 15회 × 2세트/.test(await now1()), '이름과 숫자', await now1()); await save();
   await open('x2'); await type('풋 도밍 10개씩'); await idle(); await t.sheet(/이름은 알아듣지 못했습니다/, 6000); eq((await chips()).slice(-1), ['“풋 도밍” 그대로'], '추천의 맨 끝'); await page.locator('#fix-rec [data-act="fixName"]').last().click(); await t.sleep(200); ok(/풋 도밍/.test(await now1()) && /10회 × 2세트/.test(await now1()), '누르면 이름만 들어가고 숫자는 말한 대로다', await now1()); await save();
   await open('x1'); await type('무릎 대고 푸쉬업'); await idle(); { const c = await chips(); ok(c[0] === '니 푸쉬업' && c.indexOf('“무릎 대고 푸쉬업” 그대로') > 0 && c.length <= 6, '풀어 말한 동작은 목록의 이름이 앞에 나온다', c); } await act('fixStop').click(); await t.sleep(300);
   eq(await E('g7'), ['날개뼈 모으기 20x15 20x15', '풋 도밍 10 10']);

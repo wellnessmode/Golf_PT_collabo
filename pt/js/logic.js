@@ -1584,14 +1584,14 @@
     from: fxRe('\\u0002?(\\d+)\\s?' + FX_S + '\\s?(?=부터|까지|때|에서|에선|에는|쯤에)'), each: fxRe('(?:매|각)\\s?' + FX_S + '(?:마다)?|' + FX_S + '\\s?(?:마다|당)|\\u0002?1\\s?' + FX_S + '\\s?(?:에|당)(?=\\s)'),
     ms: fxRe('(\\d+)\\s?분\\s?(?:(\\d+)\\s?초|반)'), w: fxRe('(\\d+(?:\\.\\d+)?)\\s?(킬로그램|킬로|키로|kg|파운드|lbs?)'), n: fxRe('(\\u0002?)(\\d+)\\s?' + FX_S), r: fxRe('(\\d+)\\s?(회|개|번)(?!째)'), t: fxRe('(\\d+(?:\\.\\d+)?)\\s?(초|분)'), at: fxRe('(\\d+(?:\\.\\d+)?)\\s?에\\s?(?=\\d)'),
     held: fxRe('\\d+\\s?개(?:를|씩)?\\s?(?:들|잡|쥐|끼|올려\\s?놓|놓)[가-힣]*'), sum: fxRe('(?:총|합쳐서?|도합|다\\s?해서|전부\\s?합쳐서?)' + FX_END), num: fxRe('(\\d+(?:\\.\\d+)?)'), nat: fxRe('(하나|둘|셋|넷|다섯|여섯)(?=(?:를|을|만|로|는|은|가)?' + FX_END + ')'),
-    bare: fxRe('(?:맨몸|자중)(?:으로|만|이[가-힣]*)?' + FX_END + '|체중(?:으로|만)' + FX_END + '|(?:무게|중량)(?:는|은|를|을)?\\s?(?:없[가-힣]+|안\\s?(?:들|썼|쓰|달)[가-힣]*|빼고|빼(?:\\s?줘|\\s?주세요)?)' + FX_END),
+    bare: fxRe('(?:맨몸|자중)(?:으로|만|이[가-힣]*)?' + FX_END + '|체중(?:으로|만)' + FX_END + '|(?:무게|중량)(?:는|은|를|을)?\\s?(?:없[가-힣]+|안\\s?(?:들|썼|쓰|달)[가-힣]*|빼고|빼(?:\\s?줘|\\s?주세요)?|지[워우][가-힣]*|삭제[가-힣]*|없애[가-힣]*)' + FX_END),
     topN: fxRe('세트\\s?(?:수|숫자|개수|갯수)(?:는|은|를|을|가|만|도|로)?|' + FX_S + '(?:는|은|를|을|가|만|도|로)?' + FX_END), topW: fxRe('(?:무게|중량|킬로수)(?:는|은|를|을|가|만|도)?' + FX_END), topR: fxRe('(?:횟수|개수|갯수|반복\\s?수)(?:는|은|를|을|가|만|도)?' + FX_END),
-    neg: fxRe('(?:대신에?|말고|말구|아니고요?|아니라고?|아니구|아닌데|아니야|아니에요|아니예요|아닙니다|아니었[가-힣]*|아님)(?:는|요)?' + FX_END), hm: fxRe('아니(?:요|오|야)?' + FX_END),
+    neg: fxRe('(?:대신에?|말고|말구|아니고요?|아니라고?|아니구|아닌데|아니야|아니에요|아니예요|아닙니다|아니었[가-힣]*|아님)(?:는|요)?' + FX_END), hm: fxRe('아니(?:요|오|야)?' + FX_END), hm2: fxRe('(?:(?:아니[다요]?|아\\s?(?:맞다|참|차))(?:\\s(?:[그이]게|[그이]거)\\s?아니(?:고|구|라)요?)?|(?:[그이]게|[그이]거)\\s?아니(?:고|구|라)요?)' + FX_END),
     not: fxRe('(?:안|못)\\s?(했|하|함|한|할|해|됐|채|들|밀|버|진행|시[켰키])(?![리려렸린릴])[가-힣]*|다음(?:에|번에|\\s?시간에|\\s?주에)?(?:는|은)?\\s?(?:하기로|하자고|할|하려고|하겠|하는\\s?걸로|해야|넘[겼기긴])[가-힣]*(?:\\s?(?:했|거|것)[가-힣]*)?|(?:시범|설명)만?(?:\\s?(?:보[가-힣]*|했[가-힣]*|드[가-힣]*|한))?(?:\\s?(?:거|것)[가-힣]*)?(?=[\\s.,]|$)|없던\\s?(?:걸|거|것)로|없는\\s?(?:거|것|운동)[가-힣]*|하지(?:도|는)?\\s?(?:않|못)[가-힣]*|하진\\s?(?:않|못)[가-힣]*|(?:한|해\\s?본|했던)\\s?(?:적(?:이|도)?\\s?없|(?:거|게|것|운동)(?:이|은|가|는)?\\s?아[니닙닌])[가-힣]*'), exc: fxRe('(?:빼고|제외하고|제외하곤|제하고|빼놓고|제외|없이|안\\s?(?:쓰고|썼[가-힣]*|끼고|차고|걸고))(?:는|요)?' + FX_END),
     del: fxRe('(?:빼(?:\\s?(?:줘요?|주세요|주십시오|야\\s?[돼해][가-힣]*|자|기))?|뺐[가-힣]*|뺄[가-힣]*|지워[가-힣]*|지우[가-힣]*|삭제[가-힣]*|취소[가-힣]*|없애[가-힣]*|빠졌[가-힣]*|건너[뛰뛴][가-힣]*)' + FX_END),
-    more: fxRe('(?:더\\s?추가[가-힣]*|더요?|추가로?|추가[했해하][가-힣]*)' + FX_END), up: fxRe('(?:올려|올렸|올릴|올림|높여|높였|늘려|늘렸|늘릴|늘었|증량)[가-힣]*|더?\\s?무겁게'), down: fxRe('덜' + FX_END + '|(?:낮춰|낮췄|낮출|낮추|내려|내렸|내릴|줄여|줄였|줄일|줄었|감량)[가-힣]*|더?\\s?가볍게'),
-    chg: fxRe('(?:무게|중량|횟수|개수|갯수|숫자|세트(?:\\s?(?:수|숫자|개수))?)(?:를|을|만|도)?\\s?(?:더\\s?|확\\s?|좀\\s?|조금\\s?|살짝\\s?)?(?:올리|높이|늘리|키우|내리|낮추|줄이)기(?:만|로)?' + FX_END), up2: fxRe('(?:올리|높이|늘리|키우)(?:고|는|자|기|면|게|도록|시|던|려)[가-힣]*'), down2: fxRe('(?:내리|낮추|줄이)(?:고|는|자|기|면|게|도록|시|던|려)[가-힣]*'),
-    how: fxRe('더\\s?(?:깊|천천|낮|높|넓|좁|크|작|빨|빠|잘|세|강|편|쉽|어렵|힘)[가-힣]*'), odd: fxRe('점점|점차|차례로|드롭\\s?세트|피라미드|절반|반만|두\\s?배|빈\\s?(?:봉|바)(?:으로|로)?' + FX_END + '|부터|까지|마다|곱하기|이상(?:은|도|으로|씩)?' + FX_END + '|미만|몇\\s?' + FX_S), some: fxRe('몇\\s?(?:번|개|회|킬로)[가-힣]*'),
+    more: fxRe('(?:더\\s?추가[가-힣]*|(?:더|추가)(?:요|이?야|로|이고|예요|이에요|에요|입니다|인데요?|이?었[가-힣]*|였[가-힣]*|이?지요?|이?죠|이?네요?|이?거든요?)?|추가[했해하][가-힣]*)' + FX_END), up: fxRe('(?:올려|올렸|올릴|올림|높여|높였|늘려|늘렸|늘릴|늘었|증량)[가-힣]*|더?\\s?무겁게'), down: fxRe('덜(?:요|이야|이고|이에요|입니다|이었[가-힣]*)?' + FX_END + '|(?:낮춰|낮췄|낮출|낮추|내려|내렸|내릴|줄여|줄였|줄일|줄었|감량)[가-힣]*|더?\\s?가볍게'),
+    chg: fxRe('(?:무게|중량|횟수|개수|갯수|숫자|세트(?:\\s?(?:수|숫자|개수))?)(?:를|을|만|도)?\\s?(?:더\\s?|확\\s?|좀\\s?|조금\\s?|살짝\\s?)?(?:올리|높이|늘리|키우|내리|낮추|줄이)기(?:만|로)?' + FX_END + '|(?:횟수|개수|갯수|숫자|세트(?:\\s?수)?)(?:는|은|를|을|만|도)?\\s?(?:지[워우]|삭제|없애|빼)[가-힣]*'), up2: fxRe('(?:올리|높이|늘리|키우)(?:고|는|자|기|면|게|도록|시|던|려)[가-힣]*'), down2: fxRe('(?:내리|낮추|줄이)(?:고|는|자|기|면|게|도록|시|던|려)[가-힣]*'),
+    how: fxRe('더\\s?(?:깊|천천|낮|높|넓|좁|크|작|빨|빠|잘|세|강|편|쉽|어렵|힘)[가-힣]*'), odd: fxRe('\\u0003\\S*|점점|점차|차례로|드롭\\s?세트|피라미드|절반|반만|두\\s?배|빈\\s?(?:봉|바)(?:으로|로)?' + FX_END + '|부터|까지|마다|곱하기|이상(?:은|도|으로|씩)?' + FX_END + '|미만|몇\\s?' + FX_S), some: fxRe('몇\\s?(?:번|개|회|킬로)[가-힣]*'),
     deg: /^\d+(?:\.\d+)?\s?(?:도|센[치티]|cm|인치|단계?|칸|레벨)(?:로|에|에서|까지|의|짜리)?(?=[\s.,]|$)/i, word: /^[^\s\d.,!?;~…\u0002]+/
   };
   // 이름에 숫자가 든 목록의 운동(힙쓰러스트 1.5, 4포인트 로테이션)은 먼저 떼어 둔다: 그 숫자는 횟수도 무게도 아니다
@@ -1603,7 +1603,8 @@
   }
   function fxNorm(t) {
     var time = '\\d+\\s?분(?:\\s?(?:\\d+\\s?초|반))?|\\d+\\s?초';
-    t = t.replace(/(열|스물|스무|서른|마흔|쉰)?\s?(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉)?\s?번\s?째/g, function (a, x, y) { return x || y ? ' ' + ((x ? NAT_TEN[x] : 0) + (y === '첫' ? 1 : y ? NAT_ONE[y] : 0)) + '번째' : a; })
+    t = t.replace(/(?:열|스물|스무|서른|마흔|쉰)?\s?(?:한두|두세|두서너|서너|너댓|네댓|너덧|네다섯|다섯여섯|대여섯|예닐곱|일고여덟|여덟아홉)\s?(?=(?:개|번|회|세트|셋트|킬로|키로|초|분)(?!째))/g, ' \u0003')   // "열두세 개": 어림한 수는 넣지 않는다
+      .replace(/(열|스물|스무|서른|마흔|쉰)?\s?(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉)?\s?번\s?째/g, function (a, x, y) { return x || y ? ' ' + ((x ? NAT_TEN[x] : 0) + (y === '첫' ? 1 : y ? NAT_ONE[y] : 0)) + '번째' : a; })
       .replace(/(첫|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|열)째/g, function (a, y) { return ' ' + (y === '첫' ? 1 : y === '열' ? 10 : NAT_ONE[y]) + '번째'; }).replace(/(\d+)\s?번\s?째/g, '$1번째')
       .replace(/(^|\s)한\s(?=(?:쪽|다리|발|팔|손|무릎))/g, '$1한')
       .replace(/([일이삼사오육칠팔구]?십[일이삼사오육칠팔구]?)(?=\s?(?:개|번))/g, function (a) { var n = sinoToNum(a); return n == null ? a : n; })
@@ -1628,7 +1629,7 @@
     function is(k) { return (m = FX[k].exec(s)); }
     while ((s = s.replace(/^\s+/, ''))) {
       if (is('brk')) { s = s.slice(m[0].length); bd = 2; out.push({ k: 'brk', b: 2 }); }
-      else if (is('chg') || is('cnt')) put('odd');   // "무게 올리기 10킬로": 10킬로를 올렸는지 10킬로로 올렸는지 알 수 없다
+      else if (is('chg') || is('cnt')) put('odd');   // "무게 올리기 10킬로": 10킬로를 올렸는지 10킬로로 올렸는지 알 수 없다. "횟수 지워 줘"도 그대로 둔다
       else if (!bd && !gap.length && out.length && /^(?:w|r|t|n|num)$/.test(out[out.length - 1].k) && (is('up2') || is('down2'))) put(/^(?:올|높|늘|키)/.test(m[0]) ? 'up' : 'down', { t: m[0] });   // "5킬로 올리고"
       else if (is('whole') || is('each')) put('all', { each: !/부터/.test(m[0]) });
       else if (is('rest')) put('sel', { s: 'rest', n: m[1] ? +m[1] : 0 });
@@ -1656,10 +1657,11 @@
       else if (is('some') || is('how')) { out.push({ k: 'x', t: m[0], junk: true }); gap.push(m[0]); s = s.slice(m[0].length); }
       else if (is('odd')) put('odd');
       else if (is('sum')) put('sum');
-      else if (is('hm') && bd === 2 && !gap.length && s.length > m[0].length) { s = s.slice(m[0].length); }   // "아니, 12개"
+      else if (is('hm') && bd === 2 && !gap.length && s.length > m[0].length && !out.some(function (x) { return x.k !== 'brk'; })) { s = s.slice(m[0].length); }   // "아니, 12개"
+      else if (is('hm2') && s.length > m[0].length && out.some(function (x) { return x.k !== 'brk'; })) put('neg', { hm: true, b: 0, x: '' });   // "12개, 아니 15개", "런지, 아니 레그 프레스": 바로 앞에서 한 말을 고친 것이다
       else if (is('neg')) { put('neg'); }
       else if (is('not')) put('not', { v: m[1] || '했', go: /고$/.test(m[0]) });
-      else if (is('exc')) put('exc');
+      else if (is('exc')) put('exc', { t: m[0] });
       else if (is('del')) put('del');
       else if (is('up')) put('up', { t: m[0] });
       else if (is('down')) put('down', { t: m[0] });
@@ -1671,7 +1673,7 @@
     return out;
   }
   // 조각에서 바꿀 세트를 만든다. cur = 지금 세트 [{ w, r, at }], cu = 지금 단위 → { any: 숫자 이야기가 있었다, hard, few, sets, unit }
-  var FX_FILL = /^(?:정도|쯤|좀|또|다시|그냥|추가로|만|은|는|을|를|거|걸|건|걸로|거로|것|에|각각|각|양쪽|양쪽으로)?$/, FX_TEMPO = /^(?:동안|간)?(?:내리|내려|내렸|올리|올려|올렸|올라|버티|버텼|버텨|버틴|멈|정지|유지|홀드|잡|들고|간격|템포)/, FX_VAL = /^(?:w|r|t|n)$/;
+  var FX_FILL = /^(?:정도|쯤|좀|또|다시|그냥|추가로|만|은|는|을|를|거|걸|건|걸로|거로|것|에|각각|각|양쪽|양쪽으로)?$/, FX_TEMPO = /^(?:동안|간)?(?:내리|내려|내렸|올리|올려|올렸|올라|버티|버텼|버텨|버틴|멈|정지|유지|홀드|잡|들고|간격|템포)/, FX_VAL = /^(?:w|r|t|n)$/, FX_SHORT = /^[채들밀버]$/;   // "못 채웠어", "못 버텼어": 하지 않은 것이 아니라 덜 한 것이다
   function fxSets(seq, cur, cu) {
     var out = { any: false, hard: false, few: false, full: false, sets: null, unit: cu }, a, i, j, c, d, k, gs = [], g, more = [], less = 0, gone = [], tot = null, totAt = -1, opAt = -1, rest = false, op = null;
     function bad() { out.any = out.hard = true; return out; }
@@ -1684,7 +1686,7 @@
     for (i = 0; i < a.length; i++) {
       c = a[i]; d = a[i - 1];
       if (c.k === 'num') {
-        if (d && d.k === 'top' && near(c)) c.k = d.f; else if (d && d.at && c.b === 0) c.k = 'r'; else if (a[i + 1] && a[i + 1].k === 'n' && near(a[i + 1]) && c.v >= 3 && c.v <= 100 && !(d && d.k === 'r' && c.b < 2)) c.k = 'r'; else if (c.nat && !(a[i + 1] && near(a[i + 1]) && /^(?:more|not|del|exc|down|up)$/.test(a[i + 1].k))) { a.splice(i--, 1); continue; } else c.k = 'odd';
+        if (d && d.k === 'top' && near(c)) c.k = d.f; else if (d && d.hm && a[i - 2] && FX_VAL.test(a[i - 2].k)) { c.k = a[i - 2].k; c.u = a[i - 2].u; } else if (d && d.at && c.b === 0) c.k = 'r'; else if (a[i + 1] && a[i + 1].k === 'n' && near(a[i + 1]) && c.v >= 3 && c.v <= 100 && !(d && d.k === 'r' && c.b < 2)) c.k = 'r'; else if (c.nat && !(a[i + 1] && near(a[i + 1]) && /^(?:more|not|del|exc|down|up)$/.test(a[i + 1].k))) { a.splice(i--, 1); continue; } else c.k = 'odd';
         if (c.k !== 'w' && c.v % 1) c.k = 'odd';
       } else if (c.k === 'r' && d && d.k === 'top' && d.f === 'n' && near(c)) { if (c.v > 6 || has(c.p, /씩/)) c.k = 'odd'; else { c.k = 'n'; c.nat = true; } }
     }
@@ -1694,6 +1696,11 @@
       if (q && q.k === 'more' && near(q)) x.k = 'n'; else if (has(x.p, /씩/)) return;
       else if (p && /^[rt]$/.test(p.k) && near(x)) { x.k = 'n'; x.nat = true; } else if (x.v >= 6 || (q && q.k === 'n' && near(q))) return; else if (x.v === 1) drop(x); else x.k = 'odd';
     });
+    // "덤벨 5킬로 두 개", "원판 10킬로 두 개": 도구의 개수다. 원판은 모두 얼마인지 알 수 없다
+    if (seq.some(function (x) { return x.k === 'x' && /덤벨|케틀벨|아령|원판|플레이트/.test(x.t); }) && a.some(function (x) { return x.k === 'w'; })) {
+      if (a.some(function (x) { return x.k === 'r' && x.v <= 2 && !has(x.p, /씩/); }) && seq.some(function (x) { return x.k === 'x' && /원판|플레이트/.test(x.t); })) return bad();
+      a = a.filter(function (x) { return !(x.k === 'r' && x.v <= 2 && !has(x.p, /씩/)); });
+    }
     // 3) "3초 내리고", "10초 버티기": 횟수를 세는 운동의 빠르기는 적는 칸이 없다
     a.slice().forEach(function (x) {
       if (x.k !== 't') return; var q = a[a.indexOf(x) + 1], v = q && /^(?:up|down)$/.test(q.k) && near(q);
@@ -1704,6 +1711,18 @@
     for (i = 0; i < a.length; i++) {
       if (a[i].k !== 'neg') continue;
       c = a[i]; j = i - 1; d = a[j];
+      if (c.hm) {   // "12개, 아니 15개씩 3세트": 뒤에서 다시 말한 것만 버린다. 다시 말한 것이 없으면 말버릇이다
+        var nx = a[i + 1], fam = {}, old = [], kind = function (x) { return /^(?:w|bare)$/.test(x.k) ? 'w' : /^[rt]$/.test(x.k) ? 'r' : x.k === 'n' ? 'n' : ''; }, past = a.slice(0, i);
+        if (nx && (nx.k === 'sel' ? past.some(function (x) { return x.k === 'sel'; }) : past.length && /^(?:not|del|exc|more|up|down)$/.test(past[past.length - 1].k))) return bad();   // "마지막 세트는 못 했어, 아니 10개 했어": 무엇을 고친 것인지 모른다
+        for (k = i + 1; a[k] && (a[k].k === 'top' || (kind(a[k]) && !fam[kind(a[k])])); k++) if (kind(a[k])) fam[kind(a[k])] = 1;
+        if (k > i + 1 && a[k] && /^(?:more|up|down)$/.test(a[k].k) && past.some(function (x) { return kind(x) === kind(a[k - 1]); })) return bad();   // "3세트, 아니 한 세트 더": 세 세트인지 네 세트인지 모른다
+        while (past.length && Object.keys(fam).some(function (q) { return past.some(function (x) { return kind(x) === q; }); })) {
+          d = past.pop(); if (d.k !== 'top' && !kind(d)) return bad();
+          if (fam[kind(d)]) { delete fam[kind(d)]; old.push(d); }
+        }
+        if (nx) { d = old[old.length - 1]; nx.b = d ? d.b : 2; nx.x = d ? d.x : ''; if (d) out.any = true; }   // 새로 말한 것이 버린 말의 자리에 들어간다
+        a = a.filter(function (x) { return x !== c && old.indexOf(x) < 0; }); i -= old.length + 1; continue;
+      }
       if (!d || c.b !== 0 || c.x || !/^(?:w|r|t|n|sel|bare)$/.test(d.k)) { c.name = true; a.splice(i--, 1); continue; }
       var run = [d], to = i + 1, kin = {}, was = {}; c.num = true; out.any = true;
       while (d.k !== 'sel' && a[j].b === 0 && !a[j].x && j > 0 && FX_VAL.test(a[j - 1].k)) run.push(a[--j]);
@@ -1720,7 +1739,7 @@
     if (ww.length > 1 && (/원판|플레이트|양쪽|한쪽|양손|한\s?손|(?:^|\s)(?:빈\s?)?(?:봉|바)(?:는|은|만|가|이|\s|$)/.test(wx) || ww.slice(1).some(function (x) { return /(?:해서|합|더해|포함|까지)/.test(x.x); }))) return bad();
     if (ww.some(function (x) { return /씩/.test(x.p) && /(?:양쪽|한쪽|양\s?옆|양\s?사이드)/.test(x.x); }) && /원판|플레이트|끼[우웠워]|꽂|달[았고]/.test(wx)) return bad();
     if (ww.length && (cu === 'min' || a.some(function (x) { return x.k === 't' && x.u === 'min'; }) || /(?:^|\s)(?:뛰|뛴|달리|달렸|걷|걸었|거리|탔|타고)/.test(wx))) return bad();   // "2킬로 뛰었어": 무게가 아니라 거리다
-    if (cur.length > 1 && a.length === 1 && a[0].k === 'r' && /전부|모두|다\s/.test(wx + ' ') && a[0].v === cur.reduce(function (n, x) { return n + (x.r || 0); }, 0)) return bad();   // "전부 45개": 모두 더한 수
+    if (cur.length > 1 && a.length === 1 && a[0].k === 'r' && !has(a[0].p, /씩/) && /전부|모두|다\s/.test(wx + ' ') && a[0].v === cur.reduce(function (n, x) { return n + (x.r || 0); }, 0)) return bad();   // "전부 45개": 모두 더한 수
     // 5) "1세트 10개, 2세트 12개, 3세트 8개": 차례를 말한 것이다. 센 말("두 세트")은 아니다
     var ns = a.filter(function (x) { return x.k === 'n'; });
     // "1세트 15개, 2세트 12개"는 세트 셋인 카드에서는 차례인지 세트 수인지 알 수 없다
@@ -1735,10 +1754,11 @@
       if (c.k === 'sum') { if (!d || d.k !== 'n' || d.b) return bad(); continue; }
       if (c.k === 'sel') {
         if (on === 'more' && c.cnt) { more.push({ n: c.n }); op = more[more.length - 1]; opAt = i; i++; continue; }   // "마지막에 한 세트 더"
-        if (d && d.b === 0 && d.k === 'not') { if (/(?:^|\s)(?:제대로|잘|끝까지|다|전부|완전히|완벽[가-힣]*)(?=\s|$)/.test(d.x)) return bad(); gone.push(c); i++; continue; }
+        if (d && d.b === 0 && d.k === 'not') { if (/(?:^|\s)(?:제대로|잘|끝까지|다|전부|완전히|완벽[가-힣]*)(?=\s|$)/.test(d.x) || FX_SHORT.test(d.v)) return bad(); gone.push(c); i++; continue; }
         if (on === 'del') { gone.push(c); i++; continue; }
-        if (on === 'exc') { c.exc = true; i++; }
-        if (!d && c.s === 'nth' && /^까지/.test(c.p) && !g.has && !g.sel && a.length === 1) { tot = c.n; totAt = i; continue; }   // "두 세트까지만 했어"
+        if (on === 'exc') { i++; if (a.length === 2 && /^(?:빼|제)[^는]*$/.test(d.t) && /^(?:[했한해하][가-힣]*)?$/.test(seq.slice(seq.indexOf(d) + 1).map(function (x) { return x.t || ''; }).join(''))) { gone.push(c); continue; } c.exc = true; }   // "마지막 세트는 빼고"로 끝난 말은 그 세트를 빼라는 말이다
+        if (!d && c.s === 'nth' && (/^까지/.test(c.p) || (c.p === '에서' && /^(?:멈|끝|그만|중단|마무리|포기)/.test(word(c)))) && !g.has && !g.sel && a.length === 1) { tot = c.n; totAt = i; continue; }   // "두 세트까지만 했어"
+        if (!d && c.s === 'first' && c.p === '만' && !g.has && !g.sel && a.length === 1 && c.n < cur.length && /^[했한]/.test(word(c))) { tot = c.n; totAt = i; continue; }   // "처음 두 세트만 했어"
         if (c.s === 'rest') rest = true;
         if (g.sel && !g.has && !c.exc && !g.sel[g.sel.length - 1].exc && c.s !== 'rest') g.sel.push(c); else open([c]);
         continue;
@@ -1752,9 +1772,12 @@
       }
       // 여기부터 숫자다: 뒤에 붙은 말(더 · 덜 · 못 · 빼 · 올려 · 낮춰)로 뜻이 달라진다
       var sign = 0, all1 = has(c.p, /로$/) || has(c.p, /로만$/);
-      if (has(c.p, /까지|부터|마다/)) return bad();
+      if (/(?:[했였]나|던가|는지|려나)요?$/.test(c.end || word(c))) return bad();   // "12개 했나 15개 했나"
+      if (c.p === '에서' && /^[rt]$/.test(c.k) && !g.sel && cur.length > 1 && /^(?:멈|끝|그만|중단|마무리|포기)/.test(word(c))) return bad();   // "8개에서 멈췄어": 마지막 세트만인지 모두인지 모른다
+      if (has(c.p, /까지|부터|마다/) && !(/^[rt]$/.test(c.k) && c.p === '까지만' && (g.sel || cur.length < 2))) return bad();   // "마지막 세트는 8개까지만 했어"
       if (on === 'more') { sign = 1; if (a[i + 2] && near(a[i + 2]) && /^(?:up|down)$/.test(a[i + 2].k)) { if (a[i + 2].k === 'down') sign = -1; d = a[i + 2]; a.splice(i + 1, 1); } }
       else if (on === 'up') sign = 1; else if (on === 'down') sign = -1;
+      else if (on === 'not' && c.k === 'n' && FX_SHORT.test(d.v)) return bad();
       else if (on === 'not' || (d && d.k === 'not' && d.b === 0 && has(c.p, /밖에/))) { if (has(c.p, /밖에/)) { i++; } else sign = -1; }
       else if (on === 'del' && c.k === 'n') sign = -1; else if (on === 'del' || on === 'exc') return bad();
       if (!sign && c.k === 'w' && /^(?:은|는|엔|에는|에선|때는|짜리는|짜리는요)/.test(c.p) && d && /^[rt]$/.test(d.k) && d.b < 2 && !g.sel && !c.x.match(/무게|중량/)) {
@@ -1804,6 +1827,8 @@
     else if (free.length > 1) { if (free.some(function (x) { return x.n != null && x !== vals[0]; }) && free.filter(function (x) { return x.n != null; }).length > 1) return bad(); free.forEach(function (x) { if (x !== vals[0] && x.n != null) { if (tot != null) return bad(); tot = x.n; totAt = x.at; } }); if (vals.length) free = vals; }
     if (free.some(function (x) { return x.part; }) && !list) return bad();
     if (list) {
+      // "총 세 세트고 10개, 12개, 8개": 앞에서 말한 세트 수는 첫 값의 것이 아니라 모두 몇 세트인지다
+      if (list[0].n != null && !list[0].part && list[0].it[0].k === 'n' && list[0].it.length > 1 && !list.slice(1).some(function (x) { return x.n != null; })) { if (list[0].n !== list.length) return bad(); list[0].n = null; }
       if (sels.length || gone.length || list.some(function (x) { return x.dw || x.dr || (x.w == null && x.r == null && x.t == null && !x.bare); })) return bad();
       var sum = list.reduce(function (n, x) { return n + (x.n || 1); }, 0), sw = cur.length && cur.every(function (x) { return x.w === cur[0].w; }) ? cur[0].w : undefined, sr = cur.length && cur.every(function (x) { return x.r === cur[0].r; }) ? cur[0].r : undefined, lw;
       if (tot != null && tot !== sum) return bad();
@@ -1827,11 +1852,14 @@
       len = tot != null ? tot : base.length;
       if (tot != null && more.length + less && totAt < opAt) { /* 말한 세트 수에서 더하거나 뺀다 */ } else if (tot != null && (more.length || less) && cur.length) { k = more.reduce(function (n, x) { return n + x.n; }, 0) - less; if (cur.length + k !== tot) return bad(); len = cur.length; }
       // 가리킨 세트가 지금 세트보다 많다: 하나까지만 늘린다
-      var need = 0, fn = 0, ln = 0; sels.forEach(function (x) { x.sel.forEach(function (s) { if (s.s === 'nth') need = Math.max(need, s.n); else if (s.s === 'first') { fn = Math.max(fn, s.n); } else if (s.s === 'last') ln = Math.max(ln, s.n); }); });
-      need = Math.max(need, fn && ln ? fn + ln : Math.max(fn, ln));
+      var need = 0, ln = 0, ord = {}, whole = true, excd = false; sels.forEach(function (x) { x.sel.forEach(function (s) {
+        if (s.exc) excd = true; if (/부터|까지/.test(s.p)) whole = false;
+        if (s.s === 'last') ln = Math.max(ln, s.n); else if (s.s === 'nth' || s.s === 'first') { need = Math.max(need, s.n); for (var q = s.s === 'nth' ? s.n : 1; q <= s.n; q++) ord[q] = 1; }
+      }); });
+      whole = whole && need > 0 && Object.keys(ord).length === need;   // "첫 세트는 10개, 두 번째는 12개, 마지막은 8개": 처음부터 빠짐없이 차례로 말했으면 카드의 세트 수보다 많아도 그만큼이다
+      need = whole ? need + ln : Math.max(need, ln);
       if (sels.length && need > len) {
-        k = !len && sels.every(function (x) { return x.sel.length === 1 && !x.sel[0].exc && !x.sel[0].p.match(/부터|까지/); }) && (fn && ln ? sels.length === 2 : !fn && !ln && sels.length === need);
-        if (!k && !(len && need === len + 1 && tot == null)) return bad();
+        if (tot != null || excd || !(whole || (len && need === len + 1))) return bad();
         grow = need - len; len = need;
       }
       if (sels.length && !len) return bad();
@@ -1891,7 +1919,7 @@
   // 말한 이름을 찾는다. 도구나 자세만 말한 것("밴드 끼고 했어", "한 다리로 했어")은 이름이 아니다: 지금 이름에 보태어 목록에 있으면 그 이름, 없으면 추천만 한다
   var FX_TOOL = /^(?:밴드|바벨|덤벨|케틀벨|케이블|머신|스미스|스틱|메디신볼|메디볼|스위스볼|폼롤러|trx|루프|로프|맨몸|보수|산드백|슬라이더|랜드마인|원판)$/i, FX_POSE = /^(?:시티드|스탠딩|수파인|프론|사이드라잉|라잉|하프닐링|닐링|쿼드러페드|행잉|인클라인|디클라인|플랫)$/, FX_KIND = /^(?:싱글레그|원암|와이드|내로우|클로즈|그립|언더그립|오버그립|리버스|박스|스텝박스|밸런스|패드|벤치|사이드|프론트|오버헤드|템포|슬로우|제자리)$/;
   var FIX_TALK = /^(?:이름|이름은|이름을|적[어었는을은힌혀기][가-힣]*|무리[가-힣]*|바[꿔꾸꿉][가-힣]*|고[쳐치칠][가-힣]*|수정[가-힣]*|정정[가-힣]*|줘|주세요|부탁[가-힣]*|맞[아는고습][가-힣]*|틀[렸린려][가-힣]*|잘못[가-힣]*|아니[가-힣]*|아닙니다|말고|안|못|했[가-힣]*|한|진행[가-힣]*|기록[가-힣]*|확정[가-힣]*|추가[가-힣]*|회원|회원님|이번|사실|원래|실제로|정확히는?|그대로|같은|똑같이|전부|모두|다|다시|더|만|에|은|는|로|으로|이고|이었[가-힣]*|였[가-힣]*|거였[가-힣]*|(?:세트|셋트|무게|중량|횟수|개수)(?:수)?(?:은|는|만|를|을|가|이)?|맨몸|맨몸으로|체중|체중으로|처음|나머지|나머지는|총|합쳐서)$/;
-  var FX_MORE = /^(?:(?:이거|그거|저거|요거|거|이것|그것|저것|것|이건|그건|운동|동작|세트|숫자|무게|횟수|이름)(?:는|은|도|를|을|만|로|가|이|의|야|요)?|이따가?|아무튼|어쨌든|기억[가-힣]*|생각[가-힣]*|모르[가-힣]*|뭐더라|뭐였[가-힣]*|뭐라[가-힣]*|이걸|그걸|부르지|저번처럼|지난번처럼|저번이랑|지난번이랑|마이크[가-힣]*|녹음[가-힣]*|소리[가-힣]*|들려[가-힣]*|안들려[가-힣]*|화장실[가-힣]*|리포트[가-힣]*|일지[가-힣]*|숙제[가-힣]*|힘들[가-힣]*|하나둘셋?|반복[가-힣]*|속도|속도는|경사도|경사도는|레벨|레벨은|단계|거리|거리는|뛰었[가-힣]*|달렸[가-힣]*|걸었[가-힣]*|양쪽에|한쪽에|양쪽으로|열|점|끼[우웠워][가-힣]*|올[렸라][가-힣]*|포함[가-힣]*|사이|사이에|간격|간격으로|중간에|양손|양손에|양손으로|한손씩|손에|게|건|걸|거를|것은|것이|이건요|그건요|바꾼|바꿨[가-힣]*|바뀌[가-힣]*|바뀐|변경[가-힣]*|교체[가-힣]*|대체[가-힣]*|다음에|나중에|다음시간에?|시간에|하기로|하려고|하려다|하려던|할|했|했고|하고요|합니다만|제가|내가|저는|나는|우리가|저희가|회원이|회원님이|회원님은|회원님도|회원들도|선생님이|근데|그런데|그래서|그러니까|아까는|오늘은|이번에는?|이번엔|여기는?|여기서|전에|예전에|저번에|지난번에|늘|항상|매번|주로|거의|약간|조금|조금만|많이|그대로요|마무리로|마무리는|워밍업으로|웜업으로|본운동으로|정도로|왜|뭐|뭐야|아마|혹시|일단|우선|먼저|그다음|그다음에|다음|이제|지금|네요|요거|요건|저건|맞고|맞는데|틀렸고|맞긴|횟수랑|무게랑|세트랑|숫자|숫자는|숫자만|이름만|이름도|같아요?|같은데|같습니다|때|때는|때문에|빈|빼고는|제대로|잘|끝까지|완전히|쉬지|안하고|하면|하면서|하다가|하는데|했는데|했거든요?|해주[가-힣]*|해줘요?|해|됩니다|되|돼요?|됐[가-힣]*|시켰[가-힣]*|시키[가-힣]*|진행으로|운동으로|운동은|운동이|운동을|동작은|동작이|자세는|자세가|하는거|한거|한건|하던거|부른|부르는|불러[가-힣]*)$/;
+  var FX_MORE = /^(?:멈[추춰췄춘][가-힣]*|그만[가-힣]*|중단[가-힣]*|포기[가-힣]*|스[톱탑][했하][가-힣]*|한(?:다리|팔|발|쪽|무릎)씩|(?:이거|그거|저거|요거|거|이것|그것|저것|것|이건|그건|운동|동작|세트|숫자|무게|횟수|이름)(?:는|은|도|를|을|만|로|가|이|의|야|요)?|이따가?|아무튼|어쨌든|기억[가-힣]*|생각[가-힣]*|모르[가-힣]*|뭐더라|뭐였[가-힣]*|뭐라[가-힣]*|이걸|그걸|부르지|저번처럼|지난번처럼|저번이랑|지난번이랑|마이크[가-힣]*|녹음[가-힣]*|소리[가-힣]*|들려[가-힣]*|안들려[가-힣]*|화장실[가-힣]*|리포트[가-힣]*|일지[가-힣]*|숙제[가-힣]*|힘들[가-힣]*|하나둘셋?|반복[가-힣]*|속도|속도는|경사도|경사도는|레벨|레벨은|단계|거리|거리는|뛰었[가-힣]*|달렸[가-힣]*|걸었[가-힣]*|양쪽에|한쪽에|양쪽으로|열|점|끼[우웠워][가-힣]*|올[렸라][가-힣]*|포함[가-힣]*|사이|사이에|간격|간격으로|중간에|양손|양손에|양손으로|한손씩|손에|게|건|걸|거를|것은|것이|이건요|그건요|바꾼|바꿨[가-힣]*|바뀌[가-힣]*|바뀐|변경[가-힣]*|교체[가-힣]*|대체[가-힣]*|다음에|나중에|다음시간에?|시간에|하기로|하려고|하려다|하려던|할|했|했고|하고요|합니다만|제가|내가|저는|나는|우리가|저희가|회원이|회원님이|회원님은|회원님도|회원들도|선생님이|근데|그런데|그래서|그러니까|아까는|오늘은|이번에는?|이번엔|여기는?|여기서|전에|예전에|저번에|지난번에|늘|항상|매번|주로|거의|약간|조금|조금만|많이|그대로요|마무리로|마무리는|워밍업으로|웜업으로|본운동으로|정도로|왜|뭐|뭐야|아마|혹시|일단|우선|먼저|그다음|그다음에|다음|이제|지금|네요|요거|요건|저건|맞고|맞는데|틀렸고|맞긴|횟수랑|무게랑|세트랑|숫자|숫자는|숫자만|이름만|이름도|같아요?|같은데|같습니다|때|때는|때문에|빈|빼고는|제대로|잘|끝까지|완전히|쉬지|안하고|하면|하면서|하다가|하는데|했는데|했거든요?|해주[가-힣]*|해줘요?|해|됩니다|되|돼요?|됐[가-힣]*|시켰[가-힣]*|시키[가-힣]*|진행으로|운동으로|운동은|운동이|운동을|동작은|동작이|자세는|자세가|하는거|한거|한건|하던거|부른|부르는|불러[가-힣]*)$/;
   var FX_STAY = /(?:누워|누운|앉아|앉은|^서|일어서|엎드려|매달려|기대|올라|올라가|걸어|걸고|잡아|잡고|들어|들고|끼워|끼고|차고|^차|대고|^대|짚어|짚고|굽혀|벌려|모아|펴|구부려|숙여|돌려|꿇어|꿇고|세워|밟아|밟고|감아|묶어)서$/;
   var FX_MID = /^(?:자세|동작|포지션)(?:으로|로|에서)$|^(?:앤|앤드|플러스)$/, FX_WHY = /(?:다고|냐고|자고|라고|니까|으니|길래|지만|거든요?|때문에|탓에|보다|려고|려다|다가|더니|[는은던]데|[가-힣]서|[가-힣]면)$/;
   function fxPlain(t) { return FIX_TALK.test(t) || FIT_SKIP.test(t) || FX_MORE.test(t) || PLAIN_WORD.test(t); }
@@ -1951,6 +1979,10 @@
       for (var j = 1, w = cur.w; l === out.off && j < w.length; j++) if (exExact(w.slice(0, j).join(' ')) && exExact(w.slice(j).join(' '))) { out.on.push({ w: w.slice(0, j) }); w = w.slice(j); break; }
       l.push((l === out.off ? w : cur.w).join(' ')); cur = { w: [], raw: [] };
     }
+    function called(j) {   // 여기부터 운동을 부르는가
+      var y = false, w; for (; seq[j] && seq[j].k === 'x'; j++) { if (seq[j].junk || seq[j].dig) continue; w = fxWord(seq[j].t).w; if (FX_WHY.test(seq[j].t) && !FX_STAY.test(seq[j].t) && !fxKnown(seq[j].t)) return false; if (!fxTalk(seq[j].t) && !fxTalk(w) && (fxKnown(w) || exExact(w))) y = true; }
+      return y;
+    }
     seq.forEach(function (it, i) {
       var t = it.t, r, p = seq[i - 1], near = p && /^(?:w|r|t|n|sel|bare|num)$/.test(p.k);
       if (it.k === 'brk') { end(); if (it.b === 2) num = false; return; }
@@ -1959,14 +1991,16 @@
         if (it.dig) { cur.dig = true; return; }
         if (fxTalk(t)) { if (!FX_BARE.test(t) && !FX_MID.test(t) && !/^(?:자세|동작)/.test(t)) out.talk = true; if (/^(?:자세|동작|운동|포지션)$/.test(t) && cur.w.length) cur.tail = t; if (/^(?:잡|들|차|끼|대|놓)고$/.test(t)) hold(t); if (cur.w.length && FX_MID.test(t)) { cur.raw.push({ t: t, w: t, n: -1 }); (cur.mid = cur.mid || []).push([cur.w.length, t]); cur.to2 = (/^(?:자세|포지션)(?=으?로$)/.exec(t) || [''])[0]; } if (/^(?:바[꿔꾸꿉꿨]|고[쳐치칠]|변경|교체|수정)/.test(t)) { cur.chg = true; if (cur.to2) cur.tail = cur.to2; } if (/^맞[아는고습]/.test(t) && cur.w.length) cur.ok = true; if (/^(?:이야|야|예요|에요|입니다|거야|거예요|거에요|건데)$/.test(t)) end({ cop: true }); return; }
         if ((p && p.k === 't' && !p.end && FX_TEMPO.test(t)) || (/(?:고|며|면서|도록|게|다)$/.test(t) && !fxKnown(t) && !exExact(t) && !fxWord(t).cop)) { if (!hold(t)) out.talk = true; return; }
-        if (FX_WHY.test(t) && !FX_STAY.test(t) && !fxKnown(t) && !exExact(t)) { out.talk = true; r = fxWord(t); if (r.w !== t && fxKnown(r.w)) { add(t, r.w); end({ cop: true }); } else cur = { w: [], raw: [] }; return; }   // "허리 아프다고 하셔서": 까닭을 말한 토막에는 이름이 없다
+        if (FX_WHY.test(t) && !FX_STAY.test(t) && !fxKnown(t) && !exExact(t)) { out.talk = true; r = fxWord(t); if (r.w !== t && fxKnown(r.w)) { add(t, r.w); end({ cop: true }); } else { for (var h = cur.w.length; h > 0 && !out.hint; h--) out.hint = exExact(cur.w.slice(0, h).join(' ')); cur = { w: [], raw: [] }; } return; }   // "허리 아프다고 하셔서": 까닭을 말한 토막에는 이름이 없다
         r = fxWord(t); if (r.w !== t && fxTalk(r.w)) { if (cur.w.length && /^(?:자세|동작|운동|포지션)$/.test(r.w) && r.cop) cur.tail = r.w; if (r.cop) end({ cop: true }); return; } if (cur.wait && cur.w.length) cur.two = [cur.w.join(' ')]; cur.wait = !!r.two; add(t, r.w); wi = i; if (r.also) cur.also = true;
         if (r.obj) cur.obj = cur.w.length; if (r.to) { cur.to = true; if (cur.obj && cur.obj < cur.w.length) { out.off.push(cur.w.slice(0, cur.obj).join(' ')); cur.w = cur.w.slice(cur.obj); while (cur.raw[0].n !== cur.obj) cur.raw.shift(); cur.obj = 0; } }   // "스쿼트를 런지로 바꿔 줘"
         if (r.cop) end({ cop: true });
         return;
       }
+      if (it.k === 'neg' && it.hm) { if (called(i + 1)) { if (!cur.w.length && out.on.length) cur = out.on.pop(); if (cur.w.length) pop(out.off); } return; }
       if (it.k === 'neg') { if (near && it.b === 0 && !it.x) { cur.nb = true; end(); return; } pop(out.off); it.k = 'gone'; return; }
       if (it.k === 'exc') { if (near) return; pop(out.exc); it.k = 'gone'; return; }
+      if (it.k === 'not' && FX_SHORT.test(it.v)) { out.talk = true; return; }   // "다 못 채웠어"
       if (it.k === 'not' || it.k === 'del') {
         if (num && (near || !cur.w.length || ni > wi)) return;   // "레그 컬 마지막 세트는 못 했어": 이름이 아니라 세트를 두고 한 말이다
         if (it.k === 'del' && near) return;
@@ -2072,10 +2106,11 @@
     if (lit && !fxDeed(lit) && (best.mod ? /기$/.test(lit) && fxNoun(lit) : gymWord(lit) || fxNoun(lit) || !said.talk) && lk !== ck && lk !== L.nameKey(res.name || '-') && !exExact(lit) && !hasPerson(lit, o.people || [])) { lk = nameOf(lit) || {}; res.lit = { n: lit, p: lk.part || card.part || '기타', u: lk.u || 'rep' }; }
     // ---- 숫자 ----
     if (num.any) { res.hard = num.hard; res.few = num.few; if (num.sets) { res.sets = num.sets; res.unit = num.unit; res.full = num.full; } }
+    if (said.hint && !res.name && !res.names.length) res.names = names([said.hint]);   // "고블릿 스쿼트 무릎이 아파서 두 세트만"
     // ---- 하지 않았다 · 이름이 틀렸다 ----
     if (!res.name && !num.any) {
       if (said.not.length && !res.say) res.no = said.not.some(function (w) { var c = w && look({ w: w.split(' ') }); return !w || same(w) || !!(c && !c.mod && (c.same || (c.sure || { n: '' }).n === card.name)); });
-      else if (said.off.length && !res.say) { res.off = true; res.names = names(L.fitNames([card.name || '', (card.ai && card.ai.said) || ''].join(' '), o2)); }
+      else if (said.off.length && !res.say && !(best && best.same)) { res.off = true; res.names = names(L.fitNames([card.name || '', (card.ai && card.ai.said) || ''].join(' '), o2)); }
     }
     return res;
   };

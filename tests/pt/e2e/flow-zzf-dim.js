@@ -6,7 +6,8 @@ const D = require('./data');
 const tab = require('./safari-tab');
 require('./lib').flow('zzf-dim', '사파리로 하는 수업: 어두운 화면과 끊긴 녹음', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, push = (op) => t.requests('pt-push').filter((r) => !op || r.op === op), last = (op) => (push(op).slice(-1)[0] || {}).push || {};
-  t.script.push = 2; t.script.far = 0; t.script.organize = [{ json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }]; t.script.sttDefault = { text: '' };
+  t.script.push = 2; t.script.far = 0; t.script.organize = [{ json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }];
+  t.script.sttDefault = { text: '무릎은 발끝 방향으로 두고 천천히 내려가겠습니다.' }; t.secrets.texts = [t.script.sttDefault.text];   // 빈 글이면 "알아들은 말이 없습니다" 경고가 아무 때나 와서 어두운 화면을 걷는다
   await tab.install(t);
   await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.2' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at)] });
 
