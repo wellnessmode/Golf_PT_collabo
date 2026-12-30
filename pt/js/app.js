@@ -484,6 +484,7 @@
       fld('목표', '<input id="mf-goal" type="text" maxlength="60" placeholder="예: 체지방 감량, 하체 근력" value="' + esc(m ? m.goal : '') + '">') +
       fld('주의사항 (운동할 때 조심할 점)', '<textarea id="mf-caution" rows="2" placeholder="예: 오른쪽 무릎이 깊게 굽힐 때 불편함">' + esc(m ? m.caution : '') + '</textarea>') +
       fld('연락처 (선택)', '<input id="mf-phone" type="tel" maxlength="20" autocomplete="off" value="' + esc(m ? m.phone : '') + '">') +
+      (m && m.ibPhone ? fld('인바디에 넣는 번호 (연락처와 다를 때)', '<input id="mf-ibph" type="tel" maxlength="20" autocomplete="off" value="' + esc(m.ibPhone) + '">') : '') +
       fld('메모 (선택)', '<input id="mf-memo" type="text" maxlength="80" value="' + esc(m ? m.memo : '') + '">') +
       (NG.CRM && NG.CRM.on() ? fld('CRM 회원번호 (선택)', '<input id="mf-crm" type="text" maxlength="40" autocomplete="off" placeholder="CRM에 있는 회원번호" value="' + esc(m ? m.crmId || '' : '') + '">') : '') +
       '<p class="hint">주의사항은 수업 화면에 항상 보입니다. 건강 관련 내용 기록에 동의한 회원만 AI가 다음 수업 계획을 만들 때 참고합니다.</p>';
@@ -491,13 +492,14 @@
   };
   // 회원 정보 창에서 저장하지 않은 것이 있는지('횟수 고치기'로 옮겨 가면 이 창의 글이 사라진다)
   function mfDirty(m) {
-    return [['mf-name', 'name'], ['mf-goal', 'goal'], ['mf-caution', 'caution'], ['mf-phone', 'phone'], ['mf-memo', 'memo'], ['mf-crm', 'crmId']].some(function (f) { return $(f[0]) && val(f[0]) !== String(m[f[1]] || '').trim(); });
+    return [['mf-name', 'name'], ['mf-goal', 'goal'], ['mf-caution', 'caution'], ['mf-phone', 'phone'], ['mf-ibph', 'ibPhone'], ['mf-memo', 'memo'], ['mf-crm', 'crmId']].some(function (f) { return $(f[0]) && val(f[0]) !== String(m[f[1]] || '').trim(); });
   }
   A.packPreset = function (el) { var i = $('mf-pack') || $('lf-qty'); if (i) i.value = el.getAttribute('data-v'); };
   A.memberSave = function (el) {
     var id = el.getAttribute('data-id'), name = val('mf-name');
     if (!name) { toast('이름을 입력하세요.', 'warn'); return; }
     var d = { name: name, goal: val('mf-goal'), caution: val('mf-caution'), phone: val('mf-phone'), memo: val('mf-memo') };
+    if ($('mf-ibph')) d.ibPhone = val('mf-ibph');
     if ($('mf-crm')) {
       var cid = val('mf-crm');
       if (cid && !NG.CRM.ID_RE.test(cid)) { toast('CRM 회원번호는 영문·숫자·-·_ 40자 이내로 넣으세요.', 'warn'); return; }
@@ -507,7 +509,7 @@
       var m = M.member(id); if (!m) return;
       var crmChanged = 'crmId' in d && (m.crmId || '') !== d.crmId;
       Object.assign(m, d); if (crmChanged) delete m.crm;
-      M.putMember(m); closeSheet(); toast('저장했습니다.'); render(true);
+      M.putMember(m); closeSheet(); toast('저장했습니다.' + ibLink(m)); render(true);
       if (crmChanged && d.crmId) crmPull(m.id, true);
     } else {
       var q = Math.max(0, Math.min(500, parseInt(val('mf-pack'), 10) || 0)), dn = Math.max(0, parseInt(val('mf-done'), 10) || 0);
@@ -515,7 +517,7 @@
       if (dn > q) { toast('이미 진행한 횟수가 등록 횟수(' + q + '회)보다 많습니다.', 'warn'); return; }
       var nm = M.addMember(d, q, dn);
       if (q) NG.Cnt.log('reg', nm, { to: { t: q, u: dn } });
-      closeSheet(); toast(name + ' 회원을 추가했습니다.'); go('#/member/' + nm.id);
+      closeSheet(); toast(name + ' 회원을 추가했습니다.' + ibLink(nm)); go('#/member/' + nm.id);
     }
   };
   // 지운 뒤 알림. 인터넷이 없어 저장 서버의 것을 나중에 지우게 되면 그대로 말한다.
@@ -756,8 +758,25 @@
 
   // ---------- 지점 인바디 PC 받기 ----------
   function ibRefresh() { if ((cur.name === 'home' || cur.name === 'settings' || cur.name === 'member' || cur.name === 'members') && !sheetOpen && !typing()) render(true); }
-  function ibDoneText(r) {
-    return (r.made ? ' 인바디 회원 ' + r.made + '명을 새로 등록했습니다.' : '') + (r.added ? ' 측정 ' + r.added + '건을 회원 기록에 넣었습니다.' : '');
+  // 저절로 한 일 가운데 알릴 것(more = 넣은 측정 수까지): 새로 등록한 사람, 이름으로 찾은 회원, 번호가 같아 기존 회원과 합친 사람
+  function ibDoneText(r, more) {
+    var l = r.named || [], nm = l.slice(0, 3).map(function (m) { return m.name; }).join(', '), jn = (r.joined || []).filter(function (x) { return !l.some(function (m) { return m.id === x.id; }); }).length;
+    return (more && r.added ? ' 인바디 ' + r.added + '건을 넣었습니다.' : '') + (r.made ? ' ' + r.made + '명은 회원에 없어 새로 등록했습니다.' : '') +
+      (l.length ? ' 이름으로 찾아 넣은 회원: ' + nm + (l.length > 3 ? ' 외 ' + (l.length - 3) + '명' : '') + '.' : '') + (jn ? ' 따로 등록돼 있던 ' + jn + '명을 기존 회원과 합쳤습니다.' : '');
+  }
+  // 보고 있던 사람이 이미 있는 회원과 합쳐졌으면 그 회원 화면으로 바꾼다(다음에 그릴 때)
+  function ibMoved(r) {
+    var j = ((r && r.joined) || []).filter(function (x) { return x.from === cur.id; })[0];
+    if (j && cur.name === 'member') try { g.history.replaceState(null, '', '#/member/' + j.id); } catch (e) { }
+    return j;
+  }
+  // 이름이나 연락처를 적은 뒤: 따로 등록돼 있던 같은 사람의 인바디를 합치고, 받아 둔 측정을 넣는다. 돌려주는 것 = 알림에 덧붙일 말
+  function ibLink(m) {
+    if (!NG.IB) return '';
+    var n = M.inbodyOf(m.id).length, j = ibMoved(NG.IB.again());
+    if (j) return ' ' + j.name + ' 회원이 이미 있어 하나로 합쳤습니다.';
+    n = M.inbodyOf(m.id).length - n;
+    return n > 0 ? ' 인바디 ' + n + '건을 이 회원에게 넣었습니다.' : '';
   }
   A.ibAdd = async function (el) {
     var code = val('ib-code'); if (!code) { toast('NGIB1. 로 시작하는 연결 코드를 붙여 넣으세요.', 'warn'); return; }
@@ -765,7 +784,7 @@
     var r;
     try { r = await NG.IB.add(code); } finally { if (el) el.disabled = false; }
     if (!r.ok) { toast(r.why, 'warn', 5000); return; }
-    toast((r.read ? '연결했습니다.' + ibDoneText(r) : '연결했지만 아직 받지 못했습니다. 아래 상태를 확인하세요.') + (r.shared ? ' 로그인한 다른 폰에도 저절로 연결됩니다.' : ''), r.read ? '' : 'warn', 6000);
+    toast((r.read ? '연결했습니다.' + ibDoneText(r, true) : '연결했지만 아직 받지 못했습니다. 아래 상태를 확인하세요.') + (r.shared ? ' 로그인한 다른 폰에도 저절로 연결됩니다.' : ''), r.read ? '' : 'warn', 6000);
     render(true);
   };
   A.ibOff = function (el) {
@@ -776,7 +795,8 @@
   };
   A.ibFetch = async function () {
     var r = await NG.IB.fetch(true);
-    toast(r.ok ? (r.added ? ibDoneText(r).trim() : '새로 넣을 측정이 없습니다.') : '받지 못한 지점이 있습니다. 설정의 상태를 확인하세요.', r.ok ? '' : 'warn', 4000);
+    var w = NG.IB.count();
+    toast(r.ok ? (ibDoneText(r, true) + (w ? ' 오늘 화면의 인바디 대기함에 ' + w + '건이 있습니다.' : '')).trim() || '새로 넣을 측정이 없습니다.' : '받지 못한 지점이 있습니다. 설정의 상태를 확인하세요.', r.ok ? '' : 'warn', 4000);
     render(true);
   };
   A.ibHide = function (el) { NG.IB.dismiss(el.getAttribute('data-v')); toast('숨겼습니다.'); render(true); };
@@ -787,23 +807,62 @@
     openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">넣을 회원을 고르거나, 회원으로 새로 등록합니다.</p><button class="btn tonal wide" data-act="ibReg" data-v="' + esc(k) + '">' + esc(who) + ' 회원으로 새로 등록</button>' + pickList('ibAssign'), '', { full: true });
   };
   A.ibAssign = function (el) {
-    var mid = el.getAttribute('data-id'), m = M.member(mid), k = ui.ibK; if (!m || !k) return;
-    ibPut(k, m);
+    var m = M.member(el.getAttribute('data-id')), k = ui.ibK, it = k && NG.IB.item(k); if (!m || !it) return;
+    return ibSure(it.who && it.who.name, m, function () {
+      closeSheet();
+      var r = NG.IB.assign(k, m.id);
+      if (!r.ok) { toast(r.why, 'warn'); return; }
+      toast(m.name + ' 회원에게 넣었습니다.' + (r.tel ? ' 연락처도 채웠습니다.' : '')); render(true);
+    });
   };
   A.ibReg = function (el) {
-    var r = NG.IB.register(el.getAttribute('data-v'));
     closeSheet();
+    var r = NG.IB.register(el.getAttribute('data-v'));
     if (!r.ok) { toast(r.why, 'warn'); return; }
     toast(r.member.name + ' 회원으로 등록하고 인바디를 넣었습니다.'); render(true);
   };
-  function ibPut(k, m) {
-    var it = NG.IB.item(k), r = NG.IB.assign(k, m.id);
+  // 인바디에 적힌 이름과 다른 회원을 골랐으면 한 번 더 묻는다: 그 번호로 재는 것이 앞으로도 그 회원에게 들어간다
+  function ibSure(nm, m, fn) {
+    if (!NG.IB.other(nm, m)) return fn();
+    confirmSheet('이름이 다릅니다', '인바디에 적힌 이름은 ' + nm + '입니다. ' + m.name + ' 회원에게 넣으면 앞으로 같은 번호로 재는 인바디도 이 회원에게 들어갑니다.', '넣기', fn);
+  }
+  // 이름이 같아 저절로 넣은 것이 다른 사람의 것일 때
+  A.ibNo = function (el) {
+    var m = M.member(el.getAttribute('data-id')), q = m && m.ibNm; if (!q) return;
+    ui.ibM = m.id;
+    openSheet('ibno', '누구의 인바디입니까', '<p class="sub">' + esc('번호 끝자리가 ' + q.p.slice(-4) + '인 인바디를 ' + m.name + ' 회원에게서 빼고 고른 회원에게 옮깁니다. 앞으로 이 번호로 재는 인바디도 그쪽에 들어갑니다.') + '</p>' +
+      '<button class="btn tonal wide" data-act="ibNoNew">새 사람으로 따로 두기</button>' + pickList('ibNoTo'), '', { full: true });
+  };
+  A.ibNoNew = function () { return ibSplit(null); };
+  A.ibNoTo = function (el) {
+    var a = M.member(ui.ibM), m = M.member(el.getAttribute('data-id')); if (!m || !a || !a.ibNm) return;
+    return ibSure(a.ibNm.nm, m, function () { ibSplit(m); });
+  };
+  function ibSplit(m) {
     closeSheet();
+    var r = NG.IB.split(ui.ibM, m && m.id);
     if (!r.ok) { toast(r.why, 'warn'); return; }
-    var ph = it && it.who && it.who.phone ? String(it.who.phone).replace(/\D/g, '') : '';
-    if (!m.phone && /^01\d{8,9}$/.test(ph)) { m.phone = ph; M.putMember(m); toast(m.name + ' 회원에게 넣었습니다. 회원 번호도 채웠습니다.'); }
-    else toast(m.name + ' 회원에게 넣었습니다.');
-    render(true);
+    toast(m ? m.name + ' 회원에게 옮겼습니다.' : '인바디 등록 폴더에 따로 두었습니다.'); render(true);
+  }
+  // 인바디로 등록만 된 사람을 이미 있는 회원에게: 그 사람 화면의 '기존 회원에게 옮기기', 이름이 같은 회원 화면의 '이 회원에게 넣기'
+  A.ibJoin = function (el) {
+    var x = M.member(el.getAttribute('data-id')); if (!x) return;
+    ui.ibM = x.id;
+    openSheet('ibjoin', x.name + ' 인바디를 넣을 회원', '<p class="sub">고른 회원에게 인바디를 옮기고 인바디 등록 폴더에서는 없앱니다. 앞으로 같은 번호로 재는 인바디도 그 회원에게 들어갑니다.</p>' + pickList('ibJoinTo'), '', { full: true });
+  };
+  A.ibJoinTo = function (el) {
+    var x = M.member(ui.ibM), m = M.member(el.getAttribute('data-id')); if (!x || !m) return;
+    if (x === m) { toast('같은 사람입니다. 다른 회원을 고르세요.', 'warn'); return; }
+    return ibSure(x.name, m, function () { ibMerge(x, m); });
+  };
+  A.ibTwin = function (el) { var x = M.member(el.getAttribute('data-v')), m = M.member(el.getAttribute('data-id')); if (x && m) ibMerge(x, m); };
+  A.ibApart = function (el) { NG.IB.apart(el.getAttribute('data-v')); toast('다른 사람으로 두었습니다. 인바디 등록 폴더에 그대로 있습니다.'); render(true); };
+  function ibMerge(x, m) {
+    closeSheet();
+    var r = NG.IB.merge(x.id, m.id);
+    if (!r.ok) { toast(r.why, 'warn'); return; }
+    ibMoved({ joined: [{ from: x.id, id: m.id }] });
+    toast(m.name + ' 회원에게 인바디 ' + r.n + '건을 넣었습니다.'); render(true);
   }
   // 동의
   A.csSave = function (el) {
@@ -5826,9 +5885,12 @@
     NG.Live.onChange = function () { if (cur.name === 'review' && (sheetOpen || typing())) ui.staleReview = true; else if ((cur.name === 'member' || cur.name === 'review') && !typing()) render(true); };
     NG.Live.sweep().catch(function () { });   // 저장 서버에서 아직 못 지운 운동일지·사진·영상을 이어서 지운다
     NG.CRM.onChange = function () { if (cur.name === 'settings' && !sheetOpen && !typing()) render(true); };
+    // 창이 열려 있거나 그 사람의 동의서를 받는 중이면 다른 회원과 합치지 않는다: 쓰던 사람이 사라진다
+    NG.IB.hold = function (id) { return !!sheetOpen || (cur.id === id && cur.name !== 'member'); };
     NG.IB.onChange = function (r) {
-      if (r && r.made && !sheetOpen) toast('인바디 회원 ' + r.made + '명을 새로 등록했습니다.', '', 4000);
-      if (r && (r.added || cur.name === 'settings' || cur.name === 'home' || cur.name === 'members')) ibRefresh();
+      var j = ibMoved(r), t = r ? ibDoneText(r).trim() : '';
+      if (t && !sheetOpen) toast(t, '', 5000);
+      if (r && (j || r.added || cur.name === 'settings' || cur.name === 'home' || cur.name === 'members')) ibRefresh();
     };
     // 설정 화면에서 앱을 새로 열면 첫 그림에는 저장해 둔 연결 값이 아직 없다. 읽고 나면 다시 그린다
     // (CRM 주소만 저장해 둔 때도: 빈칸으로 두면 열쇠만 적어 저장할 때 먼저 저장한 주소가 지워진다)
@@ -5854,6 +5916,6 @@
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput, noWhy: noWhy,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
     prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed, kpTick: kpTick, kp: function () { return kp; } };
-  NG.F = NG.F || {}; NG.F.app = '2.2.3';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
+  NG.F = NG.F || {}; NG.F.app = '2.2.4';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);
