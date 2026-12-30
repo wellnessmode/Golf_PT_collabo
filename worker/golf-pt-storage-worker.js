@@ -2865,14 +2865,20 @@ async function handlePtJob(request, env, ctx, url, L) {
   if (raw === null) { L.e = 'too-large'; return json({ error: 'body too large (600KB max)' }, 413); }
   const b = objOf(new TextDecoder().decode(raw)), out = b && ptModels(env).indexOf(b.model) !== -1 ? v2Build(env, { ...b, stream: true }) : null;
   if (!out || v2AppOf(out.system) !== 'pt') { L.e = 'content'; return json({ error: 'bad request' }, 400); }   // 수업 일지 정리만 맡는다
-  const type = { httpMetadata: { contentType: 'application/json' } };
   const on = env.BUCKET.head(PTJ_ON).catch(function () { return null; });
   await env.BUCKET.delete(PTJ_DIR + 'a/' + name);   // 같은 표식으로 다시 맡겼다: 앞의 답은 쓰지 않는다
-  await env.BUCKET.put(PTJ_DIR + 'q/' + name, JSON.stringify(out), type);
-  await env.BUCKET.put(wait, JSON.stringify({ st: 'wait', at: now, beat: now, n: 0, fb: AI_V2[out.model].fb ? 1 : 0 }), type);   // 물을 글이 들어간 다음에 적는다: Cron 은 이것을 보고 시작한다
+  await jobPut(env, PTJ_DIR + 'q/' + name, out);
+  await jobPut(env, wait, { st: 'wait', at: now, beat: now, n: 0, fb: AI_V2[out.model].fb ? 1 : 0 });   // 물을 글이 들어간 다음에 적는다: Cron 은 이것을 보고 시작한다
   after(ctx, jobClean(env));
   const o = await on;
   return json({ ok: true, on: !!(o && now - new Date(o.uploaded).getTime() < 2 * PTJ_ON_MS) }, 200);
+}
+// 고른 모델이 곧바로 붐빈다고 답하면 앱이 1초도 안 되어 다른 모델로 다시 맡긴다. R2 는 같은 키를 1초에 한 번만 받으므로 조금 쉬고 다시 쓴다
+async function jobPut(env, key, val) {
+  for (let i = 0; ; i++) {
+    try { return await env.BUCKET.put(key, JSON.stringify(val), { httpMetadata: { contentType: 'application/json' } }); } catch (e) { if (i >= 3) throw e; }
+    await new Promise(function (res) { setTimeout(res, 400 * (i + 1)); });
+  }
 }
 function jobDrop(env, name, all) { return env.BUCKET.delete(['w/', 'q/'].concat(all ? ['a/'] : []).map(function (d) { return PTJ_DIR + d + name; })); }
 // 1분마다: 기다리는 것이 없으면 목록 한 번으로 끝난다
@@ -2894,7 +2900,7 @@ async function jobRun(env, name) {
   const mine = { ...j, st: 'run', run: now, n: j.n + 1 };
   if (!(await env.BUCKET.put(key, JSON.stringify(mine), { httpMetadata: type, onlyIf: { etagMatches: r.o.etag } }))) return;
   const q = await env.BUCKET.get(PTJ_DIR + 'q/' + name), body = q ? await q.text() : '', log = { t: '', route: 'pt-job', op: 'run', u: PT_USERS[Number(name.split('-')[0])] || '', n: mine.n };
-  let st = 0, ok = false, no = !body || !env.ANTHROPIC_API_KEY;
+  let st = 0, ok = false, buf = null, no = !body || !env.ANTHROPIC_API_KEY;
   if (!no && (await takeDaily(env, null, 'ai-pt', capOf(env.PT_AI_DAILY_CAP, 600))).ok) {
     try {
       const ask = function (fb) { return v2Post(env, body, fb, { signal: AbortSignal.timeout(PTJ_ASK_MS) }); };
@@ -2902,11 +2908,8 @@ async function jobRun(env, name) {
       if (j.fb === 1 && up.status === 400) up = await ask(false);
       st = up.status;
       if (up.ok) {
-        const buf = await up.arrayBuffer();   // 조각을 만지지 않고 한 번에 받는다
-        // 끝까지 온 답만 맡아 둔다. 그사이 폰이 돌아와 스스로 끝냈으면(지웠으면) 남기지 않는다
-        ok = /"message_stop"/.test(new TextDecoder().decode(buf.slice(-600)));
-        const left = ok ? (await ptReadJson(env, key)).j : null;
-        if (left && left.run === now) await env.BUCKET.put(PTJ_DIR + 'a/' + name, buf, { httpMetadata: { contentType: 'text/event-stream' } });
+        buf = await up.arrayBuffer();   // 조각을 만지지 않고 한 번에 받는다
+        ok = /"message_stop"/.test(new TextDecoder().decode(buf.slice(-600)));   // 끝까지 온 답만 맡아 둔다
       } else {
         const text = await up.text();
         no = st < 500 && st !== 429 && st !== 408;   // 다시 물어도 같다. 까닭은 돌아온 폰이 스스로 물어 화면에 적는다
@@ -2915,8 +2918,12 @@ async function jobRun(env, name) {
     } catch (e) { log.e = String((e && e.name) || 'Error'); }
   }
   console.log(JSON.stringify({ ...log, t: new Date().toISOString(), st: st, ok: ok, ms: Date.now() - now }));
-  if (ok || no) return jobDrop(env, name);
-  await ptcEdit(env, key, function (x) { return x && x.st === 'run' && x.run === now ? { ...x, st: 'wait' } : null; });   // 다음 1분에 다시
+  if (!ok && !no) return ptcEdit(env, key, function (x) { return x && x.st === 'run' && x.run === now ? { ...x, st: 'wait' } : null; });   // 다음 1분에 다시
+  // 그사이 폰이 돌아와 스스로 끝냈으면(지웠으면) 답을 남기지 않고, 새로 맡겼으면 그것을 건드리지 않는다
+  const left = (await ptReadJson(env, key)).j;
+  if (!left || left.run !== now) return;
+  if (ok) await env.BUCKET.put(PTJ_DIR + 'a/' + name, buf, { httpMetadata: { contentType: 'text/event-stream' } });
+  return jobDrop(env, name);
 }
 // 받아 가지 않은 답과 남은 것 지우기: 많아야 여섯 시간에 한 번
 async function jobClean(env) {

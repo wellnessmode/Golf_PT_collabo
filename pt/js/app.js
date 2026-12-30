@@ -1548,6 +1548,7 @@
     var l = s.mics || (s.mics = []);
     if (l.indexOf(lab) < 0 && l.length < 5) l.push(lab);
     if (Rec.fellBack()) s.micFell = true;
+    if (has(Rec, 'seen') && Rec.seen()) s.micIns = Rec.seen();   // 고른 마이크가 없던 동안 폰이 보여 준 마이크 수: 수신기가 꽂혀 있었는지 나중에 알 수 있다
     if (S.set.micLabel) s.micWant = String(S.set.micLabel).slice(0, 60);
   }
   // 녹음을 끄기 직전에: 어떤 입력을 어떤 설정으로 받았는지 수업에 남긴다(검토 화면의 녹음·받아쓰기 칸에 보인다)
@@ -1595,7 +1596,7 @@
   }
   function recAlert(kind) {
     var msg = '', alarm = true, rs = ui.recSid ? M.session(ui.recSid) : null;
-    if (kind === 'fell' || kind === 'changed' || kind === 'micback' || kind === 'extmic') { if (rs) { noteMic(rs); M.touchSession(rs); } if (sheetOpen === 'mic') micList(); }
+    if (kind === 'fell' || kind === 'other' || kind === 'changed' || kind === 'micback' || kind === 'extmic') { if (rs) { noteMic(rs); M.touchSession(rs); } if (sheetOpen === 'mic') micList(); }
     if (kind === 'empty' || kind === 'meter' || kind === 'dead' || kind === 'needtap' || kind === 'firstempty' || kind === 'lostseg') { if (rs) { rs.recIssue = (rs.recIssue || 0) + 1; M.touchSession(rs); } }
     if (REC_WARN[kind]) {
       ui.recWarn = { kind: kind, at: Date.now(), msg: REC_WARN[kind] };
@@ -1613,6 +1614,7 @@
     else if (kind === 'lostseg') msg = '방금 구간이 녹음되지 않아 마이크를 다시 잡았습니다. 막대가 움직이는지 확인하세요.';
     else if (kind === 'firstempty') msg = '첫 받아쓰기에서 알아들은 말이 없습니다. 마이크 위치와 음악 소리를 확인하세요.';
     else if (kind === 'fell') msg = '고른 마이크(' + (S.set.micLabel || '무선 마이크') + ')를 찾지 못해 폰 마이크로 녹음합니다. 수신기가 꽂혀 있는지 확인하세요.';
+    else if (kind === 'other') msg = '고른 마이크(' + (S.set.micLabel || '무선 마이크') + ')를 찾지 못해 꽂혀 있는 다른 마이크(' + (Rec.label() || '이름 없음') + ')로 녹음합니다.';
     else if (kind === 'changed') msg = '녹음 입력이 바뀌었습니다: ' + (Rec.label() || '폰 마이크') + '. 무선 마이크 수신기가 빠지지 않았는지 확인하세요.';
     else if (kind === 'silent') msg = '3분 넘게 소리가 들어오지 않습니다. 마이크 전원과 음소거를 확인하세요.';
     else if (kind === 'empty') msg = '받아쓴 글이 두 구간 연달아 거의 비었습니다. ' + (has(Rec, 'reset') ? '마이크를 다시 잡았습니다. ' : '') + '말할 때 막대가 움직이지 않으면 녹음 끄기→켜기, 그래도 안 되면 앱을 닫았다 다시 여세요.';
@@ -1922,9 +1924,8 @@
     });
   }
   function holdTick() {
-    var on = holding();
-    if (on) { if (holdNeed()) ui.holdN = 0; else if ((ui.holdN = (ui.holdN || 0) + 1) >= 3) { Rec.release(); on = false; } }
-    if (!on) ui.holdN = 0;
+    var on = holding(), open = on || (!Nat && has(Rec, 'held') && Rec.held(true));   // open: 전화가 가져가 소리가 없는 것까지. 할 일이 끝나면 그것도 닫는다
+    if (!open || holdNeed()) ui.holdN = 0; else if ((ui.holdN = (ui.holdN || 0) + 1) >= 3) { Rec.release(); on = false; ui.holdN = 0; }
     if (!!ui.held !== on) { ui.held = on; if (cur.name === 'review' && M.session(cur.id)) aiCard(M.session(cur.id)); }   // 카드에 적어 둔 "나가도 됩니다"를 지금에 맞춘다
   }
   function tick() {
@@ -2755,14 +2756,16 @@
     }, 1000 * AI_GAP[busy ? 'busy' : 'net'][Math.max(1, Math.min(4, n)) - 1]);
   }
   // 정리를 저장 서버에도 맡겨 둔다: 앱을 나가 소식이 끊기면 서버가 이어서 묻고, 다시 열면 그 답을 받는다(ai.js 의 jobPost). 보낼 내용이 앞서 맡긴 것과 같으면(old) 그 답부터 찾는다.
+  // 맡긴 일의 이름에는 내용의 표식(h)이 들어간다: 인터넷이 끊긴 사이에 말로 정리하기나 메모를 더했으면, 서버가 예전 글로 만든 답이 새 내용의 답으로 들어오지 않는다
   // 받아쓴 글을 잠시 서버에 두는 일이라 일지 확인 기록과 같은 동의(6판)를 받은 수업에서만 한다. cp = 서버가 알린 기능
   function jobOf(s, input, cp, tk) {
     if (!has(AI, 'jobV') || !(cp && cp.at)) return null;   // 어떤 서버인지 모른다: 앞서 맡긴 것은 그대로 둔다
     if (!AI.jobV() || !M.lookOk(M.member(s.memberId), s)) { M.dropJob(s); return null; }
     var sid = s.id, h = U.hash(JSON.stringify([input.segments, input.recap, input.manual_entries, input.memos, input.rejected])), old = s.job === h;
+    if (!old) M.dropJob(s);   // 그사이 내용이 달라졌다: 예전 내용으로 맡긴 것의 답은 쓰지 않는다
     s.job = h; M.putSession(s);
     return {
-      id: sid, old: old,
+      id: sid + '-' + h, old: old,
       gone: function () { var x = M.session(sid); return !x || x.status !== 'draft' || ui.orgBusy[sid] !== tk || !recOk(M.member(x.memberId)); },
       tell: function (on) { ui.jobOn[sid] = on; var x = M.session(sid); if (x && cur.name === 'review' && cur.id === sid) aiCard(x); }
     };
@@ -2797,7 +2800,7 @@
       ok = true;
     } catch (e) {
       s = M.session(sid);
-      if (s && s.status === 'draft' && ui.orgBusy[sid] === tk) {
+      if (s && s.status === 'draft' && ui.orgBusy[sid] === tk && !noAi(s)) {   // 기다리는 사이에 동의를 거두었으면 실패가 아니다
         // 다시 하면 될 일(e.net · e.busy)만 저절로 다시 한다. 답은 받았는데 앱이 넣다가 난 오류까지 되풀이하면 같은 값만 여러 번 든다
         s.aiErr = (e && e.message) || 'AI 호출 실패'; delete s.aiBusy;
         if (e && !e.budget && (e.net || e.busy)) {
@@ -5033,7 +5036,7 @@
       (wait ? '<p class="hint">' + esc(wait) + '</p>' : '') +
       (ui.micErr ? '<p class="hint warn-t">' + esc(ui.micErr) + '</p>' : '') +
       '<div class="rows">' + micRows(list) + '</div>' +
-      '<p class="rec-in"><span class="rec-in-t">지금 들어오는 입력: ' + esc(lab || '없음') + (Rec.fellBack() ? ' (고른 마이크를 찾지 못해 폰 마이크)' : '') + '</span><span class="lv big" title="들어오는 소리 크기"><i id="mic-lv"></i></span></p>' +
+      '<p class="rec-in"><span class="rec-in-t">지금 들어오는 입력: ' + esc(lab || '없음') + (Rec.fellBack() ? ' (고른 마이크를 찾지 못해 폰 마이크)' : has(Rec, 'missed') && Rec.missed() ? ' (고른 마이크를 찾지 못해 다른 마이크)' : '') + '</span><span class="lv big" title="들어오는 소리 크기"><i id="mic-lv"></i></span></p>' +
       '<p class="hint">마이크에 대고 말하면 주황 막대가 움직여야 합니다. 막대가 움직이지 않으면 송신기 전원, 음소거, 수신기 연결을 확인하세요.</p>' +
       '<div class="btn-col"><button class="btn tonal" data-act="micCheck"' + (on ? ' disabled' : '') + '>녹음 품질 점검(8초)</button>' +
       '<button class="btn ghost" data-act="micTest"' + (on ? ' disabled' : '') + '>3초 녹음해서 듣기</button></div>' +

@@ -31,7 +31,7 @@ const line = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u
 
 const clock = (n, s) => kst((n.startAt || 0) + s * 1000, 11, 16);
 const goneText = (v) => { const w = String(v || '').split(' '); return (w[0] === 'dark' ? '화면이 꺼졌거나 다른 앱을 보는 동안' : '화면이 켜진 채') + (w.indexOf('took') > 0 ? ', 다른 창이 이어받음' : w.indexOf('out') > 0 ? ', 새로 읽거나 다른 곳으로 감' : ', 아무 말 없이 닫힘'); };
-const EV = { start: '녹음 켬', hidden: '화면 안 보임(꺼짐·다른 앱)', visible: '화면 다시 보임', mute: '소리 막힘', unmute: '소리 돌아옴', ended: '마이크 끝남', 'reacq-ok': '마이크 다시 잡음', 'reacq-fail': '마이크 못 잡음', needtap: '눌러야 이어짐', dead: '소리 없음', extmic: '무선 마이크로 바꿈', wd: '녹음기 안 멈춤', stop: '녹음 끔', gone: '화면 사라짐' };
+const EV = { start: '녹음 켬', hidden: '화면 안 보임(꺼짐·다른 앱)', visible: '화면 다시 보임', mute: '소리 막힘', unmute: '소리 돌아옴', ended: '마이크 끝남', 'reacq-ok': '마이크 다시 잡음', 'reacq-fail': '마이크 못 잡음', needtap: '눌러야 이어짐', dead: '소리 없음', extmic: '무선 마이크로 바꿈', seek: '고른 마이크가 보여 다시 잡아 봄', wd: '녹음기 안 멈춤', stop: '녹음 끔', gone: '화면 사라짐' };
 // ---------- 눈여겨볼 점 ----------
 // 기록 하나에서 사람이 볼 만한 것을 골라낸다. 앞의 것은 녹음과 받아쓰기, 뒤의 것은 일지
 export function signs(r) {
@@ -50,7 +50,7 @@ export function signs(r) {
   const bare = snd.filter((x) => mai(x.eng) && !x.words);
   add(bare.length, '운동 이름 목록 없이 받아쓴 구간 ' + bare.length);
   const used = r.mic || [];
-  add(n.micFell, '수업 중에 마이크가 바뀜(' + used.join(' → ') + ')');
+  add(n.micFell, (used.length > 1 ? '수업 중에 마이크가 바뀜(' + used.join(' → ') + ')' : '고른 마이크(' + (r.want || '모름') + ')를 찾지 못해 수업 내내 ' + (used[0] || '폰 마이크') + '(으)로 녹음') + (r.ins ? ' · 그동안 폰에 보인 바깥 마이크 ' + r.ins[1] + '개' + (r.ins[2] ? '(고른 것도 보였음)' : '') : ''));
   add(!n.micFell && r.want && used.length && used.indexOf(r.want) < 0, '고른 마이크(' + r.want + ')가 아니라 ' + used.join(', ') + '(으)로 녹음');
   const low = snd.filter((x) => x.peak !== undefined && x.chars < 40 && db(x.peak) < -30), clip = snd.filter((x) => x.clip > 0.01);
   add(low.length, '소리가 작은 구간 ' + low.length); add(clip.length, '소리가 찢어진 구간 ' + clip.length);

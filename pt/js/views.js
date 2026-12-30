@@ -967,7 +967,7 @@
         '<button class="btn ghost sm" data-act="recToggle" data-v="off">녹음 끄기</button></div>' +
         '<span class="lv big' + ll.cls + '" title="들어오는 소리 크기"><i id="rec-lv"></i></span>' +
         '<p class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</p>' + (halt ? '' : !nat() ? '<button class="btn tonal wide sm rec-dim" data-act="dimOn">' + IC.moon + '<span>화면 어둡게</span></button><p class="rec-note">화면을 끄면 녹음이 끊길 수 있습니다. 끄는 대신 이 버튼을 누르세요.</p>' : nat().limited() ? '<button class="rec-warn tap" data-act="natSet" data-v="bat"><i class="rw-i">!</i><span class="rw-t">폰이 이 앱의 배터리 사용을 제한하고 있어, 화면을 끄면 녹음이 멈춥니다.</span><span class="rw-go">눌러서 “제한 없음”으로 바꾸기</span></button>' : '<p class="rec-note">화면을 꺼도 녹음이 이어집니다.</p>') +
-        '<p class="rec-in live"><span class="rec-in-t">입력: <b>' + esc(label || '기본 마이크') + '</b>' + (raw ? ' · ' + raw : '') + (rc('fellBack', false) ? ' (고른 마이크를 찾지 못해 폰 마이크로 녹음 중)' : '') + '</span>' +
+        '<p class="rec-in live"><span class="rec-in-t">입력: <b>' + esc(label || '기본 마이크') + '</b>' + (raw ? ' · ' + raw : '') + (rc('fellBack', false) ? ' (고른 마이크를 찾지 못해 폰 마이크로 녹음 중)' : rc('missed', false) ? ' (고른 마이크를 찾지 못해 다른 마이크로 녹음 중)' : '') + '</span>' +
         '<button class="link" data-act="micSheet">마이크 바꾸기</button></p>' +
         '<div class="rec-grid three">' +
         '<div><span>받아쓴 구간</span><b>' + okN + (pend ? '<small> · 대기 ' + pend + '</small>' : '') + '</b></div>' +

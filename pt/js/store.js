@@ -241,8 +241,8 @@
   // 확인 기록(look.js)이 저장 서버에 남아 있을 수 있는 수업들의 id: 서버는 수업한 날부터 30일만 둔다
   function lately(l) { return l.filter(function (s) { return s.startAt > Date.now() - 32 * 86400000; }).map(function (s) { return s.id; }); }
   M.lately = lately;
-  // 이 수업의 정리를 저장 서버에 맡겨 두었으면(ai.js 의 jobPost) 지운다. s.job = 맡긴 내용의 표식
-  M.dropJob = function (s) { if (!s || !s.job) return; delete s.job; if (NG.AI && NG.AI.jobDrop) NG.AI.jobDrop(s.id); };
+  // 이 수업의 정리를 저장 서버에 맡겨 두었으면(ai.js 의 jobPost) 지운다. s.job = 맡긴 내용의 표식. 맡긴 일의 이름은 수업 id 와 그 표식이다(app.js 의 jobOf)
+  M.dropJob = function (s) { var h = s && s.job; if (!h) return; delete s.job; if (NG.AI && NG.AI.jobDrop) NG.AI.jobDrop(s.id + '-' + h); };
   M.deleteMember = function (mid) {
     // 회원을 지우면 저장 서버의 운동일지와 사진·영상도 지운다(지금 못 지우면 적어 두었다가 지운다)
     var gone = M.member(mid), out = gone && gone.rid ? ['ptr/' + gone.rid] : [], put = null;

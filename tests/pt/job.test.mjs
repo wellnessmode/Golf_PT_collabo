@@ -84,6 +84,20 @@ await t('폰이 먼저 끝내고 지웠으면 서버의 답은 남기지 않는�
   const put = s.B.put.bind(s.B); let once = 0; s.B.put = async (k, b, o) => { if (!once && /w\/\d-j2/.test(k) && /"run"/.test(String(b))) { once = 1; await s.go('POST', 'j2'); } return put(k, b, o); };
   const n = s.net.length; await s.cron(); assert.deepEqual([once, s.net.length - n, (await s.go('GET', 'j2')).json.st], [1, 0, 'wait']);
 });
+await t('묻는 사이에 폰이 돌아와 같은 이름으로 새로 맡겼으면, 앞의 물음이 끝나도 새로 맡긴 것을 지우지도 답을 섞지도 않는다', async (s) => {
+  const end = []; s.ai(() => new Promise((r) => { end.push(r); }));
+  for (const [i, last] of [[0, () => answer()()], [1, () => jsonRes({ type: 'error', error: { type: 'authentication_error', message: 'x' } }, 401)]]) {
+    const id = 'j' + i; await s.go('PUT', id, BODY()); await s.clock.run(80000); const run = await s.cron(); await s.go('PUT', id, BODY({ messages: [{ role: 'user', content: '새로 물을 글' }] }));
+    end[end.length - 1](last()); await s.clock.run(1000); assert.deepEqual([run.done, s.keys().filter((k) => k.endsWith(id)), (await s.go('GET', id)).json], [true, ['q/' + id, 'w/' + id], { ok: true, st: 'wait' }]);
+    assert.equal((await s.go('POST', id)).status, 200); assert.ok(JSON.stringify(s.B.json(s.B.keys(DIR + 'q/').find((k) => k.endsWith(id)))).includes('새로 물을 글')); await s.go('DELETE', id);
+  }
+});
+await t('같은 것을 1초 안에 또 맡겨도(고른 모델이 바로 붐빈다고 답함) 받는다. 저장소가 끝내 받지 않으면 실패로 알린다', async (s) => {
+  s.env.BUCKET = s.B = fakeBucket({ strict: true });
+  assert.equal((await s.go('PUT', 'j1', BODY())).status, 200); const p = s.go('PUT', 'j1', BODY({ model: 'claude-sonnet-5-6' })); await s.clock.run(4000); const r = await p; assert.deepEqual([r.status, r.json.ok], [200, true]);
+  assert.equal(s.B.json(s.B.keys(DIR + 'q/')[0]).model, 'claude-sonnet-5-6'); assert.deepEqual(s.keys(), ['q/j1', 'w/j1']);
+  s.B.put = async () => { throw new Error('put: down'); }; const q = s.go('PUT', 'j2', BODY()); await s.clock.run(9000); assert.ok((await q).status >= 500);
+});
 await t('붐비거나 끊기면 1분마다 세 번까지 묻고, 그래도 안 되면 맡긴 것을 지운다(폰이 스스로 다시 한다)', async (s) => {
   const three = [() => jsonRes({ type: 'error', error: { type: 'overloaded_error', message: 'x' } }, 529), answer(false), () => { throw new TypeError('fetch failed'); }];
   s.ai((r, i) => three[i](r)); await s.go('PUT', 'j1', BODY()); await s.clock.run(80000);

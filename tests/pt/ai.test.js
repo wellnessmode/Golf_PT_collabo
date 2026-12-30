@@ -1229,6 +1229,24 @@ test('job: 그 길이 없거나 흘려 받지 않는 서버에는 맡기지 않�
   // 고른 모델이 답하지 못해 다른 모델에 물을 때도 그 물음을 맡긴다
   jobSrv({ ai: (c, n) => (n === 1 ? js({ error: { type: 'overloaded_error', message: 'x' } }, 529) : sse(start('claude-sonnet-5-6') + textBlock(0, JSON.stringify(RAW)) + fin('end_turn'))) }); r = run(JOB()); await k.adv(0); assert.deepStrictEqual([kinds(), calls.filter((c) => c.k === 'PUT').map((c) => c.body.model), r.v.model], [['PUT', 'ai', 'PUT', 'ai'], ['claude-opus-5-6', 'claude-sonnet-5-6'], 'claude-sonnet-5-6']);
 }));
+test('job: 정리를 그만둔 뒤에는 다른 모델에 묻지도, 지운 글을 다시 맡기지도 않는다', () => clocked(async (k) => {
+  // 첫 모델을 기다리는 사이에 확정했거나, 수업을 지웠거나, 동의를 거두었다
+  let gone = false; const busy = () => js({ error: { type: 'overloaded_error', message: 'x' } }, 529);
+  jobSrv({ ai: (c, n) => new Promise((y) => G.setTimeout(() => y(n === 1 ? busy() : sse(ORG)), 20000)) }); let r = run(JOB({ gone: () => gone })); await k.adv(10000); gone = true; await AI.jobDrop('s1'); await k.adv(120000);
+  assert.deepStrictEqual([kinds().filter((x) => x !== 'POST'), r.v, !!r.e, r.e.net, r.e.busy], [['PUT', 'ai', 'DELETE'], null, true, undefined, undefined]);
+  // 물음을 고쳐 다시 물을 때도 같다
+  gone = false; jobSrv({ ai: () => { gone = true; return sse(start() + textBlock(0, '{"ex') + fin('max_tokens')); } }); r = run(JOB({ gone: () => gone })); await k.adv(0); assert.deepStrictEqual([kinds(), r.v, !!r.e], [['PUT', 'ai'], null, true]);
+}));
+test('job: 다른 모델로 다시 맡기는 것이 안 되었어도 앞서 맡긴 것에 소식을 보낸다. 서버에 없으면 그만둔다', () => clocked(async (k) => {
+  const two = (put, post) => jobSrv({ put, post, ai: (c, n) => (n === 1 ? js({ error: { type: 'overloaded_error', message: 'x' } }, 529) : slowly(10000, 9, start('claude-sonnet-5-6') + textBlock(0, JSON.stringify(RAW)) + fin('end_turn'))(c)) }), posts = () => kinds().filter((x) => x === 'POST').length;
+  for (const no of [() => js({ error: 'x' }, 503), () => { throw new TypeError('x'); }]) { two((c, n) => (n === 1 ? js({ ok: true, on: true }) : no())); const j = JOB(), r = run(j); await k.adv(70000); assert.deepStrictEqual([kinds().slice(0, 4), posts(), j.told[j.told.length - 1]], [['PUT', 'ai', 'PUT', 'ai'], 4, true], String(no)); await k.adv(60000); assert.ok(r.v); }
+  two((c, n) => (n === 1 ? js({ ok: true, on: true }) : js({ error: 'x' }, 503)), () => js({ error: 'not found' }, 404)); let j = JOB(); run(j); await k.adv(120000); assert.deepStrictEqual([posts(), j.told[j.told.length - 1]], [1, false], '서버가 버렸다');
+  two(() => js({ error: 'x' }, 503)); j = JOB(); run(j); await k.adv(120000); assert.deepStrictEqual([posts(), j.told.indexOf(true)], [0, -1], '한 번도 맡기지 못했다');
+}));
+test('job: 지우기가 안 되면 조금 뒤에 다시 한다. 그사이 같은 내용을 새로 맡겼으면 지우지 않는다', () => clocked(async (k) => {
+  jobSrv({ del: () => js({ error: 'x' }, 500) }); await AI.capsLoad(); calls.length = 0; AI.jobDrop('s1'); await k.adv(0); assert.strictEqual(calls.length, 1); await k.adv(16000); assert.strictEqual(calls.length, 2); await k.adv(61000); assert.strictEqual(calls.length, 3); await k.adv(241000); assert.strictEqual(calls.length, 4); await k.adv(3600000); assert.strictEqual(calls.length, 4, '끝없이 하지 않는다. 하루 뒤에는 서버가 지운다');
+  jobSrv({ del: (c, n) => js(n === 1 ? { error: 'x' } : { ok: true }, n === 1 ? 500 : 200), ai: slowly(10000, 9, ORG) }); await AI.capsLoad(); calls.length = 0; AI.jobDrop('s1'); await k.adv(5000); const r = run(JOB()); await k.adv(60000); assert.deepStrictEqual(kinds().filter((x) => x !== 'POST'), ['DELETE', 'PUT', 'ai'], '새로 맡긴 것은 그대로 둔다'); await k.adv(60000); assert.ok(r.v);
+}));
 
 (async () => {
   let bad = 0, n = 0;

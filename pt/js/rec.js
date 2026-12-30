@@ -12,12 +12,12 @@
   var NG = g.NG = g.NG || {};
 
   var st = { on: false, stream: null, rec: null, timer: null, mime: '', segMs: 180000, tiny: 0, reacq: false, lastRe: 0, onBlob: null, onState: null, onAlert: null, onDevices: null, err: '', startedAt: 0,
-    pref: { id: '', label: '', raw: true }, fell: false, lab: '', probe: null, devT: null,
+    pref: { id: '', label: '', raw: true }, fell: false, miss: false, ins: null, seekAt: 0, seekN: 0, lab: '', probe: null, devT: null,   // miss: 고른 마이크가 아니다 · fell: 그래서 폰 마이크로 받는다 · ins: 그동안 목록에서 본 [마이크 수, 바깥 마이크 수, 고른 것이 있었나]
     ac: null, an: null, src: null, buf: null, fbuf: null, lvT: null, lv: 0, lastSound: 0, lastTick: 0, silent: false,
     // 2.0.0
     reacqAt: 0, reGen: 0, runId: 0, startP: null, info: null, log: [], holes: [], hT: null, visT: null, muteT: null, mutedAt: 0, hid: false, hidAt: 0, visAt: 0,
     rc: null, wantRe: false, hang: 0, hangAt: 0, extDone: false, extBusy: false, extId: '', extLab: '', extTry: 0,
-    cutAt: 0, stopReq: false, prGen: 0, prP: null, clGen: 0, testEnd: null, held: null, heldT: null, heldTo: 0,
+    cutAt: 0, stopReq: false, prGen: 0, prP: null, clGen: 0, testEnd: null, held: null, heldT: null, heldTo: 0, relN: 0,
     gap: 0, ga: null, sg: null, tsg: null, tinfo: null, testing: false, clipP: null,
     mStream: null, mCt: null, pk: 0, pdb: -100, pollAt: 0, sigPk: -1, sigRms: -1, judgeAt: 0, deadMs: 0, deadOn: false, deadFix: false, noSpMs: 0, noSpOn: false, spWant: false, speechAt: 0, clipQ: [], clipAt: 0 };
   // 이 시간 동안 소리가 전혀 들어오지 않으면 한 번 알린다(송신기 전원 꺼짐·음소거·거리 벗어남)
@@ -33,6 +33,7 @@
   var SEG_SLACK_MS = 15000;   // 구간이 예정보다 이만큼 길어지면 직접 끊는다
   var FROZEN_MS = 6000;       // 살피기가 이만큼 건너뛰었으면 폰이 앱을 재웠던 것
   var LIST_MS = 3000;         // 마이크 목록을 기다리는 한도
+  var SEEK_MS = 15000;        // 고른 마이크가 없는 동안 목록을 다시 살피는 간격
   var CUT_MIN_MS = 1500;      // 입력을 바꾸느라 끊긴 조각이 이보다 짧으면 받아쓰기로 넘기지 않는다
   var ZERO_MS = 4000;         // 완전한 0 만 이만큼 이어지면 소리 재는 연결을 새로 맺어 본다
   var HIDE_MIN_MS = 10000;    // 화면이 꺼질 때 구간이 이보다 길면 받은 데까지 바로 끊어 넘긴다(폰이 앱을 닫아도 남게)
@@ -229,12 +230,17 @@
       }
     }
   }
+  function isPref(d) { var p = st.pref; return (!!p.id && d.deviceId === p.id) || (!!p.label && d.label === p.label); }
+  // 바깥 마이크를 골라 두었는데 그것이 없고 다른 바깥 마이크가 꼭 하나 있으면 그것(멀리 놓인 폰 마이크보다 낫다)
+  function stand(l) { var x = extCands(l, isIOS()); return st.pref.label && !isBuiltin(st.pref.label) && x.length === 1 ? x[0] : null; }
+  function insOf(l) { return [l.length, extCands(l, isIOS()).length, l.some(isPref) ? 1 : 0]; }
+  function insAdd(v) { st.ins = st.ins ? st.ins.map(function (x, i) { return Math.max(x, v[i]); }) : v; }
   // 마이크를 고르지 않았으면 예전처럼 폰이 주는 마이크를 그대로 쓴다.
-  // 골랐으면 같은 기기 → 같은 이름의 기기 → 폰 기본 마이크 순서로 잡고, 기본 마이크로 내려갔으면 out.fell 로 알린다.
+  // 골랐으면 같은 기기 → 같은 이름의 기기 → 하나뿐인 다른 바깥 마이크 → 폰 기본 마이크 순서로 잡는다. 고른 것이 아니면 out.miss, 기본 마이크로 내려갔으면 out.fell 로도 알린다.
   // (버려질 수도 있는 요청이라 st.fell 은 여기서 바꾸지 않고, 그 입력을 실제로 쓰게 될 때 부른 쪽이 바꾼다)
   async function getStream(guard, out) {
     var p = st.pref, s = null, l, hit;
-    out = out || {}; out.fell = false;
+    out = out || {}; out.fell = out.miss = false;
     if (!p.id && !p.label) {
       // 이 녹음에서 바깥 마이크로 넘어간 적이 있으면 다시 잡을 때도 그 마이크부터 본다
       if (st.on && st.extId) { try { return await gum(st.extId, guard); } catch (e) { if (hard(e)) throw e; } }
@@ -252,13 +258,17 @@
       l = await inputs(); hit = l.filter(function (d) { return d.label === p.label; })[0];
       if (hit) { try { var s2 = await gum(hit.deviceId, guard); stopTracks(s); return s2; } catch (e) { } }
     }
+    out.miss = true; l = l || []; out.ins = insOf(l); hit = stand(l);
+    if (hit && hit.label === labelOf(s)) return s;
+    if (hit) { try { var s3 = await gum(hit.deviceId, guard); stopTracks(s); return s3; } catch (e) { } }
     out.fell = true;
     return s;
   }
+  function took(o) { st.fell = !!o.fell; st.miss = !!o.miss; if (o.ins) insAdd(o.ins); }
   // 수업 녹음이 아닐 때(마이크 창, 시험 녹음, 말로 기록) 쓰는 입력 열기. "자동"이면 수업 녹음과 같은 마이크가 잡히게 바깥 마이크를 찾아 본다.
   async function openInput() {
     var o = {}, s = await getStream(true, o);
-    if (!st.on) st.fell = !!o.fell;
+    if (!st.on) took(o);
     try {
       if (!st.pref.id && !st.pref.label) {
         var c = extCands(await inputs(), isIOS());
@@ -637,7 +647,7 @@
     var gen = ++st.reGen;
     st.tiny = 0; st.reacq = true; st.reacqAt = now;
     if (isRecov) { st.rc.tries++; st.rc.lastTry = now; if (!st.rc.since) st.rc.since = now; clearTimeout(st.rc.timer); st.rc.timer = null; }
-    var ns = null, fail = null, wasFell = st.fell, wasLab = st.lab, mb = false, got = {};
+    var ns = null, fail = null, wasFell = st.fell, wasMiss = st.miss, wasLab = st.lab, mb = false, got = {};
     try { ns = opt.id ? await gum(opt.id, true) : await getStream(true, got); } catch (e) { fail = e; }
     if (gen !== st.reGen) { if (ns) stopTracks(ns); return; }   // 그사이 새로 시작한 다시 잡기(또는 녹음 끄기)에 밀렸다
     st.reacq = false;
@@ -652,7 +662,7 @@
       if (!st.rec || st.rec._dead || (st.rec.state === 'inactive' && !st.rec._stopAt)) segment();
       return;
     }
-    var old = st.stream; st.stream = ns; st.fell = !!got.fell; st.wantRe = false; watch(ns); st.err = '';
+    var old = st.stream; st.stream = ns; took(got); st.wantRe = false; watch(ns); st.err = '';
     st.lab = labelOf(ns);
     noteInput(ns);
     meterOn(ns);
@@ -669,7 +679,8 @@
     logAdd('reacq-ok', st.lab);
     // 입력이 바뀌었으면 알린다: 고른 마이크를 놓쳤다 / 되찾았다 / (고르지 않은 경우) 다른 마이크로 넘어갔다
     if (st.fell && !wasFell) alertApp('fell');
-    else if (!st.fell && wasFell) { alertApp('micback'); mb = true; }
+    else if (st.miss && !st.fell && (!wasMiss || wasFell || wasLab !== st.lab)) alertApp('other');
+    else if (!st.miss && wasMiss) { alertApp('micback'); mb = true; }
     else if (!opt.ext && !st.fell && wasLab && st.lab && wasLab !== st.lab && !st.pref.id && !st.pref.label) alertApp(st.extLab && st.lab === st.extLab ? 'extmic' : 'changed');
     if (isRecov) {
       // 마이크는 잡혔다. 소리가 실제로 흐르는지는 조금 뒤에 다시 본다(그대로면 실패로 세고 또 잡는다).
@@ -731,6 +742,7 @@
       }
       if (st.ac && st.ac.state !== 'running') wake();
       flow(now);
+      if (st.miss && now >= st.seekAt && !hidden() && !st.reacq && !st.rc.timer && !st.visT) seek(now);
       if (!st.rc.since && !st.rc.timer && st.rc.tries && st.rc.okAt && now - st.rc.okAt > 10000) { st.rc.tries = 0; st.rc.fails = 0; }
       needCheck();
     } catch (e) { }
@@ -777,15 +789,28 @@
       }
     } catch (e) { }
   }
+  // 고른 마이크가 없어 다른 마이크로 받는 동안, 그 마이크(또는 하나뿐인 다른 바깥 마이크)가 목록에 나타나면 넘어간다. 꽂았다는 신호를 주지 않는 폰이 있어 직접 살핀다.
+  // 목록에는 있는데 열리지 않는 마이크면 잡아 볼 때마다 구간이 끊기므로, 그럴 때는 1분, 4분, 5분으로 사이를 벌린다.
+  async function seek(now) {
+    var run = st.runId, l;
+    st.seekAt = now + Math.min(300000, SEEK_MS * Math.pow(4, st.seekN));
+    l = await inputs();
+    if (!st.on || run !== st.runId || !st.miss || st.reacq || st.rc.timer || hidden() || capDown()) return;
+    insAdd(insOf(l));
+    if (!l.some(isPref) && !(st.fell && stand(l))) return;
+    st.seekN++; st.seekAt = Date.now() + Math.min(300000, SEEK_MS * Math.pow(4, st.seekN));
+    logAdd('seek', st.ins[1]); reacquire();
+  }
   // 수신기를 꽂거나 뺐을 때
   async function onDevChange() {
     if (st.onDevices) { try { st.onDevices(); } catch (e) { } }
     if (!st.on) return;
     try {
       if (trackDead()) { if (!st.visT) recover('ended'); return; }
-      if (st.fell && (st.pref.id || st.pref.label)) {
+      if (st.miss) {
         var l = await inputs();
-        if (l.some(function (d) { return d.deviceId === st.pref.id || (st.pref.label && d.label === st.pref.label); })) reacquire();
+        insAdd(insOf(l));
+        if (l.some(isPref) || (st.fell && stand(l))) reacquire();
         return;
       }
       if (st.pref.id || st.pref.label) return;
@@ -838,12 +863,12 @@
     if (hidden() && userActive() !== true) await seen(GUM_MS);
     try { ns = await getStream(userActive() !== true, got); } catch (e) { st.err = errText(e); emit(); return false; }
     if (st.stopReq) { stopTracks(ns); emit(); return false; }   // 마이크를 여는 사이에 녹음 끄기가 불렸다
-    st.stream = ns; st.fell = !!got.fell;
+    st.stream = ns; st.ins = null; took(got);
     // 2.0.0: 이번 녹음의 기록·공백·되살리기 상태를 새로 시작한다
     try {
       st.runId++; st.reGen++; st.log = []; st.holes = []; st.gap = 0; st.ga = null; st.sg = null; st.rec = null;
       clearTimeout(st.rc.timer); st.rc = newRc();
-      st.wantRe = false; st.extDone = false; st.extBusy = false; st.extId = ''; st.extLab = ''; st.extTry = 0; st.stopAt = 0; st.meterWarned = false; st.spWant = true; st.clipAt = 0; st.deadFix = false; st.cutAt = 0;
+      st.wantRe = false; st.extDone = false; st.extBusy = false; st.extId = ''; st.extLab = ''; st.extTry = 0; st.seekAt = Date.now() + 4000; st.seekN = 0; st.stopAt = 0; st.meterWarned = false; st.spWant = true; st.clipAt = 0; st.deadFix = false; st.cutAt = 0;
       st.hid = hidden();
     } catch (e) { }
     watch(st.stream);
@@ -858,7 +883,7 @@
     meterOn(st.stream);
     segment();
     try { clearInterval(st.hT); st.hT = setInterval(tick, TICK_MS); } catch (e) { }
-    if (st.fell) alertApp('fell');
+    if (st.miss) alertApp(st.fell ? 'fell' : 'other');
     emit();
     autoExt();
     return st.on;
@@ -896,7 +921,7 @@
         st.reGen++; st.reacq = false;
         logAdd('stop', 'gap ' + Math.round(st.gap / 1000) + 's');
       } catch (e) { }
-      var r = st.rec, stream = st.stream, hold = Math.max(0, Number(keep) || 0);
+      var r = st.rec, stream = st.stream, hold = Math.max(0, Number(keep) || 0), rn = st.relN;
       if (!hold) meterOff();
       return new Promise(function (res) {
         var fin = false;
@@ -904,7 +929,7 @@
           if (fin) return; fin = true;
           if (st.stream === stream) st.stream = null;
           if (st.rec === r) st.rec = null;
-          if (hold && !st.on && !st.startP && !deadIn(stream)) holdOn(stream, hold);
+          if (hold && rn === st.relN && !st.on && !st.startP && !deadIn(stream)) holdOn(stream, hold);
           else { stopTracks(stream); if (hold && st.mStream === stream) meterOff(); }
           emit(); res();
         }
@@ -921,8 +946,10 @@
       });
     },
     // 녹음은 끝났는데 마이크만 열어 두고 있는가. 전화가 마이크를 가져갔으면(muted) 아니다: 폰이 이 화면을 재울 수 있다
-    held: function () { var t = trackOf(st.held); return !!t && t.readyState !== 'ended' && t.muted !== true; },
-    release: function () { holdOff(); },
+    // any: 전화가 가져간 것까지. 할 일이 끝나면 그것도 닫아야 한다
+    held: function (any) { var t = trackOf(st.held); return !!t && t.readyState !== 'ended' && (any === true || t.muted !== true); },
+    // 열어 둔 마이크를 닫는다. 끝나는 중인 녹음과 돌고 있는 짧은 녹음도 마이크를 열어 두지 않고 끝낸다
+    release: function () { var c = Rec.clip; st.relN++; st.clGen++; holdOff(); if (c && c.own) { c.back = 0; clipEnd(c); } },
     // 화면이 다시 보일 때, 그리고 "눌러서 녹음 이어가기"를 눌렀을 때: 마이크가 끊겼으면 바로 다시 잡는다
     heal: function () {
       st.wakeAt = 0; wake();
@@ -952,6 +979,9 @@
     label: function () { return labelOf(st.stream || st.probe || (Rec.clip && Rec.clip.stream)) || ''; },
     // 고른 마이크를 찾지 못해 폰 기본 마이크로 받고 있는가
     fellBack: function () { return !!st.fell && !!(st.stream || st.probe); },
+    // 고른 마이크가 아닌 것으로 받고 있는가(다른 바깥 마이크일 때도)와, 그동안 폰이 보여 준 마이크의 수
+    missed: function () { return !!st.miss && !!(st.stream || st.probe); },
+    seen: function () { return st.ins ? st.ins.slice() : null; },
     // 녹음 중인데 한동안 소리가 전혀 없는가
     silent: function () { return !!st.silent; },
     // 녹음 중인데 소리 크기를 잴 수 없는 상태인가(통화 뒤 등)
@@ -1098,7 +1128,8 @@
       if (!supported()) throw new Error('이 브라우저는 녹음을 지원하지 않습니다');
       st.clipP = null;
       var own = false, stream = st.on && st.stream ? st.stream : null, gen = st.clGen, back = 0;
-      if (!stream && st.held && !deadIn(st.held)) { back = st.heldTo; stream = holdOff(true); own = true; }   // 열어 둔 마이크를 이어 쓰고, 말이 끝나면 남은 시간만큼 도로 열어 둔다
+      // 열어 둔 마이크를 이어 쓰고, 말이 끝나면 남은 시간만큼 도로 열어 둔다. 전화나 다른 앱이 가져가 소리가 없는 마이크면 닫고 새로 연다
+      if (!stream && st.held) { back = st.heldTo; if (Rec.held()) { stream = holdOff(true); own = true; } else holdOff(); }
       if (!stream) { try { stream = await openInput(); own = true; } catch (e) { throw new Error(errText(e)); } }
       if (gen !== st.clGen) { if (own) stopTracks(stream); throw new Error('녹음을 시작하기 전에 닫았습니다'); }   // 여는 사이에 clipStop() 이 불렸다
       if (Rec.clip) { if (own) stopTracks(stream); return true; }   // 여는 사이에 이미 시작됐다
@@ -1140,11 +1171,11 @@
     if (Rec.clip === c) Rec.clip = null;
     clearTimeout(c.t);
     return new Promise(function (res) {
-      var fin = false;
+      var fin = false, rn = st.relN;
       function done() {
         if (fin) return; fin = true;
         var ms = Math.max(Number(keep) || 0, c.back ? c.back - Date.now() : 0);
-        if (c.own && ms > 0 && !st.on && !st.startP && !st.probe && !st.held && !deadIn(c.stream)) holdOn(c.stream, ms);
+        if (c.own && ms > 0 && rn === st.relN && !st.on && !st.startP && !st.probe && !st.held && !deadIn(c.stream)) holdOn(c.stream, ms);
         else {
           if (c.own) c.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
           try { if (c.meter && !st.on && !st.probe && st.mStream === c.stream) meterOff(); } catch (e) { }

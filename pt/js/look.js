@@ -66,11 +66,11 @@
   function num(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v === true ? 1 : undefined; }
   var NUMS = ['startAt', 'endAt', 'planMin', 'doneAt', 'sttOk', 'sttEmpty', 'emptyRun', 'sttBad', 'sttLost', 'sttCut', 'sttDead', 'gapMs', 'recIssue', 'recCut', 'recMore', 'autoExt', 'micFell', 'aiTry', 'aiAt', 'aiTx', 'aiLate', 'txLate'];
   // 녹음 중에 생긴 일 [수업 시작부터 몇 초, 종류, 값]. 값은 숫자이거나 정해 둔 말뿐이다: 마이크의 이름 같은 글은 올리지 않는다. 녹음이 끊긴 까닭을 찾는 데 쓴다
-  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'wd', 'stop', 'gone'];
+  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'seek', 'wd', 'stop', 'gone'];
   function evs(s) {
     return (Array.isArray(s.recLog) ? s.recLog : []).filter(function (x) { return x && EVS.indexOf(x.k) >= 0 && x.t > 0; }).slice(-80).map(function (x) {
       var v = String(x.v || ''), o = [Math.round((x.t - s.startAt) / 1000), x.k];
-      if (x.k === 'visible' || x.k === 'dead') v = parseInt(v, 10); else if (x.k === 'stop') v = parseInt(v.slice(4), 10); else if (x.k !== 'gone' && x.k !== 'reacq-fail') v = '';
+      if (x.k === 'visible' || x.k === 'dead' || x.k === 'seek') v = parseInt(v, 10); else if (x.k === 'stop') v = parseInt(v.slice(4), 10); else if (x.k !== 'gone' && x.k !== 'reacq-fail') v = '';
       else v = v.replace(/[^A-Za-z_ -]/g, '').slice(0, 40);
       if (v === 0 || v) o.push(v); return o;
     });
@@ -91,7 +91,7 @@
     NUMS.forEach(function (k) { var v = num(s[k]); if (v !== undefined) n[k] = v; });
     o = {
       v: 1, app: NG.VER, full: full ? 1 : 0, cs: M.consentVer(m), dev: dev(), up: Date.now(), st: s.status, n: n,
-      mic: (s.mics || []).map(micKind), want: s.micWant ? micKind(s.micWant) : undefined, rec: s.recInfo ? { raw: s.recInfo.raw === false ? 0 : 1, rate: num(Number(s.recInfo.rate)) } : undefined,
+      mic: (s.mics || []).map(micKind), want: s.micWant ? micKind(s.micWant) : undefined, ins: Array.isArray(s.micIns) ? s.micIns.slice(0, 3).map(function (x) { return num(Number(x)); }) : undefined, rec: s.recInfo ? { raw: s.recInfo.raw === false ? 0 : 1, rate: num(Number(s.recInfo.rate)) } : undefined,
       ev: s.recLog ? evs(s) : undefined, holes: s.holes ? s.holes.map(function (x) { return [Math.round((x[0] - s.startAt) / 1000), Math.round((x[1] - s.startAt) / 1000)]; }) : undefined, sig: s.recSig,   // sig: 꺼진 화면에서 서버에 보낸 신호 [닿은 수, 닿지 않은 수]
       snd: (s.snd || []).slice(0, 200),
       tx: tx.map(function (x) { return { q: x.q, at: num(x.at), dur: num(x.dur), eng: x.eng || '', len: String(x.t || '').length }; }),

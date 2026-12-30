@@ -384,9 +384,11 @@
       if (!kept || over) return;
       if (slept) look();
       if (now - sent < JOB_BEAT - 1000) return;
-      sent = now; jobSend(to.base, c, 'POST', job.id).then(function (r) { if (r.status === 404) keep(false); }, function () { });   // 404: 서버도 답을 받을 수 없는 물음이라 버렸다
+      sent = now; jobSend(to.base, c, 'POST', job.id).then(function (r) { if (r.status === 404) { job.put = false; keep(false); } }, function () { });   // 404: 서버도 답을 받을 수 없는 물음이라 버렸다
     }
-    puts[job.id] = jobSend(to.base, c, 'PUT', job.id, JSON.stringify(body)).then(function (r) { keep(r.ok, r.j.on === true); }, function () { });
+    // 다른 모델로 다시 맡기는 것이 안 되었어도 앞서 맡긴 것이 서버에 있으면 소식을 이어 보낸다: 안 보내면 서버가 폰이 떠난 줄 알고 그것을 또 묻는다
+    function put(ok, go) { if (ok) { job.put = true; job.go = go; } keep(!!job.put, job.go); }
+    puts[job.id] = jobSend(to.base, c, 'PUT', job.id, JSON.stringify(body)).then(function (r) { put(r.ok, r.j.on === true); }, function () { if (job.put) put(false); });
     var tm = setInterval(tick, JOB_PEEK); if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', tick);
     function end() { over = true; clearInterval(tm); if (doc && doc.removeEventListener) doc.removeEventListener('visibilitychange', tick); if (own.stop) own.stop(); }
     try { var r = await Promise.race([postV2(to, body, c, total, own), other]); end(); return r; }
@@ -433,10 +435,8 @@
         if (q.schema) body.output_config.format = { type: 'json_schema', schema: q.schema };
         if (to.stream) body.stream = true;
         var r = null, m, jb = q.job && to.store && AI.jobV() ? q.job : null;
-        if (jb && jb.old) {
-          jb.old = false; r = await jobTake(to.base, c, jb, until || Infinity);
-          if (!r && jb.gone && jb.gone()) throw new Error('정리를 멈췄습니다.');
-        }
+        if (jb && jb.old) { jb.old = false; r = await jobTake(to.base, c, jb, until || Infinity); }
+        if (!r && q.job && q.job.gone && q.job.gone()) throw new Error('정리를 멈췄습니다.');   // 그사이 확정했거나 지웠거나 동의를 거두었다: 다른 모델에도 묻지 않고, 지운 글을 다시 맡기지도 않는다
         var lim = Math.min(to.stream ? q.msStream : q.ms, (until || Infinity) - Date.now());
         if (!r && lim < LEAST_MS) { bad(SLOW, '', 'busy'); return null; }
         try { r = r || await (jb ? jobPost(to, body, c, lim, jb) : postV2(to, body, c, lim)); }
@@ -1154,9 +1154,11 @@
       r.model = AI.lastModel = a.model; r.mode = AI.lastMode = a.mode;
       return r;
     },
-    // 맡겨 둔 정리를 지운다: 답을 받았거나, 이제 정리할 것이 없다. 지금 안 되면 한 번 더 하고, 그래도 안 되면 하루 뒤 서버가 지운다
-    jobDrop: function (id, again) {
-      return Promise.all([AI.capsLoad(), puts[id]]).then(function () { delete puts[id]; return AI.jobV() ? jobSend(cfg().stt, cfg(), 'DELETE', id) : null; }).catch(function () { if (!again) setTimeout(function () { AI.jobDrop(id, true); }, 15000); });
+    // 맡겨 둔 정리를 지운다: 답을 받았거나, 이제 정리할 것이 없다. 안 되면 조금 뒤에 세 번까지 다시 하고, 그래도 안 되면 하루 뒤 서버가 지운다. n = 다시 하는 횟수
+    jobDrop: function (id, n) {
+      n = n || 0;
+      return Promise.all([AI.capsLoad(), puts[id]]).then(function () { delete puts[id]; return AI.jobV() ? jobSend(cfg().stt, cfg(), 'DELETE', id) : null; }).then(function (r) { if (r && !r.ok) throw new Error('HTTP ' + r.status); })
+        .catch(function () { if (n < 3) setTimeout(function () { if (!puts[id]) AI.jobDrop(id, n + 1); }, 15000 * Math.pow(4, n)); });   // 그사이 같은 내용을 다시 맡겼으면(puts) 지우지 않는다
     },
     // 다음 수업 계획(L.planInput 의 결과를 받는다) → { focus, items:[{name,part,unit,sets,reps,w,note}], by:'ai' }
     plan: async function (input) {

@@ -768,9 +768,9 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       seed(); Live.drop(RID); await new Promise((r) => keepSt(r, 20)); assert.deepStrictEqual(dels, []); M.member('v1').rid = ''; await Live.sweep(); assert.deepStrictEqual(dels, ['ptr/' + RID]);
       ok('회원·수업 삭제: 올려 둔 것을 함께 지우고, 다른 수업이 쓰는 사진은 남긴다');
       { const jobs = [], two = () => { seed(); M.session('v-a').job = 'h1'; M.session('v-b').job = 'h2'; jobs.length = 0; }; NG.AI.jobDrop = (id) => { jobs.push(id); };
-        two(); await M.deleteSession('v-a'); assert.deepStrictEqual(jobs, ['v-a']);
-        two(); M.withdraw(M.member('v1')); assert.deepStrictEqual([jobs.sort(), M.session('v-a').job], [['v-a', 'v-b'], undefined]);
-        two(); delete M.session('v-b').job; await M.deleteMember('v1'); assert.deepStrictEqual(jobs, ['v-a'], '맡긴 적이 없는 수업은 부르지 않는다'); delete NG.AI.jobDrop; await wait(() => !Live.trashLeft()); }
+        two(); await M.deleteSession('v-a'); assert.deepStrictEqual(jobs, ['v-a-h1'], '맡긴 일의 이름에는 내용의 표식이 들어 있다');
+        two(); M.withdraw(M.member('v1')); assert.deepStrictEqual([jobs.sort(), M.session('v-a').job], [['v-a-h1', 'v-b-h2'], undefined]);
+        two(); delete M.session('v-b').job; await M.deleteMember('v1'); assert.deepStrictEqual(jobs, ['v-a-h1'], '맡긴 적이 없는 수업은 부르지 않는다'); delete NG.AI.jobDrop; await wait(() => !Live.trashLeft()); }
       ok('수업·회원 삭제와 동의 철회: 저장 서버에 맡겨 둔 정리도 지운다');
 
       // 동의 철회: 주소가 없는 회원의 사진·영상도 셀 수 있고, 한 번에 지울 수 있다(아직 못 올린 것은 세지 않는다)
