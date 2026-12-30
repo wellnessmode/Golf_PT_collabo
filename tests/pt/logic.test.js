@@ -2871,6 +2871,7 @@ test('fitNames: 받아쓰기가 "내외반"으로 적은 내회전을 알아보�
   // 이 센터에서 해 온 운동을 조금 앞세운다. 분명히 부른 이름을 밀어내지는 않는다
   const use = { [L.nameKey('밴드 골반 내회전')]: 1 }; eq(fits('골반 내회전 밴드', { use })[0], '밴드 골반 내회전'); eq(fits('스쿼트', { use: { [L.nameKey('백 스쿼트')]: 1 } })[0], '스쿼트');
   eq([null, undefined, '', '   ', '???', 12].map((x) => fits(x).length), [0, 0, 0, 0, 0, 0]); ok(['하나 둘 셋', '네 알겠습니다', '물 드시고 오세요'].every((x) => L.fitNames(x).every((y) => y.v < 0.6)), '운동을 부르지 않은 말');
+  { const want = '밴드 수파인 골반 내회전', at = (o) => fits('골반 내회전', Object.assign({ n: 6 }, o)).indexOf(want); ok(at({ use: { [L.nameKey(want)]: 0.8 } }) < at(), '이 센터에서 해 온 운동이 더 앞에 나온다'); eq(fits('골반 내회전', { use: { [L.nameKey(want)]: 1 } })[0], '골반 내회전', '또렷이 부른 이름보다 앞서지는 않는다'); }
 });
 test('parseFix: 카드를 보며 한 말에서 바꿀 이름과 숫자만 찾는다. 말하지 않은 것은 건드리지 않는다', () => {
   const N0 = { name: '내외반 운동', unit: 'rep', sets: [{ w: null, r: null }], ai: { said: '내외반 운동' } }, SQ = { name: '스쿼트', unit: 'rep', sets: [{ w: 20, r: 15 }, { w: 20, r: 15 }, { w: 20, r: 15 }] };

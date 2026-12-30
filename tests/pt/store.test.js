@@ -767,6 +767,11 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       // 백업에서 되살린 회원의 주소는 지우지 않는다
       seed(); Live.drop(RID); await new Promise((r) => keepSt(r, 20)); assert.deepStrictEqual(dels, []); M.member('v1').rid = ''; await Live.sweep(); assert.deepStrictEqual(dels, ['ptr/' + RID]);
       ok('회원·수업 삭제: 올려 둔 것을 함께 지우고, 다른 수업이 쓰는 사진은 남긴다');
+      { const jobs = [], two = () => { seed(); M.session('v-a').job = 'h1'; M.session('v-b').job = 'h2'; jobs.length = 0; }; NG.AI.jobDrop = (id) => { jobs.push(id); };
+        two(); await M.deleteSession('v-a'); assert.deepStrictEqual(jobs, ['v-a']);
+        two(); M.withdraw(M.member('v1')); assert.deepStrictEqual([jobs.sort(), M.session('v-a').job], [['v-a', 'v-b'], undefined]);
+        two(); delete M.session('v-b').job; await M.deleteMember('v1'); assert.deepStrictEqual(jobs, ['v-a'], '맡긴 적이 없는 수업은 부르지 않는다'); delete NG.AI.jobDrop; await wait(() => !Live.trashLeft()); }
+      ok('수업·회원 삭제와 동의 철회: 저장 서버에 맡겨 둔 정리도 지운다');
 
       // 동의 철회: 주소가 없는 회원의 사진·영상도 셀 수 있고, 한 번에 지울 수 있다(아직 못 올린 것은 세지 않는다)
       seed(); M.member('v1').rid = ''; M.session('v-b').entries[0].media.push({ k: key('v-b', 'n1'), t: 'p' }); assert.deepStrictEqual([Live.shots('v1'), Live.shots('v2'), Live.shots('none')], [3, 1, 0]);

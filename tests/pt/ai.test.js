@@ -1211,6 +1211,8 @@ test('job: 폰이 잠든 사이에 서버가 끝냈으면, 깨어나 바로 그 
   let cut; jobSrv({ ai: () => new Promise((_, no) => { cut = () => no(new TypeError('Load failed')); }), get: (c, n) => (n < 3 ? run1() : sse(ORG)) }); r = run(JOB()); await k.adv(1000); cut(); await k.adv(4000); assert.deepStrictEqual([r.v, r.e, kinds()], [null, null, ['PUT', 'ai', 'GET']]); await k.adv(7000); assert.deepStrictEqual([!!r.v, kinds().length], [true, 5]);
   // 서버도 아직 맡지 않았으면 끊긴 것으로 끝난다: 앱이 곧 다시 한다
   jobSrv({ ai: () => new Promise((_, no) => { cut = () => no(new TypeError('Load failed')); }), get: () => js({ ok: true, st: 'wait' }) }); r = run(JOB()); await k.adv(1000); cut(); await k.adv(100); assert.deepStrictEqual([r.v, r.e.net, kinds()], [null, true, ['PUT', 'ai', 'GET']]);
+  // 답이 오다가 시간 한도를 넘긴 것은 끊긴 것이 아니다: 소식을 보내고 있었으니 서버에는 답이 없다. 찾지 않는다
+  jobSrv({ ai: slowly(10000, 99, ORG) }); r = run(JOB()); await k.adv(425000); assert.deepStrictEqual([kinds().indexOf('GET'), calls[1].signal.aborted], [-1, true], kinds().join());
 }));
 test('job: 맡기는 일이 안 되어도 정리는 예전과 같다. 서버가 버린 것에는 소식을 보내지 않는다', () => clocked(async (k) => {
   for (const [put, told] of [[() => { throw new TypeError('x'); }, []], [() => js({ error: 'unauthorized' }, 401), [false]], [() => js({ error: 'x' }, 500), [false]], [() => js({ ok: true, on: false }), [false]], [() => new Promise(() => { }), []]]) {
