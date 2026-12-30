@@ -251,6 +251,15 @@ test('다시 잡았는데 계속 꺼져 있는 입력(통화 중)도 실패로 �
   assert.strictEqual(x.count('needtap'), 1); assert.strictEqual(x.count('micback'), 0); assert.strictEqual(x.live(), 1);
   W.newMuted = false; await adv(30000); assert.strictEqual(x.count('micback'), 1); await x.stop(); await x.clean();
 });
+test('전화(앱이 보임): 벨이나 통화가 얼마나 길었든 끝나면 늦어도 30초 안에 이어지고, 전화 전까지의 소리는 남는다', async () => {
+  // 통화하는 동안 다시 달라고 하면 폰이 거절하거나, 꺼진 채로 준다. 끊은 뒤 꺼져 있던 입력은 스스로 돌아오지 않는다
+  for (const muted of [false, true]) for (const sec of [2, 12, 43, 180]) {
+    const x = scene({ active: false }); await x.start(); await adv(60000); const at = clock.now - T0, w = (muted ? '꺼진 채로 줌 ' : '거절 ') + sec + '초'; W.gumMode = muted ? 'ok' : 'NotReadableError'; W.newMuted = muted; W.tracks[0].mute(); await adv(sec * 1000);
+    W.gumMode = 'ok'; W.newMuted = false; let n = 0; while (!W.tracks.some((t) => t.readyState === 'live' && !t.muted) && n < 400) { await adv(100); n++; }
+    assert.ok(n <= 300, w + ': ' + n / 10 + '초 뒤'); await adv(20000); assert.strictEqual(x.Rec.needTap(), false, w); near(x.Rec.gapMs(), (sec + n / 10) * 1000, 700, w); await x.stop();
+    const kept = x.blobs.reduce((s, b) => s + Math.max(0, Math.min(b.at, at) - (b.at - b.i.ms)), 0); assert.ok(kept >= at - 1000, w + ': 전화 전 ' + at + 'ms 가운데 ' + kept); await x.clean();   // 넘어온 구간들이 전화 전의 시각을 얼마나 덮는가
+  }
+});
 test('되살리는 중 8초 무응답: needtap, 늦게 온 마이크는 닫고 새로 잡는다', async () => {
   const x = scene(); await x.start(); await adv(5000); W.gumMode = 'hang'; W.tracks[0].end(); await adv(8200);
   assert.strictEqual(x.Rec.needTap(), true); assert.strictEqual(x.count('needtap'), 1); assert.strictEqual(x.live(), 0); await adv(20000); assert.strictEqual(W.gum.length, 2, '허용 창이 떠 있는 동안 요청을 쌓지 않는다');
