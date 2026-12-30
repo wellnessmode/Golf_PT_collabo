@@ -54,6 +54,12 @@ require('./lib').flow('zzj-hold', '수업을 마치고 앱을 나감 → 마이�
   await t.wait((id) => window.NG.M.session(id).aiState === 'wait', c, 15000, '끊김'); ok(await cuts() > 0, '흉내가 정말로 끊는다', await cuts()); await t.sleep(4000); eq((await t.s(c)).aiState, 'wait', '보지 않는 동안에는 더 묻지 않는다');
   await hide(false); await t.waitAi(c, 'ok', 20000); await t.waitPlan(c);
 
+  step('3-2) 열어 둔 마이크를 전화가 가져가 소리가 없다: 그 마이크로 말을 담지 않고 새로 열어 담는다');
+  t.script.organize = [Object.assign({ delay: 7000 }, full), full]; const f = await lesson('m_b'); eq(await mic(), [1, 0], '열어 두었다'); const n3 = await page.evaluate(() => { const l = window.__mics.filter((x) => x.readyState === 'live'); l.forEach((x) => { Object.defineProperty(x, 'muted', { configurable: true, get: () => true }); x.dispatchEvent(new Event('mute')); }); return window.__mics.length; });
+  await t.act('recap').first().click(); await page.waitForSelector('#recap-t'); t.script.stt = [{ dur: 3, turns: [{ sp: 0, t: '스쿼트 열두 개씩 두 세트 했습니다.' }] }]; await t.act('recapMic').click(); await t.wait(() => /다 말했으면/.test(document.querySelector('#recap-ctl').textContent), null, 8000, '녹음 중');
+  eq([await mic(), await page.evaluate((k) => [window.__mics.length - k, window.__mics[k - 1].readyState], n3)], [[1, 1], [1, 'ended']], '소리 없는 마이크는 닫고 새 마이크로 담는다'); await t.sleep(1200); await t.act('recapMic').click(); await t.wait(() => /스쿼트 열두 개씩/.test(document.querySelector('#recap-t').value), null, 9000, '받아쓴 글');
+  await t.closeSheet(); await t.waitAi(f, 'ok', 25000); await t.waitPlan(f); await t.until(async () => (await mic())[0] === 0, 12000, '할 일이 끝나면 새 마이크도 닫는다');
+
   step('4) 정리가 끝나기 전에 다음 수업을 켠다: 마이크는 새 수업의 것이 되고 앞 수업의 정리는 이어진다');
   t.script.organize = [Object.assign({ delay: 6000 }, full)];
   const d = await lesson('m_a'), e = await t.startLesson('m_b'); eq([await mic(), await page.evaluate(() => [window.NG.Rec.isOn(), window.NG.Rec.held()])], [[1, 1], [true, false]], '마이크 하나로 새 수업을 녹음한다');

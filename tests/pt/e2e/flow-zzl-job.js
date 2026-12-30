@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* ZZL) 앱을 나가도 이어지는 정리(/pt-job). 진짜 워커 코드로 본다:
  *      정리를 물으면서 같은 물음을 저장 서버에도 맡긴다 · 앱이 꺼지면 1분마다 도는 일이 대신 묻고, 다시 열면 그 답이 바로 보인다 · 서버가 아직 하고 있으면 기다린다 ·
- *      잠든 화면이 깨어나도 같다 · 스스로 끝냈거나, 확정하거나, 동의를 거두면 맡긴 것이 지워진다 · 6판에 서명하지 않은 회원의 글은 맡기지 않는다 */
+ *      잠든 화면이 깨어나도 같다 · 연결이 끊긴 사이에 내용이 달라졌으면 예전 내용의 답은 쓰지 않는다 · 스스로 끝냈거나, 확정하거나, 동의를 거두면 맡긴 것이 지워진다 · 6판에 서명하지 않은 회원의 글은 맡기지 않는다 */
 'use strict';
 const D = require('./data'), P = require('./phones-lib'), { kindOf, sseBytes } = require('./server');
 const TALK = '자 이번에는 스쿼트 열두 개씩 두 세트 갈게요. 하나 둘 셋 넷 다섯 여섯. 문가온 님 무릎이 발끝을 넘지 않게 천천히 내려가세요. 네 아주 좋습니다. 오늘 여기까지 할게요.';
@@ -27,11 +27,12 @@ require('./lib').flow('zzl-job', '앱을 나가도 저장 서버가 이어서 �
   t.secrets.texts = [TALK]; t.secrets.priv.push('test-or', 'test-ant'); t.secrets.names.push('문가온', '오나래'); t.okNet.push(['/claude', 529], ['/claude', 'net'], ['/pt-job', 404], ['/pt-job', 'net'], ['/pt-look', 'net'], ['/pt-words', 'net'], ['/pt-push', 'net'], ['/pt-usage', 'net']);
   // 잠든 화면: 하던 통신이 멈췄다가 깨어나면 끊긴다
   await t.ctx.addInitScript(() => {
-    const f = window.fetch, on = new Set(), no = () => { throw new TypeError('Load failed'); }; let nap = null, wake = null;
+    const f = window.fetch, on = new Set(), no = () => { throw new TypeError('Load failed'); }; let nap = null, wake = null, off = false;
+    window.__off = (v) => { off = v; if (v) on.forEach((x) => x()); };   // 인터넷이 끊김: 화면은 깨어 있고 통신만 안 된다
     window.__nap = (v) => { if (v) { nap = new Promise((y) => { wake = y; }); on.forEach((x) => x()); } else { nap = null; wake(); } };
     window.fetch = function (u, o) {
-      if (nap) return nap.then(no);
-      return new Promise((yes, bad) => { const x = () => { on.delete(x); nap.then(() => bad(new TypeError('Load failed'))); }; on.add(x); f.call(window, u, o).then((r) => { if (on.delete(x)) yes(r); }, (e) => { if (on.delete(x)) bad(e); }); });
+      if (nap) return nap.then(no); if (off) return Promise.resolve().then(no);
+      return new Promise((yes, bad) => { const x = () => { on.delete(x); (nap || Promise.resolve()).then(() => bad(new TypeError('Load failed'))); }; on.add(x); f.call(window, u, o).then((r) => { if (on.delete(x)) yes(r); }, (e) => { if (on.delete(x)) bad(e); }); });
     };
   });
   const mem = (id, name, v) => D.member17(id, name, { consent: D.consent(v, now - 40 * D.DAY) });
@@ -70,6 +71,11 @@ require('./lib').flow('zzl-job', '앱을 나가도 저장 서버가 이어서 �
   step('5) 화면이 잠들었다 깨어남: 하던 요청은 끊겼지만 서버의 답을 받는다');
   a = await lesson('m_a', [NEVER]); await says(LEAVE); await page.evaluate(() => window.__nap(true)); await cron(80000); eq([org(), kept(), (await t.s(a)).aiState], [9, 'a', 'run'], '잠든 사이에 서버가 끝냈다');
   await page.evaluate(() => window.__nap(false)); await got(a); eq([org(), (await t.s(a)).aiTry], [9, 0], '끊긴 것으로 세지도 않는다');
+
+  step('5-2) 인터넷이 끊긴 사이에 메모를 더 적음: 서버가 예전 내용으로 해 둔 답은 쓰지 않고, 새 내용으로 다시 묻는다');
+  a = await lesson('m_a', [NEVER]); await says(LEAVE); await t.until(() => kept() === 'q,w', 4000, '맡겨 둠'); n = jobs().length; await page.evaluate(() => window.__off(true)); await cron(80000); eq([org(), kept()], [11, 'a'], '예전 내용으로 서버가 끝냈다');
+  await page.evaluate((id) => { const N = window.NG, x = N.M.session(id); (x.memos = x.memos || []).push({ at: Date.now(), text: '다음에는 런지부터 하자고 함' }); return N.M.putSession(x); }, a); await page.evaluate(() => { window.__off(false); window.dispatchEvent(new Event('online')); }); await got(a);
+  { const l = jobs(n).filter((m) => m !== 'POST'), g = t.requests('pt-job').slice(n).filter((r) => r.method === 'GET'); eq([org(), l.filter((m) => m === 'PUT').length, g.length], [12, 1, 0], '스스로 새 내용으로 물었고, 예전 답은 찾지도 않았다'); ok(l.indexOf('DELETE') >= 0, '예전에 맡긴 것도 지웠다', l); }
 
   step('6) AI가 붐벼 마치지 못한 정리: 맡긴 것은 남아 있고, 수업을 지우거나 확정하거나 동의를 거두면 지워진다');
   a = await lesson('m_a', [BUSY, BUSY]); await t.wait((id) => window.NG.M.session(id).aiState === 'wait' && window.NG.M.session(id).aiTry === 1, a, 9000, '조금 뒤 다시 하기로 함'); eq([up.org.slice(-2).map((x) => x[0]), kept()], [['claude-opus-5-6', 'claude-sonnet-5-6'], 'q,w'], '두 모델에 묻고 맡긴 것은 그대로');

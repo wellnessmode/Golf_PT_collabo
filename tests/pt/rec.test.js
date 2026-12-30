@@ -496,7 +496,7 @@ test('마이크만 열어 두기: 말로 기록은 그 마이크를 이어 쓰�
 test('마이크만 열어 두기: 전화가 가져가 소리가 없는 마이크로는 말을 담지 않고 새로 연다', async () => {
   const x = scene(); await x.start(); await adv(5000); await x.run(x.Rec.stop(null, 60000)); const t = W.tracks[0];
   t.mute(); assert.deepStrictEqual([x.Rec.held(), x.Rec.held(true)], [false, true], '할 일이 끝나면 그것도 닫을 수 있게 알려 준다'); await adv(10000);
-  await x.run(x.Rec.clipStart()); assert.deepStrictEqual([W.gum.length, x.Rec.clip.stream.track === t, t.readyState, x.live()], [2, false, 'ended', 1]); await adv(3000);
+  await x.run(x.Rec.clipStart()); assert.deepStrictEqual([W.gum.length, x.Rec.clip.stream.track === t, t.readyState, x.live()], [2, false, 'ended', 1]); await adv(3000); assert.ok(x.Rec.level() > 0, '새 마이크의 소리 크기를 잰다');
   assert.ok(await x.run(x.Rec.clipStop())); assert.deepStrictEqual([x.Rec.held(), x.live()], [true, 1], '새 마이크를 남은 시간만큼 열어 둔다'); await adv(40000); assert.strictEqual(x.live(), 1); await adv(8000); assert.strictEqual(x.live(), 0, '처음 정한 때에 닫는다'); await x.clean();
 });
 test('마이크만 열어 두기: 닫으라고 하면 끝나는 중인 녹음도, 돌고 있는 짧은 녹음도 마이크를 열어 두지 않는다', async () => {

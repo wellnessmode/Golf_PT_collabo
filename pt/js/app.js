@@ -2720,7 +2720,7 @@
     var seen = {}, out = [], who = NG.Look.people();
     function add(h, n) { var k = U.norm(h); if (!k || !n || seen[k] || k === U.norm(n) || out.length >= 80) return; seen[k] = 1; out.push({ heard: String(h).slice(0, 40), name: n }); }
     S.sessions.filter(function (x) { return x.status === 'done' && !x.imp && (x.entries || []).some(function (e) { return e && e.ren && e.ai && e.ai.said; }); }).sort(function (a, b) { return b.startAt - a.startAt; }).slice(0, 40).forEach(function (x) {
-      perfEntries(x).forEach(function (e) { if (e.ren && e.ai && e.ai.said && L.heardOk(e.ai.said, who) && L.heardOk(e.name, who)) add(e.ai.said, e.name); });
+      perfEntries(x).forEach(function (e) { if (e.ren && e.ai && e.ai.said && !L.known(e.ai.said) && L.heardOk(e.ai.said, who) && L.heardOk(e.name, who)) add(e.ai.said, e.name); });   // 목록에 있는 이름으로 또렷이 들렸는데 고친 것은 다른 운동을 한 것이다: 그 짝을 다른 수업에 알려 주지 않는다
     });
     if (has(L, 'learnedFix')) L.learnedFix().slice(0, 60).forEach(function (p) { add(p[0], p[1]); });
     (L.HEARD || []).forEach(function (p) { add(p[0], p[1]); });
@@ -3302,7 +3302,7 @@
       if (!tellLeft(s, e.name)) toast(e.name + ' 운동을 뺐습니다. 다시 정리해도 제안하지 않습니다.', '', 3000);
     }
     if (!shotsText(e)) return drop();
-    confirmSheet('찍은 사진·영상도 지웁니다', e.name + ' 운동을 빼면 이 운동에 찍어 둔 ' + shotsText(e) + '도 함께 지웁니다. 되돌릴 수 없습니다. 다른 운동을 찍은 것이면 취소하고 이름을 고쳐 주세요.', '빼고 지우기', drop, true);
+    confirmSheet('찍은 사진·영상도 지웁니다', e.name + ' 운동을 빼면 이 운동에 찍어 둔 ' + shotsText(e) + '도 함께 지웁니다. 되돌릴 수 없습니다. 다른 운동을 찍은 것이면 취소하고 이름을 고쳐 주세요.', '빼고 지우기', function () { drop(); if (el.then) el.then(); }, true);
   };
   // "사진 2장과 영상 1개". 없으면 ''
   function shotsText(e) {
@@ -4706,8 +4706,9 @@
 
   // ---------- 고치기: 운동 카드 하나의 이름과 숫자를 말로 ----------
   // 말하거나 적은 글(L.parseFix)과 누른 추천 문구가 d(고칠 내용)에 모이고, “이대로 고치기”를 눌러야 카드가 바뀐다. 코드가 다 읽지 못한 말만 AI가 한 번 더 풀어 본다(AI.fix)
-  // ui.fix = { sid, eid, x: 확인이 필요한 항목을 고치는 것이면 그 항목(e = 카드 모양으로 바꾼 것), gate: 확정 창에서 왔으면 그 창의 선택, phase, text, err, p: 지금 글을 읽기 전까지 고친 것, d: 고칠 내용, r: 읽은 것, n: 바뀔 때마다 하나씩 느는 수, ai: AI가 풀어 보는 중 }
-  var FIX_MAX = 30000, FIX_NO = '바꿀 이름이나 숫자를 찾지 못했습니다. 다시 말하거나 아래에서 골라 주세요.';
+  // ui.fix = { sid, eid, x: 확인이 필요한 항목을 고치는 것이면 그 항목(e = 카드 모양으로 바꾼 것), gate: 확정 창에서 왔으면 그 창의 선택, phase, text, err, p: 지금 글을 읽기 전까지 고친 것, d: 고칠 내용, r: 읽은 것, n: 바뀔 때마다 하나씩 느는 수, ai: AI가 풀어 보는 중, sig: 창에 보인 카드의 이름과 숫자 }
+  // d.sets 의 at = 카드에 적힌 몇째 세트를 고친 것인가(새 세트는 -1), own = 그 세트를 짚어 말했다. d.full = 모두 몇 세트인지 말했다. 하지 않은 세트의 무게를 고쳐도 한 세트가 되지 않는다(fixSets)
+  var FIX_MAX = 30000, FIX_NO = '바꿀 이름이나 숫자를 찾지 못했습니다. 다시 말하거나 아래에서 골라 주세요.', FIX_HARD = '숫자를 다 알아듣지 못해 넣지 않았습니다. 고칠 숫자만 다시 말하거나 아래에서 골라 주세요.', FIX_FEW = '횟수나 무게를 함께 말해 주세요. 예: 15개씩 3세트', FIX_OFF = '맞는 이름을 말하거나 아래에서 골라 주세요.', FIX_NAME = '이름은 알아듣지 못했습니다. 이름도 바꾸려면 다시 말하거나 아래에서 골라 주세요.';
   // 이 센터에서 해 온 운동일수록 먼저 고르게 하는 값(L.fitNames 의 use): 이 회원이 해 온 운동은 1, 다른 회원과 한 운동은 한 수업의 수에 따라 0.8까지
   function useOf(s) {
     var k = s.id + ':' + S.sessions.length, c = ui.useMap, o = {}, n = {}; if (c && c.k === k) return c.o;
@@ -4722,7 +4723,7 @@
   function nearOf(s, e) {
     var a = e.ai || {}, q = String(a.q || '').trim(), sg = q ? segmentsOf(s).filter(function (x) { return x.i === a.seg; })[0] : null, t = String((sg && sg.t) || ''), at = t.indexOf(q);
     if (at < 0 && a.said) at = t.indexOf(String(a.said));
-    return at < 0 ? q : t.slice(Math.max(0, at - 200), at + q.length + 160);
+    return L.toolsOff(at < 0 ? q : t.slice(Math.max(0, at - 200), at + q.length + 160));
   }
   function fixCtx(s, e, n) { return { near: nearOf(s, e), use: useOf(s), n: n || 6 }; }
   // 이 카드의 맞는 이름일 수 있는 운동, 그럴듯한 것부터 [{ n, p, u, v }]: AI가 함께 적어 준 이름, 그다음 들린 말과 지금 이름에 가까운 이름. 이미 카드가 있는 운동은 뒤로 보낸다
@@ -4751,79 +4752,112 @@
     if (d.sets) { o.unit = d.unit; o.sets = d.sets.map(function (x) { return { w: x.w, r: x.r, done: true }; }); }
     return o;
   }
-  // 읽은 것(r)을 고칠 내용(p)에 얹는다. 말하지 않은 것은 그대로 둔다
-  function fixPut(p, r, e) {
+  // 고친 모습(was)을 보고 읽은 세트의 자리를 카드에 적힌 세트의 자리로 되돌린다. AI의 답에는 자리가 없다: 차례대로 본다
+  function fixAt(l, was, e) {
+    var n = was ? was.length : L.filledSets(e).length;
+    return l.map(function (x, i) { var at = x.at == null ? (i < n ? i : -1) : x.at, o = at >= 0 && was ? was[at] : null; return { w: x.w, r: x.r, at: at < 0 ? -1 : was ? (o ? o.at : -1) : at, own: !!(x.own || (o && o.own)) }; });
+  }
+  // 카드에 적힐 세트. 이미 있던 세트의 완료 표시는 그대로 둔다. 수업이 끝난 뒤에는 숫자 칸에 적을 때처럼(tickAll) 한 세트로 보되, 트레이너가 끈 세트(off)와 일부만 한 운동(part)의 짚어 말하지 않은 세트는 두고, 모두 몇 세트인지 말했으면 그만큼 한 것이다
+  function fixSets(s, e, d) {
+    var old = L.filledSets(e), dn = old.filter(function (x) { return x.done; }).length, part = dn > 0 && dn < old.length && !e.late && e.src !== 'ai', live = s.status === 'live';
+    return d.sets.map(function (x) {
+      var o = x.at >= 0 ? old[x.at] : null, v = x.w != null || x.r != null, n = { w: x.w, r: x.r, done: v };
+      if (e.need || (d.full && !live)) return n;
+      if (!o) { if (live && old.length) n.done = false; return n; }
+      n.done = !!o.done || (v && !live && !o.off && (!part || x.own)); if (o.off && !n.done) n.off = o.off; return n;
+    });
+  }
+  // 창에 보일 기록. 회원 운동일지에는 완료한 세트만 나가므로, 확인한 카드에 완료하지 않은 세트가 있으면 함께 적는다
+  function fixSum(s, e) {
+    var l = L.filledSets(e), n = l.filter(function (x) { return x.done; }).length, t = needSets(e);
+    return !t || e.need || s.status === 'live' || n === l.length ? t : t + (n ? ' (' + n + '세트 완료)' : ' (완료한 세트 없음)');
+  }
+  // 읽은 것(r)을 고칠 내용(p)에 얹는다. 말하지 않은 것은 그대로 둔다. was = 읽을 때 보고 있던 세트(적지 않으면 p 의 것)
+  function fixPut(p, r, e, was) {
     var d = Object.assign({}, p); if (r.no) return { no: true };
     if (r.name || r.sets) delete d.no;
     if (r.name) { d.name = r.name; d.part = r.part; d.nu = r.unit; d.known = r.known; if (L.nameKey(d.name) === L.nameKey(e.name)) { delete d.name; delete d.part; delete d.nu; delete d.known; } }
-    if (r.sets) { d.sets = r.sets; d.unit = r.unit; }
+    if (r.sets) { d.sets = fixAt(r.sets, was || p.sets, e); d.unit = r.unit; if (r.full) d.full = true; }
     return d;
   }
   function fixAny(d) { return !!(d.no || d.name || d.sets); }
+  function fixKey(l) { return l ? l.map(function (x) { return x.w + 'x' + x.r; }).join(' ') : ''; }
   // 새로 말한 글(fresh)이나 고쳐 적은 글을 읽는다. 추천 이름이나 숫자를 누른 뒤 글에 다른 것만 더 적었으면 누른 것을 그대로 둔다
   function fixRead(f, t, fresh) {
     var s = fixS(f), e = fixE(f), r = null; if (!s || !e) return;
     if (fresh) { f.p = f.d; f.skip = f.skipN = ''; }
-    f.text = t; f.n++; f.ai = false; f.err = '';
+    f.text = t; f.n++; f.ai = false; f.err = f.old = '';
     if (String(t).trim()) {
-      r = L.parseFix(t, fixOn(e, f.p), fixCtx(s, e));
+      try { r = L.parseFix(t, fixOn(e, f.p), Object.assign(fixCtx(s, e), { people: NG.Look.people() })); }
+      catch (x) { r = { say: '', name: '', v: 0, names: [], sets: null, hard: true, miss: true }; }   // 코드가 읽다가 멈추어도 창은 그대로 쓸 수 있고, AI가 풀어 본다
       if (f.skip && r.say === f.skip) r.name = '';
-      if (f.skipN && JSON.stringify(r.sets) === f.skipN) r.sets = null;
+      if (f.skipN && fixKey(r.sets) === f.skipN) r.sets = null;
     }
     f.r = r; f.d = r ? fixPut(f.p, r, e) : f.p;
   }
-  // 아무것도 읽지 못했다 · 이름을 읽었지만 목록의 이름과 덜 맞는다: 이때만 AI가 풀어 본다
+  // 아무것도 읽지 못했다 · 숫자나 이름인 듯한 말을 다 알아듣지 못했다 · 이름을 읽었지만 목록의 이름과 덜 맞는다: 이때만 AI가 풀어 본다
   function fixNone(r) { return !r.no && !r.name && !r.sets && !r.known && !r.off; }
-  function fixHazy(r) { return fixNone(r) || (!!r.name && !(r.known && r.v >= 0.85)); }
+  function fixPart(r) { return !!(r && (r.hard || r.miss || (r.name && !r.known && r.v < 0.35))); }   // 운동에 쓰는 낱말이 하나도 없는 이름("날개뼈 모으기")은 AI가 보기 전에는 넣지 않는다
+  function fixHazy(r) { return !r.add && !r.few && (fixNone(r) || fixPart(r) || (!!r.name && !(r.known && r.v >= 0.85))); }
+  // 읽고도 넣지 못한 것을 알린다
+  function fixTold(f) {
+    var r = f.r, e = fixE(f); if (!r || f.ai) return '';
+    if (r.add) return '이 창은 이 운동을 고치는 곳입니다. ' + r.add + L.josa(r.add, '은', '는') + ' 이 창을 닫고 “운동 추가”로 넣어 주세요.';
+    if (r.few && !r.name) return FIX_FEW; if (r.hard) return FIX_HARD; if (fixAny(f.d)) return r.miss && !f.d.name && !f.d.no ? FIX_NAME : '';
+    return r.off ? FIX_OFF : r.known && !r.miss && e ? '지금 적힌 그대로입니다. 바꿀 것이 없으면 창을 닫' + (e.need && !f.x ? '고 “맞음”을 눌러' : '아') + ' 주세요.' : FIX_NO;
+  }
   async function fixAsk(f) {
     var s = fixS(f), e = fixE(f), r = f.r, n = f.n, m = s && M.member(s.memberId), raw = null, o, c, l, got;
-    if (!e || !r || !f.rec || !fixHazy(r) || !has(AI, 'fix') || (f.asked || 0) >= 6 || AI.left('ai') < 5) { if (r && fixNone(r)) f.err = FIX_NO; return; }
+    if (!e || !r || !f.rec || !fixHazy(r) || !has(AI, 'fix') || (f.asked || 0) >= 6 || AI.left('ai') < 5) { if (r) { f.err = fixTold(f); if (f.phase === 'idle') fixTick(); } return; }
     f.asked = (f.asked || 0) + 1; f.ai = true; fixTick();
     o = fixOn(e, f.p); c = fixCtx(s, e, 12); l = L.fitNames(f.text, c).map(function (x) { return x.x.n; });
     try {
       raw = await AI.fix(hideName(m, {
-        said: f.text, near: c.near, candidates: l.concat(recNames(s, e, 0.4).map(function (x) { return x.n; })).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 18), known_names: L.aiNames(doneNames(s), NG.Look.people(), 80),
+        said: f.text, near: c.near, candidates: r.names.map(function (x) { return x.n; }).concat(l, recNames(s, e, 0.4).map(function (x) { return x.n; })).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 18), known_names: L.aiNames(doneNames(s), NG.Look.people(), 80),
         card: { name: o.name, heard: String((e.ai && e.ai.said) || ''), unit: o.unit || 'rep', sets: L.filledSets(o).map(function (x) { return { w: U.num(x.w), r: U.num(x.r) }; }), quote: String((e.ai && e.ai.q) || '') }
       }));
     } catch (x) { }
     if (ui.fix !== f || f.n !== n) return;   // 그 사이에 다시 말했거나 직접 골랐다
     f.ai = false; e = fixE(f); if (!e) return;
     got = L.gateFix(raw, fixOn(e, f.p));
-    if (!got && raw && !r.known) got = { no: false, off: false, say: '', name: '', known: false, v: 0, names: [], sets: null };   // AI도 이름을 듣지 못했다: 이름이 아닌 말이었다
+    if (!got && raw) got = { no: false, off: false, say: '', name: '', known: false, v: 0, names: [], sets: null };   // AI도 이름을 듣지 못했다: 이름이 아닌 말이었다
     if (got) {
-      if (!got.sets && r.sets) { got.sets = r.sets; got.unit = r.unit; }   // 숫자를 말한 것이 분명하면 그 숫자를 쓴다
-      got.names = got.names.concat(r.names); f.r = got; f.d = fixPut(f.p, got, e);
+      if (!r.hard) { got.sets = r.sets; got.full = r.full; if (r.sets) got.unit = r.unit; }   // 코드가 숫자를 다 알아들었거나 숫자를 말하지 않았으면 코드가 읽은 대로 둔다
+      got.hard = r.hard && !got.sets && !got.no; got.names = got.names.concat(r.names); got.lit = r.lit; f.r = got; f.d = fixPut(f.p, got, e);
     }
-    if (!fixAny(f.d)) f.err = FIX_NO;
+    f.err = fixTold(f);
     if (f.phase === 'idle' && document.activeElement !== $('fix-text')) fixDraw(); else fixTick();
   }
   function fixLine(k, now, was) { return '<p class="fix-l"><i>' + k + '</i><span>' + (was ? '<s>' + esc(was) + '</s>' : '') + '<b' + (was ? ' class="on"' : '') + '>' + esc(now) + '</b></span></p>'; }
   // 맨 위의 “이렇게 바꿉니다”
   function fixTop(f, s, e) {
-    var d = f.d, was = needSets(e), now = needSets(fixOn(e, d)), said = String((e.ai && e.ai.said) || '').trim(), tw;
+    var d = f.d, was = fixSum(s, e), now = d.sets ? fixSum(s, Object.assign(fixOn(e, d), { sets: fixSets(s, e, d) })) : was, said = String((e.ai && e.ai.said) || '').trim(), tw;
     if (d.no) return '<p class="fix-l"><b class="on">' + esc(e.name) + '</b></p><p class="hint">오늘 하지 않은 운동으로 뺍니다.</p>';
-    tw = d.name ? (s.entries || []).filter(function (x) { return x !== e && x.id !== e.id && L.nameKey(x.name) === L.nameKey(d.name); })[0] : null;
+    tw = d.name || f.x ? (s.entries || []).filter(function (x) { return x !== e && x.id !== e.id && L.nameKey(x.name) === L.nameKey(d.name || e.name); })[0] : null;
     return fixLine('이름', d.name || e.name, d.name ? e.name : '') + fixLine('기록', now || '무게·횟수 없음', d.sets && now !== was ? was || '없음' : '') +
+      (d.sets && !d.name && now === was && !f.ai ? '<p class="hint">지금 적힌 그대로입니다.</p>' : '') +
       (f.ai ? '<p class="fix-ai"><i class="spin"></i><span>AI가 말을 풀어 보는 중입니다.</span></p>' : '') +
-      (tw ? '<p class="need-heard">' + esc(tw.name) + ' 카드가 이미 있습니다' + (needSets(tw) ? '(' + esc(needSets(tw)) + ')' : '') + '. 한 번 한 운동이면 고치지 말고 이 카드를 빼 주세요.</p>' : '') +
+      (tw ? '<p class="need-heard">' + esc(tw.name) + ' 카드가 이미 있습니다' + (needSets(tw) ? '(' + esc(needSets(tw)) + ')' : '') + '. 한 번 한 운동이면 고치지 말고 ' + (f.x ? '이 항목을 빼' : '이 카드를 빼') + ' 주세요.</p>' : '') +
       (d.name && !d.known && !f.ai ? '<p class="hint">앱에 미리 넣어 둔 운동 이름 목록에는 없는 이름입니다. 맞는 이름이면 그대로 써도 됩니다.</p>' : '') +
       (said && L.heardOk(said) && !d.name && U.norm(said) !== U.norm(e.name) ? '<p class="hint">들린 말: “' + esc(said) + '”</p>' : '');
   }
   // 누르면 바로 들어가는 숫자. 말로는 이렇게 하면 된다는 본보기이기도 하다
   function fixNums(s, e, o) {
     var l = [], seen = {}, now = L.filledSets(o), x = L.known(o.name), prev = lastEntry(s.memberId, o.name, s.id), sec = o.unit === 'sec' || o.unit === 'min', dr = (x && x.dr) || 15, ds = (x && x.ds) || 3;
-    function put(t, sets, unit) { var k = L.setsSummary({ unit: unit, sets: sets || [] }, false); if (!k || seen[k] || l.length >= 6) return; seen[k] = 1; l.push({ t: t, sets: sets, unit: unit }); }
+    function put(t, sets, unit, full) { var k = L.setsSummary({ unit: unit, sets: sets || [] }, false); if (!k || seen[k] || l.length >= 6) return; seen[k] = 1; l.push({ t: t, sets: sets, unit: unit, full: full }); }
     seen[L.setsSummary(o, false) || '-'] = 1;
-    if (prev) { var ps = L.filledSets(prev).filter(function (y) { return y.done; }).map(function (y) { return { w: U.num(y.w), r: U.num(y.r) }; }); put('지난번처럼 ' + L.setsSummary({ unit: prev.unit, sets: ps }, false), ps, prev.unit || 'rep'); }
+    if (prev) { var ps = L.filledSets(prev).filter(function (y) { return y.done; }).map(function (y) { return { w: U.num(y.w), r: U.num(y.r) }; }); put('지난번처럼 ' + L.setsSummary({ unit: prev.unit, sets: ps }, false), ps, prev.unit || 'rep', true); }
     (sec ? ['30초 3세트', '1분 3세트'] : [dr + '개씩 ' + ds + '세트', '15개씩 2세트', '15개씩 3세트', '20개씩 3세트'].slice(0, x ? 4 : 3)).concat(now.length ? ['한 세트 더'] : [], now.some(function (y) { return U.num(y.w) != null; }) ? ['맨몸'] : [])
-      .forEach(function (t) { var r = L.parseFix(t, o); if (r.sets) put(t, r.sets, r.unit); });
+      .forEach(function (t) { var r = L.parseFix(t, o); if (r.sets) put(t, r.sets, r.unit, r.full); });
     return l;
   }
   function fixRec(f, s, e) {
     var o = fixOn(e, f.d), seen = {}, l = [], h = ''; seen[L.nameKey(o.name)] = 1;
-    ((f.r && f.r.names) || []).concat(recNames(s, e, 0.4)).forEach(function (x) { var k = L.nameKey(x.n); if (!seen[k] && l.length < 6) { seen[k] = 1; l.push(x); } });
+    var lit = f.r && f.r.lit; if (lit && seen[L.nameKey(lit.n)]) lit = null;
+    ((f.r && f.r.names) || []).concat(recNames(s, e, 0.4)).forEach(function (x) { var k = L.nameKey(x.n); if (!seen[k] && l.length < (lit ? 5 : 6)) { seen[k] = 1; l.push(x); } });
+    if (lit && !seen[L.nameKey(lit.n)]) l.push(Object.assign({ own: true }, lit));   // 트레이너가 지은 이름일 수 있다: 말한 그대로도 고를 수 있다
     f.nums = f.d.no ? [] : fixNums(s, e, o);
-    if (l.length) h += '<p class="fix-h">추천 이름</p><div class="chips">' + l.map(function (x) { return '<button class="chip" data-act="fixName" data-n="' + esc(x.n) + '" data-p="' + esc(x.p) + '" data-u="' + esc(x.u) + '">' + esc(x.n) + '</button>'; }).join('') + '</div>';
+    if (l.length) h += '<p class="fix-h">추천 이름</p><div class="chips">' + l.map(function (x) { return '<button class="chip" data-act="fixName" data-n="' + esc(x.n) + '" data-p="' + esc(x.p) + '" data-u="' + esc(x.u) + '">' + (x.own ? '“' + esc(x.n) + '” 그대로' : esc(x.n)) + '</button>'; }).join('') + '</div>';
     if (f.nums.length) h += '<p class="fix-h">추천 숫자</p><div class="chips">' + f.nums.map(function (x, i) { return '<button class="chip" data-act="fixNum" data-i="' + i + '">' + esc(x.t) + '</button>'; }).join('') + '</div>';
     return h ? h + '<p class="hint">누르면 바로 들어갑니다. 이렇게 말해도 됩니다.</p>' : '';
   }
@@ -4831,25 +4865,33 @@
     var on = f.phase === 'rec', stt = f.phase === 'stt';
     return '<div class="fix-now" id="fix-now" aria-live="polite">' + fixTop(f, s, e) + '</div>' +
       (stt ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중입니다.</span></div>' : !f.rec ? '' : '<button class="mic-btn' + (on ? ' on' : '') + '" data-act="fixMic">' + V.IC.mic + '<span>' + (on ? '듣고 있습니다 · 다 말했으면 누르세요' : f.text ? '더 말하기' : '눌러서 말로 고치기') + '</span></button>') +
-      (f.err ? '<p class="rec-err">' + esc(f.err) + '</p>' : '') +
+      '<div id="fix-err" role="status">' + fixErr(f) + '</div>' +
       fld(f.rec ? '말한 내용 (고쳐 적어도 됩니다)' : '바꿀 이름이나 숫자', '<textarea id="fix-text" data-inp="fixq" rows="1" maxlength="300" placeholder="예: 누워서 밴드 골반 내회전, 15개씩 2세트">' + esc(f.text) + '</textarea>') +
       '<div id="fix-rec">' + fixRec(f, s, e) + '</div>' +
       (f.rec ? '' : '<p class="hint">녹음 동의를 받지 않은 회원이라 말로 고치기는 쓰지 않습니다.</p>') +
       (e.need ? '<p class="fix-x"><button class="link danger" data-act="fixNo">오늘 한 운동이 아닙니다</button></p>' : '');
   }
+  function fixErr(f) { return [f.old, f.err].map(function (x) { return x ? '<p class="rec-err">' + esc(x) + '</p>' : ''; }).join(''); }
+  // 창을 열어 둔 사이에 새 정리가 이 카드의 이름이나 숫자를 바꾸었으면, 보고 고친 것이 아니다: 처음부터 다시 읽고 알린다. 이 알림(f.old)은 다시 말하거나 고를 때까지 남는다
+  function fixStale(f, e) {
+    var g = needSig(e), was = f.sig; f.sig = g; if (was == null || was === g) return false;
+    f.p = {}; f.d = {}; f.r = null; f.skip = f.skipN = ''; f.n++; f.ai = false; f.err = '';
+    if (String(f.text).trim()) { fixRead(f, f.text); fixLater(f, 300); }
+    f.old = '그 사이에 새로 정리한 내용이 들어와 이 운동이 바뀌었습니다. 위에 적힌 것을 보고 다시 눌러 주세요.'; return true;
+  }
   function fixDraw() {
     if (calm('fix', fixDraw)) return;
     var f = ui.fix, b = $('sheet-b'), s = fixS(f), e = fixE(f); if (!f || !b || sheetOpen !== 'fix') return;
     if (!e) { closeSheet(); toast('그 사이에 이 운동이 목록에서 없어졌습니다. AI 정리 칸을 확인해 주세요.', 'warn', 5000); return; }
-    b.innerHTML = fixHtml(f, s, e); fitAreas(b); fixBtn(f);
+    fixStale(f, e); b.innerHTML = fixHtml(f, s, e); fitAreas(b); fixBtn(f);
   }
   // 글을 치는 칸은 두고 위의 결과와 아래의 추천만 바꾼다
   function fixTick() {
     if (calm('fixt', fixTick)) return;
     var f = ui.fix, a = $('fix-now'), b = $('fix-rec'), s = fixS(f), e = fixE(f); if (!f || !a || !b || !e || sheetOpen !== 'fix') return;
-    a.innerHTML = fixTop(f, s, e); b.innerHTML = fixRec(f, s, e); fixBtn(f);
+    fixStale(f, e); a.innerHTML = fixTop(f, s, e); b.innerHTML = fixRec(f, s, e); if ((a = $('fix-err'))) a.innerHTML = fixErr(f); fixBtn(f);
   }
-  function fixBtn(f) { var b = document.querySelector('.sheet-f [data-act="fixSave"]'), e = fixE(f); if (b) { b.disabled = !fixAny(f.d) || f.phase === 'rec' || f.phase === 'stt'; b.textContent = f.d.no ? '빼기' : e && e.need ? '고치고 맞음' : '이대로 고치기'; } }
+  function fixBtn(f) { var b = document.querySelector('.sheet-f [data-act="fixSave"]'), e = fixE(f); if (b) { b.disabled = !fixAny(f.d) || f.phase === 'rec' || f.phase === 'stt' || (f.ai && fixPart(f.r)); b.textContent = f.d.no ? '빼기' : e && e.need ? '고치고 맞음' : '이대로 고치기'; } }
   function fixOpen(s, e, x, gate) {
     openSheet('fix', '운동 고치기', '', '<button class="btn ghost" data-act="fixStop">' + (gate ? '돌아가기' : '취소') + '</button><button class="btn primary" data-act="fixSave" disabled>이대로 고치기</button>');
     if (gate) ui.finO = Object.assign({ sid: s.id }, gate);   // 확정을 이어 가는 중이다: 늦은 자동 확인을 계속 미룬다
@@ -4867,20 +4909,22 @@
   };
   I.fixq = function (el) {
     var f = ui.fix; if (!f || f.phase === 'rec' || f.phase === 'stt') return;
-    clearTimeout(f.t); f.t = setTimeout(function () { fixTyped(f); f.t = setTimeout(function () { if (ui.fix === f && f.r && !f.ai) fixAsk(f); }, 1300); }, 200);
+    clearTimeout(f.t); f.t = setTimeout(function () { fixTyped(f); fixLater(f, 1300); }, 200);
   };
+  // 읽은 글에 모르는 것이 있으면 조금 뒤 AI에 묻는다
+  function fixLater(f, ms) { clearTimeout(f.t); f.t = setTimeout(function () { if (ui.fix === f && f.r && !f.ai && f.phase === 'idle') fixAsk(f); }, ms); }
   // 친 글을 읽는다. 단추를 누를 때는 기다리지 않고 바로 읽는다
   function fixTyped(f) { var t = $('fix-text'); if (ui.fix !== f || !t || t.value === f.text) return; clearTimeout(f.t); fixRead(f, t.value); fixTick(); }
   A.fixName = function (el) {
     var f = ui.fix, e = fixE(f), n = el.getAttribute('data-n'), x = L.known(n); if (!e) return; fixTyped(f);
-    f.n++; f.ai = false; f.err = ''; f.skip = (f.r && f.r.say) || '';
+    f.n++; f.ai = false; f.old = ''; f.err = f.r && f.r.hard ? FIX_HARD : ''; f.skip = (f.r && f.r.say) || '';
     var r = { name: n, part: el.getAttribute('data-p') || '기타', unit: el.getAttribute('data-u') || 'rep', known: !!x };
     f.p = fixPut(f.p, r, e); f.d = fixPut(f.d, r, e); fixDraw();
   };
   A.fixNum = function (el) {
     var f = ui.fix, e = fixE(f), x = f && f.nums && f.nums[+el.getAttribute('data-i')]; if (!e || !x) return;
-    f.n++; f.ai = false; f.err = ''; f.skipN = f.r && f.r.sets ? JSON.stringify(f.r.sets) : '';
-    f.p = fixPut(f.p, x, e); f.d = fixPut(f.d, x, e); fixDraw();
+    f.n++; f.ai = false; f.err = f.old = ''; f.skipN = f.r ? fixKey(f.r.sets) : '';
+    f.p = fixPut(f.p, x, e, f.d.sets); f.d = fixPut(f.d, x, e); fixDraw();
   };
   // 받아쓸 때 엔진에 먼저 알려 줄 말: 화면에 보이는 추천 이름과 이 수업에서 알아낸 말. 지금 말하는 것은 대개 이 가운데 하나다
   function fixWords(f, s) { var e = s && fixE(f); return ((f.r && f.r.names) || []).concat(e ? recNames(s, e, 0.4) : []).map(function (x) { return x.n; }).concat(NG.Mid.words(s)).filter(function (n, i, a) { return a.indexOf(n) === i; }); }
@@ -4897,11 +4941,11 @@
         try { t = plainTx(sttRes(await AI.stt(blob, { eng: sttEng(M.member(s && s.memberId)), words: fixWords(f, s) })).text); if (!t) f.err = '받아쓴 글이 없습니다. 조금 더 크게, 폰 가까이에서 말해 주세요.'; }
         catch (x) { f.err = '받아쓰기 실패: ' + ((x && x.message) || x) + ' 아래 칸에 글로 적을 수 있습니다.'; }
         if (ui.fix !== f) return;
-        f.phase = 'idle'; if (t) { fixRead(f, t, true); fixAsk(f); }
+        f.phase = 'idle'; if (t) try { fixRead(f, t, true); fixAsk(f); } catch (x) { f.err = FIX_NO; }
       }
       fixDraw(); return;
     }
-    fixTyped(f); f.err = ''; f.cut = false; f.opening = true;   // 마이크를 여는 동안 한 번 더 눌러도 두 번 시작하지 않는다
+    fixTyped(f); f.err = f.old = ''; f.cut = false; f.opening = true;   // 마이크를 여는 동안 한 번 더 눌러도 두 번 시작하지 않는다
     try {
       await Rec.clipStart();
       if (ui.fix !== f) { clipEnd(); return; }
@@ -4916,13 +4960,12 @@
   };
   // 카드를 고친다. 확인을 기다리던 카드는 맞음으로 확인한 것이 된다. 바꾼 것을 알리는 말을 돌려준다
   function fixDo(s, e, d) {
-    var was = e.name, need = !!e.need, live = s.status === 'live', old = e.sets || [], open = live && !need && old.some(function (x) { return !x.done; }), pl = false;
+    var was = e.name, need = !!e.need, live = s.status === 'live', sets = d.sets && fixSets(s, e, d), pl = false;
     M.flush();
-    if (d.name) M.renameExercise(s.memberId, { from: e.name, name: d.name, part: d.part || e.part, scope: 'one', sid: s.id, eid: e.id });
+    if (d.name) M.renameExercise(s.memberId, { from: e.name, name: d.name, part: d.known || (d.part && d.part !== '기타') ? d.part : e.part || d.part, scope: 'one', sid: s.id, eid: e.id });
     if (d.name && d.nu && !d.sets && !L.filledSets(e).length) e.unit = d.nu;
     if (d.sets) {
-      touch(s, e); e.unit = d.unit; delete e.cut;
-      e.sets = d.sets.map(function (x, i) { return { w: x.w, r: x.r, done: open ? !!(old[i] && old[i].done) : x.w != null || x.r != null }; });
+      touch(s, e); e.unit = d.unit; e.sets = sets; delete e.cut;
     }
     if (need) confirmEntry(e);
     if (live) { M.putSession(s); refreshEntries(s); }
@@ -4931,15 +4974,20 @@
   }
   A.fixSave = function () {
     var f = ui.fix, s, e, d, o, i, was, msg; if (!f || f.phase === 'rec' || f.phase === 'stt') return;
-    fixTyped(f); s = fixS(f); e = fixE(f); d = f.d; o = f.gate;
+    i = f.n; fixTyped(f); s = fixS(f); e = fixE(f); d = f.d; o = f.gate;
     if (!s || !e) { fixDraw(); return; }
+    if (fixStale(f, e)) { fixDraw(); return; }
+    if (f.ai && fixPart(f.r)) return;
+    if (f.n !== i && f.r && (fixPart(f.r) || f.r.add || (f.r.few && !f.r.name))) { fixAsk(f); fixTick(); toast('적은 말을 다 읽지 못했습니다. 위에 적힌 것을 확인한 뒤 다시 눌러 주세요.', 'warn', 4000); return; }   // 방금 적어 아직 보지 못한 것이다
     if (!fixAny(d)) { toast('바꿀 이름이나 숫자를 말하거나 추천 문구를 눌러 주세요.', 'warn', 4000); return; }
     if (d.no) { A.fixNo(); return; }
     if (f.x) {
       i = ((s.ai2 && s.ai2.suspects) || []).indexOf(f.x);
       if (i < 0) { closeSheet(); redraw('그 사이에 새로 정리한 내용이 들어왔습니다. AI 정리 칸을 확인해 주세요.'); return; }
       was = {}; (s.entries || []).forEach(function (x) { was[x.id] = 1; });
-      if (d.name) { susCard(s, i, true); e = s.entries.filter(function (x) { return !was[x.id]; })[0]; } else e = susPut(s, i);
+      // 같은 이름의 카드에 기록이 있으면 그 기록을 덮어쓰지 않고 따로 넣는다(창에 이미 있다고 알렸다). 비어 있는 카드면 그 카드에 적는다
+      var tw = d.name ? null : sameEntry(s, f.x.name);
+      if (tw && !tw.need && (!perf(tw) || bareRow(tw))) e = susPut(s, i); else { susCard(s, i, true); e = s.entries.filter(function (x) { return !was[x.id]; })[0]; }
     } else if (ui.unseen && e.need && !needShown(e)) { closeSheet(); redraw('그 사이에 새로 정리한 내용이 들어왔습니다. 카드를 확인한 뒤 다시 고쳐 주세요.'); return; }
     closeSheet(); msg = fixDo(s, e, d); if (f.x) msg = e.name + ' 운동을 고쳐서 오늘 한 운동에 넣었습니다.';
     toast(msg, '', 3500);
@@ -4950,7 +4998,7 @@
     var f = ui.fix, s = fixS(f), e = fixE(f), o = f && f.gate, i; if (!f || !s || !e) return;
     closeSheet();
     if (f.x) { i = ((s.ai2 && s.ai2.suspects) || []).indexOf(f.x); if (i >= 0) { s.ai2.suspects.splice(i, 1); rejectName(s, f.x.name, f.x.said, f.x.guess); afterConfirm(s); tellLeft(s, f.x.name); } }
-    else { var el = { getAttribute: function (k) { return k === 'data-e' ? e.id : null; } }; if (e.need) A.aiNo(el); else A.delEntry(el); }
+    else { var el = { getAttribute: function (k) { return k === 'data-e' ? e.id : null; }, then: function () { if (o && !sheetOpen) finalizeNext(s, o); } }; if (e.need) A.aiNo(el); else A.delEntry(el); }
     if (o && !sheetOpen) finalizeNext(s, o);
   };
   A.fixStop = function () { var f = ui.fix, s = fixS(f), o = f && f.gate; closeSheet(); if (o && s) finalizeNext(s, o); };
@@ -5554,7 +5602,7 @@
 
   // ---------- 입력·누름 연결 ----------
   // 누르면 그 줄이 사라지고 다음 줄이 같은 자리로 올라오는 버튼: 두 번 톡톡 누르면 다음 줄까지 처리되므로 두 번째 누름은 무시한다
-  var ONCE = { aiOk: 1, aiNo: 1, susAdd: 1, susDrop: 1, voiceDel: 1, pdel: 1, cueDel: 1, delMemo: 1, finOkAll: 1, finDrop: 1, finSusAdd: 1, sayUse: 1, sayKeep: 1, againUse: 1, againKeep: 1, finSayUse: 1, finSayKeep: 1, finAgainUse: 1, finAgainKeep: 1, finHandOk: 1, finHandDrop: 1 }, tap = null;
+  var ONCE = { aiOk: 1, aiNo: 1, susAdd: 1, susDrop: 1, voiceDel: 1, pdel: 1, cueDel: 1, delMemo: 1, finOkAll: 1, finDrop: 1, finSusAdd: 1, sayUse: 1, sayKeep: 1, againUse: 1, againKeep: 1, finSayUse: 1, finSayKeep: 1, finAgainUse: 1, finAgainKeep: 1, finHandOk: 1, finHandDrop: 1, fixPick: 1, fixName: 1, fixNum: 1 }, tap = null;
   // 누르면 창이 뜨거나 아래 단추가 바뀌는 버튼을 두 번 톡톡 누르면, 두 번째 누름이 그 자리에 새로 나타난 다른 버튼(확인 없이 확정·보내기)에 떨어진다.
   // 바로 앞 누름과 같은 자리에서 0.45초 안에 다른 버튼이 눌리면 무시한다. 시각은 처리한 때가 아니라 손가락이 닿은 때(timeStamp)로 잰다.
   var lastTap = null;
