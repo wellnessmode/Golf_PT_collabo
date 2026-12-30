@@ -1034,12 +1034,13 @@
         (s.txLate && pend ? '<small>' + left + '</small>' : '') + '</span>' + (s.txLate ? '<button class="btn primary sm" data-act="reopen">일지 다시 고치기</button>' : '') + '</div>';
     }
     var late = !done && pend ? '<small class="warn-t">' + left + (more ? '바뀌면 이어서 정리합니다.' : '바뀌면 “다시 정리”로 넣을 수 있습니다.') + '</small>' : !done && lateTx(s) ? '<small class="warn-t">받아쓴 글이 더 도착했습니다. “다시 정리”를 누르면 새 글까지 넣어 정리합니다.</small>' : '';
-    var stay = nat() ? '끝날 때까지 이 화면을 열어 두세요.' : '이 화면을 켜 두세요.';   // 설치형 앱에서도 이 일은 화면이 한다(그동안 화면이 저절로 꺼지지 않게 해 둔다)
+    var held = !nat() && rc('held', false) === true;   // 정리가 끝날 때까지 마이크를 열어 두고 있다(app.js 의 holdMs)
+    var stay = nat() ? '끝날 때까지 이 화면을 열어 두세요.' : held ? '화면을 끄거나 다른 앱을 써도 됩니다. 그동안 멈추지 않게 마이크만 켜 두고(소리는 담지 않습니다), 끝나면 끕니다.' : '이 화면을 켜 두세요.';   // 설치형 앱에서도 이 일은 화면이 한다(그동안 화면이 저절로 꺼지지 않게 해 둔다)
     var again = function (label, strong) { return done ? '' : '<button class="btn ' + (strong ? 'primary' : 'ghost') + ' sm" data-act="reorganize">' + label + '</button>'; };
     if (st === 'wait') {
       if (!pend && s.aiTry) return '<div class="ai-st run"><i class="spin"></i><span>' + (s.aiBusy ? 'AI 서버가 붐벼 정리를 마치지 못했습니다. 잠시 뒤 자동으로 다시 시도합니다.' : '인터넷 연결이 끊겨 AI 정리를 마치지 못했습니다. 연결되면 자동으로 다시 시도합니다.') +
         '<small>' + stay + '</small>' + (s.aiBusy && s.aiErr ? '<small>이유: ' + esc(s.aiErr) + '</small>' : '') + '</span>' + again('지금 다시 시도') + '</div>';
-      return '<div class="ai-st run"><i class="spin"></i><span>받아쓰기를 마무리하는 중' + (pend ? ' (남은 ' + pend + '구간)' : '') + '<small>끝나면 바로 AI 정리를 시작합니다. ' + (nat() ? '남은 구간이 많으면 몇 분 걸립니다. ' + stay : '길면 1분쯤 걸립니다.') + '</small></span></div>';
+      return '<div class="ai-st run"><i class="spin"></i><span>받아쓰기를 마무리하는 중' + (pend ? ' (남은 ' + pend + '구간)' : '') + '<small>끝나면 바로 AI 정리를 시작합니다. ' + (nat() ? '남은 구간이 많으면 몇 분 걸립니다. ' + stay : '길면 1분쯤 걸립니다. ' + stay) + '</small></span></div>';
     }
     if (st === 'run') return '<div class="ai-st run"><i class="spin"></i><span>AI가 일지를 정리하는 중입니다. 보통 30초~2분 걸립니다.<small>' + stay + ' 끝나면 찾은 운동을 맞음·아님으로 확인합니다.</small></span></div>';
     if (st === 'ok') {

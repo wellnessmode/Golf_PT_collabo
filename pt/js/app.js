@@ -1559,11 +1559,12 @@
   }
   // 녹음을 끈다. 아직 켜지는 중이면 켜지 않게 한다(Rec.stop 은 돌고 있지 않을 때 불러도 된다).
   // 입력 설정은 끄기 전에, 공백과 기록은 마지막 구간까지 다 들어간 뒤에 남긴다. s 를 주지 않으면 아무것도 남기지 않는다.
-  async function stopRec(s) {
+  // keep: 마이크는 닫지 않고 이만큼 더 열어 둔다(아래 holdMs)
+  async function stopRec(s, keep) {
     var was = rl; rlPut(); al('end');   // 신호의 수는 알림을 끝내기 전에 읽는다
     var on = Rec.isOn(); if (on) noteRec(s);
     if (Nat && s && s.rec && Nat.has(s.id)) on = true;   // 폰의 녹음기가 먼저 꺼져 있어도 남은 소리와 공백은 이 수업의 것이다
-    try { await Rec.stop(s); } catch (e) { }
+    try { await Rec.stop(s, keep); } catch (e) { }
     if (rl === was) rlOff();
     if (!on || !s) return;
     try {
@@ -1895,9 +1896,30 @@
       w.addEventListener('release', function () { if (wake === w) wake = null; });
     }, function () { ui.wakeBusy = false; ui.wakeFail = Date.now(); ui.noWake = true; });
   }
+  // ---------- 수업을 마친 뒤 앱을 나가도 정리가 끝나게 ----------
+  // 아이폰의 사파리는 화면을 끄거나 다른 앱으로 나가면 곧 이 화면을 재워, 하던 받아쓰기와 AI 정리가 끊긴다. 마이크가 열려 있는 동안에는 재우지 않으므로(그래서 화면을 끈 채로도 수업이 녹음된다)
+  // 남은 받아쓰기와 정리가 끝날 때까지 마이크를 닫지 않는다. 소리는 담지도 보내지도 않는다(rec.js 의 holdOn). 아이폰의 홈 화면 앱은 나가면 마이크가 바로 끊기므로 하지 않는다.
+  var HOLD_MS = 15 * 60000;   // 덜 끝났어도 이때는 닫는다
+  function holdMs(s) {
+    if (Nat || !has(Rec, 'held') || !s || !recOk(M.member(s.memberId)) || !AI.available()) return 0;
+    return alone() && /iPhone|iPad|iPod/.test((g.navigator || {}).userAgent || '') ? 0 : HOLD_MS;
+  }
+  function holding() { return !Nat && has(Rec, 'held') && Rec.held(); }
+  // 아직 할 일이 남았는가: 남은 받아쓰기, 하는 중이거나 저절로 다시 할 정리, 다음 수업 계획, 열어 둔 "말로 정리하기" 창
+  function holdNeed() {
+    return sheetOpen === 'recap' || S.sessions.some(function (s) {
+      return s.status === 'draft' && !!(ui.orgBusy[s.id] || ui.planBusy[s.id] || (s.aiState === 'wait' && (s.aiTry || 0) < AI_TRY && s.endAt > Date.now() - 3600000) || NG.pendingOf(s.id));
+    });
+  }
+  function holdTick() {
+    var on = holding();
+    if (on) { if (holdNeed()) ui.holdN = 0; else if ((ui.holdN = (ui.holdN || 0) + 1) >= 3) { Rec.release(); on = false; } }
+    if (!on) ui.holdN = 0;
+    if (!!ui.held !== on) { ui.held = on; if (cur.name === 'review' && M.session(cur.id)) aiCard(M.session(cur.id)); }   // 카드에 적어 둔 "나가도 됩니다"를 지금에 맞춘다
+  }
   function tick() {
     if (lockLost) return;
-    upTick(false);
+    upTick(false); holdTick();
     var live = M.live();
     if (!live) { dimOff(); syncWake(reviewBusy() || clipOn()); return; }   // 검토 화면에서 AI 정리를 기다리거나 말로 정리하기·받아쓰기 비교를 녹음하는 동안에도 화면을 켜 둔다(꺼지면 녹음이 멈춘다)
     var le = $('live-el'); if (le) le.textContent = U.clock((Date.now() - live.startAt) / 1000);
@@ -2227,7 +2249,7 @@
       else if (ov && ov.more) { s.recMore = ov.at === base ? base : ov.at + 1000; note += U.hm(s.endAt) + ' 뒤에 ' + (ov.low ? '작게' : '다시') + ' 들린 말소리는 담지 않았습니다. '; }
       else if (ov && ov.cut) { s.recCut = 1; note += '그때 폰의 녹음이 꺼져 그 뒤의 말소리는 없습니다. '; }
       if (opt.dim) note = '폰에 쌓인 소리를 확인하지 못해 예정 시각까지만 담았습니다. ';
-      await stopRec(ui.recSid === sid || (Nat && s.rec) ? s : null);
+      await stopRec(ui.recSid === sid || (Nat && s.rec) ? s : null, holdMs(s));
       ui.recSid = null; ui.recWarn = null;
       s.status = 'draft';
       // 자동 확인은 받아쓴 기록이 근거로 남아 있을 때만 한다(동의 문구 2판). 아직 받아쓰는 중이면 끝난 뒤에 한다.
@@ -2711,9 +2733,9 @@
   }
   // 연결이 끊기거나 서버가 붐벼 마치지 못한 정리는 저절로 다시 한다. 예전 모델이 대신 정리하지 않으므로(ai.js 의 ladder) 새 모델이 끝낼 때까지 모두 AI_TRY 번 묻는다.
   // 끊긴 것은 곧바로 다시 하면 대개 된다: 다른 앱에 다녀왔거나 와이파이에서 휴대폰 망으로 바뀐 때다. 붐빈 것은 조금 더 기다린다.
-  // 웹에서는 보고 있지 않은 화면의 요청이 또 끊기므로 화면을 다시 볼 때까지 기다린다. 화면을 다시 열 때·인터넷이 돌아올 때·앱을 다시 열 때는 recoverAi 가 이어서 한다.
+  // 웹에서는 보고 있지 않은 화면의 요청이 또 끊기므로 화면을 다시 볼 때까지 기다린다(마이크를 열어 둔 동안에는 끊기지 않는다). 화면을 다시 열 때·인터넷이 돌아올 때·앱을 다시 열 때는 recoverAi 가 이어서 한다.
   var AI_TRY = 5, AI_GAP = { net: [3, 20, 60, 120], busy: [30, 60, 120, 240] };   // 몇 번째 실패 뒤에 몇 초를 기다리는가
-  function offScreen() { return !Nat && document.visibilityState === 'hidden'; }
+  function offScreen() { return !Nat && document.visibilityState === 'hidden' && !holding(); }
   function retryLater(sid, n, busy) {
     setTimeout(function () {
       var s = M.session(sid);
@@ -3778,7 +3800,7 @@
     clearTimeout(ui.clipT);
     r.phase = 'stt'; recapRefresh();
     var blob = null;
-    try { blob = await Rec.clipStop(); } catch (e) { blob = null; }
+    try { blob = await Rec.clipStop(holdMs(M.session(r.sid))); } catch (e) { blob = null; }   // 말한 것을 받아써 정리할 때까지 마이크를 닫지 않는다
     if (!blob) { r.phase = 'idle'; r.err = '소리가 녹음되지 않았습니다. 다시 눌러 말하거나 아래 칸에 글로 적어 주세요.'; if (ui.recapS === r) recapRefresh(); return; }
     return recapSend(r, blob);
   }
@@ -5601,7 +5623,7 @@
   function lockNotice(taken) {
     lockLost = true; rl = null; dimOff(); if (taken) al('end');   // 처음부터 열리지 못한 창은 다른 창이 녹음하고 있는 것이다: 그 녹음이 끝났다고 말하지 않는다
     try { if (tickT) clearInterval(tickT); if (lvT) clearInterval(lvT); } catch (e) { }
-    try { if (Nat) Nat.detach(); else Rec.stop(); } catch (e) { }   // 설치형 앱의 녹음은 이어받은 창이 잇는다
+    try { if (Nat) Nat.detach(); else { Rec.stop(); Rec.release(); } } catch (e) { }   // 설치형 앱의 녹음은 이어받은 창이 잇는다
     try { syncWake(false); } catch (e) { }
     try { DB.freeze(); } catch (e) { }
     sheetOpen = null; try { $('sheet-root').innerHTML = ''; } catch (e) { }

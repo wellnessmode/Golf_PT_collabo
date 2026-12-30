@@ -17,7 +17,7 @@
     // 2.0.0
     reacqAt: 0, reGen: 0, runId: 0, startP: null, info: null, log: [], holes: [], hT: null, visT: null, muteT: null, mutedAt: 0, hid: false, hidAt: 0, visAt: 0,
     rc: null, wantRe: false, hang: 0, hangAt: 0, extDone: false, extBusy: false, extId: '', extLab: '', extTry: 0,
-    cutAt: 0, stopReq: false, prGen: 0, prP: null, clGen: 0, testEnd: null,
+    cutAt: 0, stopReq: false, prGen: 0, prP: null, clGen: 0, testEnd: null, held: null, heldT: null, heldTo: 0,
     gap: 0, ga: null, sg: null, tsg: null, tinfo: null, testing: false, clipP: null,
     mStream: null, mCt: null, pk: 0, pdb: -100, pollAt: 0, sigPk: -1, sigRms: -1, judgeAt: 0, deadMs: 0, deadOn: false, deadFix: false, noSpMs: 0, noSpOn: false, spWant: false, speechAt: 0, clipQ: [], clipAt: 0 };
   // 이 시간 동안 소리가 전혀 들어오지 않으면 한 번 알린다(송신기 전원 꺼짐·음소거·거리 벗어남)
@@ -147,6 +147,27 @@
     return (t && t.label) || '';
   }
   function stopTracks(stream) { if (stream) stream.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } }); }
+  // ---- 녹음이 끝난 뒤에도 마이크만 잠시 열어 두기(Rec.stop · Rec.clipStop 의 keep) ----
+  // 아이폰의 사파리는 화면을 끄거나 다른 앱으로 나가면 곧 이 화면을 재운다. 그러면 마지막 구간의 받아쓰기와 AI 정리가 끊긴다. 마이크가 열려 있는 동안에는 재우지 않는다.
+  // 열어 두기만 한다: 녹음기를 돌리지 않으므로 소리는 어디에도 담기지 않고 보내지도 않는다. 언제 닫을지는 앱이 정한다(app.js 의 holdTick). 늦어도 ms 뒤에는 닫는다.
+  function holdOn(stream, ms) {
+    var t = trackOf(stream);
+    if (st.held !== stream) holdOff();
+    st.held = stream; st.heldTo = Date.now() + ms;
+    clearTimeout(st.heldT); st.heldT = setTimeout(holdOff, ms);
+    if (t) { t.onmute = t.onunmute = null; t.onended = function () { if (st.held === stream) holdOff(); }; }
+    if (st.mStream !== stream) meterOn(stream);
+  }
+  // give: 닫지 않고 내준다(말로 기록이 그 마이크를 이어 쓴다)
+  function holdOff(give) {
+    var s = st.held, t; if (!s) return null;
+    st.held = null; clearTimeout(st.heldT); st.heldT = null;
+    t = trackOf(s); if (t) t.onended = null;
+    if (give === true) return s;
+    stopTracks(s); if (st.mStream === s) meterOff();
+    emit();
+    return null;
+  }
   function logAdd(k, v) {
     try {
       v = String(v == null ? '' : v).slice(0, 80);
@@ -810,7 +831,7 @@
     o = o || {};
     st.err = '';
     if (!supported()) { st.err = '이 브라우저는 녹음을 지원하지 않습니다. 크롬이나 사파리에서 열어 주세요.'; emit(); return false; }
-    Rec.probeStop();
+    Rec.probeStop(); holdOff();
     try { if (st.testEnd) st.testEnd(); } catch (e) { }   // 시험 녹음이 돌고 있으면 끝낸다
     var got = {}, ns = null;
     // 화면이 보이지 않을 때는 마이크를 요청하지 않는다: 잠깐 기다려 보고 그대로면 시작하지 못했다고 알린다
@@ -865,8 +886,8 @@
       st.startP = p;
       return p;
     },
-    // 녹음 끝. 마지막 구간까지 넘긴 뒤 끝난다
-    stop: function () {
+    // 녹음 끝. 마지막 구간까지 넘긴 뒤 끝난다. keep(ms)를 주면 마이크는 닫지 않고 그동안 열어 둔다(위의 holdOn). s 는 설치형 앱만 쓴다(recnative.js)
+    stop: function (s, keep) {
       if (!st.on) { if (st.startP) st.stopReq = true; return Promise.resolve(); }   // 아직 시작하는 중이면 시작을 거둔다
       try { acct(); } catch (e) { }
       st.on = false; clearTimeout(st.timer);
@@ -875,15 +896,16 @@
         st.reGen++; st.reacq = false;
         logAdd('stop', 'gap ' + Math.round(st.gap / 1000) + 's');
       } catch (e) { }
-      meterOff();
-      var r = st.rec, stream = st.stream;
+      var r = st.rec, stream = st.stream, hold = Math.max(0, Number(keep) || 0);
+      if (!hold) meterOff();
       return new Promise(function (res) {
         var fin = false;
         function done() {
           if (fin) return; fin = true;
-          if (stream) stream.getTracks().forEach(function (t) { try { t.onended = null; t.stop(); } catch (e) { } });
           if (st.stream === stream) st.stream = null;
           if (st.rec === r) st.rec = null;
+          if (hold && !st.on && !st.startP && !deadIn(stream)) holdOn(stream, hold);
+          else { stopTracks(stream); if (hold && st.mStream === stream) meterOff(); }
           emit(); res();
         }
         if (r && !r._dead) {
@@ -898,6 +920,9 @@
         else done();
       });
     },
+    // 녹음은 끝났는데 마이크만 열어 두고 있는가. 전화가 마이크를 가져갔으면(muted) 아니다: 폰이 이 화면을 재울 수 있다
+    held: function () { var t = trackOf(st.held); return !!t && t.readyState !== 'ended' && t.muted !== true; },
+    release: function () { holdOff(); },
     // 화면이 다시 보일 때, 그리고 "눌러서 녹음 이어가기"를 눌렀을 때: 마이크가 끊겼으면 바로 다시 잡는다
     heal: function () {
       st.wakeAt = 0; wake();
@@ -983,6 +1008,7 @@
       if (st.probe) return true;
       if (st.prP) return st.prP;
       if (!supported()) throw new Error('이 브라우저는 녹음을 지원하지 않습니다');
+      holdOff();
       var p = st.prP = probe1(st.prGen);
       try { return await p; } finally { if (st.prP === p) st.prP = null; }
     },
@@ -996,7 +1022,7 @@
     test: function (ms) {
       if (st.on) return Promise.reject(new Error('수업 녹음 중에는 시험 녹음을 하지 않습니다'));
       if (st.testing) return Promise.reject(new Error('시험 녹음이 이미 진행 중입니다'));
-      st.testing = true;
+      st.testing = true; holdOff();
       return test1(Math.max(1000, ms || 3000)).then(function (b) { st.testing = false; return b; }, function (e) { st.testing = false; throw e; });
     },
     // 마지막 시험 녹음의 통계
@@ -1071,7 +1097,8 @@
       if (Rec.clip) return true;
       if (!supported()) throw new Error('이 브라우저는 녹음을 지원하지 않습니다');
       st.clipP = null;
-      var own = false, stream = st.on && st.stream ? st.stream : null, gen = st.clGen;
+      var own = false, stream = st.on && st.stream ? st.stream : null, gen = st.clGen, back = 0;
+      if (!stream && st.held && !deadIn(st.held)) { back = st.heldTo; stream = holdOff(true); own = true; }   // 열어 둔 마이크를 이어 쓰고, 말이 끝나면 남은 시간만큼 도로 열어 둔다
       if (!stream) { try { stream = await openInput(); own = true; } catch (e) { throw new Error(errText(e)); } }
       if (gen !== st.clGen) { if (own) stopTracks(stream); throw new Error('녹음을 시작하기 전에 닫았습니다'); }   // 여는 사이에 clipStop() 이 불렸다
       if (Rec.clip) { if (own) stopTracks(stream); return true; }   // 여는 사이에 이미 시작됐다
@@ -1079,7 +1106,7 @@
       try { r = mime ? new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 48000 }) : new MediaRecorder(stream); }
       catch (e) { try { r = new MediaRecorder(stream); } catch (e2) { if (own) stopTracks(stream); throw new Error(errText(e2)); } }
       r.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
-      var c = { r: r, chunks: chunks, own: own, stream: stream, mime: mime, at: Date.now(), t: null, meter: false, onStop: typeof o.onStop === 'function' ? o.onStop : null };
+      var c = { r: r, chunks: chunks, own: own, back: back, stream: stream, mime: mime, at: Date.now(), t: null, meter: false, onStop: typeof o.onStop === 'function' ? o.onStop : null };
       try { r.start(); } catch (e) { if (own) stopTracks(stream); throw new Error(errText(e)); }
       Rec.clip = c;
       // 수업 녹음도 마이크 창도 없으면 이 녹음의 소리 크기를 잰다(말하는 동안 막대를 보여 줄 수 있게)
@@ -1092,10 +1119,11 @@
       }, Math.max(1000, Number(o.maxMs) > 0 ? Number(o.maxMs) : CLIP_MAX_MS));
       return true;
     },
-    clipStop: function () {
+    // keep(ms): 직접 연 마이크를 닫지 않고 그동안 열어 둔다(위의 holdOn)
+    clipStop: function (keep) {
       var c = Rec.clip, p;
       if (!c) { st.clGen++; p = st.clipP; st.clipP = null; return p || Promise.resolve(null); }
-      return clipEnd(c);
+      return clipEnd(c, keep);
     }
   };
   function deadIn(stream) { var t = trackOf(stream); return !t || t.readyState === 'ended'; }
@@ -1108,15 +1136,19 @@
     meterOn(s);
     return true;
   }
-  function clipEnd(c) {
+  function clipEnd(c, keep) {
     if (Rec.clip === c) Rec.clip = null;
     clearTimeout(c.t);
     return new Promise(function (res) {
       var fin = false;
       function done() {
         if (fin) return; fin = true;
-        if (c.own) c.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
-        try { if (c.meter && !st.on && !st.probe && st.mStream === c.stream) meterOff(); } catch (e) { }
+        var ms = Math.max(Number(keep) || 0, c.back ? c.back - Date.now() : 0);
+        if (c.own && ms > 0 && !st.on && !st.startP && !st.probe && !st.held && !deadIn(c.stream)) holdOn(c.stream, ms);
+        else {
+          if (c.own) c.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
+          try { if (c.meter && !st.on && !st.probe && st.mStream === c.stream) meterOff(); } catch (e) { }
+        }
         var blob = new Blob(c.chunks, { type: (c.r.mimeType || c.mime || 'audio/webm').split(';')[0] });
         res(blob.size > 1500 ? blob : null);
       }
