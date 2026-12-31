@@ -98,7 +98,7 @@ module.exports = async function lesson(t, legacy, early) {
   const rp = await t.openReport(pay), rt = await t.text('#rp', rp);
   ok(/스쿼트/.test(rt) && /20kg/.test(rt) && rt.indexOf(D.SQUAT.well) >= 0 && rt.indexOf(D.SQUAT.fix) >= 0 && rt.indexOf(D.SQUAT.cues[0]) >= 0, '스쿼트가 무게·잘된 점·신경 쓸 점·자세 포인트와 함께 나온다', rt);
   ok(!/런지|랫풀다운/.test(rt), '아님으로 지운 런지와 근거 없던 랫풀다운은 어디에도 없다', rt);
-  ok(/오늘 잘한 점/.test(rt) && /하루 20분씩 걷기/.test(rt) && /시티드 로우/.test(rt) && !/undefined|NaN|\[object/.test(rt), '잘한 점·숙제·다음 계획이 나오고 깨진 글자가 없다', rt);
+  ok(/오늘 잘한 점/.test(rt) && /하루 20분씩 걷기/.test(rt) && !/다음 수업 계획|시티드 로우/.test(rt) && !/undefined|NaN|\[object/.test(rt), '잘한 점·숙제가 나오고, 다음 수업 계획과 깨진 글자는 없다', rt);
   await t.shot('3-report', rp); await rp.close();
 
   step('운동일지 미리보기(log.html)');

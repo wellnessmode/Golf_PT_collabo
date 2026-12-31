@@ -63,7 +63,7 @@ require('./lib').flow('e-upgrade', '1.7 저장소에서 올라옴 · 예전 동�
   // 1.7 이 이미 보낸 링크에 들어 있는 내용(새 칸이 없다)
   rp = await t.openReport({ t: 's', v: 1, br: '테스트점', tr: '박트레이너', n: '김회원', d: fin.startAt, e: fin.endAt, no: 1, tot: 20, ex: [['벤치프레스', '가슴', '40kg 10회 × 2세트', '메모', '', 800, 1]], vo: 800, imp: 0, cp: ['가슴 펴기'], cd: '좋음', hw: [], sm: '요약입니다.', np: { f: '등', it: [['랫풀다운', '30kg 12회 3세트', '']] } });
   rt = await t.text('#rp', rp);
-  ok(/벤치프레스/.test(rt) && /40kg/.test(rt) && /가슴 펴기/.test(rt) && /랫풀다운/.test(rt) && !/undefined|NaN|\[object/.test(rt), '1.7 이 보낸 리포트 링크도 그대로 열린다', rt);
+  ok(/벤치프레스/.test(rt) && /40kg/.test(rt) && /가슴 펴기/.test(rt) && !/다음 수업 계획|랫풀다운/.test(rt) && !/undefined|NaN|\[object/.test(rt), '1.7 이 보낸 리포트 링크도 열리고, 들어 있던 다음 수업 계획은 보이지 않는다', rt);
   await t.shot('2-old-report', rp); await rp.close();
 
   step('예전 동의 + Scribe 없는 서버: 묻지 않고 바로 시작');

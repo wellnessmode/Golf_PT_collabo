@@ -13,6 +13,8 @@ require('./lib').flow('zzn-inbody', '인바디가 이미 있는 회원에게 저
   t.secrets.names.push('박회원', '최회원', '정회원', '강회원', '윤회원', '한회원', '양회원', '남회원', '하회원', '방회원', '010-0000-', '0100000');
   const day = (n) => new Date(now - n * D.DAY + 9 * 3600000).toISOString().slice(0, 10), items = []; let seq = 0;
   const it = (name, phone, ago, w) => items.push({ k: 'abcd' + String(++seq).padStart(6, '0'), who: { name, phone: phone ? P(phone) : '' }, rec: { date: day(ago), time: '10:' + String(seq).padStart(2, '0'), w, smm: 25.5, bfm: 15, pbf: 22.1, bmi: 23, bmr: 1400, vfl: 6, score: 74 } });
+  // 옮긴 측정이 다 적힌 뒤에 회원을 적으므로 저장은 화면의 알림보다 100분의 1초쯤 늦다. 사람이 할 수 없는 그 틈에 앱을 다시 열지 않게 저장을 기다린다(끝내 다르면 뒤의 확인이 잡는다)
+  const saved = () => page.evaluate(async () => { const D = window.NG.DB, S = window.NG.S, k = (l) => JSON.stringify(l.map((x) => JSON.stringify(x)).sort()); for (let i = 0; i < 100; i++) { if (k(await D.all('members')) === k(S.members) && k(await D.all('inbody')) === k(S.inbody)) return; await new Promise((r) => setTimeout(r, 20)); } });
   const box = () => t.server.state.objects.set('pti/' + id + '.json', { ct: 'application/json', body: Buffer.from(seal(id, key, { branch: '테스트점', at: new Date().toISOString(), items })) });
   const quiet = () => page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; }), said = () => t.text('#toast-root'), toast = (re) => t.wait((r) => new RegExp(r).test(((document.querySelector('#toast-root') || {}).textContent || '').replace(/\s+/g, ' ')), re.source, 8000, '알림 ' + re.source);
   // 이름 · 연락처 · 인바디로 등록만 된 사람인가 · 인바디 몇 건
@@ -45,7 +47,7 @@ require('./lib').flow('zzn-inbody', '인바디가 이미 있는 회원에게 저
   const tel = async (x) => { await t.act('memberForm').click(); await page.fill('#mf-phone', P(x)); await t.sleep(460); await inSheet('memberSave').click(); };
   await tel('1004'); await toast(/저장했습니다\. 인바디 3건을 이 회원에게 넣었습니다/); eq([await who('최회원'), /번호/.test(await card())], [['최회원 1004 회원 3'], false], '연락처에 그 번호를 적으면 그것을 따른다');
   await quiet(); await tel('2004'); await toast(/저장했습니다\./); eq(await who('최회원'), ['최회원 2004 회원 3'], '연락처를 바꾸어도 측정은 남는다'); ok(/^지금 연락처에 없는 번호로 잰 인바디입니다\. 인바디에 넣은 번호는 끝자리가 1004입니다\. 다른 사람 것이면 옮기기/.test(await card()), '바꾸기 전 번호로 잰 것이라고 보인다', await card());
-  await tap('ibNo'); await inSheet('ibNoNew').click(); await toast(/따로 두었습니다/); await t.reload(); eq([await who('최회원'), /따로 있습니다/.test(await card()), await folder()], [['최회원 1004 등록 3', '최회원 2004 회원 0'], false, ['강회원', '최회원']], '앱을 다시 열어도 묻지 않는다');
+  await tap('ibNo'); await inSheet('ibNoNew').click(); await toast(/따로 두었습니다/); await saved(); await t.reload(); eq([await who('최회원'), /따로 있습니다/.test(await card()), await folder()], [['최회원 1004 등록 3', '최회원 2004 회원 0'], false, ['강회원', '최회원']], '앱을 다시 열어도 묻지 않는다');
 
   step('이름이 같아 들어왔지만 다른 사람의 것일 때: 다른 회원에게 옮기거나 새 사람으로 둔다. 다시 받아도 섞이지 않는다');
   await t.go('#/member/m_b'); await tap('ibNo'); await t.sheet(/누구의 인바디입니까.*이회원\(번호 끝자리 1002\) 이름으로 잰 인바디 2건을 이회원 회원에게서 빼고, 고른 회원에게 옮깁니다\. 앞으로 같은 번호로 재는 인바디도 그쪽에 들어갑니다/); await t.shot('6-whose'); await page.fill('#pq', '이회원'); eq(await page.locator('#plist .row').count(), 0, '빼려는 회원은 고를 목록에 없다'); await inSheet('sheetClose').last().click();
@@ -55,7 +57,7 @@ require('./lib').flow('zzn-inbody', '인바디가 이미 있는 회원에게 저
   await page.locator('#plist .row').first().click(); await toast(/이회원 회원에게 옮겼습니다/); eq([await n('m_b'), await n('m_e')], [2, 0], '잘못 옮겼으면 되돌린다'); await quiet(); await t.go('#/member/m_b'); await toE(); eq([await n('m_b'), await n('m_e')], [0, 2]);
   it('이회원', '1002', 0, 70.5); it('이회원', '1012', 0, 58); await get(); eq([await n('m_b'), await n('m_e'), await who('이회원')], [1, 3, ['이회원 - 회원 1']], '옮긴 번호는 정회원에게, 새 번호는 이회원에게 들어간다');
   await t.go('#/member/m_b'); await tap('ibNo'); await inSheet('ibNoNew').click(); await toast(/인바디 등록 폴더에 따로 두었습니다/); it('이회원', '1012', 0, 58.2); await get(); eq(await who('이회원'), ['이회원 - 회원 0', '이회원 1012 등록 2'], '따로 두면 그 번호는 새 사람에게 들어간다');
-  await t.reload(); await get(); eq([await who('이회원'), await folder()], [['이회원 - 회원 0', '이회원 1012 등록 2'], ['강회원', '이회원', '최회원']], '앱을 다시 열어도 합쳐지지 않는다');
+  await saved(); await t.reload(); await get(); eq([await who('이회원'), await folder()], [['이회원 - 회원 0', '이회원 1012 등록 2'], ['강회원', '이회원', '최회원']], '앱을 다시 열어도 합쳐지지 않는다');
 
   step('회원을 새로 적거나 이름을 고치면 따로 등록돼 있던 인바디가 온다');
   await t.go('#/members'); await page.locator('header [data-act="memberForm"]').click(); await page.fill('#mf-name', '강회원'); await page.fill('#mf-pack', '20'); await inSheet('memberSave').click(); await toast(/강회원 회원을 추가했습니다\. 인바디 1건을 이 회원에게 넣었습니다/); eq(await who('강회원'), ['강회원 - 회원 1']);
@@ -68,7 +70,7 @@ require('./lib').flow('zzn-inbody', '인바디가 이미 있는 회원에게 저
   const h = await page.evaluate(() => window.NG.S.members.filter((m) => m.name === '한회원' && m.src === 'inbody')[0].id); await t.go('#/member/' + h); await quiet(); await t.act('memberForm').click(); await page.fill('#mf-goal', '쓰던 글');
   await page.evaluate(() => { window.NG.M.addMember({ name: '한회원', phone: '', goal: '', caution: '', memo: '' }, 10, 0); return window.NG.IB.fetch(true); }); eq([await who('한회원'), await page.inputValue('#mf-goal')], [['한회원 - 회원 0', '한회원 1007 등록 1'], '쓰던 글']); await inSheet('sheetClose').last().click();
   await toast(/이름으로 찾아 넣은 회원: 한회원\./); await t.wait((x) => location.hash !== '#/member/' + x && !!document.querySelector('[data-act="ibNo"]'), h, 5000, '합쳐진 회원 화면'); eq(await who('한회원'), ['한회원 - 회원 1']);
-  await t.go('#/member/m_a'); await page.evaluate((d) => { const N = window.NG, r = { id: 'ihand1', memberId: 'm_a', date: d, weight: 60.4, smm: null, memo: '결과지' }; N.S.inbody.push(r); N.DB.put('inbody', r); N.App && N.App.render && N.App.render(true); }, day(0)); await t.reload(); await t.sleep(460); await page.locator('[data-act="inbodyForm"][data-rid="ihand1"]').click(); await page.fill('#ib-memo', '고친 메모');
+  await t.go('#/member/m_a'); await page.evaluate((d) => { const N = window.NG, r = { id: 'ihand1', memberId: 'm_a', date: d, weight: 60.4, smm: null, memo: '결과지' }; N.S.inbody.push(r); N.DB.put('inbody', r); N.App && N.App.render && N.App.render(true); }, day(0)); await saved(); await t.reload(); await t.sleep(460); await page.locator('[data-act="inbodyForm"][data-rid="ihand1"]').click(); await page.fill('#ib-memo', '고친 메모');
   it('김회원', '1001', 0, 60.4); box(); await page.evaluate(() => window.NG.IB.fetch(true)); await inSheet('inbodySave').click(); await toast(/인바디를 저장했습니다/); eq(await page.evaluate(() => { const r = window.NG.S.inbody.find((x) => x.id === 'ihand1'); return [r.memo, r.smm, r.weight, window.NG.M.inbodyOf('m_a').length]; }), ['고친 메모', 25.5, 60.4, 2], '창을 열어 둔 사이에 받은 값을 저장이 지우지 않는다');
 
   await quiet(); await t.sleep(460); await page.locator('[data-act="inbodyForm"][data-rid="ihand1"]').click(); await page.fill('#ib-smm', '26.1'); await inSheet('inbodySave').click(); await toast(/인바디를 저장했습니다/); eq(await page.evaluate(() => { const r = window.NG.S.inbody.find((x) => x.id === 'ihand1'); return [r.smm, r.fill.includes('smm'), r.fill.includes('fatPct')]; }), [26.1, false, true], '손으로 고친 칸은 받은 값이 아니다');
@@ -111,7 +113,7 @@ require('./lib').flow('zzn-inbody', '인바디가 이미 있는 회원에게 저
   eq([await retel('강회원', '3005'), /같은 이름의 인바디가 따로 있습니다번호 끝자리 1005/.test(await card())], ['저장했습니다. 이 연락처와 다른 번호(끝자리 1005)로 잰 인바디는 따로 두었습니다. 이 회원의 것이면 “이 회원에게 넣기”를 누르세요.', true]);
   eq([await retel('방회원', '3016'), await who('방회원')], ['저장했습니다. 이 연락처와 다른 번호(끝자리 1016)로 잰 인바디는 이름이 같은 다른 회원에게 넣었습니다.', ['방회원 - 회원 1', '방회원 3016 회원 0']]);
 
-  step('저장소에도 그대로 적혀 있고, 연결 코드는 저장 서버에 나눠 줄 때만 나간다');
+  step('저장소에도 그대로 적혀 있고, 연결 코드는 저장 서버에 나눠 줄 때만 나간다'); await saved();
   const same = await page.evaluate(async () => { const D = window.NG.DB, S = window.NG.S, k = (l) => JSON.stringify(l.map((x) => JSON.stringify(x, Object.keys(x).sort())).sort()); return [k(await D.all('members')) === k(S.members), k(await D.all('inbody')) === k(S.inbody), S.inbody.every((r) => !!window.NG.M.member(r.memberId)), S.inbody.length]; }); eq(same, [true, true, true, seq + 3], '측정이 하나도 없어지지 않았다');
   const sec = b64u(key); eq([...new Set(t.requests().filter((r) => JSON.stringify([r.path, r.search, r.headers, r.text || '']).includes(sec)).map((r) => r.method + ' ' + r.path))], ['PUT /pt-ib']); ok(!t.consoleAll.some((c) => c.text.includes(sec)));
 });
