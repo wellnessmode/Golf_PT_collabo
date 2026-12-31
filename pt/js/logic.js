@@ -3939,7 +3939,7 @@
 
     // 요약: 모델이 쓴 글이라 문장마다 근거 문장이 없다. 그래서 문장에 나오는 운동 이름을 코드로 찾아 about 에 묶어 두고,
     // 그 운동이 오늘 확인된 운동일 때만 회원에게 보이게 한다(L.composeAi). 모델이 about 을 비워 두어도, 운동 목록에 적지 않은 운동이어도 묶는다.
-    // (다음에 할 운동·숙제는 요약이 아니라 다음 수업 계획·숙제 칸으로 회원에게 간다.)
+    // (다음에 할 운동과 숙제는 요약에 적지 않는다. 숙제는 숙제 칸으로 회원에게 가고, 다음 수업 계획은 앱 안에서 트레이너만 본다.)
     var sumIn = typeof raw.summary === 'string' ? [{ text: raw.summary, about: [] }] : list(raw.summary);
     sumIn.forEach(function (x) {
       if (res.sum.length >= 10) return;

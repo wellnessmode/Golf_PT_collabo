@@ -99,5 +99,5 @@ require('./lib').flow('za-again', '다시 정리해도 한 운동을 잃지 않�
   await open('memo'); await again('memo', { exercises: [D.SQUAT] }); await t.answer('스쿼트', 'aiOk'); await t.sleep(200); await again('memo', { exercises: [D.SQUAT] }, 700); await memo('memo'); await t.waitAi('memo', 'ok'); await t.sleep(400);
   await fin(); eq([await st('memo'), await t.sheetTitle(), (await t.s('memo')).entries.map((e) => e.note)], ['done', '', ['등 풀기', '']], '메모 칸: 괜한 알림 없이 확정하고, 적은 메모가 남는다');
   await open('plan'); await again('plan', { exercises: [D.SQUAT] }); await t.answer('스쿼트', 'aiOk'); await t.sleep(200); await page.locator('#plan-edit [data-k="reps"]').first().fill('9'); await again('plan', { exercises: [D.SQUAT] }, 700); await page.locator('#plan-edit [data-k="reps"]').first().click(); await t.waitAi('plan', 'ok'); await t.sleep(400);
-  await fin(); eq([await st('plan'), (await t.payload('plan')).np.it[0][1]], ['done', '25kg × 9회 × 3세트'], '괜한 알림 없이 확정하고, 고친 횟수가 나간다');
+  await fin(); eq([await st('plan'), await page.evaluate(() => window.NG.L.planItemText(window.NG.M.session('plan').next.items[0])), (await t.payload('plan')).np], ['done', '25kg × 9회 × 3세트', null], '괜한 알림 없이 확정하고, 고친 횟수가 남는다');
 });

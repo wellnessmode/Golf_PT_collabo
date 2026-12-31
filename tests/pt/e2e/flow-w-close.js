@@ -47,7 +47,7 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   await fin(); await t.sheet(/AI가 확신하지 못한 운동 1개/); await t.shot('held-text');
   { const p = await seen(), want = [FB.w, FB.f, '레그 프레스는 발을 높게 놓고 밀어 주세요.', '레그 프레스를 60kg로 15회씩 했습니다.']; eq(want.filter((x) => p.indexOf(x) < 0), [], '피드백·코칭·요약이 창에 있다');
     ok(!/오늘은 스쿼트를|무릎을 밖으로/.test(await sheet()), '이미 보이던 글은 되풀이하지 않는다', await sheet());
-    ok(/다음 수업 · 레그 프레스/.test(await sheet()), '규칙 계획에 새로 드는 운동도 보인다', await sheet());
+    ok(!/다음 수업/.test(await sheet()), '회원에게 나가지 않는 계획은 적지 않는다', await sheet());
     eq(await main(), ['*모두 추가하고 확정', '빼고 확정', '돌아가서 확인'], '이번 정리가 근거와 함께 찾은 운동이면 추가가 앞선다');
     await tap('finSusAdd'); const s = await t.s('add'), q = await t.payload('add'), out = JSON.stringify(q); eq([s.status, q.ex.map((x) => x[0]), want.filter((x) => out.indexOf(x.replace(/\.$/, '')) < 0)], ['done', ['스쿼트', '레그 프레스'], []], '보인 그대로 나간다'); }
 

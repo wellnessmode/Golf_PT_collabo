@@ -54,8 +54,8 @@ require('./lib').flow('zx-keep', '확인한 차례와 저장된 계획 지키기
   // ---------- 저장된 다음 수업 계획 ----------
   const F = '#plan-edit [data-inp="pfocus"]', ALL = ['스쿼트', '랫풀다운', '힙 쓰러스트'], blur = () => page.evaluate(() => document.activeElement.blur()), open = async (id) => { await t.go('#/review/' + id); await page.waitForSelector('#ai-card'); await t.sleep(250); }, fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
   step('운동 없이 다음 수업 초점만 적고 확정한다: 앞 수업에서 세워 둔 세 운동은 남고 초점만 바뀐다');
-  await open('talk'); await page.fill(F, '무릎 부담 없이'); await blur(); await t.sleep(200); await fin(); ok(/다음 수업 초점을 회원에게 저장했습니다\. 전에 세운 계획의 운동은 그대로 둡니다/.test(await t.text('#toast-root')), await t.text('#toast-root'));
-  eq([(await t.s('talk')).status, await member('m_c'), (await t.payload('talk')).np], ['done', ['무릎 부담 없이', ALL, 'oldc', 'talk'], { f: '무릎 부담 없이', it: [] }]); await t.go('#/member/m_c'); ok(/무릎 부담 없이/.test(await t.text('#app')) && /힙 쓰러스트/.test(await t.text('#app')), '회원 화면에도 초점과 운동이 함께 보인다'); await t.shot('2-member');
+  await open('talk'); await page.fill(F, '무릎 부담 없이'); await blur(); await t.sleep(200); await fin(); ok(/다음 수업 초점을 저장했습니다\. 전에 세운 계획의 운동은 그대로 둡니다/.test(await t.text('#toast-root')), await t.text('#toast-root'));
+  eq([(await t.s('talk')).status, await member('m_c'), (await t.payload('talk')).np], ['done', ['무릎 부담 없이', ALL, 'oldc', 'talk'], null]); await t.go('#/member/m_c'); ok(/무릎 부담 없이/.test(await t.text('#app')) && /힙 쓰러스트/.test(await t.text('#app')), '회원 화면에도 초점과 운동이 함께 보인다'); await t.shot('2-member');
 
   step('확정한 뒤에도 그 초점을 고치고 지울 수 있다. 운동을 적으면 그때 이 수업의 계획으로 바뀐다');
   await open('talk'); await page.fill(F, '무릎과 발목'); await blur(); await t.sleep(300); eq(await member('m_c'), ['무릎과 발목', ALL, 'oldc', 'talk']); await page.fill(F, ''); await blur(); await t.sleep(300); eq(await member('m_c'), ['', ALL, 'oldc', 'talk']);

@@ -1239,7 +1239,7 @@
     html += '<section class="card private"><h2>트레이너 메모</h2><p class="sub">회원 리포트에 들어가지 않습니다.</p>' + ta(s, 'tnote', '다음 수업에서 확인할 점') +
       (s.memos && s.memos.length ? '<p class="sub">수업 중 메모</p>' + V.memosHtml(s) : '') + '</section>';
     if (!s.imp) html += '<section class="card"><div class="card-h"><h2>다음 수업 계획</h2></div><div id="plan-edit">' + planEditHtml(s) + '</div>' +
-      '<p class="hint">확정하면 회원에게 저장됩니다. 다음 수업에서는 참고로만 보이고 일지에 저절로 들어가지 않습니다.</p></section>';
+      '<p class="hint">선생님만 봅니다. 회원 리포트에는 들어가지 않습니다. 확정하면 저장되고, 다음 수업에서는 참고로만 보입니다.</p></section>';
     if (!s.imp) html += '<section class="card" id="tx-card">' + V.txCardHtml(s) + '</section>';
     html += '<section class="card"><button class="link danger" data-act="delSession">이 수업 기록 삭제</button></section>';
     var lm = M.member(s.memberId), live = done && lm && !lm.sample && M.liveLogOk(lm) && lm.rid && lm.ridSharedAt;

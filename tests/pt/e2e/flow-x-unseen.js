@@ -54,7 +54,8 @@ require('./lib').flow('x-unseen', '보이지 않은 것은 나가지 않는다 �
   const again = async (sid, json) => { t.script.organize = [{ json: D.organize(json) }]; t.script.plan = [{ json: D.PLAN }]; const n = t.aiCalls('organize').length; await t.act('reorganize').click(); await t.until(() => t.aiCalls('organize').length > n, 10000, 'AI 정리 부름'); await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(250); };
   const susNames = async (sid) => ((await t.s(sid)).ai2.suspects || []).map((x) => x.name);
 
-  step('규칙으로 만든 계획: 숫자를 고치면 화면의 계획도 바로 바뀌고, 보이는 그대로 나간다');
+  const mine = async (sid) => { const s = await t.s(sid); return [s.status, (await t.payload(sid)).np, s.next && s.next.focus || '', ((s.next && s.next.items) || []).map((x) => [x.name, x.sets, x.reps, x.w].join('/'))]; };
+  step('규칙으로 만든 계획: 숫자를 고치면 화면의 계획도 바로 바뀌고, 보이는 그대로 남는다. 회원에게는 나가지 않는다');
   await open('plan'); eq(await plan(), ['스쿼트/3/12/25'], '확정하기 전 계획');
   await box('plan', '스쿼트', 'setw').first().fill('60'); await box('plan', '스쿼트', 'setw').first().press('Tab'); await t.sleep(200);
   eq(await plan(), ['스쿼트/3/12/65'], '무게를 고치면 계획 줄도 바뀐다');
@@ -62,9 +63,9 @@ require('./lib').flow('x-unseen', '보이지 않은 것은 나가지 않는다 �
   await box('plan', '스쿼트', 'setw').first().fill('50'); await page.locator('#plan-edit [data-k="reps"]').first().click(); await t.sleep(200);
   eq(await page.evaluate(() => (document.activeElement.getAttribute('data-inp') || '') + ':' + (document.activeElement.getAttribute('data-k') || '')), 'pitem:reps', '누른 칸에 커서가 있다');
   await page.evaluate(() => document.activeElement.blur()); await t.sleep(400); eq(await plan(), ['스쿼트/3/12/55'], '칸을 떠나면 바뀐 계획이 보인다');
-  await fin(); eq([await st('plan'), (await t.payload('plan')).np.it], ['done', [['스쿼트', '55kg × 12회 × 3세트', '지난번 전 세트 완료 → +5kg']]], '더 묻지 않고 보인 그대로 나간다');
+  await fin(); eq((await mine('plan')).filter((x, i) => i !== 2), ['done', null, ['스쿼트/3/12/55']], '더 묻지 않고 보인 그대로 남는다');
 
-  step('계획을 모두 지우면 지운 채로 나간다. 초점만 적어도 회원에게 간다');
+  step('계획을 모두 지우면 지운 채로 남는다. 초점만 적은 계획도 리포트에 나오지 않는다');
   await open('gone'); while (await page.locator('#plan-edit [data-act="pdel"]').count()) { await page.locator('#plan-edit [data-act="pdel"]').first().click(); await t.sleep(350); }
   await page.fill('#plan-edit [data-inp="pfocus"]', ''); await page.evaluate(() => document.activeElement.blur());
   const kept = () => page.evaluate(() => { const p = window.NG.M.member('m_a').nextPlan; return p ? [p.from, (p.items || []).length] : null; });
@@ -72,7 +73,8 @@ require('./lib').flow('x-unseen', '보이지 않은 것은 나가지 않는다 �
   await fin(); eq([await st('gone'), (await t.payload('gone')).np, await kept()], ['done', null, ['gone', 0]], '회원 리포트에도 다음 수업에도 지운 계획이 돌아오지 않고, 앞 수업의 계획도 남지 않는다');
   await open('focus'); while (await page.locator('#plan-edit [data-act="pdel"]').count()) { await page.locator('#plan-edit [data-act="pdel"]').first().click(); await t.sleep(350); }
   await page.fill('#plan-edit [data-inp="pfocus"]', '어깨 풀고 등 운동'); await fin();
-  { const p = await t.payload('focus'); eq([await st('focus'), p.np], ['done', { f: '어깨 풀고 등 운동', it: [] }], '적은 초점이 리포트에 들어간다'); const rp = await t.openReport(p); ok(/다음 수업 계획\s*초점: 어깨 풀고 등 운동/.test((await t.text('#rp', rp))), '회원 화면에 보인다', (await t.text('#rp', rp)).slice(-200)); await rp.close(); }
+  { const p = await t.payload('focus'); eq(await mine('focus'), ['done', null, '어깨 풀고 등 운동', []], '적은 초점은 앱에만 남는다');
+    const rp = await t.openReport(Object.assign({}, p, { np: { f: '어깨 풀고 등 운동', it: [['시티드 로우', '25kg × 12회 × 3세트', '']] } })), tx = await t.text('#rp', rp); ok(/오늘 한 운동/.test(tx) && !/다음 수업 계획|어깨 풀고|시티드 로우/.test(tx), '예전에 보낸 리포트를 열어도 계획이 보이지 않는다', tx.slice(-200)); await rp.close(); }
 
   step('자세 포인트와 피드백: 카드에 모두 보이고, 지우면 어디로도 돌아오지 않는다');
   await open('fb'); { const c = await page.locator('#entries .need-fb').first().innerText(); ok(c.indexOf(CUE) >= 0 && c.indexOf('숨을 참지 않기') >= 0, '펼치지 않은 카드에 자세 포인트가 보인다', c); }
@@ -102,10 +104,10 @@ require('./lib').flow('x-unseen', '보이지 않은 것은 나가지 않는다 �
   await open('prev'); await t.act('preview').click(); await t.sheet(/리포트 미리보기/);
   await page.evaluate(() => { const N = window.NG, s = N.M.session('prev'); s.next = { focus: '', by: 'ai', items: [{ name: '플랭크', part: '코어', unit: 'sec', sets: 3, reps: 40, w: null, note: '' }] }; s.planAt = Date.now(); s.planState = 'ok'; N.M.putSession(s); N._t.planCard(s); });
   await tap('prevFinal'); await t.sleep(300); eq([await st('prev'), await plan(), /새로 들어온 내용이 있습니다/.test(await toast())], ['draft', ['플랭크/3/40/'], true], '확정하지 않고 새 계획을 보여 준다');
-  await t.sleep(300); await fin(); eq([await st('prev'), (await t.payload('prev')).np.it.map((x) => x[0])], ['done', ['플랭크']], '보고 나서 확정하면 나간다');
+  await t.sleep(300); await fin(); eq((await mine('prev')).filter((x, i) => i !== 2), ['done', null, ['플랭크/3/40/']], '보고 나서 확정하면 남는다');
 
   step('모두 맞음으로 확정: 창에 있던 운동은 뒤에서 새 정리가 빠뜨려도 들어간다');
-  await open('back'); await fin(); await t.sheet(/운동 2개를 아직 확인하지 않았습니다/); ok(/모두 맞음으로 확정하면 다음 수업 계획은/.test(await sheet()), '함께 바뀔 계획을 보여 준다', await sheet());
+  await open('back'); await fin(); await t.sheet(/운동 2개를 아직 확인하지 않았습니다/); ok(!/다음 수업/.test(await sheet()), '회원에게 나가지 않는 계획은 적지 않는다', await sheet());
   await land('back', { exercises: [prop('스쿼트', '스쿼트 20킬로로 12개씩 세 세트 갈게요', 1, [{ w: 20, r: 12 }, { w: 20, r: 12 }])], suspects: [] }); await tap('finOkAll'); if (/들어왔습니다|바뀌었습니다/.test(await sheet())) await tap('finLateOk');
   eq([await st('back'), (await t.payload('back')).ex.map((x) => x[0] + ' ' + x[2]), await susNames('back')], ['done', ['스쿼트 20kg × 12회 × 2세트', '런지 10회 × 1세트'], []], '두 운동이 보인 그대로 나가고, 확인할 것으로 또 남지 않는다');
 

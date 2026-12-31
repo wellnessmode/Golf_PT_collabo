@@ -42,7 +42,7 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   const notes = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => (r.querySelector('.plan-note') || { textContent: '' }).textContent));
   const F = '#plan-edit [data-inp="pfocus"]', focus = () => page.inputValue(F), cell = (i, f) => page.locator('#plan-edit [data-k="' + f + '"]').nth(i);
   const box = (sid, name) => page.locator('#entries [data-inp="setw"][data-e="' + sid + '_' + name + '"]');
-  const input = (r) => JSON.parse(r.json.messages[0].content), np = async (sid) => { const p = (await t.payload(sid)).np; return p && [p.f, p.it.map((x) => x[0] + ' ' + x[1])]; };
+  const input = (r) => JSON.parse(r.json.messages[0].content), np = async (sid) => page.evaluate(([id, sent]) => { const p = window.NG.M.session(id).next; return sent ? '회원에게 나감' : p && [p.focus || '', (p.items || []).map((x) => x.name + ' ' + window.NG.L.planItemText(x))]; }, [sid, (await t.payload(sid)).np]);
   const sent = (kind, n) => t.until(() => t.aiCalls(kind).length > n, 10000, kind + ' 부름');
   const LESSON = D.organize({ exercises: [D.SQUAT, D.LUNGE], summary: [{ text: '오늘은 스쿼트를 20kg로 12회씩 세 세트 진행했습니다.', about: ['스쿼트'] }] });
 
@@ -113,10 +113,10 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   await open('rowed'); eq([(await t.cards()).length, await plan(), await notes()], [0, ['스쿼트/3/12/20', '런지/2/10/'], ['', '']], '연 때부터'); t.script.organize = [{ json: LESSON, delay: 1000 }]; const n4 = t.aiCalls('plan').length; await t.act('reorganize').click(); await t.sleep(300);
   await cell(0, 'w').fill('22'); await blur(); await t.sleep(200); await t.waitAi('rowed', 'ok'); await t.answer('스쿼트', 'aiOk'); await t.sleep(300);
   eq([await plan(), await notes()], [['스쿼트/3/12/22', '런지/2/10/'], ['', '']], '정리하는 동안 고친 숫자는 맞음을 눌러도 그대로다');
-  await t.answer('런지', 'aiOk'); await t.sleep(300); await fin(); eq([(await t.payload('rowed')).np.it, t.aiCalls('plan').length - n4], [[['스쿼트', '22kg × 12회 × 3세트', ''], ['런지', '10회 × 2세트', '']], 0], '직접 고친 줄이 나가고, AI 계획은 부르지 않는다');
+  await t.answer('런지', 'aiOk'); await t.sleep(300); await fin(); eq([(await np('rowed'))[1], t.aiCalls('plan').length - n4], [['스쿼트 22kg × 12회 × 3세트', '런지 10회 × 2세트'], 0], '직접 고친 줄이 남고, AI 계획은 부르지 않는다');
 
   step('고친 줄에 맞지 않는 메모는 남지 않는다');
-  await open('notes'); await cell(0, 'w').fill('30'); await cell(1, 'name').fill('레그 익스텐션'); await blur(); await t.sleep(200); eq([await plan(), await notes()], [['스쿼트/3/12/30', '레그 익스텐션/2/12/'], ['', '']], '화면'); await fin(); eq((await t.payload('notes')).np.it, [['스쿼트', '30kg × 12회 × 3세트', ''], ['레그 익스텐션', '12회 × 2세트', '']], '회원에게 나간 줄');
+  await open('notes'); await cell(0, 'w').fill('30'); await cell(1, 'name').fill('레그 익스텐션'); await blur(); await t.sleep(200); eq([await plan(), await notes()], [['스쿼트/3/12/30', '레그 익스텐션/2/12/'], ['', '']], '화면'); await fin(); eq((await np('notes'))[1], ['스쿼트 30kg × 12회 × 3세트', '레그 익스텐션 12회 × 2세트'], '저장한 줄');
   await open('ainotes'); await cell(0, 'w').fill('30'); await cell(1, 'name').fill('데드버그'); await blur(); await t.sleep(200); eq(await notes(), ['지난 수업에서 하체를 주로 했습니다.', ''], '까닭이 그대로인 메모는 두고, 다른 운동으로 바꾼 줄의 메모는 지운다');
 
   step('숫자 없이 완료만 누른 운동: 녹음에서 들은 무게·횟수를 버리지 않고 묻는다');

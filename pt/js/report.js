@@ -113,10 +113,7 @@
     if (str(d.cd).trim()) h += card('회원 상태', '<p class="sum">' + esc(str(d.cd, 600).trim()) + '</p>');
     h += card('숙제', list(d.hw, 'todo'));
     if (isEmpty(d)) h += EMPTY_CARD;
-    if (d.np && typeof d.np === 'object') {
-      var it = arr(d.np.it, 20).filter(function (r) { return Array.isArray(r) && str(r[0]); }), fo = str(d.np.f, 120).trim();
-      if (it.length || fo) h += card('다음 수업 계획', (fo ? '<p class="focus">초점: ' + esc(fo) + '</p>' : '') + (!it.length ? '' : '<ol class="plan">' + it.map(function (r) { return '<li><b>' + esc(str(r[0], 60)) + '</b><span>' + esc(str(r[1], 80)) + '</span>' + (str(r[2]) ? '<em class="why">' + esc(str(r[2], 120)) + '</em>' : '') + '</li>'; }).join('') + '</ol>'));
-    }
+    // 다음 수업 계획(np)은 회원에게 보이지 않는다(2.2.4). 예전에 보낸 리포트에 들어 있어도 그리지 않는다
     return h;
   }
 

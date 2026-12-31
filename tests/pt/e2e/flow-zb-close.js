@@ -34,7 +34,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   await t.fastSegments();
   const tap = async (a) => { await page.locator('#sheet-root [data-act="' + a + '"]').last().click(); await t.sleep(300); }, toast = () => t.text('#toast-root');
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250); }, fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
-  const st = async (sid) => (await t.s(sid)).status, np = async (sid) => ((await t.payload(sid)).np || { it: [] }).it.map((x) => x[0] + ' ' + x[1]);
+  const st = async (sid) => (await t.s(sid)).status, np = async (sid) => page.evaluate(([id, sent]) => sent ? ['회원에게 나감'] : ((window.NG.M.session(id).next || {}).items || []).map((x) => x.name + ' ' + window.NG.L.planItemText(x)), [sid, (await t.payload(sid)).np]);
   const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/'))), line = () => t.text('#plan-edit .plan-st');
   const field = (f) => page.inputValue('#app [data-inp="sfield"][data-f="' + f + '"]');
   // 창이 뜨는 대로 고르며 확정될 때까지 간다. 지나온 창의 제목을 돌려준다
@@ -47,16 +47,16 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   await open('noagain'); t.script.plan = [{ json: D.PLAN, delay: 2500 }]; await t.act('planAi').click(); await t.sleep(300); await t.answer('랫풀다운', 'aiNo'); await t.sleep(300); eq(await plan(), ['스쿼트/3/12/25'], '계획을 다시 짜는 동안에도 뺀 운동은 바로 빠진다');
   await fin(); eq([await through('noagain', ['finNoPlan', 'finLateOk']), await st('noagain'), await np('noagain')], [['다음 수업 계획을 아직 만드는 중입니다'], 'done', ['스쿼트 25kg × 12회 × 3세트']], '지금 확정을 누르면 보인 계획이 나간다');
   await open('window'); t.script.plan = [{ json: D.PLAN, delay: 2500 }]; await t.act('planAi').click(); await t.sleep(300); await fin();
-  eq([await through('window', ['finDrop', 'finNoPlan', 'finLateOk']), await st('window'), await np('window')], [['음성에서 찾은 운동 1개를 아직 확인하지 않았습니다', '다음 수업 계획을 아직 만드는 중입니다', '다음 수업 계획이 바뀌었습니다'], 'done', ['스쿼트 25kg × 12회 × 3세트']], '창에서 뺐으면 바뀐 계획을 한 번 보여 주고 나간다');
+  eq([await through('window', ['finDrop', 'finNoPlan', 'finLateOk']), await st('window'), await np('window')], [['음성에서 찾은 운동 1개를 아직 확인하지 않았습니다', '다음 수업 계획을 아직 만드는 중입니다'], 'done', ['스쿼트 25kg × 12회 × 3세트']], '창에서 빼서 계획이 바뀌어도 더 묻지 않는다');
   await open('only'); t.script.plan = [{ json: D.PLAN, delay: 2500 }]; await t.act('planAi').click(); await t.sleep(300); await fin(); await tap('finDrop'); await tap('finNoPlan'); await t.sheet(/회원에게 보일 내용이 없습니다/); await t.closeSheet(); await t.sleep(300);
   eq([/짜는 중/.test(await line()), await t.act('planAi').count()], [false, 1], '지금 확정을 고르고 돌아오면 계획을 만드는 중이라고 하지 않는다', await line());
 
-  await open('stale'); await fin(); eq([await through('stale', ['finLateOk']), await st('stale'), await np('stale')], [['다음 수업 계획이 바뀌었습니다'], 'done', ['스쿼트 25kg × 12회 × 3세트']], '까닭이 무엇이든 같은 창을 두 번 띄우지 않는다');
+  await open('stale'); await fin(); eq([await through('stale', ['finLateOk']), await st('stale'), await np('stale')], [[], 'done', ['스쿼트 25kg × 12회 × 3세트']], '회원에게 나가지 않는 계획 때문에는 창을 띄우지 않는다');
 
   step('회원 상태: AI가 쓴 문장이 빠지면 그 자리에서 채운다. 미리보기도 나가는 것과 같다');
-  await open('state'); await t.act('preview').click(); await t.sheet(/리포트 미리보기/); const pv = () => page.evaluate(async () => { const f = document.querySelector('#sheet-root .rp-frame'), p = await window.NG.U.unpackReport(f.src.split('#')[1]); return [p.cd, p.ex.map((x) => x[0]), p.sm, p.np && p.np.it.map((x) => x[0])]; }), p0 = await pv(); await t.closeSheet();
+  await open('state'); await t.act('preview').click(); await t.sheet(/리포트 미리보기/); const pv = () => page.evaluate(async () => { const f = document.querySelector('#sheet-root .rp-frame'), p = await window.NG.U.unpackReport(f.src.split('#')[1]); return [p.cd, p.ex.map((x) => x[0]), p.sm, p.np]; }), p0 = await pv(); await t.closeSheet();
   eq(p0[0], '컨디션 보통. 오른쪽 어깨 뻐근함', '확인하지 않은 운동을 말하는 문장은 미리보기에 없다'); await t.answer('랫풀다운', 'aiNo'); await t.sleep(300); eq(await field('cond'), '컨디션 보통. 오른쪽 어깨 뻐근함', '아님을 누르면 수업 때 적은 컨디션이 칸에 보인다');
-  await fin(); const p1 = await t.payload('state'); eq([await st('state'), p0], ['done', [p1.cd, p1.ex.map((x) => x[0]), p1.sm, p1.np && p1.np.it.map((x) => x[0])]], '미리보기로 본 것이 그대로 나간다');
+  await fin(); const p1 = await t.payload('state'); eq([await st('state'), p0], ['done', [p1.cd, p1.ex.map((x) => x[0]), p1.sm, null]], '미리보기로 본 것이 그대로 나간다');
   // 확정 창에서 빼고 확정을 고를 때: 화면에는 AI가 쓴 문장이 있었으므로, 대신 나갈 글을 창에서 미리 보여 준다
   const less = () => page.evaluate(() => { const l = document.querySelector('#sheet-root #gate-less'); return l ? l.previousElementSibling.textContent + ' / ' + l.textContent.replace(/\s+/g, ' ').trim() : ''; });
   await open('state2'); eq(await field('cond'), '랫풀다운을 할 때 어깨가 뻐근하다고 했습니다.', '(화면의 회원 상태)'); await fin(); await t.sheet(/운동 1개를 아직 확인하지 않았습니다/);
