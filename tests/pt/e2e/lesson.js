@@ -15,7 +15,7 @@ module.exports = async function lesson(t, legacy, early) {
 
   step('앱 열기 · 로그인 · 처음 설정');
   await t.go(); await t.loginUI(); await t.onboard();
-  eq(await page.evaluate(() => window.NG.VER), '2.2.3', '앱 버전 2.2.3');
+  eq(await page.evaluate(() => window.NG.VER), '2.2.4', '앱 버전 2.2.4');
   await t.until(() => t.requests('ver').length, 8000, 'GET /__ver');
   const caps = await page.evaluate(async () => { await window.NG.AI.capsLoad(); return window.NG.AI.caps(); });
   ok(legacy ? caps.stt.v === 0 && caps.claude.v === 0 : caps.stt.v === 2 && caps.claude.v === 2 && caps.stt.engines.indexOf('scribe') >= 0 && caps.claude.stream === true, legacy ? '옛 서버로 알아봄(v 0)' : '새 서버로 알아봄(받아쓰기 v2 scribe · 정리 v2 stream)', caps);
@@ -98,7 +98,7 @@ module.exports = async function lesson(t, legacy, early) {
   const rp = await t.openReport(pay), rt = await t.text('#rp', rp);
   ok(/스쿼트/.test(rt) && /20kg/.test(rt) && rt.indexOf(D.SQUAT.well) >= 0 && rt.indexOf(D.SQUAT.fix) >= 0 && rt.indexOf(D.SQUAT.cues[0]) >= 0, '스쿼트가 무게·잘된 점·신경 쓸 점·자세 포인트와 함께 나온다', rt);
   ok(!/런지|랫풀다운/.test(rt), '아님으로 지운 런지와 근거 없던 랫풀다운은 어디에도 없다', rt);
-  ok(/오늘 잘한 점/.test(rt) && /하루 20분씩 걷기/.test(rt) && /시티드 로우/.test(rt) && !/undefined|NaN|\[object/.test(rt), '잘한 점·숙제·다음 계획이 나오고 깨진 글자가 없다', rt);
+  ok(/오늘 잘한 점/.test(rt) && /하루 20분씩 걷기/.test(rt) && !/다음 수업 계획|시티드 로우/.test(rt) && !/undefined|NaN|\[object/.test(rt), '잘한 점·숙제가 나오고, 다음 수업 계획과 깨진 글자는 없다', rt);
   await t.shot('3-report', rp); await rp.close();
 
   step('운동일지 미리보기(log.html)');

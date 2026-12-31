@@ -46,7 +46,7 @@ const g = globalThis;
       }).filter(function (r) { return r[2]; }),
       vo: L.sessionVolume(s), imp: s.imp ? 1 : 0,
       cp: U.lines(s.coaching), cd: s.cond || '', hw: U.lines(s.homework), sm: s.summary || '',
-      np: s.next && s.next.items && s.next.items.length ? { f: s.next.focus || '', it: s.next.items.map(function (it) { return [it.name, L.planItemText(it), it.note || '']; }) } : null
+      np: null   // 1.7.3 은 다음 수업 계획도 보냈다. 2.2.4 부터는 보내지 않는다
     };
   };
   // 회원 운동일지 주소에 올리는 내용: 확정한 수업 최근 L.LOG_MAX 개(새것부터)
@@ -141,7 +141,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
   // ---------- 버전·서비스 워커 목록 ----------
   (function () {
     const ver = NG.VER;
-    assert.strictEqual(ver, '2.2.3');
+    assert.strictEqual(ver, '2.2.4');
     const sw = fs.readFileSync(PT + 'sw.js', 'utf8');
     assert(sw.indexOf("var VER = '" + ver + "';") >= 0, 'sw.js VER');
     const core = eval('(function(){ var VER = ' + JSON.stringify(ver) + '; return ' + /var CORE = (\[[\s\S]*?\]);/.exec(sw)[1] + '; })()');
@@ -156,7 +156,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       assert((html.match(/\?v=[\w.]+/g) || []).every((x) => x === '?v=' + ver), f + ' 에 다른 버전이 남아 있다');
     });
     core.filter((u) => /^(js|css)\//.test(u)).forEach((u) => assert(fs.existsSync(PT + u.split('?')[0]), 'CORE 의 ' + u + ' 파일이 없다'));
-    ok('버전 2.2.3 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
+    ok('버전 2.2.4 이 util.js·sw.js·html 세 곳에 같고, sw.js 목록이 화면이 읽는 파일을 모두 담는다');
   })();
 
   // ---------- 설정 기본값 ----------
@@ -279,7 +279,7 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     assert.strictEqual(now2.ex[0][8], 0);
     assert.deepStrictEqual(now2.ex[0][9], ['20kg × 12회 × 3세트', T0]);
     assert.strictEqual(now2.ex[1].length, 7);                                                       // 처음 한 운동: 붙는 칸 없음
-    ['d', 'e', 'no', 'tot', 'vo', 'imp', 'cp', 'cd', 'hw', 'sm', 'np', 'br', 'tr', 'n', 't'].forEach((k) => assert.deepStrictEqual(now2[k], was2[k], k));
+    ['d', 'e', 'no', 'tot', 'vo', 'imp', 'cp', 'cd', 'hw', 'sm', 'br', 'tr', 'n', 't'].forEach((k) => assert.deepStrictEqual(now2[k], was2[k], k));
     ok('1.7 수업 두 개: 앞의 7·8칸은 1.7.3 과 같고, 지난번 기록은 10번째 칸에만 붙는다');
 
     // 예전(캐시에 남은 1.7.3) 화면이 새 내용을 그대로 그린다
@@ -947,11 +947,13 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     assert.deepStrictEqual([M.lessonNo(s2).no, M.livePayload(m2.id).ss.map((x) => x.no)], [3, [2, null, 1]]);
     reset(); ok('차감 없이 확정한 수업은 앱·리포트·회원 주소 어디에도 회차가 없고, 진행 횟수는 그대로다');
 
-    // 초점만 적은 다음 수업 계획도 회원에게 간다
+    // 다음 수업 계획은 회원에게 가지 않는다(2.2.4). 다시 고치는 사이에 그대로 보이는 예전 내용에서도 뺀다
     const m3 = await M.addMember({ name: '김회원' }, 10, 0), f = oldSession('f1', m3.id, at, [entry('스쿼트', '하체', [set(20, 10)])], { next: { focus: '어깨 풀고 등 운동', by: 'rule', items: [] } }); S.sessions.push(f);
-    const np = (x) => { f.next = x; return [M.reportPayload(f).np, M.livePayload(m3.id).ss[0].np]; }, F = { f: '어깨 풀고 등 운동', it: [] };
-    assert.deepStrictEqual([np({ focus: '어깨 풀고 등 운동', by: 'rule', items: [] }), np({ focus: '어깨 풀고 등 운동' }), np({ focus: '  ', items: [] }), np(null)], [[F, F], [F, F], [null, null], [null, null]]);
-    reset(); ok('초점만 있는 다음 수업 계획도 리포트와 운동일지에 들어가고, 둘 다 비면 들어가지 않는다');
+    const np = (x) => { f.next = x; return [M.reportPayload(f).np, M.livePayload(m3.id).ss[0].np]; }, IT = [{ name: '시티드 로우', part: '등', unit: 'rep', sets: 3, reps: 12, w: 25, note: '등을 덜 했습니다' }];
+    assert.deepStrictEqual([np({ focus: '어깨 풀고 등 운동', by: 'rule', items: [] }), np({ focus: '', by: 'ai', items: IT }), np(null)], [[null, null], [null, null], [null, null]]);
+    f.next = { focus: '어깨 풀고 등 운동', by: 'ai', items: IT }; f.pubKeep = Object.assign(M.reportPayload(f), { np: { f: '어깨 풀고 등 운동', it: [['시티드 로우', '25kg × 12회 × 3세트', '']] } }); f.status = 'draft'; f.reopened = true;
+    const lp = M.livePayload(m3.id); assert.deepStrictEqual([lp.ss.length, lp.ss[0].np, /시티드 로우|어깨 풀고/.test(JSON.stringify(lp)), f.next.items.length], [1, null, false, 1]);
+    reset(); ok('다음 수업 계획은 리포트에도 운동일지에도 들어가지 않고, 앱 안에는 그대로 있다');
   })();
 
   // ---------- 동의만 철회하고 주소는 남긴 회원 ----------
@@ -986,9 +988,10 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       b.entries[0].media = b.entries[0].media.slice(1); NG.Live.mark(m.id); p = M.livePayload(m.id); assert.deepStrictEqual(p.ss[1].ex[0][7], [[K('b2'), 'p']]);
       await M.deleteSession('y-c'); p = M.livePayload(m.id); assert.deepStrictEqual([marks, p.ss.length, p.st.done, p.ss.map((x) => x.no)], [3, 2, 2, [2, 1]]);
       assert(!/벤치프레스|새로 쓴|새 과제|데드리프트|99kg|새 계획/.test(JSON.stringify(p)), JSON.stringify(p)); assert.strictEqual(p.up, p0.up);
-      // 계획의 줄을 모두 지우면 초점만 남고, 초점까지 지우면 계획이 없다
-      { const w0 = JSON.stringify(m.consentWas), n0 = U.clone(b.next), k0 = marks, np = () => M.livePayload(m.id).ss[0].np; assert.strictEqual(np().it.length, 1);
-        b.next.items = []; NG.Live.mark(m.id); assert.deepStrictEqual(np(), { f: '하체', it: [] }); b.next.focus = ''; NG.Live.mark(m.id); assert.deepStrictEqual([np(), marks], [null, k0 + 2]);
+      // 계획을 고쳐도 다시 올릴 것이 없다. 예전에 올려 둔 내용에 계획이 들어 있으면 뺀다
+      { const w0 = JSON.stringify(m.consentWas), n0 = U.clone(b.next), k0 = marks, np = () => M.livePayload(m.id).ss[0].np; assert.strictEqual(np(), null);
+        b.next.items = []; NG.Live.mark(m.id); assert.deepStrictEqual([np(), marks], [null, k0]);
+        m.consentWas.page.ss.forEach((x) => { x.r.np = { f: '하체', it: [['스쿼트', '20kg × 12회 × 3세트', '']] }; }); NG.Live.mark(m.id); assert.deepStrictEqual([M.livePayload(m.id).ss.map((x) => x.np), marks], [[null, null], k0 + 1]);
         b.next = n0; m.consentWas = JSON.parse(w0); marks = k0; }
       // 다시 고치다가 새로 확정해도 늘지 않는다
       b.pubKeep = M.reportPayload(b); b.status = 'draft'; b.reopened = true; b.entries.push(entry('플랭크', '코어', [set(null, 40)])); const q = M.livePayload(m.id); assert.deepStrictEqual(q.ss, p.ss);

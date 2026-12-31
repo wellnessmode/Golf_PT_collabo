@@ -3939,7 +3939,7 @@
 
     // 요약: 모델이 쓴 글이라 문장마다 근거 문장이 없다. 그래서 문장에 나오는 운동 이름을 코드로 찾아 about 에 묶어 두고,
     // 그 운동이 오늘 확인된 운동일 때만 회원에게 보이게 한다(L.composeAi). 모델이 about 을 비워 두어도, 운동 목록에 적지 않은 운동이어도 묶는다.
-    // (다음에 할 운동·숙제는 요약이 아니라 다음 수업 계획·숙제 칸으로 회원에게 간다.)
+    // (다음에 할 운동과 숙제는 요약에 적지 않는다. 숙제는 숙제 칸으로 회원에게 가고, 다음 수업 계획은 앱 안에서 트레이너만 본다.)
     var sumIn = typeof raw.summary === 'string' ? [{ text: raw.summary, about: [] }] : list(raw.summary);
     sumIn.forEach(function (x) {
       if (res.sum.length >= 10) return;
@@ -4780,6 +4780,20 @@
       if (!a || un.length > c.un.length) put.members.push(Object.assign({}, h, { cr: Object.assign({}, c, { un: un }) }));
     });
   }
+  // 두 기기에 다 있는 회원에게 파일의 인바디가 들어오면, 누가 잰 것인지(m.ibs, inbox.js)도 함께 들여온다. 없으면 이름으로 찾아 넣은 것인지 보이지 않고 도로 옮길 수도 없다
+  function ibsMerge(cur, inc, put, idmap) {
+    function key(q) { return q.p + '|' + String(q.nm || '').replace(/\s/g, '') + '|' + (q.k || ''); }
+    (cur.members || []).forEach(function (h) {
+      if (!put.inbody.some(function (r) { return r.memberId === h.id && (r.ph || r.nk); })) return;
+      var l = h.ibs || [], n = l.length, c;
+      (inc.members || []).forEach(function (m) {
+        if (m && idmap[m.id] === h.id) (m.ibs || []).forEach(function (q) { if (!l.some(function (x) { return key(x) === key(q); })) { q = Object.assign({}, q); delete q.was; l = l.concat(q); } });
+      });
+      if (l.length === n) return;
+      c = put.members.filter(function (x) { return x.id === h.id; })[0]; if (!c) put.members.push(c = Object.assign({}, h));
+      c.ibs = l;
+    });
+  }
   L.mergeDump = function (cur, inc, opt) {
     opt = opt || {}; cur = cur || {}; inc = inc || {};
     var put = { members: [], sessions: [], inbody: [], ledger: [] }, del = { ledger: [] };
@@ -4816,13 +4830,14 @@
       if (mid !== s.memberId || opt.history) { c = Object.assign({}, c, { memberId: mid }); if (opt.history) { c.imp = true; c.confirm = null; c.status = 'done'; } }
       put.sessions.push(c); fin[c.id] = c;
     });
-    var iKey = {};
-    (cur.inbody || []).forEach(function (r) { iKey[r.id] = 1; iKey[r.memberId + '|' + r.date] = 1; });
+    // 인바디 PC 에서 받은 것은 표식(k)으로 가린다: 다른 회원에게 있어도 같은 측정이다. 한쪽이라도 손으로 적은 것이면 같은 회원의 같은 날 기록을 같은 것으로 본다(저마다 손으로 적었을 때)
+    var iKey = {}, iHand = {}, iAny = {};
+    (cur.inbody || []).forEach(function (r) { var d = r.memberId + '|' + r.date; iKey[r.id] = iAny[d] = 1; if (r.k) iKey['k|' + r.k] = 1; else iHand[d] = 1; });
     (inc.inbody || []).forEach(function (r) {
       if (!r || !r.id) return;
-      var mid = idmap[r.memberId]; if (!mid) return;
-      if (iKey[r.id] || iKey[mid + '|' + r.date]) return;
-      iKey[r.id] = iKey[mid + '|' + r.date] = 1;
+      var mid = idmap[r.memberId], d = mid + '|' + r.date; if (!mid) return;
+      if (iKey[r.id] || (r.k ? iKey['k|' + r.k] || iHand[d] : iAny[d])) return;
+      iKey[r.id] = 1; if (r.k) iKey['k|' + r.k] = 1; if (opt.history) iHand[d] = iAny[d] = 1;
       put.inbody.push(mid === r.memberId ? r : Object.assign({}, r, { memberId: mid })); st.iAdd++;
     });
     if (!opt.history) {
@@ -4846,6 +4861,7 @@
       fixMerge(cur.ledger || [], inc.ledger || [], put.ledger, del.ledger, function (id) { return fin[id] || sById[id]; }, st);
       crMerge(cur, inc, put, del.ledger, function (id) { return fin[id] || sById[id]; });
     }
+    ibsMerge(cur, inc, put, idmap);
     return { put: put, del: del, stat: st };
   };
 
@@ -5107,5 +5123,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
-  NG.F = NG.F || {}; NG.F.logic = '2.2.3';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.logic = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

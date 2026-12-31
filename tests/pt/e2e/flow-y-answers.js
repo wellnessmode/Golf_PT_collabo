@@ -45,11 +45,12 @@ require('./lib').flow('y-answers', '고른 답은 그대로 남는다 · 창 뒤
   const say = async (sid, text, json) => { t.script.organize = [{ json: D.organize(json) }]; t.script.plan = [{ json: D.PLAN }]; const n = t.aiCalls('organize').length; await t.act('recap').click(); await t.recap(text); await sent(n); await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(250); };
   const late = async () => { if (/들어왔습니다|바뀌었습니다|달라졌습니다/.test(await t.sheetTitle())) await tap('finLateOk'); };
 
-  step('AI가 계획을 만드는 동안: 확인한 운동에 맞춰 화면의 계획이 바뀌고, 지금 확정하면 그것이 나간다');
+  step('AI가 계획을 만드는 동안: 확인한 운동에 맞춰 화면의 계획이 바뀌고, 지금 확정하면 그것이 남는다');
+  const kept = async (sid) => (await t.s(sid)).next.items.map((x) => [x.name, x.sets, x.reps, x.w].join('/'));
   await open('run'); eq(await plan(), ['런지/3/10/10'], '확인하기 전에는 지난번 계획'); t.script.plan = [{ json: D.PLAN, delay: 1800 }]; await t.act('planAi').click(); await t.sleep(300);
   await t.answer('스쿼트', 'aiOk'); await t.sleep(400); eq(await plan(), ['스쿼트/3/10/45'], '만드는 중에도 규칙 계획은 오늘 기록을 따른다');
-  await fin(); await t.sheet(/다음 수업 계획을 아직 만드는 중입니다/); await tap('finNoPlan'); eq([await st('run'), (await t.payload('run')).np.it.map((x) => x[0] + ' ' + x[1])], ['done', ['스쿼트 45kg × 10회 × 3세트']], '보인 계획이 나간다');
-  await t.sleep(1900); eq((await t.payload('run')).np.it.map((x) => x[0]), ['스쿼트'], '늦게 온 AI 계획은 쓰지 않는다');
+  await fin(); await t.sheet(/다음 수업 계획을 아직 만드는 중입니다/); await tap('finNoPlan'); eq([await st('run'), await kept('run'), (await t.payload('run')).np], ['done', ['스쿼트/3/10/45'], null], '보인 계획이 남고, 회원에게는 나가지 않는다');
+  await t.sleep(1900); eq(await kept('run'), ['스쿼트/3/10/45'], '늦게 온 AI 계획은 쓰지 않는다');
 
   step('그대로 확정: 그 창을 읽는 사이에 또 바뀌면 바뀐 것을 다시 보여 준다');
   await open('late'); t.script.plan = [{ json: D.PLAN, delay: 1500 }]; await t.act('planAi').click(); await t.sleep(300); await fin(); await t.sheet(/다음 수업 계획을 아직 만드는 중입니다/);
@@ -93,7 +94,7 @@ require('./lib').flow('y-answers', '고른 답은 그대로 남는다 · 창 뒤
 
   step('계획의 세트 칸: 비우거나 너무 큰 수를 적으면 실제로 나갈 수를 바로 보여 준다');
   await open('sets'); await page.locator('#plan-edit [data-k="sets"]').nth(0).fill(''); await page.locator('#plan-edit [data-k="sets"]').nth(1).fill('15'); await page.evaluate(() => document.activeElement.blur()); await t.sleep(200);
-  eq((await plan()).map((x) => x.split('/')[1]), ['1', '12'], '보이는 수'); await fin(); eq((await t.payload('sets')).np.it.map((x) => x[1]), ['25kg × 12회 × 1세트', '40초 × 12세트'], '나간 수');
+  eq((await plan()).map((x) => x.split('/')[1]), ['1', '12'], '보이는 수'); await fin(); eq((await kept('sets')).map((x) => x.split('/').slice(1).join('/')), ['1/12/25', '12/40/'], '저장한 수');
 
   step('운동이 없는 일지: 함께 나갈 것을 빠짐없이 적는다');
   await open('blank'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); { const p = await sheet(); ok(['숙제', '오늘 잘한 점', '회원 상태'].every((x) => p.indexOf(x) >= 0) && !/수업 시간만/.test(p), '숙제·잘한 점·상태도 나간다고 적는다', p); } await t.closeSheet();

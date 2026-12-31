@@ -680,13 +680,13 @@
       vo: L.sessionVolume({ entries: done }), imp: s.imp ? 1 : 0,
       cp: U.lines(s.coaching), cd: s.cond || '', hw: U.lines(s.homework), sm: s.summary || '',
       hl: U.lines(s.high),
-      np: s.next && ((s.next.items && s.next.items.length) || String(s.next.focus || '').trim()) ? { f: s.next.focus || '', it: (s.next.items || []).map(function (it) { return [it.name, L.planItemText(it), it.note || '']; }) } : null
+      np: null   // 다음 수업 계획은 회원에게 보내지 않는다(2.2.4). 앱 안에서 트레이너만 본다
     };
     if (s.emptyOk) p.emp = 1;   // 내용 없이 확정한 수업
     return p;
   };
   // 운동일지 한 줄 = 수업 리포트에서 회원 공통 칸을 뺀 것
-  function logRow(p) { delete p.t; delete p.v; delete p.br; delete p.tr; delete p.n; return p; }
+  function logRow(p) { p.np = null; delete p.t; delete p.v; delete p.br; delete p.tr; delete p.n; return p; }
   // 확정했다가 다시 고치는 중인 수업: 다시 확정할 때까지 운동일지에는 고치기 전 내용(pubKeep)을 그대로 둔다
   function reopened(s) { return !!(s && s.reopened && s.status !== 'done' && s.status !== 'live'); }
   // 누적 기록을 셀 때 다시 고치는 수업을 대신하는 것: 운동일지에 나가 있는 내용(row)의 종목 줄을 확정한 수업 모양으로 되돌린다.
@@ -772,7 +772,7 @@
     x.e = e2; if (cut) r.vo = r.ex.reduce(function (n, row) { return n + (Number(row[5]) || 0); }, 0);
     r.sm = stayText(r.sm, f.sm); r.cd = stayText(r.cd, f.cd);
     ['cp', 'hw', 'hl'].forEach(function (k) { if (r[k]) r[k] = stay(r[k], f[k]); });
-    if (r.np) { r.np = f.np ? { f: stayText(r.np.f, f.np.f), it: stay(r.np.it, f.np.it) } : null; if (r.np && !r.np.it.length && !r.np.f) r.np = null; }
+    r.np = null;   // 예전에 올린 것에 들어 있던 다음 수업 계획
   }
   // 지운 것을 page 에서 뺀다. 바뀌었으면(다시 올려야 하면) true
   M.logTrim = function (m) {
@@ -818,5 +818,5 @@
     var ids = S.members.filter(function (m) { return m.sample; }).map(function (m) { return m.id; });
     for (var i = 0; i < ids.length; i++) await M.deleteMember(ids[i]);
   };
-  NG.F = NG.F || {}; NG.F.store = '2.2.3';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.store = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

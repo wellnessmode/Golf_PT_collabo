@@ -133,11 +133,11 @@ function poison(v, key) {
 test('1. 옛 v1 내용(7~8칸 줄, hl·fb·prev 없음)이 예전과 같은 구역으로 그려진다', () => {
   const h = RP.sessionHtml(oldLesson());
   assertClean(h, 'old'); assertSafe(h, 'old');
-  assert.deepStrictEqual(titles(h), ['오늘 수업 요약', '오늘 한 운동', '코칭 포인트', '회원 상태', '숙제', '다음 수업 계획']);
+  assert.deepStrictEqual(titles(h), ['오늘 수업 요약', '오늘 한 운동', '코칭 포인트', '회원 상태', '숙제']);
   ['PT 수업 리포트', '김회원 회원님', '2026.12.14(월) 19:00–19:50', '37', '/ 60회', '50', '수업 시간', '오늘 한 운동',
     '하체와 등 위주로 진행했습니다.', '스쿼트', '37.5kg × 12회 × 3세트', '볼륨 1,350kg', '무릎 방향 확인', '최고 기록 · 이전 35kg',
     '시티드 로우', '25kg × 15회 × 3세트', '플랭크', '30초 × 3세트', '총 볼륨(참고용) 2,475kg', '회색 꼬리표는 쓰는 기구입니다',
-    '스쿼트는 앉는 속도를 천천히 가져갑니다.', '컨디션 보통. 전날 잠이 부족했다고 함.', '폼롤러 등 풀기 5분', '초점: 하체 근력', '2.5kg 올려 보기', '레그 컬'
+    '스쿼트는 앉는 속도를 천천히 가져갑니다.', '컨디션 보통. 전날 잠이 부족했다고 함.', '폼롤러 등 풀기 5분'
   ].forEach((s) => assert.ok(text(h).indexOf(s) >= 0, '옛 내용이 빠짐: ' + s));
   assert.strictEqual(exItems(h).length, 3);
   assert.ok(h.indexOf('<img src="https://storage.test/' + MEDIA_OK + '"') > 0, '8번째 칸의 사진');
@@ -160,8 +160,8 @@ test('1-1. 옛 기간 리포트(t:p)도 그대로 열린다', () => {
 test('2. v2 내용은 새 구역을 모두, 정해진 순서로 그린다', () => {
   const h = RP.sessionHtml(fullLesson());
   assertClean(h, 'full'); assertSafe(h, 'full');
-  assert.deepStrictEqual(titles(h), ['오늘 수업 요약', '오늘 잘한 점', '오늘 한 운동', '코칭 포인트', '회원 상태', '숙제', '다음 수업 계획']);
-  order(h, ['class="hero"', 'class="tiles', '오늘 수업 요약', '오늘 잘한 점', '<ul class="ex">', '코칭 포인트', '회원 상태', '숙제', '다음 수업 계획'], 'full');
+  assert.deepStrictEqual(titles(h), ['오늘 수업 요약', '오늘 잘한 점', '오늘 한 운동', '코칭 포인트', '회원 상태', '숙제']);
+  order(h, ['class="hero"', 'class="tiles', '오늘 수업 요약', '오늘 잘한 점', '<ul class="ex">', '코칭 포인트', '회원 상태', '숙제'], 'full');
   // 진행 회차를 크게: 38 + 회차, 옆에 작게 / 60회, 이름표는 "진행 회차"
   assert.ok(h.indexOf('<div class="stat no"><span>진행 회차</span><b>38<em>회차</em><small>/ 60회</small></b>') > 0, '진행 회차 칸');
   assert.ok(/class="tiles n3 big"/.test(h));
@@ -208,7 +208,7 @@ test('3. 꺾쇠·따옴표가 든 글자는 어디에 와도 글자로만 보인
   assertSafe(h, 'hostile lesson');
   assert.ok(h.indexOf('<img src=x') < 0 && h.indexOf('<script') < 0 && h.indexOf('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&gt;&lt;script&gt;') > 0);
   // 칸마다 하나씩: 그 칸의 글자가 바뀐 채로 실제로 그려졌는지
-  [['sm'], ['cd'], ['n'], ['hl', 0], ['cp', 0], ['hw', 0], ['np', 'f'], ['np', 'it', 0, 0], ['np', 'it', 0, 1], ['np', 'it', 0, 2],
+  [['sm'], ['cd'], ['n'], ['hl', 0], ['cp', 0], ['hw', 0],
     ['ex', 0, 0], ['ex', 0, 1], ['ex', 0, 2], ['ex', 0, 3], ['ex', 0, 4], ['ex', 0, 8, 0], ['ex', 0, 8, 1], ['ex', 0, 8, 2, 0], ['ex', 0, 9, 0]
   ].forEach((p) => {
     const d = fullLesson(); let o = d;
@@ -268,9 +268,9 @@ test('4. 내용이 없는 수업은 빈 화면이 아니라 조용한 안내 한
   const e = fullLesson(); e.emp = 1; assert.ok(RP.sessionHtml(e).indexOf('card quiet') < 0);
   // 가져온 지난 기록은 안내를 붙이지 않는다
   const imp = emptyLesson(); imp.imp = 1; assert.ok(RP.sessionHtml(imp).indexOf('card quiet') < 0);
-  // 다음 수업 계획만 있는 빈 수업: 안내 다음에 계획
+  // 예전에 보낸 빈 수업에 계획만 들어 있어도 안내만 보인다
   const p = emptyLesson(); p.np = { f: '하체', it: [['스쿼트', '40kg × 12회 × 3세트', '']] };
-  order(RP.sessionHtml(p), ['수업 기록', '다음 수업 계획'], 'empty+plan');
+  assert.deepStrictEqual(titles(RP.sessionHtml(p)), ['수업 기록'], 'empty+plan');
   assert.strictEqual(RP.isEmpty(emptyLesson()), true); assert.strictEqual(RP.isEmpty(fullLesson()), false); assert.strictEqual(RP.isEmpty(oldLesson()), false);
 });
 
@@ -505,11 +505,11 @@ test('9. 차감 없이 확정한 수업(no 없음)은 리포트에 회차 칸이
   const d = fullLesson(), was = RP.sessionHtml(d); d.no = null; const h = RP.sessionHtml(d);
   assert.ok(/진행 회차/.test(was) && !/진행 회차|회차<\/em>|null|NaN/.test(h) && /수업 시간/.test(h));
 });
-test('10. 줄 없이 초점만 있는 다음 수업 계획도 보이고, 둘 다 없으면 칸이 없다', () => {
+test('10. 다음 수업 계획은 회원에게 보이지 않는다. 예전에 보낸 리포트와 운동일지에 들어 있어도 그리지 않는다', () => {
   const at = (np) => { const h = RP.sessionHtml(Object.assign(fullLesson(), { np })); assertClean(h, 'np'); assertSafe(h, 'np'); return h; };
-  const h = at({ f: ' 어깨 풀고 등 운동 ', it: [] }); assert.ok(titles(h).indexOf('다음 수업 계획') >= 0 && text(h).indexOf('초점: 어깨 풀고 등 운동') >= 0 && h.indexOf('<ol class="plan">') < 0);
-  const n = RP.sessionHtml(inLog(Object.assign(fullLesson(), { np: { f: '어깨 풀고 등 운동', it: [] } })), { noHero: true }); assert.ok(text(n).indexOf('초점: 어깨 풀고 등 운동') >= 0, '운동일지 안에서도');
-  [null, { f: '', it: [] }, { f: '   ', it: [] }, { it: [] }, {}, { f: {}, it: 3 }].forEach((np) => assert.ok(titles(at(np)).indexOf('다음 수업 계획') < 0, JSON.stringify(np)));
+  const NP = { f: '어깨 풀고 등 운동', it: [['케이블 풀오버', '25kg × 12회 × 3세트', '등을 덜 했습니다']] }, none = at(null);
+  [NP, { f: NP.f, it: [] }, { f: '', it: NP.it }, { it: [] }, {}, { f: {}, it: 3 }, 'x', 3].forEach((np) => assert.strictEqual(at(np), none, JSON.stringify(np)));
+  const n = text(RP.sessionHtml(inLog(Object.assign(fullLesson(), { np: NP })), { noHero: true })); assert.ok(!/다음 수업 계획|어깨 풀고|케이블 풀오버/.test(n), '운동일지 안에서도');
 });
 (async () => {
   for (const run of pending) await run();

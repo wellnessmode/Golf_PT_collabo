@@ -114,9 +114,9 @@ require('./lib').flow('u-day', '글이 섞이지 않고, 운동이 겹치거나 
       s.ai2.suspects.forEach((y) => { if (y.lost) y.lost = 2; }); T.applyAi(s, {}); out.push(nm(s)); const c = { id: 'zw', status: 'draft', entries: [], tx: [] }; T.applyAi(c, { exercises: [p('런지', 5)] }); c.entries[0].media = [{ k: 'a' }]; T.applyAi(c, {}); out.push([c.entries.map((e) => [e.name, e.need, e.media.length]), nm(c)]); return out; });
     eq(r, [['런지1', '레그 컬1'], ['런지 갈게요', 2, 'rep', [{ w: 5, r: 10 }], '런지 좋음', '앞선 정리에는 있었는데 이번 정리에서는 나오지 않은 운동입니다'], ['레그 컬1'], ['바벨 스쿼트', '레그 컬1'], [], [[['런지', true, 1]], []]], '사진을 찍어 둔 제안은 카드로 남고, 이름이 이어지는 운동·아님·답한 것은 다시 나오지 않는다'); }
 
-  step('A7: 확정 창에서 뺀 운동 때문에 AI 계획이 통째로 바뀌면 한 번 보여 준다');
-  await open('p1'); await t.act('finalize').click(); await t.sheet(/아직 확인하지 않았습니다/); await tap('finDrop'); eq(await t.sheetTitle(), '다음 수업 계획이 바뀌었습니다', '바뀐 계획을 보여 준다'); const shown = await page.$$eval('#sheet-root .gate-list .row-main', (l) => l.map((x) => x.textContent)); await t.shot('plan-swap');
-  await tap('finLateOk'); { const s = await t.s('p1'), sent = (await t.payload('p1')).np, want = await page.evaluate((p) => p.items.map((it) => '다음 수업 · ' + it.name + [window.NG.L.planItemText(it), it.note].filter(Boolean).join(' · ')), s.next); eq([s.status, shown, JSON.stringify(sent).includes('스쿼트'), JSON.stringify(sent).includes('레그 컬')], ['done', want, true, false], '보인 그대로 확정되고 회원에게 나간다'); }
+  step('A7: 확정 창에서 뺀 운동 때문에 AI 계획이 통째로 바뀌어도 더 묻지 않는다(계획은 회원에게 나가지 않는다)');
+  await open('p1'); await t.act('finalize').click(); await t.sheet(/아직 확인하지 않았습니다/); await tap('finDrop');
+  { const s = await t.s('p1'), kept = s.next.items.map((x) => x.name); eq([s.status, kept.includes('스쿼트'), kept.includes('레그 컬'), (await t.payload('p1')).np], ['done', true, false, null], '계획은 확인한 운동으로 남고, 회원에게는 나가지 않는다'); }
   await open('p2'); await t.act('finalize').click(); await t.sheet(/아직 확인하지 않았습니다/); await tap('finDrop'); eq([(await t.s('p2')).status, (await t.s('p2')).next.items.map((x) => x.name)], ['done', ['플랭크']], '한 줄만 빠졌으면 묻지 않는다');
   await open('p3'); await t.act('finalize').click(); await t.sheet(/아직 확인하지 않았습니다/); ok(/빼면 이 운동의 사진·영상도 지웁니다/.test(await sheet()), '사진을 찍어 둔 제안을 빼면 사진도 지운다고 알린다', await sheet()); await tap('finDrop'); eq((await t.s('p3')).status, 'done', '처음부터 규칙 계획이었으면 묻지 않는다');
 

@@ -58,7 +58,7 @@ require('./lib').flow('zzi-fix', '운동 카드에서 말로 고치기', { mode:
   step('확정 창에서도 고친다: 돌아가기를 누르면 그 창으로, 고치면 남은 것만 묻는다');
   await t.go('#/review/g2'); await t.act('finalize').click(); await t.sheet(/아직 확인하지 않았습니다/); eq(await page.locator('#sheet-root [data-act="finFix"]').count(), 2); await t.shot('3-gate'); await act('finFix', '[data-e="x1"]').click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); await act('fixStop').click(); await t.sheet(/운동 2개를 아직 확인하지 않았습니다/);
   await act('finFix', '[data-e="x1"]').click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); await act('fixName', '[data-n="' + PIR + '"]').click(); await act('fixSave').click(); await t.sheet(/운동 1개를 아직 확인하지 않았습니다/); eq(await E('g2', 'x1'), [PIR, false, '15 15']);
-  await act('finFix', '[data-e="x2"]').click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); await act('fixNo').click(); await t.sleep(500); eq((await t.s('g2')).entries.map((e) => e.name), [PIR]); await t.sheet(/다음 수업 계획이 바뀌었습니다/); await page.locator('#sheet-root .btn', { hasText: '그대로 확정' }).click(); await t.wait(() => window.NG.M.session('g2').status === 'done', null, 9000, '남은 물음이 없으면 확정된다');
+  await act('finFix', '[data-e="x2"]').click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); await act('fixNo').click(); await t.sleep(500); eq((await t.s('g2')).entries.map((e) => e.name), [PIR]); await t.wait(() => window.NG.M.session('g2').status === 'done', null, 9000, '남은 물음이 없으면 확정된다');
   { const x = JSON.stringify(await t.payload('g2')); ok(x.indexOf(PIR) > 0 && !/내외반|스쿼트/.test(x), '회원에게는 고친 이름만 나간다', x.slice(0, 400)); }
 
   step('카드의 추천 이름을 바로 누르면 고치고 맞음까지 된다. 동의하지 않은 회원에게는 말로 고치기를 내지 않는다');

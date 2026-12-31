@@ -45,7 +45,7 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
   const sheet = () => page.evaluate(() => (document.querySelector('#sheet-root .sheet') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim());
   const less = () => page.evaluate(() => { const b = document.querySelector('#gate-less'); return b ? b.textContent.replace(/\s+/g, ' ').trim() : null; });
   const cards = async () => (await t.cards()).map((c) => c.name + (c.need ? '?' : ''));
-  const sent = async (sid) => (await t.payload(sid)).ex.map((x) => (x[0] + ' ' + x[2]).trim()), np = async (sid) => { const p = (await t.payload(sid)).np; return p && p.it.map((x) => x[0] + ' ' + x[1]); };
+  const sent = async (sid) => (await t.payload(sid)).ex.map((x) => (x[0] + ' ' + x[2]).trim()), np = async (sid) => page.evaluate(([id, sent]) => sent ? ['회원에게 나감'] : ((window.NG.M.session(id).next || {}).items || []).map((x) => x.name + ' ' + window.NG.L.planItemText(x)), [sid, (await t.payload(sid)).np]);
   const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/')));
   const boxes = () => page.evaluate(() => [...document.querySelectorAll('#entries [data-inp="setw"]')].map((x) => x.value));
   const called = (n) => t.until(() => t.aiCalls('organize').length > n, 10000, 'AI 정리 부름'), done = async (sid) => { await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(300); };
@@ -111,9 +111,9 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
   await open('carry'); eq([await notes(), await pnote('carry')], [[], ['']], '하지 못해 넘어왔다는 메모는 처음부터 보이지 않는다');
   await page.locator('#app [data-act="allDone"]').first().click(); await t.sleep(400);
   eq([await pnote('carry'), await notes()], [[''], []], '모두 완료를 눌러도 직접 고친 계획은 그대로다');
-  await fin(); await through('carry'); eq([await st('carry'), (await t.payload('carry')).np.it], ['done', [['스쿼트', '20kg × 12회 × 3세트', '']]], '화면에 보이던 계획이 그대로 나간다');
+  await fin(); await through('carry'); eq([await st('carry'), await np('carry'), await pnote('carry')], ['done', ['스쿼트 20kg × 12회 × 3세트'], ['']], '화면에 보이던 계획이 그대로 남는다');
   await open('sayplan'); eq([await notes(), await pnote('sayplan')], [[AINOTE], [AINOTE]], '(바꾸기 전: 오늘 기록을 말하는 AI 메모)');
   await page.locator('#entries [data-act="sayUse"]').first().click(); await t.sleep(400);
   eq([await boxes(), await pnote('sayplan'), await notes()], [['25', '25', '25'], [''], []], '말한 숫자로 바꾸면 고치기 전 숫자를 말하던 메모가 화면에서도 사라진다');
-  await fin(); await through('sayplan'); eq([await st('sayplan'), await sent('sayplan'), (await t.payload('sayplan')).np.it], ['done', ['스쿼트 25kg × 12회 × 3세트'], [['스쿼트', '30kg × 12회 × 3세트', '']]], '화면에 보이던 계획이 그대로 나간다');
+  await fin(); await through('sayplan'); eq([await st('sayplan'), await sent('sayplan'), await np('sayplan'), await pnote('sayplan')], ['done', ['스쿼트 25kg × 12회 × 3세트'], ['스쿼트 30kg × 12회 × 3세트'], ['']], '화면에 보이던 계획이 그대로 남는다');
 });

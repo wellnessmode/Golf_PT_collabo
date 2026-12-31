@@ -26,6 +26,8 @@
 //  실행
 //   node inbody-agent.js            → 감시 시작 (보통은 설치_자동시작.bat 으로 백그라운드 실행)
 //   node inbody-agent.js --test 파일.csv  → 아무것도 올리지 않고, 칸 연결·읽은 값만 화면에 보여 줌
+//   node inbody-agent.js --check         → 어느 앱으로 보내는지, 인바디 폴더와 가장 최근 파일이 읽히는지 몇 줄로 보여 줌(설치 창이 부름)
+//   node inbody-agent.js --code          → PT 앱 연결 코드 파일이 없으면 설정에 적힌 코드로 다시 만듦(설치 창이 부름)
 //   node inbody-agent.js --pt-check      → PT 받은편지함을 읽어 건수만 보여 줌(쓰지 않음)
 //   node inbody-agent.js --backfill-check [폴더/파일]  → 기존 측정 가운데 넣을 수 있는 것을 세기만 함
 //   node inbody-agent.js --backfill [폴더/파일]        → 기존 측정을 번호·이름이 둘 다 맞는 회원에게만 넣음
@@ -36,7 +38,7 @@
 //   · 대기함:    reports 표, member_id 'inbody_inbox', content.type 'inbody_pending'
 // =====================================================================
 'use strict';
-var INBODY_AGENT_VERSION = 2;
+var INBODY_AGENT_VERSION = 3;
 
 var fs = require('fs');
 var path = require('path');
@@ -46,6 +48,8 @@ var DIR = __dirname;
 var LOG = path.join(DIR, 'inbody-agent.log');
 var STATE = path.join(DIR, 'state.json');
 var STOP = path.join(DIR, 'agent.stop');
+var ON = path.join(DIR, 'agent.on');           // 켜질 때마다 새로 적는 표시. 설치 창이 지워 놓고 다시 생기기를 기다린다
+var CODE = path.join(DIR, 'PT앱_인바디_연결코드.txt');
 
 function log(){
   var line = new Date().toLocaleString('sv-SE').replace('T', ' ') + '  ' + Array.prototype.slice.call(arguments).join(' ');
@@ -355,6 +359,12 @@ function ptItem(it){
   ['w', 'smm', 'bfm', 'pbf', 'bmi', 'bmr', 'vfl', 'score'].forEach(function(k){ if (r[k] != null) rec[k] = r[k]; });
   return {k:it.key, who:{name:it.who.name || '', phone:it.who.phone || ''}, rec:rec};
 }
+function writeCode(cfg){
+  fs.writeFileSync(CODE,
+    '\uFEFF내셔널짐 PT 수업일지 앱 - 인바디 연결 코드' + (cfg.branch ? ' (' + cfg.branch + ')' : '') + '\r\n\r\n' + cfg.PT_INBOX + '\r\n\r\n' +
+    'PT 앱 → 설정 → 인바디 자동 받기 → 연결 코드에 위 한 줄을 그대로 붙여 넣습니다.\r\n' +
+    '이 코드가 있으면 이 지점 인바디 결과를 읽을 수 있으니 트레이너 폰에만 넣고 다른 곳에 올리지 마세요.\r\n');
+}
 // "new" 면 코드를 만들어 config.json 과 안내 파일에 적는다
 function ensurePtCode(cfg){
   if (String(cfg.PT_INBOX || '').trim().toLowerCase() !== 'new') return;
@@ -363,10 +373,7 @@ function ensurePtCode(cfg){
     var o = readJson(p); o.PT_INBOX = code;
     fs.writeFileSync(p, JSON.stringify(o, null, 2));
     cfg.PT_INBOX = code;
-    fs.writeFileSync(path.join(DIR, 'PT앱_인바디_연결코드.txt'),
-      '내셔널짐 PT 수업일지 앱 - 인바디 연결 코드' + (cfg.branch ? ' (' + cfg.branch + ')' : '') + '\r\n\r\n' + code + '\r\n\r\n' +
-      'PT 앱 → 설정 → 인바디 자동 받기 → 연결 코드에 위 한 줄을 그대로 붙여 넣습니다.\r\n' +
-      '이 코드가 있으면 이 지점 인바디 결과를 읽을 수 있으니 트레이너 폰에만 넣고 다른 곳에 올리지 마세요.\r\n');
+    writeCode(cfg);
     log('PT 앱 연결 코드를 새로 만들었음 → PT앱_인바디_연결코드.txt (' + (cfg._ptFile || 'config.json') + ' 에도 적음)');
   }catch(e){ log('🚨 PT 연결 코드를 config.json 에 적지 못함:', e.message); }
 }
@@ -513,9 +520,53 @@ async function tick(cfg, targets, st, firstRun){
   }
 }
 
+// ---------------- 확인 (설치 창에 보이는 몇 줄) ----------------
+// 서버에 묻거나 보내지 않는다. 창을 사진으로 찍어 보낼 수 있으니 회원 이름·번호·측정값은 적지 않는다.
+var HEADISH = /이름|성명|체중|몸무게|날짜|일자|일시|측정|검사|번호|name|weight|date|time|phone|mobile/i;
+var SHOWN = [['w', '체중'], ['smm', '골격근량'], ['pbf', '체지방률'], ['name', '이름']];
+function checkup(cfg){
+  var out = [], to = [];
+  if (cfg.SUPABASE_URL && keyOrEmpty(cfg.SUPABASE_ANON_KEY) && cfg.golf !== false) to.push('피티앤골프 앱');
+  if (new PtBox(cfg).ok()) to.push('PT 수업일지 앱');
+  out.push('지점: ' + (cfg.branch || '(적혀 있지 않음)'));
+  out.push('보내는 앱: ' + (to.join(', ') || '없음'));
+  if (!to.length) out.push('[주의] 보낼 앱이 정해지지 않았습니다.');
+  var dirs = [].concat(cfg.watchDir || cfg.watchDirs || []).filter(Boolean), last = null, n = 0;
+  if (!dirs.length) out.push('[주의] 인바디 폴더가 정해지지 않았습니다.');
+  dirs.forEach(function(d){
+    var there = fs.existsSync(d);
+    out.push('인바디 폴더: ' + d);
+    if (!there){ out.push('[주의] 이 폴더가 없습니다. 인바디 프로그램이 측정 파일을 저장하는 폴더를 확인해야 합니다.'); return; }
+    listCsv(d, cfg.subfolders === false ? 0 : 2).forEach(function(f){
+      var s; try{ s = fs.statSync(f); }catch(e){ return; }
+      n++; if (!last || s.mtimeMs > last.t) last = {f:f, t:s.mtimeMs};
+    });
+  });
+  if (!last){ if (dirs.some(function(d){ return fs.existsSync(d); })) out.push('[주의] 아직 측정 파일이 없습니다. 인바디를 한 번 잰 뒤에도 그대로면 인바디 프로그램에서 파일 저장을 켜야 합니다.'); return out; }
+  out.push('측정 파일: ' + n + '개, 가장 최근 ' + new Date(last.t).toLocaleString('sv-SE').slice(0, 16));
+  var res; try{ res = readFileRows(last.f, cfg.columns); }catch(e){ res = {error:e.message, header:[]}; }
+  if (res.error || !res.rows.length){
+    out.push('[주의] 가장 최근 파일을 읽지 못했습니다.');
+    var head = (res.header || []).map(function(h){ return String(h).trim(); }).filter(Boolean);
+    out.push(head.some(function(h){ return HEADISH.test(h); }) ? '칸 이름: ' + head.join(' | ') : '첫 줄에 칸 이름이 없습니다.');
+    return out;
+  }
+  var miss = SHOWN.filter(function(x){ return res.map[x[0]] == null; }).map(function(x){ return x[1]; });
+  if (res.map.phone == null && res.map.id == null) miss.push('휴대폰 번호');
+  out.push('가장 최근 파일: 읽었습니다.' + (miss.length ? ' 없는 칸: ' + miss.join(', ') : ''));
+  if (!res.rows[res.rows.length - 1].who.phone) out.push('[주의] 가장 최근 측정에 휴대폰 번호가 없습니다. 인바디를 잴 때 휴대폰 번호를 넣어야 회원에게 바로 들어갑니다.');
+  return out;
+}
+
 async function main(){
   var argv = process.argv.slice(2);
   var cfg = loadConfig() || {};
+  if (argv[0] === '--check'){ checkup(cfg).forEach(function(l){ console.log('  ' + l); }); return; }
+  if (argv[0] === '--code'){
+    if (!parsePtCode(cfg.PT_INBOX)){ process.exitCode = 1; return; }
+    if (!fs.existsSync(CODE)){ try{ writeCode(cfg); }catch(e){ console.log('❌ 연결 코드 파일을 만들지 못함:', e.message); process.exitCode = 1; } }
+    return;
+  }
   if (argv[0] === '--test'){
     var f = argv[1]; if (!f || !fs.existsSync(f)){ console.log('사용법: node inbody-agent.js --test 파일.csv'); process.exit(1); }
     var res = readFileRows(f, cfg.columns);
@@ -558,13 +609,14 @@ async function main(){
   else if (ptBox && !st.ptOn){ st.ptOn = new Date().toISOString(); }
   var every = Math.max(5, +cfg.intervalSec || 10) * 1000;
   var lastBeat = 0;
+  try{ fs.writeFileSync(ON, 'v' + INBODY_AGENT_VERSION + ' ' + new Date().toLocaleString('sv-SE') + '\n'); }catch(e){}
   for (;;){
     if (fs.existsSync(STOP)){ log('중지 요청 → 종료'); process.exit(0); }   // 플래그는 런처(start-hidden.vbs)가 지우고 재시작하지 않음
     try{ await tick(cfg, {golf:sv, pt:ptBox}, st, firstRun); }catch(e){ log('⚠️', e.message); }
     if (firstRun){ firstRun = false; saveState(st); log('처음 실행 — 이미 있던 측정은 건너뜀(이후 새 측정만 올림)'); }
     if (Date.now() - lastBeat > 30 * 60000){ lastBeat = Date.now(); log('감시 중 · 처리한 측정 누적', Object.keys(st.rows).length); }
-    await new Promise(function(r){ setTimeout(r, every); });
+    for (var w = 0; w < every && !fs.existsSync(STOP); w += 2000) await new Promise(function(r){ setTimeout(r, Math.min(2000, every - w)); });   // 중지 요청은 2초마다 본다
   }
 }
 if (require.main === module) main();
-module.exports = {parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, matchStrict:matchStrict, backfill:backfill, digits:digits, upload:upload, Server:Server, tick:tick, PtBox:PtBox, ptSeal:ptSeal, ptOpen:ptOpen, parsePtCode:parsePtCode, newPtCode:newPtCode, ptItem:ptItem, ensurePtCode:ensurePtCode, loadConfig:loadConfig, _cache:function(){ return _cache; }};
+module.exports = {checkup:checkup, writeCode:writeCode, parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, matchStrict:matchStrict, backfill:backfill, digits:digits, upload:upload, Server:Server, tick:tick, PtBox:PtBox, ptSeal:ptSeal, ptOpen:ptOpen, parsePtCode:parsePtCode, newPtCode:newPtCode, ptItem:ptItem, ensurePtCode:ensurePtCode, loadConfig:loadConfig, _cache:function(){ return _cache; }};

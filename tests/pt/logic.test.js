@@ -2540,6 +2540,14 @@ test('백업 합치기: 같은 수업은 더 나중에 고친 쪽이 남고, 진
   const r = L.mergeDump(dump([s('old', 5), s('new', 9), s('run', 1, { status: 'live' })]), dump([s('old', 7), s('new', 8), s('run', 9), s('add', 3), s('live', 9, { status: 'live' })]));
   eq([r.put.sessions.map((x) => [x.id, x.updatedAt]), r.stat.sUpd, r.stat.sKeep, r.stat.sAdd, r.stat.sLive], [[['old', 7], ['add', 3]], 1, 2, 1, 1]);
 });
+test('백업 합치기: 인바디 PC 에서 받은 측정은 한 번만 들어오고, 누가 쟀는지도 함께 들어온다', () => {
+  const r = (id, memberId, d, k) => Object.assign({ id, memberId, date: '2026-12-0' + d, weight: 60 }, k ? { k, ph: '#' + k } : {}), q = (p, nm, o) => Object.assign({ p, nm, by: 'n' }, o), dump = (members, inbody) => ({ members, sessions: [], inbody, ledger: [] }), copy = (x) => JSON.parse(JSON.stringify(x));
+  const cur = dump([{ id: 'a', name: '김회원', memo: '이 폰', ibs: [q('1', '김회원')] }, { id: 'b', name: '이회원' }, { id: 'c', name: '박회원' }], [r('ib1', 'b', 1, '1'), r('h1', 'a', 2), r('ib6', 'a', 4, '6')]), was = copy(cur), cr = { id: 'c1', st: 'wait', row: { at: 0 }, un: [] };
+  const inc = dump([{ id: 'a', name: '김회원', memo: '저 폰', cr, ibs: [q('1', '김 회원'), q('2', '박회원', { was: { memo: ['글', '글'] } })] }, { id: 'b', name: '이회원', ibs: [q('3', '이회원')] }, { id: 'c', name: '박회원', ibs: [q('8', '박회원')] }],
+    [r('x1', 'a', 1, '1'), r('ib4', 'a', 2, '4'), r('ib2', 'a', 3, '2'), r('ib3', 'a', 3, '3'), r('h2', 'a', 3), r('h3', 'b', 1), r('ib7', 'a', 4, '7'), r('ib8', 'c', 1, '8')]), x = L.mergeDump(cur, inc);
+  eq([x.put.inbody.map((i) => i.id), x.stat.iAdd], [['ib2', 'ib3', 'h2', 'ib7', 'ib8'], 5], '다른 회원에게 있는 측정과 이 폰에 손으로 적어 둔 날의 것은 들이지 않고, 한 날에 잰 둘은 다 들인다');
+  eq([x.put.members, cur], [[{ id: 'a', name: '김회원', memo: '이 폰', cr, ibs: [q('1', '김회원'), q('2', '박회원')] }, { id: 'c', name: '박회원', ibs: [q('8', '박회원')] }], was], '기록이 들어온 회원에게만 적고, 다른 칸과 지금 자료는 그대로 둔다. 함께 들어온 횟수 요청도 남는다');
+});
 test('백업 합치기: 더 나중에 고친 쪽을 남겨도, 다른 쪽에만 있는 받아쓴 글과 수업 확인은 잃지 않는다', () => {
   const tx = (...q) => q.map((n) => ({ q: n, t: n + '번째 구간의 온전한 글입니다. 천천히 내려갑니다.', at: n * 1000 })), copy = (x) => JSON.parse(JSON.stringify(x)), qs = (s) => s.tx.map((x) => x.q);
   // 녹음한 폰: 넷을 다 받아썼고 수업을 확인해 1회를 뺐다 · 다른 폰: 둘만 받아쓴 사본을 가져가 더 나중에 고쳤다

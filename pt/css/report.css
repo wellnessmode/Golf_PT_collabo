@@ -88,15 +88,6 @@ h2 + h3 { margin-top: 0; padding-top: 0; border-top: 0; }
 .vol span { display: block; font-size: 12.5px; color: var(--tx-3); }
 .hint { font-size: 12.5px; color: var(--tx-3); margin-top: 8px; }
 
-/* 다음 수업 계획 */
-.focus { font-size: 14px; background: var(--in); color: var(--tx); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-weight: 600; }
-.plan { counter-reset: p; }
-.plan li { counter-increment: p; position: relative; padding: 10px 0 10px 30px; border-top: 1px solid var(--line); font-size: 14.5px; display: flex; flex-wrap: wrap; gap: 0 8px; }
-.plan li:first-child { border-top: 0; }
-.plan li::before { content: counter(p); position: absolute; left: 0; top: 11px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--tx-2); font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-.plan b { flex: 1; min-width: 50%; } .plan span { color: var(--tx); font-weight: 600; font-variant-numeric: tabular-nums; }
-.plan em.why { flex-basis: 100%; font-style: normal; color: var(--tx-2); font-size: 12.5px; margin-top: 2px; }
-
 /* 막대·표(기간 리포트, 누적 기록) */
 .hbar { display: grid; grid-template-columns: 64px 1fr 34px; gap: 8px; align-items: center; margin-bottom: 9px; font-size: 13px; }
 .hbar .l { font-weight: 600; color: var(--tx-2); } .hbar .t { height: 10px; background: var(--track); border-radius: 999px; overflow: hidden; }
@@ -147,7 +138,6 @@ footer b { color: var(--tx-2); }
 .past .inner .card, .past .inner .tiles .stat { background: var(--in); border-color: var(--line); }
 .past .inner .card { padding: 14px; border-radius: 12px; margin-bottom: 8px; }
 .past .inner .card.quiet { background: transparent; border-color: var(--line-2); }
-.past .inner .focus { background: var(--card); }
 .past .inner .tiles { margin-bottom: 8px; }
 .past .inner h2 { font-size: 14.5px; margin-bottom: 10px; } .past .inner h2::before { height: 13px; }
 .pv { font-size: 12.5px; font-weight: 700; color: var(--ac); margin-bottom: 6px; }
@@ -168,7 +158,7 @@ footer b { color: var(--tx-2); }
 @media print {
   :root { color-scheme: light; --bg: #fff; --card: #fff; --in: #f2f2ef; --line: #d9d9d5; --line-2: #c2c2bd; --track: #e3e3df; --tx: #0a0a0b; --tx-2: #44443f; --tx-3: #66665f; --ac: #b84a00; }
   html, body { background: #fff; }
-  .card, .tiles, .stat, .ex > li, .fb, .fb-r, .plan li, .lifts li, .hbar, .vol, .past details, tr { break-inside: avoid; page-break-inside: avoid; }
+  .card, .tiles, .stat, .ex > li, .fb, .fb-r, .lifts li, .hbar, .vol, .past details, tr { break-inside: avoid; page-break-inside: avoid; }
   .card.exs, .card.past { break-inside: auto; page-break-inside: auto; }
   h2, h3, .sec-h, .ex-h { break-after: avoid; page-break-after: avoid; }
   .bar i, .hbar .t i, h2::before, .cue::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
