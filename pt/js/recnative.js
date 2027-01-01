@@ -393,7 +393,7 @@
       lastReal = Math.max(num(S.real), st.backAt, st.sAt);
       if (st.deadFrom && n - st.deadFrom >= K.DEAD_MS && at - lastReal >= K.DEAD_MS && !st.deadOn) { st.deadOn = true; st.spWant = true; logAdd('dead', Math.round(T.db(pk)) + 'dB'); alertApp('dead'); emit(); }
       if (rms >= K.SPEECH_RMS) { st.noSp = 0; st.noSpOn = false; if (st.spWant) { st.spWant = false; alertApp('speech'); emit(); } }
-      else { st.noSp += dt; if (st.noSp >= K.NOSPEECH_MS && !st.noSpOn) { st.noSpOn = true; st.spWant = true; logAdd('nospeech', ''); alertApp('nospeech'); emit(); } }
+      else { if (!st.deadOn) st.noSp += dt; if (st.noSp >= K.NOSPEECH_MS && !st.noSpOn) { st.noSpOn = true; st.spWant = true; logAdd('nospeech', ''); alertApp('nospeech'); emit(); } }
       if (st.clipQ.length >= 3 && (!st.clipAt || n - st.clipAt >= CLIP_GAP_MS)) { st.clipAt = n; logAdd('clip', ''); alertApp('clip'); emit(); }
     }
     // 끄지 않았는데 폰의 녹음이 끝나 있다. 수업이 아직 이어지고 있을 때만 알린다(예정 시각을 넘겨 잠들어 있던 수업은 곧 정리된다)

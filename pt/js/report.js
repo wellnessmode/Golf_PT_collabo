@@ -36,7 +36,7 @@
   // 진행한 회차: 리포트와 운동일지에서 가장 먼저 보일 것. 60회까지는 수업 한 번에 선 하나, 그보다 많으면 이어진 막대
   function round(no, tot) {
     if (!no) return '';
-    var h = big(no, '회차', tot ? '/ ' + tot + '회' : '', no > 99), i, s = '';
+    var h = big(no, '회차', tot ? (no > 99 ? nb : String)('/ ' + tot + '회') : '', no > 99), i, s = '';
     if (!tot || no > tot) return h;
     if (tot > 60) return h + bar(no / tot);
     for (i = 1; i <= tot; i++) s += i <= no ? '<i class="on"></i>' : '<i></i>';

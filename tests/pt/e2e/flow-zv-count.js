@@ -78,7 +78,7 @@ require('./lib').flow('zv-count', '등록된 회원의 횟수 고치기', { mode
   await t.go('#/member/m_e'); await t.act('countForm').click(); await t.sheet(/따로 정정한 1회를 전체 등록 횟수에 넣어/); eq([await page.inputValue('#nf-total'), await page.inputValue('#nf-used')], ['21', '0']); await inSheet('sheetClose').last().click();
 
   step('전체 횟수를 CRM 에 맞추는 회원은 진행만 고친다');
-  await page.evaluate((u) => window.NG.CRM.setConf(u, 'test-only'), CRM); await t.go('#/member/m_c'); await t.act('countForm').click(); await t.sheet(/전체 등록 횟수는 CRM에서 가져옵니다/); eq([await page.locator('#nf-total').evaluate((x) => x.disabled), await page.inputValue('#nf-total')], [true, '24']);
+  await page.evaluate((u) => window.NG.CRM.setConf(u, 'test-only'), CRM); await t.go('#/member/m_c'); await t.act('ledgerForm').first().click(); await t.wait(() => /CRM에 등록하면 여기에도 바뀝니다/.test(document.querySelector('#toast-root').textContent), null, 4000, '등록 추가는 CRM에서'); eq(await page.locator('#sheet-root .sheet').count(), 0, '더해도 되돌려질 창을 열지 않는다'); await t.act('countForm').click(); await t.sheet(/전체 등록 횟수는 CRM에서 가져옵니다/); eq([await page.locator('#nf-total').evaluate((x) => x.disabled), await page.inputValue('#nf-total')], [true, '24']);
   await page.fill('#nf-used', '25'); ok(/CRM의 전체 등록 횟수\(24회\)보다 1회 많습니다\. CRM의 등록 횟수를 먼저/.test(await view())); await page.fill('#nf-used', '9'); await inSheet('cfWhy').first().click(); await save(/전체 24회 중 9회 진행으로/); eq(await pack('m_c'), [24, 9, 15]);
   await t.go('#/home'); await t.go('#/member/m_c'); await t.sleep(400); eq([await pack('m_c'), /이 앱과 같음/.test(await t.text('.remain-card'))], [[24, 9, 15], true], 'CRM 의 수를 다시 읽어도 그대로다');
   // 창을 연 사이에 CRM 의 등록 횟수가 늘었다: 새 수를 보인 창에서 한 번 더 저장하게 한다. 적던 진행과 이유는 남아 있다

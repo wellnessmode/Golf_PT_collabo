@@ -559,14 +559,14 @@
       '아이폰이 잠겨 있을 때만 워치로 옵니다.', '방해금지를 켜고 수업하면 집중 모드 → 방해금지 모드 → 앱에서 PT 수업일지를 허용합니다.']);
     gx = steps('al-gx', '갤럭시와 갤럭시워치', ['크롬 메뉴의 “홈 화면에 추가”로 만든 아이콘으로 엽니다.'].concat(sams('') ? ['삼성 인터넷에서 옮기려면 백업 파일을 내보내고 크롬에서 가져옵니다.'] : [],
       ['Galaxy Wearable 앱 → 워치 설정 → 알림에서 “두 기기에서 함께 알림 받기”를 고릅니다.', '같은 화면의 앱 목록에서 PT 수업일지를 켭니다(없으면 Chrome).', '폰과 워치의 방해 금지를 끕니다.']));
-    return '<div id="alert-card">' + stateRow('폰 알림', f ? '사파리의 녹음이 멈추면 홈 화면 앱으로 알립니다.' : '화면이 꺼졌거나 다른 앱을 쓸 때' + (also() ? '. 사파리에서 하는 수업의 녹음이 멈춰도 알립니다.' : ''), w) +
+    return tie('<div id="alert-card">' + stateRow('폰 알림', f ? '사파리의 녹음이 멈추면 홈 화면 앱으로 알립니다.' : '화면이 꺼졌거나 다른 앱을 쓸 때' + (also() ? '. 사파리에서 하는 수업의 녹음이 멈춰도 알립니다.' : ''), w) +
       sams('아래 “갤럭시와 갤럭시워치”에') + (on && lastBad() ? badLast(last()) : '') +
       (f && fars.n === 0 ? farSteps() : '') +
       (on ? '<div class="btn-row">' + (t ? '<button class="btn tonal" data-act="alertTest">시험 알림 보내기</button>' : '') + (f ? '' : '<button class="btn ghost" data-act="alertOff">끄기</button>') + '</div>' +
         (t ? '<p class="hint" id="alert-try">' + (trial[0] || '누른 뒤 10초 안에 화면을 끄세요. 워치를 차고 있으면 워치로도 올 수 있습니다.') + '</p>' : '')
         : look()[0] === 'ok' ? '<div class="btn-row"><button class="btn tonal" data-act="alertOn">켜기</button></div>' : '') +
       '<div class="folds">' + (phone() === 'android' ? gx : phone() === 'ios' ? ip : gx + ip) + '</div>' +
-      '<p class="hint">알림은 늦거나 안 올 수 있습니다. 오면 ' + (f ? '사파리를' : '앱을') + ' 열어 <span class="nw">“녹음 중”을</span> 확인하세요.</p></div>';
+      '<p class="hint">알림은 늦거나 안 올 수 있습니다. 오면 ' + (f ? '사파리를' : '앱을') + ' 열어 <span class="nw">“녹음 중”을</span> 확인하세요.</p></div>');
   }
 
   // ---------- 요청 알림의 화면(대표 계정에만) ----------
@@ -595,11 +595,11 @@
     w = words(1);
     ip = fold('al-oip', '아이폰에서 켜는 순서', ios('설정에서 “횟수 관리 열기”를 누르고, 이 칸의 “켜기”를 누릅니다.') + '<p class="hint">' + OWN_APART + '</p>', c === 'install');
     gx = steps('al-ogx', '갤럭시나 컴퓨터에서 켜는 순서', ['크롬으로 이 앱을 열어 대표님 계정으로 로그인합니다.', '이 화면의 “켜기”를 누르고, 물으면 “허용”을 누릅니다.', '컴퓨터에는 크롬이 켜져 있을 때 알림이 옵니다.']);
-    return '<section class="card" id="alert-own"><h2>요청 알림</h2>' + stateRow('이 기기', '', w) + (many === null ? '' : '<div class="conn"><span class="conn-l">알림을 받는 기기</span><span class="conn-v">' + (many ? many + '대' : '없음') + '</span></div>') +
+    return tie('<section class="card" id="alert-own"><h2>요청 알림</h2>' + stateRow('이 기기', '', w) + (many === null ? '' : '<div class="conn"><span class="conn-l">알림을 받는 기기</span><span class="conn-v">' + (many ? many + '대' : '없음') + '</span></div>') +
       (on ? '' : '<p class="hint">승인 요청이 오면 앱을 열지 않아도 알림이 오고, 받아쓰기나 AI의 잔액이 떨어졌을 때도 알립니다.' + (phone() === 'ios' && farSrv() ? ' 사파리에서 하는 수업의 녹음이 멈췄을 때도 알립니다.' : '') + '</p>') + (on && lastBad(1) ? badLast(st.olast) : '') +
       (on ? '<div class="btn-row">' + (live(1) ? '<button class="btn tonal" data-act="ownTest">시험 알림 보내기</button>' : '') + '<button class="btn ghost" data-act="ownOff">끄기</button></div>' + (live(1) && trial[1] ? '<p class="hint">' + trial[1] + '</p>' : '')
         : c === 'ok' ? '<div class="btn-row"><button class="btn tonal" data-act="ownOn">켜기</button></div>' : '') +
-      '<div class="folds">' + (phone() === 'ios' ? ip : gx) + (on || !phone() ? phone() === 'ios' ? gx : ip : '') + '</div><p class="hint">집중 모드에서는 늦게 보일 수 있습니다.</p></section>';
+      '<div class="folds">' + (phone() === 'ios' ? ip : gx) + (on || !phone() ? phone() === 'ios' ? gx : ip : '') + '</div><p class="hint">집중 모드에서는 늦게 보일 수 있습니다.</p></section>');
   }
   // 설정 화면의 횟수 관리 칸 안 한 줄
   function ownLine() {

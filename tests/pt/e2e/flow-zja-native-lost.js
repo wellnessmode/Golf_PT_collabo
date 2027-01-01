@@ -44,6 +44,13 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   // 이 앱의 허용은 켜져 있는데 막혔다: 폰 전체의 마이크 스위치다(이 앱의 설정으로 보내지 않는다)
   await phone.cut('perm', 0, 0); await phone.jump(4000); await barHas(/녹음이 멈췄습니다폰 전체의 마이크가 꺼져 있습니다\. 화면 맨 위를 쓸어내려 마이크를 켜 주세요\./); await t.shot('2-switch'); await phone.back(); await barHas(ONAIR);
 
+  step('다른 화면이나 수업 화면의 아래쪽을 보던 중에 끊겼다 깨어났다');
+  const note = () => t.text('#toast-root'), wipe = () => page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; });
+  await t.go('#/member/m_b'); await wipe(); await phone.hide(true); await phone.cut('perm', 0, 0); await phone.jump(40000); await phone.hide(false);
+  await t.wait(() => /녹음이 멈췄습니다/.test(document.querySelector('#toast-root').textContent), null, 6000, '알림'); await t.sleep(4000); ok(/녹음이 멈췄습니다/.test(await note()), '까닭을 다시 알아낸 뒤에도 알림이 남아 있다', await note());
+  await t.go('#/lesson/' + sid); await phone.back(); await barHas(ONAIR); await wipe(); await page.evaluate(() => window.scrollTo(0, 99999)); await phone.hide(true); await phone.cut('call', 0, 0); await phone.jump(40000); await phone.hide(false);
+  await t.wait(() => document.body.classList.contains('halted') && window.scrollY === 0, null, 6000, '맨 위의 주황 화면'); await t.sleep(600); ok(!/녹음이 멈췄습니다/.test(await note()), '화면이 말하므로 알림이 겹치지 않는다', await note()); await phone.back(); await barHas(ONAIR); await phone.drain(sid);
+
   step('저장소에 넣지 못한다: 폰의 소리를 지우지 않는다');
   // 자료의 사본도 두지 못하는 때다(사본에 그 글이 들어 있으면 다시 받지 않고 사본의 것을 쓴다: ZJO)
   const f0 = await freed(sid); let n0 = (await t.s(sid)).tx.length; await phone.fail('keep', 'disk');
@@ -67,11 +74,12 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   l = (await phone.sent(sid)).slice(n0 - 1); ok(l.length === 2 && l[1].off === l[0].off + l[0].len, '다음 구간만 한 번 보냈다', l.map((x) => [x.off / SEC, x.len / SEC]));
 
   step('폰이 앱을 통째로 껐다(녹음기도 꺼졌다). 5분 뒤에 다시 연다');
-  const g0 = await page.evaluate(() => window.NG.Rec.gapMs()), w0 = (await phone.rec(sid)).total; await phone.kill(); await phone.reopen(5 * 60000);
+  const g0 = await page.evaluate(() => window.NG.Rec.gapMs()), w0 = (await phone.rec(sid)).total; await page.evaluate(() => window.scrollTo(0, 99999)); await phone.kill();
+  await t.wait(() => /녹음이 꺼졌습니다/.test(document.querySelector('#recbar').textContent) && window.scrollY === 0, null, 6000, '아래를 보던 중이어도 꺼진 것을 맨 위에서 보인다'); await phone.drain(sid); await phone.reopen(5 * 60000);   // 보내던 구간의 답을 받은 뒤에 연다
   await t.wait(() => window.NG.Rec.isOn(), null, 10000, '저절로 다시 켜짐'); await t.until(async () => (await phone.rec(sid)).marks.filter((m) => m.k === 'start').length === 2, 5000, '같은 녹음에 이어 붙음');
   const gap = await t.until(() => page.evaluate((g) => { const x = window.NG.Rec.gapMs(); return x - g > 250000 && x; }, g0), 5000, '공백'); r = await phone.rec(sid);
   ok(Math.abs(gap - g0 - 5 * 60000) < 6000 && r.total > w0, '꺼져 있던 5분이 공백으로 남고, 앞의 소리는 그대로 있다', [g0, gap, w0, r.total]);
-  ok(/녹음 공백 0[56]:/.test(await bar()), '녹음 줄에도 보인다', await bar());
+  { const b = await bar(), m = b.match(/녹음 공백 (\d\d):(\d\d)/); ok(m && Math.abs((+m[1] * 60 + +m[2]) * 1000 - gap) < 6000, '녹음 줄에도 보인다', [gap, b]); }
 
   step('끝낸다');
   await t.endLesson(); await phone.drain(sid); s = await t.s(sid); l = await phone.sent(sid);

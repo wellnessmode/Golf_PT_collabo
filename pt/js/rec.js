@@ -436,7 +436,7 @@
       st.noSpMs = 0; st.noSpOn = false;
       if (st.spWant && st.on) { st.spWant = false; alertApp('speech'); emit(); }
     } else {
-      st.noSpMs += dt;
+      if (!st.deadOn) st.noSpMs += dt;   // 소리가 아예 없는 것(dead)이 먼저다: 그 경고를 “말소리가 없습니다”로 바꾸지 않는다
       if (st.noSpMs >= NOSPEECH_MS && !st.noSpOn) {
         st.noSpOn = true;
         if (st.on) { st.spWant = true; logAdd('nospeech', ''); alertApp('nospeech'); emit(); }

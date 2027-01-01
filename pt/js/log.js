@@ -7,7 +7,7 @@
   'use strict';
   var NG = g.NG, U = NG.U, RP = NG.RP, esc = U.esc;
   var ID_RE = /^[A-Za-z0-9_-]{22,64}$/;
-  var lastLoad = 0, lastUp = 0;
+  var lastLoad = 0, lastTx = '';
 
   function rid() {
     var m = /\/log\/([A-Za-z0-9_-]{22,64})\/?$/.exec(location.pathname || '');
@@ -107,7 +107,7 @@
     var ia = inApp(), i = ios();
     var how = ia === 'kakao' ? '<p>' + RP.ln(['카카오톡 안에서는 추가할 수 없습니다.', '먼저 ' + (i ? '사파리로' : '기본 브라우저로') + ' 여세요.']) + '</p><button class="g-btn" data-g="ext">' + (i ? '사파리로' : '기본 브라우저로') + ' 열기</button>'
       : ia ? '<p>오른쪽 위 메뉴에서 “다른 브라우저로 열기”를 누르세요.</p>'
-      : '<ol><li>' + (i ? '사파리의 공유 단추를 누릅니다.' : '브라우저의 메뉴(⋮ 또는 ≡)를 누릅니다.') + '</li><li>“홈 화면에 추가”를 누릅니다.</li></ol>';
+      : '<ol><li>' + (i ? '사파리의 공유 버튼을 누릅니다.' : '브라우저의 메뉴(⋮ 또는 ≡)를 누릅니다.') + '</li><li>“홈 화면에 추가”를 누릅니다.</li></ol>';
     return '<details class="a2hs" id="a2hs"><summary>홈 화면에 추가하기</summary>' + how + '<button class="g-x" data-g="hide">그만 보기</button></details>';
   }
   function onGuide(ev) {
@@ -116,7 +116,7 @@
     if (k === 'ext') { try { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); } catch (e) { } }
     if (k === 'hide') { try { g.localStorage.setItem('ngpt_a2hs_' + (rid() || 'x'), '1'); } catch (e) { } var a = document.getElementById('a2hs'); if (a) a.remove(); }
   }
-  function fail(t, b) { RP.head(null); document.getElementById('rp').innerHTML = RP.notice(t, b); document.getElementById('rp-foot').innerHTML = ''; }
+  function fail(t, b) { lastTx = ''; RP.head(null); document.getElementById('rp').innerHTML = RP.notice(t, b); document.getElementById('rp-foot').innerHTML = ''; }
 
   async function main(back) {   // back === true: 열어 둔 화면으로 돌아와 다시 읽는 것
     var h = location.hash.replace(/^#/, '');
@@ -131,10 +131,10 @@
     catch (e) { if (back !== true) fail('운동일지를 열지 못했습니다', '인터넷 연결을 확인하고 잠시 뒤 다시 열어 주세요.'); return; }
     if (res.status === 404) { fail('운동일지가 없습니다', '주소가 꺼졌거나 잘못되었습니다. 담당 트레이너에게 문의해 주세요.'); return; }
     if (!res.ok) { if (back !== true) fail('운동일지를 열지 못했습니다', '잠시 뒤 다시 열어 주세요.'); return; }
-    var d;
-    try { var tx = await res.text(); if (tx.length > 3000000) throw new Error('big'); d = JSON.parse(tx); } catch (e) { d = null; }
-    if (!d || typeof d !== 'object' || d.t !== 'm') { fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }
-    var same = back === true && RP.ts(d.up) && RP.ts(d.up) === lastUp; lastLoad = Date.now(); lastUp = RP.ts(d.up);
+    var d, tx = '';
+    try { tx = await res.text(); if (tx.length > 3000000) throw new Error('big'); d = JSON.parse(tx); } catch (e) { d = null; }
+    if (!d || typeof d !== 'object' || d.t !== 'm') { if (back !== true) fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }
+    var same = back === true && tx === lastTx; lastLoad = Date.now(); lastTx = tx;   // 고친 때(up)만 견주지 않는다: 동의를 철회한 일지는 수업이 빠져도 그 때가 그대로다
     if (same) return;   // 바뀐 것이 없으면 그대로 둔다: 펴 둔 지난 수업과 읽던 자리가 남는다
     try { show(d, { seen: seenGet(id), id: id }); }
     catch (e) { fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }

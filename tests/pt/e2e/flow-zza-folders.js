@@ -88,7 +88,8 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
   await page.evaluate(() => { window.NG.S.sessions.push({ id: 's_lv', memberId: 'm_n', status: 'live', startAt: Date.now(), entries: [], tx: [] }); }); await quiet(); await del().click(); await toast(/이 회원의 수업이 진행 중입니다/); eq(await t.sheetTitle(), '', '수업 중인 회원은 지우지 않는다');
   await page.evaluate(() => { const S = window.NG.S; S.sessions = S.sessions.filter((s) => s.id !== 's_lv'); }); await t.sleep(500); await quiet(); await del().click(); await t.sheet(/^윤회원 회원 삭제.*회원 정보를 지웁니다\.\s*되돌릴 수 없습니다/);
   eq(await page.locator('#dm-name').count(), 0, '수업도 횟수도 없는 회원은 이름을 묻지 않는다'); await inSheet('sheetClose').last().click(); ok((await all()).includes('m_n'), '취소하면 그대로다');
-  await t.sleep(500); await del().click(); await inSheet('delGo').click(); await toast(/^윤회원 회원을 삭제했습니다/); eq([await all(), await t.sheetTitle(), await hash(), (await t.db('members')).some((m) => m.id === 'm_n')], ['m_a m_b m_c m_d m_e m_i', '', '#/members', false], '지운 뒤에는 회원 목록이다');
+  await t.go('#/members'); await page.fill('#app .find input', '윤회원'); await see('m_n');   // 이름을 찾아서 들어온 길
+  await t.sleep(500); await del().click(); await inSheet('delGo').click(); await toast(/^윤회원 회원을 삭제했습니다/); eq([await page.inputValue('#app .find input'), await page.locator('#mlist .row').count() > 0], ['', true], '지운 회원을 찾던 말은 남지 않는다'); eq([await all(), await t.sheetTitle(), await hash(), (await t.db('members')).some((m) => m.id === 'm_n')], ['m_a m_b m_c m_d m_e m_i', '', '#/members', false], '지운 뒤에는 회원 목록이다');
 
   step('기록이 있는 회원은 이름을 적어야 지우고, 폴더에서 연 회원이면 그 폴더로 돌아간다');
   await t.go('#/members/done'); await see('m_d'); await quiet(); await del().click(); await t.sheet(/^정회원 회원 삭제.*회원 정보와 수업 기록 1건, 횟수 내역까지 모두 지웁니다\.\s*되돌릴 수 없습니다\.\s*이미 보낸 리포트 링크.*다른 선생님 폰의 자료는 남습니다/); await t.shot('8-delete');

@@ -47,7 +47,7 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   const LESSON = D.organize({ exercises: [D.SQUAT, D.LUNGE], summary: [{ text: '오늘은 스쿼트를 20kg로 12회씩 세 세트 진행했습니다.', about: ['스쿼트'] }] });
 
   step('AI가 정리하는 동안 초점만 적어도, 계획의 운동 줄은 오늘 확인한 운동을 따른다');
-  await open('wait'); eq([(await t.cards()).length, await plan(), /오늘 한 운동을 확인하면 그 운동으로 계획을 만듭니다/.test(await t.text('#plan-edit'))], [0, [], true], '지난 계획에서 미리 들어와 있던 운동과, 하지 못해 넘어온 계획은 보이지 않는다');
+  await open('wait'); eq([(await t.cards()).length, await plan(), /(오늘|그날) 한 운동을 확인하면 그 운동으로 계획을 만듭니다/.test(await t.text('#plan-edit'))], [0, [], true], '지난 계획에서 미리 들어와 있던 운동과, 하지 못해 넘어온 계획은 보이지 않는다');
   t.script.organize = [{ json: LESSON, delay: 1500 }]; t.script.plan = [{ json: D.PLAN, delay: 1500 }];
   await t.act('reorganize').click(); await t.wait((id) => window.NG.M.session(id).aiState === 'run', 'wait', 10000, 'AI 도는 중');
   await page.locator(F).click(); await page.fill(F, ''); await page.keyboard.type('무릎 부담 없이 하체', { delay: 15 });

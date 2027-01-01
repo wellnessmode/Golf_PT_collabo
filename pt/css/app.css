@@ -181,6 +181,7 @@ details[open] > summary::after { transform: rotate(180deg); }
 /* 흰 선은 제목 바로 아래에만 긋는다: 제목 없이 흰 선만 있으면 제목이 빠진 것처럼 보인다 */
 .rows { border-top: 1px solid var(--line); }
 .card-h + .rows, h2 + .rows, h3 + .rows { border-top-color: var(--rule); }
+#mlist > .rows:first-child { border-top: 0; }   /* 바로 위가 찾는 칸의 밑줄이다 */
 .row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 72px; padding: 14px 0; border-bottom: 1px solid var(--line); color: var(--tx); }
 .rows .row:last-child { border-bottom: 0; }
 .row-main { display: flex; flex-direction: column; flex: 1; gap: 2px; min-width: 0; }
@@ -383,7 +384,7 @@ input[type="search"] { padding-left: 52px; background-image: url("data:image/svg
 .sheet-f .link { flex: none; min-width: 44px; margin-right: 8px; }
 /* 키보드가 올라온 낮은 화면: 적는 칸에 자리를 준다 */
 @media (max-height: 600px) {
-  .kb .sheet { max-height: calc(100vh - var(--kb, 0px) - var(--safe-t)); }
+  .kb .sheet { max-height: calc(100% - var(--kb, 0px) - var(--safe-t)); }   /* 100vh 가 아니다: 아이폰 사파리에서 100vh 는 도구 막대가 접혔을 때의 높이라 제목이 위로 나간다 */
   .kb .sheet-h { min-height: 48px; padding-top: 0; padding-bottom: 0; }
   .kb .sheet-f { padding-top: 8px; padding-bottom: 8px; }
   .kb .sheet-f .btn { min-height: 48px; }
@@ -401,13 +402,13 @@ input[type="search"] { padding-left: 52px; background-image: url("data:image/svg
 .gate.two .btn-col { position: sticky; bottom: calc(-24px - var(--safe-b)); margin: 0 calc(var(--m) * -1); padding: 12px var(--m) calc(24px + var(--safe-b)); background: var(--sheet); border-top: 1px solid var(--line); }
 #toast-root { position: fixed; left: 0; right: 0; bottom: calc(100px + var(--safe-b)); z-index: 60; display: flex; justify-content: center; padding: 0 var(--m); pointer-events: none; }
 /* 창이 열려 있으면 알림이 창 아래쪽 단추를 가리지 않게 화면 위에 띄운다 */
-body.has-sheet #toast-root, #toast-root.up { top: calc(12px + var(--safe-t)); bottom: auto; }
-.toast { padding: 16px 20px; border-radius: var(--r); background: var(--tx); color: var(--on-ac); font-weight: 700; line-height: 1.4; box-shadow: 0 8px 32px rgba(0, 0, 0, .7); animation: rise 180ms ease-out; }
+body.has-sheet #toast-root, #toast-root.up { top: calc(var(--vt, 0px) + 12px + var(--safe-t)); bottom: auto; }   /* --vt: 자판이 올라와 보이는 자리가 밀린 만큼(syncKb) */
+.toast { text-wrap: balance; padding: 16px 20px; border-radius: var(--r); background: var(--tx); color: var(--on-ac); font-weight: 700; line-height: 1.4; box-shadow: 0 8px 32px rgba(0, 0, 0, .7); animation: rise 180ms ease-out; }
 .toast.warn { background: var(--ac); }
 /* 폰에 저장하지 못하는 동안 맨 위에 붙어 있는 한 줄(#app 밖) */
 #store-bad { position: sticky; top: 0; z-index: 45; padding: calc(12px + var(--safe-t)) var(--m) 12px; background: var(--ac); color: var(--on-ac); font-size: var(--t-h); font-weight: 780; line-height: 1.3; text-wrap: balance; }
 .store-bad .top { top: var(--sb, 40px); padding-top: 8px; }
-.store-bad body.has-sheet #toast-root { top: calc(var(--sb, 40px) + 8px); }
+.store-bad body.has-sheet #toast-root, .store-bad #toast-root.up { top: calc(var(--vt, 0px) + var(--sb, 40px) + 8px); }
 /* AI 정리의 상태(.ai-st)와 맺음말(.verdict). 상자 없이 글로 둔다 */
 .ai-st { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .ai-st span { flex: 1 1 180px; min-width: 0; }
@@ -486,7 +487,7 @@ body.has-sheet #toast-root, #toast-root.up { top: calc(12px + var(--safe-t)); bo
 #mlist .rows + .card-h, #plist .rows + .card-h { margin-top: 36px; }
 #mlist > .card-h:first-child, #plist > .card-h:first-child { margin-top: 28px; }   /* 이름으로 찾았을 때는 찾는 칸 바로 밑에 온다 */
 #mlist .empty + .btn, #plist .empty + .btn { margin-top: 16px; }
-.sheet-b > .find { position: sticky; top: 0; z-index: 1; box-shadow: 0 -4px 0 var(--sheet); }   /* 목록을 내려도 찾는 칸은 남는다 */
+.sheet-b > .find { position: sticky; top: 0; z-index: 1; box-shadow: 0 -4px 0 var(--sheet), 0 -8px 0 var(--sheet); }   /* 목록을 내려도 찾는 칸은 남는다 */
 .sheet-b .folders { margin-bottom: 28px; }
 .pk-len { margin-right: 4px; font-size: var(--n-s); font-weight: 830; line-height: 1; letter-spacing: -.035em; }
 /* 회원 한 줄: 왼쪽은 이름과 목표, 오른쪽은 진행한 회차 */
@@ -548,8 +549,10 @@ body.has-sheet #toast-root, #toast-root.up { top: calc(12px + var(--safe-t)); bo
 .nr-s { color: var(--tx-2); }
 .nr-s span { white-space: nowrap; }
 .mb .rows + .more { border-top: 1px solid var(--line); }
+#cnt-req > .more { border-bottom: 0; }   /* 바로 아래가 다음 칸의 윗선이다 */
 .rest { border-top: 1px solid var(--line); }
 .rest > .fold > .fold-b { padding: 0; }
+.fold .rest > .fold:last-child { border-bottom: 0; }   /* 바로 아래가 바깥 칸의 밑선이다 */
 .rest + .more { border-top: 0; }
 .mb .empty + .more { margin-top: 20px; }
 .mb .folds .btn.wide { margin-top: 4px; }
@@ -736,7 +739,7 @@ button.ib-c:active { background: var(--well); }
 .lasttx.none .lt-t { font-size: var(--t-m); font-weight: 480; letter-spacing: -.01em; color: var(--tx-2); }
 .lasttx + .rec-mid { margin-top: 24px; }
 .mid-n { margin-top: 4px; font-size: var(--t-l); font-weight: 680; line-height: 1.5; letter-spacing: -.02em; }
-.mid-n .nb, .halt-s .nb, .sheet-b .nb { display: inline-block; max-width: 100%; }   /* 한 덩어리로 다음 줄에 간다. 한 줄보다 길면 그 안에서 꺾인다 */
+.mid-n .nb, .halt-s .nb, .sheet-b .nb, #store-bad .nb { display: inline-block; max-width: 100%; }   /* 한 덩어리로 다음 줄에 간다. 한 줄보다 길면 그 안에서 꺾인다 */
 .mid-n i { margin-left: 1px; color: var(--tx-2); }
 .rec-mid .folds { margin-top: 16px; }
 /* 녹음이 멈췄다: 수업 화면 전체가 주황이 된다(app.js 의 haltShow). 색 이름의 값만 뒤집어, 그 안의 것이 저절로 주황 바탕 위의 검은 글이 되게 한다 */
@@ -793,6 +796,7 @@ html.halted, body.halted { background: #ff6b00; }
 .tight .rec-badge.halt, .tight .halt-s { margin-bottom: 16px; }
 .tight .halt .rec-warn { flex-flow: row wrap; align-content: center; min-height: 80px; }   /* 그림과 글이 나란히 들지 않으면 그림이 위로 간다 */
 .tight .halt .rec-warn svg { width: 32px; height: 32px; }
+.rec .halt-s.alone { margin-bottom: 0; }   /* 아래에 단추가 없다 */
 .tighter .rec-badge.halt { font-size: min(64px, 15vw); }
 .tighter .halt-s.alone { font-size: var(--t-h); }
 .tighter .halt .rec-warn { font-size: min(30px, 8.3vw); }
@@ -898,12 +902,12 @@ input.ex-note { margin-top: 8px; }
 .ln-m .need-sum { margin: 0; font-size: var(--t-s); font-weight: 600; line-height: 1.4; }
 .ln-m .nums { font-size: var(--t-s); }
 .ln-m .nums b { font-size: 21px; }
+@media (max-width: 380px) { .ln-m { flex-direction: column; align-items: flex-start; } }   /* 좁은 폰: 숫자가 줄마다 왼쪽 오른쪽으로 갈리지 않게 늘 이름 아래에 둔다 */
 .ln-b { padding: 4px 0 24px; }
 .okd.off .ln-ok { visibility: hidden; }
-.ln-pr { margin: -6px 0 16px; }
+.ln-pr { flex: 0 0 100%; }   /* 최고 기록: 줄을 펴도 이름 아래에 남는다 */
 .ln-pr .tag { margin: 0; }
 .ln-pr:empty { display: none; }
-.okd:not(.fin) > .ln-pr { margin-left: 34px; }
 .ex.need > .ex-prev { margin-top: 8px; }
 .okd.off .need-sum { color: var(--ac); }
 .okd > .ex-media { margin: 0 0 16px; }
@@ -1040,8 +1044,8 @@ input.ex-note { margin-top: 8px; }
 .card:has(#entries > .empty) #ex-count { display: none; }
 .rv-end { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 32px; }
 /* 답할 것이 남았거나 먼저 누를 것이 따로 있는 동안에는 “일지 확정”이 회색이다. 모두 답하면 주황이 된다 */
-#app:has(.page .btn.primary, .ex.need, #entries .say, #ai-card .uncertain .sus-b, .ai-st.run) .foot [data-act="finalize"] { background: var(--face); color: var(--tx); font-weight: 750; }
-#app:has(.page .btn.primary, .ex.need, #entries .say, #ai-card .uncertain .sus-b, .ai-st.run) .foot [data-act="finalize"]:active { background: var(--face-2); }
+#app:has(.page .btn.primary, .ex.need, #entries .say, #undone [data-act="allDone"]:not([data-v]), #ai-card .uncertain .sus-b, .ai-st.run) .foot [data-act="finalize"] { background: var(--face); color: var(--tx); font-weight: 750; }
+#app:has(.page .btn.primary, .ex.need, #entries .say, #undone [data-act="allDone"]:not([data-v]), #ai-card .uncertain .sus-b, .ai-st.run) .foot [data-act="finalize"]:active { background: var(--face-2); }
 /* 수업 확인 */
 .cf-d { font-size: var(--t-s); color: var(--tx-2); font-variant-numeric: tabular-nums; }
 #cf-card .btn-col { margin-top: 16px; }
@@ -1093,7 +1097,7 @@ input.ex-note { margin-top: 8px; }
 .fix-now { margin-bottom: 20px; }
 .fix-l { display: flex; align-items: baseline; gap: 16px; }
 .fix-l + .fix-l { margin-top: 12px; }
-.fix-l i { flex: none; width: 2.25em; font-size: var(--t-s); font-weight: 600; color: var(--tx-2); }
+.fix-l i { flex: none; width: 2.9em; font-size: var(--t-s); font-weight: 600; color: var(--tx-2); }
 .fix-l span { min-width: 0; }
 .fix-l b { font-size: 22px; font-weight: 780; line-height: 1.35; letter-spacing: -.02em; }
 .fix-l b.on, .fix-l b.on b { color: var(--ac); }

@@ -203,7 +203,7 @@ test('2. v2 내용은 새 구역을 모두, 정해진 순서로 그린다', () =
   const at = (no, tot) => { const d = fullLesson(); d.no = no; d.tot = tot; const x = RP.sessionHtml(d); assertSafe(x, 'round'); return x.slice(x.indexOf('<p class="st-no'), x.indexOf('</section>')); };
   assert.strictEqual(at(38, null), '<p class="st-no fit"><b class="fit-n">38</b><span class="st-of"><em>회차</em></span></p>');
   assert.strictEqual(at(31, 30), '<p class="st-no fit"><b class="fit-n kern">31</b><span class="st-of"><em>회차</em><small>/ 30회</small></span></p>');
-  assert.strictEqual(at(108, 150), '<p class="st-no fit two"><b class="fit-n">108</b><span class="st-of"><em>회차</em><small>/ 150회</small></span></p><span class="bar"><i style="width:72%"></i></span>');
+  assert.strictEqual(at(108, 150), '<p class="st-no fit two"><b class="fit-n">108</b><span class="st-of"><em>회차</em><small><span class="nb">/ 150회</span></small></span></p><span class="bar"><i style="width:72%"></i></span>');
   assert.ok(at(12, 30).indexOf('<div class="ticks" role="img" aria-label="30회 중 12회">') > 0);
 });
 
@@ -479,6 +479,13 @@ test('8. 작은 가짜 화면에서 main() 이 주소의 내용을 풀어 그린
     assert.strictEqual(store['ngpt_seen_' + id], String(body.up));
     await LOG.main();                                             // 한 번 본 뒤에는 표시가 사라진다
     assert.ok(el.rp.innerHTML.indexOf('바뀐 내용') < 0 && el.rp.innerHTML.indexOf('class="new"') < 0);
+    // 열어 둔 화면으로 돌아와 다시 읽을 때(main(true)): 잘못 읽었거나 바뀐 것이 없으면 그대로 두고, 한 번 잘못 그렸어도 다음에는 되살아난다
+    const back = async (f) => { globalThis.fetch = f; await LOG.main(true); return el.rp.innerHTML; }, good = async () => ({ status: 200, ok: true, text: async () => JSON.stringify(body) }), mark = '<i>펴 둔 것</i>';
+    await back(good); el.rp.innerHTML += mark;
+    for (const f of [good, async () => { throw new Error('끊김'); }, async () => ({ status: 500, ok: false, text: async () => '' }), async () => ({ status: 200, ok: true, text: async () => { throw new Error('오다가 끊김'); } }), async () => ({ status: 200, ok: true, text: async () => '<html>' })]) assert.ok((await back(f)).endsWith(mark), '그대로 둔다');
+    assert.ok((await back(async () => ({ status: 404, ok: false, text: async () => '' }))).indexOf('운동일지가 없습니다') > 0);
+    assert.ok((await back(good)).indexOf('PT 운동일지') > 0, '되살아난다');
+    el.rp.innerHTML += mark; const less = JSON.stringify(Object.assign({}, body, { ss: body.ss.slice(1) })); assert.ok(!(await back(async () => ({ status: 200, ok: true, text: async () => less }))).endsWith(mark), '고친 때가 같아도 내용이 다르면 다시 그린다');
     // 주소가 틀렸거나 서버가 없다고 할 때
     globalThis.fetch = async () => ({ status: 404, ok: false, text: async () => '' });
     await LOG.main(); assert.ok(el.rp.innerHTML.indexOf('운동일지가 없습니다') > 0);
