@@ -102,7 +102,7 @@
       '<div class="sheet-h"><h2>' + esc(title) + '</h2>' + (opt.lock ? '' : '<button class="link" data-act="sheetClose">닫기</button>') + '</div>' +
       '<div class="sheet-b" id="sheet-b">' + body + '</div>' + (foot ? '<div class="sheet-f">' + foot + '</div>' : '') + '</div>';
     document.body.classList.add('has-sheet');
-    fitAreas($('sheet-root'));
+    fitAreas($('sheet-root')); U.fit($('sheet-root'));
   }
   // 글 칸 높이를 내용에 맞춘다(아이폰은 글 칸을 손으로 늘릴 수 없다)
   function fitArea(t) {
@@ -256,6 +256,7 @@
     if (r.name === 'lesson' && s) { updateTimer(s); resumeRec(s); }
     if (r.name === 'consent') { ui.csEnd = false; initSign($('sign')); csCheck(); }
     fitAreas(app);
+    U.fit(app);
   }
   NG.render = render; NG.go = go;
   // 설정 화면의 "연결 상태" 카드만 다시 그린다(연결 확인 결과, 받아쓰기 엔진, AI 정리 모델 칸). 이 카드에는 입력 칸이 없다.
@@ -299,7 +300,8 @@
     if (ui.csEnd && btn.disabled) { btn.disabled = false; btn.textContent = '동의하고 시작'; }
   }
   g.addEventListener('scroll', function () { if (cur.name === 'consent') csCheck(); }, { passive: true });
-  g.addEventListener('resize', function () { if (cur.name === 'consent') csCheck(); });
+  g.addEventListener('resize', function () { if (cur.name === 'consent') csCheck(); U.fit(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { U.fit(); });   // 글꼴이 늦게 오면 폭이 달라진다
 
   // ---------- 서명 칸 ----------
   function initSign(c) {
@@ -477,7 +479,7 @@
   // q 먼저 찾아 둘 글 · no 목록에서 뺄 사람
   function pickList(act, q, no) {
     ui.pk = { act: act, dir: '', no: no || '' };
-    return '<label class="fld"><span>회원 검색</span><input type="search" id="pq" data-inp="pq" placeholder="이름 또는 초성" autocomplete="off" value="' + esc(q || '') + '"></label><div id="plist">' + V.memberListHtml(q || '', act) + '</div>';
+    return '<label class="fld find"><span>회원 검색</span><input type="search" id="pq" data-inp="pq" placeholder="이름 또는 초성" autocomplete="off" value="' + esc(q || '') + '"></label><div id="plist">' + V.memberListHtml(q || '', act) + '</div>';
   }
   function pickDraw() { var b = $('plist'); if (b) b.innerHTML = V.memberListHtml(val('pq'), ui.pk.act, ui.pk.dir); }
   I.pq = function () { pickDraw(); };
@@ -551,7 +553,7 @@
     var what = [ses.length ? '수업 기록 ' + ses.length + '건' : '', ib ? '인바디 ' + ib + '건' : '', M.ledgerOf(id).length ? '횟수 내역' : '',
       ses.some(function (s) { return NG.Live.mediaKeys(s).length; }) ? '사진·영상' : '', m.rid ? '회원 운동일지 주소' : ''].filter(Boolean).join(', ');
     var left = [ses.some(function (s) { return s.status === 'done'; }) ? '이미 보낸 리포트 링크' : '', NG.Cnt.ready() && M.ledgerOf(id).length ? '횟수 관리의 기록' : '', NG.IB && NG.IB.on() && ib ? '인바디 상자에 있는 측정값' : '', what ? '다른 선생님 폰의 자료' : ''].filter(Boolean).join(', ');
-    openSheet('delm', m.name + ' 회원 삭제', '<p class="sub">' + (what ? '회원 정보와 ' + esc(what) + '까지 모두 지웁니다.' : '회원 정보를 지웁니다.') + '</p><p class="warn-t">되돌릴 수 없습니다.</p>' + (left ? '<p class="hint">' + left + '는 남습니다.</p>' : '') +
+    openSheet('delm', m.name + ' 회원 삭제', '<p class="sub">' + (what ? '회원 정보와 ' + esc(what) + '까지 모두 지웁니다.' : '회원 정보를 지웁니다.') + '</p><p class="no-undo">되돌릴 수 없습니다.</p>' + (left ? '<p class="hint">' + left + '는 남습니다.</p>' : '') +
       (NG.IB && NG.IB.bare(m) && NG.IB.seek(m.name, id) ? '<p class="hint">이름이 같은 회원이 있습니다. 인바디를 그 회원에게 남기려면 “기존 회원에게 옮기기”를 누르세요.</p>' : '') +
       (kept ? fld('삭제하려면 회원 이름을 적으세요', '<input id="dm-name" type="text" maxlength="40" autocomplete="off">') : ''),
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn danger" data-act="delGo" data-id="' + esc(id) + '">삭제</button>');
@@ -1971,7 +1973,8 @@
   function updateTimer(s) {
     var el = $('tm-el'); if (!el) return;
     var sec = (Date.now() - s.startAt) / 1000, tot = ((s.planMin || 50) + (s.extraMin || 0)) * 60, left = tot - sec;
-    el.textContent = U.clock(sec);
+    var was = el.textContent.length; el.textContent = U.clock(sec);
+    if (was !== el.textContent.length) U.fit($('timer-card'));   // 100분부터는 한 자리가 더 있다
     var lf = $('tm-left'); if (lf) lf.textContent = left >= 0 ? '남은 시간 ' + U.clock(left) : '예정 시간 초과 ' + U.clock(-left);
     var bar = $('tm-bar'); if (bar) bar.style.width = Math.min(100, sec / tot * 100).toFixed(1) + '%';
     var card = $('timer-card'); if (card) card.classList.toggle('over', left < 0);
@@ -3745,7 +3748,7 @@
   }
   function openEx(target) {
     ui.exTarget = target; ui.exq = ''; ui.expart = '';
-    openSheet('ex', target === 'plan' ? '다음 수업 계획에 운동 추가' : '운동 추가', '<label class="fld"><span>운동 검색</span><input type="search" data-inp="exq" placeholder="이름 또는 초성 (예: ㅅㅋㅌ)" autocomplete="off"></label><div class="chips scroll" id="exparts">' + partChips() + '</div><div class="rows" id="exlist">' + exListHtml() + '</div>', '', { full: true });
+    openSheet('ex', target === 'plan' ? '다음 수업 계획에 운동 추가' : '운동 추가', '<label class="fld find"><span>운동 검색</span><input type="search" data-inp="exq" placeholder="이름 또는 초성 (예: ㅅㅋㅌ)" autocomplete="off"></label><div class="chips scroll" id="exparts">' + partChips() + '</div><div class="rows" id="exlist">' + exListHtml() + '</div>', '', { full: true });
   }
   A.addEx = function () { if (curSession()) openEx('session'); };
   A.padd = function () { if (curSession()) openEx('plan'); };
@@ -5764,6 +5767,8 @@
     else if (el.id === 'mrg-file' && ev.type === 'change') mergeFile(el);
     else if (el.id === 'tbl-file' && ev.type === 'change') tblFileRead(el);
   }
+  // 접는 줄(V.fold)을 펴고 접은 것을 적어 둔다. toggle 은 위로 올라오지 않아서 내려가는 길에 듣는다
+  document.addEventListener('toggle', function (ev) { var k = ev.target.getAttribute && ev.target.getAttribute('data-f'); if (k) { ui.fold = ui.fold || {}; ui.fold[k] = ev.target.open; } }, true);
   document.addEventListener('input', onInp);
   document.addEventListener('change', onInp);
   document.addEventListener('focusout', function (ev) { if (document.activeElement !== ev.target) numEnd(ev.target); if (ui.staleReview) setTimeout(flushStale, 200); });

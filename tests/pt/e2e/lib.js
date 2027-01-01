@@ -80,14 +80,15 @@ async function open(name, opt, pw) {
 
 // 사람처럼 누른다: 앱은 같은 자리에서 0.45초 안에 이어진 "다른" 버튼 누름을 두 번 톡톡 누른 것으로 보고 무시한다(app.js strayTap).
 // 시험은 사람보다 빨라서, 바로 앞에 누른 자리와 겹치는 다른 버튼이면 그만큼 기다렸다가 누른다. 같은 버튼을 두 번 누르는 시험은 그대로다.
+// 화면 밖이나 막대 밑에 있는 버튼(off)은 Playwright 가 가운데로 굴려 놓고 눌러서 어디에 놓일지 모른다: 그때도 기다린다.
 async function pace(page) {
   const P = Object.getPrototypeOf(page.locator('body')), click = P.click;
   if (P._paced) return; P._paced = true;
   let last = null;
   P.click = async function (o) {
     let me = null;
-    try { me = await this.evaluate((e) => { const b = e.closest('[data-act]') || e, r = b.getBoundingClientRect(); return { a: b.getAttribute('data-act'), x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, null, { timeout: 5000 }); } catch (e) { }
-    if (last && me && me.a !== last.a && Math.abs(me.x - last.x) < 60 && Math.abs(me.y - last.y) < 60) await new Promise((r) => setTimeout(r, Math.max(0, 480 - (Date.now() - last.at))));
+    try { me = await this.evaluate((e) => { const b = e.closest('[data-act]') || e, r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y); return { a: b.getAttribute('data-act'), x: x, y: y, off: !(h && (b.contains(h) || h.contains(b))) }; }, null, { timeout: 5000 }); } catch (e) { }
+    if (last && me && me.a !== last.a && (me.off || last.off || (Math.abs(me.x - last.x) < 60 && Math.abs(me.y - last.y) < 60))) await new Promise((r) => setTimeout(r, Math.max(0, 480 - (Date.now() - last.at))));
     try { return await click.call(this, o); } finally { if (me) last = Object.assign(me, { at: Date.now() }); }
   };
 }
@@ -107,13 +108,16 @@ function helpers(t) {
   t.shot = async (name, p) => { const f = path.join(t.out, name + '.png'); try { await (p || page).screenshot({ path: f, fullPage: true }); } catch (e) { } return f; };
   t.text = async (sel, p) => ((await (p || page).textContent(sel)) || '').replace(/\s+/g, ' ').trim();
   const booted = () => window.NG && window.NG.S && window.NG.S.ready && document.querySelector('#app main.page:not(.boot)');
+  // 시험에서는 접는 줄(V.fold)이 모두 펴진 채로 시작한다: 시험은 안에 든 단추를 바로 누른다. 접힌 모양을 보는 시험은 t.folds(false) 를 부른다
+  t.folds = (open) => page.evaluate((o) => { const u = window.NG.ui; u.fold = o ? new Proxy({}, { get: (b, k) => (k in b ? b[k] : true) }) : {}; window.NG.render(true); }, open !== false);
+  const unfold = async () => { if (!(await page.evaluate(() => !!window.NG.ui.fold))) await t.folds(true); };
   t.go = async (hash) => {
     const same = page.url().indexOf(t.app) === 0;
     if (same) await page.evaluate((h) => { location.hash = h; }, hash || '#/'); else await page.goto(t.app + (hash || ''), { waitUntil: 'load' });
-    await t.wait(booted, null, 20000, '앱 첫 화면');
+    await t.wait(booted, null, 20000, '앱 첫 화면'); await unfold();
     if (same) await t.sleep(80);
   };
-  t.reload = async () => { await page.reload({ waitUntil: 'load' }); await t.wait(booted, null, 20000, '새로 고친 뒤 첫 화면'); };
+  t.reload = async () => { await page.reload({ waitUntil: 'load' }); await t.wait(booted, null, 20000, '새로 고친 뒤 첫 화면'); await unfold(); };
   t.act = (name, extra) => page.locator('[data-act="' + name + '"]' + (extra || '')).first();
   t.sheetTitle = () => page.evaluate(() => { const h = document.querySelector('#sheet-root h2, #sheet-root .sheet-t, #sheet-root h1'); return h ? h.textContent.trim() : ''; });
   t.sheet = (re, ms) => t.wait((s) => { const r = document.querySelector('#sheet-root'); return r && new RegExp(s).test(r.textContent.replace(/\s+/g, ' ')); }, re.source, ms || 8000, '창 "' + re.source + '"');

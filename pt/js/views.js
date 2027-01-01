@@ -96,12 +96,23 @@
       return '<a href="' + t[1] + '" class="tab' + (active === t[0] ? ' on' : '') + '"' + (active === t[0] ? ' aria-current="page"' : '') + '>' + t[3] + '<span>' + t[2] + '</span></a>';
     }).join('') + '</nav>';
   }
-  function topMain(right) {
-    return '<header class="top"><div class="brand"><span class="brand-en">NATIONAL GYM</span><span class="brand-ko">PT 수업일지</span></div>' + (right || '') + '</header>';
+  // 아래 메뉴의 네 화면: 화면 이름 · 그 옆의 작은 글 · 오른쪽 끝에 둘 것
+  function topMain(title, right, sub) {
+    return '<header class="top"><div class="top-title"><h1 class="tt-main">' + title + '</h1>' + (sub ? '<span class="tt-sub">' + sub + '</span>' : '') + '</div>' + (right || '') + '</header>';
   }
   function topSub(title, backHref, right, sub) {
     return '<header class="top top-sub"><a class="icon-btn" href="' + backHref + '" aria-label="뒤로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + title + '</span>' + (sub ? '<span class="tt-sub">' + sub + '</span>' : '') + '</div>' + (right || '') + '</header>';
   }
+  // 접어 두는 줄: k 기억할 이름 · t 제목 · st 오른쪽에 보일 지금 상태 · body 펴면 나오는 것 · open 처음부터 펴 둘 때(문제가 있어 보여야 할 때) · id 그 칸만 다시 그릴 때 찾는 이름.
+  // 펴고 접은 것은 화면을 다시 그려도 그대로다(app.js 가 ui.fold 에 적는다). 여러 줄이 이어지면 <div class="folds"> 로 묶는다
+  function fold(k, t, st, body, open, id) {
+    var f = (ui.fold || {})[k], o = f === undefined ? !!open : f;
+    return '<details class="fold"' + (id ? ' id="' + id + '"' : '') + ' data-f="' + esc(k) + '"' + (o ? ' open' : '') + '><summary><span class="fold-t">' + t + '</span>' + (st ? '<span class="fold-s">' + st + '</span>' : '') + '</summary><div class="fold-b">' + body + '</div></details>';
+  }
+  V.fold = fold;
+  // 기록 한 줄("40kg × 12회 × 3세트")에서 숫자만 크게 보인다. 글은 그대로다
+  function dose(t) { return '<span class="dose">' + str(t).split(/(\d+(?:[.,]\d+)*)/).map(function (x, i) { return i % 2 ? '<b>' + x + '</b>' : esc(x); }).join('') + '</span>'; }
+  V.dose = dose;
   function durMin(s) { return s.endAt ? Math.max(0, Math.round((s.endAt - s.startAt) / 60000)) : 0; }
   function countText(s) {
     var c = M.lessonNo(s);
@@ -360,11 +371,11 @@
     var at = function (v) { return ' data-act="' + act + '"' + (id ? ' data-id="' + id + '"' : '') + ' data-v="' + v + '"'; }, l = M.LENS, who;
     // 수업 중에는 새 수업을 시작할 수 없다: 그 수업으로 가는 길을 둔다
     if (live) { who = M.member(live.memberId) || { name: '' }; return '<a class="btn tonal big wide" href="#/lesson/' + esc(live.id) + '">' + (live.memberId === id ? '' : esc(who.name) + ' ') + '수업 화면으로</a>'; }
-    return '<div class="start-btns"><button class="btn primary big wide"' + at(l[0]) + '>' + l[0] + '분 수업 시작</button><div class="btn-row">' +
-      l.slice(1).map(function (v) { return '<button class="btn tonal"' + at(v) + ' aria-label="' + v + '분 수업 시작">' + v + '분</button>'; }).join('') + '</div></div>';
+    return '<div class="start-btns"><button class="go"' + at(l[0]) + '><span><b>' + l[0] + '</b>분</span> <span>수업 시작</span></button><div class="go-row">' +
+      l.slice(1).map(function (v) { return '<button class="btn"' + at(v) + ' aria-label="' + v + '분 수업 시작"><b>' + v + '</b>분</button>'; }).join('') + '</div></div>';
   }
   V.home = function () {
-    var live = M.live(), html = topMain('<span class="who">' + esc(S.set.trainer || '') + (S.set.branch ? ' · ' + esc(S.set.branch) : '') + '</span>');
+    var live = M.live(), html = topMain('오늘', '<span class="who">' + esc(S.set.trainer || '') + '</span>', U.dayk(Date.now()));
     html += '<main class="page">';
     if (NG.DB.memOnly) html += nat() ? '<section class="card warn-card"><h2>자료를 저장하지 못하고 있습니다</h2><p>이 앱을 닫으면 방금 넣은 자료가 사라집니다. 폰의 남은 저장 공간을 확인하고, 앱을 완전히 닫았다가 다시 여세요.</p></section>'
       : '<section class="card warn-card"><h2>저장이 안 되는 브라우저입니다</h2><p>사생활 보호 모드이거나 저장소가 막혀 있습니다. 이 화면을 닫으면 자료가 사라집니다. 크롬이나 사파리의 일반 창에서 여세요.</p></section>';
@@ -395,8 +406,8 @@
   // ---------- 회원 목록 ----------
   // dir = 연 폴더('done' 만료회원 · 'ib' 인바디 등록), 없으면 유효회원과 폴더들
   V.members = function (dir) {
-    var find = '<label class="fld"><span>' + (dir ? '이 폴더에서 찾기' : '회원 검색') + '</span><input type="search" data-inp="q" value="' + esc(dir ? ui.dq : ui.q) + '" placeholder="이름 또는 초성 (예: ㄱㅎㄴ)" autocomplete="off"></label>';
-    return (dir ? topSub(DIRS[dir], '#/members', '<span class="count">' + dirLists('')[dir].length + '</span>') : topMain('<button class="btn primary sm" data-act="memberForm">회원 추가</button>')) +
+    var find = '<label class="fld find"><span>' + (dir ? '이 폴더에서 찾기' : '회원 검색') + '</span><input type="search" data-inp="q" value="' + esc(dir ? ui.dq : ui.q) + '" placeholder="이름 또는 초성 (예: ㄱㅎㄴ)" autocomplete="off"></label>';
+    return (dir ? topSub(DIRS[dir], '#/members', '<span class="count">' + dirLists('')[dir].length + '</span>') : topMain('회원', '<button class="btn sm" data-act="memberForm">' + IC.plus + '회원 추가</button>')) +
       '<main class="page"><section class="card">' + (dir ? '<p class="hint dir-note">' + (dir === 'done' ? '재등록한 회원은 열어서 “등록 추가”를 누르세요. 유효회원으로 돌아갑니다.' : '인바디 측정으로 저절로 등록된 사람입니다. 수업을 하거나 횟수를 적으면 유효회원이 됩니다. 이미 있는 회원이면 열어서 “기존 회원에게 옮기기”를 누르세요.') + '</p>' : '') + find +
       '<div id="mlist">' + V.memberListHtml(dir ? ui.dq : ui.q, '', dir, !!dir) + '</div></section></main>' + tabs('members');
   };
@@ -437,9 +448,11 @@
   V.OLD_CONSENT4B = CS_NEW + '(받아쓰기 업체와 일지 확인 추가). 편할 때 새 문구로 다시 받아 주세요. 그 전에도 수업과 녹음은 지금처럼 합니다.';
   V.OLD_CONSENT5 = CS_NEW + '(일지 확인 추가). 새 문구로 다시 받으면 이 회원의 일지가 맞게 적혔는지 자동으로 확인합니다. 그 전에도 수업과 녹음은 지금처럼 합니다.';
   // 올해 날짜는 월/일(요일), 다른 해는 연-월-일
-  function dOf(at) { return new Date(at).getFullYear() === new Date().getFullYear() ? U.mdw(at) : U.ymd(at); }
+  // 날짜: 열 달 안이면 "12/29(화)", 그보다 오래됐으면 해까지 적는다(해가 바뀌어도 지난주 수업이 길게 적히지 않게)
+  function near(at) { return Math.abs(Date.now() - at) < 300 * 86400000; }
+  function dOf(at) { return near(at) ? U.mdw(at) : U.ymd(at); }
   // 좁은 숫자 칸용: 요일을 뺀 월/일(다른 해는 두 자리 연도까지)
-  function dShort(at) { var d = new Date(at); return (d.getFullYear() === new Date().getFullYear() ? '' : String(d.getFullYear()).slice(2) + '/') + (d.getMonth() + 1) + '/' + d.getDate(); }
+  function dShort(at) { var d = new Date(at); return (near(at) ? '' : String(d.getFullYear()).slice(2) + '/') + (d.getMonth() + 1) + '/' + d.getDate(); }
   // 회원이 해 온 종목 목록
   function exRow(m, x) {
     return '<a class="row" href="#/ex/' + m.id + '/' + encodeURIComponent(x.name) + '">' + NG.XI.badge(x.part) + '<span class="row-main"><span class="row-t">' + esc(x.name) + '</span><span class="row-s">수업 ' + x.n + '회 · 최근 ' + dOf(x.lastAt) + ' ' + esc(x.last) + '</span></span><span class="row-r">' + (x.best ? '최고 ' + esc(x.best.label) : '') + '</span></a>';
@@ -641,7 +654,7 @@
     var html = topSub(esc(m.name) + badge(m) + (dir === 'done' ? '<span class="tag">만료회원</span>' : ''), '#/members' + (from ? '/' + from : ''), '<button class="btn ghost sm" data-act="memberForm" data-id="' + m.id + '">수정</button>');
     html += '<main class="page">';
     var pct = p.total ? Math.max(0, Math.min(100, Math.round(p.used / p.total * 100))) : 0;
-    html += '<section class="card remain-card"><div class="card-h"><h2 class="eyebrow">진행한 회차</h2><button class="btn ghost sm" data-act="countForm" data-id="' + m.id + '">' + V.countWord(m.id) + '</button></div><div class="remain-row"><span class="remain-n">' + (p.total || p.used ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
+    html += '<section class="card remain-card"><div class="card-h"><h2 class="eyebrow">진행한 회차</h2><button class="btn ghost sm" data-act="countForm" data-id="' + m.id + '">' + V.countWord(m.id) + '</button></div><div class="remain-row fit"><span class="remain-n fit-n">' + (p.total || p.used ? p.used : '-') + '</span><span class="remain-of">' + (p.total ? '/ ' + p.total + '회' : '횟수 미등록') + '</span>' +
       (p.total ? '<span class="remain-note' + (p.remain <= 3 ? ' warn' : '') + '">남은 ' + p.remain + '회</span>' : '') + '</div>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + (p.total && p.remain > 0 ? '다음 수업 ' + (p.used + 1) + '회차' : p.total ? '등록 횟수를 다 썼습니다' : '') + '</span><span>등록 ' + p.total + '회</span></div>' + crBox(m) +
       (over ? '<p class="hint end-note">재등록했으면 “등록 추가”를 누르고 결제한 횟수를 더하세요.' + (m.out ? '' : ' 유효회원으로 돌아갑니다.') + '</p><button class="btn tonal wide" data-act="ledgerForm" data-id="' + m.id + '">등록 추가</button>' : '') +
@@ -1032,7 +1045,7 @@
     var feel = [['good', '좋음'], ['ok', '보통'], ['tired', '피곤']];
     var html = '<header class="top top-sub"><a class="icon-btn" href="#/" aria-label="오늘 화면으로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + esc(m.name) + badge(m) + '</span><span class="tt-sub">' + (countText(s) || '횟수 미등록') + '</span></div><button class="btn ghost sm" data-act="lessonMenu">더보기</button></header>';
     html += '<main class="page lesson">';
-    html += '<section class="card timer-card" id="timer-card"><div class="timer-top"><span class="live-l"><i class="dot live pulse"></i>수업 중</span><span class="timer-left" id="tm-left"></span></div><div class="timer-row"><span class="timer" id="tm-el">00:00</span><span class="timer-of">/ ' + total + ':00</span></div><div class="bar"><i id="tm-bar"></i></div>' +
+    html += '<section class="card timer-card" id="timer-card"><div class="timer-top"><span class="live-l"><i class="dot live pulse"></i>수업 중</span><span class="timer-left" id="tm-left"></span></div><div class="timer-row"><span class="timer fit" id="tm-el">00:00</span><span class="timer-of">/ ' + total + ':00</span></div><div class="bar"><i id="tm-bar"></i></div>' +
       '<div class="timer-meta"><span>시작 ' + U.hm(s.startAt) + '</span><span>종료 예정 ' + U.hm(M.plannedEnd(s)) + '</span></div>' +
       '<p class="hint">' + (s.autoEnd === false ? '자동 종료가 꺼져 있습니다. 끝나면 직접 종료하세요.'
         : !(m.consent && m.consent.auto) ? '시간이 끝나면 자동으로 종료합니다. 수업 확인은 검토 화면에서 남깁니다.'
@@ -1262,7 +1275,7 @@
     var f = ui.logf === 'imp' && !hasImp ? 'all' : ui.logf, list = S.sessions.filter(function (s) { return f === 'all' || (f === 'imp' ? !!s.imp : s.status === f && !s.imp); }).sort(function (a, b) { return b.startAt - a.startAt; });
     var chips = [['all', '전체'], ['draft', '검토 필요'], ['done', '확정']], leg = [['live', '진행 중'], ['warn', '검토 필요'], ['ok', '확정']];
     if (hasImp) { chips.push(['imp', '옮긴 기록']); leg.push(['old', '옮긴 기록']); }
-    return topMain() + '<main class="page"><section class="card"><div class="card-h"><h2>수업 기록</h2>' + legend(leg) + '</div>' +
+    return topMain('기록') + '<main class="page"><section class="card"><div class="card-h"><h2>수업 기록</h2>' + legend(leg) + '</div>' +
       '<div class="chips">' + chips.map(function (c) { return '<button class="chip' + (f === c[0] ? ' on' : '') + '" data-act="logf" data-v="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>' +
       (list.length ? '<div class="rows">' + list.slice(0, 200).map(function (s) { return sesRow(s); }).join('') + '</div>' : '<p class="empty">해당하는 수업이 없습니다.</p>') + '</section></main>' + tabs('log');
   };
@@ -1585,7 +1598,7 @@
   V.settings = function () {
     var st = S.set, hasSample = S.members.some(function (m) { return m.sample; });
     var seg = [180, 300];
-    return topMain() + '<main class="page">' + moveCard() + acctCard() +
+    return topMain('설정') + '<main class="page">' + moveCard() + acctCard() +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
       '<section class="card"><h2>수업</h2>' +
       '<div class="tog"><span>시간이 끝나면 자동 종료</span><button class="switch' + (st.autoEnd !== false ? ' on' : '') + '" data-act="setToggle" data-k="autoEnd" role="switch" aria-checked="' + (st.autoEnd !== false) + '"><i></i></button></div>' +

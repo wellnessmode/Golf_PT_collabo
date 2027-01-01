@@ -15,7 +15,7 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: S, ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at)].concat(S.map(D.usedBy)) });
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(500); };
   // 손가락을 단추 위에 댄다. still = 대고 있는 그 단추가 아직 화면에 있는가
-  const down = async (sel) => { await page.locator(sel).first().scrollIntoViewIfNeeded(); await t.sleep(500); const b = await page.locator(sel).first().boundingBox(); await page.evaluate((s) => { window.__b = document.querySelector(s); }, sel); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); };
+  const down = async (sel) => { await page.locator(sel).first().evaluate((e) => e.scrollIntoView({ block: 'center' })); await t.sleep(500); const b = await page.locator(sel).first().boundingBox(); await page.evaluate((s) => { window.__b = document.querySelector(s); }, sel); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); };
   const up = async (ms) => { await page.mouse.up(); await t.sleep(ms || 150); }, still = () => page.evaluate(() => document.contains(window.__b)), names = async (sid) => (await t.s(sid)).entries.map((e) => e.name + (e.need ? '?' : ''));
   const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit [data-k="name"]')].map((x) => x.value)), toast = () => t.text('#toast-root');
   // 뒤에서 일이 끝나 자료가 바뀌고 화면을 새로 그리라고 한 때
