@@ -9,20 +9,20 @@ const T2 = '이제 스커트 갈게요 사십 킬로 열두 개씩 두 세트 �
 const T3 = '이거 올렸다가 천천히 내려 주세요 하나 둘 셋 넷 다섯 여섯 어깨 힘 빼시고요 네 한 세트 더 할게요 열두 개 마저 하겠습니다 조금만 더 버텨 볼게요 좋습니다 반대쪽도 똑같이 갑니다 숨 참지 마시고 끝까지 천천히 내려 주세요 네 잘하셨어요';
 const e = (i, name, heard, sure, why) => ({ i, name, heard: heard || '', sure: sure || 'high', why: why || '' }), A = (exercises, fixes, words) => ({ json: { exercises, fixes: fixes || [], words: words || [] } });
 require('./lib').flow('zzk-mid', '수업 중간 정리 → 다음 받아쓰기와 수업 뒤의 정리를 돕는다', { mode: 'scribe' }, async (t) => {
-  const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, S = t.script, bar = () => t.text('#recbar'), mids = () => t.aiCalls('mid'), input = (r) => JSON.parse(r.json.messages[0].content);
+  const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, S = t.script, bar = async () => (await t.text('#recbar')) + (await t.text('#heard')), mids = () => t.aiCalls('mid'), input = (r) => JSON.parse(r.json.messages[0].content);
   S.mai = 'ok'; S.organize = [{ json: D.LESSON_AI }]; S.plan = [{ json: D.PLAN }]; S.sttDefault = D.SEG1; S.mid = [A([])]; t.okNet.push(['/claude', 529]);
   await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), members: [['m_a', '김회원', 6], ['m_b', '이회원', 4]].map((x) => D.member17(x[0], x[1], { consent: D.consent(x[2], at) })), sessions: [], ledger: ['m_a', 'm_b'].map((id) => D.added(id, 30, at)) });
   // 지금 구간을 바로 끊어 보낸다(앱은 첫 구간 30초, 그 뒤 3분)
   const cut = async (n) => { await t.segAge(2300); await page.evaluate(() => window.NG.Rec.reset()); await t.until(() => t.requests('stt').length >= n, 9000, n + '번째 구간'); };
-  const seen = (n) => t.until(() => mids().length >= n && mids()[n - 1].status, 9000, n + '번째 중간 정리'), line = (re) => t.wait((s) => new RegExp(s).test(document.querySelector('#recbar').textContent), re.source, 6000, re.source);
+  const seen = (n) => t.until(() => mids().length >= n && mids()[n - 1].status, 9000, n + '번째 중간 정리'), line = (re) => t.wait((s) => new RegExp(s).test(document.querySelector('#recbar').textContent + document.querySelector('#heard').textContent), re.source, 6000, re.source);
 
   step('1) 첫 구간을 받아쓰면 바로 중간 정리를 하고, 알아들은 운동을 수업 화면에 보인다');
   S.stt = [say(T1), say('회원님 ' + T2), say(T3)]; S.mid = [A([e(1, '레그 익스텐션', '룩 익스테이션')], [{ heard: '룩 익스테이션', meant: '레그 익스텐션' }], ['스쿼트', '랫풀다운', '무릎']), A([e(2, '바벨 스쿼트', '스커트', 'medium')], [{ heard: '스커트', meant: '스쿼트' }]), A([e(3, '', '', 'low', '올렸다가 내리는 동작')])];
-  const sid = await t.startLesson('m_a'); await cut(1); await seen(1); await line(/지금까지 알아들은 운동 1개: 레그 익스텐션/);
+  const sid = await t.startLesson('m_a'); await cut(1); await seen(1); await line(/지금까지 알아들은 운동 1개레그 익스텐션/);
   let q = input(mids()[0]), s = await t.s(sid); eq([q.segments.length, q.new_from, q.so_far, mids()[0].json.model, mids()[0].host], [1, 1, { exercises: [], fixes: [] }, 'claude-haiku-5-5', t.requests('stt')[0].host], '받아쓴 구간만, 저장 서버의 값싼 모델로');
   ok(!t.requests('stt')[0].hint && s.mid.did.length === 1 && s.mid.in > 0, '첫 구간에는 알려 줄 말이 없다. 쓴 토큰은 수업에 적힌다', JSON.stringify(s.mid)); await t.shot('1-line');
   step('2) 다음 구간의 받아쓰기에는 이 수업에서 알아낸 말을 먼저 알려 준다');
-  await cut(2); eq([t.requests('stt')[1].hint, t.requests('stt')[1].eng], [['레그 익스텐션'], 'v5'], '이 수업에서 부르지 않은 운동과 몸의 부위는 알려 주지 않는다'); await seen(2); await line(/운동 2개: 레그 익스텐션, 바벨 스쿼트/);
+  await cut(2); eq([t.requests('stt')[1].hint, t.requests('stt')[1].eng], [['레그 익스텐션'], 'v5'], '이 수업에서 부르지 않은 운동과 몸의 부위는 알려 주지 않는다'); await seen(2); await line(/운동 2개레그 익스텐션, 바벨 스쿼트/);
   q = input(mids()[1]); eq([q.segments.map((x) => x.i), q.new_from, q.so_far.exercises.map((x) => x.name)], [[1, 2], 2, ['레그 익스텐션']], '앞 구간과 앞의 메모를 함께 보낸다'); ok(!/이름을 알아듣지 못했습니다/.test(await bar()), '모르는 운동이 없으면 묻지 않는다');
   step('3) 이름을 알아듣지 못한 운동이 있으면 한 번 더 말해 달라고 적는다');
   await cut(3); eq(t.requests('stt')[2].hint.slice(0, 2), ['바벨 스쿼트', '레그 익스텐션'], '방금 한 운동이 앞에 선다'); await seen(3); await line(/방금 한 운동의 이름을 알아듣지 못했습니다/); await t.shot('3-ask');
@@ -42,7 +42,7 @@ require('./lib').flow('zzk-mid', '수업 중간 정리 → 다음 받아쓰기�
   await page.evaluate(() => { const g = window.NG.Look.piece; window.NG.Look.piece = (a, it, r) => { it.info.rms95 = 0.0014; return g(a, it, r); }; }); await cut(h + 2); await t.until(async () => (await t.s(s3)).tx.length === 2, 6000, '둘째 글');
   const calm = () => page.evaluate(() => { window.NG.ui.recWarn = null; window.NG.Mid.on(); });   // 시험용 소리는 커서 "소리가 너무 커서 깨집니다"가 먼저 뜬다. 그 경고를 치우고 본다
   ok(/소리가 너무 커서 깨집니다/.test(await bar()) && !/말소리가 작게/.test(await bar()), '다른 경고가 있으면 그것을 먼저 보인다', await bar()); await calm(); await line(/말소리가 작게 들어옵니다/); await t.shot('6-low');
-  await page.evaluate(() => { window.NG.S.set.micLabel = 'Wireless Mic Rx'; window.NG.Rec.setPref({ id: 'gone', label: 'Wireless Mic Rx' }); window.NG.Rec.reset(); }); await t.wait(() => window.NG.Rec.fellBack(), null, 6000, '폰 마이크로 바뀜'); await calm(); await line(/고른 마이크\(Wireless Mic Rx\)를 찾지 못해 폰 마이크로 녹음하고 있습니다/); ok(!/말소리가 작게/.test(await bar()), '한 번에 한 가지만 적는다');
+  await page.evaluate(() => { window.NG.S.set.micLabel = 'Wireless Mic Rx'; window.NG.Rec.setPref({ id: 'gone', label: 'Wireless Mic Rx' }); window.NG.Rec.reset(); }); await t.wait(() => window.NG.Rec.fellBack(), null, 6000, '폰 마이크로 바뀜'); await calm(); await line(/폰 마이크로 녹음하고 있습니다\. 수신기를 확인하세요\. 눌러서 고른 마이크 다시 찾기/); ok(!/말소리가 작게/.test(await bar()), '한 번에 한 가지만 적는다');
   const row = page.locator('#recbar .rec-warn.tap.soft'), at0 = await page.evaluate(() => window.NG.Rec.segment().at); await t.shot('6-fell'); await row.click(); await t.wait((x) => window.NG.Rec.segment().at > x, at0, 6000, '마이크를 다시 잡음'); await t.wait(() => /고른 마이크를 찾지 못했습니다/.test(document.querySelector('#toast-root').textContent), null, 7000, '찾지 못했다는 말');
   eq([await page.evaluate(() => window.NG.Rec.isOn()), await row.count()], [true, 1], '녹음은 이어지고 줄은 남아 있다');
   const other = await page.evaluate(() => { document.querySelector('#toast-root').textContent = ''; window.NG._t.recAlert('other'); return document.querySelector('#toast-root').textContent; }); ok(/고른 마이크\(Wireless Mic Rx\)를 찾지 못해 꽂혀 있는 다른 마이크\(.+\)로 녹음합니다\./.test(other), '다른 바깥 마이크로 받으면 그 이름을 알린다', other);

@@ -79,8 +79,8 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
 
   step('5판 회원: 서버가 정한 차례로 보내 MAI 가 받아쓴다');
   eq(await tap('m_a'), 'lesson', '더 묻지 않는다');
-  await t.wait(() => /방금 받아쓴 말Microsoft MAI/.test(document.querySelector('#recbar').textContent), null, 25000, '첫 구간의 글(10초)');
-  const bar = await t.text('#recbar'); ok(bar.indexOf(HEARD.slice(0, 12)) >= 0 && !/예전 동의/.test(bar), '녹음 줄에 엔진 이름과 방금 받아쓴 말', bar); await t.shot('4-bar');
+  await t.wait(() => /받아쓴 글[\d,]+자 · Microsoft MAI/.test(document.querySelector('#recbar').textContent), null, 25000, '첫 구간의 글(10초)');
+  const bar = await t.text('#recbar'), heard = await t.text('#heard'); ok(/방금 받아쓴 말/.test(heard) && heard.indexOf(HEARD.slice(-12)) >= 0 && !/예전 동의/.test(bar), '녹음 칸에 엔진 이름, 그 아래에 방금 받아쓴 말', [bar, heard]); await t.shot('4-bar');
   r = await lesson(); eq([r.req.every((x) => x[0] === 'v5' && !x[1]), r.tx.every((x) => x[0] === HEARD && x[1] === MAI)], [true, true], '모두 새 차례로 보내고 MAI 의 글이 저장된다');
   ok(/Microsoft MAI/.test(await t.text('#app')), '일지 검토 화면에도 엔진 이름');
 

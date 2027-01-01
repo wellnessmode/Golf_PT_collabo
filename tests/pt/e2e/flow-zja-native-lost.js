@@ -13,7 +13,7 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   const hold = (ms) => page.evaluate((n) => { window.NG._t.Q.hold = n ? Date.now() + n : 0; }, ms);
   const joined = (l) => l.every((x, i) => i === 0 ? x.off === 0 : x.off === l[i - 1].off + l[i - 1].len);
   const barHas = (re, ms) => t.wait((s) => new RegExp(s).test((document.querySelector('#recbar') || {}).textContent), re.source, ms || 9000, '녹음 줄 "' + re.source + '"');
-  const freed = async (sid) => ((await phone.rec(sid)) || {}).freed || 0;
+  const halted = () => page.evaluate(() => document.body.classList.contains('halted')), freed = async (sid) => ((await phone.rec(sid)) || {}).freed || 0;
   t.script.sttDefault = { text: '무릎은 발끝 방향으로 두고 천천히 내려가겠습니다.' }; t.secrets.texts = [t.script.sttDefault.text];
   t.script.organize = Array.from({ length: 6 }, () => ({ json: D.organize({ summary: [{ text: '자세를 천천히 익혔습니다.', about: [] }] }) })); t.script.plan = Array.from({ length: 6 }, () => ({ json: D.PLAN }));
   const mem = (id, name) => D.member17(id, name, { consent: D.consent(4, at) });
@@ -23,17 +23,17 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
 
   step('전화가 왔다: 까닭을 말하고, 끝나면 이어진다');
   const sid = await t.startLesson('m_a'); await phone.jump(70000); await phone.cut('call', 0, 40000);
-  await barHas(/통화 중이라 녹음이 멈췄습니다\. 통화가 끝나면 이어집니다\./);
-  ok(/녹음 멈춤/.test(await bar()) && !ONAIR.test(await bar()) && !(await page.locator('#recbar [data-act="recHeal"]').count()) && !/화면을 꺼도/.test(await bar()), '멈춘 동안에는 녹음 중으로 보이지 않고, 누를 것이 없다', await bar()); await t.shot('1-call');
-  await t.go('#/'); ok(/통화 중이라 녹음이 멈췄습니다/.test(await t.text('#lesson-now')), '첫 화면의 수업 칸도 까닭을 말한다', await t.text('#lesson-now')); await t.go('#/lesson/' + sid);
-  await phone.jump(41000); await barHas(ONAIR);
+  await barHas(/녹음이 멈췄습니다통화 중입니다\. 통화가 끝나면 이어집니다\./); await t.sleep(1600);   // 3초 넘게 끊겼을 때만 다시 이어졌다고 알린다(BORDER_MS). 화면은 그보다 먼저 바뀐다
+  ok(/녹음이 멈췄습니다/.test(await bar()) && !ONAIR.test(await bar()) && !(await page.locator('#recbar [data-act="recHeal"]').count()) && !/화면을 꺼도/.test(await bar()), '멈춘 동안에는 녹음 중으로 보이지 않고, 누를 것이 없다', await bar()); ok(await halted(), '화면 전체가 주황이다'); await t.shot('1-call');
+  await t.go('#/'); ok(!(await halted()) && /통화 중이라 녹음이 멈췄습니다/.test(await t.text('#lesson-now')), '첫 화면의 수업 칸도 까닭을 말한다', await t.text('#lesson-now')); await t.go('#/lesson/' + sid);
+  await phone.jump(41000); await barHas(ONAIR); ok(!(await halted()), '이어지면 평소 모습이다');
   ok(/녹음이 다시 이어집니다\./.test(await page.evaluate(() => document.body.textContent)) && /녹음 공백 00:4\d/.test(await bar()), '다시 이어졌다고 알리고, 비어 있던 시간을 보인다', await bar());
   await phone.drain(sid); let l = await phone.sent(sid), r = await phone.rec(sid); const back = r.marks.filter((m) => m.k === 'back')[0].o;
   ok(joined(l) && l.some((x) => x.off + x.len === back), '끊긴 자리에서 구간을 나눴다(한 구간이 통화를 사이에 두지 않는다)', [l.map((x) => [x.off, x.len]), back]);
 
   step('다른 앱이 마이크를 쓴다: 저절로 이어지지 않으면 눌러서 잇는다');
-  await phone.cut('busy', 0, 0); await barHas(/다른 앱이 마이크를 쓰고 있어 녹음이 멈췄습니다/); await phone.jump(16000);
-  await t.act('recHeal').waitFor({ timeout: 5000 }); ok(/눌러서 녹음 이어가기/.test(await bar()), '15초 뒤에는 누르는 줄이 된다', await bar());
+  await phone.cut('busy', 0, 0); await barHas(/녹음이 멈췄습니다다른 앱이 마이크를 쓰고 있습니다\. 그 앱을 닫아 주세요\./); await phone.jump(16000);
+  await t.act('recHeal').waitFor({ timeout: 5000 }); ok(/눌러서 이어가기/.test(await bar()), '15초 뒤에는 누르는 단추가 나온다', await bar());
   await page.evaluate(() => { const c = window.__phone.d.cuts; c[c.length - 1].heal = true; }); await phone.jump(3000);
   await t.act('recHeal').click(); await barHas(ONAIR); ok(!(await page.locator('#recbar [data-act="recHeal"]').count()), '이어졌다');
 
@@ -42,7 +42,7 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   await t.act('recHeal').click(); await t.until(async () => (await phone.out()).some((x) => x.m === 'settings' && x.what === 'app'), 3000, '폰 설정');
   await phone.hide(true); await phone.set('perm', 'ok'); await page.evaluate(() => { const c = window.__phone.d.cuts; c[c.length - 1].heal = true; }); await phone.jump(6000); await phone.hide(false); await barHas(ONAIR); await phone.drain(sid);
   // 이 앱의 허용은 켜져 있는데 막혔다: 폰 전체의 마이크 스위치다(이 앱의 설정으로 보내지 않는다)
-  await phone.cut('perm', 0, 0); await phone.jump(4000); await barHas(/폰 전체의 마이크가 꺼져 있어 녹음이 멈췄습니다/); await t.shot('2-switch'); await phone.back(); await barHas(ONAIR);
+  await phone.cut('perm', 0, 0); await phone.jump(4000); await barHas(/녹음이 멈췄습니다폰 전체의 마이크가 꺼져 있습니다\. 화면 맨 위를 쓸어내려 마이크를 켜 주세요\./); await t.shot('2-switch'); await phone.back(); await barHas(ONAIR);
 
   step('저장소에 넣지 못한다: 폰의 소리를 지우지 않는다');
   // 자료의 사본도 두지 못하는 때다(사본에 그 글이 들어 있으면 다시 받지 않고 사본의 것을 쓴다: ZJO)
@@ -104,7 +104,7 @@ require('./lib').flow('zja-native-lost', '설치형 앱: 끊긴 녹음과 남은
   eq([await phone.gum(), await phone.bug()], [0, ''], '화면은 마이크를 열지 않았다');
 
   step('통화 중에 수업을 시작했다: 첫 소리까지의 시간이 공백으로 남는다');
-  await phone.cut('call', 0, 0); const s4 = await t.startLesson('m_a'); await phone.jump(60000); await barHas(/통화 중이라 녹음이 멈췄습니다/); await t.until(async () => /녹음 공백 01:0\d/.test(await bar()), 5000, '공백 1분');
+  await phone.cut('call', 0, 0); const s4 = await t.startLesson('m_a'); await phone.jump(60000); await barHas(/녹음이 멈췄습니다통화 중입니다/); await t.until(async () => /녹음 공백 01:0\d/.test(await bar()), 5000, '공백 1분');
   await phone.back(); await barHas(ONAIR); await t.wait((id) => window.NG.M.session(id).gapMs > 55000, s4, 5000, '수업에 적힌 공백'); const g4 = (await t.s(s4)).gapMs;
   ok(g4 < 70000 && await page.evaluate(() => window.NG.Rec.gapMs()) === 0 && /녹음 공백 01:0\d/.test(await bar()), '한 번만 센다', [g4, await bar()]);
 

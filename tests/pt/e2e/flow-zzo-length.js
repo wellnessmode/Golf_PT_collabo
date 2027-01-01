@@ -22,18 +22,18 @@ require('./lib').flow('zzo-length', '수업 시간 고르기(50·70·25·35분)'
   eq(await starts(), ['50분 수업 시작', '70분', '25분', '35분']); await t.go('#/settings'); ok(!/수업 시간\(분\)/.test(await t.text('#app')), '설정에는 적는 칸이 없다');
   for (const w of [390, 360, 320]) { await page.setViewportSize({ width: w, height: 760 }); await t.go('#/'); const g = await page.$$eval('main .start-btns button', (l) => l.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), b.scrollWidth <= b.clientWidth, r.right <= innerWidth]; })); ok(g[0][1] >= 56 && g[1][0] === g[2][0] && g[2][0] === g[3][0] && g.every((x) => x[1] >= 44 && x[2] && x[3]), w + '폭: 나머지 셋은 한 줄이고 글이 넘치지 않는다', g); }
   await page.setViewportSize({ width: 390, height: 844 });
-  await t.act('pickMember', len(50)).click(); await t.sheet(/수업할 회원 선택/); eq(await t.sheetTitle(), '50분 수업할 회원 선택'); await page.locator('#plist .row', { hasText: '김회원' }).click(); eq(await begun('m_a'), 50, '50분 수업'); eq((await live()).end, 50); ok(/\/ 50:00/.test(await t.text('#app')));
+  await t.act('pickMember', len(50)).click(); await t.sheet(/수업할 회원 선택/); eq(await t.sheetTitle(), '50분 수업할 회원 선택'); await page.locator('#plist .row', { hasText: '김회원' }).click(); eq(await begun('m_a'), 50, '50분 수업'); eq((await live()).end, 50); ok(/지난 시간50분 수업/.test(await t.text('#timer-card')));
 
   step('수업 중에는 시작 단추가 없고, 그 수업으로 가는 길이 있다');
   await t.go('#/'); eq([await starts(), await page.locator('#lesson-now').count()], [[], 1]); await t.go('#/member/m_a'); eq([await starts(), await t.text('main a[href^="#/lesson/"]')], [[], '수업 화면으로']);
   await t.go('#/member/m_z'); eq([await starts(), await t.text('main a[href^="#/lesson/"]')], [[], '김회원 수업 화면으로'], '다른 회원의 수업이면 누구의 수업인지 적는다'); await page.locator('main a[href^="#/lesson/"]').click(); eq(await begun('m_a'), 50); await cancel();
 
   step('70분을 누르면 그 수업만 70분이다');
-  await t.act('pickMember', len(70)).click(); await t.sheet(/70분 수업할 회원 선택/); await t.shot('1-pick'); await page.locator('#plist .row', { hasText: '김회원' }).click(); eq(await begun('m_a'), 70); ok(/\/ 70:00/.test(await t.text('#app')), '화면의 전체 시간'); await t.shot('2-lesson');
+  await t.act('pickMember', len(70)).click(); await t.sheet(/70분 수업할 회원 선택/); await t.shot('1-pick'); await page.locator('#plist .row', { hasText: '김회원' }).click(); eq(await begun('m_a'), 70); ok(/지난 시간70분 수업/.test(await t.text('#timer-card')), '화면의 전체 시간'); await t.shot('2-lesson');
 
   step('수업 메뉴에서 길이를 바꾼다');
   const menu = async () => { await t.act('lessonMenu').click(); await t.sheet(/수업 메뉴/); await t.sleep(450); return page.$$eval('#sheet-root [data-act="lenSet"]', (l) => l.map((b) => b.textContent + (b.className === 'on' ? '*' : '') + (b.disabled ? '-' : ''))); };
-  eq(await menu(), ['50분', '70분*', '25분', '35분']); await t.shot('3-menu'); await quiet(); await inSheet('lenSet', len(35)).click(); await t.wait(() => /수업 시간을 35분으로 바꿨습니다/.test(document.querySelector('#toast-root').textContent), null, 4000, '알림'); eq(await live().then((s) => [s.plan, s.end]), [35, 35]); ok(/\/ 35:00/.test(await t.text('#app')));
+  eq(await menu(), ['50분', '70분*', '25분', '35분']); await t.shot('3-menu'); await quiet(); await inSheet('lenSet', len(35)).click(); await t.wait(() => /수업 시간을 35분으로 바꿨습니다/.test(document.querySelector('#toast-root').textContent), null, 4000, '알림'); eq(await live().then((s) => [s.plan, s.end]), [35, 35]); ok(/지난 시간35분 수업/.test(await t.text('#timer-card')));
   await back(30); eq(await menu(), ['50분', '70분', '25분-', '35분*'], '벌써 지난 길이는 눌리지 않는다'); await inSheet('extend').click(); await t.sleep(400); eq([(await live()).end, await menu(), /수업 시간 · 지금 40분/.test(await t.text('#sheet-root'))], [40, ['50분', '70분', '25분-', '35분'], true], '5분 늘린 뒤');
   await inSheet('lenSet', len(35)).click(); await t.sleep(400); eq(await live().then((s) => [s.plan, s.extra]), [35, 0], '늘린 것을 되돌린다');
   await menu(); await quiet(); await page.evaluate(() => { const b = document.querySelector('#sheet-root [data-act="lenSet"][data-v="25"]'); b.disabled = false; b.click(); }); await t.sleep(300); ok(/시작한 지 25분이 지나 바꿀 수 없습니다/.test(await toast())); eq(await live().then((s) => [s.plan, !!s]), [35, true], '창을 열어 둔 사이에 지난 길이를 눌러도 수업이 끝나지 않는다'); await inSheet('sheetClose').last().click(); await cancel();

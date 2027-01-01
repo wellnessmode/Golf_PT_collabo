@@ -56,7 +56,7 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
   step('다른 폰: 운동 추가에서 그 이름이 나온다');
   await boss.page.evaluate(() => window.NG.Look.sync(true)); eq(await boss.page.evaluate(() => [window.NG.L.learned().map((x) => [x.n, x.p]), window.NG.L.learnedFix()]), [[[NAME, '하체']], [[SAID, NAME]]]);
   aiName = NAME; talk = TALK.replace('문가온', '정다솜').replace(/ 어제.*/, ''); await boss.tapStart('m_z'); await boss.wait(() => /^#\/lesson\//.test(location.hash) && window.NG.Rec.isOn(), null, 12000, '묻지 않고 시작(이미 6판)');
-  await boss.act('addEx').click(); await boss.page.fill('#sheet-root [data-inp="exq"]', '빅토리'); eq(await boss.page.evaluate(() => [...document.querySelectorAll('#exlist .row')].map((x) => x.textContent)), ['“빅토리” 직접 추가목록에 없는 운동을 이 이름으로 추가합니다.', NAME + '센터에서 쓰는 이름하체']); await boss.shot('3-find'); await boss.closeSheet();
+  await boss.act('addEx').click(); await boss.page.fill('#sheet-root [data-inp="exq"]', '빅토리'); eq(await boss.page.evaluate(() => [...document.querySelectorAll('#exlist .row')].map((x) => x.textContent)), ['“빅토리” 직접 추가', NAME + '하체']); await boss.shot('3-find'); await boss.closeSheet();
 
   step('그 폰의 수업: 받아쓰기와 AI 정리에 그 이름이 함께 나가고, 똑같이 잘못 들려도 맞는 이름의 제안이 된다');
   const m = up.mai.length, z = await lesson(boss); eq([up.mai[m][0], up.mai[m].length > 300, up.mai[m].some((w) => /회원/.test(w))], [NAME, true, false], '받아쓰기 엔진에 알려 준 말');

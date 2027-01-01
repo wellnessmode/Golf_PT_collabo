@@ -917,7 +917,7 @@
   V.entriesHtml = function (s) {
     if (!s.entries || !s.entries.length) {
       var m = M.member(s.memberId);
-      return '<p class="empty">' + (s.status === 'live' ? (m && m.consent && m.consent.rec ? '손으로 적지 않아도 됩니다. 녹음된 수업이면 끝난 뒤 AI가 찾은 운동이 한 순서대로 들어오고, 맞음·고치기·아님으로 확인합니다. 따로 적어 둘 운동만 “운동 추가”나 “말로 기록”으로 넣으세요.' : '아직 운동이 없습니다. “운동 추가”로 고르거나 “말로 기록”으로 입력하세요.')
+      return '<p class="empty">' + (s.status === 'live' ? (m && m.consent && m.consent.rec ? '녹음한 운동은 수업 뒤에 저절로 들어옵니다.' : '아직 운동이 없습니다. “운동 추가”로 넣으세요.')
         : s.imp ? '기록된 운동이 없습니다.' : '아직 운동이 없습니다. “운동 추가”로 넣거나, AI 정리 칸의 “말로 정리하기”로 말해서 넣습니다.') + '</p>';
     }
     return s.entries.map(function (e) { return V.entryCard(s, e); }).join('');
@@ -937,44 +937,79 @@
   };
 
   // ---------- 수업 진행 ----------
-  // 녹음 줄. 수업 중에 한눈에 "지금 정말 녹음되고 있고 글로 바뀌고 있는가"를 보여 준다:
-  // 경고(있을 때만 맨 위) → “녹음 중”과 시계 → 소리 막대와 상태 → 입력 → 숫자 → 방금 받아쓴 말. 녹음 끊김 알림이 “녹음 중” 표시를 확인하라고 하므로 그 말을 그대로 둔다.
+  // 폰을 바닥이나 벤치에 두고 1~2미터 떨어져 보는 화면이다. 첫 화면은 시계 → “녹음 중” → 소리 → 화면 어둡게.
+  // 그 아래는 다가가서 보고 누르는 것. 녹음 끊김 알림이 “녹음 중” 표시를 확인하라고 하므로 그 말을 그대로 둔다.
+  var PEN = svg('<path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M13.5 7l3.5 3.5"/>');
   var REC_WARN = {
-    dead: '마이크에서 소리가 전혀 들어오지 않습니다. 송신기 전원·음소거·수신기 연결을 확인하세요.',
-    needtap: '녹음이 멈췄습니다. 이 줄을 눌러 녹음을 이어가세요.',
+    dead: '소리가 들어오지 않습니다. 송신기 전원, 음소거, 수신기를 확인하세요.',
     nospeech: '2분 넘게 말소리가 잡히지 않습니다.',
-    clip: '소리가 너무 커서 깨집니다. 마이크를 입에서 조금 떼세요.'
+    clip: '소리가 너무 커서 깨집니다. 마이크를 조금 떼세요.'
   };
-  // 멈추거나 깨지는 일이 없으면, 소리가 작게 들어올 까닭이 있는지 알린다: 고른 마이크가 아니다 → 방금 받아쓴 구간의 말소리가 작다
-  function recWarnHtml(s) {
-    var w = ui.recWarn, kind = w && w.kind, cut = cutText();
-    if (rc('needTap', false) === true) kind = 'needtap';
-    else if (cut) return '<div class="rec-warn soft" role="alert"><i class="rw-i">!</i><span class="rw-t">' + esc(cut) + '</span></div>';   // 설치형 앱: 사람이 할 일이 없는 끊김(통화 중 등)
-    if (!kind && tryFn(function () { return NG.micOff(); }, false)) {
-      var fell = '<i class="rw-i">!</i><span class="rw-t">고른 마이크' + (S.set.micLabel ? '(' + esc(S.set.micLabel) + ')' : '') + '를 찾지 못해 폰 마이크로 녹음하고 있습니다. 폰이 멀면 말을 많이 놓칩니다. 수신기가 꽂혀 있는지 확인하세요.</span>';
-      return nat() ? '<div class="rec-warn soft" role="alert">' + fell + '</div>' : '<button class="rec-warn tap soft" data-act="recHeal" role="alert">' + fell + '<span class="rw-go">눌러서 고른 마이크 다시 찾기</span></button>';   // 설치형 앱은 수신기를 꽂으면 폰이 저절로 옮겨 간다
-    }
-    if (!kind && L.quietVoice((s.snd || []).slice(-1)[0])) return '<div class="rec-warn soft" role="alert"><i class="rw-i">!</i><span class="rw-t">말소리가 작게 들어옵니다. 마이크를 더 가까이 두면 더 정확히 받아씁니다.</span></div>';
-    if (!kind || !REC_WARN[kind]) return '';
-    var msg = esc(kind === 'needtap' && cut ? cut : w && w.kind === kind && w.msg ? w.msg : REC_WARN[kind]);
-    if (kind === 'needtap' || kind === 'dead') {
-      return '<button class="rec-warn tap" data-act="recHeal" role="alert"><i class="rw-i">!</i><span class="rw-t">' + msg + '</span><span class="rw-go">' + (kind === 'needtap' ? (cut && inL(['perm', 'bat'], nat().cutCode()) ? '눌러서 폰 설정 열기' : '눌러서 녹음 이어가기') : '눌러서 마이크 다시 잡기') + '</span></button>';
-    }
-    return '<div class="rec-warn soft" role="alert"><i class="rw-i">!</i><span class="rw-t">' + msg + '</span></div>';
+  function recOn(s) { return rc('isOn', false) === true && ui.recSid === s.id; }
+  function pendOf(s) { return NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0; }
+  function storeBad() { return tryFn(function () { return NG.storeBad() === true; }, false); }
+  // 켜 둔 녹음이 멈춰 있는가(스스로 끈 것은 아니다). 이때는 화면 전체가 주황이 된다(app.js 의 haltShow)
+  V.halted = function (s) {
+    var m = s && M.member(s.memberId);
+    return !!(m && m.consent && m.consent.rec && recOn(s) && (rc('needTap', false) === true || (ui.recWarn && ui.recWarn.kind === 'needtap') || cutText()));
+  };
+  // 화면이 이미 크게 “녹음이 멈췄습니다”라고 하므로 까닭만 적는다(recnative.js 의 CUT 에서 그 말을 뺀 것)
+  var HALT_WHY = {
+    call: '통화 중입니다. 통화가 끝나면 이어집니다.',
+    busy: '다른 앱이 마이크를 쓰고 있습니다. 그 앱을 닫아 주세요.',
+    route: '마이크가 빠졌습니다. 마이크 연결을 확인하세요.',
+    perm: '이 앱의 마이크가 꺼져 있습니다. 폰 설정에서 켜 주세요.',
+    sw: '폰 전체의 마이크가 꺼져 있습니다. 화면 맨 위를 쓸어내려 마이크를 켜 주세요.',
+    bat: '배터리 제한 때문입니다. “제한 없음”으로 바꿔 주세요.',
+    disk: '폰의 저장 공간이 모자랍니다. 사진이나 동영상을 지우고 휴지통(최근 삭제된 항목)까지 비우면 저절로 이어집니다.',
+    err: ''
+  };
+  // 통화 중처럼 사람이 할 일이 없으면 단추 없이 까닭만 보인다. 아이폰은 손으로 누른 그 순간에만 마이크를 다시 열 수 있다
+  function haltHtml() {
+    var cut = cutText(), c = cut ? nat().cutCode() : '', why = HALT_WHY[c] == null ? cut : HALT_WHY[c], tap = !cut || rc('needTap', false) === true;
+    return '<div class="rec on halt"><p class="rec-badge halt fit" role="alert">녹음이 <br>멈췄습니다</p>' + (why ? '<p class="halt-s' + (tap ? '' : ' alone') + '"><span class="nb">' + esc(why).split('. ').join('.</span> <span class="nb">') + '</span></p>' : '') +
+      (tap ? '<button class="rec-warn tap" data-act="recHeal">' + IC.mic + '<span class="rw-go">' + (inL(['perm', 'bat'], c) ? '눌러서 <span class="nb">폰 설정 열기</span>' : '눌러서 이어가기') + '</span></button>' : '') +
+      (nat() ? '' : '<p class="rec-note">화면을 끄면 녹음이 끊길 수 있습니다.</p>') + '</div>';
   }
-  // 소리 막대 아래 한 줄: 지금 들어오는 소리의 상태. key 가 바뀔 때만 다시 그린다.
+  // 녹음은 이어지고 있지만 알아야 할 것들, 급한 차례로. now: 지금 손봐야 한다 · go: 누르면 하는 일
+  function warnList(s, on, gap, pend) {
+    var l = [], w = ui.recWarn, kind = on && w ? w.kind : '', n = nat(), off = on && tryFn(function () { return NG.micOff(); }, false);
+    var lost = on ? (s.sttLost || 0) + (s.sttBad || 0) : 0, cap = has(NG.AI, 'left') && tryFn(function () { return NG.AI.left('stt'); }, 1) <= 0, ht = holeText(s, '').replace(/[는은]$/, '');
+    function add(now, t, attr, go, id) { l.push({ now: now, t: t, attr: attr, go: go, id: id }); }
+    if (kind === 'dead') add(1, w.msg || REC_WARN.dead, 'data-act="recHeal"', '눌러서 마이크 다시 잡기');
+    else if (on && rc('silent', false)) add(1, '3분 넘게 소리가 없습니다. 마이크 전원과 음소거를 확인하세요.');
+    if (off) add(1, '폰 마이크로 녹음하고 있습니다. 수신기를 확인하세요.', n ? '' : 'data-act="recHeal"', '눌러서 고른 마이크 다시 찾기');   // 설치형 앱은 수신기를 꽂으면 폰이 저절로 옮겨 간다
+    if (on && n && n.limited()) add(1, '화면을 끄면 녹음이 멈춥니다.', 'data-act="natSet" data-v="bat"', '눌러서 배터리를 <span class="nb">“제한 없음”으로</span> 바꾸기');
+    if (on && s.sttEmpty && s.sttEmpty === s.sttOk) add(1, '알아들은 말이 아직 없습니다. 마이크를 확인하세요.');
+    if (kind === 'clip' || kind === 'nospeech') add(1, w.msg || REC_WARN[kind]);
+    if (on && !n && ui.noWake) add(0, '화면이 저절로 꺼질 수 있습니다. 폰 설정에서 자동 잠금 시간을 늘려 주세요.', '', '', 'wake-hint');
+    if (on && !kind && !off && L.quietVoice((s.snd || []).slice(-1)[0])) add(0, '말소리가 작게 들어옵니다. 마이크를 더 가까이 두세요.');
+    if (cap) add(0, '오늘 받아쓰기 횟수를 다 썼습니다. 녹음은 보관했다가 내일 받아씁니다.');
+    if (gap > 5000) add(0, '녹음 공백 ' + mmss(gap) + (ht ? ' · ' + ht : ''));
+    if (lost) add(0, '받아쓰지 못한 구간 ' + lost + '개');
+    if (S.sttErr && pend && !cap) add(0, '받아쓰기 대기 중' + (storeBad() ? '' : ' · 녹음은 폰에 보관합니다.'));
+    return l;
+  }
+  // big 은 꽉 찬 주황 면, 아니면 주황 글 한 줄. 무슨 일인지(첫 문장)가 굵다
+  function warnHtml(x, big) {
+    var i = x.t.indexOf('. ') + 1, c = 'rec-warn soft' + (x.attr ? ' tap' : '') + (big ? ' big' : '');
+    var t = '<span class="rw-t"><b>' + esc(i ? x.t.slice(0, i) : x.t) + '</b>' + (i ? ' ' + esc(x.t.slice(i + 1)) : '') + '</span>';
+    return x.attr ? '<button class="' + c + '" ' + x.attr + ' role="alert">' + t + ' <span class="rw-go">' + x.go + '</span></button>'
+      : '<p class="' + c + '" role="alert"' + (x.id ? ' id="' + x.id + '"' : '') + '>' + t + '</p>';
+  }
+  // 지금 들어오는 소리의 상태. 말소리 · 조용함은 파형으로 보이므로 화면 읽기에만 들리고, 손볼 것만 글로 보인다(같은 경고가 떠 있으면 그것도 숨긴다). key 가 바뀔 때만 다시 그린다.
   function levelLine() {
-    var li = rc('levelInfo', null), lv = rc('level', null), t0 = rc('startedAt', 0);
+    var li = rc('levelInfo', null), lv = rc('level', null), t0 = rc('startedAt', 0), w = ui.recWarn ? ui.recWarn.kind + '-' : '';
     if (!li || typeof li !== 'object') return { key: '', cls: '', html: '' };
     if (lv == null) {
       // 녹음을 막 켠 몇 초는 소리 크기가 아직 안 나오는 것이 정상이다
       if (!t0 || Date.now() - t0 < 5000) return { key: 'start', cls: '', html: '' };
-      return { key: 'nometer', cls: '', html: '<span class="lv-st">' + (nat() ? '소리 크기를 확인하는 중입니다.' : '소리 크기를 잴 수 없는 상태입니다. 화면을 한 번 눌러 주세요.') + '</span>' };
+      return nat() ? { key: 'wait', cls: '', html: '소리 크기를 확인하는 중입니다.' } : { key: 'nometer', cls: '', html: '막대가 멈췄습니다. 화면을 한 번 누르세요.' };
     }
-    if (li.clip) return { key: 'clip', cls: ' clip', html: '<span class="lv-st bad"><i class="dot bad"></i>소리가 깨지고 있습니다</span>' };
-    if (li.dead) return { key: 'dead', cls: '', html: '<span class="lv-st bad"><i class="dot bad"></i>소리가 들어오지 않습니다</span>' };
-    if (li.speech) return { key: 'speech', cls: '', html: '<span class="lv-st good"><i class="dot good"></i>말소리가 들어오고 있습니다</span>' };
-    return { key: 'quiet', cls: '', html: '<span class="lv-st"><i class="dot"></i>조용합니다. 말하면 막대가 움직입니다.</span>' };
+    if (li.clip) return { key: w + 'clip', cls: ' clip', html: '소리가 깨지고 있습니다' };
+    if (li.dead) return { key: w + 'dead', cls: '', html: '소리가 들어오지 않습니다' };
+    if (li.speech) return { key: 'speech', cls: '', html: '말소리가 들어오고 있습니다' };
+    return { key: 'quiet', cls: '', html: '조용합니다' };
   }
   // 이 줄은 지금 상태를 말하는 글이라, 녹음 줄 전체가 다시 그려지지 않는 동안에도 낡은 글이 남으면 안 된다.
   // 화면에 그 줄(#rec-lvl)이 있을 때만 1초마다 상태를 다시 읽어 바뀐 경우에 고친다. 그리는 일만 하고 다른 상태는 건드리지 않는다.
@@ -988,26 +1023,31 @@
   try {
     if (g.document && g.setInterval) g.setInterval(function () { try { V.recLevelTick(); } catch (e) { } }, 1000);
   } catch (e) { }
-  // 방금 받아쓴 말(마지막 80자쯤). 누르면 받아쓴 글 전체가 열린다.
-  function lastTxHtml(s, sg, okN, pend) {
-    var lt = ui.lastTx && ui.lastTx.sid === s.id ? ui.lastTx : null, t = '', eng = '';
-    if (lt) { t = str(lt.t).trim(); eng = lt.eng; }
-    else { var segs = txSegs(s), last = segs[segs.length - 1]; if (last) { t = str(last.t).trim(); eng = last.eng; } }
-    t = t.replace(/(^|\s)[A-Z]:\s+/g, '$1');   // 여기서는 말한 사람 표시(A: B:)를 뺀다. 전체 보기에는 그대로 나온다
-    var ago = '<span id="rec-last">' + (s.sttAt ? mmss(Date.now() - s.sttAt) + ' 전' : '') + '</span>';
-    if (t) {
-      return '<button class="lasttx" data-act="txSheet"><span class="lt-h"><b>방금 받아쓴 말</b><small>' + (eng ? esc(engName(eng)) + ' · ' : '') + ago + '</small></span>' +
-        '<span class="lt-t">' + (t.length > 80 ? '…' : '') + esc(t.slice(-80)) + '</span><span class="lt-more">받아쓴 글 전체 보기</span></button>';
-    }
-    if (lt) return '<div class="lasttx none"><span class="lt-h"><b>방금 받아쓴 말</b><small>' + ago + '</small></span><span class="lt-t">방금 구간에서는 알아들은 말이 없었습니다.</span></div>';
-    return '<div class="lasttx none"><span class="lt-h"><b>방금 받아쓴 말</b><small>' + ago + '</small></span><span class="lt-t">' +
-      (!okN && !pend && sg && sg.n === 1 ? '아직 없습니다. 첫 받아쓰기는 녹음을 켜고 30초 뒤에 나옵니다. 그 뒤로는 3분마다 나옵니다.' : pend ? '받아쓰는 중입니다.' : '아직 없습니다.') + '</span></div>';
+  // 지난 10초의 소리를 선 마흔 개로 세운다. 오른쪽 끝이 지금이다(app.js 의 waveTick 이 0.25초마다 한 칸씩 민다). #rec-lv 의 폭(%)은 지금 크기다
+  V.WAVE = 40;
+  V.waveCss = function (v) { return 'scaleY(' + (.06 + .94 * (v || 0)).toFixed(2) + ')'; };
+  function waveHtml(cls) {
+    var w = ui.wave || [], h = '', i;
+    for (i = V.WAVE; i > 0; i--) h += '<b style="transform:' + V.waveCss(w[w.length - i]) + '"></b>';
+    return '<span class="wave' + cls + '" title="들어오는 소리 크기"><i id="rec-lv"></i>' + h + '</span>';
+  }
+  // 방금 받아쓴 말: 글의 끝 세 줄쯤을, 낱말 가운데서 자르지 않고. 누르면 받아쓴 글 전체가 열린다.
+  function tail(t, n) { var c = t.slice(-n), i = c.indexOf(' '); return t.length <= n ? t : '…' + (i >= 0 && i < 12 ? c.slice(i + 1) : c); }
+  function lastTx(s) {
+    var lt = ui.lastTx && ui.lastTx.sid === s.id ? ui.lastTx : null, l = txSegs(s), x = lt || l[l.length - 1] || {};
+    return { lt: !!lt, n: l.length, eng: x.eng, t: str(x.t).trim().replace(/(^|\s)[A-Z]:\s+/g, '$1') };   // 여기서는 말한 사람 표시(A: B:)를 뺀다. 전체 보기에는 그대로 나온다
+  }
+  function lastTxHtml(s, on, pend) {
+    var x = lastTx(s), sg = rc('segment', null), any = !!(x.t || x.n), h = '<span class="lt-h' + (any ? ' nx' : '') + '"><b>방금 받아쓴 말</b> <small id="rec-last">' + (s.sttAt ? mmss(Date.now() - s.sttAt) + ' 전' : '') + '</small></span>';
+    if (any) return '<button class="lasttx" data-act="txSheet">' + h + '<span class="lt-t">' + (x.t ? esc(tail(x.t, 46)) : '알아들은 말이 없었습니다.') + '</span></button>';
+    return !on ? '' : '<div class="lasttx none">' + h + '<p class="lt-t">' + (x.lt ? '알아들은 말이 없었습니다.' : pend ? '받아쓰는 중입니다.' : !s.sttOk && sg && sg.n === 1 ? '30초 뒤에 나옵니다.' : '아직 없습니다.') + '</p></div>';
   }
   // 수업 중간 정리(mid.js)가 지금까지 알아들은 운동. 빠진 것이 있으면 수업 중에 이름을 한 번 더 말할 수 있게 보여 준다. 일지에 넣을지는 수업 뒤에 정한다
   function midHtml(s) {
-    var l = NG.Mid ? tryFn(function () { return NG.Mid.line(s); }, null) : null; if (!l) return '';
-    return (l.n.length ? '<p class="rec-note rec-mid">지금까지 알아들은 운동 ' + l.n.length + '개: <b>' + l.n.map(function (x) { return esc(x.n) + (x.sure ? '' : '(확실하지 않음)'); }).join(', ') + '</b></p>' : '') +
-      (l.ask ? '<p class="rec-err rec-mid">방금 한 운동의 이름을 알아듣지 못했습니다. 운동 이름을 한 번 더 또렷이 말해 주세요.</p>' : '');
+    var l = NG.Mid ? tryFn(function () { return NG.Mid.line(s); }, null) : null, n = l ? l.n.length : 0; if (!l) return '';
+    function names(a) { return '<p class="mid-n">' + a.map(function (x) { return '<span class="nb">' + esc(x.n) + (x.sure ? '' : '<i>?</i>') + '</span>'; }).join(', ') + '</p>'; }
+    return (n ? '<div class="rec-mid"><p class="k">지금까지 알아들은 운동 ' + n + '개</p>' + names(l.n.slice(-3)) + (n > 3 ? '<div class="folds">' + fold('mid', '앞서 한 운동 ' + (n - 3) + '개', '', names(l.n.slice(0, -3))) + '</div>' : '') + '</div>' : '') +
+      (l.ask ? '<p class="rec-err">방금 한 운동의 이름을 알아듣지 못했습니다. 한 번 더 말해 주세요.</p>' : '');
   }
   // 녹음이 비어 있던 때: “10:05부터 10:40까지는”. 적어 둔 때가 없으면(옛 수업, 잠깐씩 빈 것) none
   function holeText(s, none) {
@@ -1019,85 +1059,63 @@
     if (s.imp || !(s.gapMs > 120000) || (s.recap && s.recap.t)) return '';
     return '<section class="card warn-card" id="hole-card"><h2>녹음이 ' + Math.round(s.gapMs / 60000) + '분 비어 있습니다</h2><p>' + holeText(s, '그 시간에는') + ' 녹음되지 않아, 그때 한 운동은 저절로 적히지 않았습니다. “말로 정리하기”를 눌러 말하거나 “운동 추가”로 적어 주세요.</p></section>';
   }
+  // 녹음 칸: 크게 보이는 것(.rec) 아래에 접는 줄들(.rec-more). 꽉 찬 주황 면은 가장 급한 것 하나, 그다음은 글 한 줄, 나머지는 접는다
   V.recBar = function (s) {
-    var AI = NG.AI, m = M.member(s.memberId) || {}, on = rc('isOn', false) === true && ui.recSid === s.id, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0;
-    var chars = tryFn(function () { return M.transcript(s).length; }, 0), err = rc('error', ''), old = sttGain(m);
+    var m = M.member(s.memberId) || {}, on = recOn(s), halt = V.halted(s), pend = pendOf(s), sign = '#/consent/' + (m.id || ''), n = nat();
     if (!m.consent || !m.consent.rec) {
-      return '<div class="rec off"><span class="rec-l"><i class="dot off"></i>녹음 안 함</span><span class="rec-s">' + (m.consent ? '회원이 녹음에 동의하지 않았습니다.' : '녹음 동의를 아직 받지 않았습니다.') + '</span><a class="btn ghost sm" href="#/consent/' + (m.id || '') + '">동의 받기</a></div>';
+      return '<div class="rec off"><p class="rec-l">녹음 안 함</p><div class="rec-dim"><p class="rec-note">' + (m.consent ? '회원이 녹음에 동의하지 않았습니다.' : '녹음 동의를 아직 받지 않았습니다.') + '</p><a class="btn" href="' + sign + '">동의 받기</a></div></div>';
     }
-    var html, info = rc('inputInfo', null), label = rc('label', '') || (info && info.label) || '';
-    var sttLeft = has(AI, 'left') ? tryFn(function () { return AI.left('stt'); }, 1) : 1;
-    var capMsg = function () { return has(AI, 'capMsg') ? tryFn(function () { return AI.capMsg('stt'); }, '') : ''; };
+    var ws = warnList(s, on, (on ? Number(rc('gapMs', 0)) || 0 : 0) + (Number(s.gapMs) || 0), pend), h, mic, x, bar = on ? al('barLine') : '', err = rc('error', ''), sg = on ? rc('segment', null) : null, eng = engName(lastTx(s).eng);
+    var kv = '<dl class="kv"><div><dt>받아쓴 구간</dt><dd>' + (s.sttOk || 0) + '개' + (pend ? ' · 대기 ' + pend : '') + '</dd></div><div><dt>받아쓴 글</dt><dd>' + tryFn(function () { return M.transcript(s).length; }, 0).toLocaleString() + '자' + (eng ? ' · ' + esc(eng) : '') + '</dd></div>' +
+      (on ? '<div><dt>다음 받아쓰기</dt><dd id="rec-next">' + (sg ? mmss(sg.at + sg.len - Date.now()) : '-') + '</dd></div>' : '') + '</dl>' + (S.sttErr && pend ? '<p class="rec-note">받아쓰기 대기 중: ' + esc(S.sttErr) + '</p>' : '');
+    function next(big) { return ws.length && (!big || ws[0].now) ? warnHtml(ws.shift(), big) : ''; }
     if (on) {
-      var sg = rc('segment', null), now = Date.now(), t0 = rc('startedAt', 0), ll = levelLine(), gap = (Number(rc('gapMs', 0)) || 0) + (Number(s.gapMs) || 0);
-      var okN = s.sttOk || 0, lost = s.sttLost || 0, sent = okN + lost;
-      var raw = info ? (info.raw !== false ? '소리 그대로' : '폰 처리') : '';
-      var halt = rc('needTap', false) === true || !!(ui.recWarn && ui.recWarn.kind === 'needtap') || !!cutText();   // 멈춘 동안에는 REC 로 보이지 않게
-      html = '<div class="rec on rec-live">' + recWarnHtml(s) +
-        '<div class="rec-top">' + (halt ? '<span class="rec-badge halt">녹음 멈춤</span>' : '<span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span>') + '<b class="rec-clock' + (halt ? ' halt' : '') + '" id="rec-clock">' + (t0 ? mmss(now - t0) : '00:00') + '</b>' +
-        '<button class="btn ghost sm" data-act="recToggle" data-v="off">녹음 끄기</button></div>' +
-        '<span class="lv big' + ll.cls + '" title="들어오는 소리 크기"><i id="rec-lv"></i></span>' +
-        '<p class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</p>' + (halt ? '' : !nat() ? '<button class="btn tonal wide sm rec-dim" data-act="dimOn">' + IC.moon + '<span>화면 어둡게</span></button><p class="rec-note">화면을 끄면 녹음이 끊길 수 있습니다. 끄는 대신 이 버튼을 누르세요.</p>' : nat().limited() ? '<button class="rec-warn tap" data-act="natSet" data-v="bat"><i class="rw-i">!</i><span class="rw-t">폰이 이 앱의 배터리 사용을 제한하고 있어, 화면을 끄면 녹음이 멈춥니다.</span><span class="rw-go">눌러서 “제한 없음”으로 바꾸기</span></button>' : '<p class="rec-note">화면을 꺼도 녹음이 이어집니다.</p>') +
-        '<p class="rec-in live"><span class="rec-in-t">입력: <b>' + esc(label || '기본 마이크') + '</b>' + (raw ? ' · ' + raw : '') + (rc('fellBack', false) ? ' (고른 마이크를 찾지 못해 폰 마이크로 녹음 중)' : rc('missed', false) ? ' (고른 마이크를 찾지 못해 다른 마이크로 녹음 중)' : '') + '</span>' +
-        '<button class="link" data-act="micSheet">마이크 바꾸기</button></p>' +
-        '<div class="rec-grid three">' +
-        '<div><span>받아쓴 구간</span><b>' + okN + (pend ? '<small> · 대기 ' + pend + '</small>' : '') + '</b></div>' +
-        '<div><span>받아쓴 글</span><b>' + chars.toLocaleString() + '<small>자</small></b></div>' +
-        '<div><span>다음 받아쓰기</span><b id="rec-next">' + (sg ? mmss(sg.at + sg.len - now) : '-') + '</b></div>' +
-        '</div>' +
-        lastTxHtml(s, sg, okN, pend) + midHtml(s) +
-        (gap > 5000 ? '<p class="rec-err">녹음 공백 ' + mmss(gap) + ' · ' + holeText(s, '이 시간만큼은') + ' 녹음되지 않았습니다.</p>' : '') +
-        (lost ? '<p class="rec-err">받아쓰지 못하고 버린 구간 ' + lost + '개' + (sent ? ' (' + sent + '구간 중)' : '') + '</p>' : '') +
-        (s.sttBad ? '<p class="rec-err">소리를 읽을 수 없어 받아쓰지 못한 구간 ' + s.sttBad + '개</p>' : '') +
-        (s.sttEmpty && okN && s.sttEmpty === okN ? '<p class="rec-err">보낸 구간이 모두 빈 글로 돌아왔습니다. 마이크 소리가 들어가는지 확인하세요.</p>' : '') +
-        (rc('silent', false) && !(ui.recWarn && (ui.recWarn.kind === 'dead' || ui.recWarn.kind === 'needtap')) ? '<p class="rec-err">3분 넘게 소리가 들어오지 않습니다. 마이크 전원과 음소거를 확인하세요.</p>' : '') +
-        (sttLeft <= 0 ? '<p class="rec-err">오늘 받아쓰기 횟수를 다 썼습니다. 녹음은 이 폰에 보관하고 내일 이어서 받아씁니다(3일까지).</p>' : '') +
-        (s.sttDead ? '<p class="rec-note">받아쓰지 않은 무음 구간 ' + s.sttDead + '개</p>' : '') +
-        '</div>';
+      var ll = levelLine(), info = rc('inputInfo', null), miss = rc('fellBack', false) || rc('missed', false);
+      h = halt ? haltHtml() : '<div class="rec on rec-live"><div class="rec-top"><span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span><span class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</span></div>' +
+        next(true) + waveHtml(ll.cls) +
+        (!n ? '<div class="rec-dim"><p class="rec-note">화면을 끄면 녹음이 끊길 수 있습니다.</p><button class="btn" data-act="dimOn">' + IC.moon + '<span>화면 어둡게</span></button></div>' : n.limited() ? '' : '<p class="rec-note">화면을 꺼도 녹음이 이어집니다.</p>') +
+        next() + (n || ui.noWake ? '' : '<p id="wake-hint" hidden></p>') + '</div>';
+      mic = esc(rc('label', '') || (info && info.label) || '기본 마이크') + (miss ? ' <b class="warn-t">고른 마이크 아님</b>' : '');
+      x = '<div class="btn-row eq"><button class="btn" data-act="micSheet">마이크 바꾸기</button><button class="btn" data-act="recToggle" data-v="off">녹음 끄기</button></div>' + kv;
     } else {
-      var lo = s.status === 'live';   // 수업 중인데 녹음이 꺼져 있다: 눈에 띄게 알린다
-      html = '<div class="rec off' + (lo ? ' warn' : '') + '"><span class="rec-l"><i class="dot ' + (lo ? 'bad' : 'off') + '"></i>녹음 꺼짐</span><span class="rec-s">' + (lo ? '지금은 수업이 녹음되지 않습니다.' + (chars ? ' 지금까지 받아쓴 글 ' + chars.toLocaleString() + '자' : '') : chars ? '받아쓴 글 ' + chars.toLocaleString() + '자' : '녹음을 켜면 수업 내용을 받아씁니다.') + (pend ? ' · 전송 대기 ' + pend + '구간' : '') + '</span><button class="btn primary sm" data-act="recToggle" data-v="on">녹음 켜기</button></div>' +
-        '<p class="rec-in"><span class="rec-in-t">입력: ' + (S.set.micId || S.set.micLabel ? esc(S.set.micLabel || '고른 마이크') : '자동(무선 마이크를 찾으면 그쪽으로)') + '</span><button class="link" data-act="micSheet">마이크 고르기·시험</button></p>' +
-        (chars ? '<p class="rec-in"><span class="rec-in-t">' + (s.sttDead ? '받아쓰지 않은 무음 구간 ' + s.sttDead + '개' : '') + '</span><button class="link" data-act="txSheet">받아쓴 글 보기</button></p>' : '');
-      if (sttLeft <= 0) html += '<p class="rec-err">' + esc(capMsg()) + '</p>';
-      else if (err) html += '<p class="rec-err">' + esc(err) + '</p>';
+      h = '<div class="rec off"><p class="rec-l">녹음 꺼짐</p><p class="rec-note">지금은 수업이 녹음되지 않습니다.</p>' + (err ? '<p class="rec-err">' + esc(err) + '</p>' : '') + next() +
+        '<button class="btn primary big wide" data-act="recToggle" data-v="on">' + IC.mic + '<span>녹음 켜기</span></button></div>';
+      mic = S.set.micId || S.set.micLabel ? esc(S.set.micLabel || '고른 마이크') : '자동';
+      x = '<button class="btn wide" data-act="micSheet">마이크 고르기·시험</button>' + (s.sttOk || pend ? kv : '');
     }
-    if (old) html += '<p class="rec-note">예전 동의 문구라 기존 받아쓰기로 기록' + (on ? ' 중입니다.' : '합니다.') + ' <a class="link" href="#/consent/' + (m.id || '') + '">동의 받기</a></p>';
-    if (!on && s.gapMs > 5000) html += '<p class="rec-err">녹음 공백 ' + mmss(s.gapMs) + ' · ' + holeText(s, '이 시간만큼은') + ' 녹음되지 않았습니다.</p>';
-    if (on) html += al('barLine');
-    var sbad = tryFn(function () { return NG.storeBad() === true; }, false);
-    if (S.sttErr && pend) html += '<p class="rec-err">받아쓰기 대기 중: ' + esc(S.sttErr) + (sbad ? '' : ' 녹음은 이 폰에 보관하고 있다가 다시 보냅니다.') + '</p>';
-    if (sbad) html = '<div class="rec-warn soft" role="alert" id="rec-store"><i class="rw-i">!</i><span class="rw-t">폰에 저장하지 못하고 있습니다. 앱을 닫지 마세요.</span></div>' + html;
-    return html;
+    if (sttGain(m)) x += '<p class="rec-note">예전 동의 문구라 기존 받아쓰기로 기록' + (on ? ' 중입니다.' : '합니다.') + ' <a class="link" href="' + sign + '">동의 받기</a></p>';
+    if (!/class="link"/.test(bar)) { x += bar; bar = ''; }   // 알림이 켜져 있다는 말은 접어 두고, 켜거나 고칠 것이 있을 때만 밖에 둔다
+    return (storeBad() ? '<p class="rec-warn soft" role="alert" id="rec-store"><b>폰에 저장하지 못하고 있습니다. 앱을 닫지 마세요.</b></p>' : '') + h +
+      '<div class="rec-more"><div class="folds">' + (ws.length ? fold('rec-ws', '확인할 것 ' + ws.length + '개', '', ws.map(function (w) { return warnHtml(w); }).join('')) : '') + fold('rec-mic', '마이크', mic, x) + '</div>' + bar + '</div>';
+  };
+  // 받아쓴 말과 알아들은 운동. 녹음 칸과 함께 다시 그린다(app.js 의 onRecState)
+  V.heardHtml = function (s) {
+    var m = M.member(s.memberId) || {};
+    return m.consent && m.consent.rec ? lastTxHtml(s, recOn(s), pendOf(s)) + midHtml(s) : '';
   };
   V.memosHtml = function (s) {
     if (!s.memos || !s.memos.length) return '';
     return '<ul class="memos">' + s.memos.map(function (mm, i) { return '<li><span class="memo-t">' + U.hm(mm.at) + '</span><span class="memo-x">' + esc(mm.text) + '</span><button class="link danger" data-act="delMemo" data-i="' + i + '">삭제</button></li>'; }).join('') + '</ul>';
   };
   V.lesson = function (s) {
-    var m = M.member(s.memberId) || { name: '(삭제된 회원)' }, total = (s.planMin || 50) + (s.extraMin || 0);
+    var m = M.member(s.memberId) || { name: '(삭제된 회원)' }, total = (s.planMin || 50) + (s.extraMin || 0), c = M.lessonNo(s);
     var feel = [['good', '좋음'], ['ok', '보통'], ['tired', '피곤']];
-    var html = '<header class="top top-sub"><a class="icon-btn" href="#/" aria-label="오늘 화면으로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + esc(m.name) + badge(m) + '</span><span class="tt-sub">' + (countText(s) || '횟수 미등록') + '</span></div><button class="btn ghost sm" data-act="lessonMenu">더보기</button></header>';
-    html += '<main class="page lesson">';
-    html += '<section class="card timer-card" id="timer-card"><div class="timer-top"><span class="live-l"><i class="dot live pulse"></i>수업 중</span><span class="timer-left" id="tm-left"></span></div><div class="timer-row"><span class="timer fit" id="tm-el">00:00</span><span class="timer-of">/ ' + total + ':00</span></div><div class="bar"><i id="tm-bar"></i></div>' +
-      '<div class="timer-meta"><span>시작 ' + U.hm(s.startAt) + '</span><span>종료 예정 ' + U.hm(M.plannedEnd(s)) + '</span></div>' +
-      '<p class="hint">' + (s.autoEnd === false ? '자동 종료가 꺼져 있습니다. 끝나면 직접 종료하세요.'
-        : !(m.consent && m.consent.auto) ? '시간이 끝나면 자동으로 종료합니다. 수업 확인은 검토 화면에서 남깁니다.'
-        : M.consentTimeRule(m) ? '시간이 끝나면 자동으로 종료하고 수업 확인을 기록합니다.'
-        : '시간이 끝나면 자동으로 종료합니다. 받아쓴 기록이 남아 있으면 수업 확인도 자동으로 기록합니다.') + '</p>' +
-      (nat() ? '' : '<p class="hint warn-t" id="wake-hint"' + (ui.noWake ? '' : ' hidden') + '>이 폰에서는 화면 꺼짐 방지가 동작하지 않습니다. 수업 중 화면이 꺼지면 녹음이 멈출 수 있으니, 폰 설정에서 자동 잠금 시간을 길게 해 두세요.</p>') + '</section>';
-    html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section>';
-    html += '<section class="quick"><button class="btn tonal" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn tonal" data-act="memo"><span>메모 남기기</span></button></section>';
+    var html = '<header class="top top-sub"><a class="icon-btn" href="#/" aria-label="오늘 화면으로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + esc(m.name) + badge(m) + '</span><span class="tt-sub">' + (c.no ? c.no + '회차' + (c.tot ? ' / ' + c.tot + '회' : '') : '횟수 미등록') + '</span></div><button class="btn ghost sm" data-act="lessonMenu">더보기</button></header>';
+    html += '<main class="page lesson"><div class="lesson-top">';
+    html += '<section class="card timer-card" id="timer-card"><p class="timer-top"><span>지난 시간</span><span>' + total + '분 수업</span></p><div class="timer fit" id="tm-el">00:00</div><div class="bar"><i id="tm-bar"></i></div>' +
+      '<p class="timer-meta"><span class="timer-left"><span id="tm-left-k">남은</span> <b id="tm-left">' + total + ':00</b></span><span>끝 <b>' + U.hm(M.plannedEnd(s)) + '</b></span></p>' +
+      (s.autoEnd === false ? '<p class="hint warn-t">자동 종료 꺼짐 · 직접 종료하세요</p>' : '') + '</section>';
+    html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section></div>';
     if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + esc(m.caution) + '</p></section>';
-    html += '<section class="card"><div class="card-h"><h2>오늘 운동</h2><span class="count" id="ex-count">' + (s.entries || []).length + '</span></div>' +
-      '<div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p><button class="btn ghost wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button><div id="plan-ref">' + V.planRefHtml(s) + '</div>' +
-      (m.consent && m.consent.rec && (s.entries || []).length ? '<p class="hint">손으로 넣지 않은 운동은 수업이 끝나면 AI가 받아쓴 글에서 찾아 보여 주고, 맞음·고치기·아님으로 확인을 받습니다.</p>' : '') + '</section>';
-    html += '<section class="card"><h2>컨디션</h2><div class="chips">' + feel.map(function (f) { return '<button class="chip' + (s.feel === f[0] ? ' on' : '') + '" data-act="feel" data-v="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
+    html += '<section class="quick"><button class="btn" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn" data-act="memo">' + PEN + '<span>메모 남기기</span></button><div id="memos">' + V.memosHtml(s) + '</div></section>';
+    html += '<section class="card heard" id="heard">' + V.heardHtml(s) + '</section>';
+    html += '<section class="card"><div class="card-h"><h2>오늘 운동</h2><span class="count" id="ex-count">' + ((s.entries || []).length || '') + '</span></div>' +
+      '<div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total" hidden></p><button class="btn wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button><div id="plan-ref">' + V.planRefHtml(s) + '</div></section>';
+    html += '<section class="card"><h2>컨디션</h2><div class="seg three">' + feel.map(function (f) { return '<button class="chip' + (s.feel === f[0] ? ' on' : '') + '" data-act="feel" data-v="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
       (m.consent && m.consent.health
         ? '<label class="fld"><span>통증·특이사항</span><input type="text" data-inp="sfield" data-s="' + esc(s.id) + '" data-f="pain" value="' + esc(s.pain || '') + '" placeholder="예: 오른쪽 어깨 뻐근함"></label>'
-        : '<p class="hint">통증·특이사항 칸은 “건강 관련 내용 기록”에 동의한 회원에게만 열립니다. ' + (m.id ? '<a class="link" href="#/consent/' + m.id + '">동의 받기</a>' : '') + '</p>') +
-      '<div id="memos">' + V.memosHtml(s) + '</div></section>';
-    html += '</main><footer class="foot"><button class="btn solid big wide" data-act="endLesson">수업 종료</button></footer>';
+        : '<p class="hint">통증·특이사항은 건강 기록에 동의해야 적을 수 있습니다.' + (m.id ? ' <a class="link" href="#/consent/' + m.id + '">동의 받기</a>' : '') + '</p>') + '</section>';
+    html += '</main><footer class="foot"><button class="btn big wide" data-act="endLesson">수업 종료</button></footer>';
     return html;
   };
 

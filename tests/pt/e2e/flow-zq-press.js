@@ -65,7 +65,7 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   eq([await rows(), await page.evaluate((q) => document.activeElement === document.querySelector(q), pain), await page.inputValue(pain)], [2, true, '오른쪽 어깨'], '늘어난 세트가 보이고, 적던 칸은 그대로다'); await page.evaluate(() => document.activeElement.blur());
 
   step('녹음 단추: 누르는 사이에 저절로 이어지거나 끊겨도 단추에 적힌 대로 된다'); const on = () => page.evaluate(() => window.NG.Rec.isOn()), label = () => page.evaluate(() => document.querySelector('#recbar [data-act="recToggle"]').textContent), sid = await page.evaluate(() => window.NG.M.live().id);
-  await t.act('recToggle').click(); await t.wait(() => !window.NG.Rec.isOn(), null, 8000, '녹음 꺼짐'); await t.sleep(500); eq(await label(), '녹음 켜기', '껐다');
+  await t.act('recToggle').click(); await t.wait(() => !window.NG.Rec.isOn(), null, 8000, '녹음 꺼짐'); await t.sleep(500); eq([await label(), await page.evaluate(() => document.body.classList.contains('halted'))], ['녹음 켜기', false], '껐다. 스스로 끈 것은 멈춘 것이 아니라서 화면이 주황이 되지 않는다');
   await down('#recbar [data-act="recToggle"]'); await page.evaluate(() => { const s = window.NG.M.live(); s.rec = true; window.NG.A.recToggle(); }); await t.wait(() => window.NG.Rec.isOn(), null, 1200, '저절로 이어짐'); eq([await still(), await label()], [true, '녹음 켜기'], '누르고 있는 동안은 그대로');
   await page.evaluate(() => { const f = window.NG.Rec.start; window.__starts = 0; window.NG.Rec.start = function () { window.__starts++; return f.apply(this, arguments); }; }); await up(500);
   eq([await on(), await label(), await page.evaluate(() => window.__starts)], [true, '녹음 끄기', 0], '켜기를 눌렀으니 켜져 있다(이미 켜진 녹음을 다시 시작하지 않는다)'); await t.sleep(500);

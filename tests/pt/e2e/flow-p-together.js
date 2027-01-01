@@ -29,7 +29,7 @@ require('./lib').flow('p-together', '따로 고친 것들이 맞물리는 자리
 
   step('지난 수업을 나중에 채운다');
   await t.go('#/review/s_5'); await page.evaluate(() => window.NG.A.addEx({ getAttribute: () => null }));
-  await t.sleep(300); await inSheet('exPick').filter({ hasText: /^스쿼트하체$/ }).first().click(); await t.sleep(300);
+  await t.sleep(300); await inSheet('exRecent').filter({ hasText: /^스쿼트하체$/ }).first().click(); await t.sleep(300);
   eq((await t.s('s_5')).entries.find((e) => e.name === '스쿼트').sets.map((x) => x.w), [20], '그 뒤에 한 수업(40kg)이 아니라 앞 수업(20kg)의 숫자가 들어간다');
 
   step('직접 고친 요약에 아님으로 뺀 운동이 남아 있다');

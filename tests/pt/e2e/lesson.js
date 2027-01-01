@@ -32,8 +32,8 @@ module.exports = async function lesson(t, legacy, early) {
   await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 1, sid, 25000, '첫 구간 받아쓰기');
   const s1 = t.requests('stt').filter((r) => r.size)[0];
   ok(/[?&]app=pt\b/.test(s1.search) && /[?&]v=2\b/.test(s1.search) && s1.eng === (legacy ? '' : 'v5') && s1.host === t.hosts.store, '/stt?app=pt&v=2 로 보냄(5판부터의 동의 → ' + (legacy ? '새 차례를 모르는 서버라 지금까지의 길' : '서버가 정한 새 차례') + ')', s1.search);
-  await t.wait(() => /방금 받아쓴 말/.test(document.querySelector('#recbar').textContent) && /발끝 방향/.test(document.querySelector('#recbar').textContent), null, 5000, '녹음 줄에 방금 받아쓴 말');
-  ok(true, '녹음 줄에 방금 받아쓴 말이 보인다');
+  await t.wait(() => /방금 받아쓴 말/.test(document.querySelector('#heard').textContent) && /발끝 방향/.test(document.querySelector('#heard').textContent), null, 5000, '수업 화면에 방금 받아쓴 말');
+  ok(true, '수업 화면에 방금 받아쓴 말이 보인다');
   await t.shot('1-lesson');
   const tx1 = (await t.s(sid)).tx[0];
   if (legacy) ok(!tx1.turns && !/A: /.test(tx1.t), '옛 서버: 말한 사람 표시 없이 글만', tx1);

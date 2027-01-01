@@ -668,98 +668,184 @@ button.ib-c:active { background: var(--well); }
 .pd textarea { min-height: 148px; }
 
 /* ==================== 화면: 수업 중 ==================== */
-.timer-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-weight: 600; line-height: 1.3; color: var(--tx-2); }
-.live-l { display: inline-flex; align-items: center; gap: 8px; }
-.timer-left { font-weight: 700; color: var(--tx); font-variant-numeric: tabular-nums; }
-.timer-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; margin: 20px 0 24px; }
+/* 바닥이나 벤치에 둔 폰을 1~2미터 떨어져 본다. 시계 · 녹음 중 · 화면 어둡게가 첫 화면에 들고, 그 아래는 다가가서 본다.
+   폰마다 첫 화면의 높이가 다르므로 글씨는 그대로 두고 여백(--air)을 0부터 12까지 바꾼다. --h 는 폰의 시계와 아래 막대에 가리지 않는 높이, --tall 은 넉넉한 화면에서만 1px 이다 */
+.page.lesson { --h: calc(100vh - var(--safe-t) - var(--safe-b)); --air: clamp(0px, calc((var(--h) - 760px) / 5), 12px); --tall: clamp(0px, calc((var(--h) - 790px) * 99), 1px); padding-top: calc(4px + var(--air) * 2 / 3); }
+@supports (height: 100svh) { .page.lesson { --h: calc(100svh - var(--safe-t) - var(--safe-b)); } }   /* 주소 줄이 접혀도 여백이 바뀌지 않는다 */
+.timer-top, .timer-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; line-height: 1.3; color: var(--tx-2); font-variant-numeric: tabular-nums; }
+.timer-top { font-weight: 600; }
+.timer-meta { margin-top: 12px; font-size: var(--t-s); font-weight: 550; }
+.timer-card { margin-bottom: calc(24px + var(--air)); }
+.timer-card .timer-meta { margin-top: calc(12px + var(--air) / 3); font-size: var(--t-m); font-weight: 600; white-space: nowrap; }
+.timer-card .timer-meta b { margin-left: 4px; font-size: var(--n-s); font-weight: 800; line-height: 1; letter-spacing: -.02em; color: var(--tx); }
+.timer-card.over #tm-left { color: var(--ac); }
 /* 폭에 꽉 차는 시계: 다섯 글자면 어느 숫자가 와도 좌우 여백 안에 든다. 넘치면(100분부터, 글씨를 크게 켠 폰) U.fit 이 줄인다 */
-.timer { flex: 1 1 100%; min-width: 0; margin-left: -.045em; font-size: min(123px, calc((100vw - 2 * var(--m)) / 2.84)); font-weight: 830; line-height: .8; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.timer-of { font-size: var(--t-l); font-weight: 650; color: var(--tx-2); font-variant-numeric: tabular-nums; }
-.timer-meta { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: var(--t-s); font-weight: 550; color: var(--tx-2); font-variant-numeric: tabular-nums; }
-.timer-card.over .timer, .timer-card.over .timer-left { color: var(--ac); }
+.timer { margin: calc(16px + var(--air) / 3) 0 calc(16px + var(--air) / 3) -.045em; font-size: min(123px, calc((100vw - 2 * var(--m)) / 2.84)); font-weight: 830; line-height: .8; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* 녹음 */
-.rec { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-.rec.rec-live { display: block; }
-.rec-l, .rec-badge { display: inline-flex; flex: none; align-items: center; gap: 12px; font-size: clamp(38px, 12.3vw, 48px); font-weight: 800; line-height: 1.2; letter-spacing: -.02em; }
-.rec-badge .dot, .rec-l .dot { width: 24px; height: 24px; }
+.rec-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rec-badge, .rec-l { display: inline-flex; flex: none; align-items: center; gap: 12px; font-size: clamp(42px, 12.3vw, 48px); font-weight: 800; line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; }
+.rec-badge .dot { width: 24px; height: 24px; }
 .rec.off .rec-l { color: var(--tx-2); }
-.rec-badge.halt { color: var(--ac); }
-.rec-s { flex: 1 1 100%; color: var(--tx-2); }
-.rec-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.rec-top .btn { margin-left: auto; }
-.rec-clock { font-size: var(--t-h); font-weight: 700; letter-spacing: -.01em; color: var(--tx-2); font-variant-numeric: tabular-nums; }
-.rec.off.warn { padding-top: 16px; border-top: 3px solid var(--ac); }
-.rec.off.warn .rec-l { color: var(--ac); }
-.rec.off.warn .rec-s { order: 2; color: var(--tx); }
-.rec.off.warn .btn { order: 3; flex: 1 1 100%; min-height: var(--tap-l); font-size: var(--t-l); }
-.rec-err { margin-top: 12px; font-weight: 650; color: var(--ac); }
-.rec-lvl { min-height: 24px; font-size: var(--t-s); color: var(--tx-2); }
-.lv-st { display: inline-flex; align-items: center; gap: 8px; }
-.lv-st.good { font-weight: 650; color: var(--tx); }
-.lv-st.bad { font-weight: 750; color: var(--ac); }
+/* 말소리 · 조용함은 파형이 말한다: 글은 화면 읽기에만 들리고, 손볼 것일 때만 보인다 */
+.rec-lvl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rec-lvl[data-k="clip"], .rec-lvl[data-k="dead"], .rec-lvl[data-k="nometer"] { position: static; width: auto; height: auto; clip-path: none; font-size: var(--t-s); font-weight: 650; line-height: 1.35; text-align: right; text-wrap: balance; color: var(--ac); white-space: normal; }
+/* 선 하나가 0.25초. 수업 내내 켜 두는 화면이라, 매끄럽게 움직이느라 배터리를 쓰지 않는다 */
+.wave { position: relative; display: flex; align-items: center; justify-content: space-between; height: calc(36px + var(--air) * 5 / 3); margin-top: calc(12px + var(--air) / 3); }
+.rec-warn.big + .wave { height: calc(var(--tall) * 56); margin-top: calc(var(--tall) * 16); }   /* 경고와 “화면 어둡게”가 먼저 보여야 한다 */
+.wave b { width: 4px; height: 100%; background: var(--ac); }
+.wave > i { position: absolute; height: 0; }
 .rec-note { margin-top: 12px; font-size: var(--t-s); color: var(--tx-2); }
 .rec-note .link { font-size: inherit; }
-.rec-mid b { font-weight: 650; color: var(--tx); }
-.btn.rec-dim { margin-top: 20px; }
-.btn.rec-dim + .rec-note { margin-top: 8px; }
+.rec-dim { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: calc(16px + var(--air) * 2 / 3); }
+.rec-dim .rec-note { flex: 1; min-width: 0; margin: 0; line-height: 1.4; text-wrap: balance; }
+.rec-dim .btn { flex: none; }
+.rec.off .rec-note { font-size: var(--t-m); }
+.rec.off .rec-dim { margin-top: 12px; }
+.rec.off > .btn { margin-top: 20px; }
+.rec-err { margin-top: 12px; font-weight: 650; color: var(--ac); }
+.rec-more { margin-top: calc(16px + var(--air) * 2 / 3); }
+.rec-more .btn-row { margin-top: 0; }
+.rec-more .kv { margin-top: 8px; }
+.rec-more .rec-warn { margin: 0 0 16px; }
+/* 마이크 이름은 길다: 이름표가 짧은 만큼 자리를 더 준다 */
+.fold[data-f="rec-mic"] .fold-t { flex: none; }
+.fold[data-f="rec-mic"] .fold-s { flex: 1; min-width: 0; max-width: none; text-wrap: balance; }
+.rec-more .fold-s .warn-t { display: inline-block; margin-left: 4px; font-weight: 700; color: var(--ac); }
 .rec-in { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 16px; font-size: var(--t-s); color: var(--tx-2); }
 .rec-in-t { flex: 1 1 160px; min-width: 0; }
 .rec-in b { font-weight: 700; color: var(--tx); }
-.rec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
-.rec-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.rec-grid div { min-width: 0; }
-.rec-grid span { display: block; font-size: var(--t-s); color: var(--tx-2); }
-.rec-grid b { font-size: var(--t-h); font-weight: 780; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* 경고: 채운 주황 = 지금 눌러야 녹음이 이어진다 / 주황 글 = 알아 두면 되는 것 */
-.rec-warn { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; width: 100%; margin: 0 0 20px; padding: 20px; border-radius: var(--r); background: var(--ac); color: var(--on-ac); font-size: var(--t-l); font-weight: 780; line-height: 1.4; text-align: left; }
-.rec-warn .rw-i { display: none; }
-.rec-warn .rw-t { flex: 1; min-width: 0; }
-.rec-warn .rw-go { flex-basis: 100%; font-size: var(--t-m); text-decoration: underline; text-underline-offset: 5px; }
-.rec-warn.tap { min-height: 72px; cursor: pointer; animation: ring 1.4s ease-in-out infinite; }
-.rec-warn.tap:active { background: var(--ac-2); }
-.rec-warn.soft { padding: 0; background: none; font-size: var(--t-m); font-weight: 700; color: var(--ac); }
-.rec-warn.tap.soft { min-height: var(--tap); animation: none; }
-.rec-warn.tap.soft:active { background: none; color: var(--ac-2); }
-@keyframes ring { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 0, .32); } }
-/* 방금 받아쓴 말 */
-.lasttx { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 32px; text-align: left; }
-.lt-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.lt-h b { font-size: var(--t-s); font-weight: 600; color: var(--tx-2); }
+/* 알아야 할 것: 가장 급한 하나는 꽉 찬 주황 면(.big), 그다음은 주황 글 */
+.rec-warn { display: block; width: 100%; margin-top: 16px; font-weight: 600; line-height: 1.45; text-align: left; text-wrap: pretty; color: var(--ac); }
+.rec-warn .rw-go { display: block; margin-top: 4px; font-weight: 700; text-decoration: underline; text-underline-offset: 5px; }
+.rw-go .nb { white-space: nowrap; }
+.rec-warn.tap:active { color: var(--ac-2); }
+.rec-warn.big { min-height: var(--tap-l); margin-top: calc(12px + var(--air) / 3); padding: calc(12px + var(--air) / 3) calc(16px + var(--air) / 3) calc(14px + var(--air) / 3); border-radius: var(--r); background: var(--ac); color: var(--on-ac); }
+.rec-warn.big b { display: block; font-size: var(--t-h); font-weight: 780; line-height: 1.35; letter-spacing: -.02em; }
+.rec-warn.big.tap:active { background: var(--ac-2); color: var(--on-ac); }
+#rec-store { margin: 0 0 16px; }
+.store-bad #rec-store { display: none; }   /* 화면 맨 위에 붙은 줄(#store-bad)이 같은 말을 한다 */
+/* 방금 받아쓴 말 · 알아들은 운동 */
+.heard:empty { display: none; }
+.lasttx { display: block; width: 100%; text-align: left; }
+.lt-h { display: flex; align-items: center; gap: 12px; font-size: var(--t-s); line-height: 1.4; color: var(--tx-2); }
+.lt-h b { flex: 1; font-weight: 600; }
 .lt-h small { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lt-t { font-size: var(--t-far); font-weight: 700; line-height: 1.42; letter-spacing: -.02em; text-wrap: pretty; }
-.lt-more { font-size: var(--t-s); font-weight: 650; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 5px; color: var(--tx-2); }
+.lt-t { display: flex; flex-direction: column; justify-content: flex-end; max-height: 4.26em; margin-top: 8px; font-size: var(--t-far); font-weight: 680; line-height: 1.42; letter-spacing: -.022em; text-wrap: pretty; overflow: hidden; }   /* 세 줄. 넘치면 앞쪽이 가려진다: 방금 한 말은 끝에 있다 */
 .lasttx.none .lt-t { font-size: var(--t-m); font-weight: 480; letter-spacing: -.01em; color: var(--tx-2); }
+.lasttx + .rec-mid { margin-top: 24px; }
+.mid-n { margin-top: 4px; font-size: var(--t-l); font-weight: 680; line-height: 1.5; letter-spacing: -.02em; }
+.mid-n .nb, .halt-s .nb, .sheet-b .nb { display: inline-block; max-width: 100%; }   /* 한 덩어리로 다음 줄에 간다. 한 줄보다 길면 그 안에서 꺾인다 */
+.mid-n i { margin-left: 1px; color: var(--tx-2); }
+.rec-mid .folds { margin-top: 16px; }
+/* 녹음이 멈췄다: 수업 화면 전체가 주황이 된다(app.js 의 haltShow). 색 이름의 값만 뒤집어, 그 안의 것이 저절로 주황 바탕 위의 검은 글이 되게 한다 */
+.rec.halt { display: flex; flex-direction: column; }
+.rec-badge.halt { display: block; margin-bottom: 24px; font-size: min(80px, 20.5vw); font-weight: 850; line-height: 1.1; }
+.halt-s { margin: -4px 0 24px; font-size: var(--t-h); font-weight: 720; line-height: 1.4; letter-spacing: -.02em; text-wrap: balance; }
+.halt-s.alone { font-size: clamp(24px, 7.7vw, 30px); font-weight: 760; }   /* 누를 것이 없는 때(통화 중)에는 까닭이 그 자리를 쓴다 */
+.halt .rec-warn { display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 120px; margin: 0; padding: 20px 12px; border-radius: var(--r); background: #0a0a0b; color: #f6f6f3; font-size: clamp(30px, 9.2vw, 36px); font-weight: 800; line-height: 1.2; letter-spacing: -.02em; }
+.halt .rec-warn.tap:active { background: #33302c; color: #f6f6f3; }
+.halt .rec-warn svg { width: 44px; height: 44px; }
+.halt .rw-go { margin: 0; font-weight: inherit; text-align: center; text-decoration: none; }
+html.halted, body.halted { background: #ff6b00; }
+.halted #app {
+  --bg: #ff6b00; --tx: #0a0a0b; --tx-2: #0a0a0b; --tx-3: #0a0a0b; --tx-off: #4d2303; --ph: #4d2303; --ac: #0a0a0b; --ac-2: #33302c; --on-ac: #f6f6f3;
+  --face: rgba(255, 255, 255, .3); --face-2: rgba(255, 255, 255, .5); --well: rgba(255, 255, 255, .28); --rule: #0a0a0b; --line: rgba(10, 10, 11, .4); --edge: #0a0a0b; color: var(--tx);
+}
+.halted .top .btn, .halted .lesson .btn, .halted .lesson .chip { background: #0a0a0b; color: #f6f6f3; }
+.halted .top .btn:active, .halted .lesson .btn:active, .halted .lesson .chip:active { background: #33302c; }
+.halted .lesson .chip.on { background: #f6f6f3; color: #0a0a0b; }
+.halted #app .foot { --bg: #0a0a0b; --tx: #f6f6f3; --face: #3f3f3c; --face-2: #5c5c58; --line: #0a0a0b; }
+.halted .toast.warn, .halted #store-bad { background: #0a0a0b; color: #f6f6f3; }
+.halted .timer { margin-top: 16px; margin-bottom: 16px; font-size: 64px; }
+/* 첫 화면을 시계 · 멈췄다는 글 · 단추로 꽉 채운다. ::before 가 그만한 높이를 잡고, 단추가 남는 자리를 모두 갖는다 */
+.halted .lesson-top { --used: calc(192px + var(--safe-t) + var(--safe-b)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+.halted .lesson-top::before { content: ""; grid-area: 1 / 1 / 3 / 2; height: calc(100vh - var(--used)); pointer-events: none; }
+@supports (height: 100dvh) { .halted .lesson-top::before { height: calc(100dvh - var(--used)); } }   /* var() 가 든 줄은 모르는 단위여도 버려지지 않으므로 갈라 적는다 */
+.halted .timer-card { grid-area: 1 / 1; margin-bottom: 28px; }
+.halted .rec-card { display: contents; }
+.halted .rec { grid-area: 2 / 1; min-width: 0; }
+.halted .rec-more { grid-area: 3 / 1; min-width: 0; margin: 40px 0; }
+.halted #rec-store { display: none; }
+.store-bad.halted .lesson-top { --used: calc(192px + var(--sb, 40px) + var(--safe-b)); }
+/* 아래에 주소 줄이 있는 브라우저: 같은 폰이라도 화면이 200쯤 낮다 */
+@media (max-height: 720px) {
+  .halted .lesson-top { --used: calc(180px + var(--safe-t) + var(--safe-b)); }
+  .halted .timer-top { display: none; }
+  .halted .timer { margin-top: 8px; font-size: 44px; }
+  .rec-badge.halt { margin-bottom: 20px; }
+  .halt-s { margin-bottom: 16px; }
+  .halt .rec-warn { flex-flow: row wrap; align-content: center; min-height: 88px; font-size: min(32px, 8.9vw); }
+  .halt .rec-warn svg { width: 32px; height: 32px; }
+}
+/* 아주 낮은 화면: 멈췄다는 글과 단추가 시계보다 먼저 */
+@media (max-height: 600px) {
+  .halted .lesson-top::before { display: none; }
+  .halted .timer-card { grid-row: 2; margin: 28px 0 0; }
+  .halted .rec { grid-row: 1; }
+}
+/* 글씨를 크게 켠 폰이나 까닭이 긴 때: 단추가 첫 화면에 들지 않으면(app.js 의 haltFit) 시계를 줄이고(.tight), 그래도 넘치면 글도 줄인다(.tighter) */
+.tight .timer-top, .tighter .timer-meta { display: none; }
+.tight .timer { margin-top: 8px; font-size: 40px; }
+.tight .timer-card { margin-bottom: 20px; }
+.tight .rec-badge.halt, .tight .halt-s { margin-bottom: 16px; }
+.tight .halt .rec-warn { flex-flow: row wrap; align-content: center; min-height: 80px; }   /* 그림과 글이 나란히 들지 않으면 그림이 위로 간다 */
+.tight .halt .rec-warn svg { width: 32px; height: 32px; }
+.tighter .rec-badge.halt { font-size: min(64px, 15vw); }
+.tighter .halt-s.alone { font-size: var(--t-h); }
+.tighter .halt .rec-warn { font-size: min(30px, 8.3vw); }
+.tighter .halt .rec-warn svg { display: none; }
 /* 화면 어둡게(app.js 의 dimOn). 알림 줄(#toast-root 60)은 그 위에 뜬다 */
-#dim { position: fixed; inset: 0; z-index: 55; background: #000; color: #85858c; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
-#dim-in { position: absolute; left: 0; right: 0; top: 30%; display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: var(--t-l); font-variant-numeric: tabular-nums; }
-#dim-t { font-size: clamp(80px, 27vw, 112px); line-height: 1; font-weight: 800; letter-spacing: -.03em; color: #9c9ca3; }
-.dim-s { display: inline-flex; align-items: center; justify-content: center; gap: 12px; max-width: 84%; margin-top: 12px; text-align: center; line-height: 1.45; }
-.dim-s.bad { font-size: var(--t-h); font-weight: 780; color: var(--ac); }
-.dim-s .dot { border-color: #7a3a0e; background: #7a3a0e; }
-#dim .lv { width: 200px; height: 8px; background: #161618; }
-#dim .lv i { background: #7a4a24; }
-#dim-ask { position: absolute; left: 24px; right: 24px; bottom: calc(56px + var(--safe-b)); display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; font-size: var(--t-s); color: var(--tx-2); opacity: 0; visibility: hidden; transition: opacity .2s; }
+#dim { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 55; background: #000; color: #a3a39e; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+#dim-in { position: absolute; left: 14px; right: 14px; top: 21%; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+#dim-t { align-self: stretch; font-size: clamp(80px, 28vw, 112px); line-height: 1; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; }
+#dim-l { font-size: var(--n-s); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
+.dim-s { display: inline-flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; font-size: var(--n-m); font-weight: 750; line-height: 1.3; letter-spacing: -.02em; text-wrap: balance; }
+.dim-s.bad { font-size: min(var(--t-xxl), 8vw); font-weight: 780; color: var(--ac); }
+.dim-s .dot { width: 20px; height: 20px; border-color: #a34a0c; background: #a34a0c; }
+#dim .lv { width: 200px; height: 8px; background: #161615; }
+#dim .lv i { background: #8a4210; }
+#dim-ask { position: absolute; left: var(--m); right: var(--m); bottom: calc(24px + var(--safe-b)); display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center; color: var(--tx-2); opacity: 0; visibility: hidden; transition: opacity .2s; }
 #dim.ask #dim-ask { opacity: 1; visibility: visible; }
-#dim-ask .btn { min-width: 240px; min-height: var(--tap-l); }
+#dim-ask b { display: block; color: var(--tx); }
+#dim-ask .btn { width: 100%; max-width: 400px; min-height: var(--tap-l); font-size: var(--t-l); }
 body.dimmed #toast-root { top: calc(12px + var(--safe-t)); bottom: auto; }
 /* 메모 */
-.memos { margin-top: 12px; }
-.memos li { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 8px 0; border-bottom: 1px solid var(--line); }
+#memos { grid-column: 1 / -1; }
+#memos:empty { display: none; }
+.memos li { display: flex; align-items: baseline; gap: 12px; min-height: var(--tap); padding: 12px 0; border-bottom: 1px solid var(--line); }
 .memos li:last-child { border-bottom: 0; }
 .memo-t { flex: none; font-size: var(--t-s); color: var(--tx-2); font-variant-numeric: tabular-nums; }
-.memo-x { flex: 1; min-width: 0; }
-.memos .link { flex: none; padding-left: 8px; }
+.memo-x { flex: 1; min-width: 0; font-weight: 600; }
+.memos .link { flex: none; justify-content: flex-end; min-width: 44px; margin: -10px 0; }
 /* 말로 기록하는 큰 단추 둘: 가로로 긴 것, 둥근 것 */
 .mic-btn { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 88px; margin-bottom: 20px; border-radius: var(--r); background: var(--ac); color: var(--on-ac); font-size: var(--t-l); font-weight: 780; }
-.mic-btn svg { width: 32px; height: 32px; }
+.mic-btn svg { flex: none; width: 32px; height: 32px; }
+.mic-btn small { display: block; margin-top: 2px; font-size: var(--t-m); font-weight: 600; text-align: left; color: inherit; }
 .mic-btn.on { background: var(--tx); animation: ring 1.4s ease-in-out infinite; }
+.mic-btn.again { min-height: var(--tap-l); background: var(--face); color: var(--tx); }   /* 벌써 말했다: 지금 누를 것은 아래의 “기록에 추가”다 */
+.voice-run { align-items: center; min-height: 88px; margin-bottom: 20px; font-size: var(--t-l); font-weight: 650; }
+.voice-got { margin: 12px 0 24px; }
+.voice-got .link { flex: none; justify-content: flex-end; min-width: 44px; }
+.mic-btn ~ .rec-err { margin-bottom: 20px; color: var(--tx); }
 .recap-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 148px; height: 148px; margin: 4px auto; border-radius: 50%; background: var(--face); color: var(--tx); font-size: var(--t-m); font-weight: 750; line-height: 1.3; text-align: center; }
 .recap-btn svg { width: 40px; height: 40px; }
 .recap-btn.on { background: var(--ac); color: var(--on-ac); animation: ring 1.4s ease-in-out infinite; }
 .recap-btn:disabled { background: var(--well); color: var(--tx-off); }
 .recap-t { min-height: 168px; }
-.count-line { margin-bottom: 8px; font-size: var(--t-l); font-weight: 650; }
-.count-line b { margin-right: 4px; font-size: 48px; font-weight: 830; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+@keyframes ring { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 0, .32); } }
+/* 오늘 운동 · 컨디션 */
+.lesson #entries .empty { padding: 16px 0 20px; }
+.lesson .seg + label.fld { margin: 8px 0 0; }
+.lesson .hint .link { padding: 14px 0; }
+/* 수업 화면에서 여는 창 */
+.count-line { margin-bottom: 12px; font-size: var(--t-far); font-weight: 700; line-height: 1.35; letter-spacing: -.02em; }   /* 혼자 세는 창이다: 떨어져서도 읽혀야 한다 */
+.count-line + .btn-col { margin-top: 24px; }
+.count-line b { margin: 0 2px 0 -.04em; font-size: var(--n-xl); font-weight: 830; line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.link.apart { display: flex; min-height: 48px; margin: 28px auto 0; color: var(--tx-2); }   /* 되돌릴 수 없는 것은 떨어뜨려 놓는다 */
+.ex-find { position: sticky; top: 0; z-index: 1; box-shadow: 0 0 0 16px var(--sheet); }   /* 밑으로 지나가는 이름을 그 둘레에서도 가린다 */
+#exlist h3 { margin: 24px 0 12px; }
+#exlist .row { min-height: 60px; padding: 10px 0; }
+.cam-f { flex: 1; min-width: 0; }
 
 /* ==================== 운동 한 가지(수업 중 · 검토) ==================== */
 #entries { border-top: 1px solid var(--rule); }
