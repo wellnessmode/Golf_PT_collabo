@@ -156,7 +156,7 @@ require('./lib').flow('l-finalize', '일지 확정 · 두 번 누름 · 늦은 �
 
   step('미리보기: 빠진 운동을 알리고 되돌아가게 한다');
   await open('v1'); await t.act('preview').click(); await page.waitForSelector('iframe.rp-frame');
-  ok(/확인하지 않은 운동 1개는 빠져 있습니다\. 맞음을 누르면 들어갑니다\./.test(await sheetOn()) && await inSheet('share').count() === 0, '빠진 운동 안내가 있고 보내기 단추는 없다', await sheetOn());
+  ok(/확인하지 않은 운동 1개는 빠져 있습니다\./.test(await sheetOn()) && await inSheet('share').count() === 0, '빠진 운동 안내가 있고 보내기 단추는 없다', await sheetOn());
   await tap('needBack'); await t.sleep(200);
   eq(await sheetOn(), '', '돌아가서 확인을 누르면 창이 닫힌다');
   await open('r1');

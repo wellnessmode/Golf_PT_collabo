@@ -4680,9 +4680,11 @@
   }
   // 회원에게 보일 이 수업의 내용. 확인을 기다리는 제안이 남은 초안이면 그 운동과 그 운동을 말하는 문장·계획을 뺀 모습으로 만든다(기록 자체는 그대로 둔다).
   function outPayload(s) { return M.reportPayload(s.status === 'done' ? s : finShape(U.clone(s))); }
+  // 회원 폰에서 보이는 너비 그대로 보이도록 창의 남은 곳을 여백 없이 모두 쓴다(pv)
   function previewSheet(url, shareAct, id, label, note) {
-    openSheet('preview', '리포트 미리보기', '<p class="sub">회원이 링크를 열면 보는 화면입니다.</p>' + (note ? '<p class="hint warn-t">' + esc(note) + '</p>' : '') + '<iframe class="rp-frame" title="리포트 미리보기" src="' + esc(url) + '"></iframe>',
-      '<button class="btn ghost" data-act="sheetClose">닫기</button><button class="btn primary" data-act="' + shareAct + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + (label || '회원에게 보내기') + '</button>', { full: true });
+    openSheet('preview', '리포트 미리보기', (note ? '<p class="hint warn-t">' + esc(note) + '</p>' : '') + '<iframe class="rp-frame" title="리포트 미리보기" src="' + esc(url) + '"></iframe>',
+      '<button class="btn primary" data-act="' + shareAct + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + (label || '회원에게 보내기') + '</button>', { full: true });
+    $('sheet-b').parentNode.classList.add('pv');
   }
   // 회원 전용 운동일지 주소를 쓰는 회원인지(3판 동의, 보기 예시 아님)
   function liveFor(m) { return !!(m && !m.sample && M.liveLogOk(m)); }
@@ -4700,8 +4702,8 @@
     // 아직 보낼 수 없는 초안이면(shareGate) 이유를 적고, 누를 수 없는 보내기 대신 할 일을 단추로 둔다
     var n = s.status === 'done' ? 0 : needEntries(s).length, url = await reportUrl(outPayload(s));
     if (curSession() !== s || sheetOpen) return;   // 만드는 사이에 다른 수업으로 넘어갔거나 다른 창이 떴다
-    if (s.aiState === 'wait' || s.aiState === 'run') previewSheet(url, 'sheetClose', '', '정리가 끝날 때까지 기다리기', 'AI 정리가 아직 끝나지 않아 지금까지의 내용만 보입니다.');
-    else if (n) previewSheet(url, 'needBack', '', '돌아가서 확인', '확인하지 않은 운동 ' + n + '개는 빠져 있습니다. 맞음을 누르면 들어갑니다.');
+    if (s.aiState === 'wait' || s.aiState === 'run') previewSheet(url, 'sheetClose', '', '정리가 끝날 때까지 기다리기', 'AI 정리 중입니다. 지금까지의 내용만 보입니다.');
+    else if (n) previewSheet(url, 'needBack', '', '돌아가서 확인', '확인하지 않은 운동 ' + n + '개는 빠져 있습니다.');
     else if (s.status !== 'done') previewSheet(url, 'prevFinal', '', '일지 확정');   // 확정하지 않은 일지는 보내지 않는다
     else previewSheet(url, 'share');
   };
@@ -4740,8 +4742,8 @@
       toast('운동일지 주소에 올리지 못해 이번 수업 링크로 보냅니다(' + (r.why || '오류') + ').', 'warn', 6000);
     } else if (s.status === 'done' && m.id && !m.sample && !ui.shareOnce) {
       // 1.7.0: 고정 주소를 못 쓰는 회원(새 동의서·녹음 동의 전)은 말없이 긴 링크로 보내지 않고 먼저 알린다
-      openSheet('shareask', '고정 운동일지 주소를 쓰려면', '<p class="sub">' + esc(m.name) + ' 회원은 새 동의서(녹음 동의 포함)를 아직 받지 않아 고정 주소를 만들 수 없습니다. 동의서를 받으면 한 번 보낸 주소가 수업마다 새 기록으로 바뀌고, 회원은 홈 화면에 추가해 두고 볼 수 있습니다. 지금은 이번 수업만 담긴 긴 링크로 보낼 수 있습니다.</p>',
-        '<button class="btn ghost" data-act="shareOnce">이번 수업 링크로 보내기</button><a class="btn primary" href="#/consent/' + esc(m.id) + '">동의서 받기</a>');
+      openSheet('shareask', '고정 운동일지 주소를 쓰려면', '<div class="gate"><p class="sub">고정 주소는 새 동의서(녹음 동의 포함)를 받은 뒤에 쓸 수 있습니다. 지금은 이번 수업만 담긴 링크로 보냅니다.</p>' +
+        '<div class="btn-col"><a class="btn primary" href="#/consent/' + esc(m.id) + '">동의서 받기</a><button class="btn ghost" data-act="shareOnce">이번 수업 링크로 보내기</button></div></div>');
       return;
     }
     ui.shareOnce = false;
