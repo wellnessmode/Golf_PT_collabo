@@ -387,6 +387,11 @@ test('말소리 없음 120초에 한 번, 깨짐은 60초에 한 번까지', asy
   W.amp = 1; await adv(2000); assert.strictEqual(x.count('clip'), 1); assert.strictEqual(x.Rec.levelInfo().clip, true); await adv(50000); assert.strictEqual(x.count('clip'), 1); await adv(15000); assert.strictEqual(x.count('clip'), 2);
   W.amp = 0.1; await adv(3000); assert.strictEqual(x.Rec.levelInfo().clip, false); await x.stop(); await x.clean();
   const y = scene({ amp: 0 }); await y.start(); await adv(150000); assert.deepStrictEqual([y.count('dead'), y.count('nospeech')], [1, 0]); W.amp = 0.005; await adv(100000); assert.strictEqual(y.count('nospeech'), 0); await adv(30000); assert.strictEqual(y.count('nospeech'), 1, '소리는 들어오는데 말이 없으면 그때부터 센다'); await y.stop(); await y.clean();
+  const z = scene({ amp: 0.005 }); await z.start(); await adv(125000); assert.strictEqual(z.count('nospeech'), 1); W.amp = 0; await adv(12000); assert.strictEqual(z.count('dead'), 1); W.amp = 0.005; await adv(100000); assert.strictEqual(z.count('nospeech'), 1); await adv(30000); assert.strictEqual(z.count('nospeech'), 2, '송신기를 껐다 켠 뒤에도 말소리가 없으면 다시 알린다'); await z.stop(); await z.clean();
+});
+test('무음인 채로 끊겼다 스스로 돌아왔다: 이어졌다고 알린 뒤에도 소리가 없으면 다시 알린다', async () => {
+  const x = scene({ amp: 0 }); await x.start(); await adv(12000); assert.strictEqual(x.count('dead'), 1); W.gumMode = 'NotReadableError'; W.tracks[0].mute(); await adv(12000); assert.strictEqual(x.count('needtap'), 1); W.tracks[0].unmute(); await adv(3000);
+  assert.deepStrictEqual([x.count('micback'), x.live(), x.count('dead'), x.Rec.levelInfo().dead], [1, 1, 1, false]); await adv(9000); assert.deepStrictEqual([x.count('dead'), x.Rec.levelInfo().dead], [2, true]); await x.stop(); await x.clean();
 });
 
 // ---------- 마이크 고르기 ----------

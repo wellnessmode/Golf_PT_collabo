@@ -350,7 +350,7 @@
       if (gap > 12000) { st.sndAt = Math.max(st.sndAt, n); st.judgeAt = 0; st.deadFrom = 0; }   // 듣지 못한 동안은 무음으로 세지 않는다
       if (cut !== st.cut) {
         if (cut) { if (!st.cut) st.cutAt = num(S.cutAt) || n; logAdd('cut', cut); if (clip && !clip.endT) clip.endT = st.cutAt; }
-        else { logAdd('back', Math.round((n - st.cutAt) / 1000) + 's'); st.backAt = n; st.deadFrom = 0; if (st.told) { st.told = false; alertApp('back'); } }
+        else { logAdd('back', Math.round((n - st.cutAt) / 1000) + 's'); st.backAt = n; st.deadFrom = 0; if (st.told || st.tap) st.deadOn = false; if (st.told) { st.told = false; alertApp('back'); } }   // 끊긴 동안 화면의 무음 경고는 다른 말로 바뀌었다: 이어져도 소리가 없으면 다시 알리게 처음부터 잰다
         st.cut = cut; ch = true; st.why = '';
         // 이 앱의 허용은 켜져 있는데 마이크를 쓰지 못한다: 배터리 사용이 제한돼 화면이 꺼지자 폰이 막았거나, 폰 전체의 마이크를 끈 것이다
         if (cut === 'perm') { st.infoAt = 0; R.info().then(function (x) { if (st.cut !== 'perm' || x.mic !== 'ok') return; st.why = x.bat === 'limited' ? 'bat' : 'sw'; st.tap = tapNow(now()); emit(); }, function () { }); }
@@ -388,7 +388,7 @@
       if (!vis) { st.judgeAt = 0; st.deadFrom = 0; return; }
       dt = st.judgeAt ? Math.min(2000, n - st.judgeAt) : K.POLL_MS; st.judgeAt = n;
       if (T.db(pk) < K.DEAD_DB) { if (!st.deadFrom) st.deadFrom = n; }
-      else { st.deadFrom = 0; if (st.deadOn) { st.deadOn = false; alertApp('sound'); emit(); } }
+      else { st.deadFrom = 0; if (st.deadOn) { st.deadOn = false; st.noSp = 0; st.noSpOn = false; alertApp('sound'); emit(); } }
       // 폰은 쉬지 않고 듣는다(real: 진짜 소리가 마지막으로 들어온 때). 둘 다 10초 동안 조용해야 소리가 끊긴 것이다
       lastReal = Math.max(num(S.real), st.backAt, st.sAt);
       if (st.deadFrom && n - st.deadFrom >= K.DEAD_MS && at - lastReal >= K.DEAD_MS && !st.deadOn) { st.deadOn = true; st.spWant = true; logAdd('dead', Math.round(T.db(pk)) + 'dB'); alertApp('dead'); emit(); }
@@ -433,7 +433,7 @@
       st.miss = chosen(w) && !(w && c ? w.id === c.id : w ? w.label === st.lab : st.pref.label && st.pref.label === st.lab);
       st.fell = st.miss && !(c ? c.ext : st.ext);
       if (tell) {
-        k = st.fell && !was ? 'fell' : missed && !st.miss ? 'micback' : st.ext && !wasExt ? 'extmic' : 'changed';
+        k = st.fell && !was ? 'fell' : missed && !st.miss ? 'micback' : st.ext && !wasExt ? 'extmic' : 'changed'; if (k === 'micback') { st.deadOn = false; st.deadFrom = 0; }
         st.late = hidden() && !st.ext && (k === 'fell' || k === 'changed') ? k : ''; alertApp(k);
       }
       emit();

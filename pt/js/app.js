@@ -83,7 +83,7 @@
   function toast(msg, kind, ms) {
     var r = $('toast-root'); if (!r) return;
     r.classList.toggle('up', typing());
-    r.innerHTML = '<div class="toast' + (kind ? ' ' + kind : '') + '" role="status">' + esc(msg) + '</div>';
+    r.innerHTML = '<div class="toast' + (kind ? ' ' + kind : '') + '" role="status">' + V.sen(esc(msg)) + '</div>';   // 글자 수에 밀려 문장 가운데에서 꺾이지 않게 문장마다 묶는다
     clearTimeout(toastT); toastT = setTimeout(function () { r.innerHTML = ''; }, ms || 2800);
   }
   function fail(e) { try { console.error(e); } catch (_) { } toast('문제가 생겼습니다: ' + ((e && e.message) || e), 'warn', 5000); }
@@ -603,7 +603,7 @@
   function lfView(p, n) { return n > 0 ? '전체 <b>' + (p.total + n) + '회</b> · 남은 <b>' + (p.remain + n) + '회</b>가 됩니다.' : p.total ? '지금은 전체 ' + p.total + '회입니다.' : '적은 횟수가 없습니다.'; }
   A.ledgerForm = function (el) {
     var id = el.getAttribute('data-id'), p = M.pack(id), m = M.member(id); if (!m) return;
-    if (crmTotal(m)) { toast('이 회원의 전체 등록 횟수는 CRM에서 가져옵니다. CRM에 등록하면 여기에도 바뀝니다.', 'warn', 5000); return; }
+    if (crmTotal(m)) { toast('이 회원의 전체 등록 횟수는 CRM에서 가져옵니다. CRM에 등록하면 여기에도 바뀝니다.', 'warn', 5000); crmPull(id, true); return; }   // 방금 CRM 에 등록하고 돌아왔을 수 있다: 바로 다시 읽는다
     openSheet('ledger', m.name + ' 등록 추가', '<div class="mf"><div class="pick">' + fld('더할 횟수', '<input id="lf-qty" type="text" inputmode="numeric" data-inp="chip" placeholder="예: 20">') + packChips([1, 10, 20, 30]) + '</div>' +
       '<p class="nf-view" id="lf-view" data-id="' + esc(id) + '" aria-live="polite">' + lfView(p, 0) + '</p>' +
       fld('내용', '<input id="lf-note" type="text" maxlength="60" placeholder="예: 재등록, 서비스 1회">') + '</div>',
@@ -622,7 +622,7 @@
 
   // 횟수 고치기: 이미 등록된 회원의 전체 등록 횟수와 진행한 회차를 맞는 수로 바꾼다(회원을 지우고 다시 만들지 않아도 된다).
   // 횟수를 한 번도 적지 않은 회원은 고칠 것이 없으므로 새 회원처럼 적기만 한다(이유를 묻지 않는다: V.countWord)
-  function crmTotal(m) { return !!(m && m.crmId && !m.sample && NG.CRM && NG.CRM.on() && M.pack(m.id).total > 0); }   // 전체 횟수를 CRM 에 맞추는 회원(아직 받아 오지 못했으면 손으로 적는다)
+  function crmTotal(m) { return !!(m && m.crmId && !m.sample && NG.CRM && NG.CRM.on() && !(m.crm && m.crm.err && m.crm.total == null) && M.pack(m.id).total > 0); }   // 전체 횟수를 CRM 에 맞추는 회원(아직 받아 오지 못했으면 손으로 적는다)
   function cfNum(id) { var v = val(id).replace(/\s*회$/, ''); return /^\d{1,5}$/.test(v) ? parseInt(v, 10) : NaN; }
   function cfVals(m) { return { t: val('nf-total') === '' ? 0 : cfNum('nf-total'), u: val('nf-used') === '' && !M.ledgerOf(m.id).length ? 0 : cfNum('nf-used') }; }
   function cfView(m) {
@@ -1579,8 +1579,8 @@
       delete lateN[sid]; lateDone(s);
     })();
   }
-  // AI 정리 칸이 지금 보는 곳의 위에 있는가, 아래에 있는가. 보이고 있으면 빈 글
-  function aiSide() { var c = $('ai-card'), r = c && c.getBoundingClientRect(); return !r ? '' : r.top < 0 ? '위쪽' : r.bottom > window.innerHeight ? '아래쪽' : ''; }
+  // “다시 정리”가 지금 보는 곳의 위에 있는가, 아래에 있는가. 보이고 있으면 빈 글
+  function aiSide() { var c = document.querySelector('#ai-st [data-act="reorganize"]') || $('ai-card'), r = c && c.getBoundingClientRect(); return !r ? '' : r.top < 0 ? '위쪽' : r.bottom > window.innerHeight ? '아래쪽' : ''; }
   // 마지막 구간까지 도착했다. 트레이너가 지난 정리 뒤에 손댄 것이 없고, 창도 글 치는 칸도 없으면 한 번만 저절로 다시 정리한다. 아니면 알림과 다시 정리 단추를 둔다.
   function lateDone(s) {
     if (s.status !== 'draft' || !s.aiLate || ui.orgBusy[s.id]) return;
@@ -1605,17 +1605,18 @@
     if (ui.recSid && !Rec.isOn() && Rec.error() && !ui.finishing) {
       // 끄지 않았는데 녹음이 멈춘 경우(마이크 끊김 등): 알리고, 화면을 다시 열 때 한 번 더 시도하게 둔다
       var ls = M.session(ui.recSid); ui.recSid = null; ui.recWarn = null;
-      if (ls && ls.status === 'live') { ui.recTried[ls.id] = false; toast(Rec.error(), 'warn', 7000); buzz(); if (cur.name === 'lesson' && cur.id === ls.id && topFree()) g.scrollTo(0, 0); }
+      if (ls && ls.status === 'live') { ui.recTried[ls.id] = false; toast(offNote = Rec.error(), 'warn', 7000); buzz(); offTop = ls.id; }
     }
+    if (offNote && Rec.isOn()) { var tr = $('toast-root'); if (tr && tr.textContent === offNote) toast('녹음이 다시 이어집니다.'); offNote = ''; }   // 스스로 다시 켜졌다: “녹음 켜기”를 누르라는 알림을 남기지 않는다
     if (calm('rec', onRecState)) return;
     if (ui.recSid && Rec.isOn()) holes(M.session(ui.recSid));
-    if (b && cur.name === 'lesson') { s = M.session(cur.id); if (s) { var ty = typing() ? document.activeElement : null, y0 = ty ? ty.getBoundingClientRect().top : 0; b.innerHTML = V.recBar(s); if ((b = $('heard'))) b.innerHTML = V.heardHtml(s); haltShow(s); if (ty && y0 < g.innerHeight && Math.abs(y0 = ty.getBoundingClientRect().top - y0) > 1) g.scrollBy(0, y0); } }
+    if (b && cur.name === 'lesson') { s = M.session(cur.id); if (s) { var ty = typing() ? document.activeElement : null, y0 = ty ? ty.getBoundingClientRect().top : 0; b.innerHTML = V.recBar(s); if ((b = $('heard'))) b.innerHTML = V.heardHtml(s); haltShow(s); if (offTop && (Rec.isOn() || offTop !== s.id)) offTop = ''; if (offTop && topFree()) { offTop = ''; g.scrollTo(0, 0); } if (ty && y0 < g.innerHeight && Math.abs(y0 = ty.getBoundingClientRect().top - y0) > 1) g.scrollBy(0, y0); } }
     if (cur.name === 'home' && (b = $('lesson-now'))) { s = M.live(); if (s) { b.outerHTML = V.lessonCard(s); U.fit($('lesson-now')); } }
     if (cur.name === 'home' && (b = $('q-wait'))) { s = V.queueCard(); if (b.innerHTML !== s) b.innerHTML = s; }
     if (cur.name === 'review') { s = M.session(cur.id); if (s && s.aiState === 'wait') aiCard(s); }
   }
   // 녹음이 멈춰 있으면 수업 화면 전체를 주황으로 바꾼다(app.css 의 .halted). s 가 없으면 끈다. 언제 멈춘 것인지는 V.halted 가 정한다
-  var haltOn = false, haltTop = false, haltAt = 0;
+  var haltOn = false, haltTop = false, haltAt = 0, offTop = '', offNote = '';   // offTop 녹음이 저절로 꺼져 맨 위로 올려야 하는 수업 · offNote 꺼졌다고 띄운 알림
   function haltShow(s) {
     var on = !!s && V.halted(s), m = document.querySelector('meta[name="theme-color"]');
     document.documentElement.classList.toggle('halted', on); document.body.classList.toggle('halted', on);
@@ -1752,12 +1753,13 @@
     needT = setInterval(function () {
       var still = !!(ui.recWarn && ui.recWarn.kind === 'needtap' && Rec.isOn() && (!has(Rec, 'needTap') || Rec.needTap()));
       if (!still) { clearInterval(needT); needT = null; if (ui.recWarn && ui.recWarn.kind === 'needtap') { ui.recWarn = null; onRecState(); } return; }
-      buzz(); if (!barSeen() && !$('lesson-now')) toast(recNote = tapMsg(), 'warn', 9000);   // 오늘 화면에서는 수업 칸이 말한다
+      buzz(); if (!barSeen() && !cardSeen()) toast(recNote = tapMsg(), 'warn', 9000);   // 오늘 화면에서는 수업 칸이 말한다
     }, 20000);
   }
   function tapMsg() { return '녹음이 멈췄습니다. ' + ($('recbar') && !sheetOpen ? '화면 맨 위에서' : '수업 화면에서') + ' 이어가세요.'; }   // 수업 화면에서 글을 적는 중이면 녹음 칸은 그 화면의 위에 있다
   // 녹음 칸의 머리(“녹음 중”과 그 밑의 경고)가 지금 보이는가. 아래로 내려 보던 중이면 칸이 있어도 보이지 않는다
   function barSeen() { var b = document.querySelector('#recbar .rec'), f = document.querySelector('.foot'), r = b && b.getBoundingClientRect(); return !!r && !sheetOpen && r.top > 0 && r.top < (f ? f.getBoundingClientRect().top : g.innerHeight) - 80; }
+  function cardSeen() { var b = document.querySelector('#lesson-now .lc-w'), r = b && b.getBoundingClientRect(); return !!r && !sheetOpen && r.top > 40 && r.bottom < g.innerHeight - 70; }   // 오늘 화면 수업 칸의 “녹음이 멈췄습니다”가 지금 보이는가
   function recAlert(kind) {
     var msg = '', alarm = true, rs = ui.recSid ? M.session(ui.recSid) : null;
     if (kind === 'fell' || kind === 'other' || kind === 'changed' || kind === 'micback' || kind === 'extmic') { if (rs) { noteMic(rs); M.touchSession(rs); } if (sheetOpen === 'mic') micList(); }
@@ -1836,7 +1838,7 @@
       if (!Rec.isOn()) clear = true;
       else if (w.kind === 'needtap') clear = has(Rec, 'needTap') && !Rec.needTap() && age > 2000;
       else if (w.kind === 'clip') clear = li ? (!li.clip && age > 8000) : age > 15000;
-      else if (w.kind === 'dead') clear = !!li && !li.dead && age > 3000;
+      else if (w.kind === 'dead') clear = !!li && !li.dead && li.db != null && age > 3000;   // 잴 수 없는 동안(꺼 둔 화면, 막 돌아온 때)은 소리가 돌아온 것이 아니다
       else if (w.kind === 'nospeech') clear = !!li && !!li.speech;
     } catch (e) { }
     if (clear) { ui.recWarn = null; onRecState(); }
@@ -2043,7 +2045,7 @@
     var bar = $('tm-bar'); if (bar) bar.style.width = Math.min(100, sec / tot * 100).toFixed(1) + '%';
     var card = $('timer-card'); if (card) card.classList.toggle('over', left < 0);
     var wh = $('wake-hint');
-    if (haltOn !== V.halted(s) || (haltTop && topFree()) || (wh && wh.hidden === !!ui.noWake)) onRecState();   // 녹음이 멈추거나 이어진 것을 따로 알려 오지 않았어도 1초 안에 화면을 맞춘다
+    if (haltOn !== V.halted(s) || ((haltTop || offTop) && topFree()) || (wh && wh.hidden === !!ui.noWake)) onRecState();   // 녹음이 멈추거나 이어진 것을 따로 알려 오지 않았어도 1초 안에 화면을 맞춘다
   }
   // 화면 어둡게: 폰의 화면을 끄면 녹음이 끊길 수 있어, 끄는 대신 까맣게 덮어 둔다. 화면은 켜져 있으니 녹음이 이어지고, 앱의 단추가 잘못 눌리지도 않는다(사파리의 단추까지 막지는 못한다). 한 번 누르면 단추가 나오고 그 단추를 눌러야 걷힌다.
   // 창이 뜨거나, 녹음이 멈추거나, 폰을 껐다 켜거나, 다른 화면으로 가면 저절로 걷힌다
@@ -4936,7 +4938,7 @@
   NG.recNames = recNames;
   function fixS(f) { return f ? M.session(f.sid) : null; }
   function fixE(f) { var s = fixS(f); return !s ? null : f.x ? f.e : entryOf(s, f.eid); }
-  function sus2e(x) { return Object.assign(heldRow(x), { id: 'sus', part: susPart(x), src: 'ai', ai: { q: x.q, seg: x.seg, said: x.said, guess: x.guess, alts: x.alts, miss: x.miss } }); }
+  function sus2e(x) { return Object.assign(heldRow(x), { id: 'sus', part: susPart(x), src: 'ai', fb: x.fb, note: x.note, ai: { q: x.q, seg: x.seg, said: x.said, guess: x.guess, alts: x.alts, miss: x.miss } }); }
   // 고칠 내용(d)을 얹은 카드의 모습. 이어서 한 말("한 세트 더")은 여기서부터 센다
   function fixOn(e, d) {
     var o = Object.assign({}, e);
@@ -5027,7 +5029,7 @@
     if (d.no) return '<p class="fix-l"><b class="on">' + esc(e.name) + '</b></p><p class="hint">' + V.dayW(s) + ' 하지 않은 운동으로 뺍니다.</p>';
     tw = d.name || f.x ? (s.entries || []).filter(function (x) { return x !== e && x.id !== e.id && L.nameKey(x.name) === L.nameKey(d.name || e.name); })[0] : null;
     return fixLine('이름', d.name || e.name, d.name ? e.name : '') + fixLine('기록', now || '무게·횟수 없음', d.sets && now !== was ? was || '없음' : '', !!now) +
-      (f.gate && !f.x && fbText(e) ? '<p class="fix-l fb"><i>피드백</i><span>' + esc(fbText(e)) + '</span></p>' : '') +
+      (f.gate && fbText(e) ? '<p class="fix-l fb"><i>피드백</i><span>' + esc(fbText(e)) + '</span></p>' : '') +
       (d.sets && !d.name && now === was && !f.ai ? '<p class="hint">지금 적힌 그대로입니다.</p>' : '') +
       (f.ai ? '<p class="fix-ai"><i class="spin"></i><span>AI가 말을 풀어 보는 중입니다.</span></p>' : '') +
       (tw ? '<p class="need-heard">' + esc(tw.name) + ' 카드가 이미 있습니다' + (needSets(tw) ? '(' + V.nums(needSets(tw)) + ')' : '') + '. 한 번 했으면 ' + (f.x ? '이 항목을' : '이 카드를') + ' 빼세요.</p>' : '') +

@@ -424,7 +424,7 @@
     if (st.fbuf && st.pdb < DEAD_DB) st.deadMs += dt;
     else {
       st.deadMs = 0; st.deadFix = false;
-      if (st.deadOn) { st.deadOn = false; if (st.on) { alertApp('sound'); emit(); } }
+      if (st.deadOn) { st.deadOn = false; st.noSpMs = 0; st.noSpOn = false; if (st.on) { alertApp('sound'); emit(); } }   // 송신기를 껐다 켠 것일 수 있다: 말소리 없음도 처음부터 센다
     }
     // 완전한 0 만 이어지면 소리 재는 쪽이 끊겼을 수도 있다: 알리기 전에 재는 연결을 한 번 새로 맺어 본다
     if (p.pk === 0 && st.deadMs >= ZERO_MS && st.deadMs < DEAD_MS && !st.deadFix) { st.deadFix = true; remeter(); return; }
@@ -491,6 +491,7 @@
     var had = st.rc.since;
     quiet = quiet || st.rc.told; st.rc.told = false;
     st.rc.since = 0; st.rc.soft = false; st.rc.need = false; st.rc.gest = false; st.rc.want = false; st.rc.okAt = now || Date.now();
+    if (had && st.deadOn) { st.deadOn = false; st.deadMs = 0; }   // 이어졌다고 알리면 화면의 무음 경고가 지워진다: 그래도 소리가 없으면 다시 알리게 처음부터 잰다
     if (had && !quiet) { alertApp('micback'); emit(); }
     if (!st.extDone && !st.pref.id && !st.pref.label) autoExt();
   }

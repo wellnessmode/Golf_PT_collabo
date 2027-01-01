@@ -546,7 +546,7 @@ def cutcase(name, why, make, undo, hold, alert_text, slow=6):
     if why == 'call': fact(name + ': 통화하는 동안의 알림에 폰이 한 일(때, 번호, 진동, 소리, 약하게, 까닭)', r)
     else: strong(name + ': 제 세기로 진동과 소리', r, n[0], r and r[0][2] and r[0][3] and not r[0][4])
     on = notes('rec'); check(name + ': 늘 떠 있는 표시', on and on[0]['title'] == '녹음 멈춤', [x['title'] for x in on])
-    time.sleep(max(0, hold - (phone_ms() - a) / 1000)); m = rec(); c = phone_ms(); undo()
+    time.sleep(max(0, hold - (phone_ms() - a) / 1000)); m = rec(); c = phone_ms(); u = undo(); c = u if isinstance(u, int) else c   # undo 가 때를 주면 그때부터 잰다
     s2 = until(lambda: (lambda x: x if x['cut'] == '' and len(x['marks']) > len(s0['marks']) else None)(rec()), 30, 0.2)
     if not check(name + ': 저절로 이어짐', s2 and s2['on'], '푼 때부터 %.1f초 만에' % (((s2 or {'marks': [{'t': c}]})['marks'][-1]['t'] - c) / 1000)): return
     k = s2['marks'][-1]; prev = s2['marks'][-2]; gap = k['t'] - (prev['t'] + (k['o'] - prev['o']) / 16)
@@ -578,7 +578,13 @@ def cut_call():
     """울리는 동안은 이어지고, 받으면 끊기고, 끝나면 이어진다"""
     emu('gsm', 'call', '01000000000'); time.sleep(5); s = rec(); check('전화가 울리는 동안은 이어짐', s['cut'] == '', sh('dumpsys audio | grep -i -m3 " mode"').replace('\n', ' / ')[:200])
     shot('5-call')
-    cutcase('통화', 'call', lambda: emu('gsm', 'accept', '01000000000'), lambda: emu('gsm', 'cancel', '01000000000'), 25, '통화가 끝나면 이어서 녹음합니다. 이어지지 않으면 앱을 여세요.')
+    mode = lambda: (re.findall(r'Actual mode = (\w+)', sh('dumpsys audio')) or [''])[0]
+    def bye():
+        """끊으라고 한 뒤에도 흉내 폰은 한동안 통화 중이다(2~7초). 이어지는 데 걸린 시간은 폰이 통화를 다 정리한 때부터 잰다"""
+        a = phone_ms(); emu('gsm', 'cancel', '01000000000')
+        if not mode(): return a
+        until(lambda: 'IN_CALL' not in mode(), 15, 0.1); c = phone_ms(); fact('통화: 폰이 통화를 정리하는 데 걸린 시간', '%.1f초' % ((c - a) / 1000)); return c
+    cutcase('통화', 'call', lambda: emu('gsm', 'accept', '01000000000'), bye, 25, '통화가 끝나면 이어서 녹음합니다. 이어지지 않으면 앱을 여세요.')
     time.sleep(2); home()
 
 def cut_rival():

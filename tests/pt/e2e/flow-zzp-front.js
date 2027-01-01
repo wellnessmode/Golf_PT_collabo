@@ -19,7 +19,7 @@ require('./lib').flow('zzp-front', '먼저 보여야 하는 것이 보인다', {
     conf('fail', { aiState: 'fail', aiErr: '인터넷 연결을 확인해 주세요.', entries: [need('fail', '스쿼트', [[20, 12]])], ai2: ai2({ suspects: [sus('랫풀다운', '확실하지 않음')] }) }),
     conf('not', { entries: [row('not', '스쿼트', '하체', [[20, 12]])], ai2: ai2({ suspects: [sus('랫풀다운', '다음에 하겠다고 한 운동')] }) }),
     conf('may', { entries: [row('may', '스쿼트', '하체', [[20, 12]])], ai2: ai2({ suspects: [sus('랫풀다운', '확실하지 않음')] }) }),
-    conf('noq', { entries: [row('noq', '스쿼트', '하체', [[20, 12]])], ai2: ai2({ suspects: [Object.assign(sus('랫풀다운', '원문에서 근거를 찾지 못함'), { q: '', seg: -1, miss: [{ k: 'w', v: 30 }, { k: 'r', v: 15 }] })] }) }),
+    conf('noq', { entries: [row('noq', '스쿼트', '하체', [[20, 12]])], ai2: ai2({ suspects: [Object.assign(sus('랫풀다운', '원문에서 근거를 찾지 못함'), { q: '', seg: -1, miss: [{ k: 'w', v: 30 }, { k: 'r', v: 15 }], fb: FB, note: '손목을 곧게 폅니다.' })] }) }),
     Object.assign(conf('hand', { entries: [row('hand', '레그 컬', '하체', [[20, 12]]), (() => { const e = row('hand', '런지', '하체', [[null, 10]], { src: 'manual', touched: false }); e.sets.forEach((x) => { x.done = false; }); return e; })()] }), { startAt: now - 2 * D.DAY, endAt: now - 2 * D.DAY + 50 * 60000 }),
     conf('all', { summary: Array.from({ length: 40 }, () => '앉는 깊이가 깊어졌고 호흡이 고르게 이어졌습니다.').join(' '), entries: [need('all', '스쿼트', [[20, 12]], { fb: FB }), lunge('all', { fb: { w: '', f: '상체를 세우고 천천히 내려갑니다.', c: [] } })] }),
     conf('best', { entries: [need('best', '스쿼트', [[20, 12], [20, 12], [20, 12]], { fb: FB }), lunge('best', { fb: { w: '', f: '상체를 세우고 천천히 내려갑니다.', c: [] } })] }),
@@ -56,6 +56,7 @@ require('./lib').flow('zzp-front', '먼저 보여야 하는 것이 보인다', {
   await page.evaluate(([q, y1]) => { document.querySelector('#app').style.padding = '900px 0'; const r = document.querySelector(q).getBoundingClientRect(); window.scrollBy(0, r.top + r.height / 2 - y1); }, [LINK, sb[1]]); eq(await page.evaluate(([x, y1]) => !!document.elementFromPoint(x, y1).closest('a[href]'), sb), true, '저장 단추 자리에 줄이 있다');
   await openLf(); await t.sheet(/더할 횟수/); await page.fill('#lf-qty', '1'); await t.sleep(500); await page.mouse.click(sb[0], sb[1]); await t.sleep(120); await page.mouse.click(sb[0], sb[1]); await t.sleep(700);
   eq(await page.evaluate(() => [location.hash, window.NG.M.pack('m_a').total]), ['#/member/m_a', 41], '한 번 저장되고 그 자리에 있다'); await page.mouse.click(sb[0], sb[1]); await t.wait(() => location.hash !== '#/member/m_a', null, 3000, '따로 누르면 열린다'); await page.evaluate(() => { document.querySelector('#app').style.padding = ''; });
+  await page.evaluate(() => { const R = window.NG.Rec, go = R.start; R.start = (o) => go.call(R, Object.assign({}, o, { onAlert() { } })); });   // 흉내 마이크는 소리를 계속 내어 경고를 바꾸거나 거둔다: 여기서 경고는 시험이 내는 것만 받는다
   await t.go('#/member/m_end'); await t.startLesson('m_end'); const sid = await page.evaluate(() => window.NG.M.live().id);
 
   step('수업 중: 낮은 첫 화면에도 주의사항이 보이고, 마이크 줄은 그 아래다');
@@ -79,11 +80,10 @@ require('./lib').flow('zzp-front', '먼저 보여야 하는 것이 보인다', {
   step('글을 적는 중에 녹음이 멈췄다: 적던 칸은 그 자리에 있고, 알림은 키보드에 가리지 않게 위에 뜬다');
   await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });   // 아이폰 사파리에는 보던 자리를 스스로 붙잡아 주는 기능이 없다
   const PAIN = '#app [data-inp="sfield"][data-f="pain"]'; await page.locator(PAIN).click(); const y0 = (await y(PAIN))[0];
-  await page.evaluate(() => { const R = window.NG.Rec; window.__nt = R.needTap; R.needTap = () => true; window.NG._t.recAlert('needtap');
-    const w = window.NG.ui.recWarn; window.__keep = window.__si(() => { window.NG.ui.recWarn = w; }, 50); }); await t.sleep(100);   // 흉내 마이크는 소리를 계속 내므로(깨짐 경고) 멈춘 것을 붙들어 둔다
+  await page.evaluate(() => { const R = window.NG.Rec; window.__nt = R.needTap; R.needTap = () => true; window.NG._t.recAlert('needtap'); }); await t.sleep(100);
   ok(Math.abs((await y(PAIN))[0] - y0) <= 2, '칸이 튀지 않는다', [y0, await y(PAIN)]); eq(await page.evaluate((q) => document.activeElement === document.querySelector(q), PAIN), true); ok(/녹음이 멈췄습니다/.test(await toast()) && (await y('#toast-root'))[0] < 100, '위에 뜬 알림', [await toast(), await y('#toast-root')]); await page.screenshot({ path: t.out + '/5-typing.png' }); ok(/화면 맨 위에서 이어가세요/.test(await toast()), '이미 수업 화면이다', await toast());
   { const up = (await y('#toast-root'))[0]; await page.evaluate(() => { Object.defineProperty(window.visualViewport, 'offsetTop', { configurable: true, get: () => 98 }); window.visualViewport.dispatchEvent(new Event('scroll')); }); eq((await y('#toast-root'))[0] - up, 98, '자판이 올라와 화면이 밀리면 밀린 만큼 내려 붙인다'); await page.evaluate(() => { delete window.visualViewport.offsetTop; window.visualViewport.dispatchEvent(new Event('scroll')); }); eq((await y('#toast-root'))[0], up); }
-  await page.evaluate(() => { document.getElementById('toast-root').innerHTML = ''; }); await t.wait(() => /녹음이 멈췄습니다/.test(document.querySelector('#toast-root').textContent), null, 4000, '알림이 사라진 뒤에도 20초마다 글까지 다시 보인다'); await page.evaluate(() => { window.setInterval = window.__si; clearInterval(window.__keep); });
+  await page.evaluate(() => { document.getElementById('toast-root').innerHTML = ''; }); await t.wait(() => /녹음이 멈췄습니다/.test(document.querySelector('#toast-root').textContent), null, 4000, '알림이 사라진 뒤에도 20초마다 글까지 다시 보인다'); await page.evaluate(() => { window.setInterval = window.__si; });
   await page.evaluate(() => document.activeElement.blur()); await t.wait(() => window.scrollY === 0 && document.body.classList.contains('halted'), null, 4000, '다 적으면 멈춘 것을 먼저 보인다'); await t.wait(() => !document.querySelector('#toast-root .toast'), null, 3000, '화면이 크게 말하면 알림 줄은 거둔다');
   await page.evaluate(() => { window.NG.Rec.needTap = window.__nt; window.NG._t.recAlert('speech'); }); await t.wait(() => !document.body.classList.contains('halted'), null, 4000, '이어짐');
 
@@ -96,7 +96,12 @@ require('./lib').flow('zzp-front', '먼저 보여야 하는 것이 보인다', {
   eq(await page.evaluate(async () => { const N = window.NG, on = { getAttribute: () => 'on' }, out = []; navigator.mediaDevices.getUserMedia = window.__gum; N.ui.finishing = true; await N.A.recToggle(on); out.push(N.Rec.isOn()); N.ui.finishing = false; await N.A.recToggle(on); out.push(N.Rec.isOn()); return out; }), [false, true], '끝내는 중에는 켜지지 않고, 아니면 켜진다'); await page.evaluate(() => { document.getElementById('toast-root').innerHTML = ''; });
 
   step('오늘 화면의 수업 칸도 소리가 안 들어오면 “녹음 중”이라고 하지 않는다');
-  await t.go('#/'); const card = () => t.text('#lesson-now'); ok(/녹음 중/.test(await card()), '평소', await card()); await warn('dead'); ok(/소리 없음/.test(await card()) && !/녹음 중/.test(await card()), '소리 없음', await card()); await t.shot('5-home-dead'); await warn('speech'); ok(/녹음 중/.test(await card()), '돌아왔다', await card());
+  await t.go('#/'); const card = (k) => page.evaluate((x) => { if (x) window.NG._t.recAlert(x); return document.querySelector('#lesson-now').innerText; }, k || '');   // 흉내 마이크가 내는 다른 알림이 끼어들기 전에 읽는다
+  { const c = [await card('speech'), await card('dead'), await card('speech')]; eq(c.map((x) => [/녹음 중/.test(x), /소리 없음/.test(x)]), [[true, false], [false, true], [true, false]], '평소 → 소리가 안 들어올 때 → 돌아왔을 때'); }
+  // 녹음이 멈췄다: 수업 칸이 보이면 그 칸이 말하고, 내려 보던 중이면 되풀이 알림(20초마다, 여기서는 1.2초)이 글로 말한다
+  await page.evaluate(() => { const si = window.setInterval, R = window.NG.Rec, r = document.querySelector('#toast-root'); window.__si = si; window.setInterval = (f, ms) => si(f, ms === 20000 ? 1200 : ms); window.__nt = R.needTap; R.needTap = () => true; window.NG._t.recAlert('needtap'); window.setInterval = si; r.innerHTML = ''; window.scrollTo(0, 0); });
+  await t.sleep(2700); eq([await toast(), /녹음이 멈췄습니다/.test(await card())], ['', true], '칸이 보이면 알림을 겹치지 않는다'); await page.evaluate(() => window.scrollTo(0, 99999)); await t.wait(() => /녹음이 멈췄습니다/.test(document.querySelector('#toast-root').textContent), null, 3000, '칸이 보이지 않으면 글로 알린다');
+  await page.evaluate(() => { window.NG.Rec.needTap = window.__nt; window.NG._t.recAlert('speech'); window.scrollTo(0, 0); }); await t.wait(() => !document.querySelector('#toast-root .toast') && /녹음 중/.test(document.querySelector('#lesson-now').textContent), null, 4000, '이어지면 거둔다');
 
   step('오늘 화면: 100분이 넘어도 시계가 칸 밖으로 나가지 않는다');
   await page.setViewportSize({ width: 360, height: 640 }); await page.evaluate((id) => { const s = window.NG.M.session(id); s.startAt = Date.now() - 100 * 60000 + 2500; s.extraMin = 65; }, sid); await t.go('#/');
@@ -113,11 +118,13 @@ require('./lib').flow('zzp-front', '먼저 보여야 하는 것이 보인다', {
   await open('hand'); eq(await fin() === ORANGE, false, '완료 표시가 없는 운동이 있으면 누를 때 묻는다'); await t.act('finalize').click(); await t.sheet(/완료 표시가 없는 운동 1개/); ok(/그날 한 운동입니까\?/.test(await t.text('#sheet-root')), '지난 날의 일지에서도 맞는 물음', await t.text('#sheet-root')); await t.closeSheet(); await t.sleep(500);
 
   step('근거 글이 없는 항목은 확정 창에서 찾지 못한 숫자를 보인다');
-  await open('noq'); await t.act('finalize').click(); await t.sheet(/확신하지 못한 운동 1개/); eq(await t.text('#sheet-root .need-miss'), '받아쓴 글에서 찾지 못한 숫자: 30kg, 15회'); await t.shot('8-noq'); await t.closeSheet(); await t.sleep(500);
+  await open('noq'); await t.act('finalize').click(); await t.sheet(/확신하지 못한 운동 1개/); eq(await t.text('#sheet-root .need-miss'), '받아쓴 글에서 찾지 못한 숫자: 30kg, 15회'); await t.shot('8-noq');
+  await t.act('finFix').click(); await t.sheet(/운동 고치기/); ok(/피드백.*깊어졌습니다.*모이지 않게.*발끝 방향.*메모: 손목을 곧게/.test(await t.text('#sheet-b')), '고쳐서 넣으면 함께 나갈 피드백', await t.text('#sheet-b')); await t.shot('8-noq-fix'); await t.act('fixStop').click(); await t.sheet(/확신하지 못한 운동 1개/); await t.closeSheet(); await t.sleep(500);
 
   step('늦게 온 글의 알림은 “다시 정리”가 있는 쪽을 말한다');
   const late = () => page.evaluate(() => { const s = window.NG.M.session('may'); s.aiLate = true; s.aiSg = 'x'; document.getElementById('toast-root').innerHTML = ''; window.NG._t.lateDone(s); return document.getElementById('toast-root').textContent; }), put = (k) => page.evaluate((v) => { const a = document.getElementById('ai-card'); document.querySelector('#app').style.paddingBottom = '900px'; window.scrollTo(0, 0); if (v) { const s = document.createElement('div'); s.id = 'gap'; s.style.height = '900px'; a.parentNode.insertBefore(s, a); } else { const g = document.getElementById('gap'); if (g) g.remove(); window.scrollTo(0, 99999); } }, k);
   await open('may'); await put(true); ok(/바뀌었습니다\. 아래쪽 “다시 정리”를 누르면/.test(await late()), '아래에 있다', await late()); await put(false); ok(/바뀌었습니다\. 위쪽 “다시 정리”를 누르면/.test(await late()), '위에 있다', await late()); await page.evaluate(() => document.getElementById('ai-card').scrollIntoView({ block: 'center' })); ok(/바뀌었습니다\. “다시 정리”를 누르면/.test(await late()), '보인다', await late());
+  await page.evaluate(() => { const s = window.NG.M.session('may'); s.aiLate = true; window.NG.render(true); document.querySelector('#ai-st [data-act="reorganize"]').scrollIntoView({ block: 'start' }); document.getElementById('ai-card').style.minHeight = '1600px'; }); ok(/바뀌었습니다\. “다시 정리”를 누르면/.test(await late()), '칸이 길어도 단추가 보이면 쪽을 말하지 않는다', await late());
 
   step('답하지 않은 첫 카드의 “맞음”만 주황이고, 지난번과 최고 기록은 펴지 않아도 보인다');
   await open('best'); eq(await page.evaluate((c) => [...document.querySelectorAll('.ex.need .need-btns .btn.big')].map((b) => getComputedStyle(b).backgroundColor === c), ORANGE), [true, false]); ok(/지난번.*15kg/.test(await t.text('.ex.need[data-e="best_스쿼트"] > .ex-prev')), '카드의 지난번'); eq(await seen('.ex.need > .ex-prev'), 1);
