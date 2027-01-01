@@ -50,7 +50,7 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
 
   step('연결 상태: 받아쓰는 차례와, 새 동의가 있어야 하는 엔진');
   eq(await caps(), [2, ['mai', 'scribe', 'large', 'turbo']], '서버가 알린 차례'); await t.fastSegments();
-  eq(await card(), { row: 'Microsoft MAI → ElevenLabs → Groq', dot: 'dot good', notes: ['Microsoft MAI와 ElevenLabs는 새 동의서(5판부터)에 서명한 회원의 수업에 씁니다. 그보다 앞선 동의서에 서명한 회원의 수업은 Groq 엔진으로 받아씁니다.'] }, '받아쓰기 엔진 줄과 안내');
+  eq(await card(), { row: 'Microsoft MAI → ElevenLabs → Groq', dot: 'dot good', notes: ['예전 동의서에 서명한 회원은 Groq 엔진으로 받아씁니다.'] }, '받아쓰기 엔진 줄과 안내');
   await t.shot('1-card');
 
   step('4판 회원: 한 번 묻고, 받지 않으면 지금까지의 엔진으로');

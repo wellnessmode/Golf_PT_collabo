@@ -56,6 +56,7 @@ require('./lib').flow('zs-own-file', '파일로 돌아온 이 폰의 수업', { 
   await fresh({ ledger: led.concat([used]), sessions: [mine] }); await merge(wrap(theirs)); eq(await after(), want, '녹음한 폰에서 합쳤다'); await t.go('#/review/s_x'); ok(/다시 정리/.test(await t.text('#app')), '정리에 들어가지 않은 글이 있다고 알리고 다시 정리를 권한다'); await t.reload(); eq(await after(), want, '앱을 다시 열어도 그대로다');
   ok(/더할 것이 없습니다/.test(await merge(wrap(theirs))), '같은 파일을 한 번 더 합쳐도 바뀌지 않는다'); eq(await after(), want, '그대로다');
   await fresh({ sessions: [theirs] }); const say = await merge(wrap(mine, led.concat([used]))); ok(/받아쓴 글: 이 기기에 없던 2구간 더함/.test(say) && /횟수 기록: 새로 1건/.test(say), '고친 폰에서 합쳤다: 더하는 것을 먼저 보여 준다', say); eq(await after(), want, '결과가 같다'); ok(/더할 것이 없습니다/.test(await merge(wrap(mine, led.concat([used])))), '한 번 더 합쳐도 바뀌지 않는다');
+  await fresh({ ledger: led.concat([used]), sessions: [Object.assign({}, mine, { sttOk: 3, sttCut: 1 })] }); const mark = await merge(wrap(mine, led.concat([used]))); ok(/수업 확인과 녹음 표시: 1건 맞춤/.test(mark), '구간을 센 수만 맞출 때도 무엇이 바뀌는지 먼저 말한다', mark); eq([(await t.s('s_x')).sttOk, (await t.s('s_x')).sttCut || 0], [4, 0], '녹음한 폰의 수를 따른다');
 
   step('이 폰에서 확인을 취소한 뒤에 확인된 옛 사본을 합쳤다: 취소가 남는다'); await fresh({ ledger: led.concat([used]), sessions: [mine] }); await t.go('#/review/s_x'); await page.evaluate(() => { const M = window.NG.M; M.unconfirm(M.session('s_x')); M.flush(); }); await t.sleep(300); await merge(wrap(mine, led.concat([used]))); s = await t.s('s_x'); eq([!!s.confirm, await uses(), s.unAt > T3], [false, 0, true], '확인도 차감도 되살아나지 않는다');
 });

@@ -61,6 +61,6 @@ require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.r
 
   step('선생님 계정: 이 화면도, 설정의 칸도 없다. 도움말은 계정에 맞게 나온다');
   await t.go('#/counts'); ok(/대표님 계정에서만 볼 수 있는 화면입니다/.test(await t.see('#app')) && await t.page.locator('[data-act="cntLock"]').count() === 0); await t.go('#/settings'); eq(await t.page.locator('#cnt-card').evaluate((x) => x.hidden), true);
-  await t.go('#/help'); ok(/횟수를 고치려면 대표님 승인이 필요합니다/.test(await t.see('#app')) && /저장 서버에 올라가는 것: 운동일지 주소를 보낸 회원의.*횟수를 고치거나 되돌린 기록\(.*일지 확인 기록\(6판 동의서에.*선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름\(어느 회원의 수업인지는 적지 않음\)\./.test(await t.see('#app'))); await boss.go('#/help'); ok(/요청은 대표님의 첫 화면과 설정 → 횟수 관리에 나옵니다/.test(await boss.see('#app')));
+  await t.go('#/help'); ok(/횟수를 고치려면 대표님 승인이 필요합니다/.test(await t.see('#app')) && /저장 서버에 올라가는 것: 운동일지 주소를 보낸 회원의.*횟수를 고치거나 되돌린 기록\(.*일지 확인 기록\(6판 동의서에.*선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름\(어느 회원의 수업인지는 적지 않음\)\./.test(await t.see('#app'))); await boss.go('#/help'); ok(/요청은 오늘 화면과 설정 → “횟수 관리 열기”에 나옵니다/.test(await boss.see('#app')));
   void hide;
 });

@@ -138,8 +138,10 @@
     if (ui.finO) { ui.finO = null; setTimeout(autoSweep, 50); }   // 확정을 그만두었으면 미뤄 둔 자동 확인을 다시 본다
   }
   A.sheetClose = function () { closeSheet(); };
+  // text 가 목록이면 한 줄에 하나씩 적는다(빈 것은 뺀다). 그때 "!"로 시작하는 줄은 사라지거나 되돌릴 수 없는 일이고, 줄을 바꾼 뒤의 글은 그러지 않게 하는 길이다
   function confirmSheet(title, text, okLabel, onOk, danger) {
-    openSheet('confirm', title, '<p class="sub">' + esc(text) + '</p>', '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-act="confirmOk">' + esc(okLabel) + '</button>');
+    var line = function (c, x) { x = x.split('\n'); return '<p class="' + c + '">' + esc(x[0]) + (x[1] ? ' <span>' + esc(x[1]) + '</span>' : '') + '</p>'; };
+    openSheet('confirm', title, Array.isArray(text) ? text.filter(Boolean).map(function (x) { return x.charAt(0) === '!' ? line('no-undo', x.slice(1)) : line('sub', x); }).join('') : '<p class="sub">' + esc(text) + '</p>', '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-act="confirmOk">' + esc(okLabel) + '</button>');
     ui.onOk = onOk;
   }
   A.confirmOk = function () { var f = ui.onOk; closeSheet(); if (f) return f(); };
@@ -404,13 +406,13 @@
   A.resetSheet = function () {
     var others = NG.Auth.USERS.filter(function (u) { return u !== NG.Auth.user(); });
     openSheet('pwreset', '선생님 비밀번호 초기화',
-      '<p class="sub">비밀번호를 잊은 선생님을 고르세요. 그 선생님은 다음 로그인 때 비밀번호를 새로 정하고, 다른 폰에 로그인해 둔 것은 풀립니다. 폰에 저장된 회원·수업 자료는 그대로입니다.</p>' +
-      '<div class="btn-row">' + others.map(function (u) { return '<button class="btn tonal" data-act="resetOne" data-v="' + esc(u) + '">' + esc(u) + '</button>'; }).join('') + '</div>',
+      '<p class="sub">비밀번호를 잊은 선생님을 고르세요. 회원과 수업 자료는 그대로입니다.</p>' +
+      '<div class="rows">' + others.map(function (u) { return '<button class="row nx" data-act="resetOne" data-v="' + esc(u) + '"><span class="row-main"><span class="row-t">' + esc(u) + '</span></span></button>'; }).join('') + '</div>',
       '<button class="btn ghost" data-act="sheetClose">닫기</button>');
   };
   A.resetOne = function (el) {
     var t = el.getAttribute('data-v') || '';
-    confirmSheet(t + ' 선생님 초기화', t + ' 선생님은 다음 로그인 때 비밀번호를 새로 정합니다.', '초기화', async function () {
+    confirmSheet(t + ' 선생님 초기화', '다음 로그인 때 비밀번호를 새로 정합니다. 다른 폰의 로그인은 풀립니다.', '초기화', async function () {
       var r = await NG.Auth.reset(t);
       toast(r.ok ? t + ' 선생님 계정을 초기화했습니다.' : r.why, r.ok ? '' : 'warn', 5000);
     });
@@ -419,17 +421,17 @@
   var APP_LABEL = { golf: '피티앤골프 앱', pt: 'PT 앱 수업 정리', 'pt-mid': 'PT 앱 수업 중간 정리', 'pt-fix': 'PT 앱 말로 고치기', 'pt-plan': 'PT 앱 다음 수업 계획', 'pt-period': 'PT 앱 기간 리포트', 'pt-words': 'PT 앱 운동 이름 고르기', check: '연결 확인' };
   function usd(inT, outT) { return (inT / 1e6) * 1 + (outT / 1e6) * 5; }
   function nf(n) { return Math.round(n).toLocaleString('ko-KR'); }
-  function usageTable(map, label) {
-    var keys = Object.keys(map); if (!keys.length) return '<p class="empty">기록이 없습니다.</p>';
-    keys.sort(function (a, b) { return (map[b].in || 0) - (map[a].in || 0); });
-    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + label + '</th><th>호출</th><th>입력</th><th>출력</th><th>1회 평균</th><th>추정 $</th></tr></thead><tbody>' +
-      keys.map(function (k) {
-        var v = map[k], n = v.n || 0, i = (v.in || 0) + (v.cr || 0) + (v.cw || 0), o = v.out || 0;
-        return '<tr><td>' + esc(APP_LABEL[k] || k) + '</td><td>' + nf(n) + '</td><td>' + nf(i) + '</td><td>' + nf(o) + '</td><td>' + (n ? nf(i / n) + ' / ' + nf(o / n) : '-') + '</td><td>' + (Number(v.usd) || 0).toFixed(2) + (v.est ? '*' : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
+  // 많이 쓴 것부터 한 줄씩: 이름, 몇 번, 얼마. 토큰 수는 접어 둔다
+  function useRows(map, tok) {
+    var keys = Object.keys(map).sort(function (a, b) { return map[b].usd - map[a].usd || map[b].in - map[a].in; }); if (!keys.length) return '<p class="empty">기록이 없습니다.</p>';
+    return '<div class="rows">' + keys.map(function (k) {
+      var v = map[k], n = v.n || 0, i = (v.in || 0) + (v.cr || 0) + (v.cw || 0), o = v.out || 0;
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(APP_LABEL[k] || k) + '</span><span class="row-s">' + (tok ? '입력 ' + nf(i) + ' · 출력 ' + nf(o) + '</span>' + (n ? '<span class="row-s">한 번에 입력 ' + nf(i / n) + ' · 출력 ' + nf(o / n) + '</span>' : '') : nf(n) + '회</span>') + '</span>' +
+        (tok ? '' : '<span class="row-r use-n">$' + v.usd.toFixed(2) + (v.est ? '*' : '') + '</span>') + '</div>';
+    }).join('') + '</div>';
   }
   A.usageSheet = async function () {
-    openSheet('usage', 'AI 사용량', '<p class="sub">불러오는 중입니다.</p>', '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
+    openSheet('usage', 'AI 사용량', '<p class="sub">불러오는 중입니다.</p>', '<button class="btn ghost" data-act="sheetClose">닫기</button>', { full: true });
     var j;
     try { j = await NG.Auth.usage(); } catch (e) { if (sheetOpen === 'usage') $('sheet-b').innerHTML = '<p class="sub">' + esc((e && e.message) || '불러오지 못했습니다.') + '</p>'; return; }
     if (sheetOpen !== 'usage') return;
@@ -445,11 +447,13 @@
     }
     days.forEach(function (d) { add(apps, d.apps); add(users, d.users); });
     var first = days.length ? days[days.length - 1].day : '';
+    var sum = 0, est = false; Object.keys(apps).forEach(function (k) { sum += apps[k].usd; est = est || apps[k].est; });
     $('sheet-b').innerHTML =
-      '<p class="sub">저장 서버가 기록한 실제 값입니다. ' + (first ? esc(first) + '부터 ' : '') + '최근 31일, 한국 날짜 기준. 서버를 업데이트한 날부터 기록됩니다.</p>' +
-      '<h3 class="sec-t">앱별</h3>' + usageTable(apps, '앱') +
-      '<h3 class="sec-t">PT 앱 선생님별</h3>' + usageTable(users, '이름') +
-      '<p class="hint">입력·출력은 토큰 수입니다. 1회 평균은 입력 / 출력. 추정 $는 저장 서버가 호출마다 쓴 모델의 단가로 계산해 둔 값입니다. * 표시는 서버가 금액을 남기기 전의 기록이 섞여 있어, 그 부분을 Haiku 4.5 단가(입력 100만 토큰당 1달러, 출력 5달러)로 계산했다는 뜻입니다. 실제 청구는 Claude Console 사용량 화면이 기준입니다. 받아쓰기(음성→글) 요금은 이 숫자에 들어가지 않습니다.</p>';
+      '<p class="use-sum"><b>$' + sum.toFixed(2) + '</b><span>최근 31일' + (Date.parse(first) ? ' · ' + U.mdw(first + 'T00:00:00') + '부터' : '') + '</span></p>' +
+      (Object.keys(apps).length + Object.keys(users).length ? '<h3 class="sec-t">앱별</h3>' + useRows(apps) + '<h3 class="sec-t">PT 앱 선생님별</h3>' + useRows(users) : '<p class="empty">아직 기록이 없습니다.</p>') +
+      (est ? '<p class="hint">* 일부는 금액이 남기 전의 기록이라 Haiku 4.5 단가로 셈했습니다.</p>' : '') +
+      '<p class="hint">실제 청구는 Claude Console 기준입니다. 받아쓰기 요금은 빠져 있습니다.</p>' +
+      (sum || Object.keys(apps).length ? '<div class="folds use-tok">' + V.fold('usetok', '토큰 수 보기', '', '<h3 class="sec-t">앱별</h3>' + useRows(apps, 1) + '<h3 class="sec-t">PT 앱 선생님별</h3>' + useRows(users, 1)) + '</div>' : '');
   };
 
   // ---------- 처음 설정 ----------
@@ -710,7 +714,7 @@
   A.cntNo = function (el) {
     var x = cntReq(el.getAttribute('data-id')); if (!x) return;
     openSheet('cntno', '횟수 변경 거절', '<p class="sub">' + esc(x.n) + ' 회원 · ' + (V.cntDiff(x.was, x.to).join(', ') || '남은 횟수') + '</p>' + fld('거절하는 이유 (선택)', '<input id="cq-why" type="text" maxlength="100" placeholder="예: 종이 일지와 다릅니다">') +
-      '<p class="hint">횟수는 지금 그대로 둡니다. 적은 이유는 요청한 선생님 화면에 보입니다.</p>', '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="cntNoGo" data-id="' + esc(x.id) + '">거절</button>');
+      '<p class="hint">횟수는 지금 그대로 둡니다. 이유는 그 선생님에게 보입니다.</p>', '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="cntNoGo" data-id="' + esc(x.id) + '">거절</button>');
   };
   A.cntNoGo = function (el) { var why = val('cq-why'); closeSheet(); return cntTell([el.getAttribute('data-id')], false, why); };
   A.cntAll = function () {
@@ -723,7 +727,7 @@
       cntDraw();
     };
     if (on) return go();
-    confirmSheet('횟수 잠금 풀기', '다시 켜기 전까지 선생님들이 이유만 적고 횟수를 바로 고칠 수 있습니다. 고친 것은 이 화면에 남습니다. 이미 와 있는 요청은 따로 답해 주세요.', '잠금 풀기', go);
+    confirmSheet('횟수 잠금 풀기', '선생님들이 이유만 적고 횟수를 바로 고칠 수 있게 됩니다. 와 있는 요청은 따로 답해 주세요.', '잠금 풀기', go);
   };
   // 횟수 관리 화면에 들어왔다: 요청을 새로 받고 이번 달 기록을 읽는다
   async function cntOpen() {
@@ -744,12 +748,12 @@
     var id = el.getAttribute('data-id'), x = [].concat.apply([], ui.cntLog).filter(function (y) { return y.id === id; })[0]; if (!x) return;
     var row = function (k, v) { return v ? '<div><dt>' + k + '</dt><dd>' + esc(v) + '</dd></div>' : ''; };
     openSheet('cntrow', x.n || '이름 없음', '<dl class="kv">' + row('한 일', V.cntKind(x)) + row('내용', V.cntWhat(x)) + row(x.k === 'add' ? '메모' : '이유', x.k === 'undo' || x.k === 'conf' ? '' : x.why) + row('선생님', x.u) + row('한 때', V.cntWhen(x.at)) +
-      (x.k === 'fix' ? row('승인', x.by ? V.cntWhen(x.dAt) + '에 승인함' : x.auto ? '잠금이 꺼져 있어 바로 고침' : '대표님 계정에서 바로 고침') : '') + '</dl><p class="hint">기록은 열두 달이 지나면 저절로 지워집니다.</p>' +
+      (x.k === 'fix' ? row('승인', x.by ? V.cntWhen(x.dAt) + '에 승인함' : x.auto ? '잠금이 꺼져 있어 바로 고침' : '대표님 계정에서 바로 고침') : '') + '</dl>' +
       (x.mk ? '<button class="link danger" data-act="cntWipe" data-id="' + esc(x.mk) + '">이 회원의 횟수 기록 지우기</button>' : ''));
   };
   A.cntWipe = function (el) {
     var mk = el.getAttribute('data-id');
-    confirmSheet('횟수 기록 지우기', '이 회원의 이름과 횟수 기록을 저장 서버에서 모두 지웁니다. 회원이 지워 달라고 했을 때 쓰세요. 선생님 폰에 있는 횟수는 그대로입니다. 되돌릴 수 없습니다.', '지우기', async function () {
+    confirmSheet('횟수 기록 지우기', ['!되돌릴 수 없습니다.', '이 회원의 이름과 횟수 기록을 저장 서버에서 모두 지웁니다.', '선생님 폰의 횟수는 그대로입니다.'], '지우기', async function () {
       if (!(await NG.Cnt.wipe(mk))) { cntOff(); return; }
       ui.cntLog = ui.cntLog.map(function (l) { return l.filter(function (x) { return x.mk !== mk; }); });
       toast('지웠습니다.'); cntDraw();
@@ -4790,7 +4794,7 @@
   };
   // 이 앱이 모르는 주소 끄기: 회원이 받은 주소를 붙여 넣어 찾는다
   A.oldAddr = function () {
-    openSheet('oldaddr', '받은 주소로 운동일지 끄기', '<p class="sub">폰을 바꾸었거나 회원을 지워서 이 앱에 주소가 남아 있지 않을 때 씁니다. 회원이 받은 운동일지 주소를 붙여 넣으세요.</p>' + fld('운동일지 주소', '<textarea id="oa-url" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>') + '<p class="hint" id="oa-msg" aria-live="polite"></p>',
+    openSheet('oldaddr', '받은 주소로 운동일지 끄기', '<p class="sub">앱에 주소가 남아 있지 않을 때 씁니다. 회원이 받은 주소를 붙여 넣으세요.</p>' + fld('운동일지 주소', '<textarea id="oa-url" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>') + '<p class="hint" id="oa-msg" aria-live="polite"></p>',
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="oldAddrFind">찾기</button>');
   };
   A.oldAddrFind = async function (el) {
@@ -4799,11 +4803,12 @@
     var o = null; try { o = await NG.Live.look(box.value); } catch (e) { o = { bad: true }; }
     if (el) el.disabled = false;
     if ($('oa-url') !== box) return;   // 그사이 창을 닫았다
-    if (!o) return say(/report\.html/.test(box.value) ? '이 링크는 내용이 링크 안에 들어 있는 리포트입니다. 저장 서버에 올린 것이 없어 끌 수 없습니다. 받은 대화에서 지워야 합니다.' : '운동일지 주소가 아닙니다. 회원이 받은 주소를 처음부터 끝까지 복사해 붙여 넣으세요.');
+    if (!o) return say(/report\.html/.test(box.value) ? '내용이 링크 안에 들어 있는 리포트입니다. 앱에서 끌 수 없으니 받은 대화에서 지우세요.' : '운동일지 주소가 아닙니다. 받은 주소를 처음부터 끝까지 붙여 넣으세요.');
     if (o.mid) { closeSheet(); return A.liveOff({ getAttribute: function () { return o.mid; } }); }
     if (o.bad) return say('확인하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.');
-    if (o.none) return say('이 주소는 이미 꺼져 있습니다. 열어도 아무것도 나오지 않습니다.');
-    confirmSheet('운동일지 주소 끄기', (o.name ? o.name + ' 회원의 ' : '') + '운동일지(수업 ' + o.n + '건' + (o.keys.length ? ', 사진·영상 ' + o.keys.length + '개' : '') + ')를 저장 서버에서 지우고 이 주소를 닫습니다. 되돌릴 수 없습니다.' + (o.n >= L.LOG_MAX ? ' 주소에는 최근 수업 ' + L.LOG_MAX + '건까지만 실려 있습니다. 그보다 오래된 수업의 사진·영상은 저장 서버에 남습니다.' : ''), '주소 끄기', function () {
+    if (o.none) return say('이 주소는 이미 꺼져 있습니다.');
+    confirmSheet('운동일지 주소 끄기', ['!되돌릴 수 없습니다.', (o.name ? o.name + ' 회원의 ' : '') + '운동일지(수업 ' + o.n + '건' + (o.keys.length ? ', 사진·영상 ' + o.keys.length + '개' : '') + ')를 저장 서버에서 지우고 이 주소를 닫습니다.',
+      o.n >= L.LOG_MAX ? '주소에는 최근 수업 ' + L.LOG_MAX + '건까지만 실려 있습니다. 그보다 오래된 수업의 사진·영상은 저장 서버에 남습니다.' : ''], '주소 끄기', function () {
       return NG.Live.shut(o).then(function (r) { if (r.ok) toast('운동일지 주소를 껐습니다.'); else toast(LATER, 'warn', 7000); });
     }, true);
   };
@@ -5243,27 +5248,23 @@
   function micRelease() { try { Rec.onDevices(null); Rec.probeStop(); } catch (e) { } }
   function micRows(list) {
     var pref = S.set.micId || '', html = '', found = !pref;
-    html += '<button class="row" data-act="micPick" data-id="" data-label=""><span class="row-main"><span class="row-t">자동</span><span class="row-s">꽂힌 무선 마이크를 찾으면 그쪽으로, 없으면 폰 마이크로 녹음합니다.</span></span><span class="row-r' + (!pref ? ' live' : '') + '">' + (!pref ? '사용 중' : '') + '</span></button>';
+    html += '<button class="row" data-act="micPick" data-id="" data-label=""><span class="row-main"><span class="row-t">자동</span><span class="row-s">무선 마이크가 있으면 그것, 없으면 폰 마이크</span></span><span class="row-r' + (!pref ? ' live' : '') + '">' + (!pref ? '사용 중' : '') + '</span></button>';
     list.forEach(function (d, i) {
       var on = !!pref && d.id === pref; if (on) found = true;
       html += '<button class="row" data-act="micPick" data-id="' + esc(d.id) + '" data-label="' + esc(d.label || '') + '"><span class="row-main"><span class="row-t">' + esc(d.label || ('마이크 ' + (i + 1))) + '</span></span><span class="row-r' + (on ? ' live' : '') + '">' + (on ? '사용 중' : '') + '</span></button>';
     });
-    if (!found) html += '<div class="row static"><span class="row-main"><span class="row-t">고른 마이크: ' + esc(S.set.micLabel || '이름 없는 마이크') + '</span><span class="row-s">지금 연결되어 있지 않습니다. 수신기를 꽂으면 목록에 나옵니다. 연결되지 않으면 폰 마이크로 녹음합니다.</span></span><span class="row-r warn">연결 안 됨</span></div>';
+    if (!found) html += '<div class="row static"><span class="row-main"><span class="row-t">' + esc(S.set.micLabel || '이름 없는 마이크') + '</span><span class="row-s">수신기를 꽂으세요. 없으면 폰 마이크로 녹음합니다.</span></span><span class="row-r warn">연결 안 됨</span></div>';
     return html;
   }
+  // 지금 들어오는 소리가 맨 위, 그다음 고르기, 시험, 그 결과
   function micBody(list, wait) {
-    var on = Rec.isOn(), lab = Rec.label();
-    return '<p class="sub">무선 마이크 수신기를 폰에 꽂은 뒤 목록에서 고르세요. 고른 마이크는 다음 녹음부터 쓰고, 녹음 중이면 바로 바뀝니다.</p>' +
-      (wait ? '<p class="hint">' + esc(wait) + '</p>' : '') +
-      (ui.micErr ? '<p class="hint warn-t">' + esc(ui.micErr) + '</p>' : '') +
-      '<div class="rows">' + micRows(list) + '</div>' +
-      '<p class="rec-in"><span class="rec-in-t">지금 들어오는 입력: ' + esc(lab || '없음') + (Rec.fellBack() ? ' (고른 마이크를 찾지 못해 폰 마이크)' : has(Rec, 'missed') && Rec.missed() ? ' (고른 마이크를 찾지 못해 다른 마이크)' : '') + '</span><span class="lv big" title="들어오는 소리 크기"><i id="mic-lv"></i></span></p>' +
-      '<p class="hint">마이크에 대고 말하면 주황 막대가 움직여야 합니다. 막대가 움직이지 않으면 송신기 전원, 음소거, 수신기 연결을 확인하세요.</p>' +
-      '<div class="btn-col"><button class="btn tonal" data-act="micCheck"' + (on ? ' disabled' : '') + '>녹음 품질 점검(8초)</button>' +
-      '<button class="btn ghost" data-act="micTest"' + (on ? ' disabled' : '') + '>3초 녹음해서 듣기</button></div>' +
-      '<p class="hint">' + (on ? '수업 녹음 중에는 시험 녹음을 할 수 없습니다. 위 막대로 소리가 들어오는지만 확인하세요.' : '품질 점검은 수업 녹음과 같은 방식으로 8초 녹음해 받아쓰기까지 해 봅니다(오늘 받아쓰기 횟수 1회 사용). 새 마이크를 쓰기 전에 한 번 해 보세요.') + '</p>' +
-      '<div id="mic-out">' + (ui.micOut || '') + '</div>' + (Nat ? '' :
-      '<div class="tog"><span>폰 소음 제거 쓰기<small>무선 마이크는 꺼 두는 것이 정확합니다. 폰 마이크로 멀리서 녹음할 때만 켭니다.</small></span><button class="switch' + (S.set.micProc === true ? ' on' : '') + '" data-act="micProc" role="switch" aria-checked="' + (S.set.micProc === true) + '"><i></i></button></div>');
+    var lost = Rec.fellBack() ? '고른 마이크를 찾지 못해 폰 마이크로 듣습니다.' : has(Rec, 'missed') && Rec.missed() ? '고른 마이크를 찾지 못해 다른 마이크로 듣습니다.' : '';
+    return '<div class="mic-now"><p class="hint">지금 들어오는 마이크</p><p class="mic-n">' + esc(wait || Rec.label() || '없음') + '</p>' + (ui.micErr || lost ? '<p class="hint warn-t">' + esc(ui.micErr || lost) + '</p>' : '') +
+      '<span class="lv big" title="들어오는 소리 크기"><i id="mic-lv"></i></span><p class="hint">말하면 막대가 움직여야 합니다. 안 움직이면 송신기 전원, 음소거, 수신기를 확인하세요.</p></div>' +
+      '<h3 class="sec-t">수신기를 폰에 꽂고 고르세요</h3><div class="rows">' + micRows(list) + '</div>' +
+      (Rec.isOn() ? '<p class="hint">시험 녹음은 수업이 끝난 뒤에 할 수 있습니다.</p>' : '<div class="btn-col"><button class="btn tonal" data-act="micCheck">녹음 품질 점검(8초)</button><button class="btn ghost" data-act="micTest">3초 녹음해서 듣기</button></div>' +
+        '<p class="hint">품질 점검은 받아쓰기까지 해 봅니다. 오늘 받아쓰기 1회를 씁니다.</p>') +
+      '<div id="mic-out">' + (ui.micOut || '') + '</div>' + (Nat ? '' : V.togRow('micProc', S.set.micProc === true, '폰 소음 제거 쓰기', '폰 마이크로 멀리서 녹음할 때만 켭니다.'));
   }
   async function micList() {
     var list = [];
@@ -5273,7 +5274,7 @@
   }
   A.micSheet = async function () {
     ui.micOut = ''; ui.micErr = '';
-    openSheet('mic', '마이크 고르기·시험', micBody([], '마이크를 여는 중입니다.'), '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
+    openSheet('mic', '마이크 고르기·시험', micBody([], '마이크를 여는 중입니다.'), '<button class="btn ghost" data-act="sheetClose">닫기</button>', { full: true });
     try { await Rec.probeStart(); } catch (e) { ui.micErr = (e && e.message) || '마이크를 열지 못했습니다.'; }
     if (sheetOpen !== 'mic') { if (!Rec.isOn()) Rec.probeStop(); return; }
     Rec.onDevices(function () { if (sheetOpen === 'mic') micList(); });
@@ -5360,7 +5361,7 @@
     if (Rec.isOn()) { toast('수업 녹음 중에는 점검할 수 없습니다.', 'warn'); return; }
     if (ui.micBusy) return;
     ui.micBusy = true; if (el) el.disabled = true;
-    var say = '<p class="hint">아래 문장을 수업할 때 목소리로 읽어 주세요. 8초 동안 녹음합니다.</p><p class="tx">' + esc(CHECK_SAY) + '</p>';
+    var say = '<p class="hint">8초 동안 수업할 때 목소리로 읽으세요.</p><p class="cmp-say">' + esc(CHECK_SAY) + '</p>';
     micOut(say + '<div class="ai-st run"><i class="spin"></i><span>녹음하는 중입니다.</span></div>');
     try {
       var blob = await micRecord(8000);
@@ -5391,10 +5392,10 @@
       rows.push(['녹음 길이', want.toFixed(1) + '초 녹음 · 파일 ' + (got != null ? got.toFixed(1) + '초' : '길이를 잴 수 없음')]);
       rows.push(['받아쓰기 엔진', stt ? (has(V, 'engName') ? V.engName(stt.engine) : stt.engine) || '알 수 없음' : '-']);
       if (match != null) rows.push(['문장과 맞는 글자', match + '%']);
-      micOut('<p class="verdict ' + (good ? 'ok' : 'warn') + '">' + (good ? '좋음' : '확인 필요: ' + esc(why.join(' · '))) + '</p>' + kv2(rows) +
-        '<p class="hint">방금 녹음한 소리(받아쓰기로 보낸 소리 그대로)</p><audio id="mic-au" controls src="' + micBlobUrl(blob) + '"></audio>' +
-        '<p class="hint">읽은 문장</p><p class="tx">' + esc(CHECK_SAY) + '</p>' +
-        (sttErr ? '<p class="hint warn-t">' + esc(sttErr) + '</p>' : '<p class="hint">받아쓴 글</p><p class="tx">' + (text ? esc(text) : '받아쓴 글이 없습니다.') + '</p>'));
+      micOut('<p class="verdict ' + (good ? 'ok' : 'warn') + '">' + (good ? '좋음' : '확인 필요') + '</p>' + (why.length ? '<ul class="tips">' + why.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
+        (sttErr ? '<p class="hint warn-t">' + esc(sttErr) + '</p>' : text ? '<p class="hint">받아쓴 글</p><p class="tx">' + esc(text) + '</p>' : '') +
+        '<p class="hint">방금 녹음한 소리</p><audio id="mic-au" controls src="' + micBlobUrl(blob) + '"></audio>' +
+        '<div class="folds">' + V.fold('micres', '자세히', '', kv2(rows) + '<p class="hint">읽은 문장</p><p class="tx">' + esc(CHECK_SAY) + '</p>') + '</div>');
       micPlayback();
       S.set.micCheck = { at: Date.now(), ok: good, why: why.join(' · ').slice(0, 200), label: String(info.label || Rec.label() || '').slice(0, 60), raw: info.raw != null ? !!info.raw : null, peakDb: peak != null && isFinite(peak) ? Math.round(peak * 10) / 10 : null,
         rmsDb: info.rms95Db != null && isFinite(info.rms95Db) ? Math.round(info.rms95Db * 10) / 10 : null, clip: clip != null ? Math.round(clip * 10) / 10 : null, dur: got != null ? Math.round(got * 10) / 10 : null, eng: stt ? stt.engine : '', match: match };
@@ -5416,8 +5417,8 @@
     var h = V.cmpParts(ui.cmp, cmpOn()), box = $('sheet-b'), out = $('cmp-out'), y = out ? out.getBoundingClientRect().top : 0;
     ['ctl', 'out', 'sum'].forEach(function (k) { var b = $('cmp-' + k); if (b && (!part || part.indexOf(k) >= 0)) b.innerHTML = h[k]; });
     var pl = $('cmp-play'), u = (ui.cmp && ui.cmp.url) || ''; if (pl && pl.getAttribute('data-u') !== u) { pl.setAttribute('data-u', u); pl.innerHTML = h.play; }   // 듣는 중에 다른 엔진의 답이 와도 끊기지 않게, 녹음이 바뀔 때만 다시 그린다
-    var ft = document.querySelector('#sheet-root .sheet-f'), rec = !!ui.cmp && ui.cmp.phase === 'rec';
-    if (ft && !!ft.querySelector('.cmp-rec') !== rec) ft.innerHTML = V.cmpFoot(rec);
+    var ft = document.querySelector('#sheet-root .sheet-f'), ph = ui.cmp && ui.cmp.phase, st = ph === 'rec' ? 'rec' : ph === 'idle' && cmpOn().length ? 'go' : '';
+    if (ft && (ft.getAttribute('data-s') || '') !== st) { ft.setAttribute('data-s', st); ft.innerHTML = V.cmpFoot(st); }
     if (box && out && box.scrollTop > 0) box.scrollTop += out.getBoundingClientRect().top - y;   // 위의 녹음 칸이 늘고 줄어도 보던 결과가 제자리에 있게
   }
   function cmpLeave() {
@@ -5427,7 +5428,7 @@
   }
   A.cmpSheet = async function () {
     if (M.live()) { toast('진행 중인 수업을 마친 뒤에 비교해 주세요.', 'warn', 4000); return; }
-    openSheet('cmp', '받아쓰기 비교', '<div class="gate"><div id="cmp-ctl"></div><div id="cmp-play"></div><div id="cmp-out"></div><div id="cmp-sum"></div></div>', V.cmpFoot(false), { full: true });
+    openSheet('cmp', '받아쓰기 비교', '<div class="gate"><div id="cmp-ctl"></div><div id="cmp-play"></div><div id="cmp-out"></div><div id="cmp-sum"></div></div>', V.cmpFoot(''), { full: true });
     var c = ui.cmp = { k: 'legs', phase: 'wait', err: '', at: 0, res: {}, ids: [] };
     cmpDraw();
     if (has(AI, 'capsLoad')) { try { c.no = !(await AI.capsLoad(true)).now; } catch (e) { c.no = true; } }   // 열 때마다 새로 묻는다: 서버를 막 올렸거나 열쇠를 하나 더 넣었을 때 10분을 기다리지 않게
@@ -5440,7 +5441,7 @@
   };
   A.cmpMic = async function () {
     var c = ui.cmp; if (!c || c.opening || (c.phase !== 'idle' && c.phase !== 'rec')) return;
-    if (c.phase === 'rec') return cmpStop(c);
+    if (c.phase === 'rec') return Date.now() - c.at < 500 ? null : cmpStop(c);   // 멈추는 단추가 누른 자리에 나온다: 두 번 톡톡 눌러도 바로 멈추지 않게
     var n = cmpOn().length;
     if (AI.left('stt') < n) { toast('이 폰에서 오늘 쓸 수 있는 받아쓰기 횟수가 ' + n + '회보다 적게 남았습니다. 내일 다시 비교해 주세요.', 'warn', 5000); return; }
     c.err = ''; c.opening = true;
@@ -5540,17 +5541,17 @@
     if (history) a.push('지난 수업: 새로 ' + t.sAdd + '건' + (t.sUpd ? ', 다시 들여와 바꿈 ' + t.sUpd + '건' : ''));
     else a.push('수업: 새로 ' + t.sAdd + '건' + (t.sUpd ? ', 파일 쪽이 최신이라 바꿈 ' + t.sUpd + '건' : '') + (t.sKeep ? ', 이 기기 쪽이 최신이라 그대로 ' + t.sKeep + '건' : ''));
     if (t.tAdd) a.push('받아쓴 글: 이 기기에 없던 ' + t.tAdd + '구간 더함');
-    if (t.segN) a.push('받아쓰지 못한 구간 표시: 녹음한 폰에 맞춤 ' + t.segN + '건');
     if (t.iAdd) a.push('인바디: 새로 ' + t.iAdd + '건');
     if (t.lAdd || t.lDel) a.push('횟수 기록: 새로 ' + t.lAdd + '건' + (t.lDel ? ', 되돌림 ' + t.lDel + '건' : ''));
-    if (history && res.put.members.length) w.push('이 기기에 같은 이름이 없어 새 회원으로 추가: ' + res.put.members.slice(0, 8).map(function (m) { return m.name; }).join(', ') + (res.put.members.length > 8 ? ' 외 ' + (res.put.members.length - 8) + '명' : '') + '. 이름이 조금 달라서 새로 생긴 것이면 취소하고 표의 이름을 앱과 같게 고쳐 주세요.');
+    if (a.length < 3 && !t.mAdd && !t.sAdd && !t.sUpd && res.put.sessions.length) a.push('수업 확인과 녹음 표시: ' + res.put.sessions.length + '건 맞춤');   // 위의 줄이 모두 0 인데 까닭 없이 합치기만 보이지 않게
+    if (history && res.put.members.length) w.push('같은 이름이 없어 새 회원으로 추가: ' + res.put.members.slice(0, 8).map(function (m) { return m.name; }).join(', ') + (res.put.members.length > 8 ? ' 외 ' + (res.put.members.length - 8) + '명' : '') + '. 이름만 다르면 취소하고 표의 이름을 고치세요.');
     if (t.mDup) w.push('이름이 같은 다른 회원 ' + t.mDup + '명은 따로 추가됩니다.');
     if (t.amb.length) w.push('같은 이름의 회원이 여럿이라 어느 회원인지 정하지 못해 들여오지 않는 이름: ' + t.amb.slice(0, 5).join(', ') + (t.amb.length > 5 ? ' 외 ' + (t.amb.length - 5) + '명' : '') + '.');
     var fx = Object.keys(t.fixed || {}).map(function (id) { return (M.member(id) || res.put.members.filter(function (m) { return m.id === id; })[0] || {}).name; }).filter(Boolean);
-    if (fx.length) w.push('횟수를 고쳐 적은 회원(' + fx.slice(0, 5).join(', ') + (fx.length > 5 ? ' 외 ' + (fx.length - 5) + '명' : '') + ')은 고친 수를 그대로 둡니다. 고치기 전에 한 수업이 더 들어와도 회차에 더하지 않으니, 맞지 않으면 회원 화면의 “횟수 고치기”에서 다시 적으세요.');
+    if (fx.length) w.push('횟수를 고쳐 적은 회원(' + fx.slice(0, 5).join(', ') + (fx.length > 5 ? ' 외 ' + (fx.length - 5) + '명' : '') + ')은 고친 수를 그대로 둡니다. 맞지 않으면 “횟수 고치기”에서 다시 적으세요.');
     if (t.sLive) w.push('진행 중이던 수업 ' + t.sLive + '건은 들여오지 않습니다.');
     if (t.sLost) w.push('회원을 정하지 못한 수업 ' + t.sLost + '건은 들여오지 않습니다.');
-    return '<div class="kv">' + a.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>' + (w.length ? '<p class="hint warn-t">' + w.map(esc).join('<br>') + '</p>' : '');
+    return '<div class="kv">' + a.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>' + w.map(function (x) { return '<p class="hint warn-t">' + esc(x) + '</p>'; }).join('');
   }
   function mergeEmpty(res) { return !res.put.members.length && !res.put.sessions.length && !res.put.inbody.length && !res.put.ledger.length && !res.del.ledger.length; }
   A.mergeData = function () {
@@ -5587,8 +5588,8 @@
     if (!noLive()) return;
     M.flush();
     var hist = dump.kind === 'migrate', opt = hist ? { history: true } : {}, res = L.mergeDump(M.current(), dump.data, opt);
-    var body = '<p class="sub">' + (hist ? '지난 기록으로 들여옵니다. 옮긴 기록은 수업 확인과 횟수 차감을 하지 않습니다.' : '이 기기의 자료는 지우지 않고, 파일에만 있는 것을 더합니다. 같은 수업이 양쪽에 있으면 더 나중에 고친 쪽을 남깁니다.') + '</p>' + mergeLines(res, hist);
-    if (mergeEmpty(res)) { openSheet('merge', '백업 파일 합치기', body + '<p class="hint">더할 것이 없습니다. 이 기기에 이미 같은 자료가 있습니다.</p>'); return; }
+    var body = '<p class="sub">' + (hist ? '지난 기록으로 들여옵니다. 확인과 차감은 하지 않습니다.' : '이 폰의 자료는 지우지 않고 더합니다. 같은 수업은 나중에 고친 쪽을 남깁니다.') + '</p>' + mergeLines(res, hist);
+    if (mergeEmpty(res)) { openSheet('merge', '백업 파일 합치기', '<p class="verdict">더할 것이 없습니다.</p>' + mergeLines(res, hist)); return; }
     ui.mergeIn = { data: dump.data, opt: opt };
     openSheet('merge', '백업 파일 합치기', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="mergeGo">합치기</button>');
   }
@@ -5620,11 +5621,11 @@
     if (!noLive()) return;
     ui.tbl = null;
     openSheet('table', '표로 지난 기록 가져오기',
-      '<p class="sub">스프레드시트에서 표를 통째로 복사해 붙여 넣거나, CSV 파일을 고르세요. 첫 줄은 칸 이름이어야 합니다.</p>' +
-      '<p class="hint">읽는 칸: 회원(이름), 날짜, 운동(종목), 무게, 횟수, 세트, 메모, 부위. 날짜와 운동 칸은 꼭 있어야 합니다. 무게·횟수는 세트마다 “60/70/80”처럼 적어도 됩니다. 회원·날짜 칸이 비어 있는 줄은 윗줄 값을 이어 씁니다.</p>' +
+      '<p class="sub">스프레드시트 표를 붙여 넣거나 CSV 파일을 고르세요.</p>' +
+      '<div class="folds tbl-how">' + V.fold('tblhow', '표는 이렇게 적습니다', '', '<ul class="tips"><li>첫 줄은 칸 이름입니다: 회원, 날짜, 운동, 무게, 횟수, 세트, 메모, 부위.</li><li>날짜와 운동은 꼭 필요합니다.</li><li>무게와 횟수는 60/70/80처럼 적어도 됩니다.</li><li>빈 회원·날짜 칸은 윗줄 값을 씁니다.</li></ul>') + '</div>' +
       fld('표 붙여 넣기', '<textarea id="tbl-text" rows="6" placeholder="날짜, 운동, 무게, 횟수, 세트"></textarea>') +
-      '<div class="btn-col"><button class="btn tonal" data-act="tblFile">CSV 파일 고르기</button></div><input type="file" id="tbl-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>' +
-      fld('표에 회원 칸이 없을 때 쓸 회원 이름', '<input type="text" id="tbl-member" maxlength="30" autocomplete="off" placeholder="앱에 있는 이름 그대로">') +
+      '<input type="file" id="tbl-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden><button class="btn tonal wide" data-act="tblFile">CSV 파일 고르기</button>' +
+      fld('회원 이름 (표에 없을 때)', '<input type="text" id="tbl-member" maxlength="30" autocomplete="off" placeholder="앱에 있는 이름 그대로">') +
       '<div id="tbl-out"></div>',
       '<button class="btn ghost" data-act="sheetClose">닫기</button><button class="btn primary" data-act="tblRead">읽어 보기</button>', { full: true });
   };
@@ -5633,12 +5634,17 @@
     var file = el.files && el.files[0]; if (!file) return;
     readText(file, function (txt) { var t = $('tbl-text'); if (!t) return; t.value = txt; fitArea(t); A.tblRead(); });
   }
+  // 읽은 결과를 보이고 거기로 굴린다. 들여올 것이 있으면 그 단추가 지금 누를 것이다
   A.tblRead = function () {
     var t = $('tbl-text'), out = $('tbl-out'); if (!t || !out) return;
-    ui.tbl = null;
+    ui.tbl = null; out.innerHTML = tblOut(t);
+    var b = document.querySelector('.sheet-f [data-act="tblRead"]'); if (b) b.className = 'btn ' + (ui.tbl ? 'tonal' : 'primary');
+    try { out.scrollIntoView({ block: 'start' }); } catch (e) { }
+  };
+  function tblOut(t) {
     var now = Date.now(), p = L.parseTable(t.value, now);
-    if (!p.lines && !p.miss.length) { out.innerHTML = '<p class="hint warn-t">읽을 줄이 없습니다. 첫 줄(칸 이름)과 기록 줄을 함께 붙여 넣으세요.</p>'; return; }
-    if (p.miss.length) { out.innerHTML = '<p class="hint warn-t">' + esc(p.miss.join(', ')) + ' 칸을 찾지 못했습니다. 첫 줄에 칸 이름(예: 날짜, 운동)이 있어야 합니다.</p>'; return; }
+    if (!p.lines && !p.miss.length) return '<p class="hint warn-t">읽을 줄이 없습니다. 첫 줄(칸 이름)과 기록 줄을 함께 붙여 넣으세요.</p>';
+    if (p.miss.length) return '<p class="hint warn-t">' + esc(p.miss.join(', ')) + ' 칸을 찾지 못했습니다. 첫 줄에 칸 이름(예: 날짜, 운동)이 있어야 합니다.</p>';
     var dump = L.tableToDump(p.rows, val('tbl-member'), now);
     var res = L.mergeDump(M.current(), dump.data, { history: true });
     var html = '<div class="kv"><p>' + esc('읽은 줄: ' + p.rows.length + '줄 (전체 ' + p.lines + '줄)') + '</p></div>';
@@ -5647,10 +5653,10 @@
     html += mergeLines(res, true);
     if (res.put.sessions.length) {
       ui.tbl = res;
-      html += '<div class="btn-col"><button class="btn primary" data-act="tblGo">지난 수업 ' + res.put.sessions.length + '건 들여오기</button></div>';
+      html += '<p class="hint">지난 기록으로만 들어갑니다. 확인과 차감은 하지 않습니다.</p><div class="btn-row"><button class="btn primary" data-act="tblGo">지난 수업 ' + res.put.sessions.length + '건 들여오기</button></div>';
     } else html += '<p class="hint">들여올 수업이 없습니다.</p>';
-    out.innerHTML = html;
-  };
+    return html;
+  }
   A.tblGo = async function () {
     var res = ui.tbl; ui.tbl = null; closeSheet();
     if (!res || !noLive()) return;
@@ -5742,13 +5748,14 @@
       var dirs = M.dirs(), cut = NG.Auth.isAdmin() ? 0 : mine.filter(function (m) { return dirs[m.id] !== 'ib' && !ms.some(function (r) { return r.id === m.id; }); }).length;
       if (cut) {
         ui.impIn = dump;
-        openSheet('impno', '백업 가져오기', '<p class="sub">이 기기에만 있는 회원 ' + cut + '명이 사라지게 되어 가져오지 않습니다. 가져오기는 이 기기의 자료를 모두 지우고 백업 파일의 자료로 바꿉니다.</p><p class="sub">이 기기의 회원을 그대로 두고 백업 파일의 회원과 수업을 더하려면 합치기를 누르세요. 더하기 전에 무엇이 들어오는지 먼저 보여 드립니다.</p>',
+        openSheet('impno', '백업 가져오기', '<p class="no-undo">이 기기에만 있는 회원 ' + cut + '명이 사라지게 되어 가져오지 않습니다.</p><p class="sub">회원을 그대로 두려면 합치기를 누르세요.</p>',
           '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="impMerge">합치기</button>');
         return;
       }
-      confirmSheet('백업 가져오기', '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건, ' + String(dump.at || '').slice(0, 10) + ' 저장)의 자료로 바꿉니다.' +
-        (only ? ' 이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '') + (back ? ' 이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 ' + (NG.Auth.isAdmin() ? '다시 지워 주세요.' : '대표님에게 알려 주세요.') : '') +
-        (gone ? ' 이 기기에만 있거나 파일을 만든 뒤에 바뀐 수업 ' + gone + '건은 받아쓴 글과 수업 확인까지 사라지고 되살릴 수 없습니다. 남기려면 취소하고 “백업 파일 합치기”를 누르세요.' : ''), '가져오기', function () { return ibStill(async function () {
+      // 사라지는 것을 먼저, 한 줄에 하나씩
+      confirmSheet('백업 가져오기', [only ? '!이 기기에만 있는 회원 ' + only + '명은 사라집니다.' : '', gone ? '!이 기기에만 있거나 파일을 만든 뒤에 바뀐 수업 ' + gone + '건은 받아쓴 글과 수업 확인까지 사라지고 되살릴 수 없습니다.\n남기려면 취소하고 “백업 파일 합치기”를 누르세요.' : '',
+        '지금 이 기기의 자료를 모두 지우고 백업 파일(회원 ' + n + '명, 수업 ' + k + '건' + (Date.parse(dump.at) ? ', ' + U.ymd(dump.at) + ' 저장' : '') + ')의 자료로 바꿉니다.',
+        back ? '이 기기에 없는 회원 ' + back + '명이 들어옵니다. 파일을 만든 뒤에 지운 회원이면 ' + (NG.Auth.isAdmin() ? '다시 지워 주세요.' : '대표님에게 알려 주세요.') : ''], '가져오기', function () { return ibStill(async function () {
         M.flush(); await kpHold();
         M.carryOver(ms, Date.parse(dump.at) || 0);
         // 파일의 수업에 든 사진이 이 폰에서 아직 올라가기를 기다리면 지우지 않는다: 그 사진은 여기에만 있다

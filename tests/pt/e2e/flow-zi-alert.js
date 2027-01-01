@@ -96,7 +96,7 @@ require('./lib').flow('zi-alert', '녹음 끊김 알림', phone.opt(), async (t)
 
   step('마지막 알림이 실패했으면 설정에 적는다 · 끈다');
   t.script.pushLast = { st: 410, at: Date.now(), kind: 'cut' }; const ns = push('sub').length; await page.evaluate(() => window.NG.Alert.sync()); eq(push('sub').slice(ns).map((r) => r.push.sub.endpoint.slice(-5)), ['e2e-1', 'e2e-2'], '거절당한 연결은 새로 만들어 적는다'); await t.go('#/settings'); ok(/마지막 알림을 보내지 못했습니다\(/.test(await t.text('#alert-card')), '실패를 적는다', await t.text('#alert-card'));
-  await page.locator('#alert-card summary').first().click(); await t.act('alertOff').click(); await t.wait(() => /꺼짐/.test(document.querySelector('#alert-card .conn-v').textContent) && document.querySelector('#alert-card [data-act="alertOn"]') && document.querySelector('#alert-card details').open, null, 5000, '꺼짐(펼쳐 둔 설명은 그대로)');
+  await t.folds(false); await page.locator('#alert-card summary').first().click(); await t.act('alertOff').click(); await t.wait(() => /꺼짐/.test(document.querySelector('#alert-card .conn-v').textContent) && document.querySelector('#alert-card [data-act="alertOn"]') && document.querySelector('#alert-card details').open, null, 5000, '꺼짐(펼쳐 둔 설명은 그대로)');
   await t.until(() => push('unsub').length, 5000, '서버에서 지움'); eq(await page.evaluate(() => localStorage.getItem('e2e_sub')), null, '폰의 연결도 지웠다'); await t.shot('6-settings-help');
   eq(await sw().evaluate(async () => { const u = (await (await caches.open((await caches.keys())[0])).keys()).map((r) => new URL(r.url).pathname.replace(/.*\//, '')); return ['alert.js', 'badge-96.png'].map((x) => u.indexOf(x) >= 0); }), [true, true], '인터넷이 없어도 열리게 새 파일도 담아 둔다');
 });
