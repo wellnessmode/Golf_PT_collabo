@@ -99,7 +99,7 @@ async function main() {
         // 준비는 한 번만 한다: 잠든 사이에 폰이 앱을 껐다면, 다시 열 때 폰이 처음 연 주소를 또 연다. 그때 지우고 새로 넣으면 하던 수업이 사라진다
         if (st.seeded) { res.writeHead(302, { location: '/pt/' }); return res.end(); } st.seeded = true;
         const at = now - 30 * D.DAY, rows = {
-          settings: Object.assign({}, D.SETTINGS17, { lessonMin: MIN, trainer: '박트레이너' }, process.env.E2E_MICID ? { micId: process.env.E2E_MICID, micLabel: '시험용 소리' } : {}),
+          settings: Object.assign({}, D.SETTINGS17, { trainer: '박트레이너' }, process.env.E2E_MICID ? { micId: process.env.E2E_MICID, micLabel: '시험용 소리' } : {}),
           members: [D.member17(MID, '김회원', { consent: D.consent(ver, at) })], sessions: [], inbody: [], ledger: [D.added(MID, 20, at)]
         };
         return out(res, 200, 'text/html; charset=utf-8', page('<p>준비하는 중입니다.</p><script>(' + seed.toString() + ')(' + JSON.stringify({ u: srv.users[0], tok: srv.issue(srv.users[0]), rows, mid: MID }).replace(/</g, '\\u003c') + ')</script>'));
@@ -114,7 +114,7 @@ async function main() {
       }
       if (u.pathname === '/__do') { st.todo.push(u.searchParams.get('k') || ''); return out(res, 200, 'application/json', '{"ok":true}'); }
       if (u.pathname === '/__state') return out(res, 200, 'application/json', JSON.stringify({ now, last: st.last, says: st.says, stt: st.stt, mai: MAI, gap: gaps(st.ticks || []), complaints: srv.state.complaints }));
-      if (u.pathname === '/__driver.js') return out(res, 200, 'text/javascript; charset=utf-8', 'window.__E2E=' + JSON.stringify({ hosts, mid: MID }) + ';\n' + fs.readFileSync(path.join(__dirname, 'driver.js'), 'utf8'));
+      if (u.pathname === '/__driver.js') return out(res, 200, 'text/javascript; charset=utf-8', 'window.__E2E=' + JSON.stringify({ hosts, mid: MID, min: MIN }) + ';\n' + fs.readFileSync(path.join(__dirname, 'driver.js'), 'utf8'));
       if (u.pathname === '/pt/' || u.pathname === '/pt/index.html') {
         const h = fs.readFileSync(path.join(ROOT, 'pt/index.html'), 'utf8').replace(/<head>/, '<head>\n<script src="/__driver.js"></script>');
         return out(res, 200, 'text/html; charset=utf-8', h);

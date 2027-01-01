@@ -5,12 +5,14 @@
   var U = NG.U, L = NG.L, DB = NG.DB;
 
   var S = NG.S = { ready: false, set: {}, members: [], sessions: [], inbody: [], ledger: [], sttErr: '' };
-  var DEF = { trainer: '', branch: '', lessonMin: 50, autoEnd: true, segSec: 180, recOn: true, onboarded: false, micId: '', micLabel: '', beep: true, micProc: false };
+  var DEF = { trainer: '', branch: '', autoEnd: true, segSec: 180, recOn: true, onboarded: false, micId: '', micLabel: '', beep: true, micProc: false };
   // micProc = '폰 소음 제거 쓰기'(기본 꺼짐: 마이크 소리를 그대로 받는다). 예전 micRaw 값은 읽지 않는다.
   var M = NG.M = {};
   var dirty = {}, saveTimer = null;
 
   // part: 설치형 앱이 켜지는 도중이다. 사본(keep.js)을 저장소에 얹기 전이라, 읽기만 하고 아직 쓰지 않는다(app.js 의 boot 가 마저 한다)
+  // 이 창에서 지운 회원과 수업의 id. 지우기 전에 부탁해 둔 답(AI 총평, 주소 보내기 …)이 뒤늦게 와서 저장하면 되살아나고, 그 회원의 주소는 '쓰는 것'이 되어 저장 서버에서도 지워지지 않는다. 백업에서 되살린 것은 막지 않는다: 자료를 다시 읽으면 비운다
+  var gone = {};
   M.load = async function (part) {
     await DB.open();
     // 모두 읽은 뒤에 한꺼번에 바꾼다: 하나라도 읽지 못하면 던진다(못 읽은 것을 '없음'으로 보고 덮어쓰거나, 새것과 옛것이 섞이면 안 된다)
@@ -20,6 +22,7 @@
     if (!(Number(S.set.segSec) >= 180)) S.set.segSec = 180;
     S.members = ms;
     S.sessions = ss;
+    gone = {};
     S.sessions.forEach(oldDraft);
     S.sessions.forEach(M.listPart);
     S.sessions.forEach(M.dropPlan);
@@ -125,20 +128,20 @@
   M.activeMembers = function () { return S.members.filter(function (m) { return !m.archived; }).sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; }); };
 
   M.putMember = function (m) {
-    if (!M.member(m.id)) S.members.push(m);
+    if (!M.member(m.id)) { if (gone[m.id]) return Promise.resolve(); S.members.push(m); }
     return DB.put('members', m).catch(function () { });
   };
   // 확정한 수업이 바뀌면 그 회원의 운동일지 주소를 새로 올린다(주소가 있는 회원만)
   function liveMark(mid) { if (NG.Live) NG.Live.mark(mid); }
   M.putSession = function (s) {
     s.updatedAt = Date.now();
-    if (!M.session(s.id)) S.sessions.push(s);
+    if (!M.session(s.id)) { if (gone[s.id]) return Promise.resolve(); S.sessions.push(s); }
     delete dirty[s.id];
     if (s.status === 'done') liveMark(s.memberId);
     return DB.put('sessions', s).catch(function () { });
   };
   // 앱이 스스로 적는 표시(잃은 구간 수, 사진·영상이 올라갔는지 …): 고친 때(updatedAt)는 그대로 둔다. 백업을 합치면 더 나중에 고친 쪽이 남는데, 열기만 한 다른 폰의 옛 사본이 이기지 않게
-  M.noteSession = function (s) { return DB.put('sessions', s).catch(function () { }); };
+  M.noteSession = function (s) { return gone[s.id] ? Promise.resolve() : DB.put('sessions', s).catch(function () { }); };
   // 입력 중에는 0.5초 모아서 저장
   M.touchSession = function (s) {
     s.updatedAt = Date.now(); dirty[s.id] = true;
@@ -245,9 +248,10 @@
   M.dropJob = function (s) { var h = s && s.job; if (!h) return; delete s.job; if (NG.AI && NG.AI.jobDrop) NG.AI.jobDrop(s.id + '-' + h); };
   M.deleteMember = function (mid) {
     // 회원을 지우면 저장 서버의 운동일지와 사진·영상도 지운다(지금 못 지우면 적어 두었다가 지운다)
-    var gone = M.member(mid), out = gone && gone.rid ? ['ptr/' + gone.rid] : [], put = null;
+    var was = M.member(mid), out = was && was.rid ? ['ptr/' + was.rid] : [], put = null;
+    gone[mid] = 1;
     if (NG.Live && NG.Live.trash) S.sessions.forEach(function (s) { if (s.memberId === mid) out = out.concat(NG.Live.mediaKeys(s)); });
-    S.sessions.filter(function (s) { return s.memberId === mid; }).forEach(function (s) { DB.del('sessions', s.id).catch(function () { }); });
+    S.sessions.filter(function (s) { return s.memberId === mid; }).forEach(function (s) { gone[s.id] = 1; delete dirty[s.id]; DB.del('sessions', s.id).catch(function () { }); });
     S.inbody.filter(function (r) { return r.memberId === mid; }).forEach(function (r) { DB.del('inbody', r.id).catch(function () { }); });
     S.ledger.filter(function (l) { return l.memberId === mid; }).forEach(function (l) { DB.del('ledger', l.id).catch(function () { }); });
     if (NG.Look) NG.Look.drop(lately(S.sessions.filter(function (s) { return s.memberId === mid; })));
@@ -261,12 +265,13 @@
   };
 
   // ---- 수업 ----
+  M.LENS = [50, 70, 25, 35];   // 수업 길이(분). 맨 앞이 처음 값이다: 따로 고르지 않으면 50분
   M.plannedEnd = function (s) { return s.startAt + ((s.planMin || 50) + (s.extraMin || 0)) * 60000; };
-  M.startLesson = function (mid) {
+  M.startLesson = function (mid, min) {
     var p = M.pack(mid), now = Date.now();
     var s = {
       id: U.uid('s'), memberId: mid, status: 'live', startAt: now, endAt: null,
-      planMin: Math.max(1, parseInt(S.set.lessonMin, 10) || 50), extraMin: 0, autoEnd: S.set.autoEnd !== false,
+      planMin: M.LENS.indexOf(min) > 0 ? min : M.LENS[0], extraMin: 0, autoEnd: S.set.autoEnd !== false,
       no: p.used + 1, tot: p.total, trainer: S.set.trainer || '', branch: S.set.branch || '',
       entries: [],   // 빈 목록으로 시작한다. 지난번에 세운 계획은 참고로만 보여 준다(M.planFor): 일지에는 녹음에서 찾은 운동과 트레이너가 넣은 운동만 들어간다
       tx: [], memos: [], feel: '', pain: '', rec: false,
@@ -287,7 +292,7 @@
     if (was && NG.CRM && used) NG.CRM.lesson(was, false);
     dropUse(sid);
     S.sessions = S.sessions.filter(function (s) { return s.id !== sid; });
-    delete dirty[sid];
+    gone[sid] = 1; delete dirty[sid];
     if (NG.Look) NG.Look.drop([sid]);
     M.dropJob(was);
     // 확정한 수업, 그리고 확정했다가 다시 고치던 수업(운동일지에 예전 내용이 올라가 있다)을 지우면 운동일지도 새로 올린다. 차감된 수업이면 회차가 바뀐다.

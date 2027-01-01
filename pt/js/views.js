@@ -123,7 +123,7 @@
     var href = '#/' + (s.status === 'live' ? 'lesson' : 'review') + '/' + s.id, no = M.lessonNo(s).no;
     return '<a class="row" href="' + href + '"><i class="dot ' + st[0] + '"></i><span class="row-main"><span class="row-t">' +
       (hideName ? U.mdw(s.startAt) + ' ' + U.hm(s.startAt) : esc(m.name) + badge(m)) + '</span><span class="row-s">' +
-      (hideName ? '' : U.mdw(s.startAt) + ' ' + U.hm(s.startAt) + ' · ') + (no ? no + '회차 · ' : '') + '운동 ' + n + '개' + (nd ? ' · 확인할 운동 ' + nd + '개' : '') + (s.confirm ? ' · ' + L.confirmLabel(s.confirm.m) : s.imp ? '' : ' · 수업 확인 전') +
+      (hideName ? '' : U.mdw(s.startAt) + ' ' + U.hm(s.startAt) + ' · ') + (no ? no + '회차 · ' : '') + (!s.imp && s.planMin && s.planMin !== M.LENS[0] ? s.planMin + '분 · ' : '') + '운동 ' + n + '개' + (nd ? ' · 확인할 운동 ' + nd + '개' : '') + (s.confirm ? ' · ' + L.confirmLabel(s.confirm.m) : s.imp ? '' : ' · 수업 확인 전') +
       (s.txLate && s.status === 'done' ? ' <span class="tag ai">늦게 도착한 녹음 있음</span>' : '') +
       '</span></span><span class="row-r ' + st[0] + '">' + st[1] + '</span></a>';
   }
@@ -323,7 +323,7 @@
       (app ? '<li>수업은 운동 목록이 빈 채로 시작합니다. 지난번에 세운 계획은 수업 화면의 “지난번에 세운 계획 보기”에 따로 있고, “넣기”를 누른 운동만 들어갑니다.</li>' +
         '<li>AI가 찾은 운동은 수업에서 한 순서대로 나옵니다. 횟수와 세트 수는 운동을 시작하면서 말한 대로 적습니다.</li>' +
         '<li>적어 둔 횟수가 틀린 회원은 회원 화면 위쪽의 “횟수 고치기”에서 바로잡으세요.' + (!NG.Cnt.ready() ? '' : NG.Cnt.admin() ? ' 다른 선생님이 고치면 대표님에게 승인 요청이 옵니다. 이 화면이나 설정의 “횟수 관리”에서 승인하세요. 횟수 관리에서 “요청 알림”을 켜 두면 앱을 닫아 두어도 알림이 옵니다.' : ' 이유를 적어 보내면 대표님이 승인한 뒤에 바뀝니다.') + '</li>' +
-        '<li>회원 목록에는 유효회원만 나옵니다. 등록한 횟수를 모두 진행한 회원은 “만료회원” 폴더로 들어가고, 재등록하면 돌아옵니다. 회원을 지우는 단추는 없앴습니다. 그만둔 회원은 회원 화면 맨 아래의 “만료회원으로 옮기기”로 치워 두세요.</li>' : '') +
+        '<li>회원 목록에는 유효회원만 나옵니다. 등록한 횟수를 모두 진행한 회원은 “만료회원” 폴더로 들어가고, 재등록하면 돌아옵니다. 그만둔 회원은 회원 화면 맨 아래의 “만료회원으로 옮기기”로 치워 두세요.</li>' : '') +
       (auto ? '<li>운동 목록에 없는 이름도 앱이 기억합니다. 운동을 “직접 추가”하거나 “고치기”로 이름을 고친 뒤 일지를 확정하면, 다음 수업부터 모든 선생님 폰에서 받아쓰기와 AI 정리가 그 이름을 알아듣습니다. 따로 등록할 것은 없습니다.</li>' +
         '<li>동의 문구가 ' + L.CONSENT_VER + '판으로 바뀌었습니다. 새로 서명한 회원의 수업은 이름을 뺀 받아쓴 글과 일지를 30일 동안 저장 서버에 두고, 맞게 적혔는지 대표님과 AI가 확인합니다. 수업을 시작할 때 서명을 한 번 더 받아 주세요.</li>' : '') +
       (mai ? '<li>받아쓰기를 더 정확한 엔진(Microsoft MAI)으로 바꿨습니다. 새 동의서에 서명한 회원부터 씁니다. 수업을 시작할 때 서명을 한 번 더 받아 주세요.</li>' : '') +
@@ -355,6 +355,14 @@
     return '<a class="card live-card" id="lesson-now" href="#/lesson/' + esc(live.id) + '"' + (halt ? ' data-act="recHeal"' : '') + '><span class="lc-l"><i class="dot ' + (warn ? 'bad' : 'live pulse') + '"></i>진행 중인 수업</span><span class="lc-m">' + esc(lm.name) + ' · <b id="live-el">' + U.clock((Date.now() - live.startAt) / 1000) + '</b> 경과</span>' +
       (warn ? '<span class="rec-err">' + warn + '</span>' : '') + '<span class="lc-r">수업 화면으로</span></a>';
   };
+  // 수업 시작 단추: 큰 것은 50분, 아래는 나머지 길이(M.LENS). id 회원(오늘 화면에서는 다음 창에서 고른다)
+  function startBtns(act, id, live) {
+    var at = function (v) { return ' data-act="' + act + '"' + (id ? ' data-id="' + id + '"' : '') + ' data-v="' + v + '"'; }, l = M.LENS, who;
+    // 수업 중에는 새 수업을 시작할 수 없다: 그 수업으로 가는 길을 둔다
+    if (live) { who = M.member(live.memberId) || { name: '' }; return '<a class="btn tonal big wide" href="#/lesson/' + esc(live.id) + '">' + (live.memberId === id ? '' : esc(who.name) + ' ') + '수업 화면으로</a>'; }
+    return '<div class="start-btns"><button class="btn primary big wide"' + at(l[0]) + '>' + l[0] + '분 수업 시작</button><div class="btn-row">' +
+      l.slice(1).map(function (v) { return '<button class="btn tonal"' + at(v) + ' aria-label="' + v + '분 수업 시작">' + v + '분</button>'; }).join('') + '</div></div>';
+  }
   V.home = function () {
     var live = M.live(), html = topMain('<span class="who">' + esc(S.set.trainer || '') + (S.set.branch ? ' · ' + esc(S.set.branch) : '') + '</span>');
     html += '<main class="page">';
@@ -368,8 +376,7 @@
       html += V.lessonCard(live);
     }
     html += '<div id="q-wait">' + V.queueCard() + '</div>';
-    html += '<section class="card start-card"><h2 class="eyebrow">수업 시작</h2><p class="hero-n">' + (S.set.lessonMin || 50) + ':00<small>타이머</small></p><p class="sub">회원을 고르면 ' + (S.set.lessonMin || 50) + '분 타이머가 시작됩니다. 시간이 끝나면 수업 확인과 일지 초안이 자동으로 만들어집니다.</p>' +
-      '<button class="btn primary big wide" data-act="pickMember"' + (live ? ' disabled' : '') + '>수업 시작</button>' + (live ? '<p class="hint">진행 중인 수업을 먼저 종료하세요.</p>' : '') + '</section>';
+    if (!live) html += '<section class="card start-card">' + startBtns('pickMember', '') + '</section>';
     html += crCard();
     html += al('homeCard');
     html += ibInbox();
@@ -555,7 +562,7 @@
     var l = NG.Cnt.admin() ? reqList() : [], n = l.filter(function (x) { return x.st === 'wait'; }).length; if (!l.length) return '';
     return '<section class="card" id="cnt-req"><div class="card-h"><h2>횟수 승인 요청</h2><span class="count' + (n ? ' warn' : '') + '">' + n + '</span></div>' + l.slice(0, 3).map(reqRow).join('') + '<a class="more" href="#/counts">' + (l.length > 3 ? '모두 보기 (' + n + '건)' : '횟수 관리') + '</a></section>';
   }
-  var CNT_K = { fix: '횟수 고침', add: '등록 추가', undo: '차감 취소', conf: '서명도 녹음도 없이 확인', reg: '횟수 처음 적음', del: '회원 자료 지움', imp: '백업 파일로 바뀜', crm: 'CRM에 맞춤' };
+  var CNT_K = { fix: '횟수 고침', add: '등록 추가', undo: '차감 취소', conf: '서명도 녹음도 없이 확인', reg: '횟수 처음 적음', del: '회원 삭제', imp: '백업 파일로 바뀜', crm: 'CRM에 맞춤' };
   // 달라진 횟수 한 줄의 내용
   function cntWhat(x) {
     var now = function (p) { return p ? '전체 ' + p.t + '회, 진행 ' + p.u + '회' : ''; };
@@ -575,7 +582,7 @@
       (late.length ? '<p class="hint">승인했고 아직 선생님 폰에서 바뀌지 않은 것 ' + late.length + '건: ' + late.slice(0, 5).map(function (x) { return esc(x.n) + '(' + esc(x.u) + ')'; }).join(', ') + (late.length > 5 ? ' 등' : '') + '. 그 선생님이 앱을 열면 바뀝니다.</p>' : '') + '</section>' + al('ownCard');
     var months = ui.cntLog || [], rows = [];
     months.forEach(function (l) { rows = rows.concat(l.slice().sort(function (a, b) { return b.rv - a.rv; })); });
-    h += '<section class="card"><div class="card-h"><h2>최근 횟수 변경</h2></div><p class="sub">고친 것 말고도 등록 추가, 차감 취소, 회원 자료 지우기처럼 횟수가 달라지는 일을 모두 적습니다. 누르면 자세히 봅니다.</p>' +
+    h += '<section class="card"><div class="card-h"><h2>최근 횟수 변경</h2></div><p class="sub">고친 것 말고도 등록 추가, 차감 취소, 회원 삭제처럼 횟수가 달라지는 일을 모두 적습니다. 누르면 자세히 봅니다.</p>' +
       (rows.length ? '<div class="rows">' + rows.map(function (x) {
         return '<button class="row" data-act="cntRow" data-id="' + esc(x.id) + '"><span class="row-main"><span class="row-t">' + esc(x.n || '이름 없음') + '</span><span class="row-s">' + (CNT_K[x.k] || '') + ' · ' + esc(cntWhat(x)) + '</span><span class="row-s">' + esc(x.u) + ' · ' + when(x.at) + '</span></span></button>';
       }).join('') + '</div>' : '<p class="empty">' + (months.length ? (months.length > 1 ? monthName(months.length - 1) + '부터 ' : '이번 달에 ') + '달라진 횟수가 없습니다.' : ui.cntSt === 'fail' ? '불러오지 못했습니다. 아래를 눌러 다시 시도하세요.' : '불러오는 중입니다.') + '</p>') +
@@ -587,11 +594,6 @@
     var C = NG.Cnt; if (!C.admin() || !C.ready()) return '<div id="cnt-card" hidden></div>';
     var n = C.all().filter(function (x) { return x.st === 'wait'; }).length;
     return '<section class="card" id="cnt-card"><div class="card-h"><h2>횟수 관리</h2>' + (n ? '<span class="count warn">' + n + '</span>' : '') + '</div><p class="sub">' + (C.locked() ? '다른 선생님이 회원의 횟수를 고치려면 대표님 승인을 받아야 합니다.' : '횟수 잠그기가 꺼져 있습니다. 선생님들이 이유만 적고 바로 고칩니다.') + (n ? ' 기다리는 요청이 ' + n + '건 있습니다.' : '') + '</p>' + al('ownLine') + '<div class="btn-col"><a class="btn tonal" href="#/counts">횟수 관리 열기</a></div></section>';
-  };
-  // 설정 화면의 칸(대표 계정에만): 회원의 자료를 지우는 하나뿐인 길. 선생님 계정에는 회원을 지우는 단추가 어디에도 없다
-  V.delCard = function () {
-    return !NG.Auth.isAdmin() ? '' : '<section class="card" id="del-card"><h2>회원 자료 지우기</h2><p class="sub">회원이 자기 자료를 지워 달라고 할 때만 쓰세요. 이 칸은 대표님 계정에만 보이고, 다른 선생님은 회원을 지울 수 없습니다.</p><p class="hint">이 폰에 있는 회원만 지울 수 있습니다. 다른 선생님 폰에 있는 회원은 그 폰에서 대표님 계정으로 로그인해 지웁니다.</p>' +
-      '<div class="btn-col"><button class="btn ghost" data-act="delPick">지울 회원 고르기</button></div></section>';
   };
   // 횟수를 한 번도 적지 않은 회원에게는 고칠 것이 없다
   V.countWord = function (mid) { return S.ledger.some(function (l) { return l.memberId === mid; }) ? '횟수 고치기' : '횟수 적기'; };
@@ -643,7 +645,7 @@
       (p.total ? '<span class="remain-note' + (p.remain <= 3 ? ' warn' : '') + '">남은 ' + p.remain + '회</span>' : '') + '</div>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="timer-meta"><span>' + (p.total && p.remain > 0 ? '다음 수업 ' + (p.used + 1) + '회차' : p.total ? '등록 횟수를 다 썼습니다' : '') + '</span><span>등록 ' + p.total + '회</span></div>' + crBox(m) +
       (over ? '<p class="hint end-note">재등록했으면 “등록 추가”를 누르고 결제한 횟수를 더하세요.' + (m.out ? '' : ' 유효회원으로 돌아갑니다.') + '</p><button class="btn tonal wide" data-act="ledgerForm" data-id="' + m.id + '">등록 추가</button>' : '') +
-      '<button class="btn primary big wide" data-act="startFor" data-id="' + m.id + '"' + (live ? ' disabled' : '') + '>수업 시작</button>' +
+      startBtns('startFor', m.id, live) +
       '<div class="btn-row"><button class="btn tonal" data-act="inbodyForm" data-id="' + m.id + '">인바디 입력</button><a class="btn tonal" href="#/period/' + m.id + '">기간 리포트</a></div>' +
       crmRow(m, p) +
       memberStats(m, ses) +
@@ -664,6 +666,8 @@
     // 회원은 지우지 않고 폴더로 치운다. 횟수를 다 써서 들어간 회원은 재등록하면 저절로 나오므로 단추가 없다
     if (!m.sample && (m.out || dir === 'on')) html += '<section class="card"><p class="sub">' + (m.out ? U.ymd(m.out) + '에 만료회원 폴더로 옮겨 둔 회원입니다. 다시 수업하거나 재등록하면 저절로 유효회원으로 돌아갑니다.' : '그만둔 회원이나 잘못 등록한 회원은 만료회원 폴더로 옮겨 두세요. 수업 기록과 횟수는 그대로 남습니다.') + '</p>' +
       (m.out && over ? '' : '<button class="btn ghost wide" data-act="' + (m.out ? 'memberIn' : 'memberOut') + '" data-id="' + m.id + '">' + (m.out ? '유효회원으로 옮기기' : '만료회원으로 옮기기') + '</button>') + '</section>';
+    // 회원을 지우는 하나뿐인 길. 대표 계정에만 있고, 선생님 계정에는 지우는 단추가 어디에도 없다
+    if (NG.Auth.isAdmin()) html += '<button class="btn ghost danger wide" data-act="delMember" data-id="' + m.id + '">회원 삭제</button>';
     html += '</main>';
     return html;
   };
@@ -1583,7 +1587,7 @@
     var seg = [180, 300];
     return topMain() + '<main class="page">' + moveCard() + acctCard() +
       '<section class="card"><h2>트레이너</h2><label class="fld"><span>이름</span><input type="text" data-inp="set" data-k="trainer" value="' + esc(st.trainer || '') + '" maxlength="20"></label><label class="fld"><span>지점</span><input type="text" data-inp="set" data-k="branch" value="' + esc(st.branch || '') + '" maxlength="20"></label></section>' +
-      '<section class="card"><h2>수업</h2><label class="fld"><span>수업 시간(분)</span><input type="text" inputmode="numeric" data-inp="set" data-k="lessonMin" value="' + esc(st.lessonMin) + '"></label><p class="hint">자동 확인 흐름을 바로 보려면 1로 바꾸고 수업을 시작하면 1분 뒤 자동 종료됩니다. 확인 후 50으로 되돌리세요.</p>' +
+      '<section class="card"><h2>수업</h2>' +
       '<div class="tog"><span>시간이 끝나면 자동 종료</span><button class="switch' + (st.autoEnd !== false ? ' on' : '') + '" data-act="setToggle" data-k="autoEnd" role="switch" aria-checked="' + (st.autoEnd !== false) + '"><i></i></button></div>' +
       '<div class="tog"><span>수업 시작 때 녹음 자동 시작<small>녹음에 동의한 회원만</small></span><button class="switch' + (st.recOn !== false ? ' on' : '') + '" data-act="setToggle" data-k="recOn" role="switch" aria-checked="' + (st.recOn !== false) + '"><i></i></button></div>' +
       '<div class="fld"><span>녹음 구간 길이</span><div class="chips">' + seg.map(function (v) { return '<button class="chip' + (Number(st.segSec) === v ? ' on' : '') + '" data-act="segSec" data-v="' + v + '">' + (v / 60) + '분</button>'; }).join('') + '</div></div><p class="hint">구간이 끝날 때마다 받아쓰기로 보냅니다. 3분은 글이 더 빨리 올라오고, 5분은 서버 호출 수가 줄어듭니다.</p></section>' +
@@ -1603,7 +1607,6 @@
       '<input type="file" id="imp-file" accept="application/json,.json" hidden><input type="file" id="mrg-file" accept="application/json,.json" hidden>' +
       '<p class="hint">가져오기는 이 기기의 자료를 백업 파일 내용으로 바꿉니다. 합치기는 이 기기의 자료를 그대로 두고 백업 파일의 회원과 수업을 더합니다. 표로 가져오기는 스프레드시트의 지난 운동 기록을 옮긴 기록으로 넣습니다.</p><p class="hint">' + (nat() ? '이 앱은 자료의 사본을 폰 안에 따로 두고, 폰이 자료를 지우면 그것으로 되살립니다. 폰을 바꾸거나 이 앱을 지우면 사본까지 사라지니 주 1회 백업 파일을 내보내 두세요. 브라우저나 홈 화면 앱에서 쓰던 자료는 저절로 넘어오지 않습니다. 쓰던 앱에서 백업 파일을 내보낸 뒤 여기서 가져오세요.'
         : '폰을 바꾸거나 브라우저 자료를 지우면 기록이 사라집니다. 주 1회 백업 파일을 내보내 두세요. 아이폰은 사파리와 홈 화면 앱의 자료가 따로 저장되니, ' + (ui.saf || NG.darkOk() ? '수업은 지금 연 이 화면에서만 하세요.' : '수업은 한쪽에서만 하세요. 화면이 꺼지면 홈 화면 앱은 녹음이 끊기므로 사파리가 낫습니다.') + (ui.saf ? ' 사파리는 7일 동안 열지 않은 앱의 자료를 지울 수 있습니다.' : '')) + '</p></section>' +
-      V.delCard() +
       '<section class="card"><h2>앱</h2><p class="sub">내셔널짐 PT 수업일지 v' + NG.VER + '</p>' + V.natCard(ui.nat) + '<div class="btn-col"><a class="btn tonal" href="#/help">사용법</a><button class="btn ghost" data-act="updateCheck">새 버전 확인</button></div></section>' +
       '</main>' + tabs('settings');
   };
@@ -1613,12 +1616,12 @@
     function sec(t, items) { return '<section class="card"><h2>' + t + '</h2><ol class="help">' + items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol></section>'; }
     var use = has(NG.AI, 'usage') ? tryFn(function () { return NG.AI.usage(); }, {}) : {};
     return topSub('사용법', '#/settings') + '<main class="page">' +
-      sec('수업 한 번의 흐름', ['오늘 화면에서 “수업 시작”을 누르고 회원을 고릅니다.', '타이머가 돌고, 녹음에 동의한 회원이면 녹음이 시작됩니다. 무선 마이크를 차고 평소처럼 수업합니다. ' + (nat() ? '화면을 꺼도 녹음이 이어집니다.' : '폰은 화면을 켠 채 한 곳에 둡니다. 어둡게 두려면 녹음 칸의 “화면 어둡게”를 누릅니다.'), '수업 화면의 녹음 칸에서 소리 막대가 움직이는지, “방금 받아쓴 말”이 올라오는지 가끔 봅니다. 주황색 경고 줄이 뜨면 적힌 대로 확인합니다.' + (midOn() ? ' “지금까지 알아들은 운동”에 방금 한 운동이 없으면 이름을 한 번 더 또렷이 말합니다.' : ''), '운동을 손으로 넣지 않아도 됩니다. 수업이 끝나면 AI가 받아쓴 글에서 오늘 한 운동을 찾아, 한 순서대로 근거가 된 말과 함께 보여 줍니다. 지난번에 세운 계획은 일지에 저절로 들어가지 않습니다. 수업 화면의 “지난번에 세운 계획 보기”에서 참고하고, 오늘 하는 운동이면 “넣기”를 누릅니다.', '“수업 종료”를 누르면 AI가 일지를 정리합니다. 보통 30초~2분 걸립니다. AI 정리 칸에 나가도 된다고 적혀 있으면 화면을 끄거나 다른 앱을 써도 끝까지 됩니다.' + (nat() ? '' : ' 그동안 폰에 마이크 표시가 켜져 있는 것은 앱이 멈추지 않게 열어 둔 것이고, 소리는 담지 않습니다.'), '검토 화면에서 AI가 찾은 운동마다 “맞음”이나 “아님”을 누르고, 이름이나 숫자가 다르면 “고치기”를 눌러 말로 고칩니다. 맞음으로 확인한 운동만 회원 운동일지에 나갑니다.', '요약, 잘한 점, 코칭 포인트를 읽고 필요하면 고친 뒤 “일지 확정”을 누릅니다.', '확정한 일지는 회원 운동일지 주소에 올라갑니다. 주소를 아직 보내지 않은 회원은 “회원에게 보내기”로 카카오톡에 한 번 보냅니다.']) +
+      sec('수업 한 번의 흐름', ['오늘 화면에서 “50분 수업 시작”을 누르고 회원을 고릅니다. 다른 시간이면 그 아래의 70분, 25분, 35분을 누릅니다. 잘못 골랐으면 수업 화면의 “더보기”에서 바꿉니다.', '타이머가 돌고, 녹음에 동의한 회원이면 녹음이 시작됩니다. 무선 마이크를 차고 평소처럼 수업합니다. ' + (nat() ? '화면을 꺼도 녹음이 이어집니다.' : '폰은 화면을 켠 채 한 곳에 둡니다. 어둡게 두려면 녹음 칸의 “화면 어둡게”를 누릅니다.'), '수업 화면의 녹음 칸에서 소리 막대가 움직이는지, “방금 받아쓴 말”이 올라오는지 가끔 봅니다. 주황색 경고 줄이 뜨면 적힌 대로 확인합니다.' + (midOn() ? ' “지금까지 알아들은 운동”에 방금 한 운동이 없으면 이름을 한 번 더 또렷이 말합니다.' : ''), '운동을 손으로 넣지 않아도 됩니다. 수업이 끝나면 AI가 받아쓴 글에서 오늘 한 운동을 찾아, 한 순서대로 근거가 된 말과 함께 보여 줍니다. 지난번에 세운 계획은 일지에 저절로 들어가지 않습니다. 수업 화면의 “지난번에 세운 계획 보기”에서 참고하고, 오늘 하는 운동이면 “넣기”를 누릅니다.', '“수업 종료”를 누르거나 시간이 끝나면 AI가 일지를 정리합니다. 보통 30초~2분 걸립니다. AI 정리 칸에 나가도 된다고 적혀 있으면 화면을 끄거나 다른 앱을 써도 끝까지 됩니다.' + (nat() ? '' : ' 그동안 폰에 마이크 표시가 켜져 있는 것은 앱이 멈추지 않게 열어 둔 것이고, 소리는 담지 않습니다.'), '검토 화면에서 AI가 찾은 운동마다 “맞음”이나 “아님”을 누르고, 이름이나 숫자가 다르면 “고치기”를 눌러 말로 고칩니다. 맞음으로 확인한 운동만 회원 운동일지에 나갑니다.', '요약, 잘한 점, 코칭 포인트를 읽고 필요하면 고친 뒤 “일지 확정”을 누릅니다.', '확정한 일지는 회원 운동일지 주소에 올라갑니다. 주소를 아직 보내지 않은 회원은 “회원에게 보내기”로 카카오톡에 한 번 보냅니다.']) +
       sec('AI가 찾은 운동 확인', ['주황 점선 테두리 카드가 AI가 음성에서 찾은 운동입니다. 무게·횟수와 “근거”에 적힌 말이 수업 내용과 맞는지 봅니다.', '오늘 한 운동이면 “맞음”, 하지 않은 운동이면 “아님”을 누릅니다. 아님으로 지운 운동은 다시 정리해도 나오지 않습니다.', '이름이나 숫자가 다르면 “고치기”를 누르고 맞는 운동을 말합니다. “누워서 하는 밴드 골반 내회전, 15개 2세트”처럼 한 번에 말해도 되고, 아래에 나오는 추천 이름과 숫자를 눌러도 됩니다. 바뀔 내용을 보고 “고치고 맞음”을 누르면 들어갑니다. 누르기 전에는 바뀌지 않습니다. 잘못 말했으면 “12개, 아니 15개”처럼 이어서 고쳐 말하면 됩니다. 선생님이 지은 이름은 말한 그대로 들어갑니다. 앱이 잘 모르겠으면 추천 이름의 맨 끝에 말한 그대로가 나오니 그것을 누르세요.', '이름이 심하게 잘못 들렸어도 횟수나 시간까지 말한 운동은 카드로 올라오고, “이름 확인 필요”와 들린 말이 함께 적힙니다. 이름이 맞으면 “맞음”을, 한 운동은 맞는데 이름만 다르면 카드에 나온 추천 이름이나 “고치기”를 누릅니다. 이런 카드는 “모두 맞음”이나 “모두 맞음으로 확정”으로 넘어가지 않으니 하나씩 눌러 주세요.', '횟수와 세트 수는 운동을 시작하면서 말한 대로 적습니다. “벤치 딥스 15개씩 3세트 하겠습니다”라고 했으면, 세다가 14에서 “오케이”로 끝내도 15개 3세트입니다. 수업 중에 바꿨으면 “이번에는 12개만 할게요”처럼 말합니다.', '무게와 횟수를 손으로 고치려면 카드의 “무게·횟수·피드백 직접 적기”를 펼칩니다. 숫자를 말하지 않은 운동은 숫자 없이 “한 운동”으로 나갑니다.', '운동의 순서가 실제와 다르면 카드의 “무게·횟수·피드백 직접 적기”를 펼쳐 “위로 옮기기”를 누릅니다. 옮긴 순서는 다시 정리해도 그대로입니다.', '전부 맞으면 목록 위의 “모두 맞음”을 누릅니다.', '“확인이 필요한 항목”은 AI가 근거를 찾지 못했거나 이름만 나온 운동입니다. 실제로 했으면 “오늘 한 운동에 추가”, 했는데 이름이나 숫자가 다르면 “고쳐서 추가”, 하지 않았으면 “지우기”를 누릅니다.', '운동마다 “잘된 점”과 “다음에 신경 쓸 점”을 적으면 회원 운동일지의 그 운동 아래에 나갑니다.', '확인하지 않은 운동이 남아 있으면 “일지 확정” 때 한 번 더 묻습니다.']) +
       sec('말로 정리하기', ['수업이 끝난 뒤 검토 화면의 AI 정리 칸에서 “말로 정리하기”를 누르고, 오늘 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말합니다.', '예: “스쿼트 20킬로 12개 3세트, 런지 맨몸 10개 2세트. 스쿼트 깊이가 좋아졌고 무릎이 안으로 모이는 건 다음에 더 봅니다.”', 'AI는 이 정리를 수업 중 받아쓴 글보다 먼저 믿습니다. 받아쓴 글이 비었거나 상태가 좋지 않을 때 이것만으로 일지를 만들 수 있습니다.', '말 대신 같은 내용을 글자로 쳐도 됩니다.', '이미 확정한 일지에 내용이 비어 있으면 검토 화면 아래의 “일지 다시 고치기”로 연 뒤 말로 정리해 채웁니다. 수업 확인과 차감은 그대로입니다.']) +
       sec('말로 기록(수업 중)', ['수업 화면의 “말로 기록”은 운동을 바로 넣는 기능입니다. “벤치프레스 60킬로 10회 3세트”처럼 운동 이름, 무게, 횟수, 세트 순서로 말합니다.', '여러 운동을 이어 말해도 되고(한 번에 90초까지), 종이에 적은 목록을 그대로 읽어도 됩니다. 이름만 말한 운동은 무게·횟수 없이 남습니다.', '읽은 결과를 확인한 뒤 “추가”를 누릅니다. 이미 오늘 운동에 있는 운동이면 그 세트가 완료로 채워집니다.', '말 대신 같은 형식으로 글자를 쳐도 됩니다.']) +
       sec('수업 확인 방식', ['자동 확인: 회원이 처음 한 번 동의서에 서명하면, 이후 녹음하며 진행한 수업이 끝날 때 앱이 자동으로 기록합니다. 받아쓴 기록이 남지 않은 수업은 자동으로 확인하지 않습니다.', '회원 직접 서명: 수업이 끝난 뒤 검토 화면에서 회원이 화면에 서명합니다.', '종이 서명: 종이 수업일지에 서명을 받고, 검토 화면에서 “종이 서명으로 기록”을 누릅니다. 동의하지 않은 회원은 이 방식으로 합니다.', '트레이너 확인: 서명 없이 트레이너가 확인 처리합니다.', '네 방식은 기록과 리포트에 서로 다른 이름으로 남습니다.']) +
-      sec('유효회원과 만료회원', ['회원 화면에는 유효회원이 나옵니다. 등록한 횟수를 모두 진행한 회원은 저절로 “만료회원” 폴더로 들어갑니다. 횟수를 적지 않은 회원은 유효회원에 둡니다.', '만료회원이 재등록하면 그 회원을 열고 “등록 추가”에 결제한 횟수를 적습니다. 유효회원으로 돌아옵니다.', '회원은 지울 수 없습니다. 그만둔 회원이나 잘못 등록한 회원은 회원 화면 맨 아래의 “만료회원으로 옮기기”로 치워 둡니다. 수업 기록과 횟수는 그대로 남고, 다시 수업을 시작하면 유효회원으로 돌아옵니다.', '이름으로 찾으면 폴더 안의 회원까지 나옵니다. 수업을 시작할 때 회원을 고르는 창도 같습니다.'].concat(NG.Auth.isAdmin() ? ['회원이 자기 자료를 지워 달라고 하면 대표님 계정의 설정 맨 아래쪽 “회원 자료 지우기”에서 지웁니다. 그 회원이 다른 선생님 폰에 있으면 그 폰에서 대표님 계정으로 로그인해 지웁니다.'] : ['회원이 자기 자료를 지워 달라고 하면 대표님에게 알려 주세요. 대표님 계정에서만 지울 수 있습니다.'])) +
+      sec('유효회원과 만료회원', ['회원 화면에는 유효회원이 나옵니다. 등록한 횟수를 모두 진행한 회원은 저절로 “만료회원” 폴더로 들어갑니다. 횟수를 적지 않은 회원은 유효회원에 둡니다.', '만료회원이 재등록하면 그 회원을 열고 “등록 추가”에 결제한 횟수를 적습니다. 유효회원으로 돌아옵니다.', '그만둔 회원은 회원 화면 맨 아래의 “만료회원으로 옮기기”로 치워 둡니다. 수업 기록과 횟수는 그대로 남고, 다시 수업을 시작하면 유효회원으로 돌아옵니다.', '이름으로 찾으면 폴더 안의 회원까지 나옵니다. 수업을 시작할 때 회원을 고르는 창도 같습니다.'].concat(NG.Auth.isAdmin() ? ['회원을 지우려면 그 회원을 열고 맨 아래의 “회원 삭제”를 누릅니다. 이 단추는 대표님 계정에만 있습니다. 회원 자료는 담당 선생님 폰에 있으므로, 다른 선생님의 회원은 그 폰에서 대표님 계정으로 로그인해 지웁니다.'] : ['회원 삭제는 대표님 계정에서만 됩니다. 잘못 등록했거나 회원이 지워 달라고 하면 대표님에게 알려 주세요.'])) +
       sec('수업 횟수', ['회원을 추가할 때 전체 등록 횟수와 이미 진행한 횟수를 적습니다. 재등록하면 회원 화면의 횟수 내역에서 “등록 추가”를 누르고 결제한 횟수를 더합니다.', '적어 둔 횟수가 틀렸으면 회원 화면 위쪽의 “횟수 고치기”에서 전체 등록 횟수와 지금까지 진행한 회차를 맞는 수로 바꿉니다. 저장하기 전에 남은 횟수와 다음 수업의 회차가 보입니다.', '고치기 전과 뒤의 수, 이유, 고친 사람은 횟수 내역에 남습니다. 그날 수업을 잘못 차감한 것이면 그 수업을 열고 “확인 취소(차감 되돌리기)”를 누릅니다.'].concat(!NG.Cnt.ready() ? [] : NG.Cnt.admin() ?
         ['다른 선생님이 횟수를 고치려면 이유를 적어 승인 요청을 보냅니다. 요청은 대표님의 첫 화면과 설정 → 횟수 관리에 나옵니다.', '횟수 관리에서 “요청 알림”을 켜 두면 앱을 닫아 두어도 그 기기로 알림이 오고, 누르면 승인 화면이 열립니다. 받아쓰기나 AI의 잔액이 떨어졌을 때도 옵니다. 아이폰은 홈 화면에 추가한 앱에서만 켤 수 있고, 켜는 순서는 그 칸에 있습니다.', '승인하면 그 선생님이 앱을 열 때 그 폰에서 바뀝니다. 그 사이에 한 수업은 고친 횟수에 더해집니다.', '처음에 여러 회원의 횟수를 한꺼번에 맞출 때는 횟수 관리에서 “모두 승인”을 누르거나 “횟수 잠그기”를 잠시 꺼 두면 됩니다. 등록 추가와 차감 취소는 막지 않고 횟수 관리에 적어 둡니다.', '대표님 계정에서 고치는 것은 바로 바뀝니다.'] :
         ['횟수를 고치려면 대표님 승인이 필요합니다. 맞는 횟수와 이유를 적고 “승인 요청”을 누르면 대표님에게 갑니다. 승인되면 앱을 열어 둔 이 폰에서 저절로 바뀌고, 그 사이에 한 수업은 거기에 더해집니다.', '요청이 어떻게 됐는지는 첫 화면과 그 회원 화면에 나옵니다. 잘못 보냈으면 회원 화면에서 “요청 거두기”를 누릅니다.'])) +

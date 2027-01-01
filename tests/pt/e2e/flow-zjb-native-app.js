@@ -29,11 +29,11 @@ require('./lib').flow('zjb-native-app', '설치형 앱: 권한 · 마이크 · �
   step('백업 파일을 가져온다');
   const done = D.session17('s_done', 'm_a', at, { entries: [D.entry17('스쿼트', '하체', [[20, 10], [20, 10]])], summary: '하체 위주로 진행했습니다.', confirm: { m: 'trainer', at, by: '박트레이너' } });
   const away = D.session17('s_away', 'm_a', at - D.DAY, { entries: [D.entry17('런지', '하체', [[10, 10]])], confirm: null, seq: 3, sttOk: 2, rec: true, recN: { o: 1920000, end: at - D.DAY + 120000 } });   // 설치형 앱을 쓰는 다른 폰이 아직 소리를 받는 중이던 수업
-  const dump = await page.evaluate(async (a) => { const d = await window.NG.DB.exportAll(); Object.assign(d.data, a); Object.assign(d.data.kv.filter((r) => r.key === 'settings')[0].val, { micId: 'web-mic-0123', micLabel: 'USB Audio', lessonMin: 40 }); return d; },
+  const dump = await page.evaluate(async (a) => { const d = await window.NG.DB.exportAll(); Object.assign(d.data, a); Object.assign(d.data.kv.filter((r) => r.key === 'settings')[0].val, { micId: 'web-mic-0123', micLabel: 'USB Audio', segSec: 300 }); return d; },
     { members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: [done, away], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at), D.usedBy(done)] });
   await t.go('#/settings'); await page.setInputFiles('#imp-file', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dump)) });
   await t.sheet(/회원 2명, 수업 2건/); await page.locator('#sheet-root button', { hasText: '가져오기' }).last().click(); await t.wait(() => window.NG.S.members.length === 2, null, 8000, '회원 2명');
-  await t.go('#/'); ok(!(await page.locator('#nat-bring').count()), '자료가 들어오면 안내는 사라진다'); eq(await page.evaluate(() => [window.NG.S.set.lessonMin, window.NG.S.set.micId, window.NG.S.set.micLabel]), [40, '', ''], '설정도 넘어오고, 웹에서 고른 마이크만 자동으로 되돌린다');
+  await t.go('#/'); ok(!(await page.locator('#nat-bring').count()), '자료가 들어오면 안내는 사라진다'); eq(await page.evaluate(() => [window.NG.S.set.segSec, window.NG.S.set.micId, window.NG.S.set.micLabel]), [300, '', ''], '설정도 넘어오고, 웹에서 고른 마이크만 자동으로 되돌린다');
 
   step('마이크 사용이 꺼진 채 수업을 시작한다');
   await phone.set('perm', 'no'); await t.tapStart('m_a'); await t.sheet(/PT 앱의 마이크 사용이 꺼져 있습니다/); await t.shot('4-perm');

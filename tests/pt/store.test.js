@@ -498,6 +498,28 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
     ok('startLesson: 운동 없이 시작하고, 지난번에 세운 계획은 참고로만 보여 준다');
   })();
 
+  // ---------- 수업 길이: 50·70·25·35분. 고르지 않았거나 모르는 값이면 50분 ----------
+  (function () {
+    reset(); S.members.push({ id: 'm1', name: '김회원', consent: null, nextPlan: null });
+    assert.deepStrictEqual(M.LENS, [50, 70, 25, 35]);
+    S.set.lessonMin = 1;   // 예전 설정에 남은 값은 읽지 않는다
+    const len = (v) => { const s = M.startLesson('m1', v); assert.strictEqual(M.plannedEnd(s) - s.startAt, s.planMin * 60000); return s.planMin; };
+    assert.deepStrictEqual([undefined, null, 0, 1, 40, 60, 180, '70', NaN].map(len), [50, 50, 50, 50, 50, 50, 50, 50, 50]);
+    assert.deepStrictEqual([50, 70, 25, 35].map(len), [50, 70, 25, 35]); assert.strictEqual(len(), 50);   // 다음 수업은 다시 50분부터
+    const old = { startAt: T0, planMin: 60, extraMin: 5 }; assert.strictEqual(M.plannedEnd(old), T0 + 65 * 60000);   // 예전에 시작한 수업은 그 길이대로
+    delete S.set.lessonMin; ok('수업 길이: 고르지 않으면 50분이고, 고른 길이는 그 수업에만 적힌다');
+  })();
+
+  // ---------- 지운 회원과 수업은 뒤늦게 온 답이 저장해도 되살아나지 않는다 ----------
+  await (async function () {
+    reset(); await M.putMember({ id: 'm1', name: '김회원', rid: 'r'.repeat(22), consent: null }); const m = M.member('m1'), s = M.startLesson('m1'); await M.flush();
+    await M.deleteMember('m1'); m.period = { text: '늦은 총평', at: 1 }; await M.putMember(m); await M.putSession(s); await M.noteSession(s); M.touchSession(s); M.flush();
+    assert.deepStrictEqual([S.members.length, S.sessions.length, (await NG.DB.fresh('members')).filter((x) => x.id === 'm1').length, (await NG.DB.fresh('sessions')).filter((x) => x.id === s.id).length], [0, 0, 0, 0]);
+    await M.putMember({ id: 'm2', name: '이회원', consent: null }); const s2 = M.startLesson('m2'); await M.deleteSession(s2.id); await M.putSession(s2); assert.deepStrictEqual([S.sessions.length, S.members.length], [0, 1]);
+    await NG.DB.put('members', m); await M.load(); M.member('m1').memo = '되살린 회원'; await M.putMember(M.member('m1')); assert.strictEqual((await NG.DB.fresh('members')).filter((x) => x.id === 'm1')[0].memo, '되살린 회원');   // 백업에서 되살린 회원은 막지 않는다
+    reset(); ok('지운 회원과 수업은 뒤늦게 온 답이 저장해도 되살아나지 않는다');
+  })();
+
   // ---------- 2.2.0 까지가 새 수업에 미리 넣어 둔 계획 줄 ----------
   await (async function () {
     reset();

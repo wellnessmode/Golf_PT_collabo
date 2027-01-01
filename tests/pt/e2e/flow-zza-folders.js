@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* ZZA) 유효회원과 만료회원. 회원 화면에는 유효회원만 나오고, 횟수를 다 쓴 회원은 만료회원 폴더에, 인바디로 등록만 된 사람은 그 폴더에 있다 ·
  *      마지막 회차를 확인하면 폴더로 가고 등록 추가를 하면 돌아온다 · 그만둔 회원은 손으로 옮기고 꺼낸다 · 이름으로 찾으면 폴더 안까지 나온다 · 수업할 회원을 고르는 창도 같다 ·
- *      선생님은 회원을 지울 수 없다(단추도, 백업 가져오기로도). 대표 계정의 설정에서만 이름을 적고 지운다 */
+ *      선생님은 회원을 지울 수 없다(단추도, 백업 가져오기로도). 대표 계정의 회원 화면에만 "회원 삭제"가 있다: 기록이 있는 회원은 이름을 적어야 지우고, 지운 뒤에는 열었던 목록으로 돌아간다 */
 'use strict';
 const D = require('./data');
 require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선생님은 회원을 지울 수 없음', {}, async (t) => {
@@ -72,21 +72,32 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
   await t.go('#/log'); await t.go('#/member/m_d'); await back('done'); ok(true, '다른 화면에서 연 만료회원의 뒤로는 만료회원 폴더다'); await t.go('#/members/없는폴더'); eq((await heads('#mlist')), ['유효회원 3']);
 
   step('선생님은 회원을 지울 수 없다: 단추가 없고, 회원이 사라지는 백업 가져오기도 되지 않는다');
-  await t.go('#/member/m_e'); eq([await page.locator('[data-act="delMember"],[data-act="delGo"],[data-act="delPick"]').count(), /삭제|지우기/.test(await page.evaluate(() => [...document.querySelectorAll('#app button, #app a')].map((x) => x.textContent).join()))], [0, false]);
-  await t.go('#/settings'); eq(await page.locator('#del-card').count(), 0);
-  await page.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-id', 'm_e'); const i = document.createElement('input'); i.id = 'dm-name'; i.value = '이회원'; document.body.append(i); window.NG.A.delPick(b); window.NG.A.delMember(b); window.NG.A.delGo(b); i.remove(); }); await t.sleep(200); eq([await t.sheetTitle(), await page.evaluate(() => !!window.NG.M.member('m_e'))], ['', true], '단추 없이 불러도, 이름까지 맞게 적혀 있어도 지우지 않는다');
+  await t.go('#/member/m_e'); eq([await page.locator('[data-act="delMember"],[data-act="delGo"]').count(), /삭제|지우기/.test(await page.evaluate(() => [...document.querySelectorAll('#app button, #app a')].map((x) => x.textContent).join()))], [0, false]);
+  await t.go('#/settings'); ok(!/회원 삭제/.test(await t.text('#app')));
+  await page.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-id', 'm_e'); const i = document.createElement('input'); i.id = 'dm-name'; i.value = '이회원'; document.body.append(i); window.NG.A.delMember(b); window.NG.A.delGo(b); i.remove(); }); await t.sleep(200); eq([await t.sheetTitle(), await page.evaluate(() => !!window.NG.M.member('m_e'))], ['', true], '단추 없이 불러도, 이름까지 맞게 적혀 있어도 지우지 않는다');
   const file = (ms, o) => ({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(Object.assign({ app: 'ngpt', ver: 1, at: new Date(now).toISOString(), data: { members: ms, sessions: [], inbody: [], ledger: [], kv: [] } }, o))) }), all = () => page.evaluate(() => window.NG.S.members.map((m) => m.id).sort().join(' '));
   await page.setInputFiles('#imp-file', file([D.member17('m_n', '윤회원')])); await t.sheet(/이 기기에만 있는 회원 5명이 사라지게 되어 가져오지 않습니다/); eq(await page.locator('#sheet-root [data-act="confirmOk"]').count(), 0); await t.shot('7-import');
   await inSheet('impMerge').click(); await t.sheet(/백업 파일 합치기.*새로 추가 1명/); await inSheet('mergeGo').click(); await toast(/합쳤습니다/); eq(await all(), 'm_a m_b m_c m_d m_e m_i m_n', '파일을 다시 고르지 않아도 합친다');
   await t.sleep(300); const keep = await page.evaluate(() => window.NG.S.members.filter((m) => m.id !== 'm_i').map((m) => Object.assign({}, m))); await page.setInputFiles('#imp-file', file(keep)); await t.sheet(/이 기기에만 있는 회원 1명은 사라집니다/); ok(true, '인바디로 등록만 된 사람은 막지 않는다: 새 폰에 백업을 가져올 때 먼저 들어와 있을 수 있다'); await inSheet('sheetClose').last().click();
 
-  step('대표 계정: 설정의 한 곳에서만, 회원 이름을 적어야 지운다');
-  await t.seed({ settings: rows.settings }, boss); await t.go('#/member/m_e'); eq(await page.locator('[data-act="delMember"]').count(), 0, '대표 계정이라도 회원 화면에는 없다');
+  step('대표 계정: 회원 화면 맨 아래의 "회원 삭제"로 지운다');
+  await t.seed({ settings: rows.settings }, boss);
   await t.go('#/settings'); await page.setInputFiles('#imp-file', file([D.member17('m_n', '윤회원')])); await t.sheet(/이 기기에만 있는 회원 6명은 사라집니다/); eq(await inSheet('confirmOk').count(), 1, '대표 계정에서는 알리고 가져올 수 있다'); await inSheet('sheetClose').last().click();
-  await page.locator('#del-card').scrollIntoViewIfNeeded(); await t.act('delPick').click(); await t.sheet(/지울 회원 고르기/); await page.fill('#pq', '윤');
-  await page.evaluate(() => { window.NG.S.sessions.push({ id: 's_lv', memberId: 'm_n', status: 'live', startAt: Date.now(), entries: [], tx: [] }); }); await quiet(); await page.locator('#plist .row').click(); await toast(/이 회원의 수업이 진행 중입니다/); eq(await t.sheetTitle(), '지울 회원 고르기', '수업 중인 회원은 지우지 않는다');
-  await page.evaluate(() => { const S = window.NG.S; S.sessions = S.sessions.filter((s) => s.id !== 's_lv'); }); await t.sleep(500); await page.locator('#plist .row').click(); await t.sheet(/윤회원 회원과 수업 기록, 인바디, 횟수 내역을 이 기기에서 모두 지웁니다/); await t.shot('8-delete');
-  await inSheet('delGo').click(); await toast(/적은 이름이 회원 이름과 다릅니다/); await page.fill('#dm-name', '박회원'); await quiet(); await inSheet('delGo').click(); await toast(/적은 이름이 회원 이름과 다릅니다/); ok((await all()).includes('m_n'), '이름이 맞지 않으면 지우지 않는다');
-  await page.fill('#dm-name', ' 윤회원 '); await quiet(); await inSheet('delGo').click(); await toast(/^삭제했습니다/); eq([await all(), await t.sheetTitle(), (await t.db('members')).some((m) => m.id === 'm_n')], ['m_a m_b m_c m_d m_e m_i', '', false]);
-  await page.evaluate(() => { const S = window.NG.S; S.members = S.members.filter((m) => m.id !== 'm_i'); }); await t.go('#/members'); eq(await folders('#mlist'), ['만료회원 2'], '인바디로 등록만 된 사람이 없으면 그 폴더도 없다');
+  const del = () => page.locator('main [data-act="delMember"]'), see = async (id) => { await page.locator('#mlist a[href="#/member/' + id + '"]').click(); await page.waitForSelector('.remain-card'); }, hash = () => page.evaluate(() => location.hash);
+  await t.go('#/members'); await see('m_n'); eq([await del().count(), await del().textContent()], [1, '회원 삭제']);
+  await page.evaluate(() => { window.NG.S.sessions.push({ id: 's_lv', memberId: 'm_n', status: 'live', startAt: Date.now(), entries: [], tx: [] }); }); await quiet(); await del().click(); await toast(/이 회원의 수업이 진행 중입니다/); eq(await t.sheetTitle(), '', '수업 중인 회원은 지우지 않는다');
+  await page.evaluate(() => { const S = window.NG.S; S.sessions = S.sessions.filter((s) => s.id !== 's_lv'); }); await t.sleep(500); await quiet(); await del().click(); await t.sheet(/^윤회원 회원 삭제.*회원 정보를 지웁니다\.\s*되돌릴 수 없습니다/);
+  eq(await page.locator('#dm-name').count(), 0, '수업도 횟수도 없는 회원은 이름을 묻지 않는다'); await inSheet('sheetClose').last().click(); ok((await all()).includes('m_n'), '취소하면 그대로다');
+  await t.sleep(500); await del().click(); await inSheet('delGo').click(); await toast(/^윤회원 회원을 삭제했습니다/); eq([await all(), await t.sheetTitle(), await hash(), (await t.db('members')).some((m) => m.id === 'm_n')], ['m_a m_b m_c m_d m_e m_i', '', '#/members', false], '지운 뒤에는 회원 목록이다');
+
+  step('기록이 있는 회원은 이름을 적어야 지우고, 폴더에서 연 회원이면 그 폴더로 돌아간다');
+  await t.go('#/members/done'); await see('m_d'); await quiet(); await del().click(); await t.sheet(/^정회원 회원 삭제.*회원 정보와 수업 기록 1건, 횟수 내역까지 모두 지웁니다\.\s*되돌릴 수 없습니다\.\s*이미 보낸 리포트 링크.*다른 선생님 폰의 자료는 남습니다/); await t.shot('8-delete');
+  await inSheet('delGo').click(); await toast(/적은 이름이 회원 이름과 다릅니다/); await page.fill('#dm-name', '박회원'); await quiet(); await inSheet('delGo').click(); await toast(/적은 이름이 회원 이름과 다릅니다/); ok((await all()).includes('m_d'), '이름이 맞지 않으면 지우지 않는다');
+  await page.fill('#dm-name', ' 정회원 '); await quiet(); await inSheet('delGo').click(); await toast(/^정회원 회원을 삭제했습니다/); eq([await all(), await hash(), await names('#mlist')], ['m_a m_b m_c m_e m_i', '#/members/done', ['김회원']]);
+  eq([(await t.db('sessions')).some((s) => s.memberId === 'm_d'), (await t.db('ledger')).some((l) => l.memberId === 'm_d')], [false, false], '수업 기록과 횟수 내역도 지워진다');
+  await page.evaluate(() => history.back()); await t.sleep(400); ok(!/^#\/member\//.test(await hash()), '뒤로 가도 지운 회원의 화면은 나오지 않는다', await hash());
+  await t.go('#/members'); await t.go('#/members/done'); await see('m_a'); await t.sleep(500); await del().click(); await page.fill('#dm-name', '김회원'); await inSheet('delGo').click(); await t.wait(() => location.hash === '#/members', null, 5000, '폴더가 비면 회원 목록으로');
+  step('이름을 묻지 않는 창을 열어 둔 사이에 횟수가 적히면 이름을 묻는다');
+  await t.go('#/member/m_e'); await t.sleep(500); await del().click(); eq(await page.locator('#dm-name').count(), 0); await page.evaluate((r) => { window.NG.S.ledger.push(r); }, row('a_e', 'm_e', 'add', 10)); await inSheet('delGo').click(); await page.waitForSelector('#dm-name'); ok((await all()).includes('m_e')); await inSheet('sheetClose').last().click();
+  await page.evaluate(() => { const S = window.NG.S; S.members = S.members.filter((m) => m.id !== 'm_i'); }); await t.go('#/members'); eq(await folders('#mlist'), ['만료회원 0'], '인바디로 등록만 된 사람이 없으면 그 폴더도 없다');
 });

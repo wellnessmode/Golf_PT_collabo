@@ -51,7 +51,7 @@ function session17(id, mid, at, o) {
 const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const consent = (v, at) => ({ v, rec: true, health: true, auto: true, media: true, at, sig: SIG, by: '박트레이너' });
 const member17 = (id, name, o) => Object.assign({ id, name, phone: '', gender: '', birthYear: null, goal: '', caution: '', memo: '', createdAt: Date.now() - 60 * DAY, consent: null, nextPlan: null }, o || {});
-const SETTINGS17 = { trainer: '박트레이너', branch: '테스트점', lessonMin: 50, autoEnd: true, segSec: 180, recOn: true, onboarded: true, micId: '', micLabel: '', beep: true, micRaw: false };
+const SETTINGS17 = { trainer: '박트레이너', branch: '테스트점', autoEnd: true, segSec: 180, recOn: true, onboarded: true, micId: '', micLabel: '', beep: true, micRaw: false };
 const added = (mid, n, at) => ({ id: 'l_add_' + mid, memberId: mid, type: 'add', qty: n, note: 'PT ' + n + '회 등록', at });
 const usedBy = (s) => ({ id: 'use_' + s.id, memberId: s.memberId, type: 'use', qty: -1, note: '', at: s.endAt, sessionId: s.id });
 const auto = (s, cv) => ({ m: 'auto', at: s.endAt, by: '박트레이너', consentAt: s.startAt - DAY, sig: null, cv, ev: { n: 1, ch: 60 } });

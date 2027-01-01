@@ -245,7 +245,7 @@
     },
     trash: trash,
     binned: function (k) { return !!bin[k] && !inUse(k); },   // 지우기로 한 것(아직 못 올렸으면 올리지 않는다)
-    trashLeft: function () { return Object.keys(bin).length; },
+    trashLeft: function (rid) { return rid ? (bin['ptr/' + rid] ? 1 : 0) : Object.keys(bin).length; },   // rid: 그 운동일지 주소만
     // 올리거나 지우려고 기다리는 것의 수(app.js 의 goOn 이 본다). 목록을 아직 읽지 못했으면 있다고 본다.
     waiting: function () { return Object.keys(pending).length + Object.keys(bin).filter(function (k) { return !inUse(k); }).length + (ready ? 0 : 1); },
     sweep: sweep,
