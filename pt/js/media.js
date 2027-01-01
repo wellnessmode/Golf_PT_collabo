@@ -211,5 +211,5 @@
     countSession: function (s) { var n = 0; ((s && s.entries) || []).forEach(function (e) { n += (e.media || []).length; }); return n; }
   };
   try { g.addEventListener('online', function () { if (!NG.S || NG.S.ready) Media.flush(); }); } catch (e) { }   // 자료를 다 읽기 전에는 하지 않는다: 올렸다는 것을 옛 줄에 적게 된다(다 열리면 app.js 가 부른다)
-  NG.F = NG.F || {}; NG.F.media = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.media = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

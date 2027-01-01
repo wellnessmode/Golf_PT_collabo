@@ -16,7 +16,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   const shut = () => page.locator('.sheet-f [data-act="sheetClose"]').click();
   t.okNet.push(['/stt', 502], ['/stt', 501]);
   await t.ctx.addInitScript(() => { window.__wake = 0; Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.__wake++; return { addEventListener() { }, release() { window.__wake--; } }; } } }); });
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.0', newsApp: '2.2.3' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.0', newsApp: '2.3.0' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
 
   step('서버를 올리기 전에는 쓸 수 없다고 말한다');
   await t.go('#/home'); eq(await page.locator('#news').count(), 0, '2.0 의 안내를 본 폰에는, 비교할 수 있는 서버가 올라오기 전까지 안내가 없다');
@@ -139,7 +139,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
 
   step('안내 카드: 비교할 수 있는 서버가 올라오면 한 줄이 나오고, 확인하면 다시 나오지 않는다');
   await t.go('#/home'); await page.waitForSelector('#news');
-  eq([await t.text('#news h2'), await page.locator('#news li').count(), /설정 → 마이크 → “받아쓰기 비교”/.test(await t.text('#news'))], ['이번 업데이트에서 달라진 점', 1, true], '2.0 의 안내를 본 폰에는 새로 더해진 것만');
+  eq([await t.text('#news h2'), await page.locator('#news li').count(), /설정 → 마이크 → 자세히 → “받아쓰기 비교”/.test(await t.text('#news'))], ['이번 업데이트에서 달라진 점', 1, true], '2.0 의 안내를 본 폰에는 새로 더해진 것만');
   eq(await page.evaluate(() => { const AI = window.NG.AI, was = AI.caps, c = was(); AI.caps = () => Object.assign({}, c, { stt: Object.assign({}, c.stt, { order: ['mai', 'large'] }) }); const h = window.NG.V.newsCard(); AI.caps = was; return [(h.match(/<li>/g) || []).length, /엔진\(Microsoft MAI\)으로 바꿨습니다\. 새 동의서에 서명한 회원부터/.test(h)]; }), [2, true], 'MAI 로 받아쓰는 서버면 새 동의서 이야기도 한 줄'); await t.shot('6-news');
   await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐');
   await t.reload(); await t.go('#/home'); await t.sleep(700); eq([await page.locator('#news').count(), await page.evaluate(() => window.NG.S.set.news)], [0, '2.1'], '다시 열어도 나오지 않는다');

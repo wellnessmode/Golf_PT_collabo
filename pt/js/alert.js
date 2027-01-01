@@ -645,5 +645,5 @@
     own: function () { return !!st.own; }, ownOn: function () { return on(1); }, ownOff: function () { return off(1); }, ownTest: function () { return test(1); }, ownLater: ownLater, ownHome: ownHome, ownCard: ownCard, ownLine: ownLine, cntSeen: cntSeen,
     _t: { look: look, run: function () { return run; }, far: far, fars: function () { return fars; }, step: step, K: { REST: REST, DEAD: DEAD, BEAT: BEAT, TICK: TICK, FAST: FAST, FLOW: FLOW, BAD: BAD, LOCAL: LOCAL, LATE: LATE, FIN: FIN, WAIT: WAIT } }
   };
-  NG.F = NG.F || {}; NG.F.alert = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.alert = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

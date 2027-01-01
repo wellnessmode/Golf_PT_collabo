@@ -8,7 +8,7 @@ require('./lib').flow('zzg-gone', '사파리가 녹음하던 화면을 닫음', 
   const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, push = (op) => t.requests('pt-push').filter((r) => !op || r.op === op), last = (op) => (push(op).slice(-1)[0] || {}).push || {};
   t.script.push = 2; t.script.far = 1; t.script.organize = [{ json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }]; t.script.sttDefault = { text: '' };
   await tab.install(t);
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at)] });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at)] });
 
   step('화면을 끈다: 신호는 이어서 간다');
   const sid = await t.startLesson('m_a'), rl = () => page.evaluate(() => JSON.parse(localStorage.getItem('ngpt_rl') || 'null')); await t.until(() => push('beat').length, 5000, '첫 신호'); await page.evaluate(async () => { await window.NG.DB.kvSet('dark', { tab: Date.now() - 1000 }); window.__hide(true); });

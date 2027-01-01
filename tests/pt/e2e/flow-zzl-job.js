@@ -23,7 +23,7 @@ globalThis.fetch = async (input, init) => {   // 워커가 바깥으로 거는 �
 };
 
 require('./lib').flow('zzl-job', '앱을 나가도 저장 서버가 이어서 정리한다', { real: P.real }, async (t) => {
-  const { page, ok, eq, step } = t, now = Date.now(), set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' });
+  const { page, ok, eq, step } = t, now = Date.now(), set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' });
   t.secrets.texts = [TALK]; t.secrets.priv.push('test-or', 'test-ant'); t.secrets.names.push('문가온', '오나래'); t.okNet.push(['/claude', 529], ['/claude', 'net'], ['/pt-job', 404], ['/pt-job', 'net'], ['/pt-look', 'net'], ['/pt-words', 'net'], ['/pt-push', 'net'], ['/pt-usage', 'net']);
   // 잠든 화면: 하던 통신이 멈췄다가 깨어나면 끊긴다
   await t.ctx.addInitScript(() => {

@@ -6042,6 +6042,6 @@
   NG._t = { Q: Q, pump: pump, enqueue: enqueue, loadQueue: loadQueue, roomCheck: roomCheck, SEND_GAP: SEND_GAP, finishLesson: finishLesson, organize: organize, applyAi: applyAi, planAi: planAi, organizeInput: organizeInput, noWhy: noWhy,
     doFinalize: doFinalize, reopen: reopen, recoverAi: recoverAi, tick: tick, cleanTx: cleanStt, autoSweep: autoSweep, autoPlan: autoPlan, recAlert: recAlert, charMatch: charMatch,
     prunePlan: prunePlan, rulePlan: rulePlan, planCard: planCard, refreshReview: refreshReview, renamed: renamed, kpTick: kpTick, kp: function () { return kp; } };
-  NG.F = NG.F || {}; NG.F.app = '2.2.4';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
+  NG.F = NG.F || {}; NG.F.app = '2.3.0';   // 이 파일이 어느 판인지(index.html 과 filesOk 가 견준다). 아래의 시작하는 줄만 이 뒤에 온다
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -68,5 +68,5 @@
     count: function (s) { return s && s.mid ? { n: num(s, 'n'), no: num(s, 'no'), in: num(s, 'in'), out: num(s, 'out') } : undefined; },
     _t: { pack: pack, reset: function () { busy = false; bad = 0; rest = 0; } }
   };
-  NG.F = NG.F || {}; NG.F.mid = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.mid = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

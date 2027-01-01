@@ -25,7 +25,7 @@ require('./lib').flow('zzj-hold', '수업을 마치고 앱을 나감 → 마이�
       });
     };
   });
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), members: ['m_a', 'm_b'].map((id, i) => D.member17(id, ['김회원', '이회원'][i], { consent: D.consent(4, at) })), sessions: [], ledger: ['m_a', 'm_b'].map((id) => D.added(id, 20, at)) });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' }), members: ['m_a', 'm_b'].map((id, i) => D.member17(id, ['김회원', '이회원'][i], { consent: D.consent(4, at) })), sessions: [], ledger: ['m_a', 'm_b'].map((id) => D.added(id, 20, at)) });
   const mic = () => page.evaluate(() => window.__mic()), hide = (h) => page.evaluate((v) => window.__hide(v), h), cuts = () => page.evaluate(() => window.__cuts), say = () => t.text('#ai-st');
   // 수업을 켜고 조금 말한 뒤 끝낸다. 끝낸 바로 뒤에 화면이 꺼진다
   const lesson = async (mid, before) => { const sid = await t.startLesson(mid); await t.segAge(2500); if (before) await before(sid); await t.endLesson(); return sid; };

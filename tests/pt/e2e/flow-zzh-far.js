@@ -7,7 +7,7 @@
 const D = require('./data'), P = require('./phones-lib'), phone = require('./phone'), tab = require('./safari-tab'), { sent, keys } = require('./push-lib');
 const real = (req, res, u, body, r, storage) => { if (r.route === 'pt-push') { const b = JSON.parse(body.toString('utf8')); r.op = b.op; r.push = b; delete b.t; } return P.real(req, res, u, body, r, storage); };   // 로그인 토큰은 남기지 않는다
 require('./lib').flow('zzh-far', '사파리로 하는 수업의 알림이 홈 화면 앱으로 간다', phone.opt({ real }), async (t) => {
-  const { page, ok, eq, step } = t, at = Date.now() - 60 * D.DAY, set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), push = (op) => t.requests('pt-push').filter((r) => r.op === op), text = (i) => JSON.parse(sent[i].text).notification;
+  const { page, ok, eq, step } = t, at = Date.now() - 60 * D.DAY, set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' }), push = (op) => t.requests('pt-push').filter((r) => r.op === op), text = (i) => JSON.parse(sent[i].text).notification;
   await tab.install(t); t.secrets.priv.push('test-groq');
   const { boss, bucket } = await P.two(t, { settings: set, sessions: [], members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], ledger: [D.added('m_a', 20, at)] }, { settings: set, sessions: [], members: [], ledger: [] }, false, (b) => phone.install(b, keys), { GROQ_API_KEY: 'test-groq' }, true);
 

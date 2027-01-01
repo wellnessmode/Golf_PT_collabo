@@ -18,7 +18,11 @@ require('./lib').flow('zzf-dim', '사파리로 하는 수업: 어두운 화면�
   eq(await page.evaluate(() => {   // 서버가 무엇을 할 수 있는지 아직 모를 때 누른 “확인했습니다”: 칸이 그대로 남지 않고, 그 서버를 알게 되면 보지 못한 것만 나온다
     const { AI, S, V } = window.NG, was = S.set.newsApp, f = AI.lookV, n = () => { const d = document.createElement('div'); d.innerHTML = V.newsCard(); return d.querySelectorAll('li').length; }, r = [];
     S.set.newsApp = '2.2.0'; AI.lookV = () => 0; r.push(n()); S.set.newsApp = V.newsAppVer(); r.push(n()); AI.lookV = () => 1; r.push(n()); S.set.newsApp = V.newsAppVer(); r.push(n(), S.set.newsApp); AI.lookV = f; S.set.newsApp = was; return r;
-  }), [9, 0, 2, 0, '2.2.3'], '본 것만 본 것으로 적는다');
+  }), [13, 0, 2, 0, '2.3.0'], '본 것만 본 것으로 적는다');
+  eq(await page.evaluate(() => {   // 앞 버전의 안내를 본 폰: 이번 것만 펴서 보이고 접은 칸은 없다. 대표 계정에는 회원 삭제가 한 줄 더 있다. 2.2.3 에서 서버를 모른 채 누른 폰(2.2.1+)에는 못 본 두 줄이 접혀 있다
+    const { AI, S, V, Auth } = window.NG, was = S.set.newsApp, f = AI.lookV, ad = Auth.isAdmin, r = [], n = (v, a) => { const d = document.createElement('div'); S.set.newsApp = v; Auth.isAdmin = () => a; d.innerHTML = V.newsCard(); return [d.querySelectorAll('#news > ol > li').length, d.querySelectorAll('.folds li').length, /회원 삭제/.test(d.textContent)]; };
+    AI.lookV = () => 1; r.push(n('2.2.3', false), n('2.2.3', true), n('2.2.1+', false), n('2.3.0-', false)); AI.lookV = f; Auth.isAdmin = ad; S.set.newsApp = was; return r;
+  }), [[4, 0, false], [5, 0, true], [4, 2, false], [2, 0, false]], '이번에 달라진 것만 펴서 보인다');
   await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 4000, '달라진 점을 닫음'); await t.act('alertLater').click(); eq(await t.text('#alert-home'), '', '닫으면 사라진다');
   await t.go('#/settings'); const st = await t.text('#alert-card'); ok(/꺼짐/.test(st) && /아래 순서대로 한 번만 켜 두세요/.test(st) && (await page.evaluate(() => document.querySelectorAll('#alert-card [data-act]').length)) === 0, '설정에는 순서가 그대로 있다', st); await t.shot('2-settings-off');
 

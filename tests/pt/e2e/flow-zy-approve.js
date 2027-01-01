@@ -9,7 +9,7 @@ require('./lib').flow('zy-approve', '횟수 변경 요청과 대표 승인', { r
   t.secrets.names.push('박회원', '최회원');
   const les = (id, mid, ago, o) => { const s = D.session17(id, mid, now - ago * D.DAY, Object.assign({ no: null, tot: 30, entries: [D.entry17('스쿼트', '하체', [[20, 12]])] }, o)); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너' }; return s; };
   const s1 = les('s_1', 'm_a', 9), s2 = les('s_2', 'm_a', 1, { status: 'draft' }), row = (id, mid, type, qty) => ({ id, memberId: mid, type, qty, note: '', at }); delete s2.confirm;
-  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' });
+  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' });
   const { boss, open, log, down, bucket } = await P.two(t, {
     settings: set, sessions: [s1, s2], members: [D.member17('m_a', '김회원', { consent: D.consent(5, at), rid: RID, ridSharedAt: at, ridUp: at }), D.member17('m_b', '박회원')],
     ledger: [D.added('m_a', 30, at), row('l_p', 'm_a', 'prior', -13), D.usedBy(s1), D.added('m_b', 20, at), row('l_q', 'm_b', 'prior', -5)]

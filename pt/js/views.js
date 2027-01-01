@@ -317,31 +317,38 @@
   V.newsVer = function () { var v = maiOn() ? NEWS : cmpReady() ? '2.1' : '2.0', l = ['2.0', '2.1', NEWS]; return l.indexOf(S.set.news) > l.indexOf(v) ? S.set.news : v; };
   function newsCard() {
     var seen = S.set.news === NEWS, old = !seen && !inL(['2.0', '2.1'], S.set.news), cmp = !seen && cmpReady() && S.set.news !== '2.1', mai = !seen && maiOn();   // 비교 화면은 2.1 의 안내에 이미 있었다
-    var app = !inL(['2.2.1', '2.2.1+', '2.2.2', NEWS_APP], S.set.newsApp);   // 앱만 바뀐 것은 서버와 상관없이 보인다. 본 판을 따로 적는다
-    var auto = !inL(['2.2.2', NEWS_APP], S.set.newsApp) && lookOn();    // 일지 확인과 운동 이름 모으기: 그것을 받는 서버가 올라온 뒤에
-    var now = !inL(['2.2.1+', NEWS_APP], S.set.newsApp), dark = now && !nat();   // 말로 고치기 · 화면 어둡게, 비어 있던 시각, 사파리 수업의 알림
-    if ((!old && !cmp && !mai && !app && !auto && !now) || !S.members.some(function (m) { return !m.sample; })) return '';
+    // 앱만 바뀐 것은 서버와 상관없이 보인다. 본 판을 따로 적는다(끝의 “+”와 “-”는 아래 newsAppVer 의 것)
+    var v = S.set.newsApp, app = !inL(['2.2.1', '2.2.1+', '2.2.2', '2.2.3', NEWS_APP + '-', NEWS_APP], v);
+    var auto = !inL(['2.2.2', '2.2.3', NEWS_APP], v) && lookOn();    // 일지 확인과 운동 이름 모으기: 그것을 받는 서버가 올라온 뒤에
+    var fix = !inL(['2.2.1+', '2.2.3', NEWS_APP + '-', NEWS_APP], v), dark = fix && !nat();   // 말로 고치기 · 화면 어둡게, 비어 있던 시각, 사파리 수업의 알림
+    var now = !inL([NEWS_APP + '-', NEWS_APP], v);   // 큰 글씨, 수업 시간, 회원 삭제
+    if ((!old && !cmp && !mai && !app && !auto && !fix && !now) || !S.members.some(function (m) { return !m.sample; })) return '';
     // 가장 최근 것만 펴 두고, 그 앞의 것은 접는다
-    var late = (now ? '<li>AI가 찾은 운동의 이름이나 숫자가 다르면 카드의 “고치기”를 누르고 말로 고치세요. 맞을 만한 이름도 아래에 나와서 눌러도 됩니다.</li>' +
+    var late = now ? '<li>글씨를 키우고 화면을 새로 정리했습니다. 버튼이 하는 일은 그대로입니다.</li>' +
+      '<li>자주 쓰지 않는 것은 접어 두었습니다. 줄 끝에 화살표가 있으면 누르세요.</li>' +
+      '<li>수업 시간을 고를 수 있습니다. 50분은 큰 버튼이고, 70분·25분·35분은 그 아래 버튼입니다.</li>' +
+      '<li>수업 중에 녹음이 멈추면 화면 전체가 주황색으로 바뀝니다. “눌러서 이어가기”를 누르면 이어집니다.</li>' +
+      (NG.Auth.isAdmin() ? '<li>회원 화면 맨 아래에 “회원 삭제”가 있습니다. 대표님 계정에만 보입니다.</li>' : '') : '';
+    var past = (fix ? '<li>AI가 찾은 운동의 이름이나 숫자가 다르면 카드의 “고치기”를 누르고 말로 고치세요. 맞을 만한 이름도 아래에 나와서 눌러도 됩니다.</li>' +
         '<li>수업을 마친 뒤에는 화면을 끄거나 다른 앱을 써도 AI 정리가 끝까지 됩니다. AI 정리 칸에 나가도 된다고 적혀 있을 때 나가세요.</li>' +
-        (midOn() ? '<li>수업 중에도 AI가 받아쓴 글을 읽고, 지금까지 알아들은 운동을 녹음 칸에 보여 줍니다. 이름을 알아듣지 못했다고 나오면 운동 이름을 한 번 더 또렷이 말해 주세요.</li>' : '') : '') +
-      (dark ? '<li>수업 중에 화면을 끄면 녹음이 끊길 수 있습니다. 화면을 끄는 대신 녹음 칸의 “화면 어둡게”를 누르세요. 화면이 까맣게 되고 앱의 버튼이 눌리지 않으며, 녹음은 그대로 이어집니다.</li>' +
+        (midOn() ? '<li>수업 중에도 AI가 받아쓴 글을 읽고, 지금까지 알아들은 운동을 수업 화면에 보여 줍니다. 이름을 알아듣지 못했다고 나오면 운동 이름을 한 번 더 또렷이 말해 주세요.</li>' : '') : '') +
+      (dark ? '<li>수업 중에 화면을 끄면 녹음이 끊길 수 있습니다. 화면을 끄는 대신 “화면 어둡게”를 누르세요. 화면이 까맣게 되고 앱의 버튼이 눌리지 않으며, 녹음은 그대로 이어집니다.</li>' +
         '<li>녹음이 비어 있던 시간이 있으면 검토 화면 맨 위에 몇 시부터 몇 시까지인지 나옵니다.</li>' +
-        (ui.saf && farOn() ? '<li>사파리에서 하는 수업의 녹음이 멈추면 아이폰과 애플워치로 알립니다. 홈 화면에 추가한 앱에서 알림을 켜 두었으면 따로 할 일이 없습니다. 켜져 있는지는 설정의 “녹음 끊김 알림”에서 보세요.</li>' : '') : '');
-    var past = (!old ? '' :
+        (ui.saf && farOn() ? '<li>사파리에서 하는 수업의 녹음이 멈추면 아이폰과 애플워치로 알립니다. 홈 화면에 추가한 앱에서 알림을 켜 두었으면 따로 할 일이 없습니다. 켜져 있는지는 설정의 “녹음 끊김 알림”에서 보세요.</li>' : '') : '') +
+      (!old ? '' :
       '<li>수업이 끝나면 AI가 찾은 운동이 나옵니다. 오늘 한 운동이면 “맞음”, 아니면 “아님”을 누르세요. 맞음을 누른 운동만 회원에게 보입니다.</li>' +
       '<li>받아쓴 글이 부족하면 “말로 정리하기”를 누르고 오늘 한 운동을 30초쯤 말하세요. 그 말로 일지를 채웁니다.</li>' +
       '<li>내용이 비었거나 틀리게 나간 지난 일지는 그 수업을 열고 “일지 다시 고치기”를 누르면 고칠 수 있습니다. 회원에게 보낸 주소는 그대로입니다.</li>' +
-      '<li>무선 마이크는 수업 전에 설정의 “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
-      (newSttOn() && !mai ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면의 동의 상태에서 다시 받을 수 있습니다.</li>' : '')) +
+      '<li>무선 마이크는 수업 전에 설정 → 마이크 → “고르기·시험”에서 8초 동안 점검할 수 있습니다.</li>' +
+      (newSttOn() && !mai ? '<li>더 정확한 받아쓰기는 새 동의서에 서명한 회원부터 씁니다. 회원 화면 아래의 “동의”를 펴고 “다시 받기”를 누르세요.</li>' : '')) +
       (app ? '<li>수업은 운동 목록이 빈 채로 시작합니다. 지난번에 세운 계획은 수업 화면의 “지난번에 세운 계획 보기”에 따로 있고, “넣기”를 누른 운동만 들어갑니다.</li>' +
         '<li>AI가 찾은 운동은 수업에서 한 순서대로 나옵니다. 횟수와 세트 수는 운동을 시작하면서 말한 대로 적습니다.</li>' +
-        '<li>적어 둔 횟수가 틀린 회원은 회원 화면 위쪽의 “횟수 고치기”에서 바로잡으세요.' + (!NG.Cnt.ready() ? '' : NG.Cnt.admin() ? ' 다른 선생님이 고치면 대표님에게 승인 요청이 옵니다. 이 화면이나 설정의 “횟수 관리”에서 승인하세요. 횟수 관리에서 “요청 알림”을 켜 두면 앱을 닫아 두어도 알림이 옵니다.' : ' 이유를 적어 보내면 대표님이 승인한 뒤에 바뀝니다.') + '</li>' +
+        '<li>적어 둔 횟수가 틀린 회원은 회원 화면의 “횟수 고치기”에서 바로잡으세요.' + (!NG.Cnt.ready() ? '' : NG.Cnt.admin() ? ' 다른 선생님이 고치면 대표님에게 승인 요청이 옵니다. 이 화면이나 설정의 “횟수 관리 열기”에서 승인하세요. 거기서 “요청 알림”을 켜 두면 앱을 닫아 두어도 알림이 옵니다.' : ' 이유를 적어 보내면 대표님이 승인한 뒤에 바뀝니다.') + '</li>' +
         '<li>회원 목록에는 유효회원만 나옵니다. 등록한 횟수를 모두 진행한 회원은 “만료회원” 폴더로 들어가고, 재등록하면 돌아옵니다. 그만둔 회원은 회원 화면 맨 아래의 “만료회원으로 옮기기”로 치워 두세요.</li>' : '') +
       (auto ? '<li>운동 목록에 없는 이름도 앱이 기억합니다. 운동을 “직접 추가”하거나 “고치기”로 이름을 고친 뒤 일지를 확정하면, 다음 수업부터 모든 선생님 폰에서 받아쓰기와 AI 정리가 그 이름을 알아듣습니다. 따로 등록할 것은 없습니다.</li>' +
         '<li>동의 문구가 ' + L.CONSENT_VER + '판으로 바뀌었습니다. 새로 서명한 회원의 수업은 이름을 뺀 받아쓴 글과 일지를 30일 동안 저장 서버에 두고, 맞게 적혔는지 대표님과 AI가 확인합니다. 수업을 시작할 때 서명을 한 번 더 받아 주세요.</li>' : '') +
       (mai ? '<li>받아쓰기를 더 정확한 엔진(Microsoft MAI)으로 바꿨습니다. 새 동의서에 서명한 회원부터 씁니다. 수업을 시작할 때 서명을 한 번 더 받아 주세요.</li>' : '') +
-      (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '');
+      (cmp ? '<li>어떤 받아쓰기 엔진이 나은지 직접 비교할 수 있습니다. 설정 → 마이크 → 자세히 → “받아쓰기 비교”에서 화면의 글을 읽으면 같은 녹음을 여러 엔진이 받아쓴 결과가 나란히 나옵니다.</li>' : '');
     var ol = function (x) { return '<ol class="help">' + tie(x) + '</ol>'; };
     return '<section class="card news" id="news"><h2>이번 업데이트에서 달라진 점</h2>' + ol(late || past) + (late && past ? '<div class="folds">' + fold('news', '그 전에 달라진 점', past.split('<li>').length - 1 + '가지', ol(past)) + '</div>' : '') +
       '<div class="btn-row"><button class="btn tonal" data-act="newsOk">확인했습니다</button><a class="btn ghost" href="#/help">사용법 보기</a></div></section>';
@@ -349,9 +356,9 @@
   V.newsCard = newsCard;
   function midOn() { return tryFn(function () { return NG.AI.midV() > 0; }, false); }   // 수업 중간 정리를 받는 서버인가
   function jobOn() { return tryFn(function () { return NG.AI.jobV() > 0; }, false); }   // 앱을 나가도 정리를 이어받는 서버인가
-  var NEWS = V.NEWS = '2.2', NEWS_APP = V.NEWS_APP = '2.2.3';
+  var NEWS = V.NEWS = '2.2', NEWS_APP = V.NEWS_APP = '2.3.0';
   function farOn() { return tryFn(function () { return NG.AI.pushV() > 1; }, false); }   // 사파리에서 하는 수업을 지켜보다 다른 앱으로 알릴 줄 아는 서버인가
-  V.newsAppVer = function () { return lookOn() || inL(['2.2.2', NEWS_APP], S.set.newsApp) ? NEWS_APP : '2.2.1+'; };   // 본 데까지만 본 것으로 적는다(위의 newsVer 와 같은 까닭). 2.2.1+ 는 2.2.3 의 것은 보았고 서버가 있어야 하는 2.2.2 의 것은 아직 보지 못한 폰
+  V.newsAppVer = function () { return lookOn() || inL(['2.2.2', '2.2.3', NEWS_APP], S.set.newsApp) ? NEWS_APP : NEWS_APP + '-'; };   // 본 데까지만 본 것으로 적는다(위의 newsVer 와 같은 까닭). 끝의 “-”는 서버가 있어야 하는 2.2.2 의 것만 아직 보지 못한 폰(2.2.3 에서는 2.2.1+ 라고 적었다)
   // 숫자 넷: 오늘 · 이번 주(월요일부터) · 이번 달에 끝낸 수업, 유효회원. 아직 검토하지 않은 수업도 한 수업이므로 센다
   function statStrip() {
     var now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -1861,5 +1868,5 @@
   };
 
   V.notFound = function () { return topSub('찾을 수 없음', '#/') + '<main class="page"><section class="card"><p class="empty">이 화면의 자료를 찾지 못했습니다.</p><div class="btn-row"><a class="btn tonal" href="#/">오늘 화면으로</a></div></section></main>'; };
-  NG.F = NG.F || {}; NG.F.views = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.views = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

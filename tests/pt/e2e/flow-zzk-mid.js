@@ -11,7 +11,7 @@ const e = (i, name, heard, sure, why) => ({ i, name, heard: heard || '', sure: s
 require('./lib').flow('zzk-mid', '수업 중간 정리 → 다음 받아쓰기와 수업 뒤의 정리를 돕는다', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, S = t.script, bar = async () => (await t.text('#recbar')) + (await t.text('#heard')), mids = () => t.aiCalls('mid'), input = (r) => JSON.parse(r.json.messages[0].content);
   S.mai = 'ok'; S.organize = [{ json: D.LESSON_AI }]; S.plan = [{ json: D.PLAN }]; S.sttDefault = D.SEG1; S.mid = [A([])]; t.okNet.push(['/claude', 529]);
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), members: [['m_a', '김회원', 6], ['m_b', '이회원', 4]].map((x) => D.member17(x[0], x[1], { consent: D.consent(x[2], at) })), sessions: [], ledger: ['m_a', 'm_b'].map((id) => D.added(id, 30, at)) });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' }), members: [['m_a', '김회원', 6], ['m_b', '이회원', 4]].map((x) => D.member17(x[0], x[1], { consent: D.consent(x[2], at) })), sessions: [], ledger: ['m_a', 'm_b'].map((id) => D.added(id, 30, at)) });
   // 지금 구간을 바로 끊어 보낸다(앱은 첫 구간 30초, 그 뒤 3분)
   const cut = async (n) => { await t.segAge(2300); await page.evaluate(() => window.NG.Rec.reset()); await t.until(() => t.requests('stt').length >= n, 9000, n + '번째 구간'); };
   const seen = (n) => t.until(() => mids().length >= n && mids()[n - 1].status, 9000, n + '번째 중간 정리'), line = (re) => t.wait((s) => new RegExp(s).test(document.querySelector('#recbar').textContent + document.querySelector('#heard').textContent), re.source, 6000, re.source);

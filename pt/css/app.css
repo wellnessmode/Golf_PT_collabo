@@ -1270,4 +1270,4 @@ ol.tips > li::before { content: counter(tip); top: 8px; width: auto; height: aut
 }
 
 /* 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다 */
-:root { --ngpt-ver: "2.2.4"; }
+:root { --ngpt-ver: "2.3.0"; }

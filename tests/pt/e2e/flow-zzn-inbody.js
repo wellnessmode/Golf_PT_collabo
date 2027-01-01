@@ -25,7 +25,7 @@ require('./lib').flow('zzn-inbody', '인바디가 이미 있는 회원에게 저
   const folder = () => page.evaluate(() => window.NG.S.members.filter((m) => window.NG.M.dirOf(m) === 'ib').map((m) => m.name).sort());
 
   step('연결하면 저절로 들어간다: 번호를 적은 회원, 번호를 비워 둔 회원(이름으로), 앞의 판이 따로 등록해 둔 사람까지');
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), sessions: [], inbody: [{ id: 'ibold000001', memberId: 'm_x', date: day(3), time: '09:00', weight: 71.5, smm: 30, fatPct: 20, src: 'auto', k: 'abcdef0001' }],
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' }), sessions: [], inbody: [{ id: 'ibold000001', memberId: 'm_x', date: day(3), time: '09:00', weight: 71.5, smm: 30, fatPct: 20, src: 'auto', k: 'abcdef0001' }],
     members: [D.member17('m_a', '김회원', { phone: P('1001') }), D.member17('m_b', '이회원', { memo: '무릎' }), D.member17('m_c', '박회원'), D.member17('m_c2', '박회원'), D.member17('m_d', '최회원', { phone: P('2004') }), D.member17('m_x', '이회원', { src: 'inbody', ibAt: now, phone: P('1002') }), D.member17('m_e', '정회원')],
     ledger: [D.added('m_a', 10, at), D.added('m_b', 20, at), D.added('m_c2', 30, at), D.added('m_d', 10, at), D.added('m_e', 10, at)] }, t.server.users[0]);
   it('김회원', '1001', 1, 60.1); it('이회원', '1002', 1, 71); it('박 회원 님', '1003', 1, 55.5); it('최회원', '1004', 1, 80); it('강회원', '1005', 1, 66); box();
