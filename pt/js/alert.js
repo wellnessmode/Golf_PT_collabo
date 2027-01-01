@@ -596,7 +596,7 @@
     ip = fold('al-oip', '아이폰에서 켜는 순서', ios('설정에서 “횟수 관리 열기”를 누르고, 이 칸의 “켜기”를 누릅니다.') + '<p class="hint">' + OWN_APART + '</p>', c === 'install');
     gx = steps('al-ogx', '갤럭시나 컴퓨터에서 켜는 순서', ['크롬으로 이 앱을 열어 대표님 계정으로 로그인합니다.', '이 화면의 “켜기”를 누르고, 물으면 “허용”을 누릅니다.', '컴퓨터에는 크롬이 켜져 있을 때 알림이 옵니다.']);
     return '<section class="card" id="alert-own"><h2>요청 알림</h2>' + stateRow('이 기기', '', w) + (many === null ? '' : '<div class="conn"><span class="conn-l">알림을 받는 기기</span><span class="conn-v">' + (many ? many + '대' : '없음') + '</span></div>') +
-      (on ? '' : '<p class="hint">승인 요청이 오면 앱을 열지 않아도 알림이 오고, 잔액이 떨어졌을 때도 알립니다.' + (phone() === 'ios' && farSrv() ? ' 사파리에서 하는 수업의 녹음이 멈췄을 때도 알립니다.' : '') + '</p>') + (on && lastBad(1) ? badLast(st.olast) : '') +
+      (on ? '' : '<p class="hint">승인 요청이 오면 앱을 열지 않아도 알림이 오고, 받아쓰기나 AI의 잔액이 떨어졌을 때도 알립니다.' + (phone() === 'ios' && farSrv() ? ' 사파리에서 하는 수업의 녹음이 멈췄을 때도 알립니다.' : '') + '</p>') + (on && lastBad(1) ? badLast(st.olast) : '') +
       (on ? '<div class="btn-row">' + (live(1) ? '<button class="btn tonal" data-act="ownTest">시험 알림 보내기</button>' : '') + '<button class="btn ghost" data-act="ownOff">끄기</button></div>' + (live(1) && trial[1] ? '<p class="hint">' + trial[1] + '</p>' : '')
         : c === 'ok' ? '<div class="btn-row"><button class="btn tonal" data-act="ownOn">켜기</button></div>' : '') +
       '<div class="folds">' + (phone() === 'ios' ? ip : gx) + (on || !phone() ? phone() === 'ios' ? gx : ip : '') + '</div><p class="hint">집중 모드에서는 늦게 보일 수 있습니다.</p></section>';

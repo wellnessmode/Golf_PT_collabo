@@ -234,7 +234,7 @@
       (br.indexOf(ui.obBranch) < 0 ? '<input id="ob-branch" type="text" placeholder="지점 이름" value="' + esc(ui.obBranch) + '" maxlength="20">' : '') + '</div>' +
       '<label class="check"><input type="checkbox" id="ob-sample"><span>샘플 회원 2명으로 먼저 둘러보기<small>가상의 인물입니다. 설정에서 지웁니다.</small></span></label>' +
       '<button class="btn primary big wide" data-act="obStart">시작하기</button>' +
-      '<p class="hint">회원과 수업 자료는 이 폰에만 저장됩니다.</p></section></main>';
+      '<p class="hint">회원과 수업 자료는 이 폰에 저장됩니다. 다른 폰에서는 보이지 않습니다.</p></section></main>';
   };
 
   // ---------- 오늘 ----------
@@ -243,7 +243,7 @@
     var here = ''; try { here = g.location.origin; } catch (e) { }
     if (nat() || !NG.Live || here === L.PUBLIC_BASE || !NG.Live.pubOk()) return '';
     return '<section class="card warn-card"><h2>앱 주소가 바뀌었습니다</h2><p>자료는 저절로 옮겨지지 않습니다. 한&nbsp;번만 옮기세요.</p>' +
-      '<ol class="steps">' + tie('<li>“백업 파일 내보내기”를 누릅니다.</li><li>“새 주소 열기”를 누릅니다. 안드로이드는 홈 화면에 추가해 그 아이콘으로 엽니다.</li><li>새 앱의 설정에서 “백업 파일 가져오기”로 그 파일을 넣습니다.</li><li>회원과 수업이 보이면 이 옛 아이콘은 지웁니다.</li>') + '</ol>' +
+      '<ol class="steps">' + tie('<li>“백업 파일 내보내기”를 누릅니다.</li><li>“새 주소 열기”를 누릅니다. 아이폰은 사파리에서 열고, 안드로이드는 홈 화면에 추가해 그 아이콘으로 엽니다.</li><li>새 앱의 설정에서 “백업 파일 가져오기”로 그 파일을 넣습니다.</li><li>회원과 수업이 보이면 이 옛 아이콘은 지웁니다.</li>') + '</ol>' +
       '<p class="hint">회원에게 보낸 주소는 그대로 열립니다.</p>' +
       '<div class="btn-row"><button class="btn tonal" data-act="exportData">백업 파일 내보내기</button><a class="btn tonal" href="' + esc(L.PUBLIC_BASE) + '/" target="_blank" rel="noopener">새 주소 열기</a></div></section>';
   }
@@ -412,14 +412,14 @@
   }
   // 차례: 진행 중인 수업 → 꼭 알아야 할 것 → 지금 누를 것 → 답할 것과 한 번만 할 일 → 밀린 것 → 숫자와 지난 것 → 달라진 점. 비어 있는 칸은 그리지 않는다
   V.home = function () {
-    var live = M.live(), any = S.members.length > 0, html = topMain('오늘', '<span class="who">' + esc(S.set.trainer || '') + '</span>', U.dayk(Date.now())) + '<main class="page">';
+    var live = M.live(), any = S.members.length > 0, html = topMain('오늘', '<span class="who">' + (NG.Auth.isAdmin() && NG.Auth.user() !== S.set.trainer ? '대표님 계정' : esc(S.set.trainer || '')) + '</span>', U.dayk(Date.now())) + '<main class="page">';
     var warn = function (t, p) { return '<section class="card warn-card"><h2>' + t + '</h2><p>' + tie(p) + '</p></section>'; };
     if (live) html += V.lessonCard(live);
     if (ui.inapp) html += warn('카카오톡 안에서 열렸습니다', '녹음이 되지 않을 수 있습니다. 오른쪽 위 메뉴의 “다른 브라우저로 열기”를 누르세요.');
     if (NG.DB.memOnly) html += nat() ? warn('자료를 저장하지 못하고 있습니다', '앱을 닫으면 방금 넣은 자료가 사라집니다. 폰의 빈 공간을 먼저 비우고 앱을 다시 여세요.')
       : warn('저장이 안 되는 브라우저입니다', '이 화면을 닫으면 자료가 사라집니다. 크롬이나 사파리의 일반 창에서 여세요.');
     html += V.natHome();
-    if (!live) html += '<section class="card">' + (any ? startBtns('pickMember', '') : '<h2>먼저 회원을 추가하세요.</h2><button class="btn primary big wide" data-act="memberForm">새 회원 추가</button>') + '</section>' +
+    if (!live) html += '<section class="card">' + (any ? startBtns('pickMember', '') : '<h2>먼저 회원을 추가하세요.</h2><div class="btn-col"><button class="btn primary big wide" data-act="memberForm">새 회원 추가</button><a class="btn wide" href="#/help">사용법 보기</a></div>') + '</section>' +
       reqCard() + moveCard() + bringCard() + al('ownHome');   // 수업 중에는 가리지 않는다
     html += al('homeCard') + '<div id="q-wait">' + V.queueCard() + '</div>' + draftCard() + crCard() + ibInbox() + lowCard() + (any ? statStrip() : '') + recentCard();
     return html + (live ? '' : newsCard()) + '</main>' + tabs('home');
@@ -429,7 +429,7 @@
   // dir = 연 폴더('done' 만료회원 · 'ib' 인바디 등록), 없으면 유효회원과 폴더들
   V.members = function (dir) {
     var q = dir ? ui.dq : ui.q, find = S.members.length ? '<label class="fld find"><span>' + (dir ? '이 폴더에서 찾기' : '회원 검색') + '</span><input type="search" data-inp="q" value="' + esc(q) + '" placeholder="이름 또는 초성" autocomplete="off"></label>' : '';
-    return (dir ? topSub(DIRS[dir], '#/members', '<span class="count" data-u="명">' + dirLists('')[dir].length + '</span>') : topMain('회원', '<button class="btn sm" data-act="memberForm">' + IC.plus + '회원 추가</button>')) +
+    return (dir ? topSub(DIRS[dir], '#/members', '<span class="count" data-u="명">' + dirLists('')[dir].length + '</span>') : topMain('회원', S.members.length ? '<button class="btn sm" data-act="memberForm">' + IC.plus + '회원 추가</button>' : '')) +
       '<main class="page"><section class="card">' + find + (dir === 'ib' ? '<p class="hint dir-note">이미 있는 회원이면 열어서 옮기세요.</p>' : '') + '<div id="mlist">' + V.memberListHtml(q, '', dir, !!dir) + '</div></section></main>' + tabs('members');
   };
 
@@ -667,7 +667,7 @@
     if (!c) return say('CRM 횟수를 읽는 중입니다.');
     if (c.err && c.total == null) return say('CRM 횟수를 읽지 못했습니다: ' + esc(c.err));
     var no = c.err ? ' · 최근에는 읽지 못했습니다: ' + esc(c.err) : '';
-    return c.remain != null && c.remain !== p.remain ? say('CRM ' + c.remain + '회, 이 앱 ' + p.remain + '회로 다릅니다. 다른 기기에서 차감했거나 아직 보내지 못했을 수 있습니다.' + no, true)
+    return c.remain != null && c.remain !== p.remain ? say('남은 횟수가 CRM은 ' + c.remain + '회, 이 앱은 ' + p.remain + '회로 다릅니다. 다른 기기에서 차감했거나 아직 보내지 못했을 수 있습니다.' + no, true)
       : say('CRM 남은 ' + (c.remain != null ? c.remain : '-') + '회 · 이 앱과 같음' + no);
   }
   // 진행한 만큼의 눈금: 수업 한 번에 선 하나. 60회가 넘으면 선끼리 붙어 막대로 그린다
@@ -685,7 +685,9 @@
       (p.total ? '<span class="remain-note' + (p.remain <= 3 ? ' warn' : '') + '">남은 ' + p.remain + '회</span>' : '') + '</span></div>' + ticks(p) + crmRow(m, p) + crBox(m) +
       // 다 쓴 회원에게 지금 누를 것은 등록 추가다
       (over ? '<button class="btn ' + (mine ? 'tonal' : 'primary') + ' big wide" data-act="ledgerForm" data-id="' + id + '">등록 추가</button>' : '') +
-      startBtns('startFor', id, live).replace('class="go"', 'class="go mid"').replace('btn tonal big wide', 'btn ' + (mine ? 'primary' : 'tonal') + ' big wide') + csTop(m) + '</section>';
+      startBtns('startFor', id, live).replace('class="go"', 'class="go mid"').replace('btn tonal big wide', 'btn ' + (mine ? 'primary' : 'tonal') + ' big wide') +
+      // 곧 재등록할 회원: 내역을 펴지 않아도 바로 더할 수 있게
+      (!over && p.total && p.remain <= 3 ? '<button class="btn tonal big wide" data-act="ledgerForm" data-id="' + id + '">등록 추가</button>' : '') + csTop(m) + '</section>';
   }
   // 횟수 내역: 시험과 화면 읽기를 위해 표로 두고, 모양은 두 줄짜리 줄이다(app.css 의 .led)
   function ledFold(m, p) {
@@ -835,7 +837,7 @@
   };
   // 접힌 칸 안의 글 칸은 높이를 잴 수 없다. 펼 때 적힌 글이 다 보이게 맞춘다
   function fitIn(x) {
-    [].forEach.call(x.querySelectorAll('textarea'), function (t) { if (!t.offsetParent) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 560) + 'px'; });
+    [].forEach.call(x.querySelectorAll('textarea'), function (t) { if (!t.offsetParent) return; t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; });
   }
   try {
     if (g.document && g.document.addEventListener) {
@@ -890,10 +892,10 @@
     var p = parts(s, e), dup = e.dup ? V.twinHint(s, e) : '', guess = V.guess(e), id = ' data-e="' + e.id + '" aria-label="' + esc(e.name);
     return '<div class="ex need" data-e="' + e.id + '"><div class="ex-h"><span class="ex-n">' + esc(e.name) + '</span></div><p class="need-sum" id="nsum-' + e.id + '">' + needSum(e) + '</p>' +
       (guess ? '<p class="need-tag">이름 확인 필요</p><p class="need-heard">' + guess + '</p>' : '') + (dup ? '<p class="need-dup">' + esc(dup) + '</p>' : '') +
-      sayHtml(s, e) + evHtml(e, 'ask') + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' + shotsHtml(s, e) +
+      sayHtml(s, e) + evHtml(e, 'ask') + p.prev + '<div id="nfb-' + e.id + '">' + needFb(e) + '</div>' + shotsHtml(s, e) +
       '<div class="need-btns"><button class="btn big" data-act="aiOk"' + id + ' 맞음">맞음</button><button class="btn" data-act="fixEx"' + id + ' 고치기">고치기</button><button class="btn" data-act="aiNo"' + id + ' 아님">아님</button></div>' + fixChips(s, e) +
       '<details class="need-ed" data-ned="' + e.id + '"' + (ui.needOpen[e.id] ? ' open' : '') + '><summary>무게·횟수·피드백 직접 적기</summary>' +
-      p.prev + evHtml(e, 'more') + p.sets + (s.imp ? '' : fbHtml(s, e)) + p.note + p.links + '</details></div>';
+      evHtml(e, 'more') + p.sets + (s.imp ? '' : fbHtml(s, e)) + p.note + p.links + '</details></div>';
   }
   // 한 줄 운동의 숫자: 회원에게 나가는 세트(완료한 것)만. 옮긴 기록은 적힌 그대로
   function okSum(e, s) {
@@ -906,7 +908,7 @@
     var id = 'ok:' + e.id, draft = s.status === 'draft' && !s.imp, fb = needFb(e);
     return '<div class="ex okd' + (performed(e) || s.imp ? '' : ' off') + (draft ? '' : ' fin') + '" data-e="' + e.id + '"><details class="need-ed ln" data-ned="' + id + '"' + (ui.needOpen[id] ? ' open' : '') + '><summary>' + (draft ? '<span class="ln-ok" role="img" aria-label="확인함">' + IC.check + '</span>' : '') +
       '<span class="ln-m"><span class="ex-n">' + esc(e.name) + '</span><span class="need-sum" id="nsum-' + e.id + '">' + okSum(e, s) + '</span></span></summary>' +
-      '<div class="ln-b"><div class="ex-h"><div class="ex-t"><span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span>' + p.prev + evHtml(e, 'all') + '</div>' + p.fix + '</div>' + p.sets + (s.imp ? '' : fbHtml(s, e)) + p.note + V.mediaHtml(s, e, 'add') + p.links + '</div></details>' +
+      '<div class="ln-b"><div class="ex-h"><div class="ex-t">' + p.prev + evHtml(e, 'all') + '</div>' + p.fix + '</div>' + p.sets + (s.imp ? '' : fbHtml(s, e)) + p.note + V.mediaHtml(s, e, 'add') + p.links + '</div></details><p class="ln-pr" id="pr-' + e.id + '">' + V.prHtml(s, e) + '</p>' +
       '<div id="nfb-' + e.id + '"' + (draft && fb && fbSeen(e) ? ' class="saw"' : '') + '>' + fb + '</div>' + shotsHtml(s, e) + sayHtml(s, e) + '</div>';
   }
   // 운동 카드들이 함께 쓰는 조각
@@ -1109,33 +1111,35 @@
     if (s.imp || !(s.gapMs > 120000) || (s.recap && s.recap.t)) return '';
     return '<section class="card warn-card" id="hole-card"><h2>녹음이 ' + Math.round(s.gapMs / 60000) + '분 비어 있습니다</h2><p>' + (holeText(s, '').replace(/[는은]$/, '') || '그 시간에') + ' 한 운동은 적히지 않았습니다.</p><button class="btn wide" data-act="recap">' + IC.mic + '<span>말로 정리하기</span></button></section>';
   }
-  // 녹음 칸: 크게 보이는 것(.rec) 아래에 접는 줄들(.rec-more). 꽉 찬 주황 면은 가장 급한 것 하나, 그다음은 글 한 줄, 나머지는 접는다
+  // 녹음 칸: 크게 보이는 것(.rec) 아래에 주의사항과 접는 줄들(.rec-more). 꽉 찬 주황 면은 가장 급한 것 하나, 그다음은 글 한 줄, 나머지는 접는다.
+  // 주의사항은 마이크 줄보다 먼저다: 주소 줄이 있는 사파리의 낮은 첫 화면에도 보이게
   V.recBar = function (s) {
-    var m = M.member(s.memberId) || {}, on = recOn(s), halt = V.halted(s), pend = pendOf(s), sign = '#/consent/' + (m.id || ''), n = nat();
+    var m = M.member(s.memberId) || {}, on = recOn(s), halt = V.halted(s), pend = pendOf(s), sign = '#/consent/' + (m.id || ''), n = nat(), care = m.caution ? '<div class="caution-card"><h2>주의사항</h2><p>' + V.sen(esc(m.caution)) + '</p></div>' : '';
     if (!m.consent || !m.consent.rec) {
-      return '<div class="rec off"><p class="rec-l">녹음 안 함</p><div class="rec-dim"><p class="rec-note">' + (m.consent ? '회원이 녹음에 동의하지 않았습니다.' : '녹음 동의를 아직 받지 않았습니다.') + '</p><a class="btn" href="' + sign + '">동의 받기</a></div></div>';
+      return '<div class="rec off"><p class="rec-l">녹음 안 함</p><div class="rec-dim"><p class="rec-note">' + (m.consent ? '회원이 녹음에 동의하지 않았습니다.' : '녹음 동의를 아직 받지 않았습니다.') + '</p><a class="btn" href="' + sign + '">동의 받기</a></div></div>' + care;
     }
     var ws = warnList(s, on, (on ? Number(rc('gapMs', 0)) || 0 : 0) + (Number(s.gapMs) || 0), pend), h, mic, x, bar = on ? al('barLine') : '', err = rc('error', ''), sg = on ? rc('segment', null) : null, eng = engName(lastTx(s).eng);
     var kv = '<dl class="kv"><div><dt>받아쓴 구간</dt><dd>' + (s.sttOk || 0) + '개' + (pend ? ' · 대기 ' + pend : '') + '</dd></div><div><dt>받아쓴 글</dt><dd>' + tryFn(function () { return M.transcript(s).length; }, 0).toLocaleString() + '자' + (eng ? ' · ' + esc(eng) : '') + '</dd></div>' +
       (on ? '<div><dt>다음 받아쓰기</dt><dd id="rec-next">' + (sg ? mmss(sg.at + sg.len - Date.now()) : '-') + '</dd></div>' : '') + '</dl>' + (S.sttErr && pend ? '<p class="rec-note">받아쓰기 대기 중: ' + esc(S.sttErr) + '</p>' : '');
     function next(big) { return ws.length && (!big || ws[0].now) ? warnHtml(ws.shift(), big) : ''; }
     if (on) {
-      var ll = levelLine(), info = rc('inputInfo', null), miss = rc('fellBack', false) || rc('missed', false);
-      h = halt ? haltHtml() : '<div class="rec on rec-live"><div class="rec-top"><span class="rec-badge"><i class="dot rec pulse"></i>녹음 중</span><span class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</span></div>' +
+      var ll = levelLine(), info = rc('inputInfo', null), miss = rc('fellBack', false) || rc('missed', false), mute;
+      mute = ws.length && ws[0].now && (ui.recWarn && ui.recWarn.kind === 'dead' || rc('silent', false));
+      h = halt ? haltHtml() : '<div class="rec on rec-live"><div class="rec-top"><span class="rec-badge' + (mute ? ' mute' : '') + '"><i class="dot' + (mute ? '' : ' rec pulse') + '"></i>' + (mute ? '소리 없음' : '녹음 중') + '</span><span class="rec-lvl" id="rec-lvl" data-k="' + ll.key + '">' + ll.html + '</span></div>' +
         next(true) + waveHtml(ll.cls) +
         (!n ? '<div class="rec-dim"><p class="rec-note">화면을 끄면 녹음이 끊길 수 있습니다.</p><button class="btn" data-act="dimOn">' + IC.moon + '<span>화면 어둡게</span></button></div>' : n.limited() ? '' : '<p class="rec-note">화면을 꺼도 녹음이 이어집니다.</p>') +
         next() + (n || ui.noWake ? '' : '<p id="wake-hint" hidden></p>') + '</div>';
       mic = esc(rc('label', '') || (info && info.label) || '기본 마이크') + (miss ? ' <b class="warn-t">고른 마이크 아님</b>' : '');
       x = '<div class="btn-row eq"><button class="btn" data-act="micSheet">마이크 바꾸기</button><button class="btn" data-act="recToggle" data-v="off">녹음 끄기</button></div>' + kv;
     } else {
-      h = '<div class="rec off"><p class="rec-l">녹음 꺼짐</p><p class="rec-note">지금은 수업이 녹음되지 않습니다.</p>' + (err ? '<p class="rec-err">' + esc(err) + '</p>' : '') + next() +
-        '<button class="btn primary big wide" data-act="recToggle" data-v="on">' + IC.mic + '<span>녹음 켜기</span></button></div>';
+      h = '<div class="rec off' + (s.rec && err ? ' dead' : '') + '"><p class="rec-l">' + (s.rec && err ? '녹음이 꺼졌습니다' : '녹음 꺼짐') + '</p><p class="rec-note">지금은 수업이 녹음되지 않습니다.</p>' + next() +
+        '<button class="btn primary big wide" data-act="recToggle" data-v="on">' + IC.mic + '<span>녹음 켜기</span></button>' + (err ? '<p class="rec-err">' + esc(err) + '</p>' : '') + '</div>';
       mic = S.set.micId || S.set.micLabel ? esc(S.set.micLabel || '고른 마이크') : '자동';
       x = '<button class="btn wide" data-act="micSheet">마이크 고르기·시험</button>' + (s.sttOk || pend ? kv : '');
     }
     if (sttGain(m)) x += '<p class="rec-note">예전 동의 문구라 기존 받아쓰기로 기록' + (on ? ' 중입니다.' : '합니다.') + ' <a class="link" href="' + sign + '">동의 받기</a></p>';
     if (!/class="link"/.test(bar)) { x += bar; bar = ''; }   // 알림이 켜져 있다는 말은 접어 두고, 켜거나 고칠 것이 있을 때만 밖에 둔다
-    return (storeBad() ? '<p class="rec-warn soft" role="alert" id="rec-store"><b>폰에 저장하지 못하고 있습니다. 앱을 닫지 마세요.</b></p>' : '') + h +
+    return (storeBad() ? '<p class="rec-warn soft" role="alert" id="rec-store"><b>폰에 저장하지 못하고 있습니다. 앱을 닫지 마세요.</b></p>' : '') + h + care +
       '<div class="rec-more"><div class="folds">' + (ws.length ? fold('rec-ws', '확인할 것 ' + ws.length + '개', '', ws.map(function (w) { return warnHtml(w); }).join('')) : '') + fold('rec-mic', '마이크', mic, x) + '</div>' + bar + '</div>';
   };
   // 받아쓴 말과 알아들은 운동. 녹음 칸과 함께 다시 그린다(app.js 의 onRecState)
@@ -1153,10 +1157,9 @@
     var html = '<header class="top top-sub"><a class="icon-btn" href="#/" aria-label="오늘 화면으로">' + IC.back + '</a><div class="top-title"><span class="tt-main">' + esc(m.name) + badge(m) + '</span><span class="tt-sub">' + (c.no ? c.no + '회차' + (c.tot ? ' / ' + c.tot + '회' : '') : '횟수 미등록') + '</span></div><button class="btn ghost sm" data-act="lessonMenu">더보기</button></header>';
     html += '<main class="page lesson"><div class="lesson-top">';
     html += '<section class="card timer-card" id="timer-card"><p class="timer-top"><span>지난 시간</span><span>' + total + '분 수업</span></p><div class="timer fit" id="tm-el">00:00</div><div class="bar"><i id="tm-bar"></i></div>' +
-      '<p class="timer-meta"><span class="timer-left"><span id="tm-left-k">남은</span> <b id="tm-left">' + total + ':00</b></span><span>끝 <b>' + U.hm(M.plannedEnd(s)) + '</b></span></p>' +
+      '<p class="timer-meta"><span class="timer-left"><span id="tm-left-k">남은</span> <b id="tm-left">' + total + ':00</b></span><span class="timer-end"><b>' + U.hm(M.plannedEnd(s)) + '</b>에 끝</span></p>' +
       (s.autoEnd === false ? '<p class="hint warn-t">자동 종료 꺼짐 · 직접 종료하세요</p>' : '') + '</section>';
     html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section></div>';
-    if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + V.sen(esc(m.caution)) + '</p></section>';
     html += '<section class="quick"><button class="btn" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn" data-act="memo">' + PEN + '<span>메모 남기기</span></button><div id="memos">' + V.memosHtml(s) + '</div></section>';
     html += '<section class="card heard" id="heard">' + V.heardHtml(s) + '</section>';
     html += '<section class="card"><div class="card-h"><h2>오늘 운동</h2><span class="count" id="ex-count">' + ((s.entries || []).length || '') + '</span></div>' +
@@ -1224,14 +1227,12 @@
     (Array.isArray((s.ai2 || {}).suspects) ? s.ai2.suspects : []).forEach(function (x, i) { if (x && typeof x === 'object' && x.name) o[/^(다음에 하겠다고|이름만 나온)/.test(str(x.why)) ? 'not' : 'may'].push({ x: x, i: i }); });
     return o;
   }
-  // AI 정리 칸을 운동 위에 둘 때: 아직 정리하지 못했거나 다시 정리해야 할 때. 잘 끝났으면 운동이 먼저다. 확인할 운동과 확인이 필요한 항목이 함께 있을 때도 운동이 먼저다
+  // AI 정리 칸을 운동 위에 둘 때: 아직 정리하지 못했거나 다시 정리해야 할 때. 잘 끝났으면 운동이 먼저다
   function aiFirst(s) {
-    var st = s.aiState, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0, l;
+    var st = s.aiState, pend = NG.pendingOf ? tryFn(function () { return NG.pendingOf(s.id); }, 0) : 0;
     if (noCs(s)) return true;
     if (s.status === 'done') return !!(s.txLate || pend);
-    if (st === 'run' || st === 'wait') return true;
-    if (!(st === 'fail' || st === 'empty' || pend || lateTx(s) || (st === 'ok' && s.ai2 && s.ai2.mode === 'legacy' && s.ai2.fell))) return false;
-    l = susOf(s); return !(needList(s).length && l.may.length + l.not.length + l.unc.length);
+    return ['run', 'wait', 'fail', 'empty'].indexOf(st) >= 0 || !!pend || lateTx(s) || !!(st === 'ok' && s.ai2 && s.ai2.mode === 'legacy' && s.ai2.fell);
   }
   // “AI 정리” 칸의 안쪽 전체(#ai-card). 상태가 먼저일 때(aiFirst)는 상태 → 항목 → 말로 정리하기, 여느 때는 항목 → 말로 정리하기 → 상태
   V.aiCardHtml = function (s) {
@@ -1248,7 +1249,7 @@
         '<div class="sus-b"><button class="btn" data-act="susAdd"' + id + '오늘 한 운동에 추가</button><button class="btn" data-act="susFix"' + id + '고쳐서 추가</button><button class="btn" data-act="susDrop"' + id + '지우기</button></div></div>';
     };
     if (!busy && l.may.length + l.unc.length) {
-      html += '<div class="uncertain"><div class="card-h"><h2>확인이 필요한 항목' + (l.may.length ? ' <b>' + l.may.length + '</b>개' : '') + '</h2></div>' + (l.may.length ? '<p class="hint">추가하지 않으면 회원에게 나가지 않습니다.</p>' + l.may.map(item).join('') : '') +
+      html += '<div class="uncertain"><div class="card-h"><h2>확인이 필요한 항목' + (l.may.length ? ' <b>' + l.may.length + '</b>개' : '') + '</h2></div>' + (l.may.length ? '<p class="hint">한 운동이면 추가하세요. 추가하지 않으면 회원에게 나가지 않습니다.</p>' + l.may.map(item).join('') : '') +
         (l.unc.length ? '<ul>' + l.unc.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
     }
     if (!busy && l.not.length) html += '<details class="sus-not" data-ned="sus:' + s.id + '"' + (ui.needOpen['sus:' + s.id] ? ' open' : '') + '><summary>오늘 한 운동이 아닌 것으로 본 이름 ' + l.not.length + '개</summary>' + l.not.map(item).join('') + '</details>';
@@ -1351,7 +1352,7 @@
     if (!done) html += holeCard(s);
     if (open) html += '<section class="card" id="cf-card">' + cf + '</section>';
     if (first) html += ai;
-    html += '<section class="card"><div class="card-h"><h2>' + (s.imp ? '그날 한 운동' : '오늘 한 운동') + '</h2><span class="count" data-u="개" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p>' + (done ? '<button class="link" data-act="addEx">운동 추가</button>' : '<button class="btn wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button>') + '<div id="plan-ref">' + V.planRefHtml(s) + '</div></section>';
+    html += '<section class="card"><div class="card-h"><h2>' + (s.imp || day !== '오늘' ? '그날 한 운동' : '오늘 한 운동') + '</h2><span class="count" data-u="개" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p>' + (done ? '<button class="link" data-act="addEx">운동 추가</button>' : '<button class="btn wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button>') + '<div id="plan-ref">' + V.planRefHtml(s) + '</div></section>';
     if (!first && !done) html += ai;
     // 이전 버전의 AI가 쓴 글(s.ai2 가 없다)에는 하지 않은 운동 이야기가 있을 수 있다
     html += '<section class="card"><h2>회원에게 보이는 글</h2><p class="sub">' + (!s.ai2 && needList(s).length ? '이전 버전이 쓴 글입니다. 하지 않은 운동 이야기가 있으면 지우세요.' : done ? '회원에게 그대로 보입니다.' : '회원에게 그대로 나갑니다. 한 번 읽어 주세요.') + '</p>' +
@@ -1763,7 +1764,7 @@
     var app = nat(), use = has(NG.AI, 'usage') ? tryFn(function () { return NG.AI.usage(); }, {}) : {}, crm = NG.CRM && NG.CRM.on();
     function sec(k, t, items, ol) { var g = ol ? 'ol' : 'ul'; return fold('h-' + k, t, '', '<' + g + ' class="tips">' + items.filter(Boolean).map(function (x) { return '<li>' + quo(x) + '</li>'; }).join('') + '</' + g + '>', ol); }
     return topSub('사용법', '#/settings') + '<main class="page setg"><section class="card folds">' +
-      sec('flow', '수업 한 번의 흐름', ['오늘 화면에서 “50분 수업 시작”을 누르고 회원을 고릅니다. 70분, 25분, 35분은 그 아래에 있습니다. 잘못 골랐으면 수업 화면의 “더보기”에서 바꿉니다.',
+      sec('flow', '수업 한 번의 흐름', ['오늘 화면에서 “50분 수업 시작”을 누르고 회원을 고릅니다. 70분, 25분, 35분은 그 아래에 있습니다. 시간을 잘못 골랐으면 수업 화면의 “더보기”에서 바꿉니다.',
         '무선 마이크를 차고 평소처럼 수업합니다. ' + (app ? '화면을 꺼도 녹음이 이어집니다.' : '폰은 화면을 켠 채 둡니다.'),
         '“녹음 중” 아래의 소리 막대가 움직이는지 가끔 봅니다. 녹음이 멈추면 화면 전체가 주황색으로 바뀝니다. 화면을 누르면 이어집니다.',
         midOn() ? '“지금까지 알아들은 운동”에 방금 한 운동이 없으면 이름을 한 번 더 말합니다.' : '',
@@ -1803,14 +1804,14 @@
         '수업 중에는 “말로 기록”을 누르고 “벤치프레스 60킬로 10회 3세트”처럼 말한 뒤 “추가”를 누릅니다.',
         '말 대신 글자로 쳐도 됩니다.',
         '확정한 일지는 “일지 다시 고치기”로 열어 고칩니다. 차감은 그대로입니다.']) +
-      sec('cnt', '수업 횟수', ['회원을 추가할 때 전체 횟수와 이미 진행한 횟수를 적습니다.', '재등록하면 회원 화면에서 “등록 추가”를 누릅니다.',
-        '틀린 횟수는 “횟수 고치기”, 잘못 차감한 수업은 “확인 취소(차감 되돌리기)”로 고칩니다. 고친 기록은 회원 화면 아래의 “횟수 내역”에 남습니다.'].concat(!NG.Cnt.ready() ? [] : NG.Cnt.admin() ?
+      sec('cnt', '수업 횟수', ['회원을 추가할 때 전체 횟수와 이미 진행한 횟수를 적습니다.', '재등록하면 회원 화면 아래의 “횟수 내역”을 펴고 “등록 추가”를 누릅니다.',
+        '틀린 횟수는 “횟수 고치기”, 잘못 차감한 수업은 그 일지의 “수업 확인 됨”을 펴고 “확인 취소(차감 되돌리기)”로 고칩니다. 고친 기록은 회원 화면 아래의 “횟수 내역”에 남습니다.'].concat(!NG.Cnt.ready() ? [] : NG.Cnt.admin() ?
         ['요청은 오늘 화면과 설정 → “횟수 관리 열기”에 나옵니다. 승인하면 그 선생님이 앱을 열 때 바뀝니다.', app ? '' : '“요청 알림”을 켜 두면 앱을 닫아 두어도 알림이 옵니다. 아이폰은 홈 화면에 추가한 앱에서 켭니다.', '여러 건은 “모두 승인”으로 한꺼번에 답합니다.'] :
         ['횟수를 고치려면 대표님 승인이 필요합니다. 승인되면 이 폰에서 저절로 바뀝니다.', '잘못 보낸 요청은 회원 화면의 “요청 거두기”로 거둡니다.'],
         crm ? ['CRM 회원번호를 넣은 회원은 차감과 차감 취소를 CRM에도 보내고, 등록 횟수를 CRM에 맞춥니다.'] : [])) +
       sec('dir', '유효회원과 만료회원', ['등록한 횟수를 다 쓴 회원은 저절로 “만료회원” 폴더로 갑니다.', '재등록하면 “등록 추가”를 누릅니다. 유효회원으로 돌아옵니다.',
         '그만둔 회원은 회원 화면 맨 아래 “만료회원으로 옮기기”로 치웁니다. 기록은 남습니다.'].concat(NG.Auth.isAdmin() ?
-        ['회원을 지우려면 그 회원을 열고 맨 아래 “회원 삭제”를 누릅니다. 이 단추는 대표님 계정에만 있습니다.', '다른 선생님의 회원은 그 선생님 폰에서 대표님 계정으로 로그인해 지웁니다.'] :
+        ['회원을 지우려면 그 회원을 열고 맨 아래 “회원 삭제”를 누릅니다. 이 단추는 대표님 계정에만 있습니다.', '다른 선생님의 회원은 그 선생님 폰에서 대표님 계정으로 로그인해 지웁니다. 지운 뒤에는 로그아웃합니다.'] :
         ['회원 삭제는 대표님 계정에서만 됩니다. 회원이 지워 달라고 하면 대표님에게 알려 주세요.'])) +
       sec('care', '주의사항과 동의', ['회원 화면의 “수정”에서 주의사항을 적습니다. 회원 화면과 수업 화면에 늘 보입니다.', 'AI는 건강 관련 내용 기록에 동의한 회원의 주의사항만, 다음 수업 계획을 만들 때 참고합니다.', '동의를 거두려면 회원 화면 아래의 “동의”를 펴고 “동의 철회”를 누릅니다.']) +
       sec('conf', '수업 확인 방식', [['자동 확인', '동의서에 서명한 회원의 녹음한 수업은 끝나면 저절로 기록합니다. 받아쓴 글이 없으면 하지 않습니다.'], ['회원 직접 서명', '검토 화면에서 회원이 화면에 서명합니다.'],
@@ -1830,7 +1831,7 @@
         '폰을 바꾸면 새 폰에서 “백업 파일 가져오기”를 합니다. 두 폰의 자료를 더하려면 “백업 파일 합치기”를 씁니다. 둘 다 설정 → 자료의 “가져오기·합치기·그 밖”에 있습니다.',
         '<b>저장 서버에 올라가는 것:</b> <ul><li>' + ['운동일지 주소를 보낸 회원의 확정한 수업 최근 ' + L.LOG_MAX + '개', '수업 중에 찍은 사진·영상(주소를 아는 사람만 열람)'].concat(NG.Cnt.ready() ? '횟수를 고치거나 되돌린 기록(회원 이름, 바뀐 횟수, 이유. 대표님만 보고 열두 달 뒤 지워짐)' : [], lookOn() ? '일지 확인 기록(' + L.CONSENT_VER + '판 동의서에 서명한 회원은 이름을 뺀 받아쓴 글과 일지, 그 밖의 회원은 녹음 상태를 나타내는 숫자. 대표님과 AI가 보고 30일 뒤 지워짐)' : [], jobOn() ? '앱을 나가도 이어서 정리하려고 잠시 맡기는, 이름을 뺀 받아쓴 글(' + L.CONSENT_VER + '판 동의서에 서명한 회원만. 정리가 끝나면 바로, 늦어도 이틀 안에 지워짐)' : [], wordsOn() ? '선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름(어느 회원의 수업인지는 적지 않음)' : []).join('.</li><li>') + '.</li></ul>',
         '인바디 자동 받기를 켜면 잰 사람의 이름, 휴대폰 번호, 측정값이 로그인한 모든 선생님 폰에 들어가고, 저장 서버에도 잠근 채 60일 동안 있습니다. 한 폰에서 지워도 다른 곳에는 남습니다.',
-        '폰을 잃어버렸으면 설정 → 자료의 “받은 주소로 운동일지 끄기”에 회원이 받은 주소를 넣습니다.']) +
+        '폰을 잃어버렸으면 설정 → 자료의 “가져오기·합치기·그 밖”을 펴고 “받은 주소로 운동일지 끄기”에 회원이 받은 주소를 넣습니다.']) +
       sec('login', '로그인', ['처음에는 이름을 누르고 비밀번호를 정합니다.', NG.Auth.isAdmin() ? '비밀번호를 잊은 선생님은 설정 맨 위의 “선생님 비밀번호 초기화”로 풉니다.' : '비밀번호를 잊으면 대표님에게 말하세요. 초기화하면 새로 정합니다.',
         '한 번 로그인하면 30일 동안 다시 묻지 않습니다.', '10번 틀리면 10분 동안 로그인할 수 없습니다.', '바꾸려면 설정 → 로그인 → “비밀번호 바꾸기”를 누릅니다. 다른 폰의 로그인은 풀립니다.', '한 폰은 한 선생님만 쓰세요. 로그아웃해도 이 폰의 자료는 남습니다.']) +
       '</section></main>';

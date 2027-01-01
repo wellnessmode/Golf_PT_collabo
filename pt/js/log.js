@@ -7,7 +7,7 @@
   'use strict';
   var NG = g.NG, U = NG.U, RP = NG.RP, esc = U.esc;
   var ID_RE = /^[A-Za-z0-9_-]{22,64}$/;
-  var lastLoad = 0;
+  var lastLoad = 0, lastUp = 0;
 
   function rid() {
     var m = /\/log\/([A-Za-z0-9_-]{22,64})\/?$/.exec(location.pathname || '');
@@ -77,12 +77,12 @@
     var h = RP.cover(d.n, ['PT 운동일지'], topHtml(d.st, ss, now)) + (opt.preview ? '' : guideHtml(opt.id));
     if (!ss.length) return h + '<section class="card"><p class="sum">아직 올라온 수업이 없습니다.</p></section>' + statsHtml(d.st);
     // 날짜로는 새 수업이 없는데 다시 올라온 것(늦게 확정한 수업, 고친 내용)은 “새 기록” 대신 바뀌었다고만 알린다
-    h += '<div class="sec-h"><span>최근 수업' + (isNew(ss[0]) ? '<span class="new">새 기록</span>' : '') + '</span><b>' + RP.when(RP.ts(ss[0].d), RP.ts(ss[0].e), now) + '</b>' +
+    h += '<div class="sec-h"><span>최근 수업' + (isNew(ss[0]) ? '<span class="new">새 기록</span>' : '') + '</span><b>' + (d.st && RP.cnt(d.st.done) && RP.cnt(ss[0].no) !== RP.cnt(d.st.done) && no(ss[0]) ? no(ss[0]) + ' · ' : '') + RP.when(RP.ts(ss[0].d), RP.ts(ss[0].e), now) + '</b>' +
       (seen && up > seen && !ss.some(isNew) ? '<p class="hint">바뀐 내용이 있습니다.</p>' : '') + '</div>' + RP.sessionHtml(ss[0], { noHero: true }) + statsHtml(d.st);
     if (ss.length > 1) {
       // 최근 것만 담겨 오므로 몇 회인지 적지 않는다: 회차와 어긋난 숫자가 된다
       h += '<section class="card past"><h2>지난 수업</h2>' + ss.slice(1).map(function (x) {
-        var c = RP.exRows(x).length, meta = [no(x), c ? '운동 ' + c + '개' : '', RP.isEmpty(x) ? '기록 없음' : ''].filter(Boolean).join(' · ');
+        var c = RP.exRows(x).length, meta = [RP.ts(x.e) > RP.ts(x.d) ? U.hm(RP.ts(x.d)) + '–' + U.hm(RP.ts(x.e)) : '', no(x), c ? '운동 ' + c + '개' : '', RP.isEmpty(x) ? '기록 없음' : ''].filter(Boolean).join(' · ');
         return '<details><summary><b>' + RP.day(RP.ts(x.d), now) + (isNew(x) ? '<span class="new">새 기록</span>' : '') + '</b><span>' + esc(meta) + '</span></summary><div class="inner">' + RP.sessionHtml(x, { noHero: true }) + '</div></details>';
       }).join('') + '</section>';
     }
@@ -118,7 +118,7 @@
   }
   function fail(t, b) { RP.head(null); document.getElementById('rp').innerHTML = RP.notice(t, b); document.getElementById('rp-foot').innerHTML = ''; }
 
-  async function main() {
+  async function main(back) {   // back === true: 열어 둔 화면으로 돌아와 다시 읽는 것
     var h = location.hash.replace(/^#/, '');
     if (h) {
       try { var p = await U.unpackReport(h); if (p && p.t === 'm') { show(p, { preview: true }); return; } } catch (e) { }
@@ -128,13 +128,14 @@
     if (!url) { fail('운동일지 주소가 올바르지 않습니다', '받은 주소를 처음부터 끝까지 복사해 다시 열어 주세요.'); return; }
     var res;
     try { res = await fetch(url, { cache: 'no-store', credentials: 'omit' }); }
-    catch (e) { fail('운동일지를 열지 못했습니다', '인터넷 연결을 확인하고 잠시 뒤 다시 열어 주세요.'); return; }
+    catch (e) { if (back !== true) fail('운동일지를 열지 못했습니다', '인터넷 연결을 확인하고 잠시 뒤 다시 열어 주세요.'); return; }
     if (res.status === 404) { fail('운동일지가 없습니다', '주소가 꺼졌거나 잘못되었습니다. 담당 트레이너에게 문의해 주세요.'); return; }
-    if (!res.ok) { fail('운동일지를 열지 못했습니다', '잠시 뒤 다시 열어 주세요.'); return; }
+    if (!res.ok) { if (back !== true) fail('운동일지를 열지 못했습니다', '잠시 뒤 다시 열어 주세요.'); return; }
     var d;
     try { var tx = await res.text(); if (tx.length > 3000000) throw new Error('big'); d = JSON.parse(tx); } catch (e) { d = null; }
     if (!d || typeof d !== 'object' || d.t !== 'm') { fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }
-    lastLoad = Date.now();
+    var same = back === true && RP.ts(d.up) && RP.ts(d.up) === lastUp; lastLoad = Date.now(); lastUp = RP.ts(d.up);
+    if (same) return;   // 바뀐 것이 없으면 그대로 둔다: 펴 둔 지난 수업과 읽던 자리가 남는다
     try { show(d, { seen: seenGet(id), id: id }); }
     catch (e) { fail('운동일지를 열지 못했습니다', '내용을 읽지 못했습니다. 담당 트레이너에게 문의해 주세요.'); return; }
     var up = RP.ts(d.up); if (up) seenSet(id, up);
@@ -144,7 +145,7 @@
   if (typeof document !== 'undefined') {
     document.addEventListener('click', onGuide);
     // 열어 둔 화면으로 돌아오면 1분이 지났을 때 다시 읽는다
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !location.hash && lastLoad && Date.now() - lastLoad > 60000) main(); });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !location.hash && lastLoad && Date.now() - lastLoad > 60000) main(true); });
     g.addEventListener('hashchange', main);
     main();
   }

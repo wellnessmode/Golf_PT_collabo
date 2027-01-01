@@ -386,9 +386,9 @@ test('7. 운동일지: 누적 기록 카드와 옛·새 수업이 섞인 목록'
   // 지난 수업 목록
   const det = h.slice(h.indexOf('class="card past"')).split('<details>').slice(1);
   assert.strictEqual(det.length, 3);
-  assert.ok(det[0].indexOf('<summary><b><span class="nb">12월 18일 금요일</span></b><span>36회차 · 기록 없음</span></summary>') === 0, det[0].slice(0, 120));
+  assert.ok(det[0].indexOf('<summary><b><span class="nb">12월 18일 금요일</span></b><span>19:00–19:48 · 36회차 · 기록 없음</span></summary>') === 0, det[0].slice(0, 120));
   assert.ok(det[0].indexOf('<section class="card quiet"><p class="sum">수업 시간만 기록된 수업입니다.</p></section>') > 0, '빈 수업을 열면 조용한 안내');
-  assert.ok(det[1].indexOf('<summary><b><span class="nb">12월 14일 월요일</span></b><span>37회차 · 운동 3개</span></summary>') === 0, det[1].slice(0, 120));
+  assert.ok(det[1].indexOf('<summary><b><span class="nb">12월 14일 월요일</span></b><span>19:00–19:50 · 37회차 · 운동 3개</span></summary>') === 0, det[1].slice(0, 120));
   assert.ok(text(det[1]).indexOf('37.5kg × 12회 × 3세트') > 0 && det[1].indexOf('card quiet') < 0 && det[1].indexOf('class="fb"') < 0);
   assert.ok(det[2].indexOf('<span>지난 기록 · 운동 1개</span>') > 0 && det[2].indexOf('<h2>운동 1개</h2>') > 0 && det[2].indexOf('기록 없음') < 0);
   // 해는 열 달이 넘게 지난 수업에만 적는다(1월에 여는 12월 수업은 해가 없어도 안다)

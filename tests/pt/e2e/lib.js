@@ -170,7 +170,7 @@ function helpers(t) {
 
   // ---- 회원·동의 ----
   t.addMember = async (m) => {
-    await t.go('#/members'); await page.locator('header [data-act="memberForm"]').click();
+    await t.go('#/members'); await page.locator('header [data-act="memberForm"], #mlist > .btn[data-act="memberForm"]').first().click();
     await page.fill('#mf-name', m.name); await page.fill('#mf-pack', String(m.pack || 20));
     for (const k of ['phone', 'goal', 'caution']) if (m[k]) await page.fill('#mf-' + k, m[k]);
     await t.act('memberSave').click();

@@ -60,7 +60,7 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
   await page.locator('#plist .fd').nth(1).click(); eq([await heads('#plist'), await names('#plist'), await page.$$eval('#plist .fd', (l) => l.map((x) => x.getAttribute('aria-pressed')))], [['인바디 등록 1'], ['강회원'], ['false', 'true']]); await t.shot('5-pick');
   await t.sleep(400); await page.locator('#plist .fd').nth(1).click(); eq(await heads('#plist'), ['유효회원 2'], '한 번 더 누르면 닫힌다');
   await page.fill('#pq', '회원'); eq(await heads('#plist'), ['유효회원 2', '만료회원 3', '인바디 등록 1']); await t.shot('6-find'); await page.fill('#pq', 'ㅂㅎㅇ'); eq([await heads('#plist'), await names('#plist')], [['만료회원 1'], ['박회원']]);
-  await page.fill('#pq', '정회원'); await page.locator('#plist .row').click(); await t.sheet(/정회원 회원은 등록한 횟수를 모두 진행했습니다\. 재등록했으면 취소하고 회원 화면의 “등록 추가”에 결제한 횟수를 먼저 적으세요/); await inSheet('sheetClose').last().click();
+  await page.fill('#pq', '정회원'); await page.locator('#plist .row').click(); await t.sheet(/정회원 회원은 등록한 횟수를 모두 진행했습니다\. 재등록했으면 “등록 추가”부터 하세요/); await inSheet('sheetClose').last().click();
   await t.act('pickMember').click(); await page.fill('#pq', '박'); await page.locator('#plist .row').click(); await t.wait(() => /^#\/lesson\//.test(location.hash), null, 8000, '수업 화면'); eq(await dir('m_b'), 'on', '옮겨 둔 회원이 다시 수업하면 유효회원이다');
   await t.sheet(/녹음 동의가 없습니다/); await inSheet('recSkip').click(); await t.go('#/member/m_b'); await t.sleep(500); await t.act('memberOut').click(); await toast(/이 회원의 수업이 진행 중입니다/); eq(await dir('m_b'), 'on');
   await page.evaluate(() => { const s = window.NG.M.live(); return window.NG.M.deleteSession(s.id); }); await t.go('#/');

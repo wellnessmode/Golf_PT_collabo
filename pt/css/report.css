@@ -55,6 +55,7 @@ button { margin: 0; padding: 0; border: 0; background: none; font: inherit; lett
 h1 { font-size: 36px; font-weight: 800; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
 .meta { margin-top: 6px; font-size: 18px; font-weight: 650; line-height: 1.5; text-wrap: balance; }
 .meta + .meta { margin-top: 2px; }
+.meta .nb { display: inline-block; max-width: 100%; white-space: normal; }
 /* 진행한 회차: 팔을 뻗고도 보이는 숫자 하나. 눈금은 수업 한 번에 선 하나, 60회가 넘으면 이어진 막대 */
 .st-no { display: flex; align-items: baseline; margin-top: 44px; white-space: nowrap; }
 .st-no b { margin-left: -.045em; font-size: min(140px, 35.9vw); font-weight: 830; line-height: .76; letter-spacing: -.05em; }
@@ -65,6 +66,7 @@ h1 { font-size: 36px; font-weight: 800; line-height: 1.25; letter-spacing: -.02e
 .st-no.two { align-items: flex-end; }
 .two b { font-size: min(120px, 30.8vw); }
 .two .st-of { flex-direction: column; gap: 8px; }
+.st-no.two small { white-space: normal; }
 .ticks { display: flex; align-items: flex-end; justify-content: space-between; height: 32px; margin-top: 24px; }
 .ticks i { width: 4px; height: 16px; background: linear-gradient(rgba(10, 10, 11, .5), rgba(10, 10, 11, .5)) right bottom / 2px 100% no-repeat; }   /* 칸 폭은 모두 같다: 그래야 켠 선의 끝이 진행한 만큼이 된다 */
 .ticks i.on { height: 32px; background: var(--on-ac); }
@@ -193,6 +195,8 @@ footer p + p { margin-top: 8px; }
   .list.good li:first-child:not(.lo) { font-size: 26px; }
   .ex-s b { font-size: 36px; }
 }
+/* 앱의 미리보기처럼 낮은 창: 표지의 여백을 줄여 그 아래 첫 제목이 보이게 한다 */
+@media screen and (max-height: 480px) { .hero { padding-top: 20px; padding-bottom: 20px; } .st-no { margin-top: 28px; } .hero + .card, .hero + .sec-h { margin-top: 24px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* ==================== 인쇄 ==================== */

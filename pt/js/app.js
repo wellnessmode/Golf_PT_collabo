@@ -82,6 +82,7 @@
   var toastT = null;
   function toast(msg, kind, ms) {
     var r = $('toast-root'); if (!r) return;
+    r.classList.toggle('up', typing());
     r.innerHTML = '<div class="toast' + (kind ? ' ' + kind : '') + '" role="status">' + esc(msg) + '</div>';
     clearTimeout(toastT); toastT = setTimeout(function () { r.innerHTML = ''; }, ms || 2800);
   }
@@ -110,7 +111,7 @@
     if (!t || t.tagName !== 'TEXTAREA') return;
     t.style.height = 'auto';
     var h = t.scrollHeight;
-    if (h) t.style.height = Math.min(h + 2, 560) + 'px';
+    if (h) t.style.height = (t.closest('.review') ? h + 2 : Math.min(h + 2, 560)) + 'px';
   }
   function fitAreas(root) {
     if (!root || !root.querySelectorAll) return;
@@ -121,7 +122,7 @@
   function syncKb() {
     var vv = g.visualViewport; if (!vv) return;
     var kb = Math.max(0, Math.round((g.innerHeight || 0) - vv.height - vv.offsetTop));
-    try { document.documentElement.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px'); } catch (e) { }
+    try { document.documentElement.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px'); document.documentElement.classList.toggle('kb', kb > 80); } catch (e) { }
   }
   function closeSheet() {
     if (sheetOpen === 'recap') recapKeep();
@@ -320,7 +321,7 @@
     if (!x) return;
     x.scale(dpr, dpr); x.lineWidth = 2.4; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#0b0e14'; x.fillStyle = '#0b0e14';
     var down = false, last = null;
-    function pos(e) { var b = c.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
+    function pos(e) { var b = c.getBoundingClientRect(); return { x: (e.clientX - b.left) * c.width / dpr / (b.width || 1), y: (e.clientY - b.top) * c.height / dpr / (b.height || 1) }; }
     c.onpointerdown = function (e) {
       e.preventDefault(); down = true; last = pos(e);
       try { c.setPointerCapture(e.pointerId); } catch (_) { }
@@ -589,6 +590,7 @@
       deleted(m.name);
       if (cur.name !== 'member' || cur.id !== id) { render(true); return; }
       // 열었던 목록으로 돌아간다. 지운 회원의 화면은 뒤로 가기에도 남기지 않는다. 그 폴더가 비었으면 전체 목록으로
+      ui.q = ui.dq = '';   // 지운 회원을 찾던 말이 남아 있으면 목록이 비어 보인다
       var d = M.dirs(); location.replace('#/members' + (dir && S.members.some(function (x) { return d[x.id] === dir; }) ? '/' + dir : ''));
       if (!m.rid || (g.navigator && navigator.onLine === false)) return;
       return NG.Live.sweep().then(function () { if (NG.Live.trashLeft(m.rid)) toast(LATER, 'warn', 7000); });   // 인터넷은 되는데 저장 서버가 지우지 못했다: 그때까지는 회원이 받은 주소가 열린다
@@ -1022,7 +1024,11 @@
     if (M.live()) { toast('진행 중인 수업을 먼저 종료하세요.', 'warn'); return; }
     closeSheet();
     var p = M.pack(id);
-    if (p.total > 0 && p.remain <= 0) { confirmSheet('남은 횟수가 없습니다', m.name + ' 회원은 등록한 횟수를 모두 진행했습니다. 재등록했으면 취소하고 회원 화면의 “등록 추가”에 결제한 횟수를 먼저 적으세요. 그대로 시작하면 남은 횟수가 음수로 표시됩니다.', '수업 시작', function () { return startGate(id, min); }); return; }
+    if (p.total > 0 && p.remain <= 0) {
+      openSheet('confirm', '남은 횟수가 없습니다', '<p class="sub">' + V.sen(esc(m.name) + ' 회원은 등록한 횟수를 모두 진행했습니다. 재등록했으면 “등록 추가”부터 하세요. 그대로 시작하면 남은 횟수가 ' + (p.remain - 1) + '회가 됩니다.') + '</p>',
+        '<button class="btn" data-act="confirmOk">수업 시작</button><button class="btn primary" data-act="ledgerForm" data-id="' + esc(id) + '">등록 추가</button>');
+      ui.onOk = function () { return startGate(id, min); }; return;
+    }
     return startGate(id, min);
   };
   // 오늘 '기존 받아쓰기로 시작'을 고른 회원들. 지난 날짜의 기록은 버린다.
@@ -1579,7 +1585,7 @@
       if (onReview(s)) toast('남은 녹음이 모두 글로 바뀌어 이어서 정리합니다.', '', 4000);
       organize(s.id); return;
     }
-    if (onReview(s) && !sheetOpen) toast('남은 녹음이 모두 글로 바뀌었습니다. AI 정리 칸의 “다시 정리”를 누르면 새 글까지 넣어 정리합니다.', 'warn', 6000);
+    if (onReview(s) && !sheetOpen) toast('남은 녹음이 모두 글로 바뀌었습니다. 아래쪽 “다시 정리”를 누르면 새 글까지 넣어 정리합니다.', 'warn', 6000);
   }
   // 지난 정리 뒤로 트레이너가 확인·아님·고치기를 했는지 견주는 값(s.aiSg). 앱이 스스로 바꾸는 것(규칙 요약·계획)은 넣지 않는다.
   function actSig(s) {
@@ -1599,8 +1605,8 @@
     }
     if (calm('rec', onRecState)) return;
     if (ui.recSid && Rec.isOn()) holes(M.session(ui.recSid));
-    if (b && cur.name === 'lesson') { s = M.session(cur.id); if (s) { b.innerHTML = V.recBar(s); if ((b = $('heard'))) b.innerHTML = V.heardHtml(s); haltShow(s); } }
-    if (cur.name === 'home' && (b = $('lesson-now'))) { s = M.live(); if (s) b.outerHTML = V.lessonCard(s); }
+    if (b && cur.name === 'lesson') { s = M.session(cur.id); if (s) { var ty = typing() ? document.activeElement : null, y0 = ty ? ty.getBoundingClientRect().top : 0; b.innerHTML = V.recBar(s); if ((b = $('heard'))) b.innerHTML = V.heardHtml(s); haltShow(s); if (ty && Math.abs(y0 = ty.getBoundingClientRect().top - y0) > 1) g.scrollBy(0, y0); } }
+    if (cur.name === 'home' && (b = $('lesson-now'))) { s = M.live(); if (s) { b.outerHTML = V.lessonCard(s); U.fit($('lesson-now')); } }
     if (cur.name === 'home' && (b = $('q-wait'))) { s = V.queueCard(); if (b.innerHTML !== s) b.innerHTML = s; }
     if (cur.name === 'review') { s = M.session(cur.id); if (s && s.aiState === 'wait') aiCard(s); }
   }
@@ -1745,6 +1751,8 @@
       buzz();
     }, 20000);
   }
+  // 녹음 칸의 머리(“녹음 중”과 그 밑의 경고)가 지금 보이는가. 아래로 내려 보던 중이면 칸이 있어도 보이지 않는다
+  function barSeen() { var b = document.querySelector('#recbar .rec'), f = document.querySelector('.foot'), r = b && b.getBoundingClientRect(); return !!r && !sheetOpen && r.top > 0 && r.top < (f ? f.getBoundingClientRect().top : g.innerHeight) - 80; }
   function recAlert(kind) {
     var msg = '', alarm = true, rs = ui.recSid ? M.session(ui.recSid) : null;
     if (kind === 'fell' || kind === 'other' || kind === 'changed' || kind === 'micback' || kind === 'extmic') { if (rs) { noteMic(rs); M.touchSession(rs); } if (sheetOpen === 'mic') micList(); }
@@ -1753,7 +1761,8 @@
       ui.recWarn = { kind: kind, at: Date.now(), msg: REC_WARN[kind] };
       alarm = kind === 'dead' || kind === 'needtap';
       // 녹음 줄이 보이지 않는 화면이면 알림 줄로도 띄운다
-      if (!$('recbar') || sheetOpen) msg = kind === 'needtap' ? '녹음이 멈췄습니다. 수업 화면에서 이어가세요.' : REC_WARN[kind];
+      if (kind === 'needtap') onRecState();   // 맨 위로 올릴 수 있으면 먼저 올린다(haltShow)
+      if (!$('recbar') || sheetOpen || (alarm && !barSeen())) msg = kind === 'needtap' ? '녹음이 멈췄습니다. 수업 화면에서 이어가세요.' : REC_WARN[kind];
       if (kind === 'needtap') needTapLoop();
     }
     else if (kind === 'speech' || kind === 'micback' || kind === 'back') {   // back: 설치형 앱에서 끊겼던 녹음이 이어졌다
@@ -1764,17 +1773,25 @@
     else if (kind === 'extmic') { msg = '무선 마이크로 바꿨습니다: ' + (Rec.label() || '이름 없는 마이크'); alarm = false; }
     else if (kind === 'lostseg') msg = '녹음이 잠시 끊겨 마이크를 다시 잡았습니다.';
     else if (kind === 'firstempty') msg = '알아들은 말이 없습니다. 마이크 위치를 확인하세요.';
-    else if (kind === 'fell') { if (!$('recbar') || sheetOpen) msg = '폰 마이크로 녹음합니다. 수신기를 확인하세요.'; }   // 녹음 칸이 보이면 그 경고가 같은 말을 한다
+    else if (kind === 'fell') { if (!barSeen()) msg = '폰 마이크로 녹음합니다. 수신기를 확인하세요.'; }   // 녹음 칸이 보이면 그 경고가 같은 말을 한다
     else if (kind === 'other') msg = '고른 마이크(' + (S.set.micLabel || '무선 마이크') + ')를 찾지 못해 꽂혀 있는 다른 마이크(' + (Rec.label() || '이름 없음') + ')로 녹음합니다.';
     else if (kind === 'changed') msg = '녹음 입력이 바뀌었습니다: ' + (Rec.label() || '폰 마이크');
     else if (kind === 'silent') msg = '3분 넘게 소리가 없습니다. 마이크 전원과 음소거를 확인하세요.';
     else if (kind === 'empty') msg = '받아쓴 글이 거의 비었습니다. 막대가 움직이지 않으면 녹음을 껐다 켜세요.';
     else if (kind === 'meter') msg = '화면을 한 번 눌러 주세요. 막대가 움직이지 않으면 녹음을 껐다 켜세요.';
-    else if (kind === 'lost' && Nat) { if (!$('recbar') || sheetOpen) msg = Nat.cutText(); }   // 수업 화면이면 그 화면이 까닭을 말한다
+    else if (kind === 'lost' && Nat) { if (!barSeen()) msg = Nat.cutText(); }   // 수업 화면이면 그 화면이 까닭을 말한다
     else if (kind !== 'lost') alarm = false;   // 'lost'는 녹음 상태 줄이 알림 글을 띄운다
-    if (msg) toast(msg, alarm ? 'warn' : '', alarm ? 9000 : 3500);
+    if (msg) { toast(msg, alarm ? 'warn' : '', alarm ? 9000 : 3500); recNote = ui.recWarn && ui.recWarn.kind === kind ? msg : ''; }
     if (alarm) buzz();
     onRecState();
+  }
+  // 알림 줄로 띄운 녹음 경고는 풀리거나, 같은 말을 하는 녹음 칸이 보이면 거둔다: 이어진 뒤에도 “멈췄습니다”가 떠 있지 않게
+  var recNote = '';
+  function noteTick() {
+    var r = $('toast-root');
+    if (!recNote || (ui.recWarn && !barSeen())) return;
+    if (r && r.textContent === recNote) r.innerHTML = '';
+    recNote = '';
   }
   // 수업 중: 지금까지 받아쓴 글 전체
   A.txSheet = function () {
@@ -1821,7 +1838,7 @@
   }
   function recTick() {
     var now = Date.now();
-    warnTick(now);
+    warnTick(now); noteTick();
     if (!Rec.isOn()) return;
     if (rl && now - rl.at >= 10000) rlPut();
     var n = $('rec-next'), sg = has(Rec, 'segment') ? Rec.segment() : null;
@@ -1867,7 +1884,7 @@
     startRec(s).then(function (ok) { if (!ok) { onRecState(); recFailSheet(s); } });
   }
   A.recToggle = async function (el) {
-    var s = curSession(), v = el && el.getAttribute ? el.getAttribute('data-v') : '', on = Rec.isOn(); if (!s || s.status !== 'live') return;
+    var s = curSession(), v = el && el.getAttribute ? el.getAttribute('data-v') : '', on = Rec.isOn(); if (!s || s.status !== 'live' || ui.finishing) return;
     if (v === 'on' && on) { onRecState(); return; }   // 누르는 사이에 저절로 이어졌다: “녹음 켜기”를 누른 것이 녹음을 끄지 않게, 뒤집지 않고 단추에 적힌 대로 한다
     if (v === 'off' && haltJust()) return;
     if (v ? v === 'off' : on) { await stopRec(s); ui.recSid = null; ui.recWarn = null; s.rec = false; M.touchSession(s); onRecState(); toast('녹음을 껐습니다.'); }
@@ -2090,7 +2107,7 @@
     upTick(false); holdTick();
     var live = M.live();
     if (!live) { dimOff(); syncWake(reviewBusy() || clipOn()); return; }   // 검토 화면에서 AI 정리를 기다리거나 말로 정리하기·받아쓰기 비교를 녹음하는 동안에도 화면을 켜 둔다(꺼지면 녹음이 멈춘다)
-    var le = $('live-el'); if (le) le.textContent = U.clock((Date.now() - live.startAt) / 1000);
+    var le = $('live-el'), ln; if (le) { ln = le.textContent.length; le.textContent = U.clock((Date.now() - live.startAt) / 1000); if (ln !== le.textContent.length) U.fit($('lesson-now')); }
     if (cur.name === 'lesson' && cur.id === live.id) updateTimer(live);
     dimTick();
     syncWake(!Nat || clipOn());   // 설치형 앱은 화면이 꺼져도 폰이 녹음하므로 켜 두지 않는다
@@ -3496,7 +3513,7 @@
     var seen = all.filter(needShown), named = seen.filter(function (e) { return !V.guess(e); }), l = named.filter(function (e) { return !askOne(e); }), dup = named.filter(function (e) { return !missNum(e) && dupOn(e); }).length, left = named.length - l.length - dup, ng = seen.length - named.length, fresh = all.length - seen.length, msg = [];
     if (l.length) { l.forEach(confirmEntry); afterConfirm(s); } else if (fresh) refreshEntries(s);
     // 받아쓴 글에서 찾지 못한 숫자가 든 운동은 한꺼번에 넘기지 않는다: 하나씩 보고 맞음을 누르게 한다
-    if (l.length) msg.push('운동 ' + l.length + '개를 맞음으로 확인했습니다.');
+    if (l.length) msg.push('운동 ' + l.length + '개를 맞음으로 확인했습니다.' + (V.fbUnseen(l).length ? ' 아래 피드백도 회원에게 나갑니다.' : ''));
     if (left) msg.push(missText(left));
     if (ng) msg.push('이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.');
     if (dup) msg.push(dupText(dup));
@@ -3635,7 +3652,7 @@
     if (!e) return;
     var m = M.member(s.memberId);
     if (m && m.sample) { toast('보기 예시 회원은 사진·영상을 올리지 않습니다.', 'warn'); return; }
-    if (m && m.noMedia) { toast(m.name + ' 회원은 사진·영상을 찍지 않기로 했습니다. 회원 화면의 “동의 상태”에서 바꿉니다.', 'warn', 6000); return; }
+    if (m && m.noMedia) { toast(m.name + ' 회원은 사진·영상을 찍지 않기로 했습니다. 회원 화면 아래의 “동의”를 펴고 바꿉니다.', 'warn', 6000); return; }
     if (!mediaOk(m)) {
       if (!m || !m.consent) { csSheet(m, '동의 전이라 사진·영상을 찍지 않습니다. 찍은 것이 저장 서버에 올라가기 때문입니다.', '자세는 메모로 남겨 주세요.'); return; }
       ui.camAsk = { eid: eid, kind: kind };
@@ -3757,7 +3774,7 @@
   };
   A.delMemo = function (el) {
     var s = curSession(), x = s && s.memos && s.memos[+el.getAttribute('data-i')]; if (!x) return;
-    var t = String(x.text || '');
+    var t = String(x.text || '').replace(/\s+/g, ' ').trim();
     confirmSheet('메모 삭제', ['!되돌릴 수 없습니다.', '“' + (t.length > 40 ? t.slice(0, 40).replace(/\s\S*$/, '') + '…' : t) + '” 메모를 지웁니다.'], '삭제', function () {
       s.memos = s.memos.filter(function (y) { return y !== x; }); M.putSession(s);
       if (cur.name === 'lesson') { var b = $('memos'); if (b) b.innerHTML = V.memosHtml(s); } else render(true);
@@ -4273,7 +4290,7 @@
   function quoteRows(list, fix) {
     return '<div class="gate-list">' + list.map(function (e) {
       var st = L.filledSets(e).length ? L.setsSummary(e, false) : '', miss = has(L, 'numMiss') ? L.numMiss(e) : [];
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? '<i> · </i>' + V.nums(st) : '') + '</span>' + (fix && !st && !e.why ? '<span class="row-s">무게·횟수가 비어 있습니다</span>' : '') + (miss.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="row-s">' + esc(e.why) + '</span>' : '') + (e.hot ? '<span class="need-dup">' + esc(e.hot) + '</span>' : '') + (V.guess(e) ? '<span class="need-tag">' + V.guess(e) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '<b>받아쓴 글에 없는 문장:</b> ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span>' + (fix ? '<button class="btn ghost sm" data-act="finFix" ' + (e.id ? 'data-e="' + e.id + '"' : 'data-k="' + esc(U.norm(e.name)) + '"') + ' aria-label="' + esc(e.name) + ' 고치기">고치기</button>' : '') + '</div>';
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? '<i> · </i>' + V.nums(st) : '') + '</span>' + (fix && !st && !e.why ? '<span class="row-s">무게·횟수가 비어 있습니다</span>' : '') + (miss.length && !e.off ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="' + (!e.hot && (e.twin || e.one) ? 'need-dup' : 'row-s') + '">' + esc(e.why) + '</span>' : '') + (e.hot ? '<span class="need-dup">' + esc(e.hot) + '</span>' : '') + (V.guess(e) ? '<span class="need-tag">' + V.guess(e) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '<b>받아쓴 글에 없는 문장:</b> ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span>' + (fix ? '<button class="btn ghost sm" data-act="finFix" ' + (e.id ? 'data-e="' + e.id + '"' : 'data-k="' + esc(U.norm(e.name)) + '"') + ' aria-label="' + esc(e.name) + ' 고치기">고치기</button>' : '') + '</div>';
     }).join('') + '</div>';
   }
   // 회원에게 보일 내용이 하나도 없을 때. 확정할 때와 보낼 때 같은 창을 쓴다.
@@ -4293,7 +4310,7 @@
     // 카드까지 굴려 보지 않아 화면에 나온 적 없는 피드백: 모두 맞음으로 확정하면 함께 나가므로 여기서 보여 준다
     var hid = only ? [] : V.fbUnseen(need.filter(function (e) { return !askOne(e); })).map(function (e) { return [e.name + ' 피드백', fbText(e)]; });
     openSheet('needgate', '음성에서 찾은 운동 ' + need.length + '개를 아직 확인하지 않았습니다', '<div class="gate two"><p class="sub">' + (o.fresh ? '묻는 사이에 새로 찾은 운동이 있습니다. ' : '') +
-      [only ? '' : '맞음을 누른 운동만 회원에게 나갑니다.'].concat(!!miss + !!ng + !!dp > 1 ? '주황 글이 있는 운동 ' + hot + '개는 카드에서 하나씩 보고 맞음을 눌러 주세요.' : [miss ? missText(miss, need) : '', ng ? '이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.' : '', dp ? dupText(dp) : '']).filter(Boolean).join(' ') +
+      [only ? '' : '맞음을 누른 운동만 회원에게 나갑니다.', hid.length ? '모두 맞음으로 확정하면 아직 안 본 피드백 ' + hid.length + '개도 나갑니다.' : ''].concat(!!miss + !!ng + !!dp > 1 ? '주황 글이 있는 운동 ' + hot + '개는 카드에서 하나씩 보고 맞음을 눌러 주세요.' : [miss ? missText(miss, need) : '', ng ? '이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.' : '', dp ? dupText(dp) : '']).filter(Boolean).join(' ') +
       (need.some(function (e) { return (e.media || []).length; }) ? CUT_TOO : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { hot: w }) : e; }), true) + moreHtml(hid, '모두 맞음으로 확정하면 아래 글도 회원에게 나갑니다.', 'gate-fb') + moreHtml(less, '빼고 확정하면 몸 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + (old ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="finOkAll">모두 맞음으로 확정</button>' : only ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button>'
         : '<button class="btn primary" data-act="finOkAll">모두 맞음으로 확정</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="needBack">돌아가서 확인</button>') + '</div></div>');
