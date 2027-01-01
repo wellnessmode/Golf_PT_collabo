@@ -486,23 +486,29 @@
   A.pdir = function (el) { var v = el.getAttribute('data-v'); ui.pk.dir = ui.pk.dir === v ? '' : v; pickDraw(); };
   A.memberForm = function (el) {
     var id = el.getAttribute('data-id'), m = id ? M.member(id) : null, p = m ? M.pack(id) : null;
-    var body = fld('이름', '<input id="mf-name" type="text" maxlength="20" autocomplete="off" placeholder="회원 이름" value="' + esc(m ? m.name : '') + '">') +
-      (m ? '<div class="fld"><span>수업 횟수</span><div class="mf-cnt"><b>' + (p.total ? '전체 ' + p.total + '회 중 ' + p.used + '회 진행' : p.used ? p.used + '회 진행, 등록 횟수 없음' : '적은 횟수 없음') + '</b><button class="btn ghost sm" data-act="countForm" data-from="mf" data-id="' + m.id + '">' + V.countWord(m.id) + '</button></div></div>'
-        : '<div class="fld"><span>등록 횟수</span><input id="mf-pack" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [10, 20, 30, 50].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
-        '<div class="fld"><span>이미 진행한 횟수 (이 앱을 쓰기 전, 기존 회원만)</span><input id="mf-done" type="text" inputmode="numeric" placeholder="예: 30회 중 12회 했으면 12"></div>') +
+    var body = '<div class="mf">' + fld('이름', '<input id="mf-name" type="text" maxlength="20" autocomplete="off" placeholder="회원 이름" value="' + esc(m ? m.name : '') + '">') +
+      fld('연락처', '<input id="mf-phone" type="tel" maxlength="20" autocomplete="off" value="' + esc(m ? m.phone : '') + '">') +
+      (m ? '<div class="fld"><span>수업 횟수</span><div class="mf-cnt"><b>' + (p.total ? '전체 ' + p.total + '회\u00a0중 ' + p.used + '회 진행' : p.used ? p.used + '회 진행, 등록 횟수 없음' : '적은 횟수 없음') + '</b><button class="btn ghost sm" data-act="countForm" data-from="mf" data-id="' + m.id + '">' + V.countWord(m.id) + '</button></div></div>'
+        : '<div class="pick">' + fld('등록 횟수', '<input id="mf-pack" type="text" inputmode="numeric" data-inp="chip" placeholder="예: 20">') + packChips([10, 20, 30, 50]) + '</div>' +
+        fld('이미 진행한 횟수 (기존 회원만)', '<input id="mf-done" type="text" inputmode="numeric" placeholder="예: 12">')) +
+      fld('주의사항', '<textarea id="mf-caution" rows="2" placeholder="예: 오른쪽 무릎 통증">' + esc(m ? m.caution : '') + '</textarea>') +
       fld('목표', '<input id="mf-goal" type="text" maxlength="60" placeholder="예: 체지방 감량, 하체 근력" value="' + esc(m ? m.goal : '') + '">') +
-      fld('주의사항 (운동할 때 조심할 점)', '<textarea id="mf-caution" rows="2" placeholder="예: 오른쪽 무릎이 깊게 굽힐 때 불편함">' + esc(m ? m.caution : '') + '</textarea>') +
-      fld('연락처 (선택)', '<input id="mf-phone" type="tel" maxlength="20" autocomplete="off" value="' + esc(m ? m.phone : '') + '">') +
-      fld('메모 (선택)', '<input id="mf-memo" type="text" maxlength="80" value="' + esc(m ? m.memo : '') + '">') +
-      (NG.CRM && NG.CRM.on() ? fld('CRM 회원번호 (선택)', '<input id="mf-crm" type="text" maxlength="40" autocomplete="off" placeholder="CRM에 있는 회원번호" value="' + esc(m ? m.crmId || '' : '') + '">') : '') +
-      '<p class="hint">주의사항은 수업 화면에 항상 보입니다. 건강 관련 내용 기록에 동의한 회원만 AI가 다음 수업 계획을 만들 때 참고합니다.</p>';
+      (NG.CRM && NG.CRM.on() ? fld('CRM 회원번호', '<input id="mf-crm" type="text" maxlength="40" autocomplete="off" placeholder="CRM에 있는 회원번호" value="' + esc(m ? m.crmId || '' : '') + '">') : '') +
+      '<div class="folds">' + V.fold('mfm:' + (id || ''), '메모', '', '<input id="mf-memo" type="text" maxlength="80" aria-label="메모" value="' + esc(m ? m.memo : '') + '">', !!(m && m.memo)) + '</div></div>';
     openSheet('member', m ? '회원 정보 수정' : '회원 추가', body, '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="memberSave"' + (m ? ' data-id="' + m.id + '"' : '') + '>저장</button>');
   };
   // 회원 정보 창에서 저장하지 않은 것이 있는지('횟수 고치기'로 옮겨 가면 이 창의 글이 사라진다)
   function mfDirty(m) {
     return [['mf-name', 'name'], ['mf-goal', 'goal'], ['mf-caution', 'caution'], ['mf-phone', 'phone'], ['mf-memo', 'memo'], ['mf-crm', 'crmId']].some(function (f) { return $(f[0]) && val(f[0]) !== String(m[f[1]] || '').trim(); });
   }
-  A.packPreset = function (el) { var i = $('mf-pack') || $('lf-qty'); if (i) i.value = el.getAttribute('data-v'); };
+  function packChips(l) { return '<div class="chips four">' + l.map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div>'; }
+  A.packPreset = function (el) { var i = $('mf-pack') || $('lf-qty'); if (i) { i.value = el.getAttribute('data-v'); I.chip(i); } };
+  // 칸(el)에 든 글과 같은 고르는 단추를 켜 둔다. 등록 추가 창이면 더한 뒤의 횟수도 보인다
+  I.chip = function (el) {
+    var l = el.parentNode.parentNode.querySelectorAll('.chip'), v = el.value.trim().replace(/^(\d+)\s*회$/, '$1'), b = el.id === 'lf-qty' && $('lf-view'), i;
+    for (i = 0; i < l.length; i++) l[i].className = 'chip' + (l[i].getAttribute('data-v') === v ? ' on' : '');
+    if (b) b.innerHTML = lfView(M.pack(b.getAttribute('data-id')), parseInt(v, 10) || 0);
+  };
   A.memberSave = function (el) {
     var id = el.getAttribute('data-id'), name = val('mf-name');
     if (!name) { toast('이름을 입력하세요.', 'warn'); return; }
@@ -550,10 +556,10 @@
   A.delMember = function (el) {
     var id = el.getAttribute('data-id'), m = M.member(id); if (!m || !NG.Auth.isAdmin() || inLesson(m)) return;
     var ses = M.sessionsOf(id), ib = M.inbodyOf(id).length, kept = delKept(id);
-    var what = [ses.length ? '수업 기록 ' + ses.length + '건' : '', ib ? '인바디 ' + ib + '건' : '', M.ledgerOf(id).length ? '횟수 내역' : '',
+    var what = [ses.length ? '수업 기록\u00a0' + ses.length + '건' : '', ib ? '인바디\u00a0' + ib + '건' : '', M.ledgerOf(id).length ? '횟수 내역' : '',
       ses.some(function (s) { return NG.Live.mediaKeys(s).length; }) ? '사진·영상' : '', m.rid ? '회원 운동일지 주소' : ''].filter(Boolean).join(', ');
     var left = [ses.some(function (s) { return s.status === 'done'; }) ? '이미 보낸 리포트 링크' : '', NG.Cnt.ready() && M.ledgerOf(id).length ? '횟수 관리의 기록' : '', NG.IB && NG.IB.on() && ib ? '인바디 상자에 있는 측정값' : '', what ? '다른 선생님 폰의 자료' : ''].filter(Boolean).join(', ');
-    openSheet('delm', m.name + ' 회원 삭제', '<p class="sub">' + (what ? '회원 정보와 ' + esc(what) + '까지 모두 지웁니다.' : '회원 정보를 지웁니다.') + '</p><p class="no-undo">되돌릴 수 없습니다.</p>' + (left ? '<p class="hint">' + left + '는 남습니다.</p>' : '') +
+    openSheet('delm', m.name + ' 회원 삭제', '<p class="dm-t">' + (what ? '회원 정보와 ' + esc(what) + '까지 모두 지웁니다.' : '회원 정보를 지웁니다.') + '</p><p class="no-undo">되돌릴 수 없습니다.</p>' + (left ? '<p class="hint">' + left + '는 남습니다.</p>' : '') +
       (NG.IB && NG.IB.bare(m) && NG.IB.seek(m.name, id) ? '<p class="hint">이름이 같은 회원이 있습니다. 인바디를 그 회원에게 남기려면 “기존 회원에게 옮기기”를 누르세요.</p>' : '') +
       (kept ? fld('삭제하려면 회원 이름을 적으세요', '<input id="dm-name" type="text" maxlength="40" autocomplete="off">') : ''),
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn danger" data-act="delGo" data-id="' + esc(id) + '">삭제</button>');
@@ -583,12 +589,12 @@
   function sameName(t, n) { var k = function (x) { x = String(x).trim(); return U.norm(x) || x; }; return !!k(t) && (k(t) === k(n) || k(t) === k(String(n).replace(/[(\[（].*$/, ''))); }
 
   // 등록 추가: 결제한 횟수를 전체에 더한다. 적어 둔 수가 틀린 것은 '횟수 고치기'로 바로잡는다
+  function lfView(p, n) { return n > 0 ? '전체 <b>' + (p.total + n) + '회</b> · 남은 <b>' + (p.remain + n) + '회</b>가 됩니다.' : p.total ? '지금은 전체 ' + p.total + '회입니다.' : '적은 횟수가 없습니다.'; }
   A.ledgerForm = function (el) {
     var id = el.getAttribute('data-id'), p = M.pack(id);
-    openSheet('ledger', '등록 추가', '<p class="sub">결제한 횟수를 전체 등록 횟수에 더합니다.' + (p.total ? ' 지금은 전체 ' + p.total + '회입니다.' : '') + '</p>' +
-      '<div class="fld"><span>더할 횟수</span><input id="lf-qty" type="text" inputmode="numeric" placeholder="예: 20"><div class="chips">' + [1, 10, 20, 30].map(function (n) { return '<button class="chip" data-act="packPreset" data-v="' + n + '">' + n + '회</button>'; }).join('') + '</div></div>' +
-      fld('내용 (선택)', '<input id="lf-note" type="text" maxlength="60" placeholder="예: 재등록, 서비스 1회">') +
-      '<p class="hint">이미 적어 둔 횟수가 틀렸으면 이 창을 닫고 회원 화면 위쪽의 “횟수 고치기”를 누르세요.</p>',
+    openSheet('ledger', '등록 추가', '<div class="mf"><div class="pick">' + fld('더할 횟수', '<input id="lf-qty" type="text" inputmode="numeric" data-inp="chip" placeholder="예: 20">') + packChips([1, 10, 20, 30]) + '</div>' +
+      '<p class="nf-view" id="lf-view" data-id="' + esc(id) + '" aria-live="polite">' + lfView(p, 0) + '</p>' +
+      fld('내용', '<input id="lf-note" type="text" maxlength="60" placeholder="예: 재등록, 서비스 1회">') + '</div>',
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="ledgerSave" data-id="' + esc(id) + '">저장</button>');
   };
   A.ledgerSave = function (el) {
@@ -612,7 +618,7 @@
     if (!led.length && !v.t) return '전체 등록 횟수를 적으면 남은 횟수와 다음 수업의 회차를 보여 드립니다.';
     led.forEach(function (l) { var s = l.type === 'use' && M.session(l.sessionId); if (s && (!last || s.startAt > last.startAt)) last = s; });
     return (v.t ? '남은 횟수 <b>' + (v.t - v.u) + '회</b>' + (v.t > v.u ? ' · 다음 수업 <b>' + (v.u + 1) + '회차</b>' : ' · 등록 횟수를 다 쓴 상태입니다.') : '다음 수업 <b>' + (v.u + 1) + '회차</b>') +
-      (last ? '<br>가장 최근에 차감한 ' + U.mdw(last.startAt) + ' 수업이 <b>' + v.u + '회차</b>가 됩니다.' : '');
+      (last ? '<br><span class="nf-s">가장 최근에 차감한 ' + U.mdw(last.startAt) + ' 수업이 <b>' + v.u + '회차</b>가 됩니다.</span>' : '');
   }
   var CF_WHY = ['처음에 어림으로 적음', '종이 일지와 맞춤', '재등록을 빠뜨림', '앱 없이 한 수업이 있음'];
   A.countForm = function (el) {
@@ -629,22 +635,22 @@
     var x = on && M.crNow(m), more = on && !keep && (x.t !== on.row.to.t || x.u !== on.row.to.u);   // more: 요청한 뒤에 수업이나 등록이 있었다
     if (on && !keep) keep = { t: x.t || '', u: x.u, why: on.why };
     ui.cfBase = cfBase(m);
-    openSheet('count', w, (on && on.st === 'wait' ? '<p class="hint warn-t">대표님 승인을 기다리는 요청이 있습니다. 다시 보내면 앞의 요청은 거두고 새 요청으로 바뀝니다.</p>' : '') + '<p class="sub">' + (first ? '전체 등록 횟수와 이미 진행한 횟수를 적으세요.' : '지금은 ' + (p.total ? '전체 ' + p.total + '회 중 ' : '') + p.used + '회를 진행한 것으로 적혀 있습니다. 맞는 수로 바꿔 적으세요.') + '</p>' +
+    openSheet('count', w, '<div class="mf">' + (on && on.st === 'wait' ? '<p class="hint warn-t">' + V.sen('대표님 승인을 기다리는 요청이 있습니다. 다시 보내면 앞의 요청은 거두고 새 요청으로 바뀝니다.') + '</p>' : '') + '<p class="sub">' + (first ? '전체 등록 횟수와 이미 진행한 횟수를 적으세요.' : '지금은 ' + (p.total ? '전체 ' + p.total + '회 중 ' : '') + p.used + '회를 진행한 것으로 적혀 있습니다.') + '</p>' +
       '<div class="grid2">' + fld('전체 등록 횟수', '<input id="nf-total" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 30" value="' + esc(crm ? p.total : keep ? keep.t : c.total || '') + '"' + (crm ? ' disabled' : '') + '>') +
-      fld('지금까지 진행한 회차', '<input id="nf-used" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 12" value="' + esc(keep ? keep.u : first ? '' : crm ? p.used : c.used) + '">') + '</div>' +
-      (more ? '<p class="hint" id="nf-more">앞서 요청한 수에, 그 뒤에 한 수업과 등록까지 더해 두었습니다.</p>' : '') +
-      (c.uses ? '<p class="hint">진행한 회차에는 이 앱에서 차감한 수업 ' + c.uses + '회가 들어 있습니다. 그 전에 한 수업까지 모두 더한 수를 적으세요.</p>' : '') +
-      (wait.length ? '<p class="hint" id="nf-wait">아직 차감하지 않은 수업 ' + wait.length + '회(' + wait.slice(0, 3).map(function (s) { return U.mdw(s.startAt); }).join(', ') + (wait.length > 3 ? ' 등' : '') + ')는 빼고 적으세요. 그 수업을 확인하면 그때 더해집니다.</p>' : '') +
-      (crm ? '<p class="hint">전체 등록 횟수는 CRM에서 가져옵니다. 틀렸으면 CRM에서 고치세요.</p>' : c.adj ? '<p class="hint">남은 횟수를 따로 정정한 ' + Math.abs(c.adj) + '회를 ' + (c.adj > 0 ? '전체 등록 횟수' : '진행한 회차') + '에 넣어 두었습니다.</p>' : '') +
+      fld('진행한 회차', '<input id="nf-used" type="text" inputmode="numeric" data-inp="cfix" placeholder="예: 12" value="' + esc(keep ? keep.u : first ? '' : crm ? p.used : c.used) + '">') + '</div>' +
       '<p class="nf-view" id="nf-view" data-id="' + m.id + '" aria-live="polite"></p>' +
-      (first ? '' : '<div class="fld"><span>고치는 이유</span><input id="nf-why" type="text" maxlength="60" placeholder="아래에서 고르거나 적으세요" value="' + esc(keep ? keep.why : '') + '"><div class="chips">' +
+      (more ? '<p class="hint" id="nf-more">앞서 요청한 수에, 그 뒤에 한 수업과 등록까지 더해 두었습니다.</p>' : '') +
+      (c.uses ? '<p class="hint">' + V.sen('이 앱에서 차감한 수업 ' + c.uses + '회가 들어 있습니다. 그 전 수업까지 더해 적으세요.') + '</p>' : '') +
+      (wait.length ? '<p class="hint" id="nf-wait">아직 차감하지 않은 수업 ' + wait.length + '회(' + wait.slice(0, 3).map(function (s) { return U.mdw(s.startAt); }).join(', ') + (wait.length > 3 ? ' 등' : '') + ')는 빼고 적으세요.</p>' : '') +
+      (crm ? '<p class="hint">전체 등록 횟수는 CRM에서 가져옵니다. 틀렸으면 CRM에서 고치세요.</p>' : c.adj ? '<p class="hint">남은 횟수를 따로 정정한 ' + Math.abs(c.adj) + '회를 ' + (c.adj > 0 ? '전체 등록 횟수' : '진행한 회차') + '에 넣어 두었습니다.</p>' : '') +
+      (first ? '' : '<div class="pick">' + fld('고치는 이유', '<input id="nf-why" type="text" maxlength="60" data-inp="chip" placeholder="아래에서 고르거나 적으세요" value="' + esc(keep ? keep.why : '') + '">') + '<div class="chips">' +
         (p.total ? CF_WHY : ['등록 횟수를 안 적었음'].concat(CF_WHY.slice(1, 2), CF_WHY.slice(3))).map(function (t) { return '<button class="chip" data-act="cfWhy" data-v="' + t + '">' + t + '</button>'; }).join('') + '</div></div>' +
-        '<p class="hint">' + (ask ? '횟수는 대표님이 승인해야 바뀝니다. 고치기 전과 뒤의 수와 이유가 대표님에게 갑니다. 승인되면 이 폰에서 저절로 바뀌고, 회원의 운동일지에도 고친 횟수가 한 줄로 보입니다.' : '고치기 전과 뒤의 수, 이유, 고친 사람이 횟수 내역에 남습니다. 회원의 운동일지에 보이는 회차도 함께 바뀝니다.') + '</p>'),
+        '<p class="hint">' + V.sen(ask ? '횟수는 대표님이 승인해야 바뀝니다. 회원의 운동일지에도 보입니다.' : '고친 기록이 횟수 내역에 남습니다. 회원의 운동일지 회차도 바뀝니다.') + '</p>') + '</div>',
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="countSave" data-id="' + m.id + '">' + (ask ? '승인 요청' : '저장') + '</button>');
-    I.cfix();
+    I.cfix(); if (keep && $('nf-why')) I.chip($('nf-why'));
   }
   I.cfix = function () { var b = $('nf-view'), m = b && M.member(b.getAttribute('data-id')); if (m) { b.innerHTML = cfView(m); ui.cfOver = ''; } };
-  A.cfWhy = function (el) { var i = $('nf-why'); if (i) i.value = el.getAttribute('data-v'); };
+  A.cfWhy = function (el) { var i = $('nf-why'); if (i) { i.value = el.getAttribute('data-v'); I.chip(i); } };
   A.countSave = function (el) {
     var id = el.getAttribute('data-id'), m = M.member(id); if (!m) return;
     // 창을 연 사이에 CRM 의 답이 오거나 수업이 확인되었으면, 적은 값은 두고 창을 새로 그려 다시 보게 한다
@@ -755,10 +761,9 @@
     if (!m) return;
     if (rid) S.inbody.forEach(function (r) { if (r.id === rid) rec = r; });
     var q = rec && NG.IB && NG.IB.from(m, rec);
-    var body = (q ? V.ibLine(m, q) : '') + fld('측정일', '<input id="ib-date" type="date" value="' + esc(rec ? rec.date : U.ymd(Date.now())) + '">') + '<div class="grid2">' +
-      L.INBODY_FIELDS.map(function (f) { return fld(f[1] + (f[2] ? ' (' + f[2] + ')' : ''), '<input id="ib-' + f[0] + '" type="text" inputmode="decimal" placeholder="-" value="' + (rec ? U.fnum(rec[f[0]]) : '') + '">'); }).join('') + '</div>' +
-      fld('메모 (선택)', '<input id="ib-memo" type="text" maxlength="80" value="' + esc(rec ? rec.memo || '' : '') + '">') +
-      '<p class="hint">인바디 결과지의 숫자를 그대로 옮겨 적습니다. 모르는 칸은 비워 두세요.</p>';
+    var F = L.INBODY_FIELDS, more = F.slice(4), box = function (l) { return '<div class="grid2">' + l.map(function (f) { return fld(f[1] + (f[2] ? ' (' + f[2] + ')' : ''), '<input id="ib-' + f[0] + '" type="text" inputmode="decimal" placeholder="-" value="' + (rec ? U.fnum(rec[f[0]]) : '') + '">'); }).join('') + '</div>'; };
+    var body = '<div class="mf">' + (q ? V.ibLine(m, q) : '') + fld('측정일', '<input id="ib-date" type="date" value="' + esc(rec ? rec.date : U.ymd(Date.now())) + '">') + box(F.slice(0, 4)) + '<p class="hint">모르는 칸은 비워 두세요.</p>' +
+      '<div class="folds">' + V.fold('ibf:' + (rid || ''), '나머지 항목과 메모', '', box(more) + fld('메모', '<input id="ib-memo" type="text" maxlength="80" value="' + esc(rec ? rec.memo || '' : '') + '">'), !!rec && (!!rec.memo || more.some(function (f) { return rec[f[0]] != null; }))) + '</div></div>';
     openSheet('inbody', rec ? '인바디 수정' : '인바디 입력', body, (rec ? '<button class="link danger" data-act="inbodyDel" data-rid="' + esc(rec.id) + '">삭제</button>' : '') + '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="inbodySave" data-id="' + esc(mid) + '"' + (rec ? ' data-rid="' + esc(rec.id) + '"' : '') + '>저장</button>');
   };
   A.inbodySave = function (el) {
@@ -776,10 +781,12 @@
   };
   A.inbodyDel = function (el) {
     var rid = el.getAttribute('data-rid');
-    S.inbody.forEach(function (r) { if (r.id === rid && NG.IB) NG.IB.forget(r); });
-    S.inbody = S.inbody.filter(function (r) { return r.id !== rid; });
-    DB.del('inbody', rid).catch(function () { });
-    closeSheet(); toast('삭제했습니다.'); render(true);
+    confirmSheet('인바디 기록 삭제', '이 측정 기록을 지웁니다. 되돌릴 수 없습니다.', '삭제', function () {   // 인바디 PC 에서 저절로 들어온 것은 지우면 다시 들어오지 않는다
+      S.inbody.forEach(function (r) { if (r.id === rid && NG.IB) NG.IB.forget(r); });
+      S.inbody = S.inbody.filter(function (r) { return r.id !== rid; });
+      DB.del('inbody', rid).catch(function () { });
+      toast('삭제했습니다.'); render(true);
+    }, true);
   };
 
   // ---------- 지점 인바디 PC 받기 ----------
@@ -850,8 +857,8 @@
   A.ibPick = function (el) {
     var k = el.getAttribute('data-v'), it = NG.IB.item(k); if (!it) return;
     ui.ibK = k;
-    var who = (it.who && it.who.name) || '이름 없음';
-    openSheet('ibpick', who + ' 인바디를 넣을 회원', '<p class="sub">넣을 회원을 고르거나, 회원으로 새로 등록합니다.</p><button class="btn tonal wide" data-act="ibReg" data-v="' + esc(k) + '">' + esc(who) + ' 회원으로 새로 등록</button>' + pickList('ibAssign', NG.IB.seek(it.who && it.who.name)), '', { full: true });
+    var who = (it.who && it.who.name) || '';
+    openSheet('ibpick', (who ? who + ' ' : '') + '인바디를 넣을 회원', '<button class="btn tonal wide" data-act="ibReg" data-v="' + esc(k) + '">' + (who ? esc(who) + ' 회원으로 새로 등록' : '새 회원으로 등록') + '</button>' + pickList('ibAssign', NG.IB.seek(it.who && it.who.name)), '', { full: true });
   };
   A.ibAssign = function (el) {
     var m = M.member(el.getAttribute('data-id')), k = ui.ibK, it = k && NG.IB.item(k); if (!m || !it) return;
@@ -879,7 +886,7 @@
   A.ibNo = function (el) {
     var m = M.member(el.getAttribute('data-id')), q; if (!m) return;
     ui.ibM = m.id; ui.ibV = el.getAttribute('data-v'); q = ibOne(); if (!q) return;
-    openSheet('ibno', '누구의 인바디입니까', '<p class="sub">' + esc((q.nm ? [q.nm].concat(q.more).join(', ') + (q.tail ? '(번호 끝자리 ' + q.tail + ') 이름으로' : ' 이름으로 번호 없이') : q.tail ? '이름 없이(번호 끝자리 ' + q.tail + ')' : '이름과 번호 없이') + ' 잰 인바디 ' + q.n + '건을 ' + m.name + ' 회원에게서 빼고, 고른 회원에게 옮깁니다.' + (q.tail || q.nm ? ' ' + ibNext(q.tail) + '그쪽에 들어갑니다.' : '')) + '</p>' +
+    openSheet('ibno', '누구의 인바디입니까', '<p class="sub">' + V.sen(esc((q.nm ? [q.nm].concat(q.more).join(', ') + (q.tail ? '(번호 끝자리 ' + q.tail + ') 이름으로' : ' 이름으로 번호 없이') : q.tail ? '이름 없이(번호 끝자리 ' + q.tail + ')' : '이름과 번호 없이') + ' 잰 인바디 ' + q.n + '건을 옮깁니다.' + (q.tail || q.nm ? ' ' + ibNext(q.tail) + '그쪽에 들어갑니다.' : ''))) + '</p>' +
       '<button class="btn tonal wide" data-act="ibNoNew">새 사람으로 따로 두기</button>' + pickList('ibNoTo', NG.IB.seek(q.nm, m.id), m.id), '', { full: true });
   };
   A.ibNoNew = function () { return ibSplit(null); };
@@ -897,7 +904,7 @@
   A.ibJoin = function (el) {
     var x = M.member(el.getAttribute('data-id')); if (!x) return;
     ui.ibM = x.id;
-    openSheet('ibjoin', x.name + ' 인바디를 넣을 회원', '<p class="sub">고른 회원에게 인바디를 옮기고 인바디 등록 폴더에서는 없앱니다. ' + ibNext(x.phone) + '그 회원에게 들어갑니다.</p>' + pickList('ibJoinTo', NG.IB.seek(x.name, x.id), x.id), '', { full: true });
+    openSheet('ibjoin', x.name + ' 인바디를 넣을 회원', '<p class="sub">' + ibNext(x.phone) + '그 회원에게 들어갑니다.</p>' + pickList('ibJoinTo', NG.IB.seek(x.name, x.id), x.id), '', { full: true });
   };
   A.ibJoinTo = function (el) {
     var x = M.member(ui.ibM), m = M.member(el.getAttribute('data-id')); if (!x || !m) return;
@@ -4130,7 +4137,7 @@
     var s = curSession(); if (!cfCan(s)) return;
     cfHold(s);
     var m = M.member(s.memberId) || { name: '' };
-    openSheet('sign', '회원 서명', '<p class="sub">' + esc(m.name) + ' 회원 본인이 서명해 주세요. ' + U.mdw(s.startAt) + ' ' + U.hm(s.startAt) + '–' + U.hm(s.endAt || Date.now()) + ' 수업 1회를 확인합니다.</p><div class="sign-wrap"><canvas id="sign2" class="sign" aria-label="서명 칸"></canvas><span class="sign-ph">여기에 서명</span></div>',
+    openSheet('sign', '회원 서명', '<p class="sign-who">' + esc(m.name) + ' 회원 본인이 서명해 주세요.</p> <p class="sub">' + U.mdw(s.startAt) + ' <span class="sign-at">' + U.hm(s.startAt) + '–' + U.hm(s.endAt || Date.now()) + '</span> 수업 1회를 확인합니다.</p><div class="sign-wrap"><canvas id="sign2" class="sign" aria-label="서명 칸"></canvas><span class="sign-ph">여기에 서명</span></div>',
       '<button class="btn ghost" data-act="signClear">지우기</button><button class="btn primary" data-act="signSave">서명 저장</button>');
     initSign($('sign2'));
   };
@@ -4797,7 +4804,7 @@
     var p = M.periodPayload(m.id, ui.weeks, periodText(m));
     if (!p.cnt) { toast('이 기간에 수업 기록이 없습니다.', 'warn'); return; }
     if (!(p.ex || []).length && !String(p.txt || '').trim()) {
-      openSheet('emptyperiod', '운동 기록과 총평이 없습니다', '<div class="gate"><p class="sub">최근 ' + ui.weeks + '주 리포트에 수업 횟수와 시간만 보입니다. 총평을 적거나, 비어 있는 일지를 채운 뒤 보내 주세요.</p>' +
+      openSheet('emptyperiod', '운동 기록과 총평이 없습니다', '<div class="gate"><p class="sub">' + V.sen('수업 횟수와 시간만 보입니다. 총평을 적어 주세요.') + '</p>' +
         '<div class="btn-col"><button class="btn primary" data-act="sheetClose">돌아가서 채우기</button><button class="btn ghost" data-act="periodShareGo" data-id="' + esc(m.id) + '">그래도 보내기</button></div></div>');
       return;
     }

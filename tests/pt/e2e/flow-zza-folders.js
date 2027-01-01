@@ -35,7 +35,7 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
 
   step('만료회원을 열면 등록 추가가 위에 보이고, 뒤로 가면 그 폴더다. 등록을 추가하면 유효회원으로 돌아온다');
   const open = () => page.locator('#mlist .row', { hasText: '최회원' }).click(); await open(); await page.waitForSelector('.remain-card'); ok(/최회원 ?만료회원/.test(await t.text('.tt-main')), '이름 옆에 만료회원 표시가 있다', await t.text('.tt-main'));
-  ok(/재등록했으면 “등록 추가”를 누르고 결제한 횟수를 더하세요\. 유효회원으로 돌아갑니다/.test(await t.text('.remain-card')) && !(await t.act('memberOut').count()) && !(await t.act('memberIn').count()), '횟수를 다 써서 들어간 회원에게는 옮기는 단추가 없다'); await t.shot('3-done-member');
+  eq([await page.locator('.remain-card .btn.primary').allTextContents(), await t.act('memberOut').count(), await t.act('memberIn').count()], [['등록 추가'], 0, 0], '횟수를 다 써서 들어간 회원은 등록 추가가 주황 단추이고, 옮기는 단추는 없다'); await t.shot('3-done-member');
   await back('done'); eq((await names('#mlist')).length, 2, '찾던 글이 비어 있다');
   await open(); await page.locator('.remain-card [data-act="ledgerForm"]').click(); await t.sheet(/등록 추가/); await page.fill('#lf-qty', '10'); await inSheet('ledgerSave').click(); await toast(/저장했습니다\. 최회원 회원을 유효회원으로 옮겼습니다/);
   eq([await dir('m_c'), await t.text('.tt-main'), await page.locator('.remain-card [data-act="ledgerForm"]').count(), await t.act('memberOut').count()], ['on', '최회원', 0, 1]);
