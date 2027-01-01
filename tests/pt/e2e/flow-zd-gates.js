@@ -46,7 +46,7 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
   const less = () => page.evaluate(() => { const b = document.querySelector('#gate-less'); return b ? b.textContent.replace(/\s+/g, ' ').trim() : null; });
   const cards = async () => (await t.cards()).map((c) => c.name + (c.need ? '?' : ''));
   const sent = async (sid) => (await t.payload(sid)).ex.map((x) => (x[0] + ' ' + x[2]).trim()), np = async (sid) => page.evaluate(([id, sent]) => sent ? ['회원에게 나감'] : ((window.NG.M.session(id).next || {}).items || []).map((x) => x.name + ' ' + window.NG.L.planItemText(x)), [sid, (await t.payload(sid)).np]);
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/')));
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/')));
   const boxes = () => page.evaluate(() => [...document.querySelectorAll('#entries [data-inp="setw"]')].map((x) => x.value));
   const called = (n) => t.until(() => t.aiCalls('organize').length > n, 10000, 'AI 정리 부름'), done = async (sid) => { await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(300); };
   const again = async (sid, json) => { t.script.organize = [{ json: D.organize(json) }]; t.script.plan = [{ json: D.PLAN }]; const n = t.aiCalls('organize').length; await t.act('reorganize').click(); await called(n); await done(sid); };

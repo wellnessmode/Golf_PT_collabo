@@ -42,7 +42,7 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
   };
   // 지난 일지에 있었는데 새 정리에서 나오지 않은 운동은 말없이 없애지 않고 확정할 때 묻는다: 빼고 확정
   const skipLost = async (n) => { await t.act('finalize').click(); await t.sheet(new RegExp('지난 일지에만 있는 운동 ' + n + '개')); ok(new RegExp(LAT + '.*지난 일지에 있던 운동인데 이번 정리에서는 찾지 못했습니다').test(await t.text('#sheet-root')), '빠진 운동을 확정할 때 묻는다'); await t.act('finSusSkip').click(); };
-  const cards = async () => (await t.cards()).map((c) => [c.name, c.need]);
+  const cards = async () => (await t.cards()).map((c) => [c.name, c.need]), cardOf = (name) => page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: new RegExp('^' + name + '$') }) });
 
   step('다시 고치기 → 삭제(트레이너가 손댄 AI 운동)');
   await reopen('del');
@@ -79,7 +79,7 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
 
   step('이름 수정: 이 수업만 · 지난 기록까지');
   for (const k of ['one', 'all']) {
-    await reopen(k); await page.locator('#entries .ex', { hasText: LAT + '등' }).locator('.need-ed > summary').click();
+    await reopen(k); await cardOf(LAT).locator('.need-ed > summary').click();
     await t.answer(LAT, 'renameEx'); await page.fill('#rn-name', '시티드 로우');
     if (k === 'one') await page.locator('#rn-scope [data-v="one"]').click();
     await t.act('renameSave').click();
@@ -90,7 +90,7 @@ require('./lib').flow('k-repair', '1.7 확정본의 하지 않은 운동 바로�
 
   step('1.7 초안 → 확인 안 한 운동은 빼고 확정');
   await openIt('drop'); await t.answer('스쿼트', 'aiOk');
-  await page.locator('#entries .ex', { hasText: LAT + '등' }).scrollIntoViewIfNeeded(); await t.sleep(400);
+  await cardOf(LAT).scrollIntoViewIfNeeded(); await t.sleep(400);
   await t.act('finalize').click(); await t.act('finDrop').click(); await check('drop', ['스쿼트']);
 
   step('다시 정리가 끝나는 사이에 고치는 칸');

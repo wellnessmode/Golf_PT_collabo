@@ -70,7 +70,7 @@ module.exports = async function lesson(t, legacy, early) {
   ok(cards[0].ev.indexOf(D.SQUAT.quote) >= 0 && /1번째 구간/.test(cards[0].ev) && cards[1].ev.indexOf(D.LUNGE.quote) >= 0 && /2번째 구간/.test(cards[1].ev), '제안마다 근거 문장과 구간이 보인다', cards.map((c) => c.ev));
   const aiCard = await t.text('#ai-card');
   ok(/확인이 필요한 항목.*랫풀다운/.test(aiCard) && /원문에서 근거를 찾지 못함/.test(aiCard), '근거가 없는 랫풀다운은 “확인이 필요한 항목”에만', aiCard.slice(0, 400));
-  if (legacy) ok(early ? /Opus 5\.6/.test(aiCard) && !/기존 모델/.test(aiCard) : /기존 모델/.test(aiCard) && !/이유:/.test(aiCard), 'AI 정리 칸에 “' + (early ? 'Opus 5.6' : '기존 모델') + '” 표시', aiCard.slice(0, 160));
+  if (legacy) ok(early ? /AI 정리: Opus 5\.6/.test(await t.text('#tx-card')) && !/기존 모델/.test(aiCard) : /기존 모델/.test(aiCard) && !/이유:/.test(aiCard), 'AI 정리 칸에 “' + (early ? 'Opus 5.6' : '기존 모델') + '” 표시', aiCard.slice(0, 160));
   eq((await t.payload(sid)).ex, [], '확인하기 전에는 회원 리포트에 운동이 없다');
   ok(!/랫풀다운/.test(await t.field('summary')) && !/랫풀다운/.test(await t.field('coaching')), '요약·코칭에 랫풀다운 이야기가 없다');
   await t.shot('2-review');

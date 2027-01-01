@@ -16,13 +16,13 @@ require('./lib').flow('l-finalize', '일지 확정 · 두 번 누름 · 늦은 �
     sess('d1', { entries: [done('스쿼트')] }), conf('d2', { entries: [] }), conf('d3', { entries: [done('스쿼트')] }),
     sess('c1', { entries: [done('스쿼트')] }), sess('c2', { entries: [done('스쿼트')] }), sess('c3', { entries: [done('스쿼트')] }),
     sess('w1', { entries: [done('스쿼트')] }), sess('w2', { entries: [done('스쿼트')] }), sess('w3', { entries: [done('스쿼트')] }),
-    conf('p1', { entries: [need('스쿼트', [[20, 12]])] }), conf('p2', { entries: [need('스쿼트', [[20, 12]])] }),
+    conf('p1', { entries: [need('스쿼트', [[20, 12]])] }), conf('p2', { entries: [need('스쿼트', [[20, 12]]), need('런지', [[10, 12]])] }),
     conf('m1', { entries: [need('레그 프레스', [[137, 15]], [{ k: 'w', v: 137 }]), need('스쿼트', [[20, 12]])] }),
     conf('s1', { entries: [done('스쿼트')], ai2: ai2({ suspects: [{ name: '루마니안 데드리프트', part: '하체', why: 'AI가 추정한 운동(원문에 이름이 직접 나오지 않음)', q: 'RDL 할게요 빈 봉으로 열두 개', seg: 1, said: 'RDL', unit: 'rep', sets: [{ w: null, r: 12 }], fb: { w: '', f: '', c: [] } },
       { name: '플랭크', part: '코어', why: '다음에 하겠다고 말한 운동', q: '다음에 플랭크도 하겠습니다', seg: 1, said: '플랭크', unit: 'sec', sets: [], fb: null }] }) }),
     conf('s2', { entries: [done('스쿼트')], ai2: ai2({ suspects: [{ name: '덤벨 컬', part: '팔', why: '확실하지 않음', q: '이두 할게요 오 킬로 열두 개', seg: 1, said: '이두', unit: 'rep', sets: [{ w: 5, r: 12 }], fb: null }] }) }),
     conf('f1', { entries: ['스쿼트', '런지', '레그 컬', '힙 쓰러스트'].map((n) => need(n, [[20, 12], [25, 12], [30, 10]])).concat([done('벤치프레스', [[40, 10]])]) }),
-    conf('v1', { entries: [need('스쿼트', [[20, 12]])] }),
+    conf('h1', { entries: [] }), ...['f2', 'f3', 'f4'].map((id) => conf(id, { entries: ['스쿼트', '런지', '레그 컬', '힙 쓰러스트'].map((n) => need(n, [[20, 12]])) })), conf('v1', { entries: [need('스쿼트', [[20, 12]])] }),
     conf('r1', { entries: [done('스쿼트')], recap: { t: '오늘 스쿼트 20킬로 12개 했습니다', at: now }, ai2: ai2({ q: 'unusable', why: '받아쓴 글이 없습니다.' }) }),
     conf('e1', { status: 'done', entries: [], ai2: undefined }, 'm_e')
   ];
@@ -89,7 +89,7 @@ require('./lib').flow('l-finalize', '일지 확정 · 두 번 누름 · 늦은 �
   await tap('finDrop'); await t.sleep(150);
   eq([(await st('p1'))[0], await names('p1')], ['done', ['스쿼트']], '빼고 확정');
   await open('p2'); await late('p2', need('랫풀다운', [[30, 15]])); await t.act('aiOkAll').click(); await t.sleep(150);
-  eq(await names('p2'), ['스쿼트', '랫풀다운?'], '검토 화면의 모두 맞음도 보이던 것만');
+  eq(await names('p2'), ['스쿼트', '런지', '랫풀다운?'], '검토 화면의 모두 맞음도 보이던 것만');
   ok(await page.locator('#entries .ex.need').count() === 1 && /새로 찾은 운동/.test(await toast()), '새 운동 카드가 나타나고 알려 준다', await toast());
 
   step('받아쓴 글에서 찾지 못한 숫자가 있는 운동은 따로 확인한다');
@@ -111,11 +111,11 @@ require('./lib').flow('l-finalize', '일지 확정 · 두 번 누름 · 늦은 �
   await t.act('reopen').click(); await tap('confirmOk'); await t.sleep(600); await t.act('finalize').click(); await t.sleep(200);
   eq([(await st('s2'))[0], await sheetOn()], ['done', ''], '다시 고쳐 확정할 때 같은 운동을 또 묻지 않는다');
 
-  step('맞음을 누른 카드는 접혀서 다음 맞음이 바로 보인다(360×740)');
-  await page.setViewportSize({ width: 360, height: 740 }); await open('f1');
+  step('맞음을 누른 카드는 한 줄로 접혀서 다음 맞음이 바로 보인다(360×740)');
+  await page.setViewportSize({ width: 360, height: 740 }); await open('f1'); await t.folds(false); await t.sleep(200);
   const okBtn = page.locator('#entries [data-act="aiOk"]').first(); await okBtn.scrollIntoViewIfNeeded(); await okBtn.click(); await t.sleep(200);
-  const c = await page.evaluate(() => { const e = document.querySelector('#entries .ex'), n = document.querySelector('#entries [data-act="aiOk"]').getBoundingClientRect(), d = e.querySelector('details[data-ned]'); return { h: e.offsetHeight, open: d && d.open, t: e.textContent.replace(/\s+/g, ' '), top: n.top, bottom: n.bottom, vh: innerHeight }; });
-  ok(c.open === false && c.h < 320 && /스쿼트/.test(c.t) && /확인함/.test(c.t) && /20kg/.test(c.t) && /잘된 점 글/.test(c.t) && /다음에 볼 점 글/.test(c.t), '이름·확인함·세트·피드백만 보이는 접힌 카드', c);
+  const c = await page.evaluate(() => { const e = document.querySelector('#entries .ex'), n = document.querySelector('#entries [data-act="aiOk"]').getBoundingClientRect(), d = e.querySelector('details[data-ned]'); return { h: e.offsetHeight, open: d && d.open, ok: !!d && !!d.querySelector('summary [aria-label="확인함"]'), t: e.innerText.replace(/\s+/g, ' '), all: e.textContent, top: n.top, bottom: n.bottom, vh: innerHeight }; });
+  ok(c.open === false && c.h < 200 && c.ok && /스쿼트/.test(c.t) && /20kg/.test(c.t) && !/잘된 점 글/.test(c.t) && /잘된 점 글/.test(c.all) && /다음에 볼 점 글/.test(c.all), '이름·확인 표시·세트만 보이고, 카드에서 이미 본 피드백은 그 안에 있다', c);
   ok(c.top > 0 && c.bottom <= c.vh, '다음 맞음이 화면 안에 있다', c);
   await t.shot('folded');
   await page.locator('#entries .ex details[data-ned] > summary').first().click();
@@ -123,8 +123,25 @@ require('./lib').flow('l-finalize', '일지 확정 · 두 번 누름 · 늦은 �
   ok(/22kg/.test(await page.locator('#entries .ex').first().locator('.need-sum').textContent()), '펼쳐서 고치면 접힌 줄의 숫자도 바뀐다');
   await page.locator('#entries .ex').first().locator('[data-act="setDone"]').first().click(); await t.sleep(100);
   ok(!/22kg/.test(await page.locator('#entries .ex').first().locator('.need-sum').textContent()), '완료를 끄면 그 세트는 회원에게 나가는 줄에서 빠진다');
-  ok(await page.locator('#entries .ex').last().locator('[data-inp="setw"]').first().isVisible(), '손으로 넣은 운동은 전처럼 펼쳐져 있다');
-  await open('s1'); ok(await page.locator('#entries .ex').last().locator('[data-inp="setw"]').first().isVisible(), '확정한 일지의 AI 운동도 전처럼 보인다');
+  const unfolds = async () => { const e = page.locator('#entries .ex').last(), b = e.locator('[data-inp="setw"]').first(), shut = !(await b.isVisible()); await e.locator('details[data-ned] > summary').first().click(); await t.sleep(100); return [shut, await b.isVisible()]; };
+  eq(await unfolds(), [true, true], '손으로 넣은 운동도 한 줄이고, 누르면 숫자 칸이 나온다');
+  await t.go('#/review/s1'); await page.waitForSelector('#entries .ex'); await t.sleep(300); eq(await unfolds(), [true, true], '확정한 일지의 AI 운동도 누르면 숫자 칸이 나온다');
+  // 손으로 넣은 운동은 다 적을 때까지 펴져 있고, 모두 완료해도 적던 자리에서 저절로 접히지 않는다
+  await t.go('#/review/h1'); await t.act('addEx').click(); await page.fill('[data-inp="exq"]', '레그 익스텐션'); await t.sleep(300); await page.locator('#exlist [data-act="exPick"]').first().click(); await t.sleep(600);
+  const hw = page.locator('#entries [data-inp="setw"]').first(), dn = page.locator('#entries [data-act="setDone"]:not(.on)'); await hw.fill('60'); await hw.press('Tab'); await t.sleep(200); while (await dn.count()) { await dn.first().click(); await t.sleep(200); }
+  eq([await hw.isVisible(), (await t.s('h1')).entries[0].sets.map((x) => x.w + 'x' + x.r + x.done)], [true, ['60x15true', '60x15true', '60x15true']], '손으로 넣고 적는 동안에는 펴져 있다'); await t.folds(true);
+
+  step('모두 맞음: 화면에 나온 적이 없는 카드의 나갈 글은 접지 않는다');
+  await open('f2'); const shown = (n) => page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: new RegExp('^' + n + '$') }) }).locator('.need-fb').isVisible();
+  await t.act('aiOkAll').click(); await t.sleep(300); eq([await names('f2'), await shown('스쿼트'), await shown('힙 쓰러스트')], [['스쿼트', '런지', '레그 컬', '힙 쓰러스트'], false, true], '본 글은 한 줄에 접히고, 보지 못한 글은 줄 아래에 그대로 보인다'); await t.shot('unseen-fb');
+  await open('f3'); await page.locator('#entries .ex').last().scrollIntoViewIfNeeded(); await page.evaluate(() => window.scrollBy(0, 200)); await t.sleep(400); await page.evaluate(() => window.scrollTo(0, 0)); await t.sleep(400);
+  await t.act('aiOkAll').click(); await t.sleep(300); eq(await shown('힙 쓰러스트'), false, '굴려서 본 글은 한 줄에 접힌다');
+  { const e = page.locator('#entries .ex').first(), ln = e.locator('details[data-ned] > summary').first(); await ln.click(); await e.locator('[data-k="w"]').fill('직접 고친 글'); await e.locator('[data-k="w"]').press('Tab'); await t.sleep(200); await ln.click(); await page.evaluate(() => window.NG.render(true)); await t.sleep(200);
+    eq([await shown('스쿼트'), (await t.s('f3')).entries[0].fb.w], [false, '직접 고친 글'], '손으로 고친 글도 본 글이라 함께 접힌다'); }
+  const hid = () => page.evaluate(() => { const l = document.querySelector('#gate-fb'); return l ? [l.previousElementSibling.textContent.trim(), [...l.querySelectorAll('.row-t')].map((x) => x.textContent)] : null; });
+  await open('f4'); await t.act('finalize').click(); await t.sheet(/운동 4개를 아직 확인하지 않았습니다/); { const h = (await hid()) || ['', []]; eq([h[0], h[1].includes('스쿼트 피드백'), h[1].includes('힙 쓰러스트 피드백')], ['모두 맞음으로 확정하면 아래 글도 회원에게 나갑니다.', false, true], '굴려 보지 않고 확정을 누르면, 화면에 나온 적 없는 피드백을 창에서 보여 준다'); }
+  await t.shot('gate-unseen-fb'); await t.closeSheet(); await t.sleep(300); for (let i = 0; i < 4; i++) { await page.locator('#entries .ex.need [id^="nfb-"]').nth(i).evaluate((e) => e.scrollIntoView({ block: 'center' })); await t.sleep(350); }
+  await t.act('finalize').click(); await t.sheet(/운동 4개를 아직 확인하지 않았습니다/); eq(await hid(), null, '모두 굴려 본 뒤에는 창에서 되풀이하지 않는다'); await tap('finOkAll'); await t.sleep(300); eq([(await st('f4'))[0], await names('f4')], ['done', ['스쿼트', '런지', '레그 컬', '힙 쓰러스트']], '모두 맞음으로 확정');
 
   step('360 폭: 창의 닫기·운동 줄·작은 단추·사용량 줄');
   await open('f1'); await t.act('finalize').click(); await t.sleep(200);
@@ -144,7 +161,7 @@ require('./lib').flow('l-finalize', '일지 확정 · 두 번 누름 · 늦은 �
   eq(await sheetOn(), '', '돌아가서 확인을 누르면 창이 닫힌다');
   await open('r1');
   const card = await t.text('#ai-card');
-  ok(/받아쓴 글이 부족해 말로 정리한 내용을 기준으로 정리했습니다\./.test(card) && !/상태가 좋지 않아/.test(card) && await page.locator('#ai-card .btn[data-act="recap"]').count() === 0 && await page.locator('#ai-card .link[data-act="recap"]').count() === 1, '말로 정리한 뒤에는 다시 말하라고 하지 않는다', card);
+  ok(/받아쓴 글이 부족해 말로 정리한 내용을 기준으로 정리했습니다\./.test(card) && !/빠진 운동을 말해 주세요/.test(card) && await page.locator('#ai-card .btn.primary[data-act="recap"]').count() === 0 && await page.locator('#ai-card [data-act="recap"]').count() === 1, '말로 정리한 뒤에는 다시 말하라고 하지 않는다', card);
 
   step('빈 일지를 회원 화면·기간 화면에서 보낼 때');
   await t.go('#/member/m_e'); const n0 = await shares();

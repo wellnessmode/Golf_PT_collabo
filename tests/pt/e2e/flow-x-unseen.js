@@ -46,7 +46,7 @@ require('./lib').flow('x-unseen', '보이지 않은 것은 나가지 않는다 �
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250); };
   const fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
   const toast = () => t.text('#toast-root'), st = async (sid) => (await t.s(sid)).status;
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/')));
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/')));
   const box = (sid, name, f) => page.locator('#entries [data-inp="' + f + '"][data-e="' + sid + '_' + name + '"]');
   // 새 정리가 끝난 순간(organize 끝과 같은 차례): 결과를 넣고 저장하고 화면을 맞춘다
   const land = (sid, r) => page.evaluate((a) => { const N = window.NG, s = N.M.session(a.sid); N._t.applyAi(s, Object.assign({ quality: 'good', exercises: [] }, a.r)); N._t.prunePlan(s); N._t.rulePlan(s); N.M.putSession(s); N._t.refreshReview(s); }, { sid, r });

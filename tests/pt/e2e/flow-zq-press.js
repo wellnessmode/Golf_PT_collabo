@@ -11,7 +11,7 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   const ai2 = (l) => ({ v: 2, q: 'good', why: '', model: 'claude-opus-5-6', mode: 'v2', at: now, sum: [], coach: [], hw: [], hl: [], cond: '', said: [], tnote: '', uncertain: [], suspects: l });
   const les = (id, entries, l) => { const s = D.session17(id, 'm_b', now - 7200000, { status: 'draft', no: null, planState: 'ok', aiState: 'ok', aiAt: now, ai2: ai2(l || []), entries, next: { focus: '', items: [], by: 'rule' }, tx: [{ t: '런지 하겠습니다. 데드리프트 하겠습니다. 덤벨 컬 할게요. 레그 프레스 할게요.', at: 0, q: 1 }], aiTx: 1, seq: 1, sttOk: 1 }); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너', consentAt: null, sig: null }; return s; };
   const shot = D.entry17('스쿼트', '하체', [[20, 12], [20, 12]]); shot.media = [{ k: PH, t: 'p', at: now - 60000, up: 0 }];
-  const S = [les('s_a', [need('런지', [[10, 10]]), need('데드리프트', [[40, 8]])]), les('s_b', [need('런지', [[10, 10]])], [sus('덤벨 컬', 5), sus('레그 프레스', 60)]), les('s_c', [D.entry17('스쿼트', '하체', [[20, 12], [20, 12]]), need('런지', [[10, 10]])]), les('s_p', [shot])];
+  const S = [les('s_a', [need('런지', [[10, 10]]), need('데드리프트', [[40, 8]])]), les('s_b', [need('런지', [[10, 10]])], [sus('덤벨 컬', 5), sus('레그 프레스', 60)]), les('s_c', [D.entry17('스쿼트', '하체', [[20, 12], [20, 12]]), need('런지', [[10, 10]]), need('데드리프트', [[40, 8]])]), les('s_p', [shot])];
   await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: S, ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at)].concat(S.map(D.usedBy)) });
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(500); };
   // 손가락을 단추 위에 댄다. still = 대고 있는 그 단추가 아직 화면에 있는가
@@ -49,7 +49,7 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   await t.sleep(500); await down('#ai-card [data-act="susAdd"][data-i="0"]'); await change('s_b', (s) => { s.next.focus = '상체'; }); await up(); eq(await names('s_b'), ['런지?', '레그 프레스'], '그 줄이 그대로면 누른 대로 한다');
 
   step('숫자를 고친 칸에서 모두 맞음으로 바로 옮겨 누른다'); await open('s_c'); await page.evaluate(() => { const d = document.querySelector('#entries .ex:not(.need) details.need-ed'); if (d) d.open = true; });
-  await page.locator('#entries [data-inp="setw"][data-e]').first().fill('22.5'); await down('#undone [data-act="aiOkAll"]'); await t.sleep(60); eq(await still(), true, '칸을 떠나며 바뀐 것이 있어도 단추가 그대로 있다'); await up(); eq([await names('s_c'), (await t.s('s_c')).entries[0].sets[0].w], [['스쿼트', '런지'], 22.5], '한 번에 확인된다');
+  await page.locator('#entries [data-inp="setw"][data-e]').first().fill('22.5'); await down('#undone [data-act="aiOkAll"]'); await t.sleep(60); eq(await still(), true, '칸을 떠나며 바뀐 것이 있어도 단추가 그대로 있다'); await up(); eq([await names('s_c'), (await t.s('s_c')).entries[0].sets[0].w], [['스쿼트', '런지', '데드리프트'], 22.5], '한 번에 확인된다');
 
   // 그 숫자를 따라 다음 수업 계획이 바뀌어도, 직접 적은 것이므로 새로 들어온 내용이라고 다시 묻지 않는다(누름이 긴 마우스에서도)
   const w0 = (await plan()).length; await page.evaluate(() => { const d = document.querySelector('#entries .ex details.need-ed'); if (d) d.open = true; }); await page.locator('#entries [data-inp="setw"][data-e]').first().fill('32.5'); await down('[data-act="finalize"]'); await t.sleep(150); await up(500);

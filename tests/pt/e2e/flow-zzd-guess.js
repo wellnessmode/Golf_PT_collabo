@@ -25,22 +25,22 @@ require('./lib').flow('zzd-guess', '이름을 짐작한 운동은 하나씩 확�
   const g0 = D.session17('g0', 'm_b', now - 9 * D.DAY, { entries: [D.entry17('고관절 돌리기', '하체', [[null, 12], [null, 12]])] });
   await t.seed({ settings: D.SETTINGS17, sessions: [g0, g2, g3], members: [D.member17('m_b', '이회원', { consent: D.consent(6, at) })], ledger: [D.added('m_b', 20, at), D.usedBy(g0), D.usedBy(g2), D.usedBy(g3)] });
   const cards = async () => (await t.cards()).map((c) => c.name + (c.need ? '?' : '')), card = (name) => page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: new RegExp('^' + name + '$') }) });
-  const sheetAct = (a) => page.locator('#sheet-root [data-act="' + a + '"]').first(), text = async (l) => (await l.textContent()).replace(/\s+/g, ' ').trim(), GUESS = '“레버 파인드 스쿼트”라고 들려 이름은 AI가 동작을 보고 짐작했습니다.';
+  const sheetAct = (a) => page.locator('#sheet-root [data-act="' + a + '"]').first(), text = async (l) => (await l.textContent()).replace(/\s+/g, ' ').trim(), GUESS = '“레버 파인드 스쿼트”라고 들려 AI가 이름을 짐작했습니다.';
 
   step('수업을 끝내면: 잘못 들린 두 운동도 순서대로 카드에 있고, 짐작한 이름에는 들린 말이 적혀 있다');
   await t.fastSegments(); t.script.stt = TX.map((x) => ({ dur: 10, turns: [{ sp: 0, t: x }] })); t.script.sttDefault = { dur: 5, turns: [{ sp: 0, t: '수고하셨습니다.' }] }; t.secrets.texts = TX;
   t.script.organize = [{ json: AI }]; t.script.plan = [{ json: D.PLAN }];
   const sid = await t.startLesson('m_b'); await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 2, sid, 40000, '두 구간 받아쓰기'); await t.endLesson(); await t.waitAi(sid, 'ok', 40000); await t.waitPlan(sid); await t.sleep(300);
   eq(await cards(), ['글루트 브릿지?', '메디신볼 와이드 스쿼트?', '런지?'], '카드'); eq((await t.s(sid)).ai2.suspects.map((x) => x.name), ['목 스트레칭', '빅토리 스텝'], '횟수를 말하지 않은 말과 확신이 낮은 것은 확인이 필요한 항목에');
-  eq([await text(card('메디신볼 와이드 스쿼트').locator('.need-tag')), await text(card('메디신볼 와이드 스쿼트').locator('.need-heard')), await text(card('런지').locator('.need-tag')), await page.locator('.need-heard').count()], ['음성에서 찾음 · 이름 확인 필요', GUESS, '음성에서 찾음 · 확인 필요', 1]);
+  eq([await text(card('메디신볼 와이드 스쿼트').locator('.need-tag')), await text(card('메디신볼 와이드 스쿼트').locator('.need-heard')), await card('런지').locator('.need-tag').count(), await page.locator('.need-heard').count()], ['이름 확인 필요', GUESS, 0, 1]);
   ok(/프리치’로 적힌 운동을 글루트 브릿지로|'프리치'로 적힌 운동을 글루트 브릿지로/.test(await t.text('#app')) && !/힙 브릿지/.test(await t.text('#app')), '글도 카드의 이름을 따라간다'); await card('메디신볼 와이드 스쿼트').scrollIntoViewIfNeeded(); await t.shot('1-cards');
   eq(await page.evaluate(() => [true, false].map((need) => window.NG.V.guess({ need, ai: { guess: 1, said: '레버 파인드 스쿼트' } }))), [GUESS, ''], '확인하고 나면 짐작했다는 말은 보이지 않는다');
   eq(await page.locator('.need-heard').evaluate((p) => [getComputedStyle(p).color, getComputedStyle(document.body).color].map((c) => c.replace(/\s/g, ''))).then((c) => c[0] === c[1]), true, '그 문장은 본문과 같은 색이라 어두운 바탕에서 읽힌다');
 
   step('모두 맞음: 이름을 짐작한 운동은 남기고 알려 준다. 남은 것이 그것뿐이면 단추도 없다');
-  ok(/확인이 필요한 운동 3개.*이름을 AI가 짐작한 1개는 카드에서 이름을 보고 하나씩 눌러 주세요/.test(await t.text('.undone.need')), '안내', await t.text('.undone.need')); await t.act('aiOkAll').click(); await t.sleep(300);
+  ok(/확인할 운동 3개.*이름을 짐작한 1개는 하나씩 보세요/.test(await t.text('.undone.need')), '안내', await t.text('.undone.need')); await t.act('aiOkAll').click(); await t.sleep(300);
   ok(/운동 2개를 맞음으로 확인했습니다\. 이름을 AI가 짐작한 운동 1개는 카드에서 이름을 보고 맞음을 눌러 주세요/.test(await t.text('#toast-root')), '알림', await t.text('#toast-root')); eq(await cards(), ['글루트 브릿지', '메디신볼 와이드 스쿼트?', '런지']);
-  ok(/확인이 필요한 운동 1개.*짐작한 운동이니 카드에서 이름을 보고/.test(await t.text('.undone.need')), '안내', await t.text('.undone.need')); eq(await page.locator('[data-act="aiOkAll"]').count(), 0, '모두 맞음 단추'); await t.shot('2-left');
+  ok(/확인할 운동 1개.*이름을 보고 하나씩 누르세요/.test(await t.text('.undone.need')), '안내', await t.text('.undone.need')); eq(await page.locator('[data-act="aiOkAll"]').count(), 0, '모두 맞음 단추'); await t.shot('2-left');
 
   step('그대로 확정을 누르면 묻는 창에도 짐작한 까닭이 적혀 있다');
   const btns = () => page.evaluate(() => Array.from(document.querySelectorAll('#sheet-root .btn-col .btn')).map((b) => b.getAttribute('data-act') + (b.classList.contains('primary') ? '*' : ''))), ASK = '이름을 AI가 짐작한 운동 1개는 카드에서 이름을 보고 맞음을 눌러 주세요.';
@@ -48,7 +48,7 @@ require('./lib').flow('zzd-guess', '이름을 짐작한 운동은 하나씩 확�
 
   step('이름 수정: 고친 이름으로 바뀌고 더는 짐작이 아니다. 들린 말은 남는다');
   await t.answer('메디신볼 와이드 스쿼트', 'renameEx'); await page.fill('#rn-name', '메디신볼 고블릿 스쿼트'); await sheetAct('renameSave').click(); await t.sleep(500);
-  eq([await cards(), await page.locator('.need-heard').count(), await text(card('메디신볼 고블릿 스쿼트').locator('.need-tag'))], [['글루트 브릿지', '메디신볼 고블릿 스쿼트?', '런지'], 0, '음성에서 찾음 · 확인 필요']); await t.answer('메디신볼 고블릿 스쿼트', 'aiOk'); await t.sleep(400);
+  eq([await cards(), await page.locator('.need-heard').count(), await card('메디신볼 고블릿 스쿼트').locator('.need-tag').count()], [['글루트 브릿지', '메디신볼 고블릿 스쿼트?', '런지'], 0, 0]); await t.answer('메디신볼 고블릿 스쿼트', 'aiOk'); await t.sleep(400);
 
   step('확인이 필요한 항목에서 추가한 운동도 들린 말을 기억한다');
   await page.locator('[data-act="susAdd"][data-i="' + (await t.s(sid)).ai2.suspects.findIndex((x) => x.name === '빅토리 스텝') + '"]').click(); await t.sleep(400);

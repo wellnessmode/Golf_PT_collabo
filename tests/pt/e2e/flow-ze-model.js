@@ -28,7 +28,7 @@ require('./lib').flow('ze-model', 'AI 정리 모델 고르기 · 모델별 생�
     await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250);
     await t.act('reorganize').click(); await t.until(() => t.aiCalls('organize').length && t.aiCalls().length > n, 10000, 'AI 정리 부름');
     await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(300);
-    return { sent: sent(n), card: await t.text('#ai-card'), model: (await t.s(sid)).ai2.model };
+    return { sent: sent(n), card: await t.text('#ai-card') + ' ' + await t.text('#tx-card'), model: (await t.s(sid)).ai2.model };
   };
   // 서버로 나가는 요청을 붙잡아 두었다가(hold) 한꺼번에 보낸다(release): 확인이 도는 동안의 화면을 본다
   const hold = () => page.evaluate(() => { const f = window.fetch; let go; const gate = new Promise((r) => { go = r; }); window.fetch = function () { const a = arguments, me = this; return gate.then(() => f.apply(me, a)); }; window.__release = () => { window.fetch = f; go(); }; });

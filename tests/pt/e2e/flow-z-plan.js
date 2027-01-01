@@ -38,7 +38,7 @@ require('./lib').flow('z-plan', '초점만 적은 계획 · 고친 줄의 메모
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250); };
   const fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
   const toast = () => t.text('#toast-root'), blur = () => page.evaluate(() => document.activeElement.blur());
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/')));
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/')));
   const notes = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => (r.querySelector('.plan-note') || { textContent: '' }).textContent));
   const F = '#plan-edit [data-inp="pfocus"]', focus = () => page.inputValue(F), cell = (i, f) => page.locator('#plan-edit [data-k="' + f + '"]').nth(i);
   const box = (sid, name) => page.locator('#entries [data-inp="setw"][data-e="' + sid + '_' + name + '"]');

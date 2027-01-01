@@ -39,7 +39,7 @@ require('./lib').flow('zzl-job', '앱을 나가도 저장 서버가 이어서 �
   const { boss, bucket, cron } = await P.two(t, { settings: set, members: [mem('m_a', '문가온', 6), mem('m_b', '오나래', 5)], ledger: [D.added('m_a', 30, now - 60 * D.DAY), D.added('m_b', 30, now - 60 * D.DAY)] }, { settings: set, members: [], ledger: [] }, false, null, { OPENROUTER_API_KEY: 'test-or', ANTHROPIC_API_KEY: 'test-ant' });
   await boss.page.close();
   const kept = () => bucket.keys('__meta/ptjob/').map((k) => k.slice(13)).filter((k) => !/^(w\/on|clean)$/.test(k)).map((k) => k.replace(/\/\d+-.*/, '')).sort().join(), jobs = (from) => t.requests('pt-job').slice(from || 0).map((r) => r.method);
-  const LEAVE = '앱을 나가도 됩니다. 저장 서버가 이어서 정리해 두고, 다시 열면 바로 보입니다.', STAY = '이 화면을 켜 두세요.';
+  const LEAVE = '앱을 나가도 됩니다. 다시 열면 보입니다.', STAY = '이 화면을 켜 두세요.';
   const say = () => t.text('#ai-st'), says = (x) => t.wait((w) => document.querySelector('#ai-st').textContent.indexOf(w) >= 0, x, 6000, '카드의 말: ' + x), free = () => page.evaluate(() => window.NG.Rec.release()), org = () => up.org.length;
   // 조금 말하고 끝낸다. 그다음 마이크를 닫아(끄고 나간 것과 같게) 화면의 말이 맡긴 일을 따르게 한다
   const lesson = async (mid, todo, old) => {

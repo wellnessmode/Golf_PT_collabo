@@ -35,7 +35,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   const tap = async (a) => { await page.locator('#sheet-root [data-act="' + a + '"]').last().click(); await t.sleep(300); }, toast = () => t.text('#toast-root');
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250); }, fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
   const st = async (sid) => (await t.s(sid)).status, np = async (sid) => page.evaluate(([id, sent]) => sent ? ['회원에게 나감'] : ((window.NG.M.session(id).next || {}).items || []).map((x) => x.name + ' ' + window.NG.L.planItemText(x)), [sid, (await t.payload(sid)).np]);
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/'))), line = () => t.text('#plan-edit .plan-st');
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/'))), line = () => t.text('#plan-edit .plan-st');
   const field = (f) => page.inputValue('#app [data-inp="sfield"][data-f="' + f + '"]');
   // 창이 뜨는 대로 고르며 확정될 때까지 간다. 지나온 창의 제목을 돌려준다
   const through = async (sid, picks) => { const l = []; for (let i = 0; i < 8 && await st(sid) === 'draft'; i++) { const a = await page.evaluate((p) => p.find((x) => document.querySelector('#sheet-root [data-act="' + x + '"]')), picks); if (!a) break; l.push(await t.sheetTitle()); await t.sleep(200); await tap(a); } return l; };
@@ -82,8 +82,8 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   await open('fixnow'); t.script.plan = [{ json: NEW2, delay: 1500 }]; await t.act('planAi').click(); await t.waitPlan('fixnow'); await t.sleep(300); eq(await notes(), [UP, '코어'], '숫자를 고치지 않았으면 메모를 건드리지 않는다');
 
   step('계획 칸은 지금 상태를 바르게 말한다');
-  t.okNet.push(['/claude', 500]); await open('fail'); t.script.plan = [{ status: 500, body: { error: 'mock' } }]; await t.act('planAi').click(); await t.waitPlan('fail'); await t.sleep(300); ok(/앞서 만든 계획을 그대로 둡니다/.test(await line()) && !/규칙 초안/.test(await line()), 'AI로 다시 짜기가 실패하면 앞의 AI 계획이 남아 있다고 한다', await line());
-  await open('load'); t.script.plan = [{ json: D.PLAN, delay: 3000 }]; await t.act('planAi').click(); await t.sleep(700); ok(/짜는 중/.test(await line()), '(만드는 중)'); t.okNet.push(['/claude', 'net']); await page.reload(); await page.waitForSelector('#plan-edit');
+  t.okNet.push(['/claude', 500]); await open('fail'); t.script.plan = [{ status: 500, body: { error: 'mock' } }]; await t.act('planAi').click(); await t.waitPlan('fail'); await t.sleep(300); ok(/앞서 만든 계획을 그대로 둡니다/.test(await line()) && !/앱이 만든 초안/.test(await line()), 'AI로 다시 짜기가 실패하면 앞의 AI 계획이 남아 있다고 한다', await line());
+  await open('load'); t.script.plan = [{ json: D.PLAN, delay: 3000 }]; await t.act('planAi').click(); await t.sleep(700); ok(/짜는 중/.test(await line()), '(만드는 중)'); t.okNet.push(['/claude', 'net']); await page.reload(); await page.waitForSelector('#entries .ex'); await t.folds(true); await page.waitForSelector('#plan-edit');
   await t.wait(() => { const s = window.NG.M.session('load'); return s.planState === 'ok' && !window.NG.ui.planBusy.load; }, null, 9000, '새로 고친 뒤 계획을 이어서 만든다'); await t.sleep(300);
   eq([/짜는 중/.test(await line()), await t.act('planAi').count()], [false, 1], '만드는 중에 새로 고치면 이어서 다시 만들고, 다 만들면 만드는 중이라고 하지 않는다', await line());
 });

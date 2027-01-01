@@ -1776,8 +1776,8 @@
       var min = x.at != null && isFinite(x.at) ? Math.max(0, Math.round(Number(x.at) / 60000)) : null;
       return '<div class="tx-seg"><span class="tx-h">' + (x.q || i + 1) + '번째 구간' + (min != null ? ' · ' + (min ? '수업 ' + min + '분부터' : '수업 시작부터') : '') + '</span><p>' + esc(String(x.t).trim()) + '</p></div>';
     }).join('') : '<p class="empty">아직 받아쓴 글이 없습니다.</p>';
-    openSheet('tx', '받아쓴 글', '<p class="hint">받아쓴 구간 ' + segs.length + '개' + (pend ? ' · 받아쓰기를 기다리는 구간 ' + pend + '개' : '') + '. 수업이 끝나면 AI가 이 글에서 운동과 코칭 내용을 찾아 정리합니다.</p><div class="tx">' + body + '</div>',
-      '<button class="btn primary" data-act="sheetClose">닫기</button>', { full: true });
+    openSheet('tx', '받아쓴 글', '<p class="hint">받아쓴 구간 ' + segs.length + '개' + (pend ? ' · 받아쓰기를 기다리는 구간 ' + pend + '개' : '') + '</p><div class="tx">' + body + '</div>',
+      '<button class="btn ghost" data-act="sheetClose">닫기</button>', { full: true });
   };
   // 녹음은 이어지고 있지만 고른 마이크를 찾지 못해 폰 마이크로 받고 있는가(멈춘 것을 먼저 알려야 할 때는 아니다)
   function micOff() { return Rec.isOn() && Rec.fellBack() && !(ui.recWarn && (ui.recWarn.kind === 'dead' || ui.recWarn.kind === 'needtap')) && !(has(Rec, 'needTap') && Rec.needTap()); }
@@ -2454,7 +2454,11 @@
   function aiCard(s) {
     if (hold('ai', s, aiCard)) return;
     var c = $('ai-card');
-    if (c && has(V, 'aiCardHtml')) { c.innerHTML = V.aiCardHtml(s); return; }
+    if (c && has(V, 'aiCardHtml')) {
+      c.innerHTML = V.aiCardHtml(s);
+      var d = c.closest('details'); if (d && c.querySelector('.ai-st.fail')) d.open = true;   // 확정한 뒤 늦게 온 글이 접힌 칸에 묻히지 않게
+      return;
+    }
     var a = $('ai-st'); if (a && has(V, 'aiStateHtml')) a.innerHTML = V.aiStateHtml(s);
   }
   function txCard(s) {
@@ -3155,6 +3159,8 @@
       return;
     }
     ui.staleReview = false; render(true);
+    // 정리하는 동안에는 AI 칸이 맨 위로 간다: 아래에서 누른 사람에게도 그 칸이 보이게 한다
+    if (ui.aiAsk && ui.aiAsk.id === s.id) { if (Date.now() - ui.aiAsk.at < 3000) showAt('#ai-card'); ui.aiAsk = null; }
   }
   function flushStale() {
     if (!ui.staleReview || cur.name !== 'review' || sheetOpen) return;
@@ -3170,8 +3176,8 @@
     if (s.status === 'done') { toast('확정한 일지는 “일지 다시 고치기”를 누른 뒤 다시 정리할 수 있습니다.', 'warn', 4500); return; }
     if (ui.orgBusy[s.id]) { toast('이미 정리하는 중입니다.'); return; }
     M.flush(); s.aiTry = 0; delete lateRan[s.id];
-    toast('직접 고친 칸과 확인한 운동은 그대로 두고, 나머지를 다시 정리합니다.', '', 3500);
-    organize(s.id);
+    toast('고친 것과 확인한 운동은 두고 다시 정리합니다.', '', 3500);
+    ui.aiAsk = { id: s.id, at: Date.now() }; organize(s.id);
   };
   // 중간에 끊긴 정리를 이어서: 앱을 다시 열 때, 화면을 다시 볼 때, 인터넷이 돌아올 때
   function recoverAi() {
@@ -3466,11 +3472,19 @@
       e = entryOf(s, id); if (!e || !e.need) return;   // 묻는 사이에 바뀌었다
       s.entries = s.entries.filter(function (x) { return x !== e; }); cutShots(s, [e]);
       rejectName(s, e.name, e.ai && e.ai.said, e.ai && e.ai.guess); dropOldText(s, [e.name]); afterConfirm(s);
-      if (!tellLeft(s, e.name)) toast(e.name + ' 운동을 뺐습니다. 다시 정리해도 제안하지 않습니다.', '', 3000);
+      if (!tellLeft(s, e.name)) toast(e.name + ' 운동을 뺐습니다.', '', 3000);
     }
     if (!shotsText(e)) return drop();
-    confirmSheet('찍은 사진·영상도 지웁니다', e.name + ' 운동을 빼면 이 운동에 찍어 둔 ' + shotsText(e) + '도 함께 지웁니다. 되돌릴 수 없습니다. 다른 운동을 찍은 것이면 취소하고 이름을 고쳐 주세요.', '빼고 지우기', function () { drop(); if (el.then) el.then(); }, true);
+    askSheet('찍은 사진·영상도 지웁니다', e.name + '에 찍은 ' + shotsText(e) + '도 함께 지웁니다. 되살릴 수 없습니다. 다른 운동이면 취소하고 이름을 고치세요.', '빼고 지우기', function () { drop(); if (el.then) el.then(); }, true);
   };
+  var CUT_TOO = ' 빼면 이 운동의 <span class="nm">사진·영상도</span> 지웁니다.';
+  // 검토 화면에서 되묻는 창. 가운뎃점으로 이은 말(사진·영상)과 괄호 속(사진 2장)은 줄 끝에서 갈라지지 않게 묶고, no 는 왼쪽 단추의 이름이다
+  function askSheet(title, text, okLabel, onOk, danger, no) {
+    confirmSheet(title, text, okLabel, onOk, danger);
+    var r = $('sheet-root'), p = r.querySelector('.sheet-b .sub'), b = r.querySelector('.sheet-f [data-act="sheetClose"]');
+    if (p) p.innerHTML = p.textContent.split(/([^\s(]{1,8}·[^\s(]{1,8}|\([^()]{1,16}\))/).map(function (x, i) { return i % 2 ? '<span class="nm">' + esc(x) + '</span>' : esc(x); }).join('');
+    if (no && b) b.textContent = no;
+  }
   // "사진 2장과 영상 1개". 없으면 ''
   function shotsText(e) {
     var v = 0, p = 0; (e.media || []).forEach(function (x) { if (x && x.k) { if (x.t === 'v') v++; else p++; } });
@@ -3589,7 +3603,7 @@
   };
   A.delEntry = function (el) {
     var s = curSession(), id = el.getAttribute('data-e'), e = s && entryOf(s, id); if (!e) { goneCard(); return; }
-    confirmSheet('운동 삭제', e.name + ' 기록을 이 수업에서 뺍니다.' + (shotsText(e) ? ' 이 운동의 사진·영상도 지웁니다(' + shotsText(e) + '). 되돌릴 수 없습니다.' : ''), '삭제', function () {
+    askSheet('운동 삭제', e.name + ' 기록을 이 수업에서 뺍니다.' + (shotsText(e) ? ' 사진·영상도 지웁니다(' + shotsText(e) + '). 되살릴 수 없습니다.' : ''), '삭제', function () {
       s.entries = s.entries.filter(function (x) { return x.id !== id; });
       cutShots(s, [e]);
       if (s.status === 'live') { M.putSession(s); refreshEntries(s); return; }
@@ -3933,17 +3947,16 @@
   // ---------- 말로 정리하기 ----------
   // 수업이 끝난 뒤 트레이너가 30초쯤 말해서 정리한다. 받아쓴 글이 부실하거나 아예 없는 수업(빈 리포트)을 채우는 길이기도 하다.
   // 트레이너 본인의 목소리지만 회원의 수업을 말한 것이다: 수업 중 녹음과 똑같이, 그 회원이 서명한 동의서에 적힌 업체로만 보낸다(recapSend).
-  var RECAP_HELP = '수업에서 한 운동과 무게·횟수, 잘된 점, 다음에 신경 쓸 점을 30초쯤 말해 주세요. 예: “스쿼트 20킬로 12개 3세트, 런지 맨몸 10개 2세트. 스쿼트 깊이가 좋아졌고 무릎이 안으로 모이는 건 다음에 더 봅니다.”';
+  var RECAP_HELP = '한 운동과 무게·횟수, 잘된 점, 다음에 볼 점을 말하세요.';
   var RECAP_MAX = 120000;
   function recapCtl() {
     var r = ui.recapS; if (!r) return '';
-    var h = '';
-    if (r.phase === 'stt') h += '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중</span></div>';
-    else h += '<button class="recap-btn' + (r.phase === 'rec' ? ' on' : '') + '" data-act="recapMic" aria-pressed="' + (r.phase === 'rec' ? 'true' : 'false') + '">' + ((V.IC && V.IC.mic) || '') + '<span>' + (r.phase === 'rec' ? '다 말했으면 누르세요' : '눌러서 말하기') + '</span></button>';
-    h += '<p class="rec-in"><span class="rec-in-t" id="recap-el">' + (r.phase === 'rec' ? '00:00 / 02:00' : r.phase === 'stt' ? '잠시만 기다려 주세요.' : '한 번에 2분까지 녹음합니다. 여러 번 나눠 말해도 됩니다.') + '</span>' +
-      (r.phase === 'rec' ? '<span class="lv big" title="들어오는 소리 크기"><i id="recap-lv"></i></span>' : '') + '</p>';
+    var h = '', on = r.phase === 'rec', ta = $('recap-t');
+    if (r.phase === 'stt') h += '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중입니다.</span></div>';
+    else h += '<button class="mic-btn' + (on ? ' on' : '') + '" data-act="recapMic" aria-pressed="' + (on ? 'true' : 'false') + '">' + ((V.IC && V.IC.mic) || '') + '<span>' + (on ? '다 말했으면 누르세요' : ta && ta.value.trim() ? '더 말하기' : '눌러서 말하기') + '</span></button>';
+    if (on) h += '<p class="rec-in"><span class="rec-in-t" id="recap-el">00:00 / 02:00</span><span class="lv big" title="들어오는 소리 크기"><i id="recap-lv"></i></span></p>';
     if (r.err) h += '<p class="rec-err">' + esc(r.err) + '</p>';
-    if (r.phase === 'idle' && recapHeld(r.sid)) h += '<button class="btn tonal wide" data-act="recapAgain">방금 녹음 다시 받아쓰기</button><p class="hint">받아쓰지 못한 녹음은 앱을 열어 둔 동안에만 남아 있습니다. 앱을 닫으면 사라집니다.</p>';
+    if (r.phase === 'idle' && recapHeld(r.sid)) h += '<button class="btn tonal wide" data-act="recapAgain">방금 녹음 다시 받아쓰기</button><p class="hint warn-t">이 녹음은 앱을 닫으면 사라집니다.</p>';
     return h;
   }
   // 받아쓰지 못한 말로 정리 녹음(이 화면에만 들고 있다. 앱을 닫으면 사라진다)
@@ -3979,9 +3992,9 @@
     var rm = M.member(s.memberId);
     if (!recOk(rm)) { csSheet(rm, '동의 전이라 말로 정리하기를 쓰지 않습니다. 말하거나 적은 내용이 받아쓰기와 AI 업체로 가기 때문입니다.', '운동과 요약은 이 화면에서 직접 적을 수 있습니다.'); return; }
     var keep = recapNow(s);
-    openSheet('recap', '말로 정리하기', '<div class="gate"><p class="sub">' + esc(RECAP_HELP) + '</p><div id="recap-ctl"></div>' +
-      '<label class="fld"><span>정리한 글 (고치거나 직접 적어도 됩니다)</span><textarea id="recap-t" class="recap-t" rows="6" maxlength="4000" placeholder="말하면 여기에 글로 들어옵니다.">' + esc(keep) + '</textarea></label>' +
-      '<p class="hint">이 글은 회원에게 그대로 보이지 않습니다. AI가 일지를 정리할 때 가장 믿는 근거로 쓰고, 여기서 찾은 운동도 맞음/아님으로 확인한 뒤에 회원에게 나갑니다. 이미 확인한 운동의 숫자를 다르게 말하면 기록을 바꿀지 카드에서 묻습니다.' + (s.status === 'done' ? ' 확정한 일지는 다시 고치는 상태로 바꾼 뒤 정리합니다.' : '') + '</p></div>',
+    openSheet('recap', '말로 정리하기', '<div class="gate recap"><p class="sub">' + esc(RECAP_HELP) + '</p><div id="recap-ctl"></div>' +
+      '<label class="fld"><span>말한 내용</span><textarea id="recap-t" class="recap-t" rows="5" maxlength="4000" placeholder="예: 스쿼트 20킬로 12개 3세트. 깊이가 좋아졌습니다.">' + esc(keep) + '</textarea></label>' +
+      '<p class="hint">회원에게 그대로 보이지 않습니다.' + (s.status === 'done' ? ' 확정한 일지는 다시 고치는 상태로 바꾼 뒤 정리합니다.' : '') + '</p></div>',
       '<button class="btn ghost" data-act="sheetClose">닫기</button><button class="btn primary" data-act="recapApply">정리에 반영</button>', { full: true });
     ui.recapS = { sid: s.id, phase: 'idle', err: '', at: 0 };
     recapRefresh();
@@ -4065,12 +4078,12 @@
       // 받아쓰기를 기다리는 중(wait)이면 아직 AI에 보내기 전이라 이 글도 함께 들어간다. 이미 보냈으면 끝난 뒤 한 번 더 한다.
       if (ui.orgBusy[s.id] && s.aiState !== 'run') toast('받아쓰기가 끝나면 말로 정리한 내용을 함께 넣어 정리합니다.', '', 4000);
       else if (ui.orgBusy[s.id]) { ui.orgAgain[s.id] = true; toast('하던 정리가 끝나면 말로 정리한 내용을 넣어 다시 정리합니다.', '', 4000); }
-      else organize(s.id);
+      else { ui.aiAsk = { id: s.id, at: Date.now() }; organize(s.id); }
     };
     if (s.status === 'done') {
       // 확정한 일지: 다시 고치는 상태로 바꾼 뒤 정리한다
       ui.recapS = null;
-      confirmSheet(REOPEN_T, REOPEN_X + ' 말로 정리한 내용으로 AI가 일지를 다시 정리합니다.', '다시 고치고 정리', function () { if (reopen(s)) run(); });
+      confirmSheet(REOPEN_T, REOPEN_X + ' 말한 내용으로 일지를 다시 정리합니다.', '다시 고치고 정리', function () { if (reopen(s)) run(); });
       return;
     }
     ui.recapS = null; closeSheet();
@@ -4126,6 +4139,7 @@
     var s = curSession(); if (!s || !s.next) return;
     var it = s.next.items[planIdx(s, el)], k = el.getAttribute('data-k'); if (!it) return;
     var was = k === 'name' ? U.norm(it.name) : it[k];
+    if (k === 'name' && /\n/.test(el.value)) el.value = el.value.replace(/\s*\n\s*/g, ' ');   // 긴 이름이 다 보이게 여러 줄 칸을 쓴다. 이름에는 줄바꿈을 넣지 않는다
     if (k === 'name') { it.name = el._was = el.value; var x = L.matchExercise(el.value); if (x && U.norm(x.n) === U.norm(el.value)) { it.part = x.p; it.unit = x.u; } }
     else if (k === 'sets') { it.sets = Math.max(1, Math.min(12, parseInt(el.value, 10) || 1)); if (ev && ev.type === 'change') el.value = it.sets; }
     else it[k] = U.num(el.value);
@@ -4161,12 +4175,12 @@
   A.confirmPaper = function () {
     var s = curSession(); if (!cfCan(s)) return;
     var fin = cfHold(s);
-    confirmSheet('종이 서명으로 기록', '종이 수업일지에 회원 서명을 받았습니다. 그 사실을 남기고 횟수 1회를 차감합니다.', '기록', function () { cfDone(s, 'paper', '', '종이 서명으로 수업 확인을', fin); });
+    confirmSheet('종이 서명으로 기록', '종이에 회원 서명을 받았습니다. 횟수 1회를 차감합니다.', '기록', function () { cfDone(s, 'paper', '', '종이 서명으로 수업 확인을', fin); });
   };
   A.confirmTrainer = function () {
     var s = curSession(); if (!cfCan(s)) return;
     var fin = cfHold(s);
-    confirmSheet('트레이너 확인으로 기록', '회원 서명 없이 트레이너 확인으로 남기고 횟수 1회를 차감합니다.', '기록', function () { cfDone(s, 'trainer', '', '트레이너 확인으로 수업 확인을', fin); });
+    confirmSheet('트레이너 확인으로 기록', '회원 서명 없이 기록하고 횟수 1회를 차감합니다.', '기록', function () { cfDone(s, 'trainer', '', '트레이너 확인으로 수업 확인을', fin); });
   };
   A.confirmSign = function () {
     var s = curSession(); if (!cfCan(s)) return;
@@ -4185,7 +4199,7 @@
   };
   A.unconfirm = function () {
     var s = curSession(); if (!s || !s.confirm) return;
-    confirmSheet('확인 취소', '수업 확인 기록을 지우고 차감한 1회를 되돌립니다.', '확인 취소', function () { cntBack(s, '확인 취소', function () { M.unconfirm(s); }); toast('확인을 취소하고 1회를 되돌렸습니다.'); render(true); }, true);
+    askSheet('확인 취소', '수업 확인 기록을 지우고 차감한 1회를 되돌립니다.', '확인 취소', function () { cntBack(s, '확인 취소', function () { M.unconfirm(s); }); toast('확인을 취소하고 1회를 되돌렸습니다.'); render(true); }, true, '그대로 두기');
   };
   // 차감을 되돌리는 일(go)을 하고, 되돌린 것이 있으면 적는다(횟수 승인: count.js)
   function cntBack(s, what, go) {
@@ -4194,7 +4208,7 @@
     return r;
   }
   // ---- 확정한 일지 다시 고치기: 수업 확인과 차감은 그대로 두고, 다시 확정할 때까지 회원 운동일지에는 확정했던 내용(pubKeep)이 그대로 나간다
-  var REOPEN_T = '확정한 일지를 다시 고칩니다', REOPEN_X = '수업 확인과 차감은 그대로 둡니다. 다시 확정할 때까지 회원 운동일지에는 지금 내용이 그대로 보입니다.';
+  var REOPEN_T = '확정한 일지를 다시 고칩니다', REOPEN_X = '차감은 그대로입니다. 다시 확정할 때까지 회원에게는 지금 내용이 보입니다.';
   function reopen(s) {
     if (!s || s.status !== 'done' || s.imp) return false;
     M.flush();
@@ -4253,32 +4267,35 @@
     NG.Look.sync(true);   // 이 일지에서 새로 쓴 운동 이름을 배우고, 확정한 내용을 확인 기록에 올린다
     if (NG.pendingOf(s.id)) lateWatch(s.id);
     if (NG.Live.trashLeft() && !NG.Live.isPending(s.memberId)) NG.Live.sweep().catch(function () { });   // 고치는 동안 미뤄 둔 사진 지우기(운동일지를 올리는 회원이면 올린 뒤에)
-    toast((pre ? pre + ' ' : '') + '일지를 확정했습니다.' + ({ plan: ' 다음 수업 계획을 저장했습니다.', focus: ' 다음 수업 초점을 저장했습니다. 전에 세운 계획의 운동은 그대로 둡니다.', newer: ' 다음 수업 계획은 더 최근 수업의 것을 그대로 둡니다.' }[kept] || '') + (m && m.rid && NG.Live.usable(m) ? ' 회원 운동일지 주소에도 올립니다.' : ''), '', pre ? 5000 : 3500);
+    toast((pre ? pre + ' ' : '') + '일지를 확정했습니다.' + ({ focus: ' 다음 수업 초점을 저장했습니다. 전에 세운 계획의 운동은 그대로 둡니다.', newer: ' 다음 수업 계획은 더 최근 수업의 것을 그대로 둡니다.' }[kept] || ''), '', pre ? 5000 : 3500);
     render(true);
   }
   // fix = 줄마다 “고치기”를 단다(그 자리에서 고치고 확정을 이어 간다. A.finFix)
   function quoteRows(list, fix) {
     return '<div class="gate-list">' + list.map(function (e) {
       var st = L.filledSets(e).length ? L.setsSummary(e, false) : '', miss = has(L, 'numMiss') ? L.numMiss(e) : [];
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? ' · ' + esc(st) : '') + '</span>' + (miss.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="row-s">' + esc(e.why) + '</span>' : '') + (V.guess(e) ? '<span class="row-s">' + V.guess(e) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '받아쓴 글에 없는 문장: ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span>' + (fix ? '<button class="btn ghost sm" data-act="finFix" ' + (e.id ? 'data-e="' + e.id + '"' : 'data-k="' + esc(U.norm(e.name)) + '"') + ' aria-label="' + esc(e.name) + ' 고치기">고치기</button>' : '') + '</div>';
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + (st ? '<i> · </i>' + V.nums(st) : '') + '</span>' + (fix && !st && !e.why ? '<span class="row-s">무게·횟수가 비어 있습니다</span>' : '') + (miss.length ? '<span class="need-miss">받아쓴 글에서 찾지 못한 숫자: ' + esc(miss.join(', ')) + '</span>' : '') + (e.why ? '<span class="row-s">' + esc(e.why) + '</span>' : '') + (e.hot ? '<span class="need-dup">' + esc(e.hot) + '</span>' : '') + (V.guess(e) ? '<span class="need-tag">' + V.guess(e) + '</span>' : '') + (e.ai && e.ai.q ? '<span class="row-s q">' + (e.off || offQ(e) ? '<b>받아쓴 글에 없는 문장:</b> ' : '') + '“' + esc(e.ai.q) + '”</span>' : '') + '</span>' + (fix ? '<button class="btn ghost sm" data-act="finFix" ' + (e.id ? 'data-e="' + e.id + '"' : 'data-k="' + esc(U.norm(e.name)) + '"') + ' aria-label="' + esc(e.name) + ' 고치기">고치기</button>' : '') + '</div>';
     }).join('') + '</div>';
   }
   // 회원에게 보일 내용이 하나도 없을 때. 확정할 때와 보낼 때 같은 창을 쓴다.
   function emptySheet(s) {
     var done = s.status === 'done', c = done ? s : finShape(U.clone(s)), also = SEE_F.filter(function (f) { return String(c[f[0]] || '').trim(); }).map(function (f) { return f[1]; }), what = '수업 시간' + (also.length ? '과 ' + also.join(', ') : '') + '만';
-    openSheet('emptygate', '회원에게 보일 내용이 없습니다', '<div class="gate"><p class="sub">운동, 요약, 코칭 포인트가 모두 비어 있습니다. ' + (done ? '이대로 보내면 회원 운동일지에 ' + what + ' 보입니다.' : '이대로 확정하면 회원 운동일지에 ' + what + ' 올라갑니다.') + '</p>' +
+    openSheet('emptygate', '회원에게 보일 내용이 없습니다', '<div class="gate two"><p class="sub">' + (done ? '이대로 보내면 회원에게 ' + what + ' 보입니다.' : '이대로 확정하면 회원에게 ' + what + ' 올라갑니다.') + '</p>' +
       '<div class="btn-col"><button class="btn primary" data-act="recap">말로 정리하기</button><button class="btn tonal" data-act="addEx">운동 직접 추가</button>' +
       '<button class="btn ghost" data-act="finEmpty">' + (done ? '내용 없이 보내기' : '내용 없이 확정') + '</button></div></div>');
   }
   // 확인하지 않은 제안을 보여 주고 묻는다. 여기 보인 그대로인 것만 "모두 맞음으로 확정"·"빼고 확정"의 대상이다(o.seen).
   function needGate(s, o, need) {
-    var miss = need.filter(missNum).length, ng = need.filter(function (e) { return !missNum(e) && V.guess(e); }).length, dp = need.filter(function (e) { return !missNum(e) && !V.guess(e) && dupOn(e); }).length, only = miss + ng + dp === need.length, old = !only && (ng + dp > 0 || need.some(function (e) { return !(e.ai && e.ai.q); }));
+    var miss = need.filter(missNum).length, ng = need.filter(function (e) { return !missNum(e) && V.guess(e); }).length, dp = need.filter(function (e) { return !missNum(e) && !V.guess(e) && dupOn(e); }).length, only = miss + ng + dp === need.length, old = !only && (ng + dp > 0 || need.some(function (e) { return !(e.ai && e.ai.q); })),
+      hot = need.filter(function (e) { return missNum(e) || V.guess(e) || dupOn(e) || !(e.ai && e.ai.q); }).length;   // 아래 목록에서 주황 글이 붙는 줄
     o.seen = {}; o.list = U.clone(need); o.had = nameSet(s); need.forEach(function (e) { o.seen[e.id] = needSig(e); });
     // 빼면 그 운동을 말하던 회원 상태 문장이 빠지고 수업 때 적은 컨디션·통증이 대신 들어가는 경우: 화면에 없던 글이므로 여기서 보여 준다
     var fc = finShape(U.clone(s)), cd = String(fc.cond || ''), less = newSays(s.cond, cd) ? [['회원 상태', cd]] : [];
-    openSheet('needgate', '음성에서 찾은 운동 ' + need.length + '개를 아직 확인하지 않았습니다', '<div class="gate' + (less.length ? ' two' : '') + '"><p class="sub">' + (o.fresh ? '묻는 사이에 새로 찾은 운동이 있습니다. ' : '') +
-      [only ? '' : '회원 리포트에는 맞음으로 확인한 운동만 나갑니다.', miss ? missText(miss, need) : '', ng ? '이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.' : '', dp ? dupText(dp) : ''].filter(Boolean).join(' ') +
-      (need.some(function (e) { return (e.media || []).length; }) ? ' 빼면 이 운동의 사진·영상도 지웁니다.' : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { why: w }) : e; }), true) + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
+    // 카드까지 굴려 보지 않아 화면에 나온 적 없는 피드백: 모두 맞음으로 확정하면 함께 나가므로 여기서 보여 준다
+    var hid = only ? [] : V.fbUnseen(need.filter(function (e) { return !askOne(e); })).map(function (e) { return [e.name + ' 피드백', fbText(e)]; });
+    openSheet('needgate', '음성에서 찾은 운동 ' + need.length + '개를 아직 확인하지 않았습니다', '<div class="gate two"><p class="sub">' + (o.fresh ? '묻는 사이에 새로 찾은 운동이 있습니다. ' : '') +
+      [only ? '' : '맞음을 누른 운동만 회원에게 나갑니다.'].concat(!!miss + !!ng + !!dp > 1 ? '주황 글이 있는 운동 ' + hot + '개는 카드에서 하나씩 보고 맞음을 눌러 주세요.' : [miss ? missText(miss, need) : '', ng ? '이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.' : '', dp ? dupText(dp) : '']).filter(Boolean).join(' ') +
+      (need.some(function (e) { return (e.media || []).length; }) ? CUT_TOO : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { hot: w }) : e; }), true) + moreHtml(hid, '모두 맞음으로 확정하면 아래 글도 회원에게 나갑니다.', 'gate-fb') + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + (old ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="finOkAll">모두 맞음으로 확정</button>' : only ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button>'
         : '<button class="btn primary" data-act="finOkAll">모두 맞음으로 확정</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="needBack">돌아가서 확인</button>') + '</div></div>');
   }
@@ -4303,10 +4320,10 @@
     var cls = function (i) { return i === main ? 'primary' : i === 2 ? 'ghost' : 'tonal'; };
     var bs = ['<button class="btn ' + cls(0) + '" data-act="finSusAdd">모두 추가하고 확정</button>', '<button class="btn ' + cls(1) + '" data-act="finSusSkip">빼고 확정</button>', '<button class="btn ' + cls(2) + '" data-act="finSusBack">돌아가서 확인</button>'];
     o.had = nameSet(s); o.held = {}; held.forEach(function (x, i) { o.held[U.norm(x.name)] = { sig: needSig(rows[i]), x: U.clone(x) }; });
-    openSheet('susgate', (past ? '지난 일지에만 있는 운동 ' : 'AI가 확신하지 못한 운동 ') + n + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">' +
-      (past ? '하지 않은 운동이면 빼고 확정해 주세요. 실제로 한 운동이면 추가해 주세요.' : '오늘 실제로 한 운동이면 추가해 주세요. 빼고 확정하면 회원 리포트에 나가지 않습니다.') +
-      (odd || ng || tw ? ' ' + [odd ? '받아쓴 글에서 찾지 못한 숫자나 문장이 있는 운동' : '', ng ? '이름을 AI가 짐작한 운동' : '', tw ? '다른 카드와 겹칠 수 있는 운동' : ''].filter(Boolean).join('과 ') + '은 추가해도 바로 확정하지 않고 하나씩 다시 묻습니다.' : '') + '</p>' +
-      quoteRows(rows.map(function (r, i) { var t = V.twinHint(s, held[i]); return t ? Object.assign({}, r, { why: (r.why ? r.why + '. ' : '') + t }) : r; }), true) +
+    openSheet('susgate', (past ? '지난 일지에만 있는 운동 ' : 'AI가 확신하지 못한 운동 ') + n + '개가 있습니다', '<div class="gate two"><p class="sub">' +
+      (past ? '하지 않은 운동이면 빼고 확정하세요. 했으면 추가하세요.' : '했으면 추가하세요. 빼면 회원에게 나가지 않습니다.') +
+      (odd || ng || tw ? ' 주황 글이 있는 운동은 추가해도 하나씩 다시 묻습니다.' : '') + '</p>' +
+      quoteRows(rows.map(function (r, i) { var t = V.twinHint(s, held[i]); return t ? Object.assign({}, r, { hot: t }) : r; }), true) +
       moreHtml(more, '추가하면 아래 내용도 회원에게 나갑니다.') +
       '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
@@ -4371,7 +4388,7 @@
   function lateGate(s, r) {
     if (ui.finO) ui.finO.late = JSON.stringify(r);
     openSheet('lategate', '묻는 사이에 AI 정리가 들어왔습니다',
-      '<div class="gate"><p class="sub">일지 확정을 누를 때는 없던 내용입니다. 이대로 확정하면 회원에게 나갑니다.</p><div class="gate-list">' +
+      '<div class="gate two"><p class="sub">그대로 확정하면 아래 내용이 회원에게 나갑니다.</p><div class="gate-list">' +
       textRows(r) +
       '</div><div class="btn-col"><button class="btn primary" data-act="finLateBack">돌아가서 확인</button><button class="btn tonal" data-act="finLateOk">그대로 확정</button></div></div>');
   }
@@ -4386,12 +4403,12 @@
   A.finLateBack = function () { backTo('#app [data-inp="sfield"][data-f="summary"]'); };
   // 다음 수업 계획을 아직 만드는 중
   function planGate() {
-    openSheet('plangate', '다음 수업 계획을 아직 만드는 중입니다', '<div class="gate" id="plan-gate"><p class="sub">AI가 다음 수업 계획을 짜고 있습니다. 지금 확정하면 화면에 있는 계획이 그대로 저장되고, 늦게 도착한 계획은 쓰지 않습니다. 계획은 회원에게 나가지 않습니다.</p>' +
+    openSheet('plangate', '다음 수업 계획을 아직 만드는 중입니다', '<div class="gate two" id="plan-gate"><p class="sub">지금 확정하면 화면에 보이는 계획이 저장됩니다.</p>' +
       '<div class="btn-col"><button class="btn primary" data-act="finPlanWait">기다리기</button><button class="btn tonal" data-act="finNoPlan">지금 확정</button></div></div>');
   }
   A.finPlanWait = function () {
     var b = $('plan-gate'); if (!b) return;
-    b.innerHTML = '<div class="ai-st run"><i class="spin"></i><span>계획을 만드는 중입니다.<small>다 되면 이 창이 닫히고 계획이 보입니다. 확인한 뒤 일지 확정을 다시 눌러 주세요.</small></span></div><div class="btn-col"><button class="btn ghost" data-act="finNoPlan">지금 확정</button></div>';
+    b.innerHTML = '<div class="ai-st run"><i class="spin"></i><span>계획을 만드는 중입니다.<small>다 되면 계획을 보여 드립니다.</small></span></div><div class="btn-col"><button class="btn ghost" data-act="finNoPlan">지금 확정</button></div>';
   };
   A.finNoPlan = function () {
     var s = curSession(), o = finOpt(s, { noPlan: true });
@@ -4408,10 +4425,10 @@
   function txGate(s, o) {
     var pend = NG.pendingOf(s.id), late = has(V, 'lateTx') && V.lateTx(s), fail = s.aiState === 'fail' && (s.tx || []).some(function (x) { return x && realTx(x.t); });
     if (o.noTx || !recOk(M.member(s.memberId)) || !(pend || late || fail)) return false;
-    if (pend) openSheet('txgate', '아직 글로 바뀌지 않은 녹음이 ' + pend + '구간 있습니다', '<div class="gate"><p class="sub">지금 확정하면 그 구간에서 한 운동과 지도 내용은 일지에 들어가지 않습니다. 확정한 뒤에 글이 도착하면 알려 드리고, “일지 다시 고치기”로 넣을 수 있습니다.' +
-      (Q.off ? ' 오늘 받아쓰기 횟수를 다 써서 남은 구간은 내일 글로 바뀝니다.' : '') + (late || fail ? ' 이미 도착했지만 아직 정리하지 않은 글도 있습니다.' : '') + '</p>' +
+    if (pend) openSheet('txgate', '아직 글로 바뀌지 않은 녹음이 ' + pend + '구간 있습니다', '<div class="gate two"><p class="sub">지금 확정하면 그 구간의 운동은 빠집니다. 나중에 “일지 다시 고치기”로 넣을 수 있습니다.' +
+      (Q.off ? ' 남은 구간은 내일 글로 바뀝니다.' : '') + (late || fail ? ' 정리하지 않은 글도 있습니다.' : '') + '</p>' +
       '<div class="btn-col"><button class="btn primary" data-act="finTxWait">기다리기</button><button class="btn tonal" data-act="finNoTx">지금 확정</button></div></div>');
-    else openSheet('txgate', '아직 정리하지 않은 글이 있습니다', '<div class="gate"><p class="sub">' + (late ? '받아쓴 글이 정리한 뒤에 더 도착했습니다.' : 'AI 정리가 실패해 받아쓴 글이 일지에 들어가지 않았습니다.') + ' 지금 확정하면 그 글에 있는 운동과 지도 내용은 일지에 들어가지 않습니다.</p>' +
+    else openSheet('txgate', '아직 정리하지 않은 글이 있습니다', '<div class="gate two"><p class="sub">' + (late ? '' : 'AI 정리가 실패했습니다. ') + '지금 확정하면 그 글의 운동은 일지에서 빠집니다.</p>' +
       '<div class="btn-col"><button class="btn primary" data-act="finReorg">다시 정리하기</button><button class="btn tonal" data-act="finNoTx">지금 확정</button></div></div>');
     return true;
   }
@@ -4419,13 +4436,15 @@
   A.finTxWait = function () { closeSheet(); toast('남은 녹음이 글로 바뀌면 AI 정리 칸에 알려 드립니다.', '', 4000); showAt('#ai-card'); };
   A.finNoTx = function () { var s = curSession(), o = finOpt(s, { noTx: true }); if (!s) return; noTxAt(s); finalizeNext(s, o); };
   A.finReorg = function () { closeSheet(); showAt('#ai-card'); return A.reorganize(); };
+  // 지금 적힌 숫자와 바뀔 숫자(d = L.sayDiff · L.againDiff 의 답)
+  function twoNums(t, d) { return '<span class="gate-n"><i>기록: </i>' + (d.rec ? V.nums(d.rec) : '숫자 없음') + '</span><span class="gate-n on"><i>' + t + ': </i>' + V.nums(d.said) + '</span>'; }
   // 말로 정리한 숫자와 기록이 다른 운동이 남아 있을 때
   function sayGate(s, o, l) {
     o.say = {}; l.forEach(function (e) { o.say[e.id] = L.numSig(e.say) + '|' + L.numSig(e); });
     var more = gateText(s, function (b) { sayList(b).forEach(function (e) { saySet(b, e, true); }); });
-    openSheet('saygate', '말로 정리한 숫자와 기록이 다른 운동 ' + l.length + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">어느 쪽이 맞는지 골라 주세요. 고른 숫자가 회원에게 나갑니다.</p><div class="gate-list">' + l.map(function (e) {
+    openSheet('saygate', '말로 정리한 숫자와 기록이 다른 운동 ' + l.length + '개가 있습니다', '<div class="gate two"><p class="sub">고른 숫자가 회원에게 나갑니다.</p><div class="gate-list">' + l.map(function (e) {
       var d = L.sayDiff(e);
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + '</span><span class="row-s">기록: ' + esc(d.rec || '숫자 없음') + '</span><span class="need-miss">말한 숫자: ' + esc(d.said) + '</span>' + (d.q ? '<span class="row-s q">“' + esc(d.q) + '”</span>' : '') + '</span></div>';
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + '</span>' + twoNums('말한 숫자', d) + (d.q ? '<span class="row-s q">“' + esc(d.q) + '”</span>' : '') + '</span></div>';
     }).join('') + '</div>' + moreHtml(more, '말한 대로 바꾸면 아래 내용도 회원에게 나갑니다.') + '<div class="btn-col"><button class="btn primary" data-act="finSayUse">말한 대로 바꾸고 확정</button><button class="btn tonal" data-act="finSayKeep">기록 그대로 확정</button><button class="btn ghost" data-act="finSayBack">돌아가서 확인</button></div></div>');
   }
   function finSay(use) {
@@ -4443,9 +4462,9 @@
   function againGate(s, o, l) {
     o.again = {}; l.forEach(function (e) { o.again[e.id] = againSig(e); });
     var more = gateText(s, function (b) { againList(b).forEach(function (e) { againSet(b, e, true); }); });
-    openSheet('againgate', '녹음에서 한 번 더 나온 운동 ' + l.length + '개가 있습니다', '<div class="gate' + (more.length ? ' two' : '') + '"><p class="sub">세트를 더할지 골라 주세요. 고른 숫자가 회원에게 나갑니다.</p><div class="gate-list">' + l.map(function (e) {
+    openSheet('againgate', '녹음에서 한 번 더 나온 운동 ' + l.length + '개가 있습니다', '<div class="gate two"><p class="sub">세트를 더할지 골라 주세요. 고른 숫자가 회원에게 나갑니다.</p><div class="gate-list">' + l.map(function (e) {
       var d = L.againDiff(e);
-      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + '</span><span class="row-s">기록: ' + esc(d.rec || '숫자 없음') + '</span><span class="need-miss">더하면: ' + esc(d.said) + '</span>' + (d.q ? '<span class="row-s q">“' + esc(d.q) + '”</span>' : '') + '</span></div>';
+      return '<div class="row static"><span class="row-main"><span class="row-t">' + esc(e.name) + '</span>' + twoNums('더하면', d) + (d.q ? '<span class="row-s q">“' + esc(d.q) + '”</span>' : '') + '</span></div>';
     }).join('') + '</div>' + moreHtml(more, '세트를 더하면 아래 내용도 회원에게 나갑니다.') + '<div class="btn-col"><button class="btn primary" data-act="finAgainKeep">기록 그대로 확정</button><button class="btn tonal" data-act="finAgainUse">세트를 더하고 확정</button><button class="btn ghost" data-act="finAgainBack">돌아가서 확인</button></div></div>');
   }
   function finAgain(use) {
@@ -4468,16 +4487,15 @@
       var t = twinOf(s, e), in1 = t ? [t] : perfEntries(s).filter(function (p) { return likeName(p.name, e.name); });
       if (t) same++;
       if (!in1.length) return L.filledSets(e).length ? e : Object.assign({}, e, { why: (e.media || []).length ? '숫자 없이 사진·영상만 있습니다' : '무게·횟수가 비어 있습니다' });
-      like++; return Object.assign({}, e, { why: '이미 들어 있는 운동: ' + in1.map(function (p) { return (p.name + ' ' + L.setsSummary(p, true)).trim(); }).join(', ') });
+      like++; return Object.assign({}, e, { hot: '이미 들어 있는 운동: ' + in1.map(function (p) { return (p.name + ' ' + L.setsSummary(p, true)).trim(); }).join(', ') });
     }), main = !like ? 0 : like === l.length ? 1 : 2, cls = function (i) { return main === i ? 'primary' : i === 2 ? 'ghost' : 'tonal'; };
     // 빼면 그 운동을 말하던 회원 상태 문장이 빠지고 수업 때 적은 컨디션·통증이 대신 들어가는 경우: needGate 처럼 여기서 보여 준다
     var c = U.clone(s), ids = {}, cd, less; l.forEach(function (e) { ids[e.id] = 1; });
     c.entries = (c.entries || []).filter(function (e) { return !ids[e.id]; }); dropOldText(c, l.map(function (e) { return e.name; }));
     cd = String(finShape(c).cond || ''); less = newSays(s.cond, cd) ? [['회원 상태', cd]] : [];
     var bs = [same === l.length ? '' : '<button class="btn ' + cls(0) + '" data-act="finHandOk">적힌 대로 한 것으로 하고 확정</button>', '<button class="btn ' + cls(1) + '" data-act="finHandDrop">빼고 확정</button>', '<button class="btn ' + cls(2) + '" data-act="finHandBack">돌아가서 확인</button>'];
-    openSheet('handgate', '완료 표시가 없는 운동 ' + l.length + '개가 있습니다', '<div class="gate' + (more.length || less.length ? ' two' : '') + '"><p class="sub">직접 넣은 운동인데 완료한 세트가 없습니다. 이대로 확정하면 회원 리포트에 나가지 않습니다. 오늘 한 운동입니까?' +
-      (like ? ' 이미 들어 있는 운동과 같은 것이면 빼 주세요.' : '') + (same && same < l.length ? ' 이름까지 같은 줄은 적힌 대로 확정해도 더하지 않습니다.' : '') +
-      (l.some(function (e) { return (e.media || []).length && !twinOf(s, e); }) ? ' 빼면 이 운동의 사진·영상도 지웁니다.' : '') + leftText(c, l) + '</p>' + quoteRows(rows) + moreHtml(more, '적힌 대로 확정하면 아래 내용도 회원에게 나갑니다.') + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
+    openSheet('handgate', '완료 표시가 없는 운동 ' + l.length + '개가 있습니다', '<div class="gate two"><p class="sub">완료한 세트가 없어 회원에게 나가지 않습니다. 오늘 한 운동입니까?' + (like ? ' 이미 들어 있는 운동이면 빼세요.' : '') +
+      (l.some(function (e) { return (e.media || []).length && !twinOf(s, e); }) ? CUT_TOO : '') + leftText(c, l) + '</p>' + quoteRows(rows) + moreHtml(more, '적힌 대로 확정하면 아래 내용도 회원에게 나갑니다.') + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
   function finHand(drop) {
@@ -4509,7 +4527,7 @@
     if (!s || s.status !== 'draft') return;
     o.sid = s.id; ui.finO = o;   // 다음 창의 버튼이 앞에서 고른 답을 이어받는다
     if (!o.noAi && (s.aiState === 'wait' || s.aiState === 'run')) {
-      openSheet('aigate', 'AI 정리가 아직 끝나지 않았습니다', '<div class="gate"><p class="sub">정리가 끝나면 음성에서 찾은 운동과 요약이 들어옵니다. 지금 확정하면 그 내용 없이 확정되고, 늦게 도착한 정리는 쓰지 않습니다.' + (NG.pendingOf(s.id) ? ' 아직 글로 바뀌지 않은 녹음 ' + NG.pendingOf(s.id) + '구간도 일지에 들어가지 않습니다.' : '') + '</p>' +
+      openSheet('aigate', 'AI 정리가 아직 끝나지 않았습니다', '<div class="gate two"><p class="sub">지금 확정하면 AI가 찾은 운동과 요약이 빠집니다.' + (NG.pendingOf(s.id) ? ' 글로 안 바뀐 녹음 ' + NG.pendingOf(s.id) + '구간도 빠집니다.' : '') + '</p>' +
         '<div class="btn-col"><button class="btn primary" data-act="sheetClose">정리가 끝날 때까지 기다리기</button><button class="btn ghost" data-act="finNoAi">정리 없이 확정</button></div></div>');
       return;
     }
@@ -4538,7 +4556,7 @@
     M.flush(); finSnap = snapOf(s); finTx = null;
     if (!s.confirm && !s.imp) {
       ui.finO = { sid: s.id, ask: true };   // 묻는 동안 늦은 자동 확인을 미루고, 여기서 고른 수업 확인은 기록한 뒤 확정까지 이어 간다
-      openSheet('needconfirm', '수업 확인이 아직 없습니다', '<p class="sub">' + (s.autoWait ? '받아쓰기를 기다리는 중이라 아직 자동 확인 전입니다. 확인 없이 확정하면 자동 확인도 하지 않고, 횟수도 차감되지 않습니다.' : '수업 확인 없이 확정하면 횟수가 차감되지 않습니다.') + ' 확인 없이 확정한 수업은 회원 리포트에 회차가 나오지 않습니다. 어떻게 할지 고르세요.</p><div class="btn-col"><button class="btn primary" data-act="confirmSign">회원 서명 받기</button><button class="btn tonal" data-act="confirmPaper">종이 서명으로 기록</button><button class="btn tonal" data-act="confirmTrainer">트레이너 확인으로 기록</button><button class="btn ghost" data-act="finalizeGo">확인 없이 확정</button></div>');
+      openSheet('needconfirm', '수업 확인이 아직 없습니다', '<div class="gate two"><p class="sub">' + (s.autoWait ? '받아쓰기가 끝나면 자동으로 확인합니다. 확인 없이 확정하면 자동 확인도 차감도 하지 않고, 회원 리포트에 회차가 나오지 않습니다.' : '확인 없이 확정하면 차감되지 않고, 회원 리포트에 회차가 나오지 않습니다.') + '</p><div class="btn-col"><button class="btn primary" data-act="confirmSign">회원 서명 받기</button><button class="btn tonal" data-act="confirmPaper">종이 서명으로 기록</button><button class="btn tonal" data-act="confirmTrainer">트레이너 확인으로 기록</button><button class="btn ghost" data-act="finalizeGo">확인 없이 확정</button></div></div>');
       return;
     }
     finalizeNext(s);
@@ -4630,7 +4648,7 @@
   };
   A.delSession = function () {
     var s = curSession(); if (!s) return;
-    confirmSheet('수업 기록 삭제', '이 수업의 일지를 지웁니다.' + (NG.Live.mediaKeys(s).length ? ' 저장 서버에 올린 이 수업의 사진·영상도 지웁니다.' : '') + ' 이 수업으로 차감한 횟수도 되돌립니다. 되돌릴 수 없습니다.', '삭제', function () {
+    askSheet('수업 기록 삭제', '지우면 되살릴 수 없습니다.' + ((s.entries || []).some(function (e) { return (e.media || []).length; }) || NG.Live.mediaKeys(s).length ? ' 사진·영상도 지웁니다.' : '') + (S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; }) ? ' 차감한 1회는 돌려놓습니다.' : ''), '삭제', function () {
       dropQueue(s.id);
       var m = M.member(s.memberId);
       if (m && m.nextPlan && m.nextPlan.from === s.id) { delete m.nextPlan.from; M.putMember(m); }
@@ -4757,7 +4775,7 @@
     var top = liveTop(m.id);
     if (!top) { toast('확정한 수업이 하나 이상 있어야 보낼 수 있습니다.', 'warn'); return; }
     if (!reportReady(top).ok && !top.emptyOk) {
-      openSheet('emptylive', '가장 최근 일지에 보일 내용이 없습니다', '<div class="gate"><p class="sub">' + U.mdw(top.startAt) + ' ' + U.hm(top.startAt) + ' 수업은 운동, 요약, 코칭 포인트가 모두 비어 있습니다. 이대로 보내면 회원이 주소를 열었을 때 그 수업은 시간만 보입니다.</p>' +
+      openSheet('emptylive', '가장 최근 일지에 보일 내용이 없습니다', '<div class="gate two"><p class="sub">' + U.mdw(top.startAt) + ' ' + U.hm(top.startAt) + ' 수업에 운동과 글이 없습니다. 회원에게는 수업 시간만 보입니다.</p>' +
         '<div class="btn-col"><a class="btn primary" href="#/review/' + esc(top.id) + '">일지 열어 채우기</a><button class="btn ghost" data-act="liveSendGo" data-id="' + esc(m.id) + '">그래도 보내기</button></div></div>');
       return;
     }
@@ -4859,7 +4877,7 @@
   // 말하거나 적은 글(L.parseFix)과 누른 추천 문구가 d(고칠 내용)에 모이고, “이대로 고치기”를 눌러야 카드가 바뀐다. 코드가 다 읽지 못한 말만 AI가 한 번 더 풀어 본다(AI.fix)
   // ui.fix = { sid, eid, x: 확인이 필요한 항목을 고치는 것이면 그 항목(e = 카드 모양으로 바꾼 것), gate: 확정 창에서 왔으면 그 창의 선택, phase, text, err, p: 지금 글을 읽기 전까지 고친 것, d: 고칠 내용, r: 읽은 것, n: 바뀔 때마다 하나씩 느는 수, ai: AI가 풀어 보는 중, sig: 창에 보인 카드의 이름과 숫자 }
   // d.sets 의 at = 카드에 적힌 몇째 세트를 고친 것인가(새 세트는 -1), own = 그 세트를 짚어 말했다. d.full = 모두 몇 세트인지 말했다. 하지 않은 세트의 무게를 고쳐도 한 세트가 되지 않는다(fixSets)
-  var FIX_MAX = 30000, FIX_NO = '바꿀 이름이나 숫자를 찾지 못했습니다. 다시 말하거나 아래에서 골라 주세요.', FIX_HARD = '숫자를 다 알아듣지 못해 넣지 않았습니다. 고칠 숫자만 다시 말하거나 아래에서 골라 주세요.', FIX_FEW = '횟수나 무게를 함께 말해 주세요. 예: 15개씩 3세트', FIX_OFF = '맞는 이름을 말하거나 아래에서 골라 주세요.', FIX_NAME = '이름은 알아듣지 못했습니다. 이름도 바꾸려면 다시 말하거나 아래에서 골라 주세요.';
+  var FIX_MAX = 30000, FIX_NO = '바꿀 이름이나 숫자를 찾지 못했습니다. 다시 말하거나 아래에서 골라 주세요.', FIX_HARD = '숫자를 다 알아듣지 못해 넣지 않았습니다. 숫자만 다시 말해 주세요.', FIX_FEW = '횟수나 무게를 함께 말해 주세요. 예: 15개씩 3세트', FIX_OFF = '맞는 이름을 말하거나 아래에서 골라 주세요.', FIX_NAME = '이름은 알아듣지 못했습니다. 다시 말하거나 아래에서 골라 주세요.';
   // 이 센터에서 해 온 운동일수록 먼저 고르게 하는 값(L.fitNames 의 use): 이 회원이 해 온 운동은 1, 다른 회원과 한 운동은 한 수업의 수에 따라 0.8까지
   function useOf(s) {
     var k = s.id + ':' + S.sessions.length, c = ui.useMap, o = {}, n = {}; if (c && c.k === k) return c.o;
@@ -4953,7 +4971,7 @@
   // 읽고도 넣지 못한 것을 알린다
   function fixTold(f) {
     var r = f.r, e = fixE(f); if (!r || f.ai) return '';
-    if (r.add) return '이 창은 이 운동을 고치는 곳입니다. ' + r.add + L.josa(r.add, '은', '는') + ' 이 창을 닫고 “운동 추가”로 넣어 주세요.';
+    if (r.add) return r.add + L.josa(r.add, '은', '는') + ' 이 창을 닫고 “운동 추가”로 넣어 주세요.';
     if (r.few && !r.name) return FIX_FEW; if (r.hard) return FIX_HARD; if (fixAny(f.d)) return r.miss && !f.d.name && !f.d.no ? FIX_NAME : '';
     return r.off ? FIX_OFF : r.known && !r.miss && e ? '지금 적힌 그대로입니다. 바꿀 것이 없으면 창을 닫' + (e.need && !f.x ? '고 “맞음”을 눌러' : '아') + ' 주세요.' : FIX_NO;
   }
@@ -4979,47 +4997,47 @@
     f.err = fixTold(f);
     if (f.phase === 'idle' && document.activeElement !== $('fix-text')) fixDraw(); else fixTick();
   }
-  function fixLine(k, now, was) { return '<p class="fix-l"><i>' + k + '</i><span>' + (was ? '<s>' + esc(was) + '</s>' : '') + '<b' + (was ? ' class="on"' : '') + '>' + esc(now) + '</b></span></p>'; }
+  function fixLine(k, now, was, num) { return '<p class="fix-l"><i>' + k + '</i><span>' + (was ? '<s>' + esc(was) + '</s>' : '') + '<b' + (was ? ' class="on"' : '') + '>' + (num ? V.nums(now) : esc(now)) + '</b></span></p>'; }
   // 맨 위의 “이렇게 바꿉니다”
   function fixTop(f, s, e) {
     var d = f.d, was = fixSum(s, e), now = d.sets ? fixSum(s, Object.assign(fixOn(e, d), { sets: fixSets(s, e, d) })) : was, said = String((e.ai && e.ai.said) || '').trim(), tw;
     if (d.no) return '<p class="fix-l"><b class="on">' + esc(e.name) + '</b></p><p class="hint">오늘 하지 않은 운동으로 뺍니다.</p>';
     tw = d.name || f.x ? (s.entries || []).filter(function (x) { return x !== e && x.id !== e.id && L.nameKey(x.name) === L.nameKey(d.name || e.name); })[0] : null;
-    return fixLine('이름', d.name || e.name, d.name ? e.name : '') + fixLine('기록', now || '무게·횟수 없음', d.sets && now !== was ? was || '없음' : '') +
+    return fixLine('이름', d.name || e.name, d.name ? e.name : '') + fixLine('기록', now || '무게·횟수 없음', d.sets && now !== was ? was || '없음' : '', !!now) +
       (d.sets && !d.name && now === was && !f.ai ? '<p class="hint">지금 적힌 그대로입니다.</p>' : '') +
       (f.ai ? '<p class="fix-ai"><i class="spin"></i><span>AI가 말을 풀어 보는 중입니다.</span></p>' : '') +
-      (tw ? '<p class="need-heard">' + esc(tw.name) + ' 카드가 이미 있습니다' + (needSets(tw) ? '(' + esc(needSets(tw)) + ')' : '') + '. 한 번 한 운동이면 고치지 말고 ' + (f.x ? '이 항목을 빼' : '이 카드를 빼') + ' 주세요.</p>' : '') +
-      (d.name && !d.known && !f.ai ? '<p class="hint">앱에 미리 넣어 둔 운동 이름 목록에는 없는 이름입니다. 맞는 이름이면 그대로 써도 됩니다.</p>' : '') +
+      (tw ? '<p class="need-heard">' + esc(tw.name) + ' 카드가 이미 있습니다' + (needSets(tw) ? '(' + V.nums(needSets(tw)) + ')' : '') + '. 한 번 했으면 ' + (f.x ? '이 항목을' : '이 카드를') + ' 빼세요.</p>' : '') +
+      (d.name && !d.known && !f.ai ? '<p class="hint">목록에는 없는 이름입니다. 맞는 이름이면 그대로 써도 됩니다.</p>' : '') +
       (said && L.heardOk(said) && !d.name && U.norm(said) !== U.norm(e.name) ? '<p class="hint">들린 말: “' + esc(said) + '”</p>' : '');
   }
   // 누르면 바로 들어가는 숫자. 말로는 이렇게 하면 된다는 본보기이기도 하다
   function fixNums(s, e, o) {
     var l = [], seen = {}, now = L.filledSets(o), x = L.known(o.name), prev = lastEntry(s.memberId, o.name, s.id), sec = o.unit === 'sec' || o.unit === 'min', dr = (x && x.dr) || 15, ds = (x && x.ds) || 3;
-    function put(t, sets, unit, full) { var k = L.setsSummary({ unit: unit, sets: sets || [] }, false); if (!k || seen[k] || l.length >= 6) return; seen[k] = 1; l.push({ t: t, sets: sets, unit: unit, full: full }); }
+    function put(t, sets, unit, full) { var k = L.setsSummary({ unit: unit, sets: sets || [] }, false); if (!k || seen[k] || l.length >= 4) return; seen[k] = 1; l.push({ t: t, sets: sets, unit: unit, full: full }); }
     seen[L.setsSummary(o, false) || '-'] = 1;
     if (prev) { var ps = L.filledSets(prev).filter(function (y) { return y.done; }).map(function (y) { return { w: U.num(y.w), r: U.num(y.r) }; }); put('지난번처럼 ' + L.setsSummary({ unit: prev.unit, sets: ps }, false), ps, prev.unit || 'rep', true); }
-    (sec ? ['30초 3세트', '1분 3세트'] : [dr + '개씩 ' + ds + '세트', '15개씩 2세트', '15개씩 3세트', '20개씩 3세트'].slice(0, x ? 4 : 3)).concat(now.length ? ['한 세트 더'] : [], now.some(function (y) { return U.num(y.w) != null; }) ? ['맨몸'] : [])
+    (now.length ? ['한 세트 더'] : []).concat(now.some(function (y) { return U.num(y.w) != null; }) ? ['맨몸'] : [], sec ? ['30초 3세트', '1분 3세트'] : [dr + '개씩 ' + ds + '세트', '15개씩 2세트', '15개씩 3세트', '20개씩 3세트'])
       .forEach(function (t) { var r = L.parseFix(t, o); if (r.sets) put(t, r.sets, r.unit, r.full); });
     return l;
   }
   function fixRec(f, s, e) {
     var o = fixOn(e, f.d), seen = {}, l = [], h = ''; seen[L.nameKey(o.name)] = 1;
     var lit = f.r && f.r.lit; if (lit && seen[L.nameKey(lit.n)]) lit = null;
-    ((f.r && f.r.names) || []).concat(recNames(s, e, 0.4)).forEach(function (x) { var k = L.nameKey(x.n); if (!seen[k] && l.length < (lit ? 5 : 6)) { seen[k] = 1; l.push(x); } });
+    ((f.r && f.r.names) || []).concat(recNames(s, e, 0.4)).forEach(function (x) { var k = L.nameKey(x.n); if (!seen[k] && l.length < (lit ? 3 : 4)) { seen[k] = 1; l.push(x); } });
     if (lit && !seen[L.nameKey(lit.n)]) l.push(Object.assign({ own: true }, lit));   // 트레이너가 지은 이름일 수 있다: 말한 그대로도 고를 수 있다
     f.nums = f.d.no ? [] : fixNums(s, e, o);
     if (l.length) h += '<p class="fix-h">추천 이름</p><div class="chips">' + l.map(function (x) { return '<button class="chip" data-act="fixName" data-n="' + esc(x.n) + '" data-p="' + esc(x.p) + '" data-u="' + esc(x.u) + '">' + (x.own ? '“' + esc(x.n) + '” 그대로' : esc(x.n)) + '</button>'; }).join('') + '</div>';
     if (f.nums.length) h += '<p class="fix-h">추천 숫자</p><div class="chips">' + f.nums.map(function (x, i) { return '<button class="chip" data-act="fixNum" data-i="' + i + '">' + esc(x.t) + '</button>'; }).join('') + '</div>';
-    return h ? h + '<p class="hint">누르면 바로 들어갑니다. 이렇게 말해도 됩니다.</p>' : '';
+    return h;
   }
   function fixHtml(f, s, e) {
     var on = f.phase === 'rec', stt = f.phase === 'stt';
     return '<div class="fix-now" id="fix-now" aria-live="polite">' + fixTop(f, s, e) + '</div>' +
-      (stt ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중입니다.</span></div>' : !f.rec ? '' : '<button class="mic-btn' + (on ? ' on' : '') + '" data-act="fixMic">' + V.IC.mic + '<span>' + (on ? '듣고 있습니다 · 다 말했으면 누르세요' : f.text ? '더 말하기' : '눌러서 말로 고치기') + '</span></button>') +
+      (stt ? '<div class="ai-st run"><i class="spin"></i><span>받아쓰는 중입니다.</span></div>' : !f.rec ? '' : '<button class="mic-btn' + (on ? ' on' : '') + '" data-act="fixMic">' + V.IC.mic + '<span>' + (on ? '다 말했으면 누르세요' : f.text ? '더 말하기' : '눌러서 말로 고치기') + '</span></button>') +
       '<div id="fix-err" role="status">' + fixErr(f) + '</div>' +
-      fld(f.rec ? '말한 내용 (고쳐 적어도 됩니다)' : '바꿀 이름이나 숫자', '<textarea id="fix-text" data-inp="fixq" rows="1" maxlength="300" placeholder="예: 누워서 밴드 골반 내회전, 15개씩 2세트">' + esc(f.text) + '</textarea>') +
+      fld(f.rec ? '말한 내용' : '바꿀 이름이나 숫자', '<textarea id="fix-text" data-inp="fixq" rows="1" maxlength="300" placeholder="예: 15개씩 2세트">' + esc(f.text) + '</textarea>') +
       '<div id="fix-rec">' + fixRec(f, s, e) + '</div>' +
-      (f.rec ? '' : '<p class="hint">녹음 동의를 받지 않은 회원이라 말로 고치기는 쓰지 않습니다.</p>') +
+      (f.rec ? '' : '<p class="hint">녹음 동의를 받지 않은 회원이라 글로만 고칩니다.</p>') +
       (e.need ? '<p class="fix-x"><button class="link danger" data-act="fixNo">오늘 한 운동이 아닙니다</button></p>' : '');
   }
   function fixErr(f) { return [f.old, f.err].map(function (x) { return x ? '<p class="rec-err">' + esc(x) + '</p>' : ''; }).join(''); }
@@ -5166,7 +5184,12 @@
   }
   function rnScope() {
     var sc = ui.rn && ui.rn.scope, n = (ui.rn && ui.rn.cnt) || 0;
-    return '<button class="' + (sc === 'one' ? 'on' : '') + '" data-act="rnScope" data-v="one">이 수업만</button><button class="' + (sc !== 'one' ? 'on' : '') + '" data-act="rnScope" data-v="all">지난 기록까지(수업 ' + n + '개)</button>';
+    return '<button class="' + (sc === 'one' ? 'on' : '') + '" data-act="rnScope" data-v="one">이 수업만</button><button class="' + (sc !== 'one' ? 'on' : '') + '" data-act="rnScope" data-v="all">지난 기록까지<span class="nm">(수업 ' + n + '개)</span></button>';
+  }
+  // 이 수업 말고도 바뀌는 것이 있을 때만 알린다
+  function rnNote() {
+    var r = ui.rn; if (!r) return '';
+    return !r.eid ? '이 회원의 모든 수업의 기록과 글이 바뀝니다.' : r.scope !== 'one' && r.cnt ? '이 회원의 다른 수업 ' + r.cnt + '개의 기록과 글도 함께 바뀝니다.' : '';
   }
   // 이름을 고칠 때 고를 이름: 아직 고치지 않았으면 지금 이름과 소리가 비슷한 것, 치기 시작했으면 찾은 것
   function rnList() {
@@ -5196,12 +5219,11 @@
       '<div class="chips" id="rn-list">' + rnList() + '</div>' +
       '<div class="fld"><span>부위</span><div class="chips" id="rn-parts">' + rnParts() + '</div></div>' +
       (eid ? '<div class="seg" id="rn-scope" role="group" aria-label="바꿀 범위">' + rnScope() + '</div>' : '') +
-      '<p class="hint">' + (eid ? (ui.rn.cnt ? '‘지난 기록까지’를 고르면 이 회원의 다른 수업 ' + ui.rn.cnt + '개에 적힌 ‘' + esc(name) + '’ 기록과 글, 다음 계획까지 바뀝니다. 오늘만 잘못 알아들은 이름이면 ‘이 수업만’으로 두세요.' : '이 회원의 다른 수업에는 ‘' + esc(name) + '’ 기록이 없습니다.')
-        : '이 회원의 모든 수업의 기록과 글, 다음 계획에서 ‘' + esc(name) + '’을(를) 함께 바꿉니다.') + ' 다른 회원의 기록은 바뀌지 않습니다.</p>',
+      '<p class="hint" id="rn-note" aria-live="polite">' + rnNote() + '</p>',
       '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn primary" data-act="renameSave">바꾸기</button>');
   };
   A.rnPart = function (el) { if (!ui.rn) return; ui.rn.part = el.getAttribute('data-v'); var b = $('rn-parts'); if (b) b.innerHTML = rnParts(); };
-  A.rnScope = function (el) { if (!ui.rn) return; ui.rn.scope = el.getAttribute('data-v') === 'one' ? 'one' : 'all'; var b = $('rn-scope'); if (b) b.innerHTML = rnScope(); };
+  A.rnScope = function (el) { if (!ui.rn) return; ui.rn.scope = el.getAttribute('data-v') === 'one' ? 'one' : 'all'; var b = $('rn-scope'), n = $('rn-note'); if (b) b.innerHTML = rnScope(); if (n) n.textContent = rnNote(); };
   A.renameSave = function () {
     var r = ui.rn; if (!r) return;
     var nm = val('rn-name').replace(/\s+/g, ' ').slice(0, 40);
