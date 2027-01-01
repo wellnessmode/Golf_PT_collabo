@@ -136,13 +136,13 @@
   V.tie = tie;
   // 검토하면서 답할 것이 무엇인지
   function sesTodo(s) { var n = needList(s).length; return [n ? '확인할 운동 ' + n + '개' : '', s.confirm || s.imp || s.status === 'live' ? '' : '수업 확인 전']; }
-  // 수업 한 줄. as: 없음 = 이름과 때(오늘 화면) · 'log' = 이름과 시각(날짜로 묶은 기록 화면) · 'todo' = 이름과 때와 답할 것(검토할 일지) · true = 때만(회원 화면).
+  // 수업 한 줄. as: 없음 = 이름과 때(오늘 화면) · 'log' = 이름과 시각(날짜로 묶은 기록 화면) · 'todo' = 이름과 때와 답할 것(검토할 일지).
   // 끝난 수업은 오른쪽에 회차만 크게 둔다: 줄마다 "확정"이라고 적으면 손볼 수업이 눈에 띄지 않는다
   function sesRow(s, as) {
-    var m = M.member(s.memberId) || { name: '(삭제된 회원)' }, st = V.statusOf(s), no = M.lessonNo(s).no, ok = st[0] === 'ok', big = ok && no, hm = s.imp ? '' : U.hm(s.startAt), own = as === true;
+    var m = M.member(s.memberId) || { name: '(삭제된 회원)' }, st = V.statusOf(s), no = M.lessonNo(s).no, ok = st[0] === 'ok', big = ok && no, hm = s.imp ? '' : U.hm(s.startAt);
     var ex = (s.entries || []).filter(function (e) { return !e.need && (performed(e) || filled(e).length); });
-    var sub = [own ? '' : as === 'log' ? hm : dayOf(s.startAt) + (hm ? ' ' + hm : '')].concat(as === 'todo' ? '' : [no && !big ? no + '회차' : '', !s.imp && s.planMin && s.planMin !== M.LENS[0] ? s.planMin + '분' : '', !own && ex.length && (ok || s.imp) ? '운동 ' + ex.length + '개' : '']);
-    return '<a class="row les' + (as === 'todo' || (ok && !big) ? ' nx' : '') + '" href="#/' + (s.status === 'live' ? 'lesson' : 'review') + '/' + s.id + '"><span class="row-main"><span class="row-t">' + (own ? dOf(s.startAt) + (hm ? ' ' + hm : '') : esc(m.name) + badge(m)) + '</span>' +
+    var sub = [as === 'log' ? hm : dayOf(s.startAt) + (hm ? ' ' + hm : '')].concat(as === 'todo' ? '' : [no && !big ? no + '회차' : '', !s.imp && s.planMin && s.planMin !== M.LENS[0] ? s.planMin + '분' : '', ex.length && (ok || s.imp) ? '운동 ' + ex.length + '개' : '']);
+    return '<a class="row les' + (as === 'todo' || (ok && !big) ? ' nx' : '') + '" href="#/' + (s.status === 'live' ? 'lesson' : 'review') + '/' + s.id + '"><span class="row-main"><span class="row-t">' + esc(m.name) + badge(m) + '</span>' +
       facts(sub.concat(ok ? '' : sesTodo(s))) + (ok ? facts(sesTodo(s), 'late') : '') +
       (s.txLate && s.status === 'done' ? '<span class="row-s late">늦게 도착한 녹음 있음</span>' : '') + '</span>' +
       (big ? '<span class="row-r"><span class="row-s"><b>' + no + '</b>회차</span></span>' : as === 'todo' || ok ? '' : '<span class="row-r ' + st[0] + '">' + st[1] + '</span>') + '</a>';
@@ -359,7 +359,7 @@
     var did = S.sessions.filter(function (s) { return s.status !== 'live' && !s.imp; });
     var c = function (t) { return did.filter(function (s) { return s.startAt >= t; }).length; };
     var d = M.dirs(), mem = M.activeMembers().filter(function (m) { return !m.sample && d[m.id] === 'on'; }).length;
-    return '<section class="stats">' + [[c(d0), '오늘'], [c(wk), '이번 주'], [c(mo), '이번 달'], [mem, '유효회원']].map(function (x) { return '<div class="st"><span class="st-n">' + x[0] + '</span><span class="st-l">' + x[1] + '</span></div>'; }).join('') + '</section>';
+    return '<section class="stats">' + [[c(d0), '오늘 수업'], [c(wk), '이번 주'], [c(mo), '이번 달'], [mem, '유효회원']].map(function (x) { return '<div class="st"><span class="st-n">' + x[0] + '</span><span class="st-l">' + x[1] + '</span></div>'; }).join('') + '</section>';
   }
   // 진행 중인 수업: 칸 전체를 누르면 수업 화면으로 간다(app.js 가 녹음 상태가 바뀔 때마다 다시 그리고, 시계만 1초마다 고친다).
   // 녹음이 멈췄으면 시계보다 그 말이 크다. 처음부터 녹음하지 않는 수업은 경고가 아니므로 조용히 적는다: 늘 켜져 있는 경고는 진짜 경고를 가린다
@@ -1149,7 +1149,7 @@
       '<p class="timer-meta"><span class="timer-left"><span id="tm-left-k">남은</span> <b id="tm-left">' + total + ':00</b></span><span>끝 <b>' + U.hm(M.plannedEnd(s)) + '</b></span></p>' +
       (s.autoEnd === false ? '<p class="hint warn-t">자동 종료 꺼짐 · 직접 종료하세요</p>' : '') + '</section>';
     html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section></div>';
-    if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + esc(m.caution) + '</p></section>';
+    if (m.caution) html += '<section class="card caution-card"><h2>주의사항</h2><p>' + V.sen(esc(m.caution)) + '</p></section>';
     html += '<section class="quick"><button class="btn" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn" data-act="memo">' + PEN + '<span>메모 남기기</span></button><div id="memos">' + V.memosHtml(s) + '</div></section>';
     html += '<section class="card heard" id="heard">' + V.heardHtml(s) + '</section>';
     html += '<section class="card"><div class="card-h"><h2>오늘 운동</h2><span class="count" id="ex-count">' + ((s.entries || []).length || '') + '</span></div>' +
@@ -1349,9 +1349,9 @@
     // 이전 버전의 AI가 쓴 글(s.ai2 가 없다)에는 하지 않은 운동 이야기가 있을 수 있다
     html += '<section class="card"><h2>회원에게 보이는 글</h2><p class="sub">' + (!s.ai2 && needList(s).length ? '이전 버전이 쓴 글입니다. 하지 않은 운동 이야기가 있으면 지우세요.' : done ? '회원에게 그대로 보입니다.' : '회원에게 그대로 나갑니다. 한 번 읽어 주세요.') + '</p>' +
       '<label class="fld"><span>요약</span>' + ta(s, 'summary', '', 2) + '</label>' +
-      '<label class="fld"><span>오늘 잘한 점</span>' + ta(s, 'high', '예: 깊이가 좋아졌습니다', 1) + '</label>' +
+      '<label class="fld"><span>잘한 점</span>' + ta(s, 'high', '예: 깊이가 좋아졌습니다', 1) + '</label>' +
       '<label class="fld"><span>코칭 포인트</span>' + ta(s, 'coaching', '예: 무릎은 발끝 방향', 1) + '</label>' +
-      '<label class="fld"><span>회원 상태</span>' + ta(s, 'cond', '예: 컨디션 보통', 1) + '</label>' +
+      '<label class="fld"><span>몸 상태</span>' + ta(s, 'cond', '예: 컨디션 보통', 1) + '</label>' +
       '<label class="fld"><span>숙제</span>' + ta(s, 'homework', '예: 하루 20분 걷기', 1) + '</label></section>';
     html += '<div class="folds">' + (open ? '' : '<div id="cf-card">' + cf + '</div>') + (!first && done && !s.imp ? fold('ai:' + s.id, 'AI 정리', s.aiState === 'ok' ? '완료' : '', '<div id="ai-card">' + V.aiCardHtml(s) + '</div>') : '') +
       fold('tn:' + s.id, '트레이너 메모', '회원에게 보이지 않음', ta(s, 'tnote', '다음 수업에서 확인할 점') + (s.memos && s.memos.length ? '<p class="hint">수업 중 메모</p>' + V.memosHtml(s) : '')) +
@@ -1512,7 +1512,7 @@
   function sttCo(id) { return /mai-transcribe/i.test(id) ? 'Microsoft MAI' : /scribe/i.test(id) ? 'ElevenLabs' : 'Groq'; }
   function sttBad() { return has(NG.AI, 'sttTrouble') ? tryFn(function () { return NG.AI.sttTrouble(); }, null) : null; }
   // 앞 엔진을 쓰지 못할 때의 말(연결 상태 카드와 알림 줄). t = AI.sttTrouble(). 돈과 열쇠는 대표만 고칠 수 있다: 다른 선생님에게는 대표에게 알리라고만 한다
-  function fixBy(x) { return NG.Auth && NG.Auth.isAdmin && tryFn(function () { return NG.Auth.isAdmin(); }, false) ? x : '대표에게 알려 주세요.'; }
+  function fixBy(x) { return NG.Auth && NG.Auth.isAdmin && tryFn(function () { return NG.Auth.isAdmin(); }, false) ? x : '대표님에게 알려 주세요.'; }
   V.sttTroubleMsg = function (t) {
     var use = t.by ? ' 예비 엔진(' + sttCo(t.by) + ')으로 받아쓰고 있습니다. ' : ' 받아쓰지 못하고 있습니다. ', co = t.or ? 'OpenRouter' : 'ElevenLabs';
     var who = t.k === 'scribe' ? 'ElevenLabs' : 'Microsoft MAI';
@@ -1758,13 +1758,13 @@
     return topSub('사용법', '#/settings') + '<main class="page setg"><section class="card folds">' +
       sec('flow', '수업 한 번의 흐름', ['오늘 화면에서 “50분 수업 시작”을 누르고 회원을 고릅니다. 70분, 25분, 35분은 그 아래에 있습니다. 잘못 골랐으면 수업 화면의 “더보기”에서 바꿉니다.',
         '무선 마이크를 차고 평소처럼 수업합니다. ' + (app ? '화면을 꺼도 녹음이 이어집니다.' : '폰은 화면을 켠 채 둡니다.'),
-        '소리 막대가 움직이는지 가끔 봅니다. 주황색 글이 보이면 적힌 대로 하세요.',
+        '“녹음 중” 아래의 소리 막대가 움직이는지 가끔 봅니다. 녹음이 멈추면 화면 전체가 주황색으로 바뀝니다. 화면을 누르면 이어집니다.',
         midOn() ? '“지금까지 알아들은 운동”에 방금 한 운동이 없으면 이름을 한 번 더 말합니다.' : '',
         '시간이 끝나거나 “수업 종료”를 누르면 AI가 30초~2분 동안 정리합니다. AI 정리 칸에 나가도 된다고 적혀 있으면 화면을 끄거나 다른 앱을 써도 끝까지 됩니다.',
         '“확인할 운동”마다 “맞음”이나 “아님”을 누릅니다. 이름이나 숫자가 다르면 “고치기”를 누릅니다. 맞음으로 확인한 운동만 회원에게 나갑니다.',
         '글을 읽고 필요하면 고친 뒤 “일지 확정”을 누릅니다.',
         '운동일지 주소는 처음 한 번만 “회원에게 보내기”로 보냅니다. 그 뒤로는 확정할 때마다 그 주소에 올라갑니다.'], true) +
-      sec('ai', 'AI가 찾은 운동 확인', ['“근거”에 적힌 말이 수업 내용과 맞는지 봅니다. 전부 맞으면 “모두 맞음”을 누릅니다.',
+      sec('ai', 'AI가 찾은 운동 확인', ['카드의 숫자와, 따옴표 안에 적힌 수업 중의 말을 봅니다. 전부 맞으면 “모두 맞음”을 누릅니다.',
         '다르면 “고치기”를 누르고 맞는 운동을 말합니다. 예: “누워서 하는 밴드 골반 내회전, 15개 2세트”',
         '잘못 말했으면 “12개, 아니 15개”처럼 이어서 말합니다. 바뀔 내용을 보고 “고치고 맞음”을 누릅니다.',
         '“아님”으로 지운 운동은 다시 정리해도 나오지 않습니다.',
@@ -1775,7 +1775,7 @@
       sec('rec', '녹음이 잘 되게 하려면', (app ? ['이 앱의 마이크와 알림을 허용합니다. 꺼진 것은 설정의 “설치형 앱” 줄에서 켭니다.',
         '수업을 시작한 뒤에는 화면을 꺼도 녹음이 이어집니다.',
         '통화 중이거나 다른 앱이 마이크를 쓰는 동안에는 멈춥니다. 멈춘 시간은 “녹음 공백”으로 나옵니다.'] : ['갤럭시는 크롬, 아이폰은 사파리로 엽니다. 카카오톡 안에서는 녹음이 안 될 수 있습니다.',
-        '수업 중에는 화면을 켜 둡니다. 어둡게 하려면 녹음 칸의 “화면 어둡게”를 누릅니다.',
+        '수업 중에는 화면을 켜 둡니다. 어둡게 하려면 “화면 어둡게”를 누릅니다.',
         '화면을 끄거나 다른 앱으로 넘어가면 녹음이 이어질 때도 있지만 끊길 수 있습니다.',
         '전화가 오면 그동안 멈춥니다. 수업 전에 방해금지 모드를 켜 두면 줄일 수 있습니다.',
         '멈춘 시간은 “녹음 공백”으로 나옵니다.',
@@ -1783,7 +1783,8 @@
         '녹음이 안 된 수업은 “말로 정리하기”로 채웁니다.',
         '하루에 받아쓰기 ' + esc(use.sttCap != null ? use.sttCap : '-') + '회, AI 정리 ' + esc(use.aiCap != null ? use.aiCap : '-') + '회까지 씁니다. 받아쓰기를 다 쓰면 다음 날 이어서 합니다.'])) +
       sec('mic', '무선 마이크', ['수신기를 폰에 꽂고 수업을 시작합니다. 수업 화면의 “마이크” 줄에 그 이름이 나오면 됩니다.',
-        '다른 이름이 나오면 설정 → 마이크 → “고르기·시험”에서 고릅니다. 목록에 없으면 폰 마이크로 녹음됩니다.',
+        '다른 이름이 나오면 그 줄을 펴고 “마이크 바꾸기”를 누릅니다. 오늘만 폰 마이크로 하려면 거기서 폰 마이크를 고릅니다.',
+        '수업 전에는 설정 → 마이크 → “고르기·시험”에서 고릅니다. 목록에 없으면 폰 마이크로 녹음됩니다.',
         '처음 쓰는 마이크는 “녹음 품질 점검(8초)”으로 소리와 받아쓴 글을 봅니다.',
         '“소리가 너무 커서 깨집니다”가 뜨면 마이크를 입에서 조금 떼어 답니다.',
         '“소리가 들어오지 않습니다”가 뜨면 송신기 전원, 음소거, 수신기를 봅니다.',
@@ -1796,7 +1797,7 @@
         '말 대신 글자로 쳐도 됩니다.',
         '확정한 일지는 “일지 다시 고치기”로 열어 고칩니다. 차감은 그대로입니다.']) +
       sec('cnt', '수업 횟수', ['회원을 추가할 때 전체 횟수와 이미 진행한 횟수를 적습니다.', '재등록하면 회원 화면에서 “등록 추가”를 누릅니다.',
-        '틀린 횟수는 “횟수 고치기”, 잘못 차감한 수업은 “확인 취소(차감 되돌리기)”로 고칩니다. 고친 기록은 남습니다.'].concat(!NG.Cnt.ready() ? [] : NG.Cnt.admin() ?
+        '틀린 횟수는 “횟수 고치기”, 잘못 차감한 수업은 “확인 취소(차감 되돌리기)”로 고칩니다. 고친 기록은 회원 화면 아래의 “횟수 내역”에 남습니다.'].concat(!NG.Cnt.ready() ? [] : NG.Cnt.admin() ?
         ['요청은 오늘 화면과 설정 → “횟수 관리 열기”에 나옵니다. 승인하면 그 선생님이 앱을 열 때 바뀝니다.', app ? '' : '“요청 알림”을 켜 두면 앱을 닫아 두어도 알림이 옵니다. 아이폰은 홈 화면에 추가한 앱에서 켭니다.', '여러 건은 “모두 승인”으로 한꺼번에 답합니다.'] :
         ['횟수를 고치려면 대표님 승인이 필요합니다. 승인되면 이 폰에서 저절로 바뀝니다.', '잘못 보낸 요청은 회원 화면의 “요청 거두기”로 거둡니다.'],
         crm ? ['CRM 회원번호를 넣은 회원은 차감과 차감 취소를 CRM에도 보내고, 등록 횟수를 CRM에 맞춥니다.'] : [])) +
@@ -1804,6 +1805,7 @@
         '그만둔 회원은 회원 화면 맨 아래 “만료회원으로 옮기기”로 치웁니다. 기록은 남습니다.'].concat(NG.Auth.isAdmin() ?
         ['회원을 지우려면 그 회원을 열고 맨 아래 “회원 삭제”를 누릅니다. 이 단추는 대표님 계정에만 있습니다.', '다른 선생님의 회원은 그 선생님 폰에서 대표님 계정으로 로그인해 지웁니다.'] :
         ['회원 삭제는 대표님 계정에서만 됩니다. 회원이 지워 달라고 하면 대표님에게 알려 주세요.'])) +
+      sec('care', '주의사항과 동의', ['회원 화면의 “수정”에서 주의사항을 적습니다. 회원 화면과 수업 화면에 늘 보입니다.', 'AI는 건강 관련 내용 기록에 동의한 회원의 주의사항만, 다음 수업 계획을 만들 때 참고합니다.', '동의를 거두려면 회원 화면 아래의 “동의”를 펴고 “동의 철회”를 누릅니다.']) +
       sec('conf', '수업 확인 방식', [['자동 확인', '동의서에 서명한 회원의 녹음한 수업은 끝나면 저절로 기록합니다. 받아쓴 글이 없으면 하지 않습니다.'], ['회원 직접 서명', '검토 화면에서 회원이 화면에 서명합니다.'],
         ['종이 서명', '종이에 서명을 받고 “종이 서명으로 기록”을 누릅니다. 동의하지 않은 회원은 이 방식으로 합니다.'], ['트레이너 확인', '서명 없이 트레이너가 확인합니다.']].map(function (x) { return '<b>' + x[0] + ':</b> ' + x[1]; })) +
       sec('ib', '인바디 자동 받기', ['지점 공용 PC에서 잰 인바디가 저절로 들어옵니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 번호가 같은 회원에게 들어갑니다.',
@@ -1811,7 +1813,7 @@
         '정하지 못한 것은 오늘 화면의 인바디 대기함에서 “회원 고르기”로 고릅니다.', '저절로 들어온 기록을 지우면 다시 들어오지 않습니다.', '처음 한 번은 설정 → 인바디 자동 받기에 연결 코드(NGIB1. 로 시작)를 넣습니다. 한 폰에서만 하면 됩니다.']) +
       sec('ex', '운동 이름과 종목 기록', ['목록에 없는 운동은 “운동 추가”에서 이름을 적고 “직접 추가”를 누릅니다. 일지를 확정하면 앱이 기억합니다.',
         wordsOn() ? '그 이름은 다른 선생님 폰에도 들어갑니다. 회원 이름과 어느 회원의 수업인지는 보내지 않습니다.' : '',
-        '“종목별 기록”에서 종목을 누르면 그래프와 최고 기록이 나옵니다.', '이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 바꿀 수 있습니다.',
+        '“종목별 기록”에서 종목을 누르면 그래프와 최고 기록이 나옵니다. 주황색 점이 최고 기록을 새로 세운 날입니다.', '이름이 틀렸으면 “이름 수정”으로 고칩니다. 지난 기록까지 바꿀 수 있습니다.',
         '지난 계획은 일지에 저절로 들어가지 않습니다. “지난번에 세운 계획 보기”에서 “넣기”를 누릅니다.']) +
       (app ? sec('move', '쓰던 앱의 자료 옮기기', ['쓰던 앱의 설정에서 “백업 파일 내보내기”를 누릅니다.', '이 앱의 설정 → 자료의 “가져오기·합치기·그 밖”에서 “백업 파일 가져오기”를 누르고 그 파일을 고릅니다.', '그 뒤로는 이 앱에서만 씁니다.',
         '며칠 뒤 예전 아이콘과 폰의 “다운로드”에 남은 백업 파일을 지웁니다. 서명과 회원 자료가 들어 있습니다.'])

@@ -43,7 +43,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   step('AI 계획의 운동을 모두 빼도 확정 창은 한 번만 뜨고, 화면의 계획이 바로 바뀐다');
   await open('drop'); eq(await plan(), ['랫풀다운/3/12/32.5'], '(AI 계획)'); await page.locator('#ai-card [data-act="susDrop"]').first().click(); await t.sleep(300); eq(await plan(), ['스쿼트/3/12/25'], '확인이 필요한 항목에서 지우면 계획에서도 바로 빠진다');
   await fin(); eq([await through('drop', ['finLateOk']), await st('drop'), await np('drop')], [[], 'done', ['스쿼트 25kg × 12회 × 3세트']], '보인 계획이 창 없이 나간다');
-  await open('dropone'); await page.locator('#ai-card [data-act="susDrop"]').first().click(); await t.sleep(300); eq([await plan(), /직접 고친 오늘 잘한 점에 랫풀다운 이야기가 남아 있습니다/.test(await toast())], [['스쿼트/3/12/22'], true], '일부만 빠져도 바로 보이고, 직접 쓴 글에 남은 이야기는 알려 준다');
+  await open('dropone'); await page.locator('#ai-card [data-act="susDrop"]').first().click(); await t.sleep(300); eq([await plan(), /직접 고친 잘한 점에 랫풀다운 이야기가 남아 있습니다/.test(await toast())], [['스쿼트/3/12/22'], true], '일부만 빠져도 바로 보이고, 직접 쓴 글에 남은 이야기는 알려 준다');
   await open('noagain'); t.script.plan = [{ json: D.PLAN, delay: 2500 }]; await t.act('planAi').click(); await t.sleep(300); await t.answer('랫풀다운', 'aiNo'); await t.sleep(300); eq(await plan(), ['스쿼트/3/12/25'], '계획을 다시 짜는 동안에도 뺀 운동은 바로 빠진다');
   await fin(); eq([await through('noagain', ['finNoPlan', 'finLateOk']), await st('noagain'), await np('noagain')], [['다음 수업 계획을 아직 만드는 중입니다'], 'done', ['스쿼트 25kg × 12회 × 3세트']], '지금 확정을 누르면 보인 계획이 나간다');
   await open('window'); t.script.plan = [{ json: D.PLAN, delay: 2500 }]; await t.act('planAi').click(); await t.sleep(300); await fin();
@@ -60,7 +60,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   // 확정 창에서 빼고 확정을 고를 때: 화면에는 AI가 쓴 문장이 있었으므로, 대신 나갈 글을 창에서 미리 보여 준다
   const less = () => page.evaluate(() => { const l = document.querySelector('#sheet-root #gate-less'); return l ? l.previousElementSibling.textContent + ' / ' + l.textContent.replace(/\s+/g, ' ').trim() : ''; });
   await open('state2'); eq(await field('cond'), '랫풀다운을 할 때 어깨가 뻐근하다고 했습니다.', '(화면의 회원 상태)'); await fin(); await t.sheet(/운동 1개를 아직 확인하지 않았습니다/);
-  eq(await less(), '빼고 확정하면 회원 상태는 이렇게 나갑니다. / 회원 상태컨디션 보통. 오른쪽 어깨 뻐근함', '창에서 미리 보여 준다'); await tap('finDrop'); eq([await st('state2'), (await t.payload('state2')).cd], ['done', '컨디션 보통. 오른쪽 어깨 뻐근함'], '보여 준 대로 나간다');
+  eq(await less(), '빼고 확정하면 몸 상태는 이렇게 나갑니다. / 몸 상태컨디션 보통. 오른쪽 어깨 뻐근함', '창에서 미리 보여 준다'); await tap('finDrop'); eq([await st('state2'), (await t.payload('state2')).cd], ['done', '컨디션 보통. 오른쪽 어깨 뻐근함'], '보여 준 대로 나간다');
   await open('state3'); await fin(); await t.sheet(/운동 1개를 아직 확인하지 않았습니다/); eq(await less(), '', '빼도 회원 상태가 그대로이면 따로 적지 않는다'); await tap('finDrop'); eq((await t.payload('state3')).cd, '컨디션이 좋았습니다.', '(그대로 나간다)');
   await open('num'); await page.locator('#entries [data-inp="setw"]').first().fill('30'); await page.evaluate(() => document.activeElement.blur()); await t.sleep(300); eq(await field('cond'), '컨디션 보통.', '숫자를 고쳐 문장이 빠져도 칸에 바로 보인다'); await fin(); eq((await t.payload('num')).cd, '컨디션 보통.', '나간 회원 상태');
 

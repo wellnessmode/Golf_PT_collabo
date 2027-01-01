@@ -97,7 +97,7 @@ require('./lib').flow('y-answers', '고른 답은 그대로 남는다 · 창 뒤
   eq((await plan()).map((x) => x.split('/')[1]), ['1', '12'], '보이는 수'); await fin(); eq((await kept('sets')).map((x) => x.split('/').slice(1).join('/')), ['1/12/25', '12/40/'], '저장한 수');
 
   step('운동이 없는 일지: 함께 나갈 것을 빠짐없이 적는다');
-  await open('blank'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); { const p = await sheet(); ok(['숙제', '오늘 잘한 점', '회원 상태'].every((x) => p.indexOf(x) >= 0) && !/수업 시간만/.test(p), '숙제·잘한 점·상태도 나간다고 적는다', p); } await t.closeSheet();
+  await open('blank'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); { const p = await sheet(); ok(['숙제', '잘한 점', '몸 상태'].every((x) => p.indexOf(x) >= 0) && !/수업 시간만/.test(p), '숙제·잘한 점·상태도 나간다고 적는다', p); } await t.closeSheet();
 
   step('초점만 있는 계획은 회원 화면에도 보인다');
   await open('focus'); await t.act('pdel').click(); await t.sleep(300); await page.fill('#plan-edit [data-inp="pfocus"]', '어깨 풀고 등 운동'); await fin(); eq(await st('focus'), 'done', '확정');

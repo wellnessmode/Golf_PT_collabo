@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /* ZL) 앞 엔진(Microsoft MAI)을 잔액이나 열쇠 때문에 쓰지 못할 때. 글은 예비 엔진으로 그대로 들어오고, 설정의 연결 상태 카드에 한 줄로 적는다.
- * 알림 줄: 대표 계정에는 할 일(충전·열쇠)을, 다른 선생님에게는 "대표에게 알려 주세요"라고 말한다. 잔액은 하루 한 번, 열쇠는 한 번.
+ * 알림 줄: 대표 계정에는 할 일(충전·열쇠)을, 다른 선생님에게는 "대표님에게 알려 주세요"라고 말한다. 잔액은 하루 한 번, 열쇠는 한 번.
  * 녹음하지 않는 대표의 폰도 서버에서 듣고 알린다. 한 폰에서 다시 받아쓰면 다른 폰에서도 지워진다. 로그인이 풀린 폰에는 그 폰에서 말한다(돈이 드는 엔진은 로그인한 앱만 쓴다).
  * 마이크 점검은 수업에서 실제로 쓰는 차례로 받아쓴다. 예비 엔진의 한도까지 찼으면 받아쓰기 카드가 앞 엔진의 까닭부터 말한다. */
 'use strict';
 const D = require('./data');
 const MAI = 'microsoft/mai-transcribe-2.5', L3 = 'whisper-large-v3', SAID = '오늘은 하체부터 할게요 스쿼트 이십 킬로로 열 번씩 네 세트 갑니다';
-const LOW = '받아쓰기 잔액이 없어 예비 엔진(Groq)으로 받아쓰고 있습니다. OpenRouter 를 충전하세요.', KEY = 'OpenRouter 열쇠가 맞지 않아 예비 엔진(Groq)으로 받아쓰고 있습니다. 서버의 OPENROUTER_API_KEY 값을 확인하세요.', ASK = '받아쓰기 잔액이 없어 예비 엔진(Groq)으로 받아쓰고 있습니다. 대표에게 알려 주세요.', OUT = '로그인이 풀려 예비 엔진(Groq)으로 받아쓰고 있습니다. 로그아웃했다가 다시 로그인하세요.';
+const LOW = '받아쓰기 잔액이 없어 예비 엔진(Groq)으로 받아쓰고 있습니다. OpenRouter 를 충전하세요.', KEY = 'OpenRouter 열쇠가 맞지 않아 예비 엔진(Groq)으로 받아쓰고 있습니다. 서버의 OPENROUTER_API_KEY 값을 확인하세요.', ASK = '받아쓰기 잔액이 없어 예비 엔진(Groq)으로 받아쓰고 있습니다. 대표님에게 알려 주세요.', OUT = '로그인이 풀려 예비 엔진(Groq)으로 받아쓰고 있습니다. 로그아웃했다가 다시 로그인하세요.';
 
 require('./lib').flow('zl-balance', '받아쓰기 잔액 없음 · 틀린 열쇠 · 녹음하지 않는 대표의 폰도 안다', { mode: 'groq' }, async (t) => {
   const { page, ok, eq, step } = t;
@@ -54,7 +54,7 @@ require('./lib').flow('zl-balance', '받아쓰기 잔액 없음 · 틀린 열쇠
   // 예비 엔진의 한도까지 찼다: 기다리면 되는 줄 알지 않게 잔액 이야기를 먼저
   t.okNet.push(['/stt', 503]); t.script.stt = [{ status: 503, body: { error: 'stt-upstream-busy', retry: 6, lim: 'ASPH:7200' } }]; const s2 = await t.startLesson('m_a'); await t.segAge(2200); await t.endLesson();
   await t.until(() => page.evaluate(() => /^받아쓰기 잔액이 없습니다/.test(window.NG.S.sttErr || '')), 15000, '받아쓰기 오류'); const err = await page.evaluate(() => window.NG.S.sttErr);
-  ok(/^받아쓰기 잔액이 없습니다\. 대표에게 알려 주세요\. .*예비 업체의 한도.*한도가 다시 차는 대로 받아씁니다\.$/.test(err), '받아쓰기 오류의 글', err);
+  ok(/^받아쓰기 잔액이 없습니다\. 대표님에게 알려 주세요\. .*예비 업체의 한도.*한도가 다시 차는 대로 받아씁니다\.$/.test(err), '받아쓰기 오류의 글', err);
 
   step('녹음하지 않는 대표의 폰: 서버에서 듣고 알린다. 다른 폰에서 다시 받아쓰면 지운다');
   const boss = () => page.evaluate((a) => { localStorage.setItem('ngpt_auth', JSON.stringify({ u: a.u, token: a.tok.token, exp: a.tok.exp, at: Date.now() })); localStorage.removeItem('ngpt_stt'); sessionStorage.removeItem('ngpt_caps'); }, { u: t.server.admin, tok: t.server.issue(t.server.admin) });

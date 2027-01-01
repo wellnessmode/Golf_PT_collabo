@@ -89,6 +89,7 @@
 
   // ---------- 아래에서 올라오는 창 ----------
   var sheetOpen = null;
+  // opt: full 화면을 거의 채운다 · lock 답을 골라야 닫힌다 · cls 창에 붙일 모양
   function openSheet(name, title, body, foot, opt) {
     opt = opt || {}; ui.fix = null; dimOff();
     if (sheetOpen === 'recap') recapKeep();   // clipEnd 보다 먼저: 말하던 녹음을 버리지 않고 받아쓰기로 넘긴다
@@ -98,7 +99,7 @@
     if (sheetOpen === 'cam' && name !== 'cam' && NG.Media && !(ui.cam && ui.cam.busy)) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }   // 자동 종료 안내가 카메라 창을 대신하면 카메라를 끈다(찍는 중이면 다 찍은 뒤 camShoot 이 끈다)
     sheetOpen = name;
     $('sheet-root').innerHTML = '<div class="sheet-bg"' + (opt.lock ? '' : ' data-act="sheetClose"') + '></div>' +
-      '<div class="sheet' + (opt.full ? ' full' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
+      '<div class="sheet' + (opt.full ? ' full' : '') + (opt.cls ? ' ' + opt.cls : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
       '<div class="sheet-h"><h2>' + esc(title) + '</h2>' + (opt.lock ? '' : '<button class="link" data-act="sheetClose">닫기</button>') + '</div>' +
       '<div class="sheet-b" id="sheet-b">' + body + '</div>' + (foot ? '<div class="sheet-f">' + foot + '</div>' : '') + '</div>';
     document.body.classList.add('has-sheet');
@@ -138,12 +139,15 @@
     if (ui.finO) { ui.finO = null; setTimeout(autoSweep, 50); }   // 확정을 그만두었으면 미뤄 둔 자동 확인을 다시 본다
   }
   A.sheetClose = function () { closeSheet(); };
-  // text 가 목록이면 한 줄에 하나씩 적는다(빈 것은 뺀다). 그때 "!"로 시작하는 줄은 사라지거나 되돌릴 수 없는 일이고, 줄을 바꾼 뒤의 글은 그러지 않게 하는 길이다
-  function confirmSheet(title, text, okLabel, onOk, danger) {
-    var line = function (c, x) { x = x.split('\n'); return '<p class="' + c + '">' + esc(x[0]) + (x[1] ? ' <span>' + esc(x[1]) + '</span>' : '') + '</p>'; };
-    openSheet('confirm', title, Array.isArray(text) ? text.filter(Boolean).map(function (x) { return x.charAt(0) === '!' ? line('no-undo', x.slice(1)) : line('sub', x); }).join('') : '<p class="sub">' + esc(text) + '</p>', '<button class="btn ghost" data-act="sheetClose">취소</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-act="confirmOk">' + esc(okLabel) + '</button>');
+  // text 가 목록이면 한 줄에 하나씩 적는다(빈 것은 뺀다). 그때 "!"로 시작하는 줄은 사라지거나 되돌릴 수 없는 일이고, 줄을 바꾼 뒤의 글은 그러지 않게 하는 길이다.
+  // no 는 왼쪽 단추의 이름이다: “취소 | 수업 취소”처럼 어느 쪽이 지우는 것인지 헷갈릴 때 적는다
+  function confirmSheet(title, text, okLabel, onOk, danger, no) {
+    var line = function (c, x) { x = x.split('\n'); return '<p class="' + c + '">' + glue(x[0]) + (x[1] ? ' <span class="how">' + glue(x[1]) + '</span>' : '') + '</p>'; };
+    openSheet('confirm', title, [].concat(text).filter(Boolean).map(function (x) { return x.charAt(0) === '!' ? line('no-undo', x.slice(1)) : line('sub', x); }).join(''), '<button class="btn ghost" data-act="sheetClose">' + esc(no || '취소') + '</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-act="confirmOk">' + esc(okLabel) + '</button>');
     ui.onOk = onOk;
   }
+  // 가운뎃점으로 이은 말(사진·영상)과 괄호 속(사진 2장)은 줄 끝에서 갈라지지 않게 묶고, 줄은 문장 사이에서 먼저 바뀌게 한다
+  function glue(t) { return V.sen(t.split(/([^\s(]{1,8}·[^\s(]{1,8}|\([^()]{1,16}\))/).map(function (x, i) { return i % 2 ? '<span class="nm">' + esc(x) + '</span>' : esc(x); }).join('')); }
   A.confirmOk = function () { var f = ui.onOk; closeSheet(); if (f) return f(); };
 
   // ---------- 화면 전환 ----------
@@ -786,7 +790,7 @@
   };
   A.inbodyDel = function (el) {
     var rid = el.getAttribute('data-rid');
-    confirmSheet('인바디 기록 삭제', '이 측정 기록을 지웁니다. 되돌릴 수 없습니다.', '삭제', function () {   // 인바디 PC 에서 저절로 들어온 것은 지우면 다시 들어오지 않는다
+    confirmSheet('인바디 기록 삭제', ['!되돌릴 수 없습니다.', '이 측정 기록을 지웁니다.'], '삭제', function () {   // 인바디 PC 에서 저절로 들어온 것은 지우면 다시 들어오지 않는다
       S.inbody.forEach(function (r) { if (r.id === rid && NG.IB) NG.IB.forget(r); });
       S.inbody = S.inbody.filter(function (r) { return r.id !== rid; });
       DB.del('inbody', rid).catch(function () { });
@@ -981,7 +985,7 @@
   // 철회한 뒤에 남아 있는 사진·영상을 회원이 지워 달라고 할 때
   A.shotsDel = function (el) {
     var m = M.member(el.getAttribute('data-id')); if (!m) return;
-    confirmSheet('사진·영상 지우기', m.name + ' 회원의 사진·영상 ' + NG.Live.shots(m.id) + '개를 저장 서버와 이 앱에서 지웁니다. 되돌릴 수 없습니다.', '지우기', function () { NG.Live.cutShots(m.id); deleted(); render(true); }, true);
+    confirmSheet('사진·영상 지우기', ['!되돌릴 수 없습니다.', m.name + ' 회원의 사진·영상 ' + NG.Live.shots(m.id) + '개를 저장 서버와 이 앱에서 지웁니다.'], '지우기', function () { NG.Live.cutShots(m.id); deleted(); render(true); }, true);
   };
   // 이 회원의 녹음 가운데 아직 글이 되지 않은 것을 모두 지운다. 녹음 중이면 먼저 멈추고, 멈추면서 나오는 마지막 구간도 보내지 않는다.
   async function dropVoice(mid) {
@@ -2306,16 +2310,14 @@
   A.autoToggle = function () { var s = M.live(); if (!s) return; s.autoEnd = s.autoEnd === false; ui.auto = null; M.putSession(s); closeSheet(); toast(s.autoEnd ? '자동 종료를 켰습니다.' : '자동 종료를 껐습니다.'); render(true); };
   A.cancelLesson = function () {
     var s = M.live(); if (!s) return;
-    openSheet('confirm', '수업 취소', '<p class="sub">이 수업의 기록과 녹음을 지웁니다. <span class="nb">되돌릴 수 없습니다.</span> <span class="nb">횟수는 차감되지 않습니다.</span></p>',
-      '<button class="btn" data-act="sheetClose">계속 수업</button><button class="btn danger" data-act="confirmOk">수업 취소</button>');   // “취소 | 수업 취소”는 어느 쪽이 지우는 것인지 헷갈린다
-    ui.onOk = async function () {
+    confirmSheet('수업 취소', ['!되돌릴 수 없습니다.', '이 수업의 기록과 녹음을 지웁니다. 횟수는 차감되지 않습니다.'], '수업 취소', async function () {
       ui.finishing = true;
       await stopRec(null);
       ui.recSid = null; ui.auto = null; dropQueue(s.id);
       await M.deleteSession(s.id);
       ui.finishing = false; syncWake(false);
       toast('수업을 취소했습니다.'); go('#/');
-    };
+    }, true, '계속 수업');
   };
   A.endLesson = function () {
     var s = M.live(); if (!s) return;
@@ -3274,7 +3276,7 @@
       var k = [s.id, e.id, label, t].join('|'); if (!told[k]) { told[k] = 1; fresh = true; }
       if (l.indexOf(label) < 0) l.push(label);
     }
-    [['summary', '요약'], ['high', '오늘 잘한 점'], ['coaching', '코칭 포인트'], ['cond', '회원 상태'], ['homework', '숙제']].forEach(function (f) { if (ed[f[0]]) see(String(s[f[0]] || ''), f[1], '', f[0] === 'homework'); });
+    SEE_F.forEach(function (f) { if (ed[f[0]]) see(String(s[f[0]] || ''), f[1], '', f[0] === 'homework'); });
     (s.entries || []).forEach(function (x) {
       var f = entryFb(x), me = x === e ? e.name : '';
       see(String(x.note || ''), x.name + ' 메모', me);
@@ -3479,16 +3481,9 @@
       if (!tellLeft(s, e.name)) toast(e.name + ' 운동을 뺐습니다.', '', 3000);
     }
     if (!shotsText(e)) return drop();
-    askSheet('찍은 사진·영상도 지웁니다', e.name + '에 찍은 ' + shotsText(e) + '도 함께 지웁니다. 되살릴 수 없습니다. 다른 운동이면 취소하고 이름을 고치세요.', '빼고 지우기', function () { drop(); if (el.then) el.then(); }, true);
+    confirmSheet('찍은 사진·영상도 지웁니다', ['!되돌릴 수 없습니다.', e.name + '에 찍은 ' + shotsText(e) + '도 함께 지웁니다.', '다른 운동이면 취소하고 이름을 고치세요.'], '빼고 지우기', function () { drop(); if (el.then) el.then(); }, true);
   };
   var CUT_TOO = ' 빼면 이 운동의 <span class="nm">사진·영상도</span> 지웁니다.';
-  // 검토 화면에서 되묻는 창. 가운뎃점으로 이은 말(사진·영상)과 괄호 속(사진 2장)은 줄 끝에서 갈라지지 않게 묶고, no 는 왼쪽 단추의 이름이다
-  function askSheet(title, text, okLabel, onOk, danger, no) {
-    confirmSheet(title, text, okLabel, onOk, danger);
-    var r = $('sheet-root'), p = r.querySelector('.sheet-b .sub'), b = r.querySelector('.sheet-f [data-act="sheetClose"]');
-    if (p) p.innerHTML = p.textContent.split(/([^\s(]{1,8}·[^\s(]{1,8}|\([^()]{1,16}\))/).map(function (x, i) { return i % 2 ? '<span class="nm">' + esc(x) + '</span>' : esc(x); }).join('');
-    if (no && b) b.textContent = no;
-  }
   // "사진 2장과 영상 1개". 없으면 ''
   function shotsText(e) {
     var v = 0, p = 0; (e.media || []).forEach(function (x) { if (x && x.k) { if (x.t === 'v') v++; else p++; } });
@@ -3607,7 +3602,7 @@
   };
   A.delEntry = function (el) {
     var s = curSession(), id = el.getAttribute('data-e'), e = s && entryOf(s, id); if (!e) { goneCard(); return; }
-    askSheet('운동 삭제', e.name + ' 기록을 이 수업에서 뺍니다.' + (shotsText(e) ? ' 사진·영상도 지웁니다(' + shotsText(e) + '). 되살릴 수 없습니다.' : ''), '삭제', function () {
+    confirmSheet('운동 삭제', [shotsText(e) ? '!되돌릴 수 없습니다.' : '', e.name + ' 기록을 이 수업에서 뺍니다.' + (shotsText(e) ? ' 사진·영상도 지웁니다(' + shotsText(e) + ').' : '')], '삭제', function () {
       s.entries = s.entries.filter(function (x) { return x.id !== id; });
       cutShots(s, [e]);
       if (s.status === 'live') { M.putSession(s); refreshEntries(s); return; }
@@ -3621,7 +3616,7 @@
   // s = 그 운동들(names)을 뺀 뒤의 수업. 그 이야기가 남아 있는 직접 고친 칸의 이름들
   function leftIn(s, names) {
     var says = teller((s.entries || []).map(function (x) { return x.name; }), names), ed = s.edited || {}, p = s.next || {}, l = [];
-    [['summary', '요약'], ['high', '오늘 잘한 점'], ['coaching', '코칭 포인트'], ['cond', '회원 상태'], ['homework', '숙제']].forEach(function (f) { if (ed[f[0]] && says(String(s[f[0]] || ''))) l.push(f[1]); });
+    SEE_F.forEach(function (f) { if (ed[f[0]] && says(String(s[f[0]] || ''))) l.push(f[1]); });
     if ((s.entries || []).some(function (x) { var f = entryFb(x); return says(String(x.note || '')) || (x.fbEd && [f.w, f.f].concat(f.c).some(says)); })) l.push('다른 운동의 메모·피드백');
     if ((ed.next && (p.items || []).some(function (it) { return says(it.name) || says(it.note); })) || ((ed.next || ed.focus) && says(p.focus))) l.push('다음 수업 계획');
     return l;
@@ -3732,7 +3727,7 @@
   }, true);
   A.mediaDel = function (el) {
     var s = curSession(), e = s && entryOf(s, el.getAttribute('data-e')), k = el.getAttribute('data-k'); if (!e || !k) return;
-    confirmSheet('사진·영상 삭제', '이 사진·영상을 지웁니다. 회원 운동일지에서도 빠집니다. 되돌릴\u00a0수\u00a0없습니다.', '삭제', function () {
+    confirmSheet('사진·영상 삭제', ['!되돌릴 수 없습니다.', '이 사진·영상을 지웁니다. 회원 운동일지에서도 빠집니다.'], '삭제', function () {
       NG.Live.cutMedia(s, k); M.putSession(s); refreshEntries(s);
       if (s.status === 'done' || s.reopened) NG.Live.mark(s.memberId);   // 다시 고치는 중이어도 회원에게 보이는 내용에서 뺀다
       return NG.Live.trash([k]);
@@ -3763,7 +3758,7 @@
   A.delMemo = function (el) {
     var s = curSession(), x = s && s.memos && s.memos[+el.getAttribute('data-i')]; if (!x) return;
     var t = String(x.text || '');
-    confirmSheet('메모 삭제', '“' + (t.length > 40 ? t.slice(0, 40).replace(/\s\S*$/, '') + '…' : t) + '” 메모를 지웁니다. 되돌릴\u00a0수\u00a0없습니다.', '삭제', function () {
+    confirmSheet('메모 삭제', ['!되돌릴 수 없습니다.', '“' + (t.length > 40 ? t.slice(0, 40).replace(/\s\S*$/, '') + '…' : t) + '” 메모를 지웁니다.'], '삭제', function () {
       s.memos = s.memos.filter(function (y) { return y !== x; }); M.putSession(s);
       if (cur.name === 'lesson') { var b = $('memos'); if (b) b.innerHTML = V.memosHtml(s); } else render(true);
     }, true);
@@ -4203,7 +4198,7 @@
   };
   A.unconfirm = function () {
     var s = curSession(); if (!s || !s.confirm) return;
-    askSheet('확인 취소', '수업 확인 기록을 지우고 차감한 1회를 되돌립니다.', '확인 취소', function () { cntBack(s, '확인 취소', function () { M.unconfirm(s); }); toast('확인을 취소하고 1회를 되돌렸습니다.'); render(true); }, true, '그대로 두기');
+    confirmSheet('확인 취소', '수업 확인 기록을 지우고 차감한 1회를 되돌립니다.', '확인 취소', function () { cntBack(s, '확인 취소', function () { M.unconfirm(s); }); toast('확인을 취소하고 1회를 되돌렸습니다.'); render(true); }, true, '그대로 두기');
   };
   // 차감을 되돌리는 일(go)을 하고, 되돌린 것이 있으면 적는다(횟수 승인: count.js)
   function cntBack(s, what, go) {
@@ -4294,12 +4289,12 @@
       hot = need.filter(function (e) { return missNum(e) || V.guess(e) || dupOn(e) || !(e.ai && e.ai.q); }).length;   // 아래 목록에서 주황 글이 붙는 줄
     o.seen = {}; o.list = U.clone(need); o.had = nameSet(s); need.forEach(function (e) { o.seen[e.id] = needSig(e); });
     // 빼면 그 운동을 말하던 회원 상태 문장이 빠지고 수업 때 적은 컨디션·통증이 대신 들어가는 경우: 화면에 없던 글이므로 여기서 보여 준다
-    var fc = finShape(U.clone(s)), cd = String(fc.cond || ''), less = newSays(s.cond, cd) ? [['회원 상태', cd]] : [];
+    var fc = finShape(U.clone(s)), cd = String(fc.cond || ''), less = newSays(s.cond, cd) ? [['몸 상태', cd]] : [];
     // 카드까지 굴려 보지 않아 화면에 나온 적 없는 피드백: 모두 맞음으로 확정하면 함께 나가므로 여기서 보여 준다
     var hid = only ? [] : V.fbUnseen(need.filter(function (e) { return !askOne(e); })).map(function (e) { return [e.name + ' 피드백', fbText(e)]; });
     openSheet('needgate', '음성에서 찾은 운동 ' + need.length + '개를 아직 확인하지 않았습니다', '<div class="gate two"><p class="sub">' + (o.fresh ? '묻는 사이에 새로 찾은 운동이 있습니다. ' : '') +
       [only ? '' : '맞음을 누른 운동만 회원에게 나갑니다.'].concat(!!miss + !!ng + !!dp > 1 ? '주황 글이 있는 운동 ' + hot + '개는 카드에서 하나씩 보고 맞음을 눌러 주세요.' : [miss ? missText(miss, need) : '', ng ? '이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.' : '', dp ? dupText(dp) : '']).filter(Boolean).join(' ') +
-      (need.some(function (e) { return (e.media || []).length; }) ? CUT_TOO : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { hot: w }) : e; }), true) + moreHtml(hid, '모두 맞음으로 확정하면 아래 글도 회원에게 나갑니다.', 'gate-fb') + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
+      (need.some(function (e) { return (e.media || []).length; }) ? CUT_TOO : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { hot: w }) : e; }), true) + moreHtml(hid, '모두 맞음으로 확정하면 아래 글도 회원에게 나갑니다.', 'gate-fb') + moreHtml(less, '빼고 확정하면 몸 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + (old ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="finOkAll">모두 맞음으로 확정</button>' : only ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button>'
         : '<button class="btn primary" data-act="finOkAll">모두 맞음으로 확정</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="needBack">돌아가서 확인</button>') + '</div></div>');
   }
@@ -4366,7 +4361,7 @@
   // 일지 확정을 누른 순간의 회원에게 나갈 글(finSnap). 묻는 창 뒤에서 AI 정리가 들어와 바뀌면 확정하기 전에 보여 준다. 다음 수업 계획은 회원에게 나가지 않으므로 바뀌어도 묻지 않는다.
   // finTx = "지금 확정"을 고른 때의 받아쓴 구간 수
   var finSnap = null, finTx = null, planSeen = 0;
-  var SEE_F = [['summary', '요약'], ['high', '오늘 잘한 점'], ['coaching', '코칭 포인트'], ['cond', '회원 상태'], ['homework', '숙제']];
+  var SEE_F = [['summary', '요약'], ['high', '잘한 점'], ['coaching', '코칭 포인트'], ['cond', '몸 상태'], ['homework', '숙제']];   // 회원 리포트(report.js)의 제목과 같은 말
   function fbText(e) { var f = entryFb(e); return [f.w, f.f].concat(f.c, e.note ? '메모: ' + e.note : '').filter(Boolean).join(' / '); }
   // 지금 확정하면 남을 내용: 회원에게 나갈 한 운동과 세트, 다섯 칸의 글, 그리고 트레이너가 볼 다음 수업 계획
   function outSig(s) {
@@ -4496,10 +4491,10 @@
     // 빼면 그 운동을 말하던 회원 상태 문장이 빠지고 수업 때 적은 컨디션·통증이 대신 들어가는 경우: needGate 처럼 여기서 보여 준다
     var c = U.clone(s), ids = {}, cd, less; l.forEach(function (e) { ids[e.id] = 1; });
     c.entries = (c.entries || []).filter(function (e) { return !ids[e.id]; }); dropOldText(c, l.map(function (e) { return e.name; }));
-    cd = String(finShape(c).cond || ''); less = newSays(s.cond, cd) ? [['회원 상태', cd]] : [];
+    cd = String(finShape(c).cond || ''); less = newSays(s.cond, cd) ? [['몸 상태', cd]] : [];
     var bs = [same === l.length ? '' : '<button class="btn ' + cls(0) + '" data-act="finHandOk">적힌 대로 한 것으로 하고 확정</button>', '<button class="btn ' + cls(1) + '" data-act="finHandDrop">빼고 확정</button>', '<button class="btn ' + cls(2) + '" data-act="finHandBack">돌아가서 확인</button>'];
     openSheet('handgate', '완료 표시가 없는 운동 ' + l.length + '개가 있습니다', '<div class="gate two"><p class="sub">완료한 세트가 없어 회원에게 나가지 않습니다. 오늘 한 운동입니까?' + (like ? ' 이미 들어 있는 운동이면 빼세요.' : '') +
-      (l.some(function (e) { return (e.media || []).length && !twinOf(s, e); }) ? CUT_TOO : '') + leftText(c, l) + '</p>' + quoteRows(rows) + moreHtml(more, '적힌 대로 확정하면 아래 내용도 회원에게 나갑니다.') + moreHtml(less, '빼고 확정하면 회원 상태는 이렇게 나갑니다.', 'gate-less') +
+      (l.some(function (e) { return (e.media || []).length && !twinOf(s, e); }) ? CUT_TOO : '') + leftText(c, l) + '</p>' + quoteRows(rows) + moreHtml(more, '적힌 대로 확정하면 아래 내용도 회원에게 나갑니다.') + moreHtml(less, '빼고 확정하면 몸 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
   function finHand(drop) {
@@ -4652,7 +4647,7 @@
   };
   A.delSession = function () {
     var s = curSession(); if (!s) return;
-    askSheet('수업 기록 삭제', '지우면 되살릴 수 없습니다.' + ((s.entries || []).some(function (e) { return (e.media || []).length; }) || NG.Live.mediaKeys(s).length ? ' 사진·영상도 지웁니다.' : '') + (S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; }) ? ' 차감한 1회는 돌려놓습니다.' : ''), '삭제', function () {
+    confirmSheet('수업 기록 삭제', ['!되돌릴 수 없습니다.', '이 수업의 기록을 지웁니다.' + ((s.entries || []).some(function (e) { return (e.media || []).length; }) || NG.Live.mediaKeys(s).length ? ' 사진·영상도 지웁니다.' : '') + (S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; }) ? ' 차감한 1회는 돌려놓습니다.' : '')], '삭제', function () {
       dropQueue(s.id);
       var m = M.member(s.memberId);
       if (m && m.nextPlan && m.nextPlan.from === s.id) { delete m.nextPlan.from; M.putMember(m); }
@@ -4683,8 +4678,7 @@
   // 회원 폰에서 보이는 너비 그대로 보이도록 창의 남은 곳을 여백 없이 모두 쓴다(pv)
   function previewSheet(url, shareAct, id, label, note) {
     openSheet('preview', '리포트 미리보기', (note ? '<p class="hint warn-t">' + esc(note) + '</p>' : '') + '<iframe class="rp-frame" title="리포트 미리보기" src="' + esc(url) + '"></iframe>',
-      '<button class="btn primary" data-act="' + shareAct + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + (label || '회원에게 보내기') + '</button>', { full: true });
-    $('sheet-b').parentNode.classList.add('pv');
+      '<button class="btn primary" data-act="' + shareAct + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + '>' + (label || '회원에게 보내기') + '</button>', { full: true, cls: 'pv' });
   }
   // 회원 전용 운동일지 주소를 쓰는 회원인지(3판 동의, 보기 예시 아님)
   function liveFor(m) { return !!(m && !m.sample && M.liveLogOk(m)); }

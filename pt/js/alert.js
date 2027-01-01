@@ -571,7 +571,6 @@
 
   // ---------- 요청 알림의 화면(대표 계정에만) ----------
   var OWN_ASK = '선생님이 횟수 승인을 요청하면 앱을 열지 않아도 알림이 오고, 누르면 승인 화면이 열립니다.';
-  function ownText() { return OWN_ASK + ' 받아쓰기나 AI의 잔액이 떨어졌을 때' + (phone() === 'ios' && farSrv() ? '와 사파리에서 하는 수업의 녹음이 멈췄을 때도' : '도') + ' 알립니다.'; }
   // last = 켜는 단추가 어디에 있는지. 첫 화면의 칸은 알림을 받는 기기가 하나도 없을 때만 나온다
   function ios(last) { return li(['사파리에서 공유 버튼 → “홈 화면에 추가”를 누릅니다. 이미 만들어 둔 PT 수업일지 아이콘이 있으면 그것을 씁니다.', '홈 화면의 그 아이콘으로 열어 대표님 계정으로 로그인하고, “시작하기”가 나오면 누릅니다.', last + ' 물으면 “허용”을 누릅니다.']); }
   var OWN_APART = '그 아이콘으로 연 앱은 사파리와 자료가 따로라 회원이 없거나 다르게 보입니다. 알림과 승인에만 쓰고, 수업은 지금처럼 사파리에서 하세요.';
@@ -584,7 +583,7 @@
       if (st.own && perm() === 'denied') h = '<h2>요청 알림이 막혀 있습니다</h2><p class="sub">' + unblock() + '</p>';
       else if (just && set(1)) h = '<h2>요청 알림을 켰습니다</h2><p class="hint">' + (trial[1] || (phone() ? '시험 알림을 누른 뒤 10초 안에 화면을 끄고 기다려 보세요.' : '시험 알림을 눌러 이 기기에 오는지 보세요.')) + '</p><div class="btn-row">' + close + '닫기</button><button class="btn tonal" data-act="ownTest">시험 알림 보내기</button></div>';
       else if (set(1) || st.noc || NG.Cnt.owns() !== 0) h = '';
-      else if (c === 'ok') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + OWN_ASK + '</p><div class="btn-row">' + close + '나중에</button><button class="btn tonal" data-act="ownOn">알림 켜기</button></div>';
+      else if (c === 'ok') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + OWN_ASK + also() + '</p><div class="btn-row">' + close + '나중에</button><button class="btn tonal" data-act="ownOn">알림 켜기</button></div>';
       else if (c === 'install') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + OWN_ASK + '</p>' + order(ios('첫 화면의 “알림 켜기”를 누릅니다.') + '<p class="hint">' + OWN_APART + '</p>') + '<div class="btn-row">' + close + '닫기</button></div>';
     }
     return '<div id="alert-ohome">' + (h ? '<section class="card">' + tie(h) + '</section>' : '') + '</div>';
