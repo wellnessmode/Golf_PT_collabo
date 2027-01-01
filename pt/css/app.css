@@ -56,6 +56,8 @@ ul, ol { padding: 0; list-style: none; }
 h1 { font-size: var(--t-xxl); font-weight: 780; line-height: 1.25; letter-spacing: -.02em; }
 h2 { font-size: var(--t-h); font-weight: 750; line-height: 1.35; letter-spacing: -.02em; }
 h3 { font-size: var(--t-l); font-weight: 720; line-height: 1.35; letter-spacing: -.02em; }
+h1, h2, h3 { text-wrap: balance; }   /* 마지막 줄에 한 낱말만 남지 않게 */
+p, li { text-wrap: pretty; }
 b { font-weight: 750; }
 small { font-size: var(--t-s); font-weight: 480; color: var(--tx-2); }
 a { color: var(--tx); text-decoration: none; }
@@ -113,7 +115,7 @@ audio { display: block; width: 100%; margin-top: 12px; }
 .card-h h2 { min-width: 0; margin: 0; }
 .card-h > .btn, .card-h > .link, .card-h > .legend, .card-h > .right { margin-left: auto; }
 .card-h > .btn { align-self: center; margin-top: -8px; margin-bottom: -8px; }
-.count { font-size: var(--t-h); font-weight: 750; line-height: 1.35; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.count { font-size: var(--t-h); font-weight: 750; line-height: 1.35; letter-spacing: -.02em; white-space: nowrap; }
 .count[data-u]::after { content: attr(data-u); }   /* 단위(명 · 개 · 건)는 글에 넣지 않고 붙여 보인다 */
 .count.warn { color: var(--ac); }
 /* 큰 글이나 큰 숫자 위의 작은 이름표 */
@@ -125,7 +127,6 @@ audio { display: block; width: 100%; margin-top: 12px; }
 .focus { margin-bottom: 12px; font-size: var(--t-l); font-weight: 680; line-height: 1.45; }
 /* 다른 화면으로 넘어가는 한 줄. 줄(.row)에는 .nx 를 붙이면 같은 꺾쇠가 선다 */
 .more { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--tap-l); font-weight: 680; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.rows + .more { border-top: 0; }
 .more::after, .nx::after { content: ""; flex: none; width: 24px; height: 24px; margin-right: -7px; background: var(--tx-2); -webkit-mask: var(--ic-next) center / contain no-repeat; mask: var(--ic-next) center / contain no-repeat; }
 .more:active { background: var(--well); box-shadow: calc(var(--m) * -1) 0 0 var(--well), var(--m) 0 0 var(--well); }
 .tag { display: inline-block; margin-left: 8px; font-size: var(--t-s); font-weight: 650; letter-spacing: -.01em; color: var(--tx-2); white-space: nowrap; }
@@ -188,19 +189,19 @@ details[open] > summary::after { transform: rotate(180deg); }
 .row-main { display: flex; flex-direction: column; flex: 1; gap: 2px; min-width: 0; }
 .row-t { font-size: var(--t-l); font-weight: 720; line-height: 1.35; letter-spacing: -.02em; }
 .row-s { font-size: var(--t-s); line-height: 1.45; color: var(--tx-2); }
-.row-r { flex: none; font-size: var(--t-s); font-weight: 650; line-height: 1.45; text-align: right; color: var(--tx-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row-r { flex: none; font-size: var(--t-s); font-weight: 650; line-height: 1.45; text-align: right; color: var(--tx-2); white-space: nowrap; }
 .row-r b { margin-right: 1px; font-size: var(--n-s); font-weight: 800; line-height: 1; letter-spacing: -.035em; color: var(--tx); }
 .row-r.warn, .row-r.live { color: var(--ac); }
 button.row:active, a.row:active, summary.row:active { background: var(--well); box-shadow: calc(var(--m) * -1) 0 0 var(--well), var(--m) 0 0 var(--well); }
 .row.static { min-height: var(--tap); }
 /* 회원 줄: 줄의 밑선이 곧 진행이다. 밝은 선이 --p 만큼 온 것이고, 3회 이하로 남으면 굵은 주황이다 */
-.row.mem { align-items: baseline; padding: 16px 0 14px; }
+.row.mem { align-items: baseline; min-height: 88px; padding: 14px 0; }
 .rows .row.mem:last-child { border-bottom: 1px solid var(--line); }
 .mem::after { content: ""; position: absolute; left: 0; bottom: -1px; width: var(--p, 0%); height: 2px; background: var(--edge); }
 .mem.warn::after { bottom: -2px; height: 3px; background: var(--ac); }
 /* 할 일이 있다는 한 줄: 주황 숫자와 꺾쇠. 그 밖의 목록과 다르게 보인다 */
 .todo { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 88px; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.todo > b { font-size: var(--n-l); font-weight: 830; line-height: .8; letter-spacing: -.04em; color: var(--ac); font-variant-numeric: tabular-nums; }
+.todo > b { font-size: var(--n-l); font-weight: 830; line-height: .8; letter-spacing: -.04em; color: var(--ac); }
 .todo.nx::after { background: var(--ac); }
 
 /* ==================== 누르는 것 ==================== */
@@ -235,7 +236,7 @@ button.row:active, a.row:active, summary.row:active { background: var(--well); b
 .quick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-bottom: var(--sec); }
 /* 지금 누를 것 하나: 수업 시작. 큰 숫자가 수업 길이다 */
 .go {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; width: 100%; min-height: 120px; padding: 30px 24px 26px; border-radius: var(--r);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 12px; width: 100%; min-height: 120px; padding: 30px 24px 26px; border-radius: var(--r);
   background: var(--ac); color: var(--on-ac); font-size: clamp(26px, 8.2vw, 32px); font-weight: 800; line-height: 1; letter-spacing: -.02em; transition: background var(--ease);
 }
 .go:active { background: var(--ac-2); transition-duration: 0ms; }
@@ -324,7 +325,7 @@ input[type="search"] { padding-left: 52px; background-image: url("data:image/svg
 .stat-row { grid-template-columns: repeat(3, 1fr); }
 .stat-row.wide { grid-template-columns: 1fr 1fr; margin-bottom: 0; }
 .st, .stat, .ms { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.st-n, .stat-v { margin-left: -.03em; font-size: var(--n-l); font-weight: 800; line-height: .85; letter-spacing: -.04em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.st-n, .stat-v { margin-left: -.03em; font-size: var(--n-l); font-weight: 800; line-height: .85; letter-spacing: -.04em; white-space: nowrap; }
 .stat-v.sm, .ms-n { font-size: var(--n-s); font-weight: 800; line-height: 1; letter-spacing: -.035em; white-space: normal; font-variant-numeric: tabular-nums; }
 .stat-v.warn { color: var(--ac); }
 .stat-v small { margin-left: 2px; font-size: var(--t-s); font-weight: 650; letter-spacing: -.01em; }
@@ -426,33 +427,84 @@ body.has-sheet #toast-root { top: calc(12px + var(--safe-t)); bottom: auto; }
 /* ==================== 화면: 로그인 · 처음 설정 · 오늘 ==================== */
 .page.onboard { padding-top: calc(40px + var(--safe-t)); }
 .ob-brand { margin-bottom: 40px; }
-.ob-brand h1 { margin: 4px 0 12px; }
+.ob-brand h1 { margin-top: 4px; }
+.ob-brand .sub { margin: 8px 0 0; }
+.tie { white-space: nowrap; }   /* 따옴표 친 말과 그 뒤의 조사를 떼지 않는다(V.tie) */
+/* 처음 할 일 하나: 고를 이름과 지점. 한 줄에 하나씩(.one) 둘 때는 글을 왼쪽에 맞춘다 */
+.ob-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: 24px; }
+.ob-pick .chip { min-height: 60px; font-size: var(--t-l); font-weight: 680; }
+.ob-pick .chip.on { font-weight: 780; }
+.ob-pick.one { grid-template-columns: minmax(0, 1fr); margin-bottom: 0; }
+.ob-pick.one .chip { min-height: var(--tap); padding: 8px 16px; font-size: var(--t-m); text-align: left; }
+.ob-pick.one + input { margin-top: 8px; }
+.ob-err { margin-top: 16px; font-weight: 700; color: var(--ac); }
+.onboard label.fld + .btn, .onboard label.fld + .btn-col, .ob-err + .btn, .ob-err + .btn-col { margin-top: 20px; }
+.onboard .check { margin: 28px 0; }
 .page.boot { padding: calc(56px + var(--safe-t)) var(--m) 48px; color: var(--tx-2); }
 .boot .slow { visibility: hidden; margin-top: 16px; animation: boot-slow 0s 10s forwards; }   /* 저장소가 답하지 않으면 '여는 중'이 1분 넘게 간다: 10초가 지나면 할 일을 알린다 */
 @keyframes boot-slow { to { visibility: visible; } }
-/* 진행 중인 수업: 주황 면에 시계를 올린다 */
-.live-card { display: flex; flex-direction: column; gap: 4px; padding: 20px 24px 22px; border-radius: var(--r); background: var(--ac); color: var(--on-ac); }
-.live-card:active { background: var(--ac-2); }
-.lc-l { display: flex; align-items: center; gap: 8px; font-size: var(--t-m); font-weight: 780; }
-.lc-l .dot { border-color: var(--on-ac); background: var(--on-ac); }
-.lc-m { font-size: var(--t-h); font-weight: 800; letter-spacing: -.025em; }
-.lc-m b { font-weight: 830; font-variant-numeric: tabular-nums; }
-.live-card .rec-err { margin: 0; color: var(--on-ac); font-size: var(--t-m); font-weight: 780; }
-.lc-r { font-weight: 700; text-decoration: underline; text-underline-offset: 5px; }
+/* 진행 중인 수업: 주황 면 전체가 단추이고, 가장 큰 것은 시계다 */
+.live-card { display: flex; flex-direction: column; padding: 20px clamp(16px, calc(11.5vw - 20.8px), 24px); border-radius: var(--r); background: var(--ac); color: var(--on-ac); transition: background var(--ease); }
+.live-card:active { background: var(--ac-2); transition-duration: 0ms; }
+.lc-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; line-height: 1.3; }
+.lc-n { font-size: var(--t-far); font-weight: 780; letter-spacing: -.02em; }
+.lc-s { font-size: var(--t-l); font-weight: 780; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lc-s .dot { margin-right: 8px; border-color: var(--on-ac); }
+.lc-s .dot.live { background: var(--on-ac); }
+.lc-t { display: flex; align-items: baseline; gap: 12px; margin: 24px 0 20px; white-space: nowrap; }
+.lc-t b { margin-left: -.06em; font-size: min(73px, 18.6vw); font-weight: 830; line-height: .8; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.lc-of { display: flex; flex-direction: column; align-self: flex-end; gap: 6px; font-size: var(--t-l); font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.lc-of small { font-weight: 600; color: inherit; }
+.live-card .bar::before, .live-card .bar i { background: var(--on-ac); }
+.live-card .bar i { width: 100%; transform: scaleX(var(--p)); transform-origin: 0 0; animation: lc-run var(--d) linear forwards; }   /* 수업이 끝나는 시각에 오른쪽 끝에 닿는다 */
+@keyframes lc-run { to { transform: none; } }
+/* 녹음이 멈춘 수업: 그 말이 시계보다 크고, 누를 것이 단추 모양이다 */
+.lc-w { margin-top: 20px; font-size: clamp(26px, 8.2vw, 32px); font-weight: 800; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
+.lc-p { margin-top: 8px; font-weight: 650; text-wrap: pretty; }
+.lc-go { display: flex; align-items: center; justify-content: center; min-height: var(--tap-l); margin-top: 20px; border-radius: var(--r); background: var(--on-ac); color: var(--tx); font-size: var(--t-l); font-weight: 750; letter-spacing: -.015em; }
+/* 수업 한 줄. 회차 숫자를 이름과 같은 줄에 맞춘다 */
+.row.les { align-items: baseline; }
+.row.les.nx { align-items: center; }
+.facts { overflow: hidden; }   /* 줄 앞에 온 점은 왼쪽으로 빼 두어 잘린다 */
+.facts > span { display: block; margin-left: -9px; }
+.facts i { position: relative; display: inline-block; max-width: 100%; padding-left: 9px; }
+.facts s { position: absolute; left: 0; text-decoration: none; }
+.row-s.one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-s.late { font-weight: 650; color: var(--ac); }
+.log-f .chip { padding: 8px 10px; }   /* 옮긴 기록이 있으면 넷이 한 줄에 들어가게 */
+.log-d { margin: 24px 0 8px; font-size: var(--t-m); font-weight: 650; color: var(--tx-2); }
+.rows + .btn.wide { margin-top: 20px; }
+.news .folds { margin-top: 12px; }
 
 /* ==================== 화면: 회원 목록 · 회원 고르기 ==================== */
-.folders { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: var(--gap); margin: 0 0 32px; }
-.fd { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--tap); padding: 8px 12px; border-radius: var(--r); background: var(--face); color: var(--tx); font-size: var(--t-s); font-weight: 680; line-height: 1.3; text-align: left; transition: background var(--ease); }
+.folders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin: 0 0 32px; }
+.folders > :last-child:nth-child(odd) { grid-column: 1 / -1; }   /* 혼자 남은 칸은 줄을 채운다 */
+.fd { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: var(--tap); padding: 8px 16px; border-radius: var(--r); background: var(--face); color: var(--tx); font-size: var(--t-m); font-weight: 680; line-height: 1.25; letter-spacing: -.015em; text-align: left; transition: background var(--ease); }
 .fd:active { background: var(--face-2); transition-duration: 0ms; }
-.fd svg { width: 24px; height: 24px; color: var(--tx-2); }
-.fd-t { flex: 1; min-width: 0; }
-.fd-n { font-size: var(--t-m); font-weight: 800; font-variant-numeric: tabular-nums; }
+.fd-n { flex: none; font-weight: 750; }
+.fd-n::after { content: attr(data-u); }
 .fd.on { background: var(--tx); color: var(--on-ac); }
-.fd.on svg { color: var(--on-ac); }
-.hint.dir-note { margin: 0 0 20px; }
+.btn.fd-add { justify-content: flex-start; padding: 8px 16px; text-align: left; }
+@media (max-width: 359px) { .fd, .btn.fd-add { padding: 8px 12px; } .btn.fd-add svg { display: none; } }   /* 두 줄이 되느니 안쪽을 좁히고 더하기 표시를 뺀다 */
+.hint.dir-note { margin: 0 0 16px; }
 .hint.end-note { margin: 12px 0; }
 #mlist .rows + .card-h, #plist .rows + .card-h { margin-top: 36px; }
-.sheet-b .folders { margin-bottom: 24px; }
+#mlist > .card-h:first-child, #plist > .card-h:first-child { margin-top: 28px; }   /* 이름으로 찾았을 때는 찾는 칸 바로 밑에 온다 */
+#mlist .empty + .btn, #plist .empty + .btn { margin-top: 16px; }
+.sheet-b > .find { position: sticky; top: 0; z-index: 1; }   /* 목록을 내려도 찾는 칸은 남는다 */
+.sheet-b .folders { margin-bottom: 28px; }
+.pk-len { margin-right: 4px; font-size: var(--n-s); font-weight: 830; line-height: 1; letter-spacing: -.035em; }
+/* 회원 한 줄: 왼쪽은 이름과 목표, 오른쪽은 진행한 회차 */
+.row.mem.brief { min-height: 64px; padding: 16px 0; }
+.mem .row-t { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.mem .row-t .tag { margin: 0; }
+.low { font-size: var(--t-s); font-weight: 700; letter-spacing: -.01em; white-space: nowrap; color: var(--ac); }
+.of { font-weight: 600; line-height: 1; }
+.of b { margin-right: 2px; font-size: var(--n-m); line-height: .84; }
+.row-d { display: block; margin-top: 4px; font-weight: 500; }
+/* 회원을 고른 뒤에 묻는 창: 무엇이 바뀌는지 늘어놓은 것 */
+.what { border-top: 1px solid var(--rule); }
+.what li { padding: 12px 0; border-bottom: 1px solid var(--line); line-height: 1.5; }
 
 /* ==================== 화면: 회원 ==================== */
 .remain-card .card-h { margin-bottom: 0; }

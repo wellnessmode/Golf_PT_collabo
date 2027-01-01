@@ -35,7 +35,7 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
 
   step('예전 앱(1.7.2)에서 불러온 샘플 회원이 남아 있는 폰: 동의가 없어 AI로 정리할 수 없으니, 안내문대로 지우고 다시 불러온다');
   await page.evaluate(async () => { const M = window.NG.M; await M.loadSample(); const b = M.member('sample-b'); b.consent = null; await window.NG.DB.put('members', b); });
-  await t.go('#/'); await page.locator('#app a[href*="review"]').filter({ hasText: '샘플' }).filter({ hasText: '검토 필요' }).first().click(); await page.waitForSelector('#ai-st', { timeout: 8000 });
+  await t.go('#/'); await page.locator('#app a[href*="review"]').filter({ hasText: '샘플' }).filter({ hasText: '검토할 일지' }).first().click(); await page.waitForSelector('#ai-st', { timeout: 8000 });
   st = await card(); eq([/동의/.test(st), await again().count()], [true, 0], '예전 샘플 일지에는 AI로 정리 단추가 없다');
   const wipe = async () => {
     await t.go('#/settings'); await page.waitForSelector('[data-act="sampleRemove"]');
@@ -51,10 +51,10 @@ require('./lib').flow('zf-sample', '서버를 올린 뒤 확인: 연결 확인�
   await page.locator('[data-act="sampleLoad"]').click();
   await t.wait(() => window.NG.S.members.some((m) => m.sample), null, 8000, '샘플 회원이 들어옴');
 
-  step('첫 화면의 "검토 필요" 샘플 일지 → AI로 정리');
+  step('첫 화면의 "검토할 일지" → AI로 정리');
   await t.go('#/');
-  const line = page.locator('#app a[href*="review"]').filter({ hasText: '샘플' }).filter({ hasText: '검토 필요' });
-  await line.first().waitFor({ timeout: 8000 }); ok(says(3, '"검토 필요"인 샘플 일지'), '첫 화면에 안내문이 말한 샘플 일지가 있다', await line.first().textContent());
+  const line = page.locator('#app a[href*="review"]').filter({ hasText: '샘플' }).filter({ hasText: '검토할 일지' });
+  await line.first().waitFor({ timeout: 8000 }); ok(says(3, '첫 화면의 "검토할 일지"에 있는 샘플 일지'), '첫 화면에 안내문이 말한 샘플 일지가 있다', await line.first().textContent());
   await line.first().click(); await page.waitForSelector('#ai-st [data-act="reorganize"]', { timeout: 8000 });
   const go = await t.text('#ai-st [data-act="reorganize"]'); ok(go === 'AI로 정리' && says(3, '**' + go + '**'), '단추 이름이 안내문과 같다', go);
   const sid = await page.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));

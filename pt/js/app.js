@@ -942,12 +942,12 @@
   A.csOff = function (el) {
     var m = M.member(el.getAttribute('data-id')); if (!m || !m.consent) return;
     var live = M.live(), on = !!(live && live.memberId === m.id && ui.recSid === live.id), id = esc(m.id), left = NG.Live.unsent(m.id).length, shots = NG.Live.shots(m.id);
-    openSheet('csoff', '동의 철회', '<div class="gate"><p class="sub">' + esc(m.name) + ' 회원의 동의를 철회합니다. 철회하면 이렇게 바뀝니다.</p><ul class="help">' +
-      '<li>지금부터 이 회원의 수업은 녹음하지 않고, AI로 정리하지 않으며, 수업 확인과 차감을 자동으로 하지 않습니다.' + (on ? ' 지금 하는 수업의 녹음도 바로 멈춥니다.' : '') + '</li>' +
-      '<li>아직 받아쓰지 않은 이 회원의 녹음은 지웁니다.</li>' +
+    openSheet('csoff', '동의 철회', '<div class="gate"><p class="sub">' + esc(m.name) + ' 회원의 동의를 철회합니다.</p><ul class="what">' +
+      '<li>지금부터 녹음하지 않고, AI로 정리하지 않으며, 수업 확인과 차감을 자동으로 하지 않습니다.' + (on ? ' 지금 하는 수업의 녹음도 바로 멈춥니다.' : '') + '</li>' +
+      '<li>아직 받아쓰지 않은 녹음은 지웁니다.</li>' +
       (left ? '<li>아직 올리지 못한 이 회원의 사진·영상 ' + left + '개는 올리지 않고 지웁니다.</li>' : '') +
-      '<li>이미 만든 일지와 받아쓴 글은 이 폰에 그대로 남습니다. 저장 서버에 올린 확인용 기록은 지웁니다. 예전 동의는 철회한 날짜와 함께 보관합니다.</li>' +
-      (m.rid ? '<li>보낸 운동일지 주소는 끄기 전까지 지금 내용이 계속 열립니다. 새 기록은 올라가지 않고, 이 앱에서 수업이나 운동, 사진을 지우면 주소에서도 빠집니다. 주소도 함께 끄면 저장 서버의 운동일지' + (shots > 0 ? '와 이 회원의 사진·영상 ' + shots + '개를 지우며, 지운 사진·영상은 이 앱에서도 볼 수 없습니다.' : '를 지웁니다.') + '</li>' : shots ? '<li>저장 서버에 올린 이 회원의 사진·영상 ' + shots + '개는 함께 지우지 않으면 그대로 남습니다. 지우면 이 앱에서도 볼 수 없습니다.</li>' : '') + linkLeft(m) + '</ul><div class="btn-col">' +
+      '<li>이미 만든 일지와 받아쓴 글은 이 폰에 그대로 남습니다. 저장 서버의 확인용 기록은 지웁니다.</li>' +
+      (m.rid ? '<li>보낸 운동일지 주소는 끄기 전까지 계속 열립니다. 주소도 끄면 저장 서버의 운동일지' + (shots > 0 ? '와 이 회원의 사진·영상 ' + shots + '개를 지우며, 지운 사진·영상은 이 앱에서도 볼 수 없습니다.' : '를 지웁니다.') + '</li>' : shots ? '<li>저장 서버에 올린 이 회원의 사진·영상 ' + shots + '개는 함께 지우지 않으면 그대로 남습니다. 지우면 이 앱에서도 볼 수 없습니다.</li>' : '') + linkLeft(m) + '</ul><div class="btn-col">' +
       (m.rid ? '<button class="btn danger" data-act="csOffGo" data-id="' + id + '" data-v="log">철회하고 운동일지 주소도 끄기</button><button class="btn tonal" data-act="csOffGo" data-id="' + id + '">동의만 철회</button>'
         : shots ? '<button class="btn danger" data-act="csOffGo" data-id="' + id + '" data-v="shots">철회하고 사진·영상도 지우기</button><button class="btn tonal" data-act="csOffGo" data-id="' + id + '">동의만 철회</button>'
         : '<button class="btn danger" data-act="csOffGo" data-id="' + id + '">동의 철회</button>') +
@@ -998,7 +998,8 @@
   A.pickMember = function (el) {
     if (M.live()) { toast('진행 중인 수업을 먼저 종료하세요.', 'warn'); return; }
     ui.len = lenOf(el);
-    openSheet('pick', '수업할 회원 선택 · ' + ui.len + '분', pickList('startFor') + '<button class="btn ghost wide" data-act="memberForm">새 회원 추가</button>', '', { full: true });
+    openSheet('pick', ui.len + '분 수업할 회원 선택', pickList('startFor'), '', { full: true });
+    var h = document.querySelector('#sheet-root h2'); if (h) h.innerHTML = '<b class="pk-len">' + ui.len + '분</b> 수업할 회원 선택';   // 길이를 잘못 골랐으면 여기서 알아챈다
   };
   A.startFor = function (el) {
     var id = el.getAttribute('data-id'), m = M.member(id), min = lenOf(el); if (!m) return;
@@ -1019,14 +1020,14 @@
   function startGate(id, min) {
     var m = M.member(id), d = ' data-id="' + esc(id) + '" data-v="' + min + '"';
     if (sttGain(m) && !csAsked()[id]) {
-      openSheet('csold', '동의 문구가 바뀌었습니다', '<div class="gate"><p class="sub">받아쓰기 업체와 일지 확인이 추가되어 동의 문구가 ' + L.CONSENT_VER + '판으로 바뀌었습니다. 새 문구로 동의를 받으면 정확도가 높은 새 받아쓰기로 기록합니다. 서명이 끝나면 바로 수업을 시작합니다. 받지 않으면 이번 수업은 기존 받아쓰기로 진행합니다.</p>' +
+      openSheet('csold', '동의 문구가 바뀌었습니다', '<div class="gate"><p class="sub">새 동의서에 서명하면 더 정확한 받아쓰기로 기록합니다. 서명이 끝나면 바로 수업을 시작합니다.</p>' +
         '<div class="btn-col"><a class="btn primary" data-act="csStart"' + d + ' href="#/consent/' + esc(encodeURIComponent(id)) + '">새 문구로 동의 받기</a><button class="btn tonal" data-act="startOld"' + d + '>기존 받아쓰기로 시작</button></div></div>');
       return;
     }
     // 5판으로 서명한 회원은 새 문구로 서명해도 받아쓰기는 그대로이고 일지 확인만 더해진다. 급한 일이 아니므로 한 회원에게 이레에 한 번만 묻는다
     if (M.lookAsk(m) && AI.lookV() && !(((S.set.csLook || {})[id] || 0) > Date.now() - 7 * 86400000)) {
-      openSheet('csold', '동의 문구가 바뀌었습니다', '<div class="gate"><p class="sub">일지가 맞게 적혔는지 확인하는 내용이 추가되어 동의 문구가 ' + L.CONSENT_VER + '판으로 바뀌었습니다. 새 문구로 동의를 받으면, 이 회원의 받아쓴 글과 일지를 이름을 빼고 30일 동안 저장 서버에 두고 맞게 적혔는지 자동으로 확인합니다. 서명이 끝나면 바로 수업을 시작합니다.</p>' +
-        '<div class="btn-col"><a class="btn primary" data-act="csStart"' + d + ' href="#/consent/' + esc(encodeURIComponent(id)) + '">새 문구로 동의 받기</a><button class="btn tonal" data-act="startOld"' + d + '>다음에 받고 수업 시작</button></div><p class="hint">받지 않아도 녹음과 받아쓰기는 지금처럼 합니다. 이 물음은 회원마다 일주일에 한 번만 나옵니다.</p></div>');
+      openSheet('csold', '동의 문구가 바뀌었습니다', '<div class="gate"><p class="sub">받아쓴 글과 일지를 이름을 빼고 30일 동안 저장 서버에 두고, 맞게 적혔는지 확인합니다. 서명이 끝나면 바로 수업을 시작합니다.</p>' +
+        '<div class="btn-col"><a class="btn primary" data-act="csStart"' + d + ' href="#/consent/' + esc(encodeURIComponent(id)) + '">새 문구로 동의 받기</a><button class="btn tonal" data-act="startOld"' + d + '>다음에 받고 수업 시작</button></div><p class="hint">받지 않아도 녹음과 받아쓰기는 그대로 됩니다.</p></div>');
       return;
     }
     return startLesson(id, min);
@@ -5607,7 +5608,9 @@
   A.ownLater = function () { NG.Alert.ownLater(); };
 
   // ---------- 기록·설정 ----------
-  A.logf = function (el) { ui.logf = el.getAttribute('data-v'); render(false); };
+  A.logf = function (el) { ui.logf = el.getAttribute('data-v'); ui.logn = 0; render(false); };
+  A.logGo = function (el) { ui.logf = el.getAttribute('data-v'); ui.logn = 0; };   // 오늘 화면에서 기록 화면으로: 누른 줄이 말한 것만 보이게 하고, 가는 일은 그 링크가 한다
+  A.logMore = function () { ui.logn = (ui.logn || 200) + 200; render(true); };
   I.set = function (el) {
     var k = el.getAttribute('data-k');
     S.set[k] = el.value.trim();

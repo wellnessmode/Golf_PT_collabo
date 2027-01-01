@@ -52,9 +52,9 @@ require('./lib').flow('m-record', '녹음이 비는 길 막기', { mode: 'scribe
 
   step('첫 화면의 수업 칸은 녹음 상태를 그대로 말한다');
   await t.go('#/');
-  ok(!/녹음 꺼짐/.test(await t.text('#lesson-now')), '녹음 중에는 평소대로');
+  ok(!/녹음 꺼짐|녹음이 꺼졌습니다/.test(await t.text('#lesson-now')), '녹음 중에는 평소대로');
   await page.evaluate(() => window.NG.Rec.stop());
-  await t.wait(() => /녹음 꺼짐 · 눌러서 이어가기/.test((document.querySelector('#lesson-now') || {}).textContent) && !document.querySelector('#lesson-now .pulse'), null, 5000, '녹음 꺼짐 표시');
+  await t.wait(() => /녹음이 꺼졌습니다.*눌러서 이어가기/.test((document.querySelector('#lesson-now') || {}).textContent) && !document.querySelector('#lesson-now .pulse'), null, 5000, '녹음 꺼짐 표시');
   await t.shot('1-home-off');
   await page.evaluate((id) => { window.NG.ui.recTried[id] = false; }, sid);
   await page.locator('#lesson-now').click(); await t.wait(() => window.NG.Rec.isOn(), null, 8000, '눌러서 이어짐');

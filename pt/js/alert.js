@@ -473,6 +473,7 @@
 
   // ---------- 화면 ----------
   function esc(s) { return NG.U.esc(s); }
+  function tie(h) { return NG.V && NG.V.tie ? NG.V.tie(h) : h; }   // 따옴표 친 이름과 조사를 떼지 않는다(views.js)
   function openAll(id) { var l = document.querySelectorAll('#' + id + ' details'), o = [], i; for (i = 0; i < l.length; i++) o.push(l[i].open); return o; }
   // 떠 있는 화면에서 이 기능의 칸만 다시 그린다(설정 화면을 통째로 그리면 저장 전인 칸이 지워진다). 펼쳐 둔 설명은 그대로 둔다
   function draw() {
@@ -490,14 +491,15 @@
     return li(['사파리에서 공유 버튼 → “홈 화면에 추가”를 누릅니다. 이미 만들어 둔 PT 수업일지 아이콘이 있으면 그것을 씁니다.', '홈 화면의 그 아이콘으로 열어 같은 계정으로 로그인하고, “시작하기”가 나오면 누릅니다.', '그 앱의 오늘 화면에서 “알림 켜기”를 누르고, 물으면 “허용”을 누릅니다. 그 버튼이 없으면 설정의 “녹음 끊김 알림”에서 켭니다.']) +
       '<p class="hint">그 앱은 알림을 받는 데만 쓰고, 수업은 지금처럼 사파리에서 하세요. 자료는 옮기지 않아도 되며, 그 앱에 회원이 보이지 않는 것은 정상입니다.</p>';
   }
+  function order(h) { return '<details class="fold order"><summary>켜는 순서</summary><div class="fold-b">' + h + '</div></details>'; }   // 오늘 화면의 권유 칸에서는 접어 둔다
   function also() { return phone() === 'ios' && farSrv() ? ' 사파리에서 하는 수업의 녹음이 멈춰도 여기로 알립니다.' : ''; }   // 아이폰의 홈 화면 앱
   // 오늘 화면: 켜거나 닫기 전까지 한 칸. 수업 중에는 보이지 않는다
   function homeCard() {
     var c = nat() || set() || NG.M.live() || ownHome().indexOf('<section') > 0 || (st.own && !NG.S.members.some(function (m) { return !m.sample; })) ? '' : can(), h = '<section class="card"><h2>녹음이 끊기면 알려 드립니다</h2><p class="sub">';
-    if (c === 'ok' && !st.no) h += '수업 중 화면이 꺼지거나 다른 앱으로 넘어가 녹음이 멈추면 이 폰으로 알림을 보내며, 차고 있는 워치에도 뜰 수 있습니다.' + also() + '</p>' + sams('설정의 “녹음 끊김 알림”에') + '<div class="btn-row"><button class="btn tonal" data-act="alertOn">알림 켜기</button><button class="btn ghost" data-act="alertLater">나중에</button></div></section>';
-    else if (c === 'install' && !st.nof && far() && fars.n === 0) h += '화면을 끈 사이에 사파리의 녹음이 멈추면 아이폰과 애플워치로 알립니다. 아이폰은 홈 화면에 추가한 앱에만 알림을 주므로 한 번만 켜 두면 됩니다.</p>' + farSteps() + '<div class="btn-row"><button class="btn ghost" data-act="alertLater">닫기</button></div></section>';
+    if (c === 'ok' && !st.no) h += '녹음이 멈추면 이 폰으로 알립니다. 워치에도 뜰 수 있습니다.' + also() + '</p>' + sams('설정의 “녹음 끊김 알림”에') + '<div class="btn-row"><button class="btn tonal" data-act="alertOn">알림 켜기</button><button class="btn ghost" data-act="alertLater">나중에</button></div></section>';
+    else if (c === 'install' && !st.nof && far() && fars.n === 0) h += '녹음이 멈추면 아이폰과 애플워치로 알립니다. 한&nbsp;번만 켜 두면 됩니다.</p>' + order(farSteps()) + '<div class="btn-row"><button class="btn ghost" data-act="alertLater">닫기</button></div></section>';
     else h = '';
-    return '<div id="alert-home">' + h + '</div>';
+    return '<div id="alert-home">' + tie(h) + '</div>';
   }
   function later() { put(can() === 'install' ? { nof: 1 } : { no: 1 }); draw(); }
   // 화면을 꺼도 녹음이 이어지는 폰에서는 꺼진 동안 서버가 지켜보지 않는다(left): 그때 폰이 아무 신호 없이 앱을 닫으면 알릴 길이 없다
@@ -562,7 +564,8 @@
   }
 
   // ---------- 요청 알림의 화면(대표 계정에만) ----------
-  function ownText() { return '선생님이 횟수 승인을 요청하면 앱을 열지 않아도 알림이 오고, 누르면 승인 화면이 열립니다. 받아쓰기나 AI의 잔액이 떨어졌을 때' + (phone() === 'ios' && farSrv() ? '와 사파리에서 하는 수업의 녹음이 멈췄을 때도' : '도') + ' 알립니다.'; }
+  var OWN_ASK = '선생님이 횟수 승인을 요청하면 앱을 열지 않아도 알림이 오고, 누르면 승인 화면이 열립니다.';
+  function ownText() { return OWN_ASK + ' 받아쓰기나 AI의 잔액이 떨어졌을 때' + (phone() === 'ios' && farSrv() ? '와 사파리에서 하는 수업의 녹음이 멈췄을 때도' : '도') + ' 알립니다.'; }
   // last = 켜는 단추가 어디에 있는지. 첫 화면의 칸은 알림을 받는 기기가 하나도 없을 때만 나온다
   function ios(last) { return li(['사파리에서 공유 버튼 → “홈 화면에 추가”를 누릅니다. 이미 만들어 둔 PT 수업일지 아이콘이 있으면 그것을 씁니다.', '홈 화면의 그 아이콘으로 열어 대표님 계정으로 로그인하고, “시작하기”가 나오면 누릅니다.', last + ' 물으면 “허용”을 누릅니다.']); }
   var OWN_APART = '그 아이콘으로 연 앱은 사파리와 자료가 따로라 회원이 없거나 다르게 보입니다. 알림과 승인에만 쓰고, 수업은 지금처럼 사파리에서 하세요.';
@@ -575,10 +578,10 @@
       if (st.own && perm() === 'denied') h = '<h2>요청 알림이 막혀 있습니다</h2><p class="sub">' + unblock() + '</p>';
       else if (just && set(1)) h = '<h2>요청 알림을 켰습니다</h2><p class="hint">' + (trial[1] || (phone() ? '시험 알림을 누른 뒤 10초 안에 화면을 끄고 기다려 보세요.' : '시험 알림을 눌러 이 기기에 오는지 보세요.')) + '</p><div class="btn-row">' + close + '닫기</button><button class="btn tonal" data-act="ownTest">시험 알림 보내기</button></div>';
       else if (set(1) || st.noc || NG.Cnt.owns() !== 0) h = '';
-      else if (c === 'ok') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + ownText() + '</p><div class="btn-row">' + close + '나중에</button><button class="btn primary" data-act="ownOn">알림 켜기</button></div>';
-      else if (c === 'install') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + ownText() + ' 아이폰에서는 홈 화면에 추가한 앱에만 알림이 옵니다. 한 번만 해 두면 됩니다.</p>' + ios('첫 화면의 “알림 켜기”를 누릅니다.') + '<p class="hint">' + OWN_APART + '</p><div class="btn-row">' + close + '닫기</button></div>';
+      else if (c === 'ok') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + OWN_ASK + '</p><div class="btn-row">' + close + '나중에</button><button class="btn tonal" data-act="ownOn">알림 켜기</button></div>';
+      else if (c === 'install') h = '<h2>승인 요청을 알림으로 받기</h2><p class="sub">' + OWN_ASK + '</p>' + order(ios('첫 화면의 “알림 켜기”를 누릅니다.') + '<p class="hint">' + OWN_APART + '</p>') + '<div class="btn-row">' + close + '닫기</button></div>';
     }
-    return '<div id="alert-ohome">' + (h ? '<section class="card">' + h + '</section>' : '') + '</div>';
+    return '<div id="alert-ohome">' + (h ? '<section class="card">' + tie(h) + '</section>' : '') + '</div>';
   }
   function ownLater() { just = false; put({ noc: 1 }); draw(); }
   // 횟수 관리 화면의 칸

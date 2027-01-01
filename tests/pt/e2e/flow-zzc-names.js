@@ -34,7 +34,7 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
   { const n = await t.text('#news'); ok(/운동 목록에 없는 이름도 앱이 기억합니다/.test(n) && /동의 문구가 6판으로 바뀌었습니다.*이름을 뺀 받아쓴 글과 일지를 30일 동안/.test(n), '첫 화면의 안내', n); await t.shot('0-news'); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await t.page.evaluate(() => window.NG.S.set.newsApp), '2.2.3'); }
 
   step('5판으로 서명한 회원: 무엇이 바뀌었는지 묻는다. 다음에 받기로 하면 바로 수업을 시작한다');
-  await t.tapStart('m_a'); await t.sheet(/동의 문구가 바뀌었습니다.*6판으로 바뀌었습니다.*이름을 빼고 30일 동안.*새 문구로 동의 받기.*다음에 받고 수업 시작/); await t.shot('1-ask');
+  await t.tapStart('m_a'); await t.sheet(/동의 문구가 바뀌었습니다.*이름을 빼고 30일 동안 저장 서버에 두고, 맞게 적혔는지 확인합니다.*새 문구로 동의 받기.*다음에 받고 수업 시작/); await t.shot('1-ask');
   eq(await t.page.evaluate(() => [!!window.NG.M.live(), window.NG.Rec.isOn()]), [false, false], '고르기 전에는 시작하지 않는다'); await t.sheetAct('startOld').click(); const s1 = await lesson(t);
   await t.until(() => rec1(s1), 9000, '확인 기록이 올라감');
   { const x = rec1(s1); eq([x.r.full, x.r.cs, x.r.ai.st, x.r.tx.length, x.r.tx[0].eng], [0, 5, 'ok', 1, 'microsoft/mai-transcribe-2.5']); ok(!/빅토리|무릎|문가온|"txt"|"entries"/.test(x.t) && x.r.snd.length === 1 && x.r.snd[0].chars > 40, '숫자만: 글도 운동 이름도 회원 이름도 없다', x.t); }

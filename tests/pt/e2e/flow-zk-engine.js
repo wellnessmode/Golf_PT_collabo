@@ -56,7 +56,7 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
   step('4판 회원: 한 번 묻고, 받지 않으면 지금까지의 엔진으로');
   await t.go('#/member/m_a'); ok(/동의 문구가 6판으로 바뀌었습니다\(받아쓰기 업체와 일지 확인 추가\)/.test(await t.text('#app')), '회원 화면에 새 문구 안내'); await t.shot('2-member');
   eq(await tap('m_a'), 'sheet', '수업 시작을 누르면 새 문구를 권한다');
-  ok(/6판으로 바뀌었습니다/.test(await t.text('#sheet-root')) && !(await page.evaluate(() => window.NG.M.live())), '아직 수업은 시작하지 않았다'); await t.shot('3-sheet');
+  ok(/동의 문구가 바뀌었습니다.*새 동의서에 서명하면 더 정확한 받아쓰기로 기록합니다/.test(await t.text('#sheet-root')) && !(await page.evaluate(() => window.NG.M.live())), '아직 수업은 시작하지 않았다'); await t.shot('3-sheet');
   await page.locator('#sheet-root [data-act="startOld"]').click();
   let r = await lesson(); eq([r.note, r.req, r.tx], [true, [['', false]], [[SAID, L3]]], '“기존 받아쓰기로 시작”: 새 차례로 보내지 않고 지금까지처럼 받아쓴다');
   eq(await tap('m_a'), 'lesson', '같은 날 다시 묻지 않는다');

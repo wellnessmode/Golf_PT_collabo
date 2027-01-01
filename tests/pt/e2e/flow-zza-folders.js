@@ -21,7 +21,7 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
   const toast = async (re) => { await t.wait((r) => new RegExp(r).test((document.querySelector('#toast-root') || {}).textContent || ''), re.source, 8000, '알림 ' + re.source); }, quiet = () => page.evaluate(() => { document.querySelector('#toast-root').innerHTML = ''; });
   // 위쪽의 뒤로 가기를 누르고, 그 화면(만료회원 폴더 또는 회원 목록)이 그려질 때까지 기다린다
   const back = async (dir) => { await page.locator('.top-sub a.icon-btn').click(); await t.wait((d) => location.hash === '#/members' + (d ? '/' + d : '') && !!document.querySelector('#mlist') && !!document.querySelector('header [data-act="memberForm"]') === !d, dir || '', 5000, '뒤로 = #/members/' + (dir || '')); };
-  const inSheet = (a) => page.locator('#sheet-root [data-act="' + a + '"]'), dir = (id) => page.evaluate((x) => window.NG.M.dirOf(window.NG.M.member(x)), id), day = (ms) => page.evaluate((x) => window.NG.U.ymd(x), ms);
+  const inSheet = (a) => page.locator('#sheet-root [data-act="' + a + '"]'), dir = (id) => page.evaluate((x) => window.NG.M.dirOf(window.NG.M.member(x)), id), day = (ms) => page.evaluate((x) => window.NG.U.mdw(x), ms);
 
   step('회원 화면에는 유효회원만 나오고, 나머지는 폴더에 있다');
   await t.seed(rows, me); eq(await page.$$eval('.st', (l) => l[3].textContent), '3유효회원', '첫 화면의 숫자도 유효회원이다');
@@ -29,7 +29,7 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
   await t.go('#/members'); eq([await folders('#mlist'), await heads('#mlist'), await names('#mlist')], [['만료회원 2', '인바디 등록 1'], ['유효회원 3'], ['김회원', '박회원', '이회원']]);
   await t.shot('1-list');
   await page.locator('.fd').first().click(); await t.wait(() => location.hash === '#/members/done' && /만료회원/.test((document.querySelector('.top-sub .tt-main') || {}).textContent || ''), null, 5000, '만료회원 폴더');
-  eq([await names('#mlist'), await right('#mlist')], [['최회원', '정회원'], ['마지막 수업 ' + await day(rec.startAt) + ' | 20 / 20회 진행', '마지막 수업 ' + await day(old.startAt) + ' | 11 / 10회 진행']], '마지막에 수업한 회원부터 나온다');
+  eq([await names('#mlist'), await right('#mlist')], [['최회원', '정회원'], ['20 / 20회마지막 ' + await day(rec.startAt), '11 / 10회마지막 ' + await day(old.startAt)]], '마지막에 수업한 회원부터 나온다');
   await page.fill('[data-inp="q"]', 'ㅊㅎ'); eq(await names('#mlist'), ['최회원'], '폴더 안에서 초성으로 찾는다'); await page.fill('[data-inp="q"]', '김회원'); eq([await names('#mlist'), await t.text('#mlist')], [[], '이 폴더에 찾는 회원이 없습니다.'], '폴더에서는 그 안에서만 찾는다');
   await back(); await page.locator('.fd').first().click(); await t.wait(() => location.hash === '#/members/done' && !!document.querySelector('.top-sub'), null, 5000, '만료회원 폴더'); eq([await page.inputValue('[data-inp="q"]'), await names('#mlist')], ['', ['최회원', '정회원']], '폴더를 새로 열면 앞서 찾던 글은 비어 있다'); await t.shot('2-folder');
 
@@ -50,7 +50,7 @@ require('./lib').flow('zza-folders', '유효회원과 만료회원 폴더, 선�
   await t.go('#/members'); await page.locator('#mlist .row', { hasText: '박회원' }).click(); await t.act('memberOut').click(); await toast(/박회원 회원을 만료회원 폴더로 옮겼습니다\. 수업 기록과 횟수는 그대로 있습니다/);
   eq([await dir('m_b'), await t.pack('m_b')], ['done', { total: 30, remain: 18, used: 12 }]); ok(/만료회원 폴더로 옮겨 둔 회원입니다/.test(await t.text('#app')), '언제 옮겼는지 보인다'); await t.shot('4-moved');
   await back(); ok(!(await names('#mlist')).includes('박회원')); await t.go('#/members/done');
-  eq((await right('#mlist')).filter((x) => /남은/.test(x)), ['이 앱에 수업 기록 없음 · 남은 18회 | 12 / 30회 진행']); await t.reload(); eq(await dir('m_b'), 'done', '앱을 다시 열어도 그대로다');
+  eq((await right('#mlist')).filter((x) => /남은/.test(x)), ['남은 18회 | 12 / 30회수업 기록 없음']); await t.reload(); eq(await dir('m_b'), 'done', '앱을 다시 열어도 그대로다');
   await t.go('#/member/m_b'); await t.act('memberIn').click(); await toast(/박회원 회원을 유효회원으로 옮겼습니다/); eq(await dir('m_b'), 'on'); await t.sleep(500); await t.act('memberOut').click(); await t.sleep(300); eq(await dir('m_b'), 'done');
 
   await page.evaluate(() => { window.NG.M.member('m_d').out = Date.now(); }); await t.go('#/member/m_d'); eq([/만료회원 폴더로 옮겨 둔 회원입니다/.test(await t.text('#app')), await t.act('memberIn').count(), await page.locator('.remain-card [data-act="ledgerForm"]').count()], [true, 0, 1], '손으로 옮긴 회원이 횟수까지 다 썼으면, 돌아오는 길은 등록 추가뿐이다'); await page.evaluate(() => { delete window.NG.M.member('m_d').out; });
