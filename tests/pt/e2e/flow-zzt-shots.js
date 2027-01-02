@@ -9,7 +9,7 @@ require('./lib').flow('zzt-shots', '수업 사진이 가는 곳', { mode: 'scrib
   const n = (w, r, c) => Array.from({ length: c }, () => ({ w, r })), SQ = D.ex({ name: '바벨 스쿼트', part: '하체', said_as: '바벨 스쿼트', quote: '바벨 스쿼트 20킬로로 12개씩 3세트 할게요', seg: 1, sets: n(20, 12, 3) }), LU = D.ex({ name: '런지', part: '하체', said_as: '런지', quote: '이번에는 런지 맨몸으로 10개씩 2세트 할게요', seg: 3, sets: n(null, 10, 2) }), PL = D.ex({ name: '플랭크', part: '코어', said_as: '플랭크', quote: '마지막으로 플랭크 40초씩 2세트 갈게요', seg: 4, unit: 'sec', sets: n(null, 40, 2) });
   const box = await H.store(t), shot = (s, k, min, v) => ({ k: K(s, k + (v ? '.webm' : '.jpg')), t: v ? 'v' : 'p', at: AT + min * MIN, up: 1 });
   const mk = (id, mid, media) => { const s = D.session17(id, mid, AT, { status: 'draft', no: null, tot: 30, planState: 'ok', aiState: 'ok', aiAt: now - 4 * 3600000, entries: [], tx: TX.map((x, i) => ({ q: i + 1, at: i * 3 * MIN, dur: 3 * MIN, t: x })), seq: 4, sttOk: 4 }); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너', consentAt: null, sig: null }; s.pic = { media }; return s; };
-  await t.seed({ settings: D.SETTINGS17, sessions: [mk('s_a', 'm_a', [shot('s_a', 'first', 0.1), shot('s_a', 'squat', 3), shot('s_a', 'lunge', 8, 1), shot('s_a', 'plank', 11)]), mk('s_b', 'm_b', [shot('s_b', 'squat', 3), shot('s_b', 'lunge', 8)])],
+  await t.seed({ settings: D.SETTINGS17, sessions: [mk('s_a', 'm_a', [shot('s_a', 'first', 0.1), shot('s_a', 'squat', 3), shot('s_a', 'lunge', 8, 1), shot('s_a', 'plank', 11)]), mk('s_b', 'm_b', [shot('s_b', 'squat', 3), shot('s_b', 'lunge', 8)]), mk('s_c', 'm_b', [shot('s_c', 'first', 0.1), shot('s_c', 'next', 0.2)])],
     members: [D.member17('m_a', '김회원', { consent: D.consent(6, now - 40 * D.DAY), rid: RID, mtok: 'e2eMediaTok00007' }), D.member17('m_b', '이회원', { consent: D.consent(6, now - 40 * D.DAY), mtok: 'e2eMediaTok00007' })], ledger: [D.added('m_a', 30, now - 40 * D.DAY), D.added('m_b', 30, now - 40 * D.DAY)] });
   // 어디에 무엇이 들었는가: { 운동: 사진들, '': 수업 사진 } — 자료와 화면이 같은지도 함께 본다
   const where = async (sid) => {
@@ -53,4 +53,11 @@ require('./lib').flow('zzt-shots', '수업 사진이 가는 곳', { mode: 'scrib
   await t.go('#/review/s_b'); await page.waitForSelector('#ai-card'); await redo([SQ, LU]); eq(await where('s_b'), { '': '', '바벨 스쿼트': 'squat', '런지': 'lunge' }, '둘 다 운동에 들어갔다'); await t.answer('바벨 스쿼트', 'aiOk'); await t.sleep(400); await fin();
   ok(!/사진·영상도/.test(await page.evaluate(() => document.querySelector('#sheet-root').innerText)), '지운다는 말이 없다', await page.evaluate(() => document.querySelector('#sheet-root').innerText)); await t.act('finDrop').click(); await t.sleep(600);
   { const q = await t.payload('s_b'); eq([(await t.s('s_b')).status, q.ex.map((x) => x[0]), q.sh, box.dels.length], ['done', ['바벨 스쿼트'], [[K('s_b', 'lunge.jpg'), 'p']], 1], '운동만 빠지고 사진은 남는다'); }
+
+  step('9) 손으로 넣은 사진은 그 운동이 다음 정리에서 빠지거나 다른 카드와 겹쳐도 없어지지 않는다');
+  await t.go('#/review/s_c'); await page.waitForSelector('#ai-card'); await redo([SQ, LU]); const give = async (k, name) => { await look(K('s_c', k + '.jpg')); await t.act('shotMove').click(); await t.sheet(/어느 운동입니까/); await page.locator('#sheet-b .row', { hasText: name }).click(); await t.sleep(400); };
+  await give('first', '런지'); await give('next', '런지'); eq(await where('s_c'), { '': '', '바벨 스쿼트': '', '런지': 'first next' }, '확인하기 전인 런지에 손으로 넣었다');
+  // 그사이 같은 이름의 런지를 트레이너가 직접 더해 두었다(사진 다섯 개). 다시 정리하면 확인하지 않은 카드는 그 카드와 하나가 된다
+  await page.evaluate(() => { const s = window.NG.M.session('s_c'), T = s.startAt; s.entries.unshift({ id: 'hand', name: '런지', part: '하체', unit: 'rep', src: 'manual', addAt: T + 400000, sets: [{ w: null, r: 10, done: true }], note: '', media: [1, 2, 3, 4, 5].map((i) => ({ k: 'ptm/e2eMediaTok00007/s_c/h' + i + '.jpg', t: 'p', at: T + 400000 + i, up: 1 })) }); window.NG.M.putSession(s); window.NG.render(true); });
+  await redo([SQ, LU]); eq(await where('s_c'), { '': 'next', '런지': 'h1 h2 h3 h4 h5 first', '바벨 스쿼트': '' }, '같은 운동의 카드로 옮기고, 여섯 개를 넘는 것은 수업 사진으로 둔다'); await redo([SQ, LU]); eq((await where('s_c'))[''], 'next', '그 뒤로는 저절로 옮기지 않는다'); eq(box.dels.length, 1, '저장 서버에서 지운 것이 없다');
 });

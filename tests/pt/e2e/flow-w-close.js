@@ -109,7 +109,7 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   step('카메라 허용을 묻는 사이에 닫으면 늦게 켜진 카메라를 바로 끈다');
   eq(await page.evaluate(async () => {
     const md = navigator.mediaDevices, real = md.getUserMedia, off = []; let give;
-    const cam = (n) => ({ getTracks: () => [{ stop: () => { off.push(n); } }] });
+    const cam = (n) => ({ getTracks: () => [{ stop: () => { off.push(n); } }], getVideoTracks: () => [{ readyState: 'live', addEventListener: () => { } }] });
     Object.defineProperty(md, 'getUserMedia', { configurable: true, value: () => new Promise((r) => { give = r; }) });
     const Md = window.NG.Media, a = Md.startCam(null); Md.stopCam(); give(cam('닫음')); const r1 = await a;
     const b = Md.startCam(null), g1 = give, c = Md.startCam(null), g2 = give; g2(cam('둘째')); const r3 = await c; g1(cam('첫째')); const r2 = await b;

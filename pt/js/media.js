@@ -27,7 +27,7 @@
   function safe(x) { return String(x || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'x'; }
 
   // 카메라 ----------------------------------------------------------
-  var cam = { stream: null, facing: 'environment', rec: null, timer: null, tick: null, n: 0 };   // n = 켜고 끈 차례
+  var cam = { stream: null, facing: 'environment', halt: null, n: 0 };   // n = 켜고 끈 차례 · halt = 찍는 영상을 거기서 끝내는 일
   function supported() { return !!(g.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
   function videoMime() {
     if (typeof g.MediaRecorder === 'undefined') return '';
@@ -37,12 +37,11 @@
   }
   function stopCam() {
     cam.n++;
-    clearTimeout(cam.timer); clearInterval(cam.tick); cam.timer = cam.tick = null;
-    try { if (cam.rec && cam.rec.state !== 'inactive') cam.rec.stop(); } catch (e) { }
-    cam.rec = null;
+    stopRecord(); cam.halt = null;
     if (cam.stream) cam.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
     cam.stream = null;
   }
+  function on() { var t = cam.stream && cam.stream.getVideoTracks()[0]; return !!t && t.readyState !== 'ended'; }   // 카메라가 정말 켜져 있는가(허용을 묻는 동안은 아니다)
   async function startCam(videoEl, facing) {
     stopCam();
     if (facing) cam.facing = facing;
@@ -52,15 +51,20 @@
     // 카메라 허용을 묻는 사이에 창을 닫았거나 다른 쪽 카메라로 바꿨다: 늦게 켜진 카메라를 바로 끈다
     if (n !== cam.n) { st.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } }); return null; }
     cam.stream = st;
+    st.getVideoTracks().forEach(function (t) { t.addEventListener('ended', function () { if (cam.stream === st && Media.onCut) Media.onCut(); }); });   // 폰이 카메라를 가져갔다(우리가 끈 것은 알리지 않는다)
     if (videoEl) { videoEl.srcObject = cam.stream; videoEl.muted = true; videoEl.setAttribute('playsinline', ''); try { await videoEl.play(); } catch (e) { } }
     return cam.stream;
   }
-  function flip(videoEl) { return startCam(videoEl, cam.facing === 'environment' ? 'user' : 'environment'); }
+  async function flip(videoEl) {
+    var was = cam.facing;
+    try { return await startCam(videoEl, was === 'environment' ? 'user' : 'environment'); }
+    catch (e) { await startCam(videoEl, was); throw e; }   // 다른 쪽을 켜지 못했다: 쓰던 카메라는 이미 껐으므로 다시 켠다
+  }
   // 지금 화면을 사진으로(긴 변 1600px JPEG)
   function photo(videoEl) {
     return new Promise(function (res, rej) {
       var w = videoEl.videoWidth, h = videoEl.videoHeight;
-      if (!w || !h) { rej(new Error('카메라 화면이 아직 준비되지 않았습니다.')); return; }
+      if (!on() || !w || !h) { rej(new Error('카메라 화면이 아직 준비되지 않았습니다.')); return; }   // 꺼진 카메라의 마지막 그림이 화면에 남아 있을 수 있다: 그것을 찍지 않는다
       var k = Math.min(1, PHOTO_SIDE / Math.max(w, h)), cv = document.createElement('canvas');
       cv.width = Math.round(w * k); cv.height = Math.round(h * k);
       cv.getContext('2d').drawImage(videoEl, 0, 0, cv.width, cv.height);
@@ -70,29 +74,39 @@
   // 영상 녹화: 10초가 되면 저절로 멈춘다. onTick(남은 ms)
   function record(onTick) {
     return new Promise(function (res, rej) {
-      if (!cam.stream) { rej(new Error('카메라가 꺼져 있습니다.')); return; }
+      if (!on()) { rej(new Error('카메라 화면이 아직 준비되지 않았습니다.')); return; }
       var mime = videoMime();
       if (!mime) { rej(new Error('이 폰 브라우저는 영상 녹화를 지원하지 않습니다. 사진으로 남겨 주세요.')); return; }
-      var chunks = [], sum = 0, r, t0 = Date.now();
+      var chunks = [], sum = 0, r, t0 = Date.now(), tick, timer, late = 0, over = false;
       try { r = new MediaRecorder(cam.stream, { mimeType: mime, videoBitsPerSecond: VIDEO_BPS }); }
       catch (e) { try { r = new MediaRecorder(cam.stream, { mimeType: mime }); } catch (e2) { rej(new Error('영상 녹화를 시작하지 못했습니다.')); return; } }
-      cam.rec = r;
+      cam.halt = halt;
       r.ondataavailable = function (ev) { if (ev.data && ev.data.size) { chunks.push(ev.data); sum += ev.data.size; } };
-      r.onstop = function () {
-        clearTimeout(cam.timer); clearInterval(cam.tick);
+      r.onstop = end; r.onerror = function () { setTimeout(end, 500); };
+      // 멈추라고 하면 녹화기가 마지막 조각을 주고 끝났다고 알린다. 그 말이 오지 않는 폰도 있다: 4초(벌써 꺼져 있었으면 0.5초)를 기다리고, 그때까지 받은 것으로 끝낸다
+      function halt() {
+        if (late || over) return;
+        var run = r.state !== 'inactive'; clearTimeout(timer); clearInterval(tick);
+        try { if (run) r.stop(); } catch (e) { }
+        late = setTimeout(end, run ? 4000 : 500);
+      }
+      function end() {
+        if (over) return; over = true;
+        clearTimeout(timer); clearInterval(tick); clearTimeout(late);
+        try { if (r.state !== 'inactive') r.stop(); } catch (e) { }
         var type = (r.mimeType || mime).split(';')[0];
         var b = new Blob(chunks, { type: type });
         b.ms = Date.now() - t0;
         if (!b.size) rej(new Error('녹화된 내용이 없습니다.'));
         else if (b.size !== sum) rej(new Error('녹화한 영상의 일부가 폰에서 사라졌습니다. 다시 찍어 주세요.'));   // 찍는 사이에 폰이 저장 프로세스를 끄면 앞부분이 소리 없이 빠진다
         else res(b);
-      };
-      try { r.start(500); } catch (e) { rej(new Error('영상 녹화를 시작하지 못했습니다.')); return; }
-      cam.tick = setInterval(function () { if (onTick) onTick(Math.max(0, VIDEO_MAX_MS - (Date.now() - t0))); }, 200);
-      cam.timer = setTimeout(function () { try { if (r.state !== 'inactive') r.stop(); } catch (e) { } }, VIDEO_MAX_MS);
+      }
+      try { r.start(500); } catch (e) { over = true; rej(new Error('영상 녹화를 시작하지 못했습니다.')); return; }
+      tick = setInterval(function () { if (onTick) onTick(Math.max(0, VIDEO_MAX_MS - (Date.now() - t0))); }, 200);
+      timer = setTimeout(halt, VIDEO_MAX_MS);
     });
   }
-  function stopRecord() { try { if (cam.rec && cam.rec.state !== 'inactive') cam.rec.stop(); } catch (e) { } }
+  function stopRecord() { if (cam.halt) cam.halt(); }
 
   // 올리기 ----------------------------------------------------------
   var local = {};      // 키 → 이 기기의 사진·영상(아직 못 올렸을 때 미리보기용 주소)
@@ -206,9 +220,8 @@
     startCam: startCam, stopCam: stopCam, flip: flip, photo: photo, record: record, stopRecord: stopRecord,
     keyFor: keyFor, url: url, has: has, local: function (k) { return local[k] || ''; }, forget: function (k) { delete local[k]; },
     enqueue: enqueue, flush: flush, waiting: function () { return left; }, del: delOne, pendingKeys: pendingKeys,
-    onDone: null,
+    onDone: null, onCut: null, on: on,
     // 한 종목의 사진·영상 수 / 한 수업 전체 수
-    on: function () { return !!cam.stream; },   // 카메라가 정말 켜져 있는가(허용을 묻는 동안은 아니다)
     countSession: function (s) { return NG.L.boxes(s).reduce(function (n, e) { return n + e.media.length; }, 0); }
   };
   try { g.addEventListener('online', function () { if (!NG.S || NG.S.ready) Media.flush(); }); } catch (e) { }   // 자료를 다 읽기 전에는 하지 않는다: 올렸다는 것을 옛 줄에 적게 된다(다 열리면 app.js 가 부른다)

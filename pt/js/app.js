@@ -89,7 +89,8 @@
   function fail(e) { try { console.error(e); } catch (_) { } toast('문제가 생겼습니다: ' + ((e && e.message) || e), 'warn', 5000); }
 
   // ---------- 아래에서 올라오는 창 ----------
-  var sheetOpen = null;
+  // winN 창이 바뀐 차례 · downN 손가락을 댄 때의 그것(-1 = 모름) · selfAt 창이나 화면이 저절로 바뀐 때(strayWin)
+  var sheetOpen = null, winN = 0, downN = -1, selfAt = 0;
   // opt: full 화면을 거의 채운다 · lock 답을 골라야 닫힌다 · cls 창에 붙일 모양 · x 오른쪽 위의 “닫기”가 할 일
   function openSheet(name, title, body, foot, opt) {
     opt = opt || {}; ui.fix = null; dimOff();
@@ -98,7 +99,7 @@
     if (sheetOpen === 'mic' && name !== 'mic') micRelease();
     if (sheetOpen === 'cmp' && name !== 'cmp') cmpLeave();
     if (sheetOpen === 'cam' && name !== 'cam' && !(ui.cam && ui.cam.busy)) camOff();   // 자동 종료 안내가 카메라 창을 대신하면 카메라를 끈다(찍는 중이면 다 찍은 뒤 camShoot 이 끈다)
-    sheetOpen = name;
+    sheetOpen = name; winN++;
     $('sheet-root').innerHTML = '<div class="sheet-bg"' + (opt.lock ? '' : ' data-act="sheetClose"') + '></div>' +
       '<div class="sheet' + (opt.full ? ' full' : '') + (opt.cls ? ' ' + opt.cls : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
       '<div class="sheet-h"><h2>' + esc(title) + '</h2>' + (opt.lock && !opt.x ? '' : '<button class="link" data-act="' + (opt.x || 'sheetClose') + '">닫기</button>') + '</div>' +
@@ -131,7 +132,7 @@
     if (sheetOpen === 'mic') micRelease();
     if (sheetOpen === 'cmp') cmpLeave();
     if (sheetOpen === 'cam') camOff();
-    sheetOpen = null; ui.voice = null; ui.fix = null; ui.onOk = null; ui.recapS = null;
+    sheetOpen = null; winN++; ui.voice = null; ui.fix = null; ui.onOk = null; ui.recapS = null;
     $('sheet-root').innerHTML = '';
     document.body.classList.remove('has-sheet');
     if (ui.staleReview) setTimeout(function () { if (NG._flushStale) NG._flushStale(); }, 50);
@@ -139,6 +140,7 @@
     if (ui.ibSaid || ui.ibNew || (NG.IB && NG.IB.late())) setTimeout(ibLater, 50);
     if (ui.finO) { ui.finO = null; setTimeout(autoSweep, 50); }   // 확정을 그만두었으면 미뤄 둔 자동 확인을 다시 본다
   }
+  function closeSelf() { if (sheetOpen) { closeSheet(); selfAt = Date.now(); } }   // 사람이 닫은 것이 아니다
   A.sheetClose = function () { closeSheet(); };
   // text 가 목록이면 한 줄에 하나씩 적는다(빈 것은 뺀다). 그때 "!"로 시작하는 줄은 사라지거나 되돌릴 수 없는 일이고, 줄을 바꾼 뒤의 글은 그러지 않게 하는 길이다.
   // no 는 왼쪽 단추의 이름이다: “취소 | 수업 취소”처럼 어느 쪽이 지우는 것인지 헷갈릴 때 적는다
@@ -177,6 +179,7 @@
   var press = 0, pressIn = false, after = {};   // pressIn = 누르는 것이 단추가 아니라 글을 적는 칸이다
   function calm(k, f) { if (press) after[k] = f; return !!press; }
   function pressOn(ev) {
+    downN = winN;
     var el = ev.target, b = el && el.closest && el.closest('button,a,input,select,textarea,summary,label,[data-act]'); if (!b) return;
     pressIn = /^(INPUT|SELECT|TEXTAREA)$/.test(b.tagName); clearTimeout(press); press = setTimeout(pressOff, 1500);
   }
@@ -809,14 +812,14 @@
   // 저절로 한 일 가운데 알릴 것(more = 받은 측정 수까지, no = 따로 알린 회원의 id)
   function ibDoneText(r, more, no) {
     var j = r.joined || [], l = pick(r.named || []), mv = pick(j.filter(function (x) { return !x.from; })), pt = pick(r.parted || []), old = {}, on = 0, oi;
-    pick(r.past || []).forEach(function (x) { old[x.id] = x.name; on += x.n; }); oi = Object.keys(old);   // 지난 기록을 넣은 회원
+    pick(r.past || []).forEach(function (x) { old[x.id] = x.name; on += x.n; if (x.guess && !l.some(function (m) { return m.id === x.id; })) l.push(x); }); oi = Object.keys(old);   // 지난 기록을 넣은 회원. 이름만 보고 넣었으면 그렇게 말한다
     var jn = pick(j.filter(function (x) { return x.from && !x.ib; })).filter(function (x) { return !l.some(function (m) { return m.id === x.id; }); }).length;
     function pick(a) { return a.filter(function (x) { return x.id !== no; }); }
     function who(t, a) { return a.length ? ' ' + t + ': ' + a.slice(0, 3).map(function (x) { return x.name; }).join(', ') + (a.length > 3 ? ' 외 ' + (a.length - 3) + '명' : '') + '.' : ''; }
     return (more && r.added ? ' 인바디 ' + r.added + '건을 받았습니다.' : '') + (on ? ' 지난 인바디 ' + on.toLocaleString() + '건을 ' + (oi.length > 1 ? '회원 ' + oi.length + '명' : old[oi[0]] + ' 회원') + '에게 넣었습니다.' : '') + (r.made ? ' ' + r.made + '명은 회원에 없어 새로 등록했습니다.' : '') +
       who('이름으로 찾아 넣은 회원', l) + (jn ? ' 따로 등록돼 있던 ' + jn + '명을 기존 회원과 합쳤습니다.' : '') +
       who('맞는 회원을 찾아 옮긴 인바디', mv) + who('연락처와 번호가 달라 따로 둔 인바디', pt) +
-      who('번호가 다른 사람의 것이라 뺀 지난 인바디', pick(r.cut || []));
+      who('다른 사람의 것일 수 있어 뺀 지난 인바디', pick(r.cut || []));
   }
   // 지난 기록은 인바디 PC 가 이 폰의 회원을 읽은 뒤에 올린다
   function ibSoon() { return NG.IB.codes().some(function (c) { return c.past && c.past.wait && !c.err; }) ? ' 지난 기록은 인바디 PC가 켜져 있으면 1분쯤 뒤에 들어옵니다.' : ''; }
@@ -2205,7 +2208,7 @@
     if (ui.finishing || ui.ending) return;
     var end = M.plannedEnd(s), now = Date.now(), plan = end, ov, dim, ask, len;
     var a = ui.auto, hand = (a && a.hand) || 0, redo = false;   // hand: “수업 종료”를 누른 때. 끝난 때를 찾았고, 어디까지 담을지 묻고 있다(endLate)
-    if (now < end && !hand) { ui.signWait = null; if (a) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); } return; }
+    if (now < end && !hand) { ui.signWait = null; if (a) { ui.auto = null; if (sheetOpen === 'autoend') closeSelf(); } return; }
     if (s.autoEnd === false && !hand) {
       if (!ui.overToast[s.id]) { ui.overToast[s.id] = true; toast('수업 시간이 끝났습니다. “수업 종료”를 눌러 주세요.', 'warn', 6000); }
       return;
@@ -2221,13 +2224,13 @@
     // 화면이 꺼진 채 예정 시각을 넘겼다: 그동안 폰에 쌓인 소리에서 말소리가 3분 넘게 끊긴 때가 있으면 수업은 거기서 끝난 것이다(그 뒤에 다시 들린 말소리는 다음 회원이나 다른 사람의 것일 수 있다)
     ov = Nat ? Nat.over(s.id, !!hand) : null; dim = !ov && natDim(s);
     if (a && a.ask && a.ov && a.ov.plan === plan) {
-      if (hand && (a.ov.dim ? !dim : ov && !ov.more)) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); return endPress(s, hand); }   // 묻는 사이에 폰의 소리를 다 들었다: 그것으로 다시 정한다
+      if (hand && (a.ov.dim ? !dim : ov && !ov.more)) { ui.auto = null; if (sheetOpen === 'autoend') closeSelf(); return endPress(s, hand); }   // 묻는 사이에 폰의 소리를 다 들었다: 그것으로 다시 정한다
       if (!ov && !a.ov.dim) ov = a.ov;   // 묻는 사이에 다시 돌아보는 중이다: 찾아 둔 끝은 그대로다
     }
     if (!ov && dim) ov = dimOv(s);
     // 말소리가 3분 넘게 끊겼다가 다시 들렸거나, 작아진 채로 이어지거나, 폰의 소리를 듣지 못했다. 다음 회원의 말일 수도, 이 수업일 수도 있다: 앱이 혼자 끊지 않고 어디까지 담을지 묻는다
     ask = !!(ov && ov.more);
-    if (ui.auto && !!ui.auto.ask !== ask) { ui.auto = null; if (sheetOpen === 'autoend') closeSheet(); }   // 10초를 세던 중에 화면이 꺼졌다가 한참 뒤에 켜졌다 · 묻는 사이에 답을 알았다
+    if (ui.auto && !!ui.auto.ask !== ask) { ui.auto = null; if (sheetOpen === 'autoend') closeSelf(); }   // 10초를 세던 중에 화면이 꺼졌다가 한참 뒤에 켜졌다 · 묻는 사이에 답을 알았다
     if (ov) end = overEnd(s, ov, hand || now);
     // 녹음 중이고 최근 2분 안에 말소리가 들어왔으면 수업이 이어지는 것으로 보고 5분씩 늘린다(수업 전체 최대 120분)
     else if (stillTalking(s, now)) {
@@ -2286,7 +2289,7 @@
     return { at: at, by: by, name: by ? ENDBY[by] + U.hm(at) : '' };
   }
   // 안내 창에 적힌 대로 끝낸다
-  function endBy(s, a) { var o = a.ov, dim = !!(o && o.dim); return finishLesson(s.id, { auto: !a.hand, endAt: a.end, ov: dim ? null : o, dim: dim }); }
+  function endBy(s, a, tap) { var o = a.ov, dim = !!(o && o.dim); return finishLesson(s.id, { auto: !a.hand, tap: tap, endAt: a.end, ov: dim ? null : o, dim: dim }); }
   var LONG_MAX = 120, TALK_MS = 120000;
   function stillTalking(s, now) {
     if (!Rec.isOn() || ui.recSid !== s.id) return false;
@@ -2305,7 +2308,7 @@
     s.extraMin = hand ? to : Math.max(was, Math.min(LONG_MAX - (s.planMin || 50), to));
     if (!hand) s.autoExt = (s.autoExt || 0) + (s.extraMin - was);
     if (hand) hardEnd(s); else if (Nat) { s.softMin = (s.softMin || 0) + (s.extraMin - was); s.softAt = now; }
-    ui.auto = null; if (sheetOpen === 'autoend') closeSheet();
+    ui.auto = null; if (sheetOpen === 'autoend') closeSelf();
     M.putSession(s);
     if (cur.name === 'lesson' && cur.id === s.id && !sheetOpen && !typing()) render(true);
   }
@@ -2323,7 +2326,7 @@
   // 수업 시간을 늘렸다. 설치형 앱: 켜 둔 녹음이 폰에서 꺼져 있었으면 다시 켠다
   function recBack(s) { if (Nat && s.rec && !Rec.isOn()) { ui.recTried[s.id] = true; startRec(s, true).then(function (ok) { if (ok) recSaid(); else { onRecState(); recFailSheet(s); } }); } }
   function justUp() { return !!ui.auto && Date.now() - ui.auto.at < 700; }   // 안내가 막 떴다: 그 자리를 누르려던 손가락이 수업을 끝내지 않게
-  A.endNow = function () { var s = M.live(); if (s && !justUp()) return ui.auto ? endBy(s, ui.auto) : finishLesson(s.id, {}); };
+  A.endNow = function () { var s = M.live(); if (s && !justUp()) return ui.auto ? endBy(s, ui.auto, true) : finishLesson(s.id, {}); };
   A.endAll = function () { var s = M.live(), x = ui.auto && allAt(ui.auto); if (s && !justUp()) return finishLesson(s.id, x ? { endAt: x.at, by: x.by } : {}); };
   A.lessonMenu = function () {
     var s = curSession(); if (!s) return;
@@ -2453,7 +2456,8 @@
         await M.load(); render(false);
         return;
       }
-      closeSheet(); ui.auto = null; M.flush();
+      if (opt.auto && !opt.tap) closeSelf(); else closeSheet();
+      ui.auto = null; M.flush();
       s.endAt = opt.endAt || Date.now(); s.endedBy = opt.auto ? 'auto' : 'manual';
       // 화면이 꺼진 동안 말소리가 예정 시각 뒤로도 이어져 있었다: 화면이 켜져 있었으면 늘렸을 만큼 늘린다
       var ov = opt.ov, base = natBase(s), left = Math.min(s.softMin || 0, Math.max(0, Math.floor((M.plannedEnd(s) - s.endAt) / 60000))), ext, note = '';
@@ -2481,7 +2485,7 @@
       s.aiState = 'wait'; s.aiTry = 0;
       M.putSession(s);
       syncWake(false);
-      go('#/review/' + sid);
+      go('#/review/' + sid); if (opt.auto && !opt.tap) { winN++; selfAt = Date.now(); }   // 누르지 않았는데 화면이 바뀌었다: 수업 화면을 누르려던 손가락이 새 화면의 버튼을 누르지 않게
       if (s.confirm) { var end = endWord(s); toast(note + (note ? '' : '수업을 종료하고 ') + '1회 차감했습니다.' + end, '', note || end ? 8000 : 4000); }
       else if (s.autoWait) toast('수업을 종료했습니다. ' + note + '받아쓰기가 끝나면 1회 차감합니다.', '', note ? 8000 : 5000);
       else if (s.autoMiss) toast('수업을 종료했습니다. ' + note + '받아쓴 기록이 없어 차감하지 않았습니다. 서명을 받아 주세요.', 'warn', note ? 9000 : 7000);
@@ -2710,7 +2714,7 @@
     r = r || {};
     var no = s.aiNo || {}, noFb = { w: '', f: '', c: [] }, noEv = { q: '', seg: -1, conf: 'medium', said: '' };
     var had = {}; (s.entries || []).concat((s.ai2 && s.ai2.suspects) || []).forEach(function (e) { if (e && e.name) had[U.norm(e.name)] = 1; });   // 이번 답이 오기 전부터 따로 있던 이름
-    var old = {}, lost = [], gone = [], act = document.activeElement, onE = (act && act.getAttribute && act.getAttribute('data-e')) || '', ed = s.edited || {};
+    var old = {}, outs = [], lost = [], gone = [], act = document.activeElement, onE = (act && act.getAttribute && act.getAttribute('data-e')) || '', ed = s.edited || {};
     var was = (s.entries || []).map(function (e) { if (e) delete e.sq; return e && e.id; });   // 답이 오기 전의 차례(id). sq 는 지난 답에서의 차례라 지운다
     // 앱이 넣어 둔 수업 사진은 확인하지 않은 제안에서 꺼내 두었다가 새 결과에 맞춰 다시 넣는다: 사진 때문에 하지 않은 운동의 카드가 남지 않게
     (s.entries || []).forEach(function (e) { if (e && e.src === 'ai' && e.need && !e.touched) L.freeShots(s, e); });
@@ -2720,7 +2724,7 @@
       if (e.touched || (e.id && e.id === onE)) return true;
       gone.push(lostRow(s, e));
       if (e.was) { unNeed(e); return true; }
-      lost.push(e.name); if (!old[U.norm(e.name)]) old[U.norm(e.name)] = e;
+      lost.push(e.name); outs.push(e); if (!old[U.norm(e.name)]) old[U.norm(e.name)] = e;
       return false;
     });
     // 이름 하나에 카드 하나: 한 운동 → 맞음을 기다리는 카드 → 그 밖의 줄 차례로 짝을 찾는다
@@ -2772,6 +2776,13 @@
     s.entries.forEach(function (e) { if (e.need || perf(e)) askMore(e, find.extra(e), find, tell); });   // 카드에 없는 세트를 말한 대목이 있으면 더할지 묻는다
     // 이번 결과에 없지만 트레이너가 사진·영상을 찍어 둔 제안은 카드째로 남겨 다시 묻는다(찍은 것이 말없이 없어지지 않게)
     Object.keys(old).forEach(function (k) { var e = old[k]; if ((e.media || []).length && !have[k] && !isNo(s, e)) { s.entries.push(e); have[k] = e; } });
+    // 그래도 빠진 제안의 사진(그 칸에서 찍었거나 손으로 옮긴 것): 이름이 같은 카드가 따로 있으면 그 카드로 옮기고(여섯 개까지), 없으면 수업 사진으로 돌린다
+    outs.forEach(function (e) {
+      var l = (e.media || []).filter(Boolean), to = have[U.norm(e.name)]; if (!l.length || s.entries.indexOf(e) >= 0) return;
+      e.media = [];
+      if (to && s.entries.indexOf(to) >= 0) to.media = (to.media || []).concat(l.splice(0, Math.max(0, L.SHOTS - (to.media || []).length)));
+      l.forEach(function (x) { delete x.au; x.own = 1; }); if (l.length) L.picAdd(s, l);
+    });
     L.orderEntries(s, was);   // 수업에서 한 차례대로 놓는다(이미 확인한 운동끼리의 차례는 처음 한 번만 정한다)
     L.placeShots(s);
     // 손으로 넣은 운동에 대한 피드백
@@ -3721,7 +3732,7 @@
     ui.cam = null;
     if (Rec.isOn()) try { if (has(Rec, 'note')) Rec.note('camoff'); if (!document.hidden) Rec.heal(); } catch (e) { }
   }
-  function closeCam() { if (sheetOpen === 'cam') closeSheet(); else camOff(); }
+  function closeCam() { if (sheetOpen === 'cam') closeSelf(); else camOff(); }   // 찍은 뒤에도 누른 그때가 아니라 조금 뒤에 닫힌다
   // 카메라 창의 녹음 줄: 상태가 바뀔 때만 다시 그리고(누르던 버튼이 없어지지 않게), 시계는 1초마다 고친다
   function camLine() {
     var c = ui.cam, b = sheetOpen === 'cam' && $('cam-rec'), s = b && c && M.session(c.sid), st, t; if (!s) return;
@@ -3735,13 +3746,18 @@
   }
   // 화면이 가려졌다(잠금, 다른 앱): 카메라를 켜 둔 채로 두지 않는다. 찍던 영상은 거기까지 남긴다. 허용을 묻는 창이 화면을 가린 것이면(아직 켜지지 않았다) 그대로 둔다
   function camAway() { var c = ui.cam; if (!c || !has(Media, 'on') || !Media.on()) return; if (c.busy) { if (c.busy === 'v') Media.stopRecord(); } else closeCam(); }
-  A.camClose = function () { closeCam(); };
-  A.camFlip = function () { if (ui.cam) ui.cam.at = Date.now(); if (ui.cam && !ui.cam.busy) Media.flip($('cam-v')).catch(function () { toast('카메라를 바꾸지 못했습니다.', 'warn'); }); };
+  A.camClose = function () { closeSheet(); };
+  A.camFlip = function () {
+    var c = ui.cam; if (!c || c.busy) return; c.at = Date.now();
+    Media.flip($('cam-v')).catch(function () { if (ui.cam !== c) return; if (!Media.on()) closeCam(); toast('카메라를 바꾸지 못했습니다.', 'warn'); });
+  };
+  // 폰이 카메라를 가져갔다(전화, 다른 앱): 멈춘 그림 앞에 두지 않고 창을 닫는다. 찍던 영상은 녹화기가 스스로 끝내 거기까지 남는다
+  Media.onCut = function () { var c = ui.cam; if (!c || c.busy) return; closeCam(); toast('폰이 카메라를 껐습니다. “사진·영상”을 다시 눌러 주세요.', 'warn', 5000); };
   A.camShoot = async function (el) {
     var c = ui.cam, kind, btn, box, was, at, blob; if (!c) return;
-    if (c.busy) { if (c.busy === 'v') Media.stopRecord(); return; }
+    if (c.busy) { if (c.busy === 'v' && Date.now() - c.t0 > 700) Media.stopRecord(); return; }   // 시작을 톡톡 두 번 누른 것은 멈추려는 것이 아니다
     kind = c.kind || (el && el.getAttribute && el.getAttribute('data-k') === 'v' ? 'v' : 'p');
-    c.busy = kind; at = Date.now();
+    c.busy = kind; at = c.t0 = Date.now();
     btn = $(kind === 'v' && !c.kind ? 'cam-go2' : 'cam-go'); box = btn && btn.closest('.sheet'); was = btn ? btn.textContent : '';
     // 영상을 찍는 동안에는 멈추기만 남긴다
     function film(on) { var t = $('cam-t'); if (btn) btn.textContent = on ? '멈추기' : was; if (box) box.classList.toggle('film', on); if (t) { t.textContent = '10초'; if (!c.kind) t.hidden = !on; } }
@@ -5889,6 +5905,8 @@
     lastTap = { a: stray ? p.a : an, at: at, x: ev.clientX, y: ev.clientY, w: !!ev.target.closest('#sheet-root') };
     return stray;
   }
+  // 창이 저절로 닫히거나 바뀌면(10초를 다 찍은 카메라, 시간이 다 된 안내) 그 창을 누르려던 손가락이 뒤에 있던 “수업 종료”에 떨어진다: 손을 댄 뒤에 창이 바뀌었거나, 저절로 바뀐 지 0.7초가 안 되었으면 무시한다
+  function strayWin(ev) { return ev.detail > 0 && ((downN >= 0 && downN !== winN) || Date.now() - selfAt < 700); }
   // 저장하면 닫히는 창의 단추를 두 번 톡톡 누르면, 두 번째 누름이 창 뒤에 있던 줄에 떨어져 다른 화면으로 넘어간다
   function strayLink(ev) {
     var p = lastTap, at = ev.timeStamp || Date.now();
@@ -5896,11 +5914,12 @@
   }
   document.addEventListener('pointerdown', pressOn, true); document.addEventListener('pointerup', pressUp, true); document.addEventListener('pointercancel', pressOff, true); document.addEventListener('click', pressOff, true);
   document.addEventListener('click', function (ev) {
-    var el = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
-    if (!el && strayLink(ev)) { ev.preventDefault(); return; }
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null, late = strayWin(ev); downN = -1;
+    if (!el && (strayLink(ev) || (late && ev.target && ev.target.closest && ev.target.closest('a[href]')))) { ev.preventDefault(); return; }
     if (!el || el.disabled) return;
     var an = el.getAttribute('data-act'), f = A[an]; if (!f) return;
-    if (strayTap(an, ev)) { ev.preventDefault(); return; }
+    if (strayTap(an, ev) || (late && an !== 'camOpen')) { ev.preventDefault(); return; }   // camOpen: 한 장 찍고 바로 또 찍는 것은 받는다(잘못 눌러도 카메라가 열릴 뿐이다)
+    selfAt = 0;
     if (an !== 'finalize') numEnd(document.activeElement);   // 확정은 바뀐 숫자를 먼저 보여 준다(A.finalize)
     if (ui.sumE) { if (has(V, 'needSumTick')) V.needSumTick(ui.sumE); ui.sumE = null; }   // 방금 적은 숫자가 요약 줄에도 보인 뒤에 누른 일을 한다: “모두 맞음”은 요약 줄과 견준다
     ownNow();
@@ -5963,7 +5982,7 @@
       if (cur.name === 'settings') capsFresh();
       natBack();
     }
-    else { camAway(); ui.darkGap = gap; leaveSave(); if (!away && kp) kp.tick(true); }
+    else { try { camAway(); } catch (e) { } ui.darkGap = gap; leaveSave(); if (!away && kp) kp.tick(true); }
   });
   // 이 문서를 떠나는 참이다(다른 주소로 가거나 새로 읽는다). 이때 저장소를 읽기 시작하면 사파리 계열에서는 읽던 채로 얼어붙어, 다음에 여는 화면이 저장소를 열지 못한다
   var away = false;
@@ -5991,7 +6010,8 @@
     try { if (Nat) Nat.detach(); else { Rec.stop(); Rec.release(); } } catch (e) { }   // 설치형 앱의 녹음은 이어받은 창이 잇는다
     try { syncWake(false); } catch (e) { }
     try { DB.freeze(); } catch (e) { }
-    sheetOpen = null; try { $('sheet-root').innerHTML = ''; } catch (e) { }
+    ui.cam = null; try { NG.Media.stopCam(); } catch (e) { }
+    sheetOpen = null; winN++; try { $('sheet-root').innerHTML = ''; } catch (e) { }
     document.body.className = 'no-tabs'; haltShow();
     $('app').innerHTML = '<main class="page"><section class="card warn-card"><h2>' + (taken ? '다른 창에서 이어서 쓰고 있습니다' : '다른 창에서 이미 열려 있습니다') + '</h2>' +
       '<p>기록이 겹치지 않도록 PT 수업일지는 한 창에서만 쓸 수 있습니다. 이 창에서 쓰려면 아래 버튼을 누르세요. 다른 창은 자동으로 멈춥니다.</p>' +

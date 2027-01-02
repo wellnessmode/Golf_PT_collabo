@@ -37,7 +37,7 @@ require('./lib').flow('zzr-ibpast', '인바디 PC 의 지난 기록이 저절로
   step('새 프로그램으로 바꾸면 1분쯤 뒤에 이 폰의 회원 것만 들어온다');
   await work(); ok(/^새로 넣을 측정이 없습니다\. 지난 기록은 인바디 PC가 켜져 있으면 1분쯤 뒤에 들어옵니다\.$/.test(await get()), '조금 기다리면 온다고 알린다', await said()); eq(Object.keys(open('-w').dev).length, 1, '폰이 회원의 표식을 적어 둔다'); ok(!/이두리|최세나|0000/.test(JSON.stringify(open('-w'))), '적어 둔 것은 이름도 번호도 아니다');
   await work(); eq([open('').hs.n, open('-h').people.map((x) => x.n + x.p.slice(-4)).sort()], [48, ['김하나0001', '김하나0005', '이두리0002', '정다섯0004', '최세나0003']], '회원과 이름이나 번호가 같은 사람의 것만 올린다(남궁솔은 이 폰의 회원이 아니다)');
-  ok(/^지난 인바디 16건을 회원 2명에게 넣었습니다\.$/.test(await get()), '몇 건이 누구에게 들어갔는지 알린다', await said()); eq(await all(), { a: 8, b: 8, c: 0, d: 0, e: 0 }, '번호가 맞는 이두리와 이름이 맞는 최세나에게 들어간다. 김하나는 둘이고 정다섯은 연락처가 다르다');
+  ok(/^지난 인바디 16건을 회원 2명에게 넣었습니다\. 이름으로 찾아 넣은 회원: 최세나\.$/.test(await get()), '몇 건이 누구에게 들어갔는지, 이름만 보고 넣은 회원이 누구인지 알린다', await said()); eq(await all(), { a: 8, b: 8, c: 0, d: 0, e: 0 }, '번호가 맞는 이두리와 이름이 맞는 최세나에게 들어간다. 김하나는 둘이고 정다섯은 연락처가 다르다');
   ok(new RegExp('지난 기록 48건\\(' + y + '\\.01~' + y + '\\.08\\)지난 기록 16건이 회원 2명에게|지난 기록 48건\\(' + y + '\\.01~' + y + '\\.08\\).*지난 기록 16건이 회원 2명에게 들어 있습니다\\.').test(await box()), '설정에 그 PC 에 몇 건이 있고 몇 건을 받았는지 보인다', await box()); await quiet(); await t.shot('1-settings');
   eq(await page.evaluate(() => window.NG.S.members.length), 4, '회원이 새로 생기지 않는다'); await t.go('#/'); ok(!/인바디 대기함/.test(await t.text('#app')), '대기함에 쌓이지 않는다');
 
@@ -67,7 +67,7 @@ require('./lib').flow('zzr-ibpast', '인바디 PC 의 지난 기록이 저절로
   const code2 = A.newPtCode(), pc2 = A.parsePtCode(code2), day = (k) => new Date(now - k * 7 * D.DAY + 9 * 3600000).toISOString().slice(0, 10), rows = Array.from({ length: 120 }, (_, k) => [day(k + 1), '09:30', 80 - k % 9, 30, 15, 20, 24, 1500, 6, 75]);
   unasked(pc2); seal(pc2, '', { v: 1, branch: '둘째점', at: new Date().toISOString(), items: [], h: 'aaaabbbbccccdddd', hs: { n: 1300, from: rows[119][0], to: rows[0][0], why: 'lock' }, hw: {} }); seal(pc2, '-h', { v: 1, h: 'aaaabbbbccccdddd', people: [{ n: '정다섯', p: '01000009999', r: rows }] });
   await t.go('#/settings'); await quiet(); await page.fill('#ib-code', code2); await tap('ibAdd'); await toast(/^연결했습니다\. 지난 인바디 120건을 정다섯 회원에게 넣었습니다\. 지난 기록은 인바디 PC가 켜져 있으면 1분쯤 뒤에 들어옵니다\./);
-  ok(/둘째점측정 0건 · \d\d:\d\d 받음지난 기록 1,300건\([\d.]+~[\d.]+\)\. 인바디 PC가 켜져 있으면 1분쯤 뒤에 회원에게 들어옵니다\. 인바디 자료 파일이 비밀번호로 잠겨 있습니다\./.test(await box()), '일부만 읽었으면 그 까닭도 대표 계정에 보인다', await box()); await quiet(); await t.shot('7-settings2');
+  ok(/둘째점측정 0건 · \d\d:\d\d 받음지난 기록 1,?300건\([\d.]+~[\d.]+\)\. 인바디 PC가 켜져 있으면 1분쯤 뒤에 회원에게 들어옵니다\. 인바디 자료 파일이 비밀번호로 잠겨 있습니다\./.test(await box()), '일부만 읽었으면 그 까닭도 대표 계정에 보인다', await box()); await quiet(); await t.shot('7-settings2');
   await t.go('#/member/m_d'); const lines = () => page.locator('.ib-log .row').count(); eq([await lines(), await page.locator('.xc .xc-dot').count()], [50, 1], '목록은 쉰 건, 그래프는 선과 마지막 점만'); await t.shot('5-many'); await tap('ibAll'); eq([await lines(), await page.locator('[data-act="ibAll"]').count()], [120, 0], '더 보기를 누르면 모두');
   await t.sleep(460); await page.locator('.ib-log .row').nth(3).click(); await t.sheet(/^인바디 수정/); await t.sleep(460); await page.locator('#sheet-root [data-act="inbodyDel"]').click(); await t.sheet(/인바디 기록 삭제/); await t.sleep(460); await page.locator('#sheet-root [data-act="confirmOk"]').click(); await toast(/삭제했습니다/); await get(); eq(await n('m_d'), 119, '지운 지난 기록은 다시 들어오지 않는다');
 

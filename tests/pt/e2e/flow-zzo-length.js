@@ -51,4 +51,12 @@ require('./lib').flow('zzo-length', '수업 시간 고르기(50·70·25·35분)'
   await t.go('#/member/m_o'); await t.act('startFor', len(35)).click(); await t.sheet(/서명이 끝나면 바로 수업을 시작합니다/); await t.sleep(450); await inSheet('csStart').click(); await page.waitForSelector('#sign'); await t.consent('m_o'); eq(await begun('m_o'), 35, '새 문구로 서명하고 시작'); await cancel();
   await t.go('#/member/m_s'); await t.act('startFor', len(70)).click(); await t.sheet(/동의 문구가 바뀌었습니다/); await t.sleep(450); await inSheet('startOld').click(); eq(await begun('m_s'), 70, '다음에 받기로 하고 시작'); await cancel();
   await t.go('#/member/m_o'); await t.act('startFor').first().click(); eq(await begun('m_o'), 50, '그다음 수업은 50분');
+
+  step('세는 수가 다 되어 저절로 끝난 바로 그때의 누름은 새 화면의 버튼을 누르지 않는다');
+  await page.evaluate(() => {   // 일지 검토 화면이 뜨자마자, 그리고 0.9초 뒤에 “운동 추가”를 누른다
+    const hit = () => document.querySelector('[data-act="addEx"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })), title = () => (document.querySelector('#sheet-root h2') || {}).textContent || '';
+    const R = window.NG.Rec, f = R.stop; R.stop = async function () { await new Promise((r) => setTimeout(r, 900)); return f.apply(R, arguments); };   // 녹음을 끝맺는 데 조금 걸려 창이 닫힌 뒤 한참 만에 화면이 바뀐다
+    window.__late = null; const iv = setInterval(() => { if (!/^#\/review\//.test(location.hash) || !document.querySelector('[data-act="addEx"]')) return; clearInterval(iv); hit(); const first = title(); setTimeout(() => { hit(); window.__late = [first, title()]; }, 900); }, 20);
+  });
+  await back(50.02); await t.sheet(/수업 시간이 끝났습니다/, 5000); const late = await t.wait(() => window.__late, null, 20000, '저절로 끝나고 두 번 누름').then((h) => h.jsonValue ? h.jsonValue() : h); eq([late[0], late[1] !== ''], ['', true], '곧바로 누른 것은 받지 않고, 보고 누른 것은 받는다');
 });

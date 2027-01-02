@@ -13,7 +13,7 @@ module.exports = async (t, set) => {
   t.script.organize = Array.from({ length: 12 }, () => ({ json: D.organize({ summary: [{ text: '자세를 천천히 익혔습니다.', about: [] }] }) })); t.script.plan = Array.from({ length: 12 }, () => ({ json: D.PLAN }));
   await t.seed({ settings: Object.assign({}, D.SETTINGS17, set), members: [mem('m_a', '김회원'), mem('m_b', '이회원')], sessions: [], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at)] });
   X.said = () => page.evaluate(() => window.__toasts.splice(0).join(' | '));
-  X.ended = (sid, ms) => t.until(async () => { const s = await t.s(sid); return s.status !== 'live' && s; }, ms || 20000, '수업이 저절로 끝남');
+  X.ended = async (sid, ms) => { const s = await t.until(async () => { const s = await t.s(sid); return s.status !== 'live' && s; }, ms || 20000, '수업이 저절로 끝남'); await t.sleep(750); return s; };   // 누르지 않았는데 화면이 바뀐 직후의 누름은 앱이 받지 않는다
   X.end = (s) => (s.endAt - s.startAt) / MIN;
   X.sentTo = async (sid) => { const l = (await phone.sent(sid)).filter((x) => x.off != null); return Math.max(0, ...l.map((x) => (x.off + x.len) / SEC / 60)); };
   X.done = async (sid) => { await phone.drain(sid, 30000); await t.until(async () => !(await phone.rec(sid)), 9000, '폰의 녹음을 지움'); return t.s(sid); };

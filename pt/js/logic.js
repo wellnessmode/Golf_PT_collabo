@@ -4344,13 +4344,18 @@
 
   // ---------- 운동의 차례 ----------
   // 그 줄이 수업을 시작하고 몇 ms 뒤의 일인가: 근거 문장이 받아쓴 글에 나오는 자리. 모르면 null
-  function saidAt(s, e) {
-    var a = e.ai || e, seg = Math.floor(Number(a.seg)), q = L.evNorm(a.q || ''), p = null, at = -1;
+  function saidAt(s, e) { var r = spanOf(s, e); return r && r[0]; }
+  // [이르면, 늦으면]. 문장이 글자 그대로 나오지 않으면(회원의 대답이 사이에 끼었다) 그 구간 가운데 언제인지 모른다
+  function spanOf(s, e) {
+    var a = e.ai || e, seg = Math.floor(Number(a.seg)), q = L.evNorm(a.q || ''), p = null, at = -1, end = 0, t;
     if (seg >= 1) list(s.tx).forEach(function (x) {
       if (!x || Math.floor(Number(x.q)) !== seg || at >= 0) return;
       var i = q ? L.evNorm(x.t).indexOf(q) : -1; if (!p || i >= 0) { p = x; at = i; }
+      end = Math.max(end, Number(x.at) + (Number(x.dur) || 180000));
     });
-    return p && isFinite(p.at) ? Number(p.at) + (at > 0 ? (Number(p.dur) || 0) * at / L.evNorm(p.t).length : 0) : null;
+    if (!p || !isFinite(p.at)) return null;
+    t = Number(p.at) + (at > 0 ? (Number(p.dur) || 0) * at / L.evNorm(p.t).length : 0);
+    return [t, at >= 0 ? t : end || t];
   }
   // 근거가 없으면 수업 중에 손으로 넣은 때(addAt: 하기 전에 미리 넣어 두기도 한다)
   function startOf(s, e) { var t = saidAt(s, e); return t != null ? t : e.addAt ? e.addAt - s.startAt : null; }
@@ -4371,7 +4376,7 @@
   // 수업 사진을 그때 하던 운동에 넣는다(x.au = 앱이 넣은 것): 찍기 전에 녹음에 나온 운동 가운데 가장 나중 것. only 가 있으면 그 운동에만. 돌려주는 값은 넣은 수
   // 또렷하지 않으면 넣지 않고 수업 사진으로 둔다(다른 운동에 들어가는 것보다 낫다): 12분 넘게 앞선 운동 · 찍은 바로 뒤(40초)에 새 운동이 나옴(그것을 찍고 이름을 나중에 말했을 수 있다) ·
   // 두 운동을 번갈아 하는 중일 수 있음(그 앞의 운동과 2분 안에 이어 나왔거나, 그 사이에 다른 운동의 이름을 다시 말함) · 그 사이에 손으로 더한 운동이나 확인이 필요한 항목이 있음 ·
-  // 언제 했는지 모르는 운동(말로 정리하며 더한 것)이 있는데 앞선 운동이 4분 넘게 지났음 · 이미 여섯 개가 든 운동(회원에게는 여섯 개까지 나간다) · 앱이 정하지 않기로 한 사진(x.own: 트레이너가 운동 없이 두었거나, 들어 있던 운동을 뺐다)
+  // 언제 했는지 모르는 운동(말로 정리하며 더한 것)이 있는데 앞선 운동이 4분 넘게 지났음 · 그 3분 안에 나왔다는 것만 아는 운동이 있어(spanOf) 찍기 전인지 뒤인지, 어느 운동이 나중인지 모름 · 이미 여섯 개가 든 운동(회원에게는 여섯 개까지 나간다) · 앱이 정하지 않기로 한 사진(x.own: 트레이너가 운동 없이 두었거나, 들어 있던 운동을 뺐다)
   L.SHOTS = 6;
   // 그 운동을 부른 말이 그 사이(수업을 시작하고 a~b ms)에 또 나오는가. not 에 든 말이면 세지 않는다(와이드 스쿼트를 하는 중의 “스쿼트”)
   function calledIn(s, e, a, b, not) {
@@ -4387,17 +4392,17 @@
     if (!s || s.imp || !s.pic) return 0;
     list(s.entries).forEach(function (e) {
       if (!e) return;
-      var t = e.ai ? saidAt(s, e) : null, did = e.need || L.performed(e);
-      if (t != null) { if (did) rows.push({ e: e, t: t }); } else if (e.addAt) hand.push({ t: e.addAt - s.startAt, n: '' }); else if (did) lost = true;
+      var t = e.ai ? spanOf(s, e) : null, did = e.need || L.performed(e);
+      if (t) { if (did) rows.push({ e: e, t: t[0], u: t[1] }); } else if (e.addAt) hand.push({ t: e.addAt - s.startAt, u: e.addAt - s.startAt, n: '' }); else if (did) lost = true;
     });
-    list(s.ai2 && s.ai2.suspects).forEach(function (x) { var t = x && x.q ? saidAt(s, x) : null; if (t != null) hand.push({ t: t, n: U.norm(x.name || '') }); });
+    list(s.ai2 && s.ai2.suspects).forEach(function (x) { var t = x && x.q ? spanOf(s, x) : null; if (t) hand.push({ t: t[0], u: t[1], n: U.norm(x.name || '') }); });
     rows.sort(function (a, b) { return a.t - b.t; });
     left = list(s.pic.media).filter(function (x) {
       var at = x && x.k && !x.own ? x.at - s.startAt : NaN, on = null, was = null, near = false, not;
       if (!(at >= 0)) return true;
-      rows.forEach(function (r) { if (r.t <= at) { was = on; on = r; } else if (r.t - at < 40000) near = true; });
-      if (!on || near || (only && on.e !== only) || at - on.t > 12 * 60000 || list(on.e.media).length >= L.SHOTS || hand.some(function (h) { return h.t >= on.t && h.t <= at && h.n !== U.norm(on.e.name || ''); })) return true;
-      if ((lost && at - on.t > 4 * 60000) || (was && on.t - was.t < 120000 && at - on.t > 60000)) return true;
+      rows.forEach(function (r) { if (r.t <= at) { was = on; on = r; if (r.u > at) near = true; } else if (r.t - at < 40000) near = true; });
+      if (!on || near || rows.some(function (r) { return r !== on && r.t <= at && r.u > on.t; }) || (only && on.e !== only) || at - on.t > 12 * 60000 || list(on.e.media).length >= L.SHOTS || hand.some(function (h) { return h.u >= on.t && h.t <= at && h.n !== U.norm(on.e.name || ''); })) return true;
+      if ((lost && at - on.t > 4 * 60000) || (was && on.t - was.u < 120000 && at - on.t > 60000)) return true;
       not = L.evNorm(on.e.name || '') + '|' + L.evNorm((on.e.ai && on.e.ai.said) || '');
       if (rows.some(function (r) { return r !== on && calledIn(s, r.e, on.t + 15000, at + 20000, not); })) return true;
       x.au = 1; on.e.media = list(on.e.media).concat(x); n++; return false;
