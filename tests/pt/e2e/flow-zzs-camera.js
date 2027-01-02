@@ -39,7 +39,7 @@ require('./lib').flow('zzs-camera', '녹음하면서 사진·영상 찍기', { m
   await t.act('camClose').click(); await shut(); eq(await pics(a), ['p', 'v', 'p'], '닫기만 누르면 아무것도 남지 않는다');
 
   step('5) 폰이 눌러 줘야 마이크를 연다: 카메라 창이 그렇게 말하고, 누르면 이어진다');
-  await page.evaluate(() => { window.__camHit = 'end'; window.__noMic = true; }); await open(); await page.evaluate(() => { window.__camHit = ''; }); await t.wait(() => !!document.querySelector('#cam-rec.cut'), null, 20000, '멈춘 줄');
+  await page.evaluate(() => { window.__camHit = 'end'; window.__noMic = true; }); await open(); await page.evaluate(() => { window.__camHit = ''; }); await t.wait(() => !!document.querySelector('#cam-rec.cut'), null, 20000, '멈춘 줄'); await t.sleep(500);
   eq([await line(), await face('#cam-rec .rec-warn'), (await face('#cam-go')) === ORANGE], ['녹음이 멈췄습니다 눌러서 이어가기', ORANGE, false], '주황은 이어가기 하나로 옮겨 간다'); ok(!/녹음이 멈췄/.test(await say()), '같은 말을 알림으로 또 하지 않는다', await say()); await t.shot('3-cut');
   await page.evaluate(() => { window.__noMic = false; }); await page.locator('#cam-rec [data-act="recHeal"]').click(); await t.wait(() => /^녹음 중/.test((document.querySelector('#cam-rec') || {}).innerText || ''), null, 8000, '다시 녹음 중'); await t.sleep(500); eq([(await dev()).slice(0, 3), await face('#cam-go')], [[1, 1, 1], ORANGE], '창을 닫지 않고 그 자리에서 이어졌다');
   await page.locator('#cam-go').click(); await shut(); eq(await pics(a), ['p', 'v', 'p', 'p'], '이어서 찍는다');

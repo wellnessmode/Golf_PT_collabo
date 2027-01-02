@@ -3488,7 +3488,7 @@
   // 일지에서 빠진 운동의 칸에서 찍은 사진·영상을 저장 서버에서도 지운다. 다시 고치는 중이라 회원에게 아직 보이는 것(pubKeep)은 다시 확정한 뒤에 지워진다. 미리보기용 사본이면 지우지 않는다.
   // 앱이 그 운동에 넣었던 수업 사진은 지우지 않고 수업 사진으로 돌린다: 그 운동을 하지 않았어도 이 수업에서 찍은 것이다
   function cutShots(s, es) {
-    var ks = []; es.forEach(function (e) { L.freeShots(s, e); }); if (M.session(s.id) !== s) return;
+    var ks = []; es.forEach(function (e) { L.freeShots(s, e, true); }); if (M.session(s.id) !== s) return;
     es.forEach(function (e) { (e.media || []).forEach(function (x) { if (x && x.k) ks.push(x.k); }); });
     if (ks.length) NG.Live.trash(ks);
   }

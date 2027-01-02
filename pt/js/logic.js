@@ -4370,8 +4370,8 @@
   L.picAdd = function (s, l) { s.pic = s.pic || {}; s.pic.media = list(s.pic.media).concat(l).filter(Boolean).sort(function (a, b) { return (a.at || 0) - (b.at || 0); }); if (!s.pic.media.length) delete s.pic; };
   // 수업 사진을 그때 하던 운동에 넣는다(x.au = 앱이 넣은 것): 찍기 전에 녹음에 나온 운동 가운데 가장 나중 것. only 가 있으면 그 운동에만. 돌려주는 값은 넣은 수
   // 또렷하지 않으면 넣지 않고 수업 사진으로 둔다(다른 운동에 들어가는 것보다 낫다): 12분 넘게 앞선 운동 · 찍은 바로 뒤(40초)에 새 운동이 나옴(그것을 찍고 이름을 나중에 말했을 수 있다) ·
-  // 두 운동을 번갈아 하는 중일 수 있음(그 앞의 운동과 2분 안에 이어 나왔거나, 그 사이에 다른 운동의 이름을 다시 말함) · 그 사이에 손으로 더한 운동이 있음 ·
-  // 이미 여섯 개가 든 운동(회원에게는 여섯 개까지 나간다) · 트레이너가 운동 없이 두기로 한 사진(x.own)
+  // 두 운동을 번갈아 하는 중일 수 있음(그 앞의 운동과 2분 안에 이어 나왔거나, 그 사이에 다른 운동의 이름을 다시 말함) · 그 사이에 손으로 더한 운동이나 확인이 필요한 항목이 있음 ·
+  // 언제 했는지 모르는 운동(말로 정리하며 더한 것)이 있는데 앞선 운동이 4분 넘게 지났음 · 이미 여섯 개가 든 운동(회원에게는 여섯 개까지 나간다) · 앱이 정하지 않기로 한 사진(x.own: 트레이너가 운동 없이 두었거나, 들어 있던 운동을 뺐다)
   L.SHOTS = 6;
   // 그 운동을 부른 말이 그 사이(수업을 시작하고 a~b ms)에 또 나오는가. not 에 든 말이면 세지 않는다(와이드 스쿼트를 하는 중의 “스쿼트”)
   function calledIn(s, e, a, b, not) {
@@ -4383,20 +4383,21 @@
     });
   }
   L.placeShots = function (s, only) {
-    var rows = [], hand = [], left, n = 0;
+    var rows = [], hand = [], left, n = 0, lost = false;
     if (!s || s.imp || !s.pic) return 0;
     list(s.entries).forEach(function (e) {
       if (!e) return;
-      var t = e.ai ? saidAt(s, e) : null;
-      if (t == null) { if (e.addAt) hand.push(e.addAt - s.startAt); } else if (e.need || L.performed(e)) rows.push({ e: e, t: t });
+      var t = e.ai ? saidAt(s, e) : null, did = e.need || L.performed(e);
+      if (t != null) { if (did) rows.push({ e: e, t: t }); } else if (e.addAt) hand.push({ t: e.addAt - s.startAt, n: '' }); else if (did) lost = true;
     });
+    list(s.ai2 && s.ai2.suspects).forEach(function (x) { var t = x && x.q ? saidAt(s, x) : null; if (t != null) hand.push({ t: t, n: U.norm(x.name || '') }); });
     rows.sort(function (a, b) { return a.t - b.t; });
     left = list(s.pic.media).filter(function (x) {
       var at = x && x.k && !x.own ? x.at - s.startAt : NaN, on = null, was = null, near = false, not;
       if (!(at >= 0)) return true;
       rows.forEach(function (r) { if (r.t <= at) { was = on; on = r; } else if (r.t - at < 40000) near = true; });
-      if (!on || near || (only && on.e !== only) || at - on.t > 12 * 60000 || list(on.e.media).length >= L.SHOTS || hand.some(function (h) { return h >= on.t && h <= at; })) return true;
-      if (was && on.t - was.t < 120000 && at - on.t > 60000) return true;
+      if (!on || near || (only && on.e !== only) || at - on.t > 12 * 60000 || list(on.e.media).length >= L.SHOTS || hand.some(function (h) { return h.t >= on.t && h.t <= at && h.n !== U.norm(on.e.name || ''); })) return true;
+      if ((lost && at - on.t > 4 * 60000) || (was && on.t - was.t < 120000 && at - on.t > 60000)) return true;
       not = L.evNorm(on.e.name || '') + '|' + L.evNorm((on.e.ai && on.e.ai.said) || '');
       if (rows.some(function (r) { return r !== on && calledIn(s, r.e, on.t + 15000, at + 20000, not); })) return true;
       x.au = 1; on.e.media = list(on.e.media).concat(x); n++; return false;
@@ -4404,10 +4405,11 @@
     if (n) { s.pic.media = left; if (!left.length) delete s.pic; }
     return n;
   };
-  // 앱이 넣은 사진을 그 운동에서 꺼내 수업 사진으로 돌린다(운동을 빼거나 다시 정리할 때). 그 운동의 칸에서 찍은 것과 트레이너가 옮긴 것은 그대로다
-  L.freeShots = function (s, e) {
+  // 앱이 넣은 사진을 그 운동에서 꺼내 수업 사진으로 돌린다. 그 운동의 칸에서 찍은 것과 트레이너가 옮긴 것은 그대로다
+  // out = 그 운동을 일지에서 뺀다: 그때 하던 것은 다른 운동이었으므로, 다시 정리해도 앞의 운동에 넣지 않는다(own)
+  L.freeShots = function (s, e, out) {
     var l = list(e.media).filter(function (x) { return x && x.au; });
-    if (l.length) { e.media = e.media.filter(function (x) { return !(x && x.au); }); l.forEach(function (x) { delete x.au; }); L.picAdd(s, l); }
+    if (l.length) { e.media = e.media.filter(function (x) { return !(x && x.au); }); l.forEach(function (x) { delete x.au; if (out) x.own = 1; }); L.picAdd(s, l); }
     return l.length;
   };
   // 놓여 있는 줄들(base)의 차례는 그대로 두고 그 사이에 줄들(add, 저희끼리는 이 차례)을 끼운다: 앞뒤가 어긋나는 짝이 가장 적은 자리로.

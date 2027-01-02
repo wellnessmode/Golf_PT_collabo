@@ -2528,11 +2528,15 @@ test('수업 사진: 그때 하던 운동에 넣고, 또렷하지 않으면 수�
   eq([run(pair(2)), run(pair(5))], [[1, ['', 'k2'], ''], [0, ['', ''], 'k5']]);
   const again = (t) => s([pic(10)], { tx: TX.slice(0, 2).concat({ q: 3, at: 9 * MIN, dur: MIN, t }), entries: rows().slice(0, 2) }); eq([run(again('다시 바벨 스쿼트 한 번 더')), run(again('좋아요 한 번 더'))], [[0, ['', ''], 'k10'], [1, ['', 'k10'], '']]);
   { const x = s([pic(10)], { tx: TX.slice(0, 2).concat({ q: 3, at: 9 * MIN, dur: MIN, t: '와이드 랫풀다운 한 번 더' }), entries: [ai('랫풀다운', 1, '먼저 바벨 스쿼트 할게요'), ai('와이드 랫풀다운', 2, '이제 랫풀다운 갈게요')] }); eq(run(x)[0], 1, '하고 있는 운동의 이름에 든 말은 다른 운동을 부른 것으로 세지 않는다'); }
+  // 확인이 필요한 항목이 그 사이에 있으면 그것을 찍었을 수 있다. 같은 운동의 이야기면 그대로 넣는다. 언제 했는지 모르는 운동(말로 정리하며 더한 것)이 있으면 바로 뒤에 찍은 것만 넣는다
+  const sus = (name) => s([pic(9)], { ai2: { suspects: [null, { name: '런지' }, { name, seg: 2, q: '가슴 열고 당기세요' }] } }); eq([run(sus('케이블 풀오버'))[0], run(sus('랫 풀다운'))[0]], [0, 1]);
+  const rec = (min) => s([pic(min)], { entries: rows().concat({ id: 'r', name: '레그프레스', did: true, src: 'ai', sets: [], ai: { seg: 0, q: '레그프레스도 했습니다' } }) }); eq([run(rec(9))[0], run(rec(11))[0]], [1, 0]);
   // 하지 않은 운동(확인 전도 아니고 한 것도 아니다)에는 넣지 않는다. only: 방금 올린 운동에만
   eq(run(s([pic(9)], { entries: rows({ need: false, sets: [{ w: null, r: 10, done: false }] }) })), [1, ['k9', '', ''], '']); a = s([pic(3), pic(9)]); eq(run(a, a.entries[1]), [1, ['', 'k9', ''], 'k3']);
   // 운동을 빼거나 다시 정리하면 앱이 넣은 것만 시간 차례로 돌아온다. 그 칸에서 찍은 것과 손으로 옮긴 것은 그대로다
   a = s([pic(3), pic(9)]); L.placeShots(a); a.entries[1].media.push({ k: 'card', t: 'p', at: T }); eq([L.freeShots(a, a.entries[1]), L.freeShots(a, a.entries[0]), L.freeShots(a, a.entries[2])], [1, 1, 0]); eq(at(a), [['', 'card', ''], 'k3 k9']); eq(a.pic.media.some((x) => 'au' in x), false);
   eq(run(a), [2, ['k3', 'card k9', ''], ''], '다시 넣으면 같은 자리');
+  L.freeShots(a, a.entries[1], true); a.entries.splice(1, 1); eq(run(a), [0, ['k3', ''], 'k9'], '뺀 운동의 사진은 그 앞의 운동에 들어가지 않는다');
   // 깨진 자료와 남은 것 세기
   eq([L.boxes(null), L.boxes({}), L.boxes({ entries: [null, {}, { media: [] }, { media: 'x' }], pic: null })], [[], [], []]);
   eq([L.reportReady({ pic: { media: [pic(1)] } }).ok, L.reportReady({ pic: { media: [pic(1, { bad: 1 })] } }).ok, L.fromFile({ entries: [], pic: { media: [pic(1), pic(2, { up: 0 })] } }).pic.media.map((x) => x.far || 0)], [true, false, [0, 1]]);
