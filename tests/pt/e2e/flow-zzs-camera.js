@@ -72,7 +72,7 @@ require('./lib').flow('zzs-camera', '녹음하면서 사진·영상 찍기', { m
   }), [an, ms, !!held]);
   const xy = await film(); await tap('endLesson', 150); eq(await page.evaluate((p) => document.elementFromPoint(p[0], p[1]).closest('[data-act]').getAttribute('data-act'), xy), 'endLesson', '“멈추기”가 있던 자리에 “수업 종료”가 있다'); await t.sleep(600); eq(await on(), [true, 'lesson', true], '닫힌 지 0.15초 뒤의 누름은 수업을 끝내지 않는다');
   await film(); await tap('endLesson', 900, true); await t.sleep(600); eq(await on(), [true, 'lesson', true], '닫히기 전에 댄 손가락을 나중에 떼도 그렇다');
-  const cdp = await t.ctx.newCDPSession(page).catch(() => null);   // 크롬에서만: 진짜 손가락의 누름
+  const cdp = t.ctx.newCDPSession ? await t.ctx.newCDPSession(page).catch(() => null) : null;   // 크롬에서만: 진짜 손가락의 누름
   if (cdp) {
     const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] }), p = await film(); await page.evaluate(() => { window.__hit = []; document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); window.__hit.push(b && b.getAttribute('data-act')); }, true); });
     await touch('touchStart', p); await page.evaluate(() => window.NG.Media.stopRecord()); await shut(); await touch('touchEnd'); await t.sleep(600); eq([await page.evaluate(() => window.__hit), await on()], [['endLesson'], [true, 'lesson', true]], '안드로이드는 그 자리에 새로 온 버튼을 누른다: 수업은 그대로다');
@@ -86,6 +86,12 @@ require('./lib').flow('zzs-camera', '녹음하면서 사진·영상 찍기', { m
   await page.evaluate(() => { window.__camHit = 'end'; window.__noMic = true; }); await open(); await t.wait(() => !!document.querySelector('#cam-rec.cut'), null, 20000, '멈춘 줄'); await page.evaluate(() => { window.__camHit = ''; window.__noMic = false; const R = window.NG.Rec, f = R.heal; window.__heals = 0; R.heal = function () { window.__heals++; return f.apply(R, arguments); }; }); eq((await dev())[0], 0, '마이크를 놓쳤다');
   await t.act('camClose').click(); await shut(); ok(await page.evaluate(() => window.__heals) > 0, '닫는 그때 녹음을 살핀다'); await t.until(async () => (await dev())[0] === 1 && (await dev())[2] === 1, 2500, '마이크를 다시 연다'); eq(await cut().then((c) => c[2]), false, '닫는 누름으로 녹음이 이어졌다'); await t.sleep(600);
   eq(await page.evaluate(() => { const M = window.NG.Media, f = M.on; window.NG.ui.cam = {}; M.on = () => { throw new Error('x'); }; window.NG.ui.darkGap = '-'; window.__hide(true); M.on = f; window.NG.ui.cam = null; const r = window.NG.ui.darkGap; window.__hide(false); return r !== '-'; }), true, '카메라를 끄다 잘못되어도 화면이 꺼질 때의 저장은 한다'); await t.sleep(600);
+
+  step('6-5) 찍는 사이에 자동 종료 안내가 카메라 창을 대신하고 그 영상이 잘못되어도, 카메라가 켜진 채로 남지 않는다');
+  await page.evaluate(() => { const s = window.NG.M.live(), R = window.NG.Rec, MR = window.MediaRecorder; window.__back = [s.startAt, R.heard, MR]; R.heard = () => Date.now() - 600000; window.MediaRecorder = class extends MR { set ondataavailable(f) { } get ondataavailable() { return null; } }; });
+  await open(); await page.locator('#cam-go2').click(); await t.sleep(500); await page.evaluate(() => { const s = window.NG.M.live(); s.startAt -= window.NG.M.plannedEnd(s) - Date.now() - 1200; }); await t.wait(() => !!document.querySelector('[data-act="extend"]'), null, 8000, '자동 종료 안내'); await t.sleep(800); await t.act('extend').click(); await shut();
+  await page.evaluate(() => { window.NG.Media.stopRecord(); }); await t.until(async () => (await dev())[1] === 0, 5000, '카메라를 끈다'); eq([await page.evaluate(() => !!window.NG.ui.cam), (await dev())[0], (await pics(a)).length], [false, 1, n], '녹음은 이어지고, 잘못된 영상은 남지 않는다');
+  await page.evaluate(() => { const s = window.NG.M.live(), R = window.NG.Rec; s.startAt = window.__back[0]; delete s.extraMin; R.heard = window.__back[1]; window.MediaRecorder = window.__back[2]; }); await t.sleep(800);
 
   step('7) 수업을 마치면 찍은 것이 일지에 있다');
   await t.endLesson(); await t.waitAi(a, 'ok'); await t.sleep(300); eq(await page.evaluate((i) => { const s = window.NG.M.session(i), n = (l) => (l || []).length; return n((s.pic || {}).media) + s.entries.reduce((k, e) => k + n(e.media), 0); }, a), n, '하나도 잃지 않았다');

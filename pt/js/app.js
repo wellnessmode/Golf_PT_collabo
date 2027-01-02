@@ -3764,7 +3764,7 @@
     try {
       if (kind === 'p') blob = await Media.photo($('cam-v'));
       else { film(true); blob = await Media.record(function (left) { var t = $('cam-t'); if (t) t.textContent = Math.ceil(left / 1000) + '초'; }); }
-    } catch (err) { c.busy = false; c.at = Date.now(); if (kind === 'v') film(false); toast((err && err.message) || '찍지 못했습니다.', 'warn'); return; }
+    } catch (err) { c.busy = false; c.at = Date.now(); if (kind === 'v') film(false); if (ui.cam === c && sheetOpen !== 'cam') camOff(); toast((err && err.message) || '찍지 못했습니다.', 'warn'); return; }   // 찍는 사이에 자동 종료로 창이 바뀌었으면 카메라만 켜진 채로 두지 않는다
     if (ui.cam === c) closeCam();   // 찍는 사이에 자동 종료로 창이 바뀌었으면 그 창은 닫지 않는다
     if (blob.size > Media.MAX_BYTES) { toast('파일이 너무 커서 올리지 않았습니다. 더 짧게 찍어 주세요.', 'warn', 5000); return; }
     var s = M.session(c.sid), e = s && c.eid ? entryOf(s, c.eid) : null, m = s && M.member(s.memberId), k, x, n; if (!m) return;

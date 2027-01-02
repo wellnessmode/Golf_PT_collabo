@@ -67,6 +67,14 @@ const tw = (id) => IB.twins(id).filter((x) => x.old).map((x) => (x.nm || '같은
     world({ members: [mem('a', '김회원')], past: [ps('김회원', '', 40), ps('김회원', P1, 30)] }); eq(cnt('a'), 2, '따로 등록된 사람인지 모르면(측정 파일에만 있다) 이름이 같은 한 사람으로 본다');
     T.reset([{ code: CODE, branch: '3호점' }, { code: 'NGIB1.' + 'c'.repeat(24) + '.' + 'b'.repeat(43), branch: '1호점' }]); Object.assign(S, { ready: true, members: [mem('a', '김회원')], sessions: [], ledger: [], inbody: [] }); T.set([]); T.past(Object.assign(box(reg(ps('김회원', '', 40), '#1')), { ['c'.repeat(24)]: { h: 'h', s: '', people: [reg(ps('김회원', '', 30), '#2')] } })); IB.apply(); eq([cnt('a'), tw('a')], [0, ['같은 이름  2']], '두 지점에 하나씩이면 같은 사람일 수도 있다: 저절로 넣지 않고 고르게 한다');
   }
+  {
+    const go = (...l) => { world({ members: [mem('a', '김회원', { phone: dash(P3) })], past: l }); return [of('a'), tw('a').sort()]; }, un = () => reg(ps('김회원', '', 40), '#1');
+    eq(go(un()), [[day(40)], []], '그 이름이 하나뿐이면 연락처에 다른 번호가 있어도 들어간다');
+    eq(go(un(), ps('김회원', P1, 30)), [[], ['같은 이름  1', '같은 이름 1111 1']], '번호가 다른 같은 이름의 사람이 번호 없이 한 번 더 등록된 것일 수 있다: 고르게 한다'); eq(go(un(), ps('김회원', P1, 400))[0], [day(40)], '한 해 넘게 재지 않은 사람은 견주지 않는다');
+    eq(go(un(), ps('김회원', P3, 30)), [[day(30)], ['같은 이름  1']]); eq(go(un(), ps('김회원', P3, 400)), [[day(400)], ['같은 이름  1']], '회원의 번호로 잰 것이 한 해 넘게 지났어도 그렇다');
+    world({ members: [mem('a', '김회원', { phone: dash(P3) })] }); T.past(box(un(), ps('김회원', P3, 400))); const r = IB.again(); eq([r.past.map((x) => x.n), r.cut], [[1], []], '넣었다가 도로 빼는 일도 없다');
+    world({ members: [mem('a', '김회원', { phone: dash(P3) })], past: [un()], items: [it('김회원', P3)] }); eq([of('a'), tw('a')], [[day(0)], ['같은 이름  1']], '그 번호로 새로 잰 사람도 그렇다');
+  }
   ok('번호 없이 따로 등록한 사람들을 이름만 보고 한 사람으로 섞지 않는다');
   {
     const two = [ps('김회원', P1, 40, 20), ps('김회원', P2, 30)];
@@ -167,10 +175,22 @@ const tw = (id) => IB.twins(id).filter((x) => x.old).map((x) => (x.nm || '같은
     del(0); IB.apply(); eq(of('a'), [day(20), day(10)], '지운 지난 기록은 다시 들어오지 않는다'); T.past(box({ n: '김회원', p: P1, r: [[day(40), '09:00', wt, 30, 12, 20, 22, 1400, 5, 77]] }, { n: '김 회원', p: P1, r: [[day(40), '09:00', wt, 30, 12, 20, 22, 1400, 5, 77]] })); IB.apply(); eq(cnt('a'), 2, '이름을 달리 적어 표식이 바뀌어도 그렇다');
     const a = it('김회원', P1, { rec: { date: day(5), time: '11:00', w: 61 } }); world({ members: [mem('a', '김회원')], items: [a] }); del(0); T.past(box({ n: '김회원', p: P1, r: [[day(5), '11:00', 61]] })); IB.apply(); eq([cnt('a'), tw('a')], [0, []], '새로 잰 것을 지웠으면 지난 기록으로도 들어오지 않는다');
     world({ members: [mem('a', '김회원')], past: [ps('김회원', P1, 40), ps('박회원', P2, 9)] }); del(0); eq(M.member('a').ibs, undefined, '마지막 하나를 지우면 그 사람을 이 회원으로 보던 것도 그만둔다'); same();
+    for (const [time, w] of [['11:01', 61], ['11:00', 61.1]]) {
+      const b = it('김회원', P1, { rec: { date: day(5), time: '11:00', w: 61 } }); world({ members: [mem('a', '김회원')], items: [b], past: [{ n: '김회원', p: P1, r: [[day(5), '18:00', 61], [day(5), time, w]] }] }); eq(M.inbodyOf('a').map((r) => r.time), ['11:00', '18:00']);
+      del(0); IB.apply(); eq(M.inbodyOf('a').map((r) => r.time), ['18:00'], '시각이나 값이 조금 다르게 적혀 있어도 지운 것은 다시 들어오지 않고, 같은 날의 다른 측정은 그대로다');
+      T.set([b, it('김회원', P1, { rec: { date: day(5), time, w } })]); IB.apply(); eq(M.inbodyOf('a').map((r) => r.time), [time, '18:00'], '지우고 곧바로 다시 잰 것은 들어온다');
+    }
+    // 새로 잰 것을 지우면 잰 적이 없던 때와 같다: 지난 기록으로 짐작한 것은 도로 짐작이고, 그 뒤에 재는 사람이 앞선다
+    for (const [phone, name] of [['', '김회원'], [dash(P1), '김회원'], ['', '김 회원']]) {
+      const b = it('김회원', P1), p = ps(name, P1, 80, 40), look = () => JSON.stringify([S.members, S.inbody]).replace(/김 회원/g, '김회원'), one = (items) => world({ members: [mem('a', '김회원', phone ? { phone } : null)], items, past: [p] }); one([]); const was = look(); one([b]); eq(cnt('a'), 3); del(2); IB.apply(); eq(look(), was);
+      T.set([b, it('김회원', P2)]); IB.apply(); eq([by('a'), cnt('a'), ids().length], phone ? [[], 2, 2] : [['n 김회원 2222 1'], 1, 1]); same();
+    }
   }
   {
     world({ members: [mem('a', '김회원', { phone: dash(P1) }), mem('b', '이회원', { phone: dash(P2) })], past: [ps('김회원', P1, 40), ps('이회원', P2, 9)] }); IB.dropMember(M.member('a')); M.deleteMember('a'); eq([ids(), S.inbody.map((r) => r.memberId), T.past()[ID].people.map((x) => x.n)], [['b'], ['b'], ['이회원']], '회원을 지우면 그 사람의 지난 기록도 이 폰에 남지 않는다'); same();
     S.members.push(mem('c', '김회원', { phone: dash(P1) })); T.past(box(ps('김회원', P1, 40), ps('이회원', P2, 9))); IB.apply(); eq(cnt('c'), 1, '다시 등록하면 다시 들어온다');
+    const go = (past, items) => { world({ members: [mem('a', '김회원')], past, items }); eq(cnt('a'), 1); IB.dropMember(M.member('a')); M.deleteMember('a'); T.set([it('김회원', P1)]); IB.apply(); return [S.members.map((m) => m.src + ' ' + m.phone), IB.pending().mine.map((x) => x.reason)]; };
+    eq([go([ps('김회원', P1, 40)], []), go([], [it('김회원', P1)])], [[['inbody ' + dash(P1)], []], [[], ['gone']]], '이름만 보고 짐작한 번호는 지운 회원의 번호가 아니다: 그 번호로 재는 사람의 것을 막지 않는다');
   }
   {
     const a = it('김회원', P1); world({ members: [mem('a', '김회원'), mem('b', '이회원')], past: [ps('김회원', P1, 40, 20)], items: [a] }); eq(by('a'), ['n 김회원 1111 3']);

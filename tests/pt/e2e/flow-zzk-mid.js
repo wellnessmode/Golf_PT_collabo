@@ -32,7 +32,7 @@ require('./lib').flow('zzk-mid', '수업 중간 정리 → 다음 받아쓰기�
   await t.waitPlan(sid);
 
   step('5) 중간 정리가 안 되어도 수업은 예전과 같다. 앞선 문구로 서명한 회원의 수업에서는 묻지 않는다');
-  const n = mids().length, k = t.requests('stt').length; S.mid = [{ status: 529, body: { error: 'overloaded' } }]; S.stt = [say(T1), say(T2)]; const s2 = await t.startLesson('m_a'); await cut(k + 1); await seen(n + 1); await cut(k + 2); await seen(n + 2);
+  const n = mids().length, k = t.requests('stt').length; S.mid = [{ status: 529, body: { error: 'overloaded' } }]; S.stt = [say(T1), say(T2)]; const s2 = await t.startLesson('m_a'); await cut(k + 1); await seen(n + 1); await cut(k + 2); await seen(n + 2); await t.until(async () => (((await t.s(s2)) || {}).mid || {}).no === 2, 5000, '두 번째 답도 받지 못했다고 적음');
   s = await t.s(s2); eq([s.tx.length, s.mid.no, s.mid.did, s.mid.ex], [2, 2, [], []], '받아쓴 글은 그대로 쌓이고, 답을 받지 못한 횟수만 적힌다'); ok(!/알아들은 운동|오류|실패/.test(await bar()), '화면에 오류를 보이지 않는다', await bar()); eq(t.requests('stt').slice(k).map((r) => !!r.hint), [false, false], '메모가 없으면 받아쓰기에도 예전 안내말만 간다');
   await t.segAge(2300); await t.endLesson(); await t.waitAi(s2, 'ok'); eq('notes' in input(t.aiCalls('organize').slice(-1)[0]), false, '메모가 없으면 보내지 않는다'); await t.waitPlan(s2);
   const m = mids().length, h = t.requests('stt').length; await t.tapStart('m_b'); await page.getByText('기존 받아쓰기로 시작').click(); await t.wait(() => window.NG.Rec.isOn(), null, 9000, '녹음 켜짐');

@@ -58,5 +58,5 @@ require('./lib').flow('zzo-length', '수업 시간 고르기(50·70·25·35분)'
     const R = window.NG.Rec, f = R.stop; R.stop = async function () { await new Promise((r) => setTimeout(r, 900)); return f.apply(R, arguments); };   // 녹음을 끝맺는 데 조금 걸려 창이 닫힌 뒤 한참 만에 화면이 바뀐다
     window.__late = null; const iv = setInterval(() => { if (!/^#\/review\//.test(location.hash) || !document.querySelector('[data-act="addEx"]')) return; clearInterval(iv); hit(); const first = title(); setTimeout(() => { hit(); window.__late = [first, title()]; }, 900); }, 20);
   });
-  await back(50.02); await t.sheet(/수업 시간이 끝났습니다/, 5000); const late = await t.wait(() => window.__late, null, 20000, '저절로 끝나고 두 번 누름').then((h) => h.jsonValue ? h.jsonValue() : h); eq([late[0], late[1] !== ''], ['', true], '곧바로 누른 것은 받지 않고, 보고 누른 것은 받는다');
+  await back(50.02); await t.sheet(/수업 시간이 끝났습니다/, 5000); await t.wait(() => !!window.__late, null, 20000, '저절로 끝나고 두 번 누름'); eq(await page.evaluate(() => [window.__late[0], window.__late[1] !== '']), ['', true], '곧바로 누른 것은 받지 않고, 보고 누른 것은 받는다');
 });

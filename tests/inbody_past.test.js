@@ -145,12 +145,15 @@ function read(f, csv){ var d = new A.Mdb(f); try{ return A.dbRows(d, csv || {ids
   eq(db1(null, withU({USER_NAME:'박이름', TEL_HP:'01000000099'})), ['', 8, but({'이두리/2':0})], '한 아이디에 다른 사람이 둘 적혀 있으면 그 아이디로 잰 것은 누구의 것인지 모른다');
   eq(db1(null, withU({USER_HEIGHT:180})), ['', 0, ALL], '같은 사람이 두 번 적혀 있고 키만 다르면 그 사람의 것이다');
   eq(db1(function(x, i){ if (i === 1) x.USER_ID = ''; return x; }, users.map(function(x, i){ return i === 1 ? Object.assign({}, x, {USER_ID:''}) : x; })), ['', 0, but({'이두리/2':0})], '아이디가 빈 줄끼리는 잇지 않는다');
-  var nth = {}, H = function(i, h){ return function(x, j){ if (j !== i) return x; var k = nth[i] = (nth[i] || 0) + 1; x.BMI = r1(x.WT / Math.pow(h(k - 1) / 100, 2)); return x; }; };   // k = 그 사람의 몇 번째 측정(0 이 가장 오래된 것)
+  // i 번째 사람의 k 번째 측정(0 이 가장 오래된 것)을 f(k) = [키, 체중의 배수, 지방을 뺀 무게에서 골격근의 몫] 으로 바꾼다
+  var nth, H = function(i, f){ nth = 0; return function(x, j){ var c = j === i ? f(nth++) : [0], w = r1(x.WT * (c[1] || 1)); x.WT = w; x.BFM = r1(w * x.PBF / 100); x.SMM = r1((w - x.BFM) * (c[2] || 0.55)); if (c[0]) x.BMI = r1(w / Math.pow(c[0] / 100, 2)); return x; }; };
   k = A.dbRows(two1(function(x, i, n){ x.DEL_YN = i === 1 && x.WT > 0 ? 'Y' : 'N'; return x; }), none); eq([got(k), k.all.size - k.rows.length], [['', 0, but({'이두리/2':0})], 8], '지웠다고 표시된 측정은 쓰지 않되, 그런 측정이 있었다는 것은 안다(측정 파일에 남은 것을 쓰지 않게)');
-  nth = {}; eq(db1(H(1, function(k){ return k < 3 ? 160 : 172; })), ['', 3, but({'이두리/2':5})], '한 아이디를 다른 사람이 쓰던 때의 것(키가 다르다)은 뺀다');
-  nth = {}; eq(db1(H(1, function(k){ return k === 4 ? 185 : 172; })), ['', 5, but({'이두리/2':3})], '키가 어긋난 측정보다 오래된 것은 모두 뺀다');
-  nth = {}; eq(db1(H(1, function(k){ return k === 7 ? 160 : 172; })), ['', 8, but({'이두리/2':0})], '마지막 측정부터 지금 적힌 키와 다르면 그 사람의 것이 아니다');
-  nth = {}; eq(db1(H(1, function(k){ return 158 + k * 2; })), ['', 0, ALL], '크는 아이의 것은 그대로 쓴다');
+  eq(db1(H(1, function(k){ return k < 3 ? [160, 0.8] : [172]; })), ['', 3, but({'이두리/2':5})], '한 아이디를 다른 사람이 쓰던 때의 것(키와 체중이 다르다)은 뺀다');
+  eq(db1(H(1, function(k){ return k < 3 ? [160, 1, 0.42] : [172]; })), ['', 3, but({'이두리/2':5})], '체중이 비슷해도 근육의 몫이 크게 다르면 다른 사람이다');
+  eq(db1(H(1, function(k){ return k === 4 ? [160, 0.8] : [172]; })), ['', 5, but({'이두리/2':3})], '그보다 오래된 것은 모두 뺀다');
+  eq([db1(H(1, function(k){ return [k === 4 ? 181 : 172]; })), db1(H(1, function(k){ return [k < 3 ? 167 : 172]; })), db1(H(1, function(k){ return [k === 7 ? 167 : 172]; }))], [['', 0, ALL], ['', 0, ALL], ['', 0, ALL]], '키만 다르면 잘못 적었다가 고친 것이다');
+  eq(db1(H(1, function(k){ return [172, k < 3 ? 1.3 : 1]; })), ['', 0, ALL], '키가 그대로면 체중이 크게 달라도 그 사람이다');
+  eq(db1(H(1, function(k){ return [158 + k * 2]; })), ['', 0, ALL], '크는 아이의 것은 그대로 쓴다');
   var c1 = want(1, 2), seenBy = function(who){ var o = {}; o[c1.rec.date + ' ' + c1.rec.time + ' ' + c1.rec.w] = who; return {ids:{}, seen:o}; };
   eq(db1(null, null, seenBy({name:'박이름', phone:''})), ['', 1, but({'이두리/2':7})], '잴 때 적힌 이름이 지금과 다르면 뺀다'); eq(db1(null, null, seenBy({name:'이 두리님', phone:''})), ['', 0, ALL]); eq(db1(null, null, seenBy({name:'이둘이', phone:'01000000002'})), ['', 0, ALL], '번호가 같으면 이름을 고쳐 적은 것이다');
   var nameless = users.map(function(x){ return {USER_ID:x.USER_ID, USER_NAME:'aGVsbG8=' + x.USER_ID, USER_HEIGHT:x.USER_HEIGHT, TEL_HP:''}; }), ids6 = {}; PS.forEach(function(p, i){ ids6['U' + i] = i === 1 ? null : {name:p[0], phone:p[1]}; });
@@ -172,11 +175,30 @@ function read(f, csv){ var d = new A.Mdb(f); try{ return A.dbRows(d, csv || {ids
   eq(sum([src(1, day3)], day3.concat(gone, late)).n, 3, '자료 파일에서 지운 측정은 측정 파일에 남아 있어도 쓰지 않는다. 그 뒤에 잰 것은 쓴다'); eq(sum([src(1, day3, [gone])], [gone, late]).n, 3, '지웠다는 표시만 있는 것도 같다');
   eq(sum([src(1, [rw('남이름', '01000000008', 'z1', '2026-01-01', 70), rw('남이름', '01000000008', 'z1', '2026-06-01', 71)])], day3.concat(gone)).n, 5, '다른 PC 의 자료 파일에 없다고 지운 것으로 보지는 않는다');
   eq(ppl([src(1, [rw('김이름', '01000000007', 'k3', '2026-02-01', 95)].concat(day3))], day3.concat(gone)), ['김이름/7//1', '박이름/9//2'], '누구의 것인지 바로잡은 측정은 자료 파일을 따른다'); eq(ppl([src(1, [rw('김이름', '01000000007', 'k3', '2026-02-01', 95), rw('남이름', '01000000008', 'z1', '2025-06-01', 70), rw('남이름', '01000000008', 'z1', '2026-06-01', 71)])], day3.concat(gone)), ['김이름/7//1', '남이름/8//2', '박이름/9//2'], '측정 파일의 것이 거의 없는 자료 파일이어도 같은 측정은 그 파일을 따른다');
+  // 자료 파일이 여럿일 때(인바디 프로그램의 것과 옛 백업): 늘 나중 것을 따른다
+  var kim = rw('김이름', '01000000007', 'k3', '2026-02-01', 95), kim2 = rw('김이름', '01000000007', 'k3', '2026-01-20', 94), old3 = function(l){ return JSON.parse(JSON.stringify(l)); };
+  eq([[2, 1], [1, 2]].map(function(t){ return ppl([src(t[0], old3(day3.concat(kim, kim2))), src(t[1], old3(day3.concat(gone, kim2)))]); }), [['김이름/7//2', '박이름/9//2'], ['김이름/7//1', '박이름/9//3']], '옛 백업에 다른 사람의 것으로 남아 있어도 바로잡은 쪽을 따른다');
+  eq(ppl([src(2, old3(day3)), src(1, old3(day3.concat(gone)))]), ['박이름/9//2'], '지운 측정이 옛 백업에 남아 있어도 쓰지 않는다'); eq(ppl([src(3, old3(day3)), src(2, old3([rw('남이름', '01000000008', 'z1', '2026-01-15', 70)])), src(1, old3(day3.concat(gone)))]), ['남이름/8//1', '박이름/9//2'], '그 사이에 다른 PC 의 것이 있어도 그렇다');
+  eq(ppl([src(2, old3([rw('남이름', '01000000008', 'z1', '2026-01-01', 70), rw('남이름', '01000000008', 'z1', '2026-06-01', 71)])), src(1, old3(day3.concat(gone)))]), ['남이름/8//2', '박이름/9//3'], '다른 PC 에서 가져온 백업은 그대로 더한다');
+  eq(ppl([src(2, old3([day3[0], day3[1]])), src(1, old3([day3[0], rw('박이름', '01000000009', 'k1', '2025-12-01', 59)]))]), ['박이름/9//3'], '나중 파일이 담은 때보다 앞선 것은 지운 것이 아니다');
+  var hand = [rw('김처음', '01000000001', 'a1', '2026-02-10', 62), rw('김처음', '01000000001', 'a1', '2026-03-10', 63)], next = hand.map(function(x){ return rw('이나중', '01000000002', 'a1', x.rec.date, x.rec.w); }).concat(rw('이나중', '01000000002', 'a1', '2026-09-10', 75)), both = sum([src(2, old3(next)), src(1, old3(hand))]);
+  eq([ppl([src(2, old3(next)), src(1, old3(hand))]), both.n, both.drop], [['이나중/2//1'], 1, 2], '아이디를 물려준 사람이 잰 것은 지금 사람에게도 옛 사람에게도 보내지 않는다');
+  eq(ppl([src(2, old3(hand.map(function(x){ return rw('김처음', '01000000001', 'a1', x.rec.date, x.rec.w); }))), src(1, old3(hand.map(function(x){ return rw('김처움', '01000000001', 'a1', x.rec.date, x.rec.w); })))]), ['김처음/1//2'], '번호가 같으면 이름을 고쳐 적은 것이다');
   srv.f = {}; var reg = new A.Past(Object.assign({}, cfg, {dbRoots:[]}), new A.PtBox(cfg)), ten = []; for (i = 0; i < 10; i++) ten.push(rw('박이름', '', 'k1', '2026-01-' + (10 + i), 60), rw('박이름', '', 'k2', '2026-02-' + (10 + i), 80)); reg.look = async function(){ reg.src = {x:src(1, ten.concat(rw('최세나', '', 'k9', '2026-01-01', 50), rw('최세나', '', 'k9', '2026-01-05', 51)))}; return true; };
   ask('d1', ['n:박이름', 'n:최세나']); await quiet(function(){ return reg.step(Date.now()); }); h = get('-h'); eq(h.people.map(function(x){ return [x.n, x.r.length, x.r[0][0], /^#/.test(x.u)]; }), [['박이름', 1, '2026-01-19', true], ['박이름', 1, '2026-02-19', true], ['최세나', 2, '2026-01-05', true]].sort(function(a, b){ return 0; }), '누구인지 알 수 없는 사람들은 마지막 것 하나씩만 보낸다'); assert.ok(h.people[0].u !== h.people[1].u && !/k1|k2|k9/.test(JSON.stringify(h)));
   ok('번호 없이 따로 등록한 사람과 지운 측정을 가려서 모은다');
 
-  // 13. 서버나 드라이브가 답하지 않아도 새로 잰 것은 밀리지 않는다
+  // 13. 켠 바로 뒤, 자료 파일을 아직 읽지 못한 때
+  var boot = tmp('ibboot-'), cb = path.join(boot, 'InBody', 'CSV'), fb = path.join(boot, 'InBody/data.mdb'), pb, tb = Date.now(), open0 = fs.openSync, lockd = {}; fs.mkdirSync(cb, {recursive:true}); srv.f = {}; ask('d1', ['n:김하나']);
+  fs.openSync = function(f){ if (lockd[f]){ var e = new Error(lockd[f]); e.code = lockd[f]; throw e; } return open0.apply(fs, arguments); };
+  function start(){ pb = new A.Past(Object.assign({}, cfg, {watchDir:cb, dbRoots:[]}), new A.PtBox(cfg)); } async function go(sec){ tb += sec * 1000; srv.puts = []; await quiet(function(){ return pb.step(tb); }); return srv.puts; } function touched(ms){ var t = new Date(tb - ms); fs.utimesSync(fb, t, t); }
+  put(boot, 'InBody/data.mdb', SPLIT); touched(5000); start(); eq([await go(0), get('').hs, get('').h, await go(10)], [MAIN, {n:0, from:'', to:'', why:'busy'}, undefined, []], '처음 켰는데 쓰는 중이면 그렇다고만 알린다'); eq([await go(60), get('-h').people.length, get('').hs, Object.keys(get('').hw)], [BOTH, 2, HS, ['d1']], '조용해지면 읽어서 올린다');
+  touched(5000); ask('d2', ['n:이두리']); start(); eq([await go(1), await go(60), get('-h').people.length, Object.keys(get('').hw)], [[], BOTH, 3, ['d1', 'd2']], '다시 켠 바로 뒤에는 앞서 올린 것을 건드리지 않는다');
+  lockd[fb] = 'EBUSY'; ask('d3', ['n:정다섯']); start(); eq([await go(1), await go(3600), await go(3600), get('-h').people.length], [[], [], [], 3], '다른 프로그램이 혼자 쓰는 동안은 몇 시간이라도 그대로 둔다'); delete lockd[fb]; eq([await go(60), get('-h').people.length], [BOTH, 4]);
+  lockd[put(boot, 'InBody/옛것.mdb', SPLIT)] = 'EPERM'; ask('d4', ['n:최세나']); start(); eq([await go(1), await go(300), get('-h').people.length], [[], [], 4], '열지 못하는 파일이 있으면 조금 기다려 본다'); eq([await go(400), get('-h').people.length], [BOTH, 5], '늘 열리지 않는 파일이 섞여 있어도 10분을 넘겨 기다리지는 않는다'); fs.openSync = open0;
+  ok('자료 파일을 다 읽기 전에는 앞서 올린 것을 반쪽으로 바꾸지 않는다');
+
+  // 14. 서버나 드라이브가 답하지 않아도 새로 잰 것은 밀리지 않는다
   var limit = AbortSignal.timeout, asked = [], f0 = globalThis.fetch, box = new A.PtBox(cfg); AbortSignal.timeout = function(ms){ asked.push(ms); return limit.call(AbortSignal, 20); };
   globalThis.fetch = function(u, o){ return new Promise(function(r, no){ o.signal.addEventListener('abort', function(){ no(new Error('그만둠')); }); }); };
   await assert.rejects(box.get(), /그만둠/); await assert.rejects(box.get('-w'), /그만둠/); await assert.rejects(box.put({}), /그만둠/); await assert.rejects(box.put({}, '-h'), /그만둠/); AbortSignal.timeout = limit; assert.ok(asked.length === 4 && asked.every(function(x){ return x >= 15000 && x <= 120000; }), '기다리는 시간: ' + asked);
@@ -189,7 +211,7 @@ function read(f, csv){ var d = new A.Mdb(f); try{ return A.dbRows(d, csv || {ids
   eq([(await find(['/없는/나', bk])).length, calls], [0, ['/없는/나']], '그런 곳이 둘이면 더 묻지 않는다: 서버에 보내는 일까지 멈춘다'); fs.promises.readdir = rd; globalThis.setTimeout = wait0; A.LATE.clear();
   ok('답이 늦은 서버나 드라이브를 끝없이 기다리지 않는다');
 
-  // 14. 실제로 켜 둔 프로그램에서: PT 앱의 지난 기록을 묻는 답이 오지 않아도 골프 앱과 PT 앱에 새 측정이 올라간다
+  // 15. 실제로 켜 둔 프로그램에서: PT 앱의 지난 기록을 묻는 답이 오지 않아도 골프 앱과 PT 앱에 새 측정이 올라간다
   var run = tmp('ibrun-'), rc = path.join(run, 'InBody', 'CSV'), outf = path.join(run, 'out.txt'), H9 = '이름,휴대폰,측정일시,체중,골격근량,체지방률\n', stub = path.join(run, 'stub.js'); fs.mkdirSync(rc, {recursive:true}); fs.copyFileSync(SRC, path.join(run, 'inbody-agent.js'));
   fs.writeFileSync(stub, "var fs = require('fs'), J = function(o, s){ return new Response(JSON.stringify(o), {status:s || 200}); };\nglobalThis.fetch = async function(u, o){ u = String(u); var m = o && o.method || 'GET'; if (/golf\\.example/.test(u)){ if (m === 'GET') return J([{id:'m1', name:'김하나', data:{phone:'010-0000-0001'}}]); fs.appendFileSync(process.env.OUT, 'golf '); return new Response(null, {status:201}); } if (/-w\\.json/.test(u)){ fs.appendFileSync(process.env.OUT, 'ask '); return new Promise(function(){}); } if (m === 'PUT'){ fs.appendFileSync(process.env.OUT, 'pt '); return J({}); } return J({}, 404); };\n");
   fs.writeFileSync(path.join(run, 'config.json'), JSON.stringify({watchDir:rc, dbRoots:[], intervalSec:5, SUPABASE_URL:'https://golf.example.test', SUPABASE_ANON_KEY:'k', R2_WORKER_URL:'https://r2.example.test', R2_API_KEY:'K', PT_INBOX:CODE, branch:'시험점'})); fs.writeFileSync(path.join(rc, 'a.csv'), H9 + '김하나,01000000001,2026-12-01 10:00,60,25,20\n'); touchAgo(path.join(rc, 'a.csv')); fs.writeFileSync(outf, '');
@@ -198,7 +220,7 @@ function read(f, csv){ var d = new A.Mdb(f); try{ return A.dbRows(d, csv || {ids
   try{ await said(/ask/, 20); fs.writeFileSync(path.join(rc, 'b.csv'), H9 + '김하나,01000000001,2026-12-02 10:00,61,25,20\n'); touchAgo(path.join(rc, 'b.csv')); var tail = await said(/golf.*pt|pt.*golf/, 25); assert.ok(/golf/.test(tail) && /pt/.test(tail) && tail.match(/ask/g).length === 1, '멈춘 서버를 기다리느라 새로 잰 것이 밀렸다: ' + tail); }finally{ kid.kill(); }
   ok('지난 기록의 답이 오지 않아도 새로 잰 것은 두 앱에 제때 올라간다');
 
-  // 15. 기록 파일(로그)에 이름·번호·값이 남지 않는다
+  // 16. 기록 파일(로그)에 이름·번호·값이 남지 않는다
   var log = out.join('\n'); assert.ok(/지난 기록 16 건을 PT 앱에 보냄\(사람 2명\)/.test(log), log.slice(0, 600)); assert.ok(!/하나|두리|세나|다섯|남궁|01000/.test(log), '로그에 이름이나 번호가 있다');
   ok('로그에는 몇 건인지만 남는다');
   globalThis.fetch = fetch0;

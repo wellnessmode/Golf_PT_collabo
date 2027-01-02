@@ -208,6 +208,8 @@
   // 지운 측정은 표식과 함께 그 날짜·시각·체중으로도 적어 둔다: 다른 길로 다시 들어오지 않게
   function when1(r) { var w = num(r.w == null ? r.weight : r.w); return '=' + r.date + ' ' + (r.time || '') + ' ' + (w == null ? '' : Math.round(w * 10) / 10); }
   function hid(it) { return !!(hide[it.k] || (it.rec && hide[when1(it.rec)])); }
+  // 지난 기록은 자료 파일과 측정 파일의 시각이나 값이 조금 다를 수 있다: 지운 것과 같은 측정으로 보이면 넣지 않는다. 새로 잰 것에는 쓰지 않는다(지우고 곧바로 다시 쟀을 수 있다)
+  function hidDays() { var o = {}; Object.keys(hide).forEach(function (k) { var m = /^=(\d{4}-\d\d-\d\d) (\S*) ([\d.]*)$/.exec(k); if (m) (o[m[1]] = o[m[1]] || []).push({ date: m[1], time: m[2], weight: num(m[3]) }); }); return o; }
 
   // ---- 회원 맞추기 ----
   // 인바디를 잰 사람은 번호 p 와 인바디에 적힌 이름 nm 으로 안다. 둘 가운데 하나는 없을 수 있다. 지키는 것 세 가지:
@@ -321,11 +323,12 @@
   // 앞서 짐작해 넣은 것(old)은 보지 않는다. 회원에게 적힌 것, 새로 잰 것, 트레이너가 고른 것만 보므로 무엇이 먼저 들어왔는지에 따라 달라지지 않는다
   function tail1(a) { return pure(a.nm).q || a.p.slice(-4); }
   // 잰 사람 둘 { p, nm, u } 이 한 사람일 수 있는가: 번호가 둘 다 있으면 번호로(이름이 어긋나면 번호를 함께 쓰는 두 사람이다), 아니면 이름의 가르는 표시와 뒷자리로 본다. 번호 없이 따로 등록한 사람(u)은 번호가 있는 사람과 다른 사람으로 본다
-  function one(a, b) { var x = tail1(a), y = tail1(b); return a.p && b.p ? a.p === b.p && alike(a.nm, b.nm) : !((a.u && b.p) || (b.u && a.p)) && nmark(a.nm) === nmark(b.nm) && (!x || !y || x === y); }
-  // 회원 m 이 인바디에서 누구인지 이미 정해진 것들(연락처에 적힌 번호 말고): 새로 잰 것이 들어온 사람, 트레이너가 고른 사람
+  function one(a, b) { return a.p && b.p ? a.p === b.p && alike(a.nm, b.nm) : !((a.u && b.p) || (b.u && a.p)) && like1(a, b); }
+  function like1(a, b) { var x = tail1(a), y = tail1(b); return nmark(a.nm) === nmark(b.nm) && (!x || !y || x === y); }   // 이름의 가르는 표시와 뒷자리가 어긋나지 않는가
+  // 회원 m 이 인바디에서 누구인지 이미 정해진 것들: 새로 잰 것이 들어온 사람, 트레이너가 고른 사람
   // 앞서 넣어 둔 것을 다시 정할 때는(pastOn.m), 트레이너가 고른 사람이면 이 회원의 이름으로 새로 잰 것이 있을 때만 본다: 지난 기록을 둘 다 고를 수도 있고(번호를 바꾼 회원), 가족의 번호로 잰 것을 옮겨 둘 수도 있다
   function sides(m) {
-    return (m.ibs || []).filter(function (x) { return !x.old && !x.k && !own(m, x.p) && (x.by !== 't' ? same(m, x.nm) : pastOn.m !== m || (same(m, x.nm) && rowsOf(m, x).some(function (r) { return !isOld(r.k); }))); });
+    return (m.ibs || []).filter(function (x) { return !x.old && !x.k && (x.by !== 't' ? same(m, x.nm) : pastOn.m !== m || (same(m, x.nm) && rowsOf(m, x).some(function (r) { return !isOld(r.k); }))); });
   }
   // 그 사람 x 가 m 말고 다른 회원인 것이 분명하다: 그 번호를 그 회원이 쓰거나, 이름의 가르는 표시나 뒷자리까지 그 회원과 맞는다
   function taken(x, m) {
@@ -337,8 +340,8 @@
   function clash(o, m, t) {
     var year = dayBack(365), s = sides(m), l = [o], bad = !!(o.mix || o.two);
     (pastOn.by.get(pure(o.nm).n) || []).forEach(function (x) {
-      var me = !!o.p && x.p === o.p; if (bad || x === o || !same(m, x.nm) || (t && pure(x.nm).t !== t) || (x.last < year && !me)) return;
-      if (me || could(m, x)) l.push(x); else if (!o.p && one(o, x)) bad = true;   // 번호 없이 잰 것은 이 회원이 아닌 그 사람의 것일 수도 있다
+      var me = !!o.p && x.p === o.p; if (bad || x === o || !same(m, x.nm) || (t && pure(x.nm).t !== t) || (x.last < year && !me && !own(m, x.p))) return;   // 이 회원의 번호로 잰 사람은 오래되었어도 본다
+      if (me || could(m, x)) l.push(x); else if (!o.p && like1(o, x)) bad = true;   // 번호 없이 잰 것은 이 회원이 아닌 그 사람의 것일 수도 있다(그 사람이 두 번 등록되었다)
     });
     return bad || l.some(function (a, i) { return s.some(function (b) { return !one(a, b); }) || l.some(function (b, j) { return j > i && !one(a, b); }); });
   }
@@ -421,11 +424,12 @@
       if (p && !digits(m.phone)) m.phone = fmtPhone(p);
     }
     if ((b || by !== 't') && exact(m, p, nm)) by = '';
-    if (!q) { q = { p: p, nm: nm, by: by }; if (k) q.k = k; if (by === 'n' && !b && rank(m) < 2) q.weak = 1; if (pastOn) q[by === 'n' || (by && !own(m, p)) ? 'old' : 'h'] = 1; m.ibs = (m.ibs || []).concat(q); if (by === 'n' && !b && !pastOn && named.indexOf(m) < 0) named.push(m); }
+    if (!q) { q = { p: p, nm: nm, by: by }; if (k) q.k = k; if (by === 'n' && !b && rank(m) < 2) q.weak = 1; if (pastOn) q[guessed(m, p, by) ? 'old' : 'h'] = 1; m.ibs = (m.ibs || []).concat(q); if (by === 'n' && !b && !pastOn && named.indexOf(m) < 0) named.push(m); }
     else if (by === 't') { q.by = by; delete q.weak; }
     Object.keys(was || {}).forEach(function (f) { var o = (q.was = q.was || {})[f]; q.was[f] = o ? [plus(o[0], was[f][0]), plus(o[1], was[f][1])] : was[f]; });
     enter(m); NG.M.putMember(m); return q;
   }
+  function guessed(m, p, by) { return by === 'n' || (!!by && !own(m, p)); }   // 지난 기록만 보고 그렇게 적었으면 짐작인가
   function unlink(m, q) { leave(m); m.ibs = (m.ibs || []).filter(function (x) { return x !== q; }); if (!m.ibs.length) delete m.ibs; enter(m); }
   // q 와 함께 움직이는 것들. 연락처와 같은 번호는 이름마다 다른 사람이고(가족이 한 번호를 쓴다), 전에 연락처였던 번호는 이 회원의 이름으로 잰 것끼리, 그 밖의 번호는 이름을 달리 적었어도 한 사람이다
   function group(m, q) {
@@ -609,7 +613,7 @@
   function said(o) { return Object.assign({ made: made, named: named, joined: joined, parted: parted, past: pastIn, cut: cutOld }, o); }
   // 받아 둔 지난 기록 가운데 아직 없는 것을 그 회원에게 넣는다. 수천 건일 수 있어 찾는 표를 만들어 두고 한꺼번에 저장한다
   function putOld() {
-    var l = olds(), at = {}, got = {}, out = new Set(), add = new Set(), n = 0; if (!l.length || Date.now() - pastBad < LOOK_MS) return 0;
+    var l = olds(), at = {}, got = {}, out = new Set(), add = new Set(), cut = hidDays(), n = 0; if (!l.length || Date.now() - pastBad < LOOK_MS) return 0;
     S.inbody.forEach(function (r) { var d = r.memberId + '|' + r.date; (at[d] = at[d] || []).push(r); if (r.k) got[r.k] = 1; });
     inPast(function () {
       l.forEach(function (o) {
@@ -617,7 +621,7 @@
         o.r.forEach(function (it) {
           if (got[it.k] || hid(it)) return;
           var r = toRec(it, w.m.id), d = r.memberId + '|' + r.date, day = at[d] = at[d] || [], t;
-          if (day.some(function (x) { return x.k && same1(x, r); })) return;
+          if (day.some(function (x) { return x.k && same1(x, r); }) || (cut[r.date] || []).some(function (x) { return same1(x, r); })) return;
           if (!c++) link(w.m, o.p, o.nm, w.by || '');
           t = day.filter(function (x) { return byHand(x, r); })[0];   // 손으로 적어 둔 것이 있으면 그 기록의 빈칸만 채운다
           if (t) fill(t, r); else { S.inbody.push(r); day.push(r); add.add(r); }
@@ -822,7 +826,7 @@
       if (!m) return;
       S.inbody.forEach(function (r) { if (r.memberId === m.id && r.k && !isOld(r.k)) hide[r.k] = Date.now(); });   // 지난 기록은 숨기지 않는다: 회원이 아니면 어차피 들어오지 않고, 다시 등록하면 다시 들어온다
       var w = wants(m), ids = Object.keys(past); ids.forEach(function (id) { past[id].people = past[id].people.filter(function (x) { return wanted(x, w); }); past[id].s = ''; }); if (ids.length) savePast();
-      var l = [], b = bare(m); [m.phone].concat((m.ibs || []).map(function (q) { return q.p; })).map(full).filter(Boolean).forEach(function (p) { l.push(mark('p:' + p)); if (!b) l.push(mark('d:' + p)); });
+      var l = [], b = bare(m); [m.phone].concat((m.ibs || []).map(function (q) { return q.old ? '' : q.p; })).map(full).filter(Boolean).forEach(function (p) { l.push(mark('p:' + p)); if (!b) l.push(mark('d:' + p)); });
       if (m.name) l.push(mark('n:' + nkey(m.name)));
       l = l.filter(function (k) { return !gone[k]; });
       l.forEach(function (k) { gone[k] = Date.now(); });
@@ -835,10 +839,15 @@
     sync: sync,
     dismiss: function (k) { hide[k] = Date.now(); saveHide(); },
     // 자동으로 들어온 기록을 지울 때(지우기 전에 부른다): 다시 들어오지 않게 숨기고, 그 사람이 잰 것이 더 남지 않으면 이 회원의 것으로 보던 것도 그만둔다
+    // 새로 잰 것은 이것뿐이고 지난 기록만 남으면, 그 지난 기록은 새로 잰 것이 없던 때처럼 다시 정한다(tidy)
     forget: function (rec) {
-      var m = rec && NG.M.member(rec.memberId), q = m && leads(m).filter(function (x) { var l = rowsOf(m, x); return l.length === 1 && l[0] === rec; })[0];
+      var m = rec && NG.M.member(rec.memberId), q = m && leads(m).filter(function (x) { return rowsOf(m, x).indexOf(rec) >= 0; })[0], l = q ? rowsOf(m, q).filter(function (r) { return r !== rec; }) : [], g = q ? group(m, q) : [];
       if (rec && rec.k) { hide[rec.k] = hide[when1(rec)] = Date.now(); saveHide(); }
-      if (q) { group(m, q).forEach(function (x) { unlink(m, x); }); NG.M.putMember(m); }
+      if (!q) return;
+      if (!l.length) g.forEach(function (x) { unlink(m, x); });
+      else if (rec.k && !isOld(rec.k) && l.every(function (r) { return isOld(r.k); })) g.forEach(function (x) { if (x.by !== 't' && !x.old && !x.h) x[guessed(m, x.p, x.by) ? 'old' : 'h'] = 1; });
+      else return;
+      NG.M.putMember(m);
     },
     apply: apply,
     // 회원의 이름이나 연락처가 바뀌었다: 따로 등록돼 있던 사람을 합치고, 받아 둔 측정을 다시 맞춘다

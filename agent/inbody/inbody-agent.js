@@ -630,6 +630,8 @@ function dbMap(t){                                                 // 그 표의
 function most(l, f){ var n = 0, ok = 0; l.forEach(function(x){ var y = f(x); if (y == null) return; n++; if (y) ok++; }); return {n:n, ok:n ? ok / n : 1}; }
 function txt(v){ return String(v == null ? '' : v).trim(); }
 function tallBy(r){ return r.bmi > 5 ? 100 * Math.sqrt(r.w / r.bmi) : 0; }   // 체중과 BMI 로 셈한 키
+// 잇따라 잰 두 측정의 몸이 이어지는가: 체중은 10%, 체중에서 골격근이 차지하는 몫은 15% 안이다
+function bodyLike(a, b){ var p = a.smm / a.w, q = b.smm / b.w; return Math.abs(a.w - b.w) <= 0.1 * Math.max(a.w, b.w) && (!(p > 0 && q > 0) || Math.abs(p - q) <= 0.15 * Math.max(p, q)); }
 function unlike(a, b){ return !!a.name && !!b.name && pureName(a.name) !== pureName(b.name) && !(a.phone && a.phone === b.phone); }   // 다른 사람인가 {name, phone}
 function atOf(r){ return r.date + ' ' + r.time + ' ' + r.w; }
 // 자료 파일 하나 → {rows:[{rec, who, uid}], why, all, from, to, drop}. csv = 측정 파일에서 안 것 {ids:{아이디: 사람}, seen:{'날짜 시각 체중': 사람}}: 자료 파일의 이름이 잠겨 있을 때 쓰고, 사람을 맞게 이었는지도 이것과 견준다
@@ -713,14 +715,13 @@ function dbRows(db, csv){
     if (ok.length < all.length * 0.1) return false;                // 누구의 것인지 알 수 없다
     got = mine(ok); return true;
   });
-  // 그 사람의 것이 분명한 것만
+  // 그 사람의 것이 분명한 것만. 새것부터 거슬러 보다가 키가 3cm 넘게 다르고 몸도 이어지지 않으면, 그 앞은 아이디를 먼저 쓰던 다른 사람의 것일 수 있다. 키만 다르면 잘못 적었다가 고친 것이다
   function mine(l){
     var by = new Map(), out = [];
     l.forEach(function(x){ var k = x.uid || x.who.phone + '|' + x.who.name, c = csv.seen[atOf(x.rec)]; x.far = !!c && unlike(x.who, c); if (!by.has(k)) by.set(k, []); by.get(k).push(x); });
     by.forEach(function(g){
-      var h = 0, off = false; g.sort(function(a, b){ var p = a.rec.date + a.rec.time, q = b.rec.date + b.rec.time; return p < q ? 1 : p > q ? -1 : 0; });
-      if (g[0].tall > 100 && g[0].tall < 230) h = g[0].tall;
-      g.forEach(function(x){ var t = tallBy(x.rec); if (!off && h && t && Math.abs(t - h) > 3) off = true; if (off || x.far){ drop++; return; } if (t) h = t; out.push(x); });
+      var h = 0, off = false, was = null; g.sort(function(a, b){ var p = a.rec.date + a.rec.time, q = b.rec.date + b.rec.time; return p < q ? 1 : p > q ? -1 : 0; });
+      g.forEach(function(x){ var t = tallBy(x.rec); if (!off && h && t && Math.abs(t - h) > 3 && !bodyLike(x.rec, was)) off = true; if (off || x.far){ drop++; return; } if (t) h = t; was = x.rec; out.push(x); });
     });
     return out;
   }
@@ -801,7 +802,7 @@ var PAST_WHY = {
   none:'인바디 프로그램의 자료 파일을 찾지 못했습니다.', busy:'인바디 프로그램이 자료 파일을 쓰고 있어 아직 읽지 못했습니다. 저절로 다시 읽습니다.',
   lock:'인바디 자료 파일이 잠겨 있어 읽지 못합니다.', old:'인바디 자료 파일이 읽을 수 없는 옛 모양입니다.', empty:'인바디 자료 파일에 측정이 없습니다.', shape:'인바디 자료 파일의 칸을 알아보지 못했습니다.'
 };
-function Past(cfg, box){ this.cfg = cfg; this.box = box; this.src = {}; this.csv = {}; this.wait = {}; this.looked = 0; this.asked = 0; this.dirty = false; this.sent = ''; }
+function Past(cfg, box){ this.cfg = cfg; this.box = box; this.src = {}; this.csv = {}; this.wait = {}; this.bad = {}; this.looked = 0; this.asked = 0; this.dirty = false; this.sent = ''; }
 // 바뀐 파일만 읽는다. 읽은 것이 달라졌으면 참
 Past.prototype.look = async function(now){
   var me = this, cfg = this.cfg, files = [], n = 0, changed = false, i, f, s, sig, csv = {ids:{}, seen:{}}, have = {};
@@ -817,7 +818,7 @@ Past.prototype.look = async function(now){
   function sigOf(f){ s = fs.statSync(f); return s.size + ':' + Math.floor(s.mtimeMs) + ':' + crypto.createHash('sha1').update(headOf(f)).digest('hex').slice(0, 12); }
   files = await findMdb(cfg);
   for (i = 0; i < files.length; i++){
-    f = files[i]; have[f] = 1; var was = me.src[f], got = {rows:[], why:'busy'}, db = null;
+    f = files[i]; have[f] = 1; var was = me.src[f], got = {rows:[], why:'busy'}, db = null, hold = false;
     try{
       sig = sigOf(f); if (was && was.sig === sig) continue;
       // 방금 바뀌었으면 조용해진 뒤에 읽는다: 한 측정이 여러 표에 나뉘어 적히는 중일 수 있다
@@ -827,12 +828,13 @@ Past.prototype.look = async function(now){
       got.at = s.mtimeMs; if (sig !== sigOf(f)) throw new Error('읽는 사이에 바뀜');
     }catch(e){
       if (/암호|97/.test(e.message)) got = {rows:[], why:/97/.test(e.message) ? 'old' : 'lock'};
-      else { got = {rows:[], why:'busy'}; sig = ''; me.soon = true; }
+      else { got = {rows:[], why:'busy'}; sig = ''; me.soon = true; hold = e.code === 'EBUSY' || now - (me.bad[f] = me.bad[f] || now) < 10 * 60000; }   // 다른 프로그램이 혼자 쓰는 중이면 풀릴 때까지, 읽다가 잘못된 것이면 10분까지 기다린다(step)
     }
+    if (got.why !== 'busy') delete me.bad[f];
     if (db) db.close();
     if (!got.rows.length && was && was.rows.length){ was.sig = sig; continue; }              // 앞서 읽은 것이 있으면 그것을 쓴다
     if (!was || was.why !== got.why || was.rows.length || got.rows.length) changed = true;
-    me.src[f] = {sig:sig, at:got.at || 0, rows:got.rows, why:got.why, shape:got.shape, all:got.all, from:got.from, to:got.to, drop:got.drop || 0};
+    me.src[f] = {sig:sig, at:got.at || 0, rows:got.rows, why:got.why, shape:got.shape, all:got.all, from:got.from, to:got.to, drop:got.drop || 0, hold:hold};
     await new Promise(function(r){ setImmediate(r); });
   }
   Object.keys(me.src).forEach(function(f){ if (!have[f] && !me.src[f].rows.length){ delete me.src[f]; changed = true; } });   // 뺀 USB: 읽어 둔 것은 그대로 쓴다
@@ -840,12 +842,29 @@ Past.prototype.look = async function(now){
 };
 // 읽은 것 모두: 사람마다 {n 이름, p 번호, u 등록, r 측정들}. 같은 측정이 여러 파일에 있으면 마지막에 바뀐 자료 파일의 것 하나로 본다
 //  · 번호 없이 등록한 사람은 이름이 같아도 등록이 다르면 따로 적는다(u = 그 등록의 표식). 같은 사람으로 볼지는 폰이 정한다
-//  · 측정 파일(CSV)은 잴 때 적힌 그대로 남아 있다. 자료 파일에도 있는 측정이면 자료 파일을 따르고(누구의 것인지 나중에 바로잡았을 수 있다), 함께 쓰는 자료 파일에 없으면 인바디 프로그램에서 지운 것이다
+//  · 앞선 것은 나중 것을 따른다(측정 파일과 옛 백업은 자료 파일을, 옛 백업은 새 백업을): 같은 측정이 다른 사람의 것으로 적혀 있으면 나중에 바로잡은 것이고, 한 PC 의 것인데 나중 것에 없으면 인바디 프로그램에서 지운 것이다
+//  · 같은 아이디의 같은 측정인데 이름이 다르면 아이디를 물려준 것이다. 그때 누가 쟀는지 알 수 없어 아무에게도 보내지 않는다
+function ours(l, s){ var n = 0, hit = 0; if (s.all) l.forEach(function(x){ var t = atOf(x.rec); if (t >= s.from && t <= s.to){ n++; if (s.all.has(t)) hit++; } }); return hit > 0 && hit >= n / 2; }   // 측정들 l 이 자료 파일 s 와 한 PC 의 것인가
+function settle(dbs){
+  var bad = new Set(), at = dbs.map(function(){ return null; });
+  dbs.forEach(function(s){ s.rows.forEach(function(x){ x.out = x.bad = false; }); });
+  dbs.forEach(function(s, i){ dbs.slice(0, i).forEach(function(a, j){
+    if (!a.all) return;
+    var one = ours(s.rows, a), m = at[j]; if (!m){ m = at[j] = new Map(); a.rows.forEach(function(x){ var t = atOf(x.rec), l = m.get(t); if (l) l.push(x); else m.set(t, [x]); }); }
+    s.rows.forEach(function(x){
+      var t = atOf(x.rec), l = m.get(t) || [], z;
+      if (!a.all.has(t)){ if (one && t >= a.from && t <= a.to) x.out = true; return; }
+      z = l.filter(function(y){ return !!x.uid && y.uid === x.uid && unlike(y.who, x.who); });
+      if (z.length){ z.concat(x).forEach(function(y){ y.bad = true; }); bad.add(t); } else if (!l.some(function(y){ return !unlike(y.who, x.who); })) x.out = true;
+    });
+  }); });
+  return bad.size;
+}
 Past.prototype.all = function(){
   var me = this, by = new Map(), done = new Map(), days = [], num1 = {}, as = {}, drop = 0, csv = [], dbs = Object.keys(me.src).sort(function(a, b){ return me.src[b].at - me.src[a].at; }).map(function(f){ return me.src[f]; }).filter(function(s){ drop += s.drop || 0; return s.rows.length; });
   function root(u){ while (as[u]) u = as[u]; return u; }
   function take(l, no){
-    l = l.map(function(x){
+    l = l.filter(function(x){ return !x.bad; }).map(function(x){
       var a = pureOf(x.who.name), u = x.uid == null ? x.who.id : x.uid, nm = a.n + '/' + a.t, t = '|' + atOf(x.rec);
       return {x:x, old:!!x.out, k:nm + '/' + a.q, u:u ? 'i' + u + '|' + nm : 'l' + no + '|' + nm, p:x.who.phone || (u && num1[u + '|' + nm]) || '', is:[u && 'i' + u + t, a.n && 'n' + a.n + t, x.who.phone && 'p' + x.who.phone + t].filter(Boolean)};
     }).filter(function(y){ return y.p || y.k !== '//'; });
@@ -857,10 +876,11 @@ Past.prototype.all = function(){
       var k = y.p + '|' + y.k + (y.p ? '' : '|' + root(y.u)), o = by.get(k); if (!o) by.set(k, o = {n:y.x.who.name, p:y.p, u:y.p || root(y.u).charAt(0) === 'l' ? '' : mark(root(y.u)), r:[]}); o.r.push(y.x.rec);
     });
   }
-  dbs.forEach(function(s){ s.rows.forEach(function(x){ var k = x.uid + '|' + pureOf(x.who.name).n + '/' + pureOf(x.who.name).t; if (x.uid && x.who.phone && !num1[k]) num1[k] = x.who.phone; }); });   // 전에 번호 없이 등록했다가 나중에 적었다
+  drop += settle(dbs);
+  dbs.forEach(function(s){ s.rows.forEach(function(x){ if (x.bad || x.out) return; var k = x.uid + '|' + pureOf(x.who.name).n + '/' + pureOf(x.who.name).t; if (x.uid && x.who.phone && !num1[k]) num1[k] = x.who.phone; }); });   // 전에 번호 없이 등록했다가 나중에 적었다
   dbs.forEach(function(s, i){ take(s.rows, i); });
   Object.keys(me.csv).forEach(function(f){ csv = csv.concat(me.csv[f].rows); });
-  dbs.forEach(function(s){ var n = 0, hit = 0; csv.forEach(function(x){ var t = atOf(x.rec); if (s.all && t >= s.from && t <= s.to){ n++; if (s.all.has(t)) hit++; } }); s.ours = hit > 0 && hit >= n / 2; });
+  dbs.forEach(function(s){ s.ours = ours(csv, s); });
   csv.forEach(function(x){ var t = atOf(x.rec); x.out = dbs.some(function(s){ return s.all && (s.all.has(t) || (s.ours && t >= s.from && t <= s.to)); }); });
   take(csv, 'c');
   days.sort(); return {by:by, n:days.length, from:days[0] || '', to:days[days.length - 1] || '', drop:drop};
@@ -874,6 +894,11 @@ Past.prototype.step = async function(now){
   if (this.sum && now - this.asked < PAST_ASK) return;           // 못 올린 것도 1분에 한 번만 다시 해 본다
   if (!this.sum){ this.sum = this.all(); this.dirty = true; }
   this.asked = now;
+  // 켜진 뒤로 아직 읽지 못한 자료 파일이 있으면 앞서 올린 것을 그대로 둔다: 반만 알고 올리면 이름이 같은 다른 사람이 있다는 것을 폰이 모른다
+  if (Object.keys(this.src).some(function(f){ return me.src[f].hold; })){
+    await this.box.turn(async function(){ var b = await me.box.read(); if (b.hs && (!b.hs.why || b.hs.why === 'busy')) return; b.hs = {n:0, from:'', to:'', why:'busy'}; await me.box.put(b); });
+    return;
+  }
   var w = (await this.box.get('-w')) || {}, devs = w.dev && typeof w.dev === 'object' ? w.dev : {}, want = {}, hw = {}, who = [], list = [], n = 0, each = PAST_EACH, sum = this.sum;
   Object.keys(devs).forEach(function(d){
     var x = devs[d]; if (!x || !Array.isArray(x.m) || !(x.at > now - PAST_DEV_DAYS * 86400000)) return;

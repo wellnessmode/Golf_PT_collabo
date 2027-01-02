@@ -4374,13 +4374,13 @@
   // 수업 사진에 넣고 빼기. 비면 s.pic 을 없앤다
   L.picAdd = function (s, l) { s.pic = s.pic || {}; s.pic.media = list(s.pic.media).concat(l).filter(Boolean).sort(function (a, b) { return (a.at || 0) - (b.at || 0); }); if (!s.pic.media.length) delete s.pic; };
   // 수업 사진을 그때 하던 운동에 넣는다(x.au = 앱이 넣은 것): 찍기 전에 녹음에 나온 운동 가운데 가장 나중 것. only 가 있으면 그 운동에만. 돌려주는 값은 넣은 수
-  // 또렷하지 않으면 넣지 않고 수업 사진으로 둔다(다른 운동에 들어가는 것보다 낫다): 12분 넘게 앞선 운동 · 찍은 바로 뒤(40초)에 새 운동이 나옴(그것을 찍고 이름을 나중에 말했을 수 있다) ·
+  // 또렷하지 않으면 넣지 않고 수업 사진으로 둔다(다른 운동에 들어가는 것보다 낫다): 12분 넘게 앞선 운동 · 새 운동이 나오기 바로 앞이나 뒤(45초)에 찍음(받아쓴 글에서 찾은 때는 그만큼 어긋날 수 있고, 이름을 나중에 말했을 수도 있다) ·
   // 두 운동을 번갈아 하는 중일 수 있음(그 앞의 운동과 2분 안에 이어 나왔거나, 그 사이에 다른 운동의 이름을 다시 말함) · 그 사이에 손으로 더한 운동이나 확인이 필요한 항목이 있음 ·
   // 언제 했는지 모르는 운동(말로 정리하며 더한 것)이 있는데 앞선 운동이 4분 넘게 지났음 · 그 3분 안에 나왔다는 것만 아는 운동이 있어(spanOf) 찍기 전인지 뒤인지, 어느 운동이 나중인지 모름 · 이미 여섯 개가 든 운동(회원에게는 여섯 개까지 나간다) · 앱이 정하지 않기로 한 사진(x.own: 트레이너가 운동 없이 두었거나, 들어 있던 운동을 뺐다)
   L.SHOTS = 6;
   // 그 운동을 부른 말이 그 사이(수업을 시작하고 a~b ms)에 또 나오는가. not 에 든 말이면 세지 않는다(와이드 스쿼트를 하는 중의 “스쿼트”)
   function calledIn(s, e, a, b, not) {
-    var ws = [e.name, e.ai && e.ai.said].map(function (w) { return L.evNorm(w || ''); }).filter(function (w) { return w.length > 2 && not.indexOf(w) < 0; });
+    var ws = [e.name, e.ai && e.ai.said].map(function (w) { return L.evNorm(w || ''); }).filter(function (w) { return w.length > 1 && not.indexOf(w) < 0; });
     return ws.length > 0 && list(s.tx).some(function (x) {
       if (!x || !x.t || !isFinite(x.at)) return false;
       var t = L.evNorm(x.t), d = (Number(x.dur) || 0) / (t.length || 1);
@@ -4400,9 +4400,9 @@
     left = list(s.pic.media).filter(function (x) {
       var at = x && x.k && !x.own ? x.at - s.startAt : NaN, on = null, was = null, near = false, not;
       if (!(at >= 0)) return true;
-      rows.forEach(function (r) { if (r.t <= at) { was = on; on = r; if (r.u > at) near = true; } else if (r.t - at < 40000) near = true; });
+      rows.forEach(function (r) { if (r.t <= at) { was = on; on = r; if (r.u > at) near = true; } else if (r.t - at < 45000) near = true; });
       if (!on || near || rows.some(function (r) { return r !== on && r.t <= at && r.u > on.t; }) || (only && on.e !== only) || at - on.t > 12 * 60000 || list(on.e.media).length >= L.SHOTS || hand.some(function (h) { return h.u >= on.t && h.t <= at && h.n !== U.norm(on.e.name || ''); })) return true;
-      if ((lost && at - on.t > 4 * 60000) || (was && on.t - was.u < 120000 && at - on.t > 60000)) return true;
+      if ((lost && at - on.t > 4 * 60000) || (was && (at - on.t < 45000 || on.t - was.u < 120000))) return true;
       not = L.evNorm(on.e.name || '') + '|' + L.evNorm((on.e.ai && on.e.ai.said) || '');
       if (rows.some(function (r) { return r !== on && calledIn(s, r.e, on.t + 15000, at + 20000, not); })) return true;
       x.au = 1; on.e.media = list(on.e.media).concat(x); n++; return false;
