@@ -1838,7 +1838,9 @@
       if (!Rec.isOn()) clear = true;
       else if (w.kind === 'needtap') clear = has(Rec, 'needTap') && !Rec.needTap() && age > 2000;
       else if (w.kind === 'clip') clear = li ? (!li.clip && age > 8000) : age > 15000;
-      else if (w.kind === 'dead') clear = !!li && !li.dead && li.db != null && age > 3000;   // 잴 수 없는 동안(꺼 둔 화면, 막 돌아온 때)은 소리가 돌아온 것이 아니다
+      else if (w.kind === 'dead') {   // 꺼 둔 화면이나 막 돌아온 때처럼 잴 수 없는 동안은 소리가 돌아온 것이 아니다. 보이는 화면에서 15초 넘게 재지 못하면 모르는 것이니 거둔다
+        w.un = li && li.db == null && document.visibilityState !== 'hidden' ? (w.un || 0) + 1 : 0; clear = !!li && !li.dead && age > 3000 && (li.db != null || w.un > 15);
+      }
       else if (w.kind === 'nospeech') clear = !!li && !!li.speech;
     } catch (e) { }
     if (clear) { ui.recWarn = null; onRecState(); }

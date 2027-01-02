@@ -66,6 +66,9 @@ require('./lib').flow('zzp-front', '먼저 보여야 하는 것이 보인다', {
   step('소리가 들어오지 않는 동안에는 가장 큰 글이 “녹음 중”이 아니다');
   const warn = (k) => page.evaluate((x) => { window.NG._t.recAlert(x); }, k), badge = () => t.text('#recbar .rec-badge'); await page.evaluate(() => { document.getElementById('toast-root').innerHTML = ''; });
   eq(await badge(), '녹음 중'); await warn('dead'); eq([await badge(), await toast()], ['소리 없음', ''], '칸이 보이면 그 칸이 말한다'); ok(/눌러서 마이크 다시 잡기/.test(await t.text('#recbar .rec-warn.big')), '할 일'); await t.shot('4-dead');
+  // 소리를 잴 수 없을 때(막 돌아온 화면): 소리가 돌아온 것으로 보지 않되, 보이는 화면에서 15초 넘게 재지 못하면 거둔다(여기서는 12초 지난 때부터 본다)
+  await page.evaluate(() => { const R = window.NG.Rec; window.__li = R.levelInfo; R.levelInfo = () => ({ db: null, clip: false, dead: false, speech: false }); window.NG._t.recAlert('dead'); const w = window.NG.ui.recWarn; w.at -= 12000; w.un = 12; });
+  await t.sleep(1600); eq(await badge(), '소리 없음', '재지 못한다고 바로 거두지 않는다'); await t.wait(() => document.querySelector('#recbar .rec-badge').textContent === '녹음 중', null, 6000, '오래 재지 못하면 거둔다'); await page.evaluate(() => { window.NG.Rec.levelInfo = window.__li; }); await warn('dead');
   await warn('speech'); eq(await badge(), '녹음 중', '소리가 들어오면 돌아온다');
 
   step('아래로 내려 보던 중이면 알림 줄로도 알린다');
