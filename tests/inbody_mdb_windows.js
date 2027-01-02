@@ -10,6 +10,8 @@ var began = Date.now(), n = 0, bad = 0;
 function say(t){ console.log(('   ' + Math.round((Date.now() - began) / 1000)).slice(-4) + '초  ' + t); }
 function ok(c, t){ n++; if (!c) bad++; say((c ? '통과  ' : '실패  ') + t); return !!c; }
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+// 한 묶음이 멈춰도 나머지는 끝까지 본다
+async function part(t, f){ say(t); try{ await f(); }catch(e){ ok(false, '멈춤: ' + String(e && e.stderr || e && e.stack || e).slice(0, 600)); } }
 async function until(f, sec){ for (var i = 0; i < sec * 5; i++){ if (f()) return true; await sleep(200); } return !!f(); }
 
 // ---------------- Access 엔진을 부르는 작은 32비트 프로그램 ----------------
@@ -28,7 +30,7 @@ var CS = [
 '    if (a[0] == "new"){ object k = Activator.CreateInstance(Type.GetTypeFromProgID("ADOX.Catalog", true)), n = k.GetType().InvokeMember("Create", BindingFlags.InvokeMethod, null, k, new object[]{p}); n.GetType().InvokeMember("Close", BindingFlags.InvokeMethod, null, n, null); return 0; }',
 '    using (OleDbConnection c = new OleDbConnection(p + "OLE DB Services=-4;")){',
 '      c.Open();',
-'      if (a[0] == "sql") foreach (string l in File.ReadAllLines(a[2], Encoding.UTF8)){ if (l.Trim() != "") Run(c, l); }',
+'      if (a[0] == "sql") foreach (string l in File.ReadAllLines(a[2], Encoding.UTF8)){ if (l.Trim() != "") try { Run(c, l); } catch (OleDbException e) { Console.Error.WriteLine("SQL " + e.Message + " << " + l.Substring(0, Math.Min(160, l.Length))); return 3; } }',
 '      if (a[0] == "dump") foreach (string t in a[2].Split(\',\')) using (OleDbCommand q = new OleDbCommand("SELECT * FROM [" + t + "]", c)) using (OleDbDataReader r = q.ExecuteReader()) using (StreamWriter w = new StreamWriter(a[1] + "." + t + ".txt", false, new UTF8Encoding(false))){',
 '        string[] x = new string[r.FieldCount]; for (int i = 0; i < x.Length; i++) x[i] = r.GetName(i); w.Write(string.Join("\\t", x) + "\\n");',
 '        while (r.Read()){ for (int i = 0; i < x.Length; i++) x[i] = F(r.GetValue(i)); w.Write(string.Join("\\t", x) + "\\n"); }',
@@ -79,49 +81,54 @@ function read(f){ var d = new A.Mdb(f); try{ return A.dbRows(d, NONE); }finally{
 var FAM = '김이박최정강조윤장임', GIV = ['하나', '두리', '세나', '네온', '다섯', '여섯', '일곱', '여덟', '가온', '나래', '다온', '라온'];
 function nameOf(i){ return FAM[i % 10] + GIV[i % 12]; }
 function telOf(i){ return '0100' + String(1000000 + i); }
-var WHO = ['CREATE TABLE USER_INFO (USER_ID TEXT(20), USER_NAME TEXT(50), USER_HEIGHT DOUBLE, TEL_HP TEXT(30), REG_DATE DATETIME, REMARK MEMO)', 'CREATE TABLE K (k LONG)'];
+var WHO = ['CREATE TABLE USER_INFO (USER_ID TEXT(20), USER_NAME TEXT(50), USER_HEIGHT DOUBLE, TEL_HP TEXT(30), REG_DATE DATETIME, REMARK MEMO)', 'CREATE TABLE SEQ1 (NO1 LONG)'];
 function people(from, to){ for (var l = [], i = from; i < to; i++) l.push("INSERT INTO USER_INFO VALUES ('U" + i + "', '" + nameOf(i) + "', " + (155 + i % 30) + ", '" + telOf(i) + "', #2020-01-01 09:" + ('0' + i % 60).slice(-2) + ":00#, " + (i % 7 ? 'NULL' : "'" + '긴 메모 '.repeat(i % 5 ? 30 : 900) + "'") + ')'); return l; }
-function times(z){ for (var l = [], i = 0; i < z; i++) l.push('INSERT INTO K VALUES (' + i + ')'); return l; }
+function times(z){ for (var l = [], i = 0; i < z; i++) l.push('INSERT INTO SEQ1 VALUES (' + i + ')'); return l; }
 // 사람마다 31일에 한 번씩. 체중·체지방률은 번호에서 나오고, 나머지는 거기서 셈한다
-var W = 'Round(50 + Val(Mid(u.USER_ID, 2)) Mod 40 + (k.k Mod 4) * 0.7, 1)', PF = 'Round(18 + Val(Mid(u.USER_ID, 2)) Mod 12 - k.k * 0.1, 1)', AT = "Format(DateAdd('n', Val(Mid(u.USER_ID, 2)), DateAdd('d', 31 * k.k, #2020-01-01 06:00:00#)), 'yyyymmddhhnnss')";
+var W = 'Round(50 + Val(Mid(u.USER_ID, 2)) Mod 40 + (k.NO1 Mod 4) * 0.7, 1)', PF = 'Round(18 + Val(Mid(u.USER_ID, 2)) Mod 12 - k.NO1 * 0.1, 1)', AT = "Format(DateAdd('n', Val(Mid(u.USER_ID, 2)), DateAdd('d', 31 * k.NO1, #2020-01-01 06:00:00#)), 'yyyymmddhhnnss')";
 var BODY = [
   'CREATE TABLE BCA (USER_ID TEXT(20), DATETIMES TEXT(14), OLD1 TEXT(10), WT DOUBLE, BFM DECIMAL(8,2))',
   'CREATE TABLE MFA (USER_ID TEXT(20), DATETIMES TEXT(14), SMM REAL, PBF DOUBLE, BMI DOUBLE)',
   'CREATE TABLE WC (USER_ID TEXT(20), DATETIMES TEXT(14), BMR LONG, VFL BYTE, FS SMALLINT)',
-  'INSERT INTO BCA (USER_ID, DATETIMES, OLD1, WT, BFM) SELECT u.USER_ID, ' + AT + ", 'x', " + W + ', Round(' + W + ' * ' + PF + ' / 100, 2) FROM USER_INFO AS u, K AS k',
-  'INSERT INTO MFA (USER_ID, DATETIMES, SMM, PBF, BMI) SELECT u.USER_ID, ' + AT + ', Round(' + W + ' * (1 - ' + PF + ' / 100) * 0.55, 1), ' + PF + ', Round(' + W + ' / (u.USER_HEIGHT * u.USER_HEIGHT / 10000), 1) FROM USER_INFO AS u, K AS k',
-  'INSERT INTO WC (USER_ID, DATETIMES, BMR, VFL, FS) SELECT u.USER_ID, ' + AT + ', 1200 + k.k, 5, 70 FROM USER_INFO AS u, K AS k'];
+  'INSERT INTO BCA (USER_ID, DATETIMES, OLD1, WT, BFM) SELECT u.USER_ID, ' + AT + ", 'x', " + W + ', Round(' + W + ' * ' + PF + ' / 100, 2) FROM USER_INFO AS u, SEQ1 AS k',
+  'INSERT INTO MFA (USER_ID, DATETIMES, SMM, PBF, BMI) SELECT u.USER_ID, ' + AT + ', Round(' + W + ' * (1 - ' + PF + ' / 100) * 0.55, 1), ' + PF + ', Round(' + W + ' / (u.USER_HEIGHT * u.USER_HEIGHT / 10000), 1) FROM USER_INFO AS u, SEQ1 AS k',
+  'INSERT INTO WC (USER_ID, DATETIMES, BMR, VFL, FS) SELECT u.USER_ID, ' + AT + ', 1200 + k.NO1, 5, 70 FROM USER_INFO AS u, SEQ1 AS k'];
 
 (async function(){
   build(); say('Access 엔진을 부르는 프로그램을 만듦');
+  var f = '', w, r;
 
-  say('가. 표가 여럿으로 나뉜 자료: 엔진이 읽은 것과 한 칸씩 견줌');
+  await part('가. 표가 여럿으로 나뉜 자료: 엔진이 읽은 것과 한 칸씩 견줌', async function(){
   // 프로그램이 새 판으로 바뀌며 칸을 더하고 뺀 것, 길어져 다른 쪽으로 옮긴 줄, 지운 줄까지
-  var f = make('LookinBody120/Database/LookinBody.mdb', WHO.concat(people(0, 40), times(12), BODY, ['ALTER TABLE BCA DROP COLUMN OLD1', 'ALTER TABLE BCA ADD COLUMN NOTE TEXT(200)', "UPDATE BCA SET NOTE = '" + '늘린 글 '.repeat(30) + "' WHERE USER_ID IN ('U3', 'U14', 'U25')", "UPDATE USER_INFO SET REMARK = '" + '더 긴 메모 '.repeat(500) + "' WHERE USER_ID IN ('U2', 'U9')",
+  f = make('LookinBody120/Database/LookinBody.mdb', WHO.concat(people(0, 40), times(12), BODY, ['ALTER TABLE BCA DROP COLUMN OLD1', 'ALTER TABLE BCA ADD COLUMN ETC TEXT(200)', "UPDATE BCA SET ETC = '" + '늘린 글 '.repeat(30) + "' WHERE USER_ID IN ('U3', 'U14', 'U25')", "UPDATE USER_INFO SET REMARK = '" + '더 긴 메모 '.repeat(500) + "' WHERE USER_ID IN ('U2', 'U9')",
     "DELETE FROM BCA WHERE USER_ID = 'U5'", "DELETE FROM MFA WHERE USER_ID = 'U5'", "DELETE FROM WC WHERE USER_ID = 'U5'", 'ALTER TABLE USER_INFO ADD COLUMN MAIL TEXT(50)', "INSERT INTO USER_INFO (USER_ID, USER_NAME, USER_HEIGHT, TEL_HP, MAIL) VALUES ('U40', '남궁솔', 170.5, '010-0000-0040', 'a@example.test')"]));
-  var w; ['USER_INFO', 'BCA', 'MFA', 'WC'].forEach(function(t){ w = same(f, t); ok(!w, t + ' 표가 같음' + (w ? ': ' + w : '')); });
-  var r = read(f); ok(r.why === '' && r.rows.length === 39 * 12, '측정 ' + r.rows.length + '건을 사람과 이어 읽음 ' + r.why);
+  ['USER_INFO', 'BCA', 'MFA', 'WC'].forEach(function(t){ w = same(f, t); ok(!w, t + ' 표가 같음' + (w ? ': ' + w : '')); });
+  r = read(f); ok(r.why === '' && r.rows.length === 39 * 12, '측정 ' + r.rows.length + '건을 사람과 이어 읽음 ' + r.why);
   var x = r.rows.filter(function(y){ return y.who.phone === telOf(7); }); ok(x.length === 12 && x.every(function(y){ return y.who.name === nameOf(7); }) && !r.rows.some(function(y){ return y.who.phone === telOf(5); }), '한 사람의 것이 모두 있고, 지운 측정은 없음');
+  });
 
-  say('나. 한 표에 다 있는 자료: 여러 가지 칸');
+  await part('나. 한 표에 다 있는 자료: 여러 가지 칸', async function(){
   var g = make('one.mdb', WHO.concat(people(0, 15), times(9), ['CREATE TABLE 측정기록 (순번 COUNTER, 측정일시 DATETIME, 이름 TEXT(50), 휴대폰 TEXT(30), 체중 REAL, 체지방량 CURRENCY, 체지방률 DECIMAL(6,2), 골격근량 DOUBLE, 기초대사량 SMALLINT, 내장지방 BYTE, 표시 BIT, 메모 MEMO, 열쇠 GUID)',
-    'INSERT INTO 측정기록 (측정일시, 이름, 휴대폰, 체중, 체지방량, 체지방률, 골격근량, 기초대사량, 내장지방, 표시, 메모) SELECT DateAdd(\'n\', Val(Mid(u.USER_ID, 2)), DateAdd(\'d\', 31 * k.k, #2020-01-01 06:00:00#)), u.USER_NAME, u.TEL_HP, ' + W + ', Round(' + W + ' * ' + PF + ' / 100, 2), ' + PF + ', Round(' + W + ' * (1 - ' + PF + ' / 100) * 0.55, 1), 1200 + k.k, 5, (k.k Mod 2) = 1, u.REMARK FROM USER_INFO AS u, K AS k']));
+    'INSERT INTO 측정기록 (측정일시, 이름, 휴대폰, 체중, 체지방량, 체지방률, 골격근량, 기초대사량, 내장지방, 표시, 메모) SELECT DateAdd(\'n\', Val(Mid(u.USER_ID, 2)), DateAdd(\'d\', 31 * k.NO1, #2020-01-01 06:00:00#)), u.USER_NAME, u.TEL_HP, ' + W + ', Round(' + W + ' * ' + PF + ' / 100, 2), ' + PF + ', Round(' + W + ' * (1 - ' + PF + ' / 100) * 0.55, 1), 1200 + k.NO1, 5, (k.NO1 Mod 2) = 1, u.REMARK FROM USER_INFO AS u, SEQ1 AS k']));
   w = same(g, '측정기록'); ok(!w, '칸마다 같음(날짜, 실수, 통화, 십진수, 참·거짓, 긴 글)' + (w ? ': ' + w : ''));
   r = read(g); ok(r.why === '' && r.rows.length === 135, '측정 ' + r.rows.length + '건을 읽음 ' + r.why);
+  });
 
-  say('다. 잠근 모양');
+  await part('다. 잠근 모양', async function(){
   var small = WHO.concat(people(0, 12), times(6), BODY);
   var e = make('enc.mdb', small, 'Jet OLEDB:Encrypt Database=True;'); ok(fs.readFileSync(e).indexOf(Buffer.from('USER_HEIGHT', 'utf16le')) < 0, '엔진이 인코딩한 파일에는 칸 이름이 그대로 보이지 않음');
   w = ['USER_INFO', 'BCA', 'MFA', 'WC'].map(function(t){ return same(e, t); }).join(''); r = read(e); ok(!w && r.rows.length === 72, '인코딩한 파일도 같음, 측정 ' + r.rows.length + '건 ' + w);
   var pw = 'Jet OLEDB:Database Password=test1234;', s = make('pw.mdb', small, pw); w = ['USER_INFO', 'BCA'].map(function(t){ return same(s, t, pw); }).join(''); r = read(s); ok(!w && r.rows.length === 72, '암호를 건 파일, 측정 ' + r.rows.length + '건 ' + w);
   var o = make('old.mdb', null, '', 4); w = ''; try{ read(o); }catch(er){ w = er.message; } ok(/97/.test(w), 'Access 97 모양은 읽지 못한다고 알림: ' + w);
+  });
 
-  say('라. 큰 자료');
+  await part('라. 큰 자료', async function(){
   var b = make('big.mdb', WHO.concat(people(0, 1200), times(40), BODY)), at = Date.now(); r = read(b); at = Date.now() - at;
   ok(r.rows.length === 48000 && r.why === '', '1,200명 48,000건(' + Math.round(fs.statSync(b).size / 1048576) + 'MB)을 ' + at + 'ms 에 읽음'); ok(at < 20000, '오래 걸리지 않음');
   w = same(b, 'MFA'); ok(!w, '큰 표도 한 칸씩 같음' + (w ? ': ' + w : ''));
+  });
 
-  say('마. 인바디 프로그램이 켜져 있는 PC: 자료를 열어 둔 채로, 그 사이에 새로 잰 것까지');
+  await part('마. 인바디 프로그램이 켜져 있는 PC: 자료를 열어 둔 채로, 그 사이에 새로 잰 것까지', async function(){
   var csv = path.join(ROOT, 'LookinBody120', 'EMR', 'CSV'); fs.mkdirSync(csv, {recursive:true});
   var files = {}, puts = [], srv = http.createServer(function(q, a){ var p = q.url.split('?')[0], l = []; q.on('data', function(d){ l.push(d); }); q.on('end', function(){ if (q.method === 'PUT'){ files[p] = Buffer.concat(l).toString(); puts.push(p); a.end('{}'); } else if (files[p]) a.end(files[p]); else { a.statusCode = 404; a.end('{}'); } }); });
   await new Promise(function(z){ srv.listen(0, '127.0.0.1', z); });
@@ -146,7 +153,8 @@ var BODY = [
   var x1 = hold(f, 'Mode=Share Exclusive;'); ok(await x1.ready, '혼자 쓰도록 열어 둠'); var p2 = new A.Past(cfg, null); await p2.look(Date.now() + 60000); ok(p2.why() === 'busy' && p2.soon === true, '읽지 못하면 쓰는 중이라고 하고 1분 뒤에 다시 봄: ' + p2.why());
   await step(Date.now() + 25 * 60000); ok(past.sum.n === 469 && list().length, '앞서 올린 것은 그대로 둠');
   await x1.close(); await p2.look(Date.now() + 120000); ok(p2.why() === '' && p2.all().n === 469, '닫으면 다시 읽음: ' + p2.all().n + '건');
+  srv.close(); });
 
-  srv.close(); console.log(bad ? '\n' + n + '개 가운데 실패 ' + bad + '개' : '\n' + n + '개 모두 통과');
+  console.log(bad ? '\n' + n + '개 가운데 실패 ' + bad + '개' : '\n' + n + '개 모두 통과');
   process.exit(bad ? 1 : 0);
 })().catch(function(e){ console.log('시험이 멈춤:', e && e.stack || e, String(e && e.stderr || '').slice(0, 600)); process.exit(1); });
