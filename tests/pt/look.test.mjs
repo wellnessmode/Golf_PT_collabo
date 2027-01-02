@@ -221,7 +221,7 @@ await t('배운 이름: 고친 이름이 또 다른 이름으로 고쳐졌으면
   { const s = await setup(); await put(s, 'kim', { ex: [ex(B, 3)], fix: [f(C, B, 5)] }); assert.equal((await get(await fresh(s))).off, undefined); await putMine(s, { no: [C, '창가 기구'] }); const l = await get(await fresh(s)); assert.deepEqual([names(l.ex), l.fix, l.no.sort(), l.off.sort()], [[B], [], [C, '창가 기구'].sort(), [C, '창가 기구'].sort()], '폰도 그 말을 버리게 따로 알린다'); await putMine(s, { del: [C, '창가 기구'] }); assert.deepEqual([(await get(await fresh(s))).fix, (await get(s)).off], [[[C, B]], undefined]); }
 });
 await t('배운 이름: 시계가 앞선 폰의 이름이 맨 위를 차지하지 않는다. 같은 계정의 두 폰이 같은 때 올려도 서로를 지우지 않는다', async () => {
-  const s = await setup(); await put(s, 'kim', { ex: [ex('진짜 운동 하나', 9, 2)] }); await put(s, 'lee', { ex: Array.from({ length: 400 }, (_, i) => ex('앞선 이름 ' + i.toString(36) + '자', 2, 0, 0, { m: '209912' })) });
+  const s = await setup(); const now = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 7).replace('-', ''); await put(s, 'kim', { ex: [ex('진짜 운동 하나', 9, 2, 0, { m: now })] }); await put(s, 'lee', { ex: Array.from({ length: 400 }, (_, i) => ex('앞선 이름 ' + i.toString(36) + '자', 2, 0, 0, { m: '209912' })) });
   assert.ok(names((await get(await fresh(s))).ex).includes('진짜 운동 하나')); assert.ok((await seeAll(s)).acc.every((a) => a.ex.every((r) => r[6] < '2099')));
   const q = await setup(), B = q.env.BUCKET, read = B.get.bind(B), wait = []; let n = 0;   // 두 요청이 모두 읽은 뒤에 쓴다
   B.get = async (k, ...a) => { const r = await read(k, ...a); if (!/ptwords\/\d/.test(k) || ++n > 2) return r; if (wait.length) wait.pop()(); else await new Promise((go) => wait.push(go)); return r; };

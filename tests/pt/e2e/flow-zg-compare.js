@@ -16,7 +16,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   const shut = () => page.locator('.sheet-f [data-act="sheetClose"]').click();
   t.okNet.push(['/stt', 502], ['/stt', 501]);
   await t.ctx.addInitScript(() => { window.__wake = 0; Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.__wake++; return { addEventListener() { }, release() { window.__wake--; } }; } } }); });
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.0', newsApp: '2.2.3' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.0', newsApp: '2.3.0' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, Date.now()) })], sessions: [], ledger: [D.added('m_a', 20, Date.now())] });
 
   step('서버를 올리기 전에는 쓸 수 없다고 말한다');
   await t.go('#/home'); eq(await page.locator('#news').count(), 0, '2.0 의 안내를 본 폰에는, 비교할 수 있는 서버가 올라오기 전까지 안내가 없다');
@@ -42,13 +42,16 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
   const list = () => page.evaluate(() => Array.from(document.querySelectorAll('.cmp-eng .row')).map((x) => [x.querySelector('.row-t').firstChild.textContent.trim(), x.querySelector('.tag').textContent, x.querySelector('.row-r').textContent, /켜는 데 필요한 것/.test(x.textContent)]));
   await page.locator('.cmp-eng > summary').click();
   eq(await list(), [['Groq turbo', '무료 하루 2수업', '비교함', false], ['Groq large-v3', '무료 하루 2수업', '비교함', false], ['Cloudflare Whisper', '무료 하루 4수업', '비교함', false], ['Google Gemini', '시험은 무료', '비교함', false], ['Microsoft MAI 2.5', '유료', '비교함', false], ['ElevenLabs Scribe v3', '유료', '비교함', false], ['OpenAI gpt-transcribe', '유료', '꺼짐', true]], '무료와 유료를 갈라 보이고, 꺼진 엔진은 켜는 데 필요한 것을 적는다');
-  ok(/녹음을 받는 회사: Groq, Cloudflare, Google, Microsoft, ElevenLabs, OpenRouter\(중계\)\. 구글은 무료로 쓰는 동안 받은 소리를 제품 개선에 쓸 수 있습니다\. 회원 목소리가 들어가지 않게 해 주세요/.test(await t.text('#cmp-ctl')) && /아직 켜지 않은 엔진 1개/.test(await t.text('.cmp-eng > summary')), '녹음이 어느 회사로 가는지 말한다', await t.text('#cmp-ctl'));
+  ok(/회원 목소리가 들어가지 않게 해 주세요\. .*녹음을 받는 회사: Groq, Cloudflare, Google, Microsoft, ElevenLabs, OpenRouter\(중계\)\. 구글은 무료로 쓰는 동안 받은 소리를 제품 개선에 쓸 수 있습니다\./.test(await t.text('#cmp-ctl')) && /아직 켜지 않은 엔진 1개/.test(await t.text('.cmp-eng > summary')), '녹음이 어느 회사로 가는지 말한다', await t.text('#cmp-ctl'));
   await t.shot('2-ready'); await page.locator('.cmp-eng > summary').click();
 
   step('읽다 만 녹음과 버린 녹음은 보내지 않는다');
   await say('legs', 1500); await t.wait(() => /초뿐이라 보내지 않았습니다\. 글을 끝까지 읽어 주세요/.test((document.querySelector('#cmp-ctl .rec-err') || {}).textContent), null, 8000, '너무 짧은 녹음');
   await say('quiet', 1500); await t.wait(() => /초뿐이라 보내지 않았습니다\. 조금 더 길게 녹음해 주세요/.test((document.querySelector('#cmp-ctl .rec-err') || {}).textContent), null, 8000, '너무 짧은 말없이 녹음');
-  await t.act('cmpPick', '[data-v="legs"]').click(); await t.act('cmpMic').click(); await t.wait(() => window.NG.ui.cmp.phase === 'rec' && window.__wake === 1, null, 8000, '녹음하는 동안 화면을 켜 둔다');
+  await t.act('cmpPick', '[data-v="legs"]').click(); await page.setViewportSize({ width: 360, height: 560 });
+  ok(await page.evaluate(() => { const r = document.querySelector('.sheet-f [data-act="cmpMic"]').getBoundingClientRect(); return r.top > 0 && r.bottom <= innerHeight; }), '작은 폰에서도 글을 굴리지 않고 녹음 단추가 보인다');
+  await page.evaluate(() => new Promise((done) => { const tap = () => document.querySelector('[data-act="cmpMic"]').click(); tap(); const i = setInterval(() => { if (window.NG.ui.cmp.phase === 'rec') { clearInterval(i); tap(); setTimeout(done, 700); } }, 10); }));   // 멈추는 단추가 누른 자리에 나온다
+  await t.wait(() => window.NG.ui.cmp.phase === 'rec' && window.__wake === 1, null, 8000, '두 번 톡톡 눌러도 바로 멈추지 않고, 녹음하는 동안 화면을 켜 둔다');
   const see = (h) => page.setViewportSize({ width: 360, height: h }).then(() => page.evaluate(() => { const b = document.getElementById('sheet-b'); b.scrollTop = 1e6; const r = ['cmpMic', 'cmpDrop'].map((a) => document.querySelectorAll('[data-act="' + a + '"]')), ok = (e) => { const x = e.getBoundingClientRect(), y = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return x.top > 0 && x.bottom <= innerHeight && e.contains(y); }; return [document.querySelectorAll('[data-act="cmpPick"]').length, r.map((x) => x.length).join(), r.every((x) => ok(x[0])), ok(document.getElementById('cmp-el'))]; }));
   eq([await see(560), await see(800)], [[0, '1,1', true, true], [0, '1,1', true, true]], '녹음하는 동안에는 글만 남고, 시간·멈춤·버리기는 작은 폰에서 글을 끝까지 굴려도 아래에 보인다'); await page.setViewportSize({ width: 390, height: 844 }); await t.sleep(500);   // 같은 자리에 새로 나온 단추는 0.45초 동안 눌리지 않는다(두 번 톡톡)
   await t.act('cmpDrop').click(); await t.wait(() => window.NG.ui.cmp.phase === 'idle' && !window.NG.Rec.clipOn() && window.__wake === 0, null, 8000, '버리고 처음으로');
@@ -136,7 +139,7 @@ require('./lib').flow('zg-compare', '받아쓰기 비교', { mode: 'groq' }, asy
 
   step('안내 카드: 비교할 수 있는 서버가 올라오면 한 줄이 나오고, 확인하면 다시 나오지 않는다');
   await t.go('#/home'); await page.waitForSelector('#news');
-  eq([await t.text('#news h2'), await page.locator('#news li').count(), /설정 → 마이크 → “받아쓰기 비교”/.test(await t.text('#news'))], ['이번 업데이트에서 달라진 점', 1, true], '2.0 의 안내를 본 폰에는 새로 더해진 것만');
+  eq([await t.text('#news h2'), await page.locator('#news li').count(), /설정 → 마이크 → 자세히 → “받아쓰기 비교”/.test(await t.text('#news'))], ['이번 업데이트에서 달라진 점', 1, true], '2.0 의 안내를 본 폰에는 새로 더해진 것만');
   eq(await page.evaluate(() => { const AI = window.NG.AI, was = AI.caps, c = was(); AI.caps = () => Object.assign({}, c, { stt: Object.assign({}, c.stt, { order: ['mai', 'large'] }) }); const h = window.NG.V.newsCard(); AI.caps = was; return [(h.match(/<li>/g) || []).length, /엔진\(Microsoft MAI\)으로 바꿨습니다\. 새 동의서에 서명한 회원부터/.test(h)]; }), [2, true], 'MAI 로 받아쓰는 서버면 새 동의서 이야기도 한 줄'); await t.shot('6-news');
   await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐');
   await t.reload(); await t.go('#/home'); await t.sleep(700); eq([await page.locator('#news').count(), await page.evaluate(() => window.NG.S.set.news)], [0, '2.1'], '다시 열어도 나오지 않는다');

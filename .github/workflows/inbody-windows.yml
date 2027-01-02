@@ -7,6 +7,7 @@ on:
     paths:
       - 'agent/inbody/**'
       - 'tests/inbody_windows.js'
+      - 'tests/inbody_mdb_windows.js'
       - '.github/workflows/inbody-windows.yml'
   workflow_dispatch:
 
@@ -27,3 +28,12 @@ jobs:
       - name: 고치기 전 판 받기
         run: git fetch --no-tags --depth=1 origin 2bf16842baeb9e5b2f05b96592d9589945b93412 029b1a7761580e1b58bd6734d5df227a423fec19
       - run: node tests/inbody_windows.js
+
+  # 인바디 프로그램의 자료 파일과 같은 종류의 파일을 윈도우의 Access 엔진으로 만들어, 우리가 읽은 것과 견준다
+  mdb:
+    name: 인바디 자료 파일 읽기
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/inbody_mdb_windows.js

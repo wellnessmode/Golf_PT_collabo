@@ -15,7 +15,7 @@ module.exports = async function lesson(t, legacy, early) {
 
   step('앱 열기 · 로그인 · 처음 설정');
   await t.go(); await t.loginUI(); await t.onboard();
-  eq(await page.evaluate(() => window.NG.VER), '2.2.4', '앱 버전 2.2.4');
+  eq(await page.evaluate(() => window.NG.VER), '2.3.0', '앱 버전 2.3.0');
   await t.until(() => t.requests('ver').length, 8000, 'GET /__ver');
   const caps = await page.evaluate(async () => { await window.NG.AI.capsLoad(); return window.NG.AI.caps(); });
   ok(legacy ? caps.stt.v === 0 && caps.claude.v === 0 : caps.stt.v === 2 && caps.claude.v === 2 && caps.stt.engines.indexOf('scribe') >= 0 && caps.claude.stream === true, legacy ? '옛 서버로 알아봄(v 0)' : '새 서버로 알아봄(받아쓰기 v2 scribe · 정리 v2 stream)', caps);
@@ -32,8 +32,8 @@ module.exports = async function lesson(t, legacy, early) {
   await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 1, sid, 25000, '첫 구간 받아쓰기');
   const s1 = t.requests('stt').filter((r) => r.size)[0];
   ok(/[?&]app=pt\b/.test(s1.search) && /[?&]v=2\b/.test(s1.search) && s1.eng === (legacy ? '' : 'v5') && s1.host === t.hosts.store, '/stt?app=pt&v=2 로 보냄(5판부터의 동의 → ' + (legacy ? '새 차례를 모르는 서버라 지금까지의 길' : '서버가 정한 새 차례') + ')', s1.search);
-  await t.wait(() => /방금 받아쓴 말/.test(document.querySelector('#recbar').textContent) && /발끝 방향/.test(document.querySelector('#recbar').textContent), null, 5000, '녹음 줄에 방금 받아쓴 말');
-  ok(true, '녹음 줄에 방금 받아쓴 말이 보인다');
+  await t.wait(() => /방금 받아쓴 말/.test(document.querySelector('#heard').textContent) && /발끝 방향/.test(document.querySelector('#heard').textContent), null, 5000, '수업 화면에 방금 받아쓴 말');
+  ok(true, '수업 화면에 방금 받아쓴 말이 보인다');
   await t.shot('1-lesson');
   const tx1 = (await t.s(sid)).tx[0];
   if (legacy) ok(!tx1.turns && !/A: /.test(tx1.t), '옛 서버: 말한 사람 표시 없이 글만', tx1);
@@ -70,7 +70,7 @@ module.exports = async function lesson(t, legacy, early) {
   ok(cards[0].ev.indexOf(D.SQUAT.quote) >= 0 && /1번째 구간/.test(cards[0].ev) && cards[1].ev.indexOf(D.LUNGE.quote) >= 0 && /2번째 구간/.test(cards[1].ev), '제안마다 근거 문장과 구간이 보인다', cards.map((c) => c.ev));
   const aiCard = await t.text('#ai-card');
   ok(/확인이 필요한 항목.*랫풀다운/.test(aiCard) && /원문에서 근거를 찾지 못함/.test(aiCard), '근거가 없는 랫풀다운은 “확인이 필요한 항목”에만', aiCard.slice(0, 400));
-  if (legacy) ok(early ? /Opus 5\.6/.test(aiCard) && !/기존 모델/.test(aiCard) : /기존 모델/.test(aiCard) && !/이유:/.test(aiCard), 'AI 정리 칸에 “' + (early ? 'Opus 5.6' : '기존 모델') + '” 표시', aiCard.slice(0, 160));
+  if (legacy) ok(early ? /AI 정리: Opus 5\.6/.test(await t.text('#tx-card')) && !/기존 모델/.test(aiCard) : /기존 모델/.test(aiCard) && !/이유:/.test(aiCard), 'AI 정리 칸에 “' + (early ? 'Opus 5.6' : '기존 모델') + '” 표시', aiCard.slice(0, 160));
   eq((await t.payload(sid)).ex, [], '확인하기 전에는 회원 리포트에 운동이 없다');
   ok(!/랫풀다운/.test(await t.field('summary')) && !/랫풀다운/.test(await t.field('coaching')), '요약·코칭에 랫풀다운 이야기가 없다');
   await t.shot('2-review');
@@ -98,7 +98,7 @@ module.exports = async function lesson(t, legacy, early) {
   const rp = await t.openReport(pay), rt = await t.text('#rp', rp);
   ok(/스쿼트/.test(rt) && /20kg/.test(rt) && rt.indexOf(D.SQUAT.well) >= 0 && rt.indexOf(D.SQUAT.fix) >= 0 && rt.indexOf(D.SQUAT.cues[0]) >= 0, '스쿼트가 무게·잘된 점·신경 쓸 점·자세 포인트와 함께 나온다', rt);
   ok(!/런지|랫풀다운/.test(rt), '아님으로 지운 런지와 근거 없던 랫풀다운은 어디에도 없다', rt);
-  ok(/오늘 잘한 점/.test(rt) && /하루 20분씩 걷기/.test(rt) && !/다음 수업 계획|시티드 로우/.test(rt) && !/undefined|NaN|\[object/.test(rt), '잘한 점·숙제가 나오고, 다음 수업 계획과 깨진 글자는 없다', rt);
+  ok(/잘한 점/.test(rt) && /하루 20분씩 걷기/.test(rt) && !/다음 수업 계획|시티드 로우/.test(rt) && !/undefined|NaN|\[object/.test(rt), '잘한 점·숙제가 나오고, 다음 수업 계획과 깨진 글자는 없다', rt);
   await t.shot('3-report', rp); await rp.close();
 
   step('운동일지 미리보기(log.html)');

@@ -95,6 +95,22 @@ async function t(name, fn) {
     ses('s_1', 'm_6', clock - DAY, talk({ tx: [{ q: 0, t: T, at: 0, dur: 30000, eng: 'mai-transcribe-2.5' }] })); await NG.Look.sync(); NG.Auth.USERS = [];
     eq(one('s_1').txt, ['하나 둘 셋. 어제 다른 회원 회원님도 했어요. 다른 회원님은 더 깊이 앉았고 다른 회원 님은 쉬었어요. 선생님 선생님이 선생님 선생님한테 물어봤대요. 선생님님, 다른 회원님도 오늘 와요. 구름 위를 걷듯이요.']); eq(S.sessions[0].tx[0].t, T);
   });
+  await t('연결한 인바디 PC 의 상태가 함께 올라간다: 지난 기록의 수와 읽지 못한 까닭, 그때의 표 모양. 연결 코드와 받은편지함 이름은 올리지 않는다', async () => {
+    const T = await import('../../worker/deploy/look.mjs'), code = (o) => Object.assign({ id: 'abcdefghijklmnopqrstuvwx', branch: '피티앤골프', tail: 'uvwx', n: 3, old: false }, o);
+    await setup(); let l = []; NG.IB = { codes: () => l };
+    try {
+      ses('s_a', 'm_5', clock - DAY, talk()); await NG.Look.sync(true); eq('ib' in one('s_a'), false, '연결한 것이 없으면 적지 않는다');
+      const put = async (x) => { l = x; clock += 11 * MIN; S.sessions[0].updatedAt = clock; await NG.Look.sync(true); return one('s_a'); };
+      let r = await put([code({ past: { n: 4812, from: '2019-03-02', to: '2026-12-30' } }), code({ branch: '피티샵', old: true, past: { n: 0 } })]);
+      eq(r.ib, [{ b: '피티앤골프', n: 4812 }, { b: '피티샵', n: 0, why: 'prog' }]); assert.ok(!/abcdefghijkl|uvwx/.test(JSON.stringify(r)), '받은편지함 이름은 없다');
+      let s = T.signs(r).filter((x) => /인바디/.test(x)); eq(s, ['인바디 PC(피티샵): PC 프로그램이 지난 기록을 보내지 못하는 판(새 파일로 바꿔야 함)'], '잘 되는 곳은 적지 않는다');
+      r = await put([code({ past: { n: 0, why: 'shape', t: 'LookinBody.mdb\n[표] BCA 10줄: USER_ID 숫자\n' + '가'.repeat(20000) } })]); eq([r.ib[0].why, r.ib[0].t.length, r.ib[0].t.slice(0, 24)], ['shape', 6000, 'LookinBody.mdb\n[표] BCA 1']);
+      s = T.signs(r).filter((x) => /인바디/.test(x)); eq(s, ['인바디 PC(피티앤골프): 인바디 자료의 칸을 알아보지 못함. 표의 모양은 show 의 ib[].t 에 있음']);
+      for (const [why, t] of [['none', /찾지 못함/], ['lock', /잠겨 있음/], ['old', /Access 97/], ['empty', /측정이 없음/]]) { r = await put([code({ past: { n: 0, why } })]); assert.ok(t.test(T.signs(r).join('\n')), why); eq(r.ib[0].t === undefined, true); }
+      r = await put([code({ past: { n: 0, why: 'busy' } })]); eq(T.signs(r).filter((x) => /인바디/.test(x)), [], '쓰는 중이라 못 읽은 것은 저절로 다시 읽는다');
+      r = await put([code({ err: '읽지 못함(500)', past: null })]); eq(r.ib, [{ b: '피티앤골프', why: 'err' }]); assert.ok(/받은편지함을 읽지 못함/.test(T.signs(r).join('\n')));
+    } finally { delete NG.IB; }
+  });
   await t('건강 내용 기록에 동의하지 않은 회원이면 손으로 적은 건강 메모는 올리지 않는다', async () => {
     await setup(); S.members[0].consent.health = false; ses('s_1', 'm_6', clock - DAY, talk({ entries: [{ id: 'e', name: '스쿼트', sets: [], note: '무릎 통증 조심' }] })); await NG.Look.sync(); eq([one('s_1').memos, one('s_1').entries[0].note], [['물 자주 드시기'], null]);
   });

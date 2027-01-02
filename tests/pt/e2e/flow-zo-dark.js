@@ -6,7 +6,7 @@
 const D = require('./data');
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
 require('./lib').flow('zo-dark', '사파리로 열어 폰을 잠근 채 하는 수업', { mode: 'scribe' }, async (t) => {
-  const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, dark = () => page.evaluate(() => window.NG.darkOk() > 0), PROMISE = /화면을 꺼도 녹음이 이어집니다/, WARN = /화면을 끄면 녹음이 끊길 수 있습니다\. 끄는 대신 이 버튼을 누르세요\./;
+  const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, dark = () => page.evaluate(() => window.NG.darkOk() > 0), PROMISE = /화면을 꺼도 녹음이 이어집니다/, WARN = /화면을 끄면 녹음이 끊길 수 있습니다\.화면 어둡게/;
   // 같은 말을 되풀이하면 앱이 헛글로 보고 줄인다: 모두 다른 문장으로
   const SAY = ['무릎은 발끝 방향으로 두고 천천히 내려가겠습니다', '허리를 세우고 배에 힘을 주세요', '올라올 때 숨을 내쉽니다', '어깨가 올라가지 않게 내려 두세요', '발바닥 전체로 바닥을 밀어 봅니다', '이번에는 무게를 조금 올려 보겠습니다', '팔꿈치는 몸 옆에 붙여 주세요', '마지막 세트는 여덟 번만 하겠습니다', '엉덩이를 뒤로 빼면서 앉으세요', '시선은 정면을 보세요', '쉬는 시간은 일 분입니다', '반대쪽도 똑같이 해 보겠습니다', '손목이 꺾이지 않게 잡으세요', '등을 바닥에 붙이고 시작합니다', '아주 잘하셨습니다 물 한 모금 드세요'].join('. ');
   const long = (n) => { if (n > SAY.length) throw new Error('글이 모자람'); return SAY.slice(0, n); }; t.secrets.texts = SAY.split('. '); t.script.sttDefault = { text: '' };

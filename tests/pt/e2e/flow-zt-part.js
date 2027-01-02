@@ -15,7 +15,7 @@ require('./lib').flow('zt-part', '운동의 부위', { mode: 'scribe' }, async (
   const C14 = '하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열 열하나 열둘 열셋 열넷', BD = '벤치 딥스 15개씩 3세트 하겠습니다';
   S.push(les('ai', 1, { entries: [], tx: [{ t: BD + '. ' + C14 + ' 오케이. 쉬고 갈게요. ' + C14 + ' 열다섯. 마지막 세트. ' + C14 + ' 오케이 수고하셨어요. ' + Q + '. 하나 둘 셋', at: 0, q: 1 }] }));
   await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], sessions: S, ledger: [D.added('m_a', 20, at)].concat(S.map(D.usedBy)) });
-  const parts = async (sid) => (await t.s(sid)).entries.map((e) => [e.name, e.part]), tag = (name) => page.evaluate((n) => { const c = [...document.querySelectorAll('#entries .ex')].filter((x) => x.querySelector('.ex-n').textContent === n)[0]; return c ? c.querySelector('.tag').textContent : ''; }, name);
+  const parts = async (sid) => (await t.s(sid)).entries.map((e) => [e.name, e.part]), tag = async (name) => { await t.answer(name, 'renameEx'); const p = await t.text('#rn-parts .chip.on'); await t.closeSheet(); return p; };   // 부위는 “이름 수정” 창에서 보고 고친다
 
   step("앞 버전이 '기타'로 저장한 벤치 딥스: 열면 목록의 부위로 보인다"); await t.go('#/review/old'); await page.waitForSelector('#entries .ex'); eq([await tag('벤치 딥스'), await parts('old')], ['팔', [['벤치 딥스', '팔']]], '카드의 부위'); eq((await t.s('old')).entries[0].sets.map((x) => x.r), [15, 15, 14], '숫자는 그대로다');
 

@@ -8,7 +8,7 @@ require('./lib').flow('zzg-gone', '사파리가 녹음하던 화면을 닫음', 
   const { page, ok, eq, step } = t, at = Date.now() - 10 * D.DAY, push = (op) => t.requests('pt-push').filter((r) => !op || r.op === op), last = (op) => (push(op).slice(-1)[0] || {}).push || {};
   t.script.push = 2; t.script.far = 1; t.script.organize = [{ json: D.LESSON_AI }]; t.script.plan = [{ json: D.PLAN }]; t.script.sttDefault = { text: '' };
   await tab.install(t);
-  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at)] });
+  await t.seed({ settings: Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' }), members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) })], sessions: [], ledger: [D.added('m_a', 20, at)] });
 
   step('화면을 끈다: 신호는 이어서 간다');
   const sid = await t.startLesson('m_a'), rl = () => page.evaluate(() => JSON.parse(localStorage.getItem('ngpt_rl') || 'null')); await t.until(() => push('beat').length, 5000, '첫 신호'); await page.evaluate(async () => { await window.NG.DB.kvSet('dark', { tab: Date.now() - 1000 }); window.__hide(true); });
@@ -24,5 +24,5 @@ require('./lib').flow('zzg-gone', '사파리가 녹음하던 화면을 닫음', 
 
   step('수업을 마치면, 비어 있던 시각을 검토 화면 맨 위에서 말한다');
   await page.evaluate((id) => { const M = window.NG.M, x = M.session(id); x.startAt = Date.now() - 50 * 60000; x.holes = [[x.startAt + 25000, x.startAt + 25000 + 40 * 60000]]; x.gapMs = 40 * 60000; M.touchSession(x); }, sid); await t.endLesson(); await t.wait(() => document.querySelector('#hole-card'), null, 9000, '비어 있던 시각 칸');
-  const hc = await t.text('#hole-card'); ok(/녹음이 40분 비어 있습니다/.test(hc) && /\d\d:\d\d부터 \d\d:\d\d까지/.test(hc) && /“말로 정리하기”를 눌러 말하거나 “운동 추가”로 적어 주세요/.test(hc), '언제 비었고 무엇을 하면 되는지', hc); await t.shot('2-review');
+  const hc = await t.text('#hole-card'); ok(/녹음이 40분 비어 있습니다/.test(hc) && /\d\d:\d\d부터 \d\d:\d\d까지/.test(hc) && /한 운동은 적히지 않았습니다/.test(hc) && await page.locator('#hole-card [data-act="recap"]').isVisible() && await t.act('addEx').isVisible(), '언제 비었고 무엇을 하면 되는지', hc); await t.shot('2-review');
 });

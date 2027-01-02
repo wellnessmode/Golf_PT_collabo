@@ -8,9 +8,9 @@ const fs = require('fs');
 const path = require('path');
 const PT = path.join(__dirname, '../../pt/');
 
-// 화면 없이 불러온다(report.html 의 순서: util → icons → report, log.html 은 뒤에 log)
+// 화면 없이 불러온다(report.html 의 순서: util → report, log.html 은 뒤에 log)
 globalThis.APP_CONFIG = { R2_WORKER_URL: 'https://storage.test' };
-['util', 'icons', 'report', 'log'].forEach((f) => require(PT + 'js/' + f + '.js'));
+['util', 'report', 'log'].forEach((f) => require(PT + 'js/' + f + '.js'));
 const { U, RP, LOG } = globalThis.NG;
 
 let passed = 0;
@@ -94,7 +94,8 @@ function oldMemberLog() { return { t: 'm', v: 1, n: '김회원', br: '시범점'
 
 // ---------- 살피는 도구 ----------
 function titles(h) { const out = []; h.replace(/<h2>([^<]*)<\/h2>/g, (m, t) => { out.push(t); return m; }); return out; }
-function text(h) { return h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
+// 숫자를 크게 보이려고 감싼 것(<b>40</b>kg, <i>×</i>)은 빈칸 없이 벗긴다
+function text(h) { return h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<\/?[bi](?: [^>]*)?>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
 function assertClean(h, what) {
   assert.strictEqual(typeof h, 'string', what + ': 글자가 아님');
   const m = /undefined|NaN|\[object Object\]|\bnull\b|Infinity/.exec(h);
@@ -133,15 +134,15 @@ function poison(v, key) {
 test('1. 옛 v1 내용(7~8칸 줄, hl·fb·prev 없음)이 예전과 같은 구역으로 그려진다', () => {
   const h = RP.sessionHtml(oldLesson());
   assertClean(h, 'old'); assertSafe(h, 'old');
-  assert.deepStrictEqual(titles(h), ['오늘 수업 요약', '오늘 한 운동', '코칭 포인트', '회원 상태', '숙제']);
-  ['PT 수업 리포트', '김회원 회원님', '2026.12.14(월) 19:00–19:50', '37', '/ 60회', '50', '수업 시간', '오늘 한 운동',
-    '하체와 등 위주로 진행했습니다.', '스쿼트', '37.5kg × 12회 × 3세트', '볼륨 1,350kg', '무릎 방향 확인', '최고 기록 · 이전 35kg',
-    '시티드 로우', '25kg × 15회 × 3세트', '플랭크', '30초 × 3세트', '총 볼륨(참고용) 2,475kg', '회색 꼬리표는 쓰는 기구입니다',
+  assert.deepStrictEqual(titles(h), ['수업 요약', '숙제', '운동 3개', '코칭 포인트', '몸 상태']);
+  ['김회원 회원님', '2026년 12월 14일 월요일 19:00–19:50', '37 회차 / 60회',
+    '하체와 등 위주로 진행했습니다.', '스쿼트', '37.5kg × 12회 × 3세트', '무릎 방향 확인', '최고 기록 · 이전 35kg',
+    '시티드 로우', '25kg × 15회 × 3세트', '플랭크', '30초 × 3세트',
     '스쿼트는 앉는 속도를 천천히 가져갑니다.', '컨디션 보통. 전날 잠이 부족했다고 함.', '폼롤러 등 풀기 5분'
   ].forEach((s) => assert.ok(text(h).indexOf(s) >= 0, '옛 내용이 빠짐: ' + s));
   assert.strictEqual(exItems(h).length, 3);
   assert.ok(h.indexOf('<img src="https://storage.test/' + MEDIA_OK + '"') > 0, '8번째 칸의 사진');
-  ['잘한 점', 'class="fb"', 'class="ex-p"', '지난번', '자세 포인트', '수업 기록', 'card quiet'].forEach((s) => assert.ok(h.indexOf(s) < 0, '옛 내용에 새 구역이 생김: ' + s));
+  ['잘한 점', 'class="fb"', 'class="ex-p"', '지난번', '자세 포인트', 'card quiet', '볼륨', '1,350', '2,475'].forEach((s) => assert.ok(h.indexOf(s) < 0, '옛 내용에 새 구역이 생김: ' + s));
   // 운동일지 안에서 쓰는 모양(noHero)
   const n = RP.sessionHtml(inLog(oldLesson()), { noHero: true });
   assertClean(n, 'old noHero'); assert.ok(n.indexOf('class="hero"') < 0 && n.indexOf('회원님') < 0);
@@ -152,31 +153,36 @@ test('1-1. 옛 기간 리포트(t:p)도 그대로 열린다', () => {
   const p = { t: 'p', v: 1, br: '시범점', tr: '박트레이너', n: '김회원', from: T0 - 28 * DAY, to: T0, wk: 4, cnt: 9, min: 450, vol: 21500, parts: [['하체', 34], ['등', 28]], ex: [['스쿼트', 30, 40, 5, 'kg'], ['플랭크', null, null, 3, 'sec']], ib: { a: { d: '2026-11-20', w: 70, s: 30, f: 22, sc: 74 }, b: { d: '2026-12-18', w: 69, s: 30.5, f: 20.5, sc: 76 } }, txt: '4주 동안 꾸준히 나오셨습니다.' };
   const h = RP.periodHtml(p);
   assertClean(h, 'period'); assertSafe(h, 'period');
-  assert.deepStrictEqual(titles(h), ['트레이너 총평', '부위별 세트 수', '주요 운동 무게 변화', '인바디 변화']);
-  ['최근 4주 운동 리포트', '21,500', '+10kg', '-1.5%', '+2점'].forEach((s) => assert.ok(text(h).indexOf(s) >= 0, s));
+  assert.deepStrictEqual(titles(h), ['트레이너 총평', '인바디 변화', '주요 운동 무게 변화', '부위별 세트 수']);
+  ['최근 4주 운동 리포트 2026년 11월 23일 ~ 12월 21일', '9 회 수업 모두 7시간 30분', '11월 20일 → 12월 18일', '체중 −1kg 70kg → 69kg', '체지방률 −1.5%', '인바디 점수 +2점', '스쿼트 +10kg 30kg → 40kg', '하체 34 세트'].forEach((s) => assert.ok(text(h).indexOf(s) >= 0, s + ' … ' + text(h)));
+  ['21,500', '볼륨', '플랭크'].forEach((s) => assert.ok(h.indexOf(s) < 0, '볼륨과 견줄 무게가 없는 운동은 그리지 않는다: ' + s));
+  // 처음과 최근이 같으면 숫자 하나와 「그대로」. 해가 바뀐 기간은 끝 날짜에도 해를 적는다
+  const s = RP.periodHtml(Object.assign({}, p, { from: new Date(2026, 11, 4, 9).getTime(), to: new Date(2027, 0, 1, 9).getTime(), min: 50, ex: [['시티드 로우', 25, 25, 3, 'kg']], ib: null, txt: '' }));
+  assertSafe(s, 'period same'); assert.deepStrictEqual(titles(s), ['주요 운동 무게 변화', '부위별 세트 수']);
+  ['2026년 12월 4일 ~ 2027년 1월 1일', '모두 50분', '시티드 로우 그대로 25kg'].forEach((x) => assert.ok(text(s).indexOf(x) >= 0, x + ' … ' + text(s)));
 });
 
 // ---------- 2. 새 내용 ----------
 test('2. v2 내용은 새 구역을 모두, 정해진 순서로 그린다', () => {
   const h = RP.sessionHtml(fullLesson());
   assertClean(h, 'full'); assertSafe(h, 'full');
-  assert.deepStrictEqual(titles(h), ['오늘 수업 요약', '오늘 잘한 점', '오늘 한 운동', '코칭 포인트', '회원 상태', '숙제']);
-  order(h, ['class="hero"', 'class="tiles', '오늘 수업 요약', '오늘 잘한 점', '<ul class="ex">', '코칭 포인트', '회원 상태', '숙제'], 'full');
-  // 진행 회차를 크게: 38 + 회차, 옆에 작게 / 60회, 이름표는 "진행 회차"
-  assert.ok(h.indexOf('<div class="stat no"><span>진행 회차</span><b>38<em>회차</em><small>/ 60회</small></b>') > 0, '진행 회차 칸');
-  assert.ok(/class="tiles n3 big"/.test(h));
-  assert.ok(h.indexOf('<span class="bar"><i style="width:63%"></i></span>') > 0, '진행 막대');
-  order(h, ['진행 회차', '수업 시간', '<b>50<small>분</small></b>', '오늘 한 운동', '<b>6<small>개</small></b>'], 'tiles');
-  // 오늘 잘한 점
+  assert.deepStrictEqual(titles(h), ['수업 요약', '잘한 점', '숙제', '운동 6개', '코칭 포인트', '몸 상태']);
+  order(h, ['class="hero"', '수업 요약', '잘한 점', '숙제', '<ul class="ex">', '코칭 포인트', '몸 상태'], 'full');
+  // 표지: 진행한 회차를 크게(38 + 회차, 옆에 작게 / 60회). 눈금은 수업 한 번에 선 하나
+  assert.ok(h.indexOf('<p class="st-no fit"><b class="fit-n">38</b><span class="st-of"><em>회차</em><small>/ 60회</small></span></p><div class="ticks dense" role="img" aria-label="60회 중 38회">') > 0, '진행한 회차');
+  assert.deepStrictEqual([(h.match(/<i class="on"><\/i>/g) || []).length, (h.match(/<i><\/i>/g) || []).length], [38, 22], '눈금');
+  // 잘한 점: 첫 줄은 큰 글씨. 그 줄이 길면 다른 줄과 같은 크기(lo)
   assert.ok(h.indexOf('<ul class="list good"><li>스쿼트 깊이가 세 세트 내내 일정했습니다.</li>') > 0);
+  { const l = fullLesson(); l.hl = ['가'.repeat(61), '나'.repeat(61)]; assert.ok(RP.sessionHtml(l).indexOf('<ul class="list good"><li class="lo">' + '가'.repeat(61) + '</li><li>나') > 0); }
   // 종목 블록
   const li = exItems(h);
   assert.strictEqual(li.length, 6);
-  const sq = li[0];
-  order(sq, ['class="ex-h"', '스쿼트', '<span class="tag">하체</span>', '최고 기록 · 이전 37.5kg', '<span class="ex-s">40kg × 12회 × 3세트', '볼륨 1,440kg',
-    '<span class="ex-p">지난번(12월 14일) 37.5kg × 12회 × 3세트</span>', '<span class="fb-l">잘된 점</span>', '앉을 때 엉덩이가 뒤로 잘 빠지고', '<span class="fb-l">다음에 신경 쓸 점</span>', '무릎이 안쪽으로 모이지 않게',
+  const sq = li[0], pv = (x) => { const m = /<span class="ex-p">(.*?)<\/span>(?=<span class="(?:fb|ex-m|ex-mm)">|$)/.exec(x); return m ? text(m[1]) : ''; };
+  // 세트: 숫자와 단위는 갈라지지 않고, 줄이 모자라면 × 가 다음 줄 앞으로 간다
+  order(sq, ['class="ex-h"', '스쿼트', '<span class="tag">하체</span>', '<span class="ex-s"><span class="ds"><span class="nb"><b>40</b>kg</span> <span class="nb"><i>×</i> <b>12</b>회</span> <span class="nb"><i>×</i> <b>3</b>세트</span></span></span>',
+    '<span class="ex-b">최고 기록 · 이전 <span class="nb">37.5kg</span></span>', '<span class="ex-p">지난번 <span class="nb">37.5kg</span> <span class="nb">× 12회</span> <span class="nb">× 3세트</span></span>', '<span class="fb-l">잘된 점</span>', '앉을 때 엉덩이가 뒤로 잘 빠지고', '<span class="fb-l">다음에 신경 쓸 점</span>', '무릎이 안쪽으로 모이지 않게',
     '<span class="fb-l">자세 포인트</span>', '<span class="cue">발바닥 전체로 바닥 밀기</span>', '<span class="cue">무릎은 둘째 발가락 방향으로</span>', '<span class="ex-m">세트 사이에 90초씩 쉼</span>'], '스쿼트');
-  assert.ok(li[1].indexOf('지난번(12월 14일) 밴드 풀업 6회 × 3세트') > 0);
+  assert.strictEqual(pv(li[1]), '지난번 밴드 풀업 6회 × 3세트');
   // 지난번이 오늘과 같으면 보여 주지 않는다
   assert.ok(li[3].indexOf('시티드 로우') > 0 && li[3].indexOf('지난번') < 0 && li[3].indexOf('class="fb"') < 0);
   assert.ok(li[3].indexOf('<img src="https://storage.test/' + MEDIA_OK + '"') > 0);
@@ -184,21 +190,21 @@ test('2. v2 내용은 새 구역을 모두, 정해진 순서로 그린다', () =
   assert.ok(li[5].indexOf('잘된 점') > 0 && li[5].indexOf('다음에 신경 쓸 점') < 0 && li[5].indexOf('자세 포인트') < 0);
   // 7칸짜리 줄(피드백·지난번 없음)도 섞여 있다
   assert.ok(li[4].indexOf('덤벨 숄더 프레스') > 0 && li[4].indexOf('class="fb"') < 0 && li[4].indexOf('왼쪽 어깨가 먼저 올라감') > 0);
-  assert.ok(text(h).indexOf('총 볼륨(참고용) 2,837kg') > 0 && h.indexOf('<p class="hint">종목 앞 그림은') > 0);
+  // 세트마다 다르면 세트마다 한 줄
+  assert.strictEqual((li[4].match(/<span class="ds">/g) || []).length, 3); assert.ok(text(li[4]).indexOf('8kg × 12회, 8kg × 12회, 8kg × 10회') > 0, text(li[4]));
+  // 회원이 뜻을 모르는 숫자와 그림 설명은 없다
+  assert.ok(!/볼륨|2,837|1,440|종목 앞 그림|회색 꼬리표/.test(h));
   assert.ok(h.indexOf('<ul class="list todo"><li>고관절 스트레칭 좌우 1분씩, 매일</li>') > 0);
   assert.ok(h.indexOf('card quiet') < 0);
-  // 지난번 날짜의 해가 수업한 해와 다르면 해를 붙인다
-  const y = fullLesson(); y.ex[0][9] = ['35kg × 12회 × 3세트', new Date(2025, 10, 3, 9, 0).getTime()];
-  assert.ok(RP.sessionHtml(y).indexOf('지난번(2025년 11월 3일) 35kg × 12회 × 3세트') > 0);
-  // 지난번 시각이 없으면 날짜 없이
-  y.ex[0][9] = ['35kg × 12회 × 3세트'];
-  assert.ok(RP.sessionHtml(y).indexOf('<span class="ex-p">지난번 35kg × 12회 × 3세트</span>') > 0);
-  // compact: 회차 칸을 다른 칸과 같은 크기로
-  const c = RP.sessionHtml(fullLesson(), { noHero: true, compact: true });
-  assert.ok(c.indexOf('stat no') < 0 && c.indexOf('<div class="stat"><span>진행 회차</span><b>38<small>/ 60회</small></b></div>') > 0 && /class="tiles n3"/.test(c));
-  // 전체 횟수가 없을 때
-  const t = fullLesson(); t.tot = null;
-  assert.ok(RP.sessionHtml(t).indexOf('<b>38<em>회차</em></b></div>') > 0);
+  // 지난번 칸에 시각이 없어도 같다(날짜는 어느 쪽이든 적지 않는다)
+  const y = fullLesson(); y.ex[0][9] = ['35kg × 12회 × 3세트'];
+  assert.strictEqual(pv(exItems(RP.sessionHtml(y))[0]), '지난번 35kg × 12회 × 3세트');
+  // 전체 횟수가 없거나 넘었으면 숫자만, 60회가 넘으면 이어진 막대, 세 자리는 옆의 글을 두 줄로
+  const at = (no, tot) => { const d = fullLesson(); d.no = no; d.tot = tot; const x = RP.sessionHtml(d); assertSafe(x, 'round'); return x.slice(x.indexOf('<p class="st-no'), x.indexOf('</section>')); };
+  assert.strictEqual(at(38, null), '<p class="st-no fit"><b class="fit-n">38</b><span class="st-of"><em>회차</em></span></p>');
+  assert.strictEqual(at(31, 30), '<p class="st-no fit"><b class="fit-n kern">31</b><span class="st-of"><em>회차</em><small>/ 30회</small></span></p>');
+  assert.strictEqual(at(108, 150), '<p class="st-no fit two"><b class="fit-n">108</b><span class="st-of"><em>회차</em><small><span class="nb">/ 150회</span></small></span></p><span class="bar"><i style="width:72%"></i></span>');
+  assert.ok(at(12, 30).indexOf('<div class="ticks" role="img" aria-label="30회 중 12회">') > 0);
 });
 
 // ---------- 3. 나쁜 글자 ----------
@@ -245,13 +251,12 @@ test('3. 꺾쇠·따옴표가 든 글자는 어디에 와도 글자로만 보인
 
 // ---------- 4. 빈 수업 ----------
 test('4. 내용이 없는 수업은 빈 화면이 아니라 조용한 안내 한 장을 보여 준다', () => {
-  const card = '<section class="card quiet"><h2>수업 기록</h2><p class="sum">이 수업은 수업 확인과 수업 시간만 기록되었습니다.</p></section>';
+  const card = '<section class="card quiet"><p class="sum">수업 시간만 기록된 수업입니다.</p></section>';
   const h = RP.sessionHtml(emptyLesson());
   assertClean(h, 'empty'); assertSafe(h, 'empty');
   assert.ok(h.indexOf(card) > 0);
-  assert.deepStrictEqual(titles(h), ['수업 기록']);
-  assert.ok(h.indexOf('<b>36<em>회차</em>') > 0 && h.indexOf('<b>48<small>분</small></b>') > 0, '회차와 수업 시간은 그대로');
-  assert.ok(/class="tiles n2 big"/.test(h));
+  assert.deepStrictEqual(titles(h), []);
+  assert.ok(text(h).indexOf('2026년 12월 18일 금요일 19:00–19:48 36 회차 / 60회') > 0, '회차와 수업 시간은 그대로');
   // emp 표시가 없는 옛 빈 내용(오늘 나간 빈 리포트)도 같은 안내
   const o = emptyLesson(); delete o.emp; delete o.hl; o.v = 1;
   assert.ok(RP.sessionHtml(o).indexOf(card) > 0);
@@ -270,7 +275,7 @@ test('4. 내용이 없는 수업은 빈 화면이 아니라 조용한 안내 한
   const imp = emptyLesson(); imp.imp = 1; assert.ok(RP.sessionHtml(imp).indexOf('card quiet') < 0);
   // 예전에 보낸 빈 수업에 계획만 들어 있어도 안내만 보인다
   const p = emptyLesson(); p.np = { f: '하체', it: [['스쿼트', '40kg × 12회 × 3세트', '']] };
-  assert.deepStrictEqual(titles(RP.sessionHtml(p)), ['수업 기록'], 'empty+plan');
+  assert.strictEqual(RP.sessionHtml(p), h, 'empty+plan');
   assert.strictEqual(RP.isEmpty(emptyLesson()), true); assert.strictEqual(RP.isEmpty(fullLesson()), false); assert.strictEqual(RP.isEmpty(oldLesson()), false);
 });
 
@@ -278,18 +283,19 @@ test('4. 내용이 없는 수업은 빈 화면이 아니라 조용한 안내 한
 test('5. 이름만 확인한 종목은 세트 줄 없이 이름·피드백·메모만 그린다', () => {
   const li = exItems(RP.sessionHtml(fullLesson()))[2];
   assert.ok(li.indexOf('루마니안 데드리프트') > 0);
-  assert.ok(li.indexOf('class="ex-s"') < 0 && li.indexOf('class="ex-v"') < 0 && li.indexOf('볼륨') < 0, '세트 줄이 남음');
-  order(li, ['class="ex-h"', '<span class="ex-p">지난번(12월 7일) 30kg × 10회 × 3세트</span>', '다음에 신경 쓸 점', '허리가 말리기 전에 멈추고', '자세 포인트', '엉덩이를 뒤로 보내기'], 'name-only');
+  assert.ok(li.indexOf('class="ex-s"') < 0, '세트 줄이 남음');
+  assert.ok(text(li).indexOf('루마니안 데드리프트 하체 지난번 30kg × 10회 × 3세트') === 0, text(li));
+  order(li, ['class="ex-h"', '<span class="ex-p">지난번 ', '다음에 신경 쓸 점', '허리가 말리기 전에 멈추고', '자세 포인트', '엉덩이를 뒤로 보내기'], 'name-only');
   assert.ok(li.indexOf('잘된 점') < 0);
   // 정말 이름만 있는 줄
   const d = { t: 's', v: 2, n: '김회원', d: T0, e: T0 + 3000000, ex: [['런지', '하체', ''], ['버드독', '코어', '   ', '천천히'], ['스트레칭']] };
   const h = RP.sessionHtml(d); assertClean(h, 'name-only'); assertSafe(h, 'name-only');
   const it = exItems(h);
   assert.strictEqual(it.length, 3);
-  assert.ok(/<span class="ex-n">런지<\/span><span class="tag">하체<\/span>(<span class="tag eq">.*?<\/span>)?<\/span>$/.test(it[0]), '런지 줄에 이름 말고 다른 것이 붙음: ' + it[0]);
+  assert.ok(/<span class="ex-n">런지<\/span><span class="tag">하체<\/span><\/span>$/.test(it[0]), '런지 줄에 이름 말고 다른 것이 붙음: ' + it[0]);
   assert.ok(it[1].indexOf('class="ex-s"') < 0 && it[1].indexOf('<span class="ex-m">천천히</span>') > 0);
   assert.ok(it[2].indexOf('<span class="ex-n">스트레칭</span>') > 0 && it[2].indexOf('class="tag"') < 0);
-  assert.ok(h.indexOf('<b>3<small>개</small></b>') > 0);
+  assert.ok(h.indexOf('<h2>운동 3개</h2>') > 0);
 });
 
 // ---------- 6. 틀린 모양 ----------
@@ -304,7 +310,7 @@ test('6. st·fb·prev 등에 틀린 모양(숫자·객체·아주 긴 배열)이
     // 수업 한 건의 칸마다
     ['d', 'e', 'no', 'tot', 'imp', 'emp', 'vo', 'sm', 'hl', 'ex', 'cp', 'cd', 'hw', 'np', 'n', 'br', 'tr'].forEach((k) => {
       const d = fullLesson(); d[k] = w;
-      [undefined, { noHero: true }, { noHero: true, compact: true }].forEach((opt) => { const h = RP.sessionHtml(d, opt); assertClean(h, 'weird ' + k + '#' + wi); assertSafe(h, 'weird ' + k + '#' + wi); assert.ok(h.length > 0); n++; });
+      [undefined, { noHero: true }].forEach((opt) => { const h = RP.sessionHtml(d, opt); assertClean(h, 'weird ' + k + '#' + wi); assertSafe(h, 'weird ' + k + '#' + wi); assert.ok(h.length > 0); n++; });
       RP.isEmpty(d);
     });
     // 종목 줄의 칸마다(이름 0 … 지난번 9, 그리고 줄 자체)
@@ -338,7 +344,7 @@ test('6. st·fb·prev 등에 틀린 모양(숫자·객체·아주 긴 배열)이
     assert.strictEqual(typeof LOG.statsHtml(w), 'string'); assert.strictEqual(typeof LOG.spark(w), 'string');
     assert.strictEqual(typeof RP.sessionHtml(w), 'string'); assert.strictEqual(typeof LOG.html(w, {}), 'string'); assert.strictEqual(typeof LOG.html({ t: 'm', ss: [w, w] }), 'string');
   });
-  assert.ok(n > 3000, '돌린 경우 수 ' + n);
+  assert.ok(n > 2500, '돌린 경우 수 ' + n);
   // 길이 제한: 아주 긴 배열·글자는 잘라서 그린다
   const d = fullLesson(); d.hl = huge; d.cp = huge; d.ex[0][8][2] = huge; d.ex = d.ex.concat(new Array(500).fill(['스쿼트', '하체', '1회']));
   const h = RP.sessionHtml(d);
@@ -353,17 +359,19 @@ test('7. 운동일지: 누적 기록 카드와 옛·새 수업이 섞인 목록'
   const now = new Date(2026, 11, 21, 20, 0).getTime();
   const h = LOG.html(memberLog(), { preview: true, now: now });
   assertClean(h, 'log'); assertSafe(h, 'log');
-  order(h, ['class="hero"', '미리보기', 'PT 운동일지', '김회원 회원님', '마지막 업데이트 2026.12.21(월) 19:55', '<section class="card st"><h2>누적 기록</h2>', '<div class="sec-h"><span>최근 수업</span><b>2026.12.21(월) 19:00</b></div>', '오늘 수업 요약', '<section class="card past"><h2>지난 수업 3회</h2>'], 'log');
+  // 방금 한 수업이 누적 기록보다 먼저 온다. 회차는 표지에 한 번만
+  order(h, ['class="hero"', '김회원 회원님', '<p class="meta">PT 운동일지</p>', '<p class="st-no fit"><b class="fit-n">38</b><span class="st-of"><em>회차</em><small>/ 60회</small></span></p>',
+    '<div class="sec-h"><span>최근 수업</span><b><span class="nb">12월 21일 월요일</span> <span class="nb">19:00–19:50</span></b></div>', '수업 요약', '<section class="card st"><h2>누적 기록</h2>', '<section class="card past"><h2>지난 수업</h2>'], 'log');
+  assert.strictEqual((h.match(/class="st-no/g) || []).length, 1); assert.ok(h.indexOf('마지막 업데이트') < 0);
   // 누적 기록
   const st = /<section class="card st">[\s\S]*?<\/section>/.exec(h)[0];
-  order(st, ['<p class="st-no"><b>38</b><em>회차 진행</em><small>/ 60회</small></p>', '<span class="bar"><i style="width:63%"></i></span>', '<span>최근 4주 <b>9회</b></span>', '<span>6월 8일부터</span>',
-    '<h3>주요 운동 변화</h3>', '<span class="lf-n">스쿼트</span>', '<i>20kg × 12회</i><u>→</u><b>40kg × 12회</b>', '<small>21회 기록</small>', '<svg class="spark"', '<span class="lf-n">풀업</span>', '<i>1회</i><u>→</u><b>3회</b>',
-    '<h3>최근 4주 운동 부위</h3>', '<span class="l">하체</span>', 'width:100%', '34<small>세트</small>', '<span class="l">등</span>', 'width:82%', '28<small>세트</small>'], 'st');
+  order(st, ['<h3>주요 운동 변화</h3>', '<span class="lf-n">스쿼트</span>', '<i>20kg × 12회</i><u>→</u><b>40kg × 12회</b>', '<svg class="spark"', '<span class="lf-n">풀업</span>', '<i>1회</i><u>→</u><b>3회</b>',
+    '<h3>최근 4주 · 수업 9회</h3>', '<span class="l">하체</span>', 'width:100%', '34<small>세트</small>', '<span class="l">등</span>', 'width:82%', '28<small>세트</small>'], 'st');
   assert.strictEqual((st.match(/<svg class="spark"/g) || []).length, 4, '숫자가 2개 이상인 운동만 꺾은선');
   assert.strictEqual((st.match(/class="hbar w"/g) || []).length, 5);
   // 처음과 최근이 같은 운동은 한 번만, 숫자가 하나뿐이면 꺾은선 없이
   assert.ok(st.indexOf('<span class="lf-n">덤벨 숄더 프레스</span><span class="lf-v"><b>8kg</b></span></li>') > 0);
-  // 꺾은선: 주황(currentColor)·축 없음·점은 그림 안
+  // 꺾은선: 글자색(currentColor)·축 없음·점은 그림 안
   const sp = LOG.spark([20, 25, 30, 30, 32.5, 35, 37.5, 40]);
   assert.ok(/^<svg class="spark" viewBox="0 0 72 26" width="72" height="26" aria-hidden="true" focusable="false"><polyline points="[\d., ]+" fill="none" stroke="currentColor"/.test(sp), sp);
   const pts = /points="([^"]+)"/.exec(sp)[1].split(' ').map((p) => p.split(',').map(Number));
@@ -373,49 +381,53 @@ test('7. 운동일지: 누적 기록 카드와 옛·새 수업이 섞인 목록'
   assert.strictEqual(LOG.spark([5]), ''); assert.strictEqual(LOG.spark([]), ''); assert.strictEqual(LOG.spark(['1', '2', null]), '');
   assert.ok(LOG.spark([7, 7, 7]).indexOf('4,13 36,13 68,13') > 0, '값이 모두 같으면 가운데 가로선');
   assert.strictEqual(/points="([^"]+)"/.exec(LOG.spark([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]))[1].split(' ').length, 8, '새 숫자 8개까지만');
-  // 누적 기록이 회차를 크게 보여 주므로 최근 수업의 회차 칸은 작게
-  const latest = h.slice(h.indexOf('class="sec-h"'), h.indexOf('class="card past"'));
-  assert.ok(latest.indexOf('stat no') < 0 && latest.indexOf('<span>진행 회차</span><b>38<small>/ 60회</small></b>') > 0);
-  assert.ok(latest.indexOf('class="fb"') > 0 && latest.indexOf('오늘 잘한 점') > 0 && latest.indexOf('class="hero"') < 0);
+  const latest = h.slice(h.indexOf('class="sec-h"'), h.indexOf('class="card st"'));
+  assert.ok(latest.indexOf('class="fb"') > 0 && latest.indexOf('잘한 점') > 0 && latest.indexOf('class="hero"') < 0);
   // 지난 수업 목록
   const det = h.slice(h.indexOf('class="card past"')).split('<details>').slice(1);
   assert.strictEqual(det.length, 3);
-  assert.ok(det[0].indexOf('<summary><b>2026.12.18(금)</b><span>36회차 / 60회 · 기록 없음</span></summary>') === 0, det[0].slice(0, 120));
-  assert.ok(det[0].indexOf('<section class="card quiet"><h2>수업 기록</h2><p class="sum">이 수업은 수업 확인과 수업 시간만 기록되었습니다.</p></section>') > 0, '빈 수업을 열면 조용한 안내');
-  assert.ok(det[1].indexOf('<summary><b>2026.12.14(월)</b><span>37회차 / 60회 · 운동 3개</span></summary>') === 0, det[1].slice(0, 120));
-  assert.ok(det[1].indexOf('37.5kg × 12회 × 3세트') > 0 && det[1].indexOf('card quiet') < 0 && det[1].indexOf('class="fb"') < 0 && det[1].indexOf('stat no') < 0);
-  assert.ok(det[2].indexOf('<span>지난 기록 · 운동 1개</span>') > 0 && det[2].indexOf('그날 한 운동') > 0 && det[2].indexOf('기록 없음') < 0);
+  assert.ok(det[0].indexOf('<summary><b><span class="nb">12월 18일 금요일</span></b><span>19:00–19:48 · 36회차 · 기록 없음</span></summary>') === 0, det[0].slice(0, 120));
+  assert.ok(det[0].indexOf('<section class="card quiet"><p class="sum">수업 시간만 기록된 수업입니다.</p></section>') > 0, '빈 수업을 열면 조용한 안내');
+  assert.ok(det[1].indexOf('<summary><b><span class="nb">12월 14일 월요일</span></b><span>19:00–19:50 · 37회차 · 운동 3개</span></summary>') === 0, det[1].slice(0, 120));
+  assert.ok(text(det[1]).indexOf('37.5kg × 12회 × 3세트') > 0 && det[1].indexOf('card quiet') < 0 && det[1].indexOf('class="fb"') < 0);
+  assert.ok(det[2].indexOf('<span>지난 기록 · 운동 1개</span>') > 0 && det[2].indexOf('<h2>운동 1개</h2>') > 0 && det[2].indexOf('기록 없음') < 0);
+  // 해는 열 달이 넘게 지난 수업에만 적는다(1월에 여는 12월 수업은 해가 없어도 안다)
+  const at = (when) => /<div class="sec-h">.*?<\/b>/.exec(LOG.html(memberLog(), { now: when }))[0];
+  assert.ok(text(at(new Date(2027, 0, 5).getTime())).indexOf('최근 수업 12월 21일') === 0 && text(at(new Date(2027, 11, 25).getTime())).indexOf('최근 수업 2026년 12월 21일') === 0);
   // 미리보기에는 홈 화면 안내·새 기록 표시가 없다
-  assert.ok(h.indexOf('a2hs') < 0 && h.indexOf('upd-bar') < 0 && h.indexOf('class="new"') < 0);
+  assert.ok(h.indexOf('a2hs') < 0 && h.indexOf('바뀐 내용') < 0 && h.indexOf('class="new"') < 0);
 
   // 회원이 여는 화면: 홈 화면 안내, 지난번에 본 뒤 올라온 수업에 표시
   const seen = T0 - 5 * DAY;
   const m = LOG.html(memberLog(), { seen: seen, id: 'abcdefghijklmnopqrstuv' });
   assertClean(m, 'log member'); assertSafe(m, 'log member');
-  order(m, ['class="hero"', '<section class="upd-bar"><b>새 레슨 기록이 올라왔습니다</b><span>2026.12.21(월) 19:00 수업</span></section>', '<section class="a2hs" id="a2hs">', '누적 기록', '최근 수업<span class="new">새 기록</span>', '지난 수업 3회'], 'log member');
+  order(m, ['class="hero"', '<details class="a2hs" id="a2hs">', '최근 수업<span class="new">새 기록</span>', '누적 기록', '지난 수업'], 'log member');
   assert.strictEqual((m.match(/<span class="new">새 기록<\/span>/g) || []).length, 2, '본 뒤에 올라온 수업 2건');
-  assert.ok(m.indexOf('미리보기') < 0);
+  assert.ok(m.indexOf('바뀐 내용') < 0);
+  // 마지막으로 본 뒤 새 수업은 없는데 다시 올라왔으면(고친 내용, 바로잡은 횟수, 늦게 확정한 수업) 새 기록이라 하지 않고 바뀌었다고만 알린다
+  const ch = LOG.html(memberLog(), { seen: T0 + 52 * 60000, id: 'abcdefghijklmnopqrstuv' });
+  assertSafe(ch, 'log changed'); assert.ok(ch.indexOf('</b><p class="hint">바뀐 내용이 있습니다.</p></div>') > 0 && ch.indexOf('class="new"') < 0);
   const first = LOG.html(memberLog(), { seen: 0, id: 'abcdefghijklmnopqrstuv' });
-  assert.ok(first.indexOf('upd-bar') < 0 && first.indexOf('class="new"') < 0 && first.indexOf('a2hs') > 0, '처음 연 화면에는 새 기록 표시가 없다');
+  assert.ok(first.indexOf('바뀐 내용') < 0 && first.indexOf('class="new"') < 0 && first.indexOf('a2hs') > 0, '처음 연 화면에는 새 기록 표시가 없다');
 
-  // 옛 내용(st 없음): 누적 기록 없이 예전처럼, 최근 수업의 회차 칸은 크게
+  // 옛 내용(st 없음): 누적 기록 없이 예전처럼. 표지의 회차는 회차가 적힌 가장 최근 수업에서 온다
   const o = LOG.html(oldMemberLog(), {});
   assertClean(o, 'old log'); assertSafe(o, 'old log');
   assert.ok(o.indexOf('누적 기록') < 0 && o.indexOf('card st') < 0);
-  order(o, ['PT 운동일지', '최근 수업', '<div class="stat no"><span>진행 회차</span><b>37<em>회차</em><small>/ 60회</small></b>', '오늘 수업 요약', '오늘 한 운동', '지난 수업 1회', '지난 기록 · 운동 1개'], 'old log');
+  order(o, ['PT 운동일지', '<b class="fit-n kern">37</b><span class="st-of"><em>회차</em><small>/ 60회</small></span>', '최근 수업', '수업 요약', '운동 3개', '지난 수업', '지난 기록 · 운동 1개'], 'old log');
   // st 가 있어도 쓸 값이 없으면 카드를 그리지 않는다. 일부만 있으면 있는 것만
-  [{}, { done: 0 }, { done: 0, parts: [], lifts: [] }, { tot: 60, m4: 3 }].forEach((s) => assert.strictEqual(LOG.statsHtml(s, now), ''));
-  const only = LOG.statsHtml({ done: 5 }, now);
-  assert.strictEqual(only, '<section class="card st"><h2>누적 기록</h2><p class="st-no"><b>5</b><em>회차 진행</em></p></section>');
-  const lf = LOG.statsHtml({ lifts: [['스쿼트', 'kg', '20kg × 12회', '40kg × 12회', 2, [20, 40]]] }, now);
-  assert.ok(lf.indexOf('<h2>누적 기록</h2><h3>주요 운동 변화</h3>') > 0 && lf.indexOf('st-no') < 0);
-  assert.ok(LOG.statsHtml({ done: 70, tot: 60 }, now).indexOf('class="bar"') < 0, '전체 횟수를 넘으면 막대는 그리지 않는다');
-  assert.ok(LOG.statsHtml({ done: 3, since: new Date(2025, 2, 2, 9, 0).getTime() }, now).indexOf('<span>2025년 3월 2일부터</span>') > 0, '해가 다르면 해를 붙인다');
+  [{}, { done: 0 }, { done: 5 }, { done: 0, parts: [], lifts: [] }, { tot: 60, m4: 3 }].forEach((s) => assert.strictEqual(LOG.statsHtml(s), ''));
+  // 표지의 회차: 누적 기록이 먼저, 없으면 수업에서, 둘 다 없으면 없음
+  const no5 = '<p class="st-no fit"><b class="fit-n">5</b><span class="st-of"><em>회차</em></span></p>';
+  assert.deepStrictEqual([LOG.topHtml({ done: 5 }, [], now), LOG.topHtml({}, [{ no: null }, { no: 5 }], now), LOG.topHtml(null, [], now), LOG.topHtml('x', [{}], now)], [no5, no5, '', '']);
+  const lf = LOG.statsHtml({ lifts: [['스쿼트', 'kg', '20kg × 12회', '40kg × 12회', 2, [20, 40]]] });
+  assert.ok(lf.indexOf('<h2>누적 기록</h2><h3>주요 운동 변화</h3>') > 0 && lf.indexOf('최근 4주') < 0);
+  assert.ok(!/class="(?:bar|ticks)/.test(LOG.topHtml({ done: 70, tot: 60 }, [], now)), '전체 횟수를 넘으면 막대는 그리지 않는다');
   // 대표가 승인해 고친 횟수: 석 달 동안, 달라진 칸만. 이상한 값이 와도 줄만 없다
-  const fx = (l) => { const x = /<p class="st-fx">([^<]*)<\/p>/.exec(LOG.statsHtml({ done: 21, tot: 40, fx: l }, now)); return x && x[1]; }, d1 = now - 86400000, md = (x) => (new Date(x).getMonth() + 1) + '월 ' + new Date(x).getDate() + '일';
+  const fx = (l) => { const x = /<p class="st-fx">(.*?)<\/p>/.exec(LOG.topHtml({ done: 21, tot: 40, fx: l }, [], now)); return x && x[1].replace(/<[^>]+>/g, ''); }, d1 = now - 86400000, md = (x) => (new Date(x).getMonth() + 1) + '월 ' + new Date(x).getDate() + '일';
   assert.deepStrictEqual([fx([d1, 30, 14, 40, 21]), fx([d1, 30, 14, 30, 21]), fx([d1, 30, 14, 40, 14])], [md(d1) + '에 횟수를 바로잡았습니다. 진행 14회 → 21회, 전체 30회 → 40회', md(d1) + '에 횟수를 바로잡았습니다. 진행 14회 → 21회', md(d1) + '에 횟수를 바로잡았습니다. 전체 30회 → 40회']);
   [undefined, null, [], 'x', {}, [d1], [d1, 30, 14, 30, 14], [now - 91 * 86400000, 30, 14, 40, 21], ['<b>', 30, 14, 40, 21], [d1, '<img>', null, {}, 'x']].forEach((l) => assert.strictEqual(fx(l), null, JSON.stringify(l)));
-  assert.ok(LOG.statsHtml({ done: 21, fx: [d1, 0, '9', '<img src=x>', 21.4] }, now).indexOf('<img') < 0);
+  assert.ok(LOG.topHtml({ done: 21, fx: [d1, 0, '9', '<img src=x>', 21.4] }, [], now).indexOf('<img') < 0);
   // 수업이 하나도 없을 때
   const none = LOG.html({ t: 'm', n: '김회원', up: T0, ss: [] }, { preview: true });
   assert.ok(none.indexOf('아직 올라온 수업이 없습니다') > 0); assertClean(none, 'log none');
@@ -423,7 +435,7 @@ test('7. 운동일지: 누적 기록 카드와 옛·새 수업이 섞인 목록'
 
 // ---------- 8. 화면에 붙여서 ----------
 test('8. 작은 가짜 화면에서 main() 이 주소의 내용을 풀어 그린다(리포트·운동일지·새 기록 표시)', async () => {
-  const el = {}; ['rp', 'rp-foot', 'rp-br'].forEach((id) => { el[id] = { innerHTML: '', textContent: '' }; });
+  const el = {}; ['rp', 'rp-foot', 'rp-br', 'rp-tr'].forEach((id) => { el[id] = { innerHTML: '', textContent: '' }; });
   const store = {};
   const saved = { document: globalThis.document, location: globalThis.location, fetch: globalThis.fetch, localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage') };
   globalThis.document = { getElementById: (id) => el[id] || null, title: '' };
@@ -432,24 +444,25 @@ test('8. 작은 가짜 화면에서 main() 이 주소의 내용을 풀어 그린
     // 수업 리포트
     globalThis.location = { hash: '#' + await U.packReport(fullLesson()), pathname: '/pt/report.html', search: '' };
     await RP.main();
-    assert.ok(el.rp.innerHTML.indexOf('<span class="fb-l">자세 포인트</span>') > 0 && el.rp.innerHTML.indexOf('<b>38<em>회차</em>') > 0);
-    assert.strictEqual(el['rp-br'].textContent, '시범점');
-    assert.ok(el['rp-foot'].innerHTML.indexOf('담당 트레이너 박트레이너') > 0);
+    assert.ok(el.rp.innerHTML.indexOf('<span class="fb-l">자세 포인트</span>') > 0 && el.rp.innerHTML.indexOf('<b class="fit-n">38</b>') > 0);
+    assert.deepStrictEqual([el['rp-br'].textContent, el['rp-tr'].textContent], ['시범점', '담당 박트레이너']);
+    assert.ok(text(el['rp-foot'].innerHTML) === '링크를 가진 사람은 누구나 볼 수 있습니다. 다른 사람에게 보내지 마세요.');
     assert.strictEqual(globalThis.document.title, '김회원 회원님 수업 리포트 · 내셔널짐');
     // 옛 링크
     globalThis.location.hash = '#' + await U.packReport(oldLesson());
     await RP.main();
-    assert.ok(el.rp.innerHTML.indexOf('37.5kg × 12회 × 3세트') > 0 && el.rp.innerHTML.indexOf('class="fb"') < 0);
+    assert.ok(text(el.rp.innerHTML).indexOf('37.5kg × 12회 × 3세트') > 0 && el.rp.innerHTML.indexOf('class="fb"') < 0);
     // 잘린 링크·모르는 형식
     globalThis.location.hash = '#zAAAA'; await RP.main(); assert.ok(el.rp.innerHTML.indexOf('리포트를 열지 못했습니다') > 0);
+    assert.deepStrictEqual([el['rp-foot'].innerHTML, el['rp-br'].textContent, el['rp-tr'].textContent], ['', '', ''], '앞서 연 리포트의 지점·담당이 남지 않는다');
     globalThis.location.hash = '#' + await U.packReport({ t: 'x' }); await RP.main(); assert.ok(el.rp.innerHTML.indexOf('알 수 없는 형식입니다') > 0);
     globalThis.location.hash = ''; await RP.main(); assert.ok(el.rp.innerHTML.indexOf('리포트 내용이 없습니다') > 0);
     // 운동일지 미리보기(주소의 # 뒤)
     globalThis.location = { hash: '#' + await U.packReport(memberLog()), pathname: '/pt/log.html', search: '' };
     await LOG.main();
-    assert.ok(el.rp.innerHTML.indexOf('미리보기') > 0 && el.rp.innerHTML.indexOf('누적 기록') > 0 && el.rp.innerHTML.indexOf('a2hs') < 0);
+    assert.ok(el.rp.innerHTML.indexOf('PT 운동일지') > 0 && el.rp.innerHTML.indexOf('누적 기록') > 0 && el.rp.innerHTML.indexOf('a2hs') < 0 && el['rp-tr'].textContent === '담당 박트레이너');
     assert.strictEqual(globalThis.document.title, '김회원 회원님 PT 운동일지 · 내셔널짐');
-    assert.ok(el['rp-foot'].innerHTML.indexOf('따로 알림은 가지 않습니다') > 0);
+    assert.ok(el['rp-foot'].innerHTML.indexOf('따로 알림은 가지 않습니다') > 0 && el['rp-foot'].innerHTML.indexOf('누구나 볼 수 있습니다') > 0);
     // 운동일지: 저장 서버에서 읽기 + 지난번에 본 시각
     const id = 'abcdefghijklmnopqrstuv';
     let body = oldMemberLog(), calls = [];
@@ -458,14 +471,21 @@ test('8. 작은 가짜 화면에서 main() 이 주소의 내용을 풀어 그린
     await LOG.main();
     assert.strictEqual(calls[0][0], 'https://storage.test/ptr/' + id + '.json');
     assert.deepStrictEqual(calls[0][1], { cache: 'no-store', credentials: 'omit' });
-    assert.ok(el.rp.innerHTML.indexOf('upd-bar') < 0 && el.rp.innerHTML.indexOf('누적 기록') < 0 && el.rp.innerHTML.indexOf('a2hs') > 0);
+    assert.ok(el.rp.innerHTML.indexOf('class="new"') < 0 && el.rp.innerHTML.indexOf('누적 기록') < 0 && el.rp.innerHTML.indexOf('a2hs') > 0);
     assert.strictEqual(store['ngpt_seen_' + id], String(body.up));
     body = memberLog();                                           // 새 수업이 올라간 뒤 다시 연다
     await LOG.main();
-    assert.ok(el.rp.innerHTML.indexOf('새 레슨 기록이 올라왔습니다') > 0 && el.rp.innerHTML.indexOf('최근 수업<span class="new">새 기록</span>') > 0 && el.rp.innerHTML.indexOf('누적 기록') > 0);
+    assert.ok(el.rp.innerHTML.indexOf('최근 수업<span class="new">새 기록</span>') > 0 && el.rp.innerHTML.indexOf('누적 기록') > 0);
     assert.strictEqual(store['ngpt_seen_' + id], String(body.up));
     await LOG.main();                                             // 한 번 본 뒤에는 표시가 사라진다
-    assert.ok(el.rp.innerHTML.indexOf('upd-bar') < 0 && el.rp.innerHTML.indexOf('class="new"') < 0);
+    assert.ok(el.rp.innerHTML.indexOf('바뀐 내용') < 0 && el.rp.innerHTML.indexOf('class="new"') < 0);
+    // 열어 둔 화면으로 돌아와 다시 읽을 때(main(true)): 잘못 읽었거나 바뀐 것이 없으면 그대로 두고, 한 번 잘못 그렸어도 다음에는 되살아난다
+    const back = async (f) => { globalThis.fetch = f; await LOG.main(true); return el.rp.innerHTML; }, good = async () => ({ status: 200, ok: true, text: async () => JSON.stringify(body) }), mark = '<i>펴 둔 것</i>';
+    await back(good); el.rp.innerHTML += mark;
+    for (const f of [good, async () => { throw new Error('끊김'); }, async () => ({ status: 500, ok: false, text: async () => '' }), async () => ({ status: 200, ok: true, text: async () => { throw new Error('오다가 끊김'); } }), async () => ({ status: 200, ok: true, text: async () => '<html>' })]) assert.ok((await back(f)).endsWith(mark), '그대로 둔다');
+    assert.ok((await back(async () => ({ status: 404, ok: false, text: async () => '' }))).indexOf('운동일지가 없습니다') > 0);
+    assert.ok((await back(good)).indexOf('PT 운동일지') > 0, '되살아난다');
+    el.rp.innerHTML += mark; const less = JSON.stringify(Object.assign({}, body, { ss: body.ss.slice(1) })); assert.ok(!(await back(async () => ({ status: 200, ok: true, text: async () => less }))).endsWith(mark), '고친 때가 같아도 내용이 다르면 다시 그린다');
     // 주소가 틀렸거나 서버가 없다고 할 때
     globalThis.fetch = async () => ({ status: 404, ok: false, text: async () => '' });
     await LOG.main(); assert.ok(el.rp.innerHTML.indexOf('운동일지가 없습니다') > 0);
@@ -486,24 +506,34 @@ test('8. 작은 가짜 화면에서 main() 이 주소의 내용을 풀어 그린
 function page(title, main, foot, br) {
   const css = fs.readFileSync(PT + 'css/report.css', 'utf8');
   return '<!doctype html>\n<html lang="ko">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<meta name="color-scheme" content="dark">\n<title>' + U.esc(title) + '</title>\n<style>\n' + css + '</style>\n</head>\n<body>\n' +
-    '<header class="rp-top"><div class="rp-top-in"><span class="brand-en">NATIONAL GYM</span><span class="rp-br" id="rp-br">' + U.esc(br) + '</span></div></header>\n<main id="rp">' + main + '</main>\n<footer id="rp-foot">' + foot + '</footer>\n</body>\n</html>\n';
+    '<header class="rp-top"><p class="rp-top-in"><span>내셔널짐 <span id="rp-br">' + U.esc(br) + '</span></span><span id="rp-tr">담당 박트레이너</span></p></header>\n<main id="rp">' + main + '</main>\n<footer id="rp-foot">' + foot + '</footer>\n</body>\n</html>\n';
 }
-function lessonFoot(d) { return '<p><b>내셔널짐 ' + U.esc(d.br) + '</b> · 담당 트레이너 ' + U.esc(d.tr) + '</p><p>이 링크를 가진 사람은 누구나 내용을 볼 수 있습니다. 다른 사람에게 전달할 때 주의해 주세요.</p>'; }
+function lessonFoot() { return '<p>링크를 가진 사람은 누구나 볼 수 있습니다. 다른 사람에게 보내지 마세요.</p>'; }
 function writeSamples(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const noMedia = (d) => { d = JSON.parse(JSON.stringify(d)); (d.ex || []).forEach((r) => { if (Array.isArray(r) && r.length > 7) r[7] = 0; }); (d.ss || []).forEach((s) => (s.ex || []).forEach((r) => { if (Array.isArray(r) && r.length > 7) r[7] = 0; })); return d; };
   const f = noMedia(fullLesson()), o = noMedia(oldLesson()), e = emptyLesson(), m = noMedia(memberLog());
-  fs.writeFileSync(path.join(dir, 'lesson.html'), page('김회원 회원님 수업 리포트', RP.sessionHtml(f), lessonFoot(f), f.br));
-  fs.writeFileSync(path.join(dir, 'old-lesson.html'), page('김회원 회원님 수업 리포트(옛 링크)', RP.sessionHtml(o), lessonFoot(o), o.br));
-  fs.writeFileSync(path.join(dir, 'empty-lesson.html'), page('김회원 회원님 수업 리포트(빈 수업)', RP.sessionHtml(e), lessonFoot(e), e.br));
+  fs.writeFileSync(path.join(dir, 'lesson.html'), page('김회원 회원님 수업 리포트', RP.sessionHtml(f), lessonFoot(), f.br));
+  fs.writeFileSync(path.join(dir, 'old-lesson.html'), page('김회원 회원님 수업 리포트(옛 링크)', RP.sessionHtml(o), lessonFoot(), o.br));
+  fs.writeFileSync(path.join(dir, 'empty-lesson.html'), page('김회원 회원님 수업 리포트(빈 수업)', RP.sessionHtml(e), lessonFoot(), e.br));
   fs.writeFileSync(path.join(dir, 'log.html'), page('김회원 회원님 PT 운동일지', LOG.html(m, { seen: T0 - 5 * DAY, id: 'sample', now: T0 + 3600000 }), LOG.footHtml(m), m.br));
   fs.writeFileSync(path.join(dir, 'payloads.json'), JSON.stringify({ lesson: f, old: o, empty: e, log: m, oldLog: noMedia(oldMemberLog()) }));
   console.log('견본 화면: ' + dir);
 }
 
-test('9. 차감 없이 확정한 수업(no 없음)은 리포트에 회차 칸이 없고 나머지는 그대로다', () => {
+test('9. 차감 없이 확정한 수업(no 없음)은 리포트에 회차가 없고 나머지는 그대로다', () => {
   const d = fullLesson(), was = RP.sessionHtml(d); d.no = null; const h = RP.sessionHtml(d);
-  assert.ok(/진행 회차/.test(was) && !/진행 회차|회차<\/em>|null|NaN/.test(h) && /수업 시간/.test(h));
+  assert.ok(/class="st-no/.test(was) && !/st-no|회차|ticks|null|NaN/.test(h)); assert.strictEqual(h, was.replace(/<p class="st-no[\s\S]*?<\/div>/, ''));
+});
+test('11. 수업 사진(sh): 어느 운동인지 정하지 않은 사진은 운동 아래에 따로 보인다', () => {
+  const key = (n, x) => 'ptm/abcdefgh12345678/s1/shot_' + n + '.' + (x || 'jpg'), many = Array.from({ length: 34 }, (_, i) => [key(i), 'p']);
+  const m = fullLesson(); m.sh = [[key('a'), 'p'], [key('b', 'mp4'), 'v'], ['javascript:alert(1)', 'p'], HOSTILE, null]; const h = RP.sessionHtml(m), i = h.indexOf('<h2>수업 사진·영상</h2>');
+  assert.ok(i > h.indexOf('시티드 로우') && i < h.indexOf('<h2>코칭 포인트</h2>'), '운동 다음, 코칭 포인트 앞'); assert.ok(h.indexOf('https://storage.test/' + key('a')) > i && h.indexOf('https://storage.test/' + key('b', 'mp4')) > i && h.indexOf('javascript:') < 0);
+  m.sh = many; assert.strictEqual(RP.sessionHtml(m).split('/s1/shot_').length - 1, 30 * (RP.sessionHtml(Object.assign(fullLesson(), { sh: many.slice(0, 1) })).split('/s1/shot_').length - 1), '서른 개까지');
+  assert.ok(RP.sessionHtml(Object.assign(fullLesson(), { sh: [[key('a'), 'p']] })).indexOf('<h2>수업 사진</h2>') > 0);
+  // 사진만 있는 수업은 빈 수업이 아니다. 사진이 없거나 틀린 모양이면 칸이 없다
+  const only = { t: 's', v: 2, n: '김회원', d: T0, e: T0 + 50 * 60000, no: 3, tot: 10, ex: [], vo: 0, imp: 0, cp: [], cd: '', hw: [], sm: '', hl: [], sh: [[key('a'), 'p']] }; assert.ok(!/rp-empty|내용이 없습니다/.test(RP.sessionHtml(only)) && RP.sessionHtml(only).indexOf(key('a')) > 0);
+  [undefined, [], {}, 'x', 3, [[1, 2]], [[MEDIA_OK.replace('.jpg', '.exe'), 'p']]].forEach((v) => { assert.ok(RP.sessionHtml(Object.assign(fullLesson(), { sh: v })).indexOf('수업 사진') < 0, String(v)); });
 });
 test('10. 다음 수업 계획은 회원에게 보이지 않는다. 예전에 보낸 리포트와 운동일지에 들어 있어도 그리지 않는다', () => {
   const at = (np) => { const h = RP.sessionHtml(Object.assign(fullLesson(), { np })); assertClean(h, 'np'); assertSafe(h, 'np'); return h; };

@@ -79,7 +79,7 @@ require('./lib').flow('r-numbers', '숫자·세트·이름을 고친 뒤의 글�
   await put(lu, 0, dr + 3, 1); eq((await sets('add', 1)).map((x) => x[1]), [dr + 3, dr + 3, dr + 3], '횟수도 같은 값이던 세트가 따라 바뀐다');
   await fin('add'); eq((await pay('add'))[2][1], ['런지', '10kg × ' + (dr + 3) + '회 × 3세트'], '회원에게 세 세트로 나간다');
   await open('pt'); await put('e_pt', 0, 25); eq(await sets('pt'), [[25, 12, true], [25, 12, true], [25, 12, false]], '수업 중에 완료하지 않은 세트는 무게를 고쳐도 완료가 되지 않는다');
-  ok(/일부 세트만 완료로 표시한 운동: 스쿼트 2\/3세트/.test(await t.text('#undone')), '일부만 완료라고 알린다', await t.text('#undone'));
+  ok(/일부만 완료: 스쿼트 2\/3세트/.test(await t.text('#undone')), '일부만 완료라고 알린다', await t.text('#undone'));
   await page.locator('#undone [data-act="allDone"][data-v="part"]').click(); await t.sleep(200); eq([(await sets('pt')).map((x) => x[2]), await t.text('#undone')], [[true, true, true], ''], '단추로 한 번에 완료할 수 있다');
 
   step('첫 세트를 고쳐도 다른 무게가 적힌 세트는 그대로(T8)');
@@ -101,7 +101,7 @@ require('./lib').flow('r-numbers', '숫자·세트·이름을 고친 뒤의 글�
   await t.go('#/ex/m_r/' + encodeURIComponent('박스 스쿼트')); await t.act('renameEx').click(); await t.sleep(400); eq([await page.locator('#rn-scope').count(), /모든 수업의 기록과 글/.test(await t.text('#sheet-root'))], [0, true], '회원 화면에서는 전과 같다'); await t.closeSheet();
 
   step('사진·영상이 있는 운동의 아님·삭제는 먼저 묻는다');
-  await open('ph'); await act('aiNo', 'e_ph'); await t.sheet(/사진 1장과 영상 1개도 함께 지웁니다/); eq((await t.s('ph')).entries.length, 2, '묻는 동안에는 그대로');
+  await open('ph'); await unfold(); await act('aiNo', 'e_ph'); await t.sheet(/사진 1장과 영상 1개도 함께 지웁니다/); eq((await t.s('ph')).entries.length, 2, '묻는 동안에는 그대로');
   await t.closeSheet(); await t.sleep(300); eq([(await t.s('ph')).entries.length, await page.evaluate(() => window.NG.Live.trashLeft())], [2, 0], '취소하면 아무것도 지우지 않는다');
   await act('aiNo', 'e_ph'); await t.sleep(500); await inSheet('confirmOk').click(); await t.sleep(300); eq((await t.s('ph')).entries.map((e) => e.name), ['스쿼트'], '확인하면 뺀다');
   await act('delEntry', 'e_ok'); await t.sheet(/사진·영상도 지웁니다\(사진 1장\)/); await t.closeSheet(); await t.sleep(300);

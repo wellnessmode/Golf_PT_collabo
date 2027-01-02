@@ -216,7 +216,7 @@
     sw: '폰 전체의 마이크가 꺼져 있어 녹음이 멈췄습니다. 화면 맨 위를 쓸어내려 빠른 설정에서 마이크를 켜 주세요.',   // sw·bat: 이 앱의 허용은 켜져 있다(code)
     bat: '폰이 이 앱의 배터리 사용을 제한하고 있어 화면이 꺼진 동안 녹음이 멈췄습니다. 배터리 사용을 “제한 없음”으로 바꿔 주세요.',
     disk: '폰의 저장 공간이 모자라 녹음이 멈췄습니다. 사진이나 동영상을 지우고 휴지통(최근 삭제된 항목)까지 비우면 저절로 이어집니다.',   // 휴지통에 있는 동안에는 자리가 나지 않는다
-    err: '녹음이 멈췄습니다. 이 줄을 눌러 녹음을 이어가세요.'
+    err: '녹음이 멈췄습니다. 수업 화면에서 “눌러서 이어가기”를 누르세요.'
   };
   var FAIL = {
     perm: 'PT 앱의 마이크 사용이 꺼져 있습니다. 폰 설정에서 켠 뒤 다시 시도하세요.',
@@ -350,7 +350,7 @@
       if (gap > 12000) { st.sndAt = Math.max(st.sndAt, n); st.judgeAt = 0; st.deadFrom = 0; }   // 듣지 못한 동안은 무음으로 세지 않는다
       if (cut !== st.cut) {
         if (cut) { if (!st.cut) st.cutAt = num(S.cutAt) || n; logAdd('cut', cut); if (clip && !clip.endT) clip.endT = st.cutAt; }
-        else { logAdd('back', Math.round((n - st.cutAt) / 1000) + 's'); st.backAt = n; st.deadFrom = 0; if (st.told) { st.told = false; alertApp('back'); } }
+        else { logAdd('back', Math.round((n - st.cutAt) / 1000) + 's'); st.backAt = n; st.deadFrom = 0; if (st.told || st.tap) st.deadOn = false; if (st.told) { st.told = false; alertApp('back'); } }   // 끊긴 동안 화면의 무음 경고는 다른 말로 바뀌었다: 이어져도 소리가 없으면 다시 알리게 처음부터 잰다
         st.cut = cut; ch = true; st.why = '';
         // 이 앱의 허용은 켜져 있는데 마이크를 쓰지 못한다: 배터리 사용이 제한돼 화면이 꺼지자 폰이 막았거나, 폰 전체의 마이크를 끈 것이다
         if (cut === 'perm') { st.infoAt = 0; R.info().then(function (x) { if (st.cut !== 'perm' || x.mic !== 'ok') return; st.why = x.bat === 'limited' ? 'bat' : 'sw'; st.tap = tapNow(now()); emit(); }, function () { }); }
@@ -388,12 +388,12 @@
       if (!vis) { st.judgeAt = 0; st.deadFrom = 0; return; }
       dt = st.judgeAt ? Math.min(2000, n - st.judgeAt) : K.POLL_MS; st.judgeAt = n;
       if (T.db(pk) < K.DEAD_DB) { if (!st.deadFrom) st.deadFrom = n; }
-      else { st.deadFrom = 0; if (st.deadOn) { st.deadOn = false; alertApp('sound'); emit(); } }
+      else { st.deadFrom = 0; if (st.deadOn) { st.deadOn = false; st.noSp = 0; st.noSpOn = false; alertApp('sound'); emit(); } }
       // 폰은 쉬지 않고 듣는다(real: 진짜 소리가 마지막으로 들어온 때). 둘 다 10초 동안 조용해야 소리가 끊긴 것이다
       lastReal = Math.max(num(S.real), st.backAt, st.sAt);
       if (st.deadFrom && n - st.deadFrom >= K.DEAD_MS && at - lastReal >= K.DEAD_MS && !st.deadOn) { st.deadOn = true; st.spWant = true; logAdd('dead', Math.round(T.db(pk)) + 'dB'); alertApp('dead'); emit(); }
       if (rms >= K.SPEECH_RMS) { st.noSp = 0; st.noSpOn = false; if (st.spWant) { st.spWant = false; alertApp('speech'); emit(); } }
-      else { st.noSp += dt; if (st.noSp >= K.NOSPEECH_MS && !st.noSpOn) { st.noSpOn = true; st.spWant = true; logAdd('nospeech', ''); alertApp('nospeech'); emit(); } }
+      else { if (!st.deadOn) st.noSp += dt; if (st.noSp >= K.NOSPEECH_MS && !st.noSpOn) { st.noSpOn = true; st.spWant = true; logAdd('nospeech', ''); alertApp('nospeech'); emit(); } }
       if (st.clipQ.length >= 3 && (!st.clipAt || n - st.clipAt >= CLIP_GAP_MS)) { st.clipAt = n; logAdd('clip', ''); alertApp('clip'); emit(); }
     }
     // 끄지 않았는데 폰의 녹음이 끝나 있다. 수업이 아직 이어지고 있을 때만 알린다(예정 시각을 넘겨 잠들어 있던 수업은 곧 정리된다)
@@ -433,7 +433,7 @@
       st.miss = chosen(w) && !(w && c ? w.id === c.id : w ? w.label === st.lab : st.pref.label && st.pref.label === st.lab);
       st.fell = st.miss && !(c ? c.ext : st.ext);
       if (tell) {
-        k = st.fell && !was ? 'fell' : missed && !st.miss ? 'micback' : st.ext && !wasExt ? 'extmic' : 'changed';
+        k = st.fell && !was ? 'fell' : missed && !st.miss ? 'micback' : st.ext && !wasExt ? 'extmic' : 'changed'; if (k === 'micback') { st.deadOn = false; st.deadFrom = 0; }
         st.late = hidden() && !st.ext && (k === 'fell' || k === 'changed') ? k : ''; alertApp(k);
       }
       emit();
@@ -841,6 +841,7 @@
       return { db: ok && !st.cut ? Math.round(T.db(st.pk) * 10) / 10 : null, clip: ok && !st.cut && st.clipQ.filter(function (t) { return n - t <= 2000; }).length >= 3, dead: ok && (!!st.cut || st.deadOn), speech: !st.cut && !!st.spAt && n - st.spAt < 15000 };
     };
     R.inputInfo = function () { return st.on ? { label: R.label(), raw: true, ec: false, rate: 16000, mime: 'audio/mp4', fell: st.fell } : W.inputInfo(); };
+    R.note = function (k1, v) { if (st.on) logAdd(k1, v); else W.note(k1, v); };
     R.log = function () { return st.log.map(function (x) { return { t: x.t, k: x.k, v: x.v }; }); };
     R.gapMs = function () { return st.on ? gapNow(mine(), now(), !!st.cut) : st.gapLast; };
     R.pref = function () { return { id: st.pref.id, label: st.pref.label, raw: true }; };
@@ -1031,5 +1032,5 @@
     return R;
   }
   try { if (g.NGNative && Number(g.NGNative.v) >= 1 && typeof g.NGNative.call === 'function' && NG.Rec && !NG.Rec.native) NG.Rec = make(g.NGNative, NG.Rec); } catch (e) { try { g.console.error(e); } catch (e2) { } }
-  NG.F = NG.F || {}; NG.F.recnative = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.recnative = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

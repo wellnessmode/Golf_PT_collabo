@@ -30,7 +30,7 @@ require('./lib').flow('zu-only-heard', '일지에는 그날 한 운동만, 한 �
   step('회원 화면의 계획과 새 수업: 빈 목록으로 시작하고 지난 계획은 접힌 채 참고로만 있다');
   await t.go('#/member/m_b'); { const x = await t.text('#app'); eq([/레그 프레스/.test(x), /랫풀다운/.test(x), /자동으로 들어/.test(x)], [true, false, false], '회원 화면에도 하지 못해 넘어온 운동은 없다'); }
   await t.fastSegments(); t.script.stt = TX.map((x) => ({ dur: 10, turns: [{ sp: 0, t: x }] })); t.script.sttDefault = { dur: 5, turns: [{ sp: 0, t: '수고하셨습니다.' }] }; t.secrets.texts = TX;
-  const sid = await t.startLesson('m_b'); eq([await cards(), await ref()], [[], [false, '지난번에 세운 계획 보기 (2개)', ['레그 프레스:넣기', '버드독:넣기']]], '운동 카드는 없다'); ok(/끝난 뒤 AI가 찾은 운동이 한 순서대로 들어오고/.test(await t.text('#entries')), '손으로 적지 않아도 된다고 알린다', await t.text('#entries')); await t.shot('1-lesson');
+  const sid = await t.startLesson('m_b'); eq([await cards(), await ref()], [[], [false, '지난번에 세운 계획 보기 (2개)', ['레그 프레스:넣기', '버드독:넣기']]], '운동 카드는 없다'); ok(/녹음한 운동은 수업 뒤에 저절로 들어옵니다/.test(await t.text('#entries')), '손으로 적지 않아도 된다고 알린다', await t.text('#entries')); await t.shot('1-lesson');
 
   step('두 번째 구간 가운데(케틀벨을 시작한 뒤)에 버드독을 “넣기”로 넣는다');
   await t.wait((id) => (window.NG.M.session(id).tx || []).length >= 1, sid, 25000, '첫 구간 받아쓰기'); await t.segAge(5000); await page.locator('#plan-ref summary').click(); await t.shot('2-plan'); await page.locator('#plan-ref [data-act="planPut"][data-n="버드독"]').click(); await t.sleep(300); await page.evaluate(() => { const b = document.createElement('button'); b.setAttribute('data-n', '버드독'); window.NG.A.planPut(b); });   // 이미 넣은 운동은 두 번 들어가지 않는다
@@ -45,11 +45,11 @@ require('./lib').flow('zu-only-heard', '일지에는 그날 한 운동만, 한 �
 
   step('위로 옮기기: 옮긴 차례는 다시 정리해도 남고 회원 운동일지에도 그 차례로 나간다');
   await t.answer('밴드 골반 내회전', 'aiOk'); await t.sleep(350); await t.answer('케틀벨 와이드 스쿼트', 'aiOk'); await t.sleep(300); eq(await link('밴드 골반 내회전', 'exUp').count(), 0, '맨 앞 운동에는 옮기기가 없다');
-  await page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: /^버드독$/ }) }).scrollIntoViewIfNeeded(); while ((await cards())[0] !== '버드독') { const y = (await link('버드독', 'exUp').boundingBox()).y; await link('버드독', 'exUp').click(); await t.sleep(200); const b = await link('버드독', 'exUp').count() ? await link('버드독', 'exUp').boundingBox() : null; if (b) ok(Math.abs(b.y - y) < 2, '옮긴 뒤에도 단추가 손가락 밑에 있다', [y, b.y]); }
+  await link('버드독', 'exUp').evaluate((b) => b.scrollIntoView({ block: 'center' })); while ((await cards())[0] !== '버드독') { const y = (await link('버드독', 'exUp').boundingBox()).y; await link('버드독', 'exUp').click(); await t.sleep(200); const b = await link('버드독', 'exUp').count() ? await link('버드독', 'exUp').boundingBox() : null; if (b) ok(Math.abs(b.y - y) < 2, '옮긴 뒤에도 단추가 손가락 밑에 있다', [y, b.y]); }
   eq(await cards(), ['버드독', '밴드 골반 내회전', '케틀벨 와이드 스쿼트'], '버드독을 맨 앞으로 옮겼다'); const n = t.aiCalls('organize').length; both(); await t.act('reorganize').click(); await t.until(() => t.aiCalls('organize').length > n, 10000, 'AI 정리 부름'); await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(300);
   eq(await cards(), ['버드독', '밴드 골반 내회전', '케틀벨 와이드 스쿼트'], '다시 정리해도 옮긴 차례다'); await t.act('finalize').click(); await t.sleep(400);
   { const s = await t.s(sid), p = await t.payload(sid); eq([s.status, p.ex.map((x) => x[0]), /랫풀다운|레그 프레스/.test(JSON.stringify([p.ex, p.sm, p.cp]))], ['done', ['버드독', '밴드 골반 내회전', '케틀벨 와이드 스쿼트'], false], '회원에게 나간 운동'); }
 
   step('녹음에 동의하지 않은 회원: 손으로 적는 안내가 나오고, 계획이 없으면 참고 칸도 없다');
-  await page.evaluate(() => { const s = window.NG.M.startLesson('m_c'); location.hash = '#/lesson/' + s.id; }); await page.waitForSelector('#entries'); await t.sleep(300); eq([/아직 운동이 없습니다. “운동 추가”로 고르거나/.test(await t.text('#entries')), await ref()], [true, null], '빈 목록의 안내'); await page.evaluate(() => { window.NG.M.deleteSession(window.NG.M.live().id); }); await t.go('#/today');
+  await page.evaluate(() => { const s = window.NG.M.startLesson('m_c'); location.hash = '#/lesson/' + s.id; }); await page.waitForSelector('#entries'); await t.sleep(300); eq([/아직 운동이 없습니다. “운동 추가”로 넣으세요/.test(await t.text('#entries')), await ref()], [true, null], '빈 목록의 안내'); await page.evaluate(() => { window.NG.M.deleteSession(window.NG.M.live().id); }); await t.go('#/today');
 });

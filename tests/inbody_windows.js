@@ -94,9 +94,11 @@ function show(r){ console.log(r.out.split('\n').filter(function(l){ return l.tri
 
 (async function(){
   fs.mkdirSync(STARTUP, {recursive:true});
-  var csv = csvDir('CSV'), od = path.join(ROOT, 'other-program'); fs.mkdirSync(od);
+  var csv = csvDir(path.join('LookinBody120', 'EMR', 'CSV')), lb = path.join(ROOT, 'LookinBody120', 'Database'), od = path.join(ROOT, 'other-program'); fs.mkdirSync(od);
   fs.writeFileSync(path.join(od, 'agent.js'), 'setInterval(function(){}, 1000);');
   var other = cp.spawn(process.execPath, [path.join(od, 'agent.js')], {stdio:'ignore'});     // 같은 PC 의 다른 프로그램(타석 프로그램 등)
+  // 인바디 프로그램의 자료 파일: 지어낸 여섯 사람의 측정 48건
+  fs.mkdirSync(lb); fs.writeFileSync(path.join(lb, 'LookinBody.mdb'), require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures_lb120_split.mdb.gz')))); fs.utimesSync(path.join(lb, 'LookinBody.mdb'), new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
   var p, r, was;
 
   say('가. 고치기 전 판이 두 번 켜진 PC');
@@ -117,10 +119,11 @@ function show(r){ console.log(r.out.split('\n').filter(function(l){ return l.tri
   ok(r.code === 0 && /\[완료\] 켜졌습니다/.test(r.out), '켜졌다고 알림');
   ok(codeOf(A) && json(A, 'config.pt.json').PT_INBOX === codeOf(A), '연결 코드 파일이 생김');
   ok(/지점: 피티앤골프/.test(r.out) && /보내는 앱: 피티앤골프 앱, PT 수업일지 앱/.test(r.out) && /가장 최근 파일: 읽었습니다/.test(r.out) && r.out.indexOf('KIM') < 0, '지점, 보내는 앱, 인바디 파일을 보여 줌(이름은 없음)');
+  ok(/지난 기록: 49건 \(2020-01 ~ 2026-12\)/.test(r.out) && !/김하나|01000000/.test(r.out), '백업해 가져온 지난 기록의 수를 보여 줌');
   await sleep(5000); p = procs();
   ok(p.launcher.length === 1 && p.node.length === 1, '하나만 돎 — ' + count(p));
   ok(!was.launcher.concat(was.node).some(function(id){ return p.launcher.concat(p.node).indexOf(id) >= 0; }), '먼저 돌던 것은 모두 꺼짐');
-  ok(/v3 시작 =====/.test(text(A, 'inbody-agent.log')), '새 판이 돎');
+  ok(/v4 시작 =====/.test(text(A, 'inbody-agent.log')), '새 판이 돎');
   ok(!has(A, 'agent.stop'), '중지 표시가 남지 않음');
   var st = json(A, 'state.json'); ok(Object.keys(st.rows).length === 1 && Object.keys(st.pt).length === 1 && !('PT_INBOX' in json(A, 'config.json')), '쓰던 설정은 그대로이고, 옛 측정은 다시 보내지 않음');
 

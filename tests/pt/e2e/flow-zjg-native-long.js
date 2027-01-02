@@ -3,7 +3,7 @@
 'use strict';
 require('./lib').flow('zjg-native-long', '설치형 앱: 긴 수업의 끝', { mode: 'scribe' }, async (t) => {
   const { page, ok, eq, step } = t, X = await require('./end-lib')(t), { phone, MIN, said, ended, end, sentTo, done, begin } = X;
-  const len = (n) => page.evaluate((v) => { window.NG.S.set.lessonMin = v; window.NG.M.saveSet(); }, n);
+  const len = (n) => page.evaluate((v) => { window.NG.M.LENS[0] = v; }, n);
 
   step('120분 수업이다. 폰은 140분에 스스로 녹음을 껐고, 142분에 열어 “녹음 켜기”를 누른다: 켜지고, 수업 시간이 줄지 않는다');
   await len(120); let sid = await begin('m_a'), s, talk; await X.slow(60); await phone.sleep(142 * MIN); await t.sleep(200); await page.locator('#recbar [data-act="recToggle"]').click({ timeout: 4000 }); await t.wait(() => window.NG.Rec.isOn(), null, 6000, '녹음이 켜짐'); await t.sleep(1500); await X.slow(5);

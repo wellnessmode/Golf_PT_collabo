@@ -738,10 +738,19 @@ test('끊긴 마이크를 다시 잡으려는 참에 끄면 다시 켜지지 않
   await adv(20000); assert.strictEqual(P.calls('start').length, n); assert.strictEqual(X.Rec.isOn(), false); const r = P.rec('a1'); assert.ok(!r || !r.on); assert.strictEqual(P.calls('mics').length > 2, true);
 });
 test('소리 상태 알림: 문턱과 시간이 rec.js 와 같고, 화면이 보일 때만 낸다', async () => {
-  let app = await begin({ phone: { scene: 'dead' } }); await adv(9000); assert.strictEqual(X.Rec.levelInfo().dead, false); await adv(4000); assert.strictEqual(X.Rec.levelInfo().dead, true); assert.ok(X.alerts.includes('dead')); P.scene('talk'); await adv(3000); assert.strictEqual(X.Rec.levelInfo().dead, false); assert.strictEqual(X.Rec.levelInfo().speech, true); assert.ok(X.alerts.includes('sound') && X.alerts.includes('speech'));
+  let app = await begin({ phone: { scene: 'dead' } }); await adv(9000); assert.strictEqual(X.Rec.levelInfo().dead, false); await adv(4000); assert.strictEqual(X.Rec.levelInfo().dead, true); assert.ok(X.alerts.includes('dead')); await adv(130000); assert.ok(!X.alerts.includes('nospeech')); assert.strictEqual(X.Rec.levelInfo().dead, true); P.scene('talk'); await adv(3000); assert.strictEqual(X.Rec.levelInfo().dead, false); assert.strictEqual(X.Rec.levelInfo().speech, true); assert.ok(X.alerts.includes('sound') && X.alerts.includes('speech'));
   app = await begin({ phone: { scene: 'quiet' } }); await adv(115000); assert.ok(!X.alerts.includes('nospeech')); await adv(10000); assert.ok(X.alerts.includes('nospeech')); await adv(65000); assert.ok(X.alerts.includes('silent')); assert.strictEqual(X.Rec.silent(), true); assert.ok(!X.alerts.includes('dead'));
   app = await begin({ phone: { scene: 'clip' } }); await adv(6000); assert.strictEqual(X.alerts.filter((k) => k === 'clip').length, 1); assert.strictEqual(X.Rec.levelInfo().clip, true);
   app = await begin({ phone: { scene: 'dead' } }); hid = true; fire('visibilitychange'); await adv(200000); assert.deepStrictEqual(X.alerts, []); assert.ok(app);
+});
+test('무음인 채로 통화를 하거나 마이크가 바뀌었다 이어지면 다시 알리고, 화면을 껐다 켜도 무음이다. 무음이 풀리면 말소리 없음도 처음부터 센다', async () => {
+  let app = await begin({ phone: { scene: 'dead' } }); const n = (k) => X.alerts.filter((a) => a === k).length; await adv(13000); assert.strictEqual(n('dead'), 1);
+  P.cut('call', 0, 8000); await adv(9500); assert.deepStrictEqual([n('back'), X.Rec.levelInfo().dead], [1, false]); await adv(12000); assert.deepStrictEqual([n('dead'), X.Rec.levelInfo().dead], [2, true], '이어진 뒤에도 소리가 없다');
+  hid = true; fire('visibilitychange'); await adv(30000); assert.strictEqual(X.Rec.levelInfo().db, null, '꺼 둔 화면에서는 재지 못한다(화면은 경고를 지우지 않는다)'); hid = false; fire('visibilitychange'); await adv(1500); assert.deepStrictEqual([X.Rec.levelInfo().dead, X.Rec.levelInfo().db != null, n('dead')], [true, true, 2]);
+  app = await begin({ phone: { scene: 'quiet' } }); await adv(125000); assert.strictEqual(n('nospeech'), 1); P.scene('dead'); await adv(13000); assert.strictEqual(n('dead'), 1); P.scene('quiet'); await adv(100000); assert.strictEqual(n('nospeech'), 1); await adv(30000); assert.strictEqual(n('nospeech'), 2);
+  const ph = { id: 'in', label: '폰 마이크', ext: false }, rx = { id: 'u7', label: 'Wireless Mic RX', ext: true };
+  app = fresh({ phone: { mics: [ph], scene: 'dead' } }); app.add('a1'); await X.Rec.setPref({ id: 'n:u7', label: rx.label }); await run(X.Rec.host(app.host())); await run(X.Rec.start(startOpt(app, 'a1'))); await adv(9000); assert.strictEqual(n('dead'), 0); await adv(4000); assert.strictEqual(n('dead'), 1);
+  P.plug([ph, rx]); await adv(6000); assert.deepStrictEqual([n('micback'), X.Rec.levelInfo().dead], [1, false]); await adv(14000); assert.strictEqual(n('dead'), 2, '고른 마이크로 돌아왔는데 그래도 소리가 없다');
 });
 test('상태 묻기: 막대가 보이면 1초에 네 번, 아니면 1초, 숨으면 10초마다', async () => {
   await begin(); const rate = async (ms, f) => { await adv(3000); const n = P.calls('state').length; for (let i = 0; i < ms / 250; i++) { if (f) f(); await adv(250); } return (P.calls('state').length - n) / (ms / 1000); };

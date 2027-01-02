@@ -1,6 +1,6 @@
 /* 내셔널짐 PT 수업일지 — 서비스 워커
    범위는 이 폴더(./) 안으로만 잡는다. 같은 주소 아래 다른 앱의 캐시·자료는 건드리지 않는다. */
-var VER = '2.2.4';
+var VER = '2.3.0';
 var CACHE = 'ngpt-v' + VER;
 var CORE = [
   './', 'report.html', 'log.html', 'manifest.webmanifest', 'log.webmanifest',
@@ -8,7 +8,7 @@ var CORE = [
   'js/alert.js?v=' + VER, 'icons/badge-96.png',
   'js/exdata.js?v=' + VER, 'js/util.js?v=' + VER, 'js/db.js?v=' + VER, 'js/auth.js?v=' + VER, 'js/logic.js?v=' + VER, 'js/icons.js?v=' + VER, 'js/ai.js?v=' + VER,
   'js/rec.js?v=' + VER, 'js/recnative.js?v=' + VER, 'js/keep.js?v=' + VER, 'js/sample.js?v=' + VER, 'js/store.js?v=' + VER, 'js/live.js?v=' + VER, 'js/crm.js?v=' + VER, 'js/count.js?v=' + VER, 'js/look.js?v=' + VER, 'js/mid.js?v=' + VER, 'js/inbox.js?v=' + VER, 'js/media.js?v=' + VER, 'js/views.js?v=' + VER, 'js/app.js?v=' + VER, 'js/report.js?v=' + VER, 'js/log.js?v=' + VER,
-  'icons/icon-192.png', 'icons/apple-touch-icon.png', '../config.js'
+  'icons/icon-192.png', 'icons/apple-touch-icon.png', 'fonts/ngpt-gothic.woff2', '../config.js'
 ];
 
 var LATE = 4000;   // 인터넷의 답을 이만큼 기다린다(ms). 그 뒤에는 저장해 둔 것이 있으면 그것으로 연다
@@ -25,7 +25,7 @@ function fits(u, t) {
 // 받은 것을 저장한다. 넣지 않았으면 실패로 알린다.
 function keep(c, u, res) {
   if (!res || !res.ok || res.type !== 'basic') return Promise.reject(new Error(u));
-  if (/[.](png|webmanifest)$/.test(u)) return c.put(u, res);
+  if (/[.](png|webmanifest|woff2)$/.test(u)) return c.put(u, res);
   return res.clone().text().then(function (t) { if (!fits(u, t)) throw new Error(u); return c.put(u, res); });
 }
 function fill(c, u) { return fetch(new Request(u, { cache: 'no-cache' })).then(function (res) { return keep(c, u, res); }); }

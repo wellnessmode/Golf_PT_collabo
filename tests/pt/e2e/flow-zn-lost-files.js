@@ -116,7 +116,7 @@ require('./lib').flow('zn-lost-files', '폰이 저장 프로세스를 끈 뒤', 
   eq(await page.evaluate(async () => {
     const Md = window.NG.Media, was = window.MediaRecorder, gum = navigator.mediaDevices.getUserMedia, one = (n) => new Blob([new Uint8Array(n)], { type: 'video/mp4' }); let parts;
     window.MediaRecorder = class { constructor(s, o) { this.mimeType = o.mimeType; this.state = 'inactive'; } static isTypeSupported() { return true; } start() { this.state = 'recording'; } stop() { this.state = 'inactive'; parts.forEach((data) => this.ondataavailable({ data })); this.onstop(); } };
-    navigator.mediaDevices.getUserMedia = async () => new MediaStream(); const shoot = async (l) => { parts = l; await Md.startCam(null); const p = Md.record(); Md.stopRecord(); return p.then((b) => b.size, (e) => e.message); };
+    navigator.mediaDevices.getUserMedia = async () => Object.assign(new MediaStream(), { getVideoTracks: () => [{ readyState: 'live', addEventListener: () => { } }] }); const shoot = async (l) => { parts = l; await Md.startCam(null); const p = Md.record(); Md.stopRecord(); return p.then((b) => b.size, (e) => e.message); };
     const o = [await shoot([one(3000), one(2000)]), await shoot([window.__gone(one(3000)), one(2000)])]; Md.stopCam(); window.MediaRecorder = was; navigator.mediaDevices.getUserMedia = gum; return o;
   }), [5000, '녹화한 영상의 일부가 폰에서 사라졌습니다. 다시 찍어 주세요.'], '온전하면 그대로 쓰고, 조각이 사라졌으면 올리지 않고 다시 찍으라고 한다');
 

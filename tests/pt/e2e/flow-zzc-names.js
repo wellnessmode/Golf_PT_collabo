@@ -31,10 +31,10 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
 
   step('새 판의 안내: 일지를 저절로 확인하는 것과 이름을 기억하는 것');
   await t.wait(() => window.NG.AI.lookV() && window.NG.AI.wordsV(), null, 8000, '서버에 두 길이 있는 것을 안다'); await t.go('#/members'); await t.go('#/home');
-  { const n = await t.text('#news'); ok(/운동 목록에 없는 이름도 앱이 기억합니다/.test(n) && /동의 문구가 6판으로 바뀌었습니다.*이름을 뺀 받아쓴 글과 일지를 30일 동안/.test(n), '첫 화면의 안내', n); await t.shot('0-news'); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await t.page.evaluate(() => window.NG.S.set.newsApp), '2.2.3'); }
+  { const n = await t.text('#news'); ok(/운동 목록에 없는 이름도 앱이 기억합니다/.test(n) && /동의 문구가 6판으로 바뀌었습니다.*이름을 뺀 받아쓴 글과 일지를 30일 동안/.test(n), '첫 화면의 안내', n); await t.shot('0-news'); await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 3000, '안내가 사라짐'); eq(await t.page.evaluate(() => window.NG.S.set.newsApp), '2.3.0'); }
 
   step('5판으로 서명한 회원: 무엇이 바뀌었는지 묻는다. 다음에 받기로 하면 바로 수업을 시작한다');
-  await t.tapStart('m_a'); await t.sheet(/동의 문구가 바뀌었습니다.*6판으로 바뀌었습니다.*이름을 빼고 30일 동안.*새 문구로 동의 받기.*다음에 받고 수업 시작/); await t.shot('1-ask');
+  await t.tapStart('m_a'); await t.sheet(/동의 문구가 바뀌었습니다.*이름을 빼고 30일 동안 저장 서버에 두고, 맞게 적혔는지 확인합니다.*새 문구로 동의 받기.*다음에 받고 수업 시작/); await t.shot('1-ask');
   eq(await t.page.evaluate(() => [!!window.NG.M.live(), window.NG.Rec.isOn()]), [false, false], '고르기 전에는 시작하지 않는다'); await t.sheetAct('startOld').click(); const s1 = await lesson(t);
   await t.until(() => rec1(s1), 9000, '확인 기록이 올라감');
   { const x = rec1(s1); eq([x.r.full, x.r.cs, x.r.ai.st, x.r.tx.length, x.r.tx[0].eng], [0, 5, 'ok', 1, 'microsoft/mai-transcribe-2.5']); ok(!/빅토리|무릎|문가온|"txt"|"entries"/.test(x.t) && x.r.snd.length === 1 && x.r.snd[0].chars > 40, '숫자만: 글도 운동 이름도 회원 이름도 없다', x.t); }
@@ -56,7 +56,7 @@ require('./lib').flow('zzc-names', '일지 확인 기록과 저절로 늘어나�
   step('다른 폰: 운동 추가에서 그 이름이 나온다');
   await boss.page.evaluate(() => window.NG.Look.sync(true)); eq(await boss.page.evaluate(() => [window.NG.L.learned().map((x) => [x.n, x.p]), window.NG.L.learnedFix()]), [[[NAME, '하체']], [[SAID, NAME]]]);
   aiName = NAME; talk = TALK.replace('문가온', '정다솜').replace(/ 어제.*/, ''); await boss.tapStart('m_z'); await boss.wait(() => /^#\/lesson\//.test(location.hash) && window.NG.Rec.isOn(), null, 12000, '묻지 않고 시작(이미 6판)');
-  await boss.act('addEx').click(); await boss.page.fill('#sheet-root [data-inp="exq"]', '빅토리'); eq(await boss.page.evaluate(() => [...document.querySelectorAll('#exlist .row')].map((x) => x.textContent)), ['“빅토리” 직접 추가목록에 없는 운동을 이 이름으로 추가합니다.', NAME + '센터에서 쓰는 이름하체']); await boss.shot('3-find'); await boss.closeSheet();
+  await boss.act('addEx').click(); await boss.page.fill('#sheet-root [data-inp="exq"]', '빅토리'); eq(await boss.page.evaluate(() => [...document.querySelectorAll('#exlist .row')].map((x) => x.textContent)), ['“빅토리” 직접 추가', NAME + '하체']); await boss.shot('3-find'); await boss.closeSheet();
 
   step('그 폰의 수업: 받아쓰기와 AI 정리에 그 이름이 함께 나가고, 똑같이 잘못 들려도 맞는 이름의 제안이 된다');
   const m = up.mai.length, z = await lesson(boss); eq([up.mai[m][0], up.mai[m].length > 300, up.mai[m].some((w) => /회원/.test(w))], [NAME, true, false], '받아쓰기 엔진에 알려 준 말');

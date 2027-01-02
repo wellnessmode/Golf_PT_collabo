@@ -91,10 +91,11 @@
   // 인터넷이 없거나 서버가 받지 못하면 남겨 두었다가 앱을 열 때와 다시 연결될 때 이어서 지운다. 지워졌거나(ok) 이미 없을 때(404)만 뺀다.
   var bin = {}, doing = {}, sweeping = null, sweepMore = false;
   function mediaKeys(s) {
-    var o = {}, keep = s && s.pubKeep && Array.isArray(s.pubKeep.ex) ? s.pubKeep.ex : [];
+    var o = {}, keep = (s && s.pubKeep) || {};
     var add = function (k) { if (typeof k === 'string' && /^ptm\//.test(k)) o[k] = 1; };
-    ((s && s.entries) || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x) add(x.k); }); });
-    keep.forEach(function (r) { if (r && Array.isArray(r[7])) r[7].forEach(function (x) { if (x) add(x[0]); }); });
+    L.boxes(s).forEach(function (e) { e.media.forEach(function (x) { if (x) add(x.k); }); });
+    (Array.isArray(keep.ex) ? keep.ex : []).forEach(function (r) { if (r && Array.isArray(r[7])) r[7].forEach(function (x) { if (x) add(x[0]); }); });
+    (Array.isArray(keep.sh) ? keep.sh : []).forEach(function (x) { if (x) add(x[0]); });
     return Object.keys(o);
   }
   // 아직 쓰는 것은 지우지 않는다(다른 수업에 있는 사진, 백업에서 되살린 회원의 주소)
@@ -203,7 +204,9 @@
     mediaKeys: mediaKeys,
     // 이 수업에서 사진·영상 하나를 뺀다. 다시 고치는 중이면 회원에게 보이고 있는 내용(pubKeep)에서도 뺀다.
     cutMedia: function (s, k) {
-      (s.entries || []).forEach(function (e) { if (e && e.media) e.media = e.media.filter(function (x) { return !x || x.k !== k; }); });
+      L.boxes(s).forEach(function (e) { e.media = e.media.filter(function (x) { return !x || x.k !== k; }); });
+      if (s.pic && !s.pic.media.length) delete s.pic;
+      if (s.pubKeep && Array.isArray(s.pubKeep.sh)) { s.pubKeep.sh = s.pubKeep.sh.filter(function (x) { return !x || x[0] !== k; }); if (!s.pubKeep.sh.length) delete s.pubKeep.sh; }
       ((s.pubKeep && Array.isArray(s.pubKeep.ex) && s.pubKeep.ex) || []).forEach(function (r) {
         if (!r || !Array.isArray(r[7])) return;
         r[7] = r[7].filter(function (x) { return !x || x[0] !== k; });
@@ -214,7 +217,7 @@
     // 이 회원의 사진·영상 가운데 아직 올리지 못한 것
     unsent: function (mid) {
       var o = [];
-      NG.S.sessions.forEach(function (s) { if (s.memberId === mid) (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && !x.up && !x.bad) o.push(x.k); }); }); });
+      NG.S.sessions.forEach(function (s) { if (s.memberId === mid) L.boxes(s).forEach(function (e) { e.media.forEach(function (x) { if (x && x.k && !x.up && !x.bad) o.push(x.k); }); }); });
       return o;
     },
     // 그것을 올리지 않고 버린다(동의 철회). 마침 올라가던 것이 있으면 서버에서도 지운다.
@@ -245,7 +248,7 @@
     },
     trash: trash,
     binned: function (k) { return !!bin[k] && !inUse(k); },   // 지우기로 한 것(아직 못 올렸으면 올리지 않는다)
-    trashLeft: function () { return Object.keys(bin).length; },
+    trashLeft: function (rid) { return rid ? (bin['ptr/' + rid] ? 1 : 0) : Object.keys(bin).length; },   // rid: 그 운동일지 주소만
     // 올리거나 지우려고 기다리는 것의 수(app.js 의 goOn 이 본다). 목록을 아직 읽지 못했으면 있다고 본다.
     waiting: function () { return Object.keys(pending).length + Object.keys(bin).filter(function (k) { return !inUse(k); }).length + (ready ? 0 : 1); },
     sweep: sweep,
@@ -254,5 +257,5 @@
     resume: function () { return tryLoad().then(function () { if (Object.keys(pending).length) return flush(); }); }
   };
   try { g.addEventListener('online', function () { if (DB.frozen || !NG.S.ready) return; Live.resume(); sweep().catch(function () { }); }); } catch (e) { }
-  NG.F = NG.F || {}; NG.F.live = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.live = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

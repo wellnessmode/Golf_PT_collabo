@@ -18,13 +18,17 @@ require('./lib').flow('zzf-dim', '사파리로 하는 수업: 어두운 화면�
   eq(await page.evaluate(() => {   // 서버가 무엇을 할 수 있는지 아직 모를 때 누른 “확인했습니다”: 칸이 그대로 남지 않고, 그 서버를 알게 되면 보지 못한 것만 나온다
     const { AI, S, V } = window.NG, was = S.set.newsApp, f = AI.lookV, n = () => { const d = document.createElement('div'); d.innerHTML = V.newsCard(); return d.querySelectorAll('li').length; }, r = [];
     S.set.newsApp = '2.2.0'; AI.lookV = () => 0; r.push(n()); S.set.newsApp = V.newsAppVer(); r.push(n()); AI.lookV = () => 1; r.push(n()); S.set.newsApp = V.newsAppVer(); r.push(n(), S.set.newsApp); AI.lookV = f; S.set.newsApp = was; return r;
-  }), [9, 0, 2, 0, '2.2.3'], '본 것만 본 것으로 적는다');
+  }), [14, 0, 2, 0, '2.3.0'], '본 것만 본 것으로 적는다');
+  eq(await page.evaluate(() => {   // 앞 버전의 안내를 본 폰: 이번 것만 펴서 보이고 접은 칸은 없다. 대표 계정에는 회원 삭제가 한 줄 더 있다. 2.2.3 에서 서버를 모른 채 누른 폰(2.2.1+)에는 못 본 두 줄이 접혀 있다
+    const { AI, S, V, Auth } = window.NG, was = S.set.newsApp, f = AI.lookV, ad = Auth.isAdmin, r = [], n = (v, a) => { const d = document.createElement('div'); S.set.newsApp = v; Auth.isAdmin = () => a; d.innerHTML = V.newsCard(); return [d.querySelectorAll('#news > ol > li').length, d.querySelectorAll('.folds li').length, /회원 삭제/.test(d.textContent)]; };
+    AI.lookV = () => 1; r.push(n('2.2.3', false), n('2.2.3', true), n('2.2.1+', false), n('2.3.0-', false)); AI.lookV = f; Auth.isAdmin = ad; S.set.newsApp = was; return r;
+  }), [[5, 0, false], [6, 0, true], [5, 2, false], [2, 0, false]], '이번에 달라진 것만 펴서 보인다');
   await t.act('newsOk').click(); await t.wait(() => !document.querySelector('#news'), null, 4000, '달라진 점을 닫음'); await t.act('alertLater').click(); eq(await t.text('#alert-home'), '', '닫으면 사라진다');
   await t.go('#/settings'); const st = await t.text('#alert-card'); ok(/꺼짐/.test(st) && /아래 순서대로 한 번만 켜 두세요/.test(st) && (await page.evaluate(() => document.querySelectorAll('#alert-card [data-act]').length)) === 0, '설정에는 순서가 그대로 있다', st); await t.shot('2-settings-off');
 
   step('수업: 화면을 어둡게');
   const sid = await t.startLesson('m_a'), dim = () => page.evaluate(() => { const d = document.querySelector('#dim'); return d ? { ask: d.classList.contains('ask'), t: d.textContent.replace(/\s+/g, ' ').trim(), lock: document.body.classList.contains('dimmed') } : null; });
-  ok(/화면 어둡게화면을 끄면 녹음이 끊길 수 있습니다\. 끄는 대신 이 버튼을 누르세요\./.test(await t.text('#recbar')), '녹음 줄의 단추', await t.text('#recbar')); eq(await t.text('#alert-bar'), '녹음이 멈추면 알림 받기', '켜 둔 앱이 없으면 켜는 길을 보인다'); await t.shot('3-lesson');
+  ok(/화면을 끄면 녹음이 끊길 수 있습니다\.화면 어둡게/.test(await t.text('#recbar')), '녹음 줄의 단추', await t.text('#recbar')); eq(await t.text('#alert-bar'), '녹음이 멈추면 알림 받기', '켜 둔 앱이 없으면 켜는 길을 보인다'); await t.shot('3-lesson');
   const under = await page.evaluate(() => { const b = document.querySelector('[data-act="endLesson"]').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; });
   await t.act('dimOn').click(); let d = await dim(); ok(d && d.ask && d.lock && /녹음 중/.test(d.t) && /남은 시간 \d+:\d\d/.test(d.t) && /화면을 끄지 말고 이대로 두세요/.test(d.t), '까맣게 덮고 녹음 중이라고 말한다', d); await page.screenshot({ path: t.out + '/4-dim-ask.png' });
   eq(await page.evaluate(() => { const r = document.querySelector('#dim').getBoundingClientRect(); return [r.x, r.y, r.width >= innerWidth, r.height >= innerHeight, getComputedStyle(document.querySelector('#dim')).backgroundColor]; }), [0, 0, true, true, 'rgb(0, 0, 0)'], '화면 전체가 까맣다');
@@ -43,8 +47,15 @@ require('./lib').flow('zzf-dim', '사파리로 하는 수업: 어두운 화면�
   await page.evaluate(() => { window.NG.S.set.beep = false; window.NG._t.recAlert('changed'); window.NG.S.set.beep = true; }); eq([await dim(), /녹음 입력이 바뀌었습니다/.test(await t.text('#toast-root'))], [null, true], '마이크가 바뀌면 걷힌다'); await t.act('dimOn').click(); await page.evaluate(() => { window.NG._t.recAlert('extmic'); }); ok(await dim(), '좋은 소식으로는 걷히지 않는다');
   await page.evaluate(() => { window.__bad = window.NG.storeBad; window.NG.storeBad = () => true; window.NG.DB.onWrite(true); }); await t.wait(() => !document.querySelector('#dim'), null, 6000, '폰에 저장하지 못하면 걷힌다'); await t.act('dimOn').click(); ok(/저장하지 못하고 있습니다/.test((await dim()).t), '다시 덮어도 말한다', await dim());
   await page.evaluate(() => { window.NG.storeBad = window.__bad; window.NG.DB.onWrite(false); }); await t.wait(() => /녹음 중/.test(document.querySelector('#dim-s').textContent), null, 3000, '저장되면 다시 녹음 중');
-  await page.evaluate(() => window.__call(true)); await t.wait(() => !document.querySelector('#dim'), null, 25000, '눌러야 이어지는 때는 걷혀서 녹음 줄이 보인다'); ok(/녹음 멈춤|눌러/.test(await t.text('#recbar')), '녹음 줄이 할 일을 말한다', await t.text('#recbar'));
+  await page.evaluate(() => window.__call(true)); await t.wait(() => !document.querySelector('#dim'), null, 25000, '눌러야 이어지는 때는 걷혀서 녹음 줄이 보인다'); ok(/녹음이 멈췄습니다.*눌러서 이어가기/.test(await t.text('#recbar')), '녹음 줄이 할 일을 말한다', await t.text('#recbar'));
+
+  step('녹음이 멈춘 동안에만 수업 화면 전체가 주황이다');
+  const orange = () => page.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor, document.querySelector('meta[name="theme-color"]').content]), ON = ['rgb(255, 107, 0)', 'rgb(255, 107, 0)', '#ff6b00'], OFF = ['rgb(10, 10, 11)', 'rgb(10, 10, 11)', '#0a0a0b'];
+  eq(await orange(), ON, '멈췄다'); await t.shot('7-halt');
+  eq(await page.evaluate(() => { const b = document.querySelector('#recbar [data-act="recHeal"]').getBoundingClientRect(), f = document.querySelector('.foot').getBoundingClientRect(); return [b.top > 0 && b.bottom <= f.top, b.height >= 56]; }), [true, true], '누를 단추가 첫 화면에 크게 있다');
+  await t.go('#/settings'); eq(await orange(), OFF, '다른 화면으로 가면 남지 않는다'); await t.go(here); eq(await orange(), ON, '수업 화면으로 돌아오면 다시 주황이다');
   await page.evaluate(() => window.__call(false)); await t.wait(() => !window.NG.Rec.needTap(), null, 40000, '전화를 끊고 이어짐');
+  await t.wait(() => !document.body.classList.contains('halted'), null, 1500, '이어지면 1초 안에 평소 모습'); eq(await orange(), OFF); ok(/녹음 중/.test(await t.text('#recbar .rec-badge')), '다시 녹음 중');
 
   step('알림을 켜 둔 앱이 생겼다: 꺼진 화면에서도 신호를 보낸다');
   t.script.far = 1; await page.evaluate(() => { window.__hide(true); window.__hide(false); }); await t.wait(() => /켜짐/.test(document.querySelector('#alert-bar').textContent), null, 5000, '켜진 것을 안다');

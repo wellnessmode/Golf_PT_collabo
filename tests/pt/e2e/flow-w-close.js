@@ -40,7 +40,7 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
 
   step('처음 열었을 때: 달라진 점에 새 동의서 이야기까지 있다');
   await t.wait(() => { const n = document.querySelector('#news'); return n && /새 동의서에 서명한 회원부터/.test(n.textContent); }, null, 8000, '새 동의서 줄(화면을 옮기지 않아도)');
-  eq([await page.locator('#news li').count(), /“횟수 고치기”에서 바로잡으세요/.test(await t.text('#news')), /“만료회원” 폴더로 들어가고/.test(await t.text('#news'))], [13, true, true], '열세 줄'); await t.shot('news');
+  eq([await page.locator('#news li').count(), /“횟수 고치기”에서 바로잡으세요/.test(await t.text('#news')), /“만료회원” 폴더로 들어가고/.test(await t.text('#news'))], [18, true, true], '열여덟 줄'); await t.shot('news');
 
   step('확정 창은 추가하면 회원에게 나갈 글까지 보여 준다');
   await open('add'); ok(!/레그 프레스를 60kg|발을 높게|발 위치를/.test(await seen()), '검토 화면에는 아직 그 운동의 글이 없다');
@@ -109,7 +109,7 @@ require('./lib').flow('w-close', '동의 뒤 바로 시작 · 확정 창의 글 
   step('카메라 허용을 묻는 사이에 닫으면 늦게 켜진 카메라를 바로 끈다');
   eq(await page.evaluate(async () => {
     const md = navigator.mediaDevices, real = md.getUserMedia, off = []; let give;
-    const cam = (n) => ({ getTracks: () => [{ stop: () => { off.push(n); } }] });
+    const cam = (n) => ({ getTracks: () => [{ stop: () => { off.push(n); } }], getVideoTracks: () => [{ readyState: 'live', addEventListener: () => { } }] });
     Object.defineProperty(md, 'getUserMedia', { configurable: true, value: () => new Promise((r) => { give = r; }) });
     const Md = window.NG.Media, a = Md.startCam(null); Md.stopCam(); give(cam('닫음')); const r1 = await a;
     const b = Md.startCam(null), g1 = give, c = Md.startCam(null), g2 = give; g2(cam('둘째')); const r3 = await c; g1(cam('첫째')); const r2 = await b;

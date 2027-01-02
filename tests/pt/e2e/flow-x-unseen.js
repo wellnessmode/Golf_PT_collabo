@@ -46,7 +46,7 @@ require('./lib').flow('x-unseen', '보이지 않은 것은 나가지 않는다 �
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250); };
   const fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
   const toast = () => t.text('#toast-root'), st = async (sid) => (await t.s(sid)).status;
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/')));
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/')));
   const box = (sid, name, f) => page.locator('#entries [data-inp="' + f + '"][data-e="' + sid + '_' + name + '"]');
   // 새 정리가 끝난 순간(organize 끝과 같은 차례): 결과를 넣고 저장하고 화면을 맞춘다
   const land = (sid, r) => page.evaluate((a) => { const N = window.NG, s = N.M.session(a.sid); N._t.applyAi(s, Object.assign({ quality: 'good', exercises: [] }, a.r)); N._t.prunePlan(s); N._t.rulePlan(s); N.M.putSession(s); N._t.refreshReview(s); }, { sid, r });
@@ -74,7 +74,7 @@ require('./lib').flow('x-unseen', '보이지 않은 것은 나가지 않는다 �
   await open('focus'); while (await page.locator('#plan-edit [data-act="pdel"]').count()) { await page.locator('#plan-edit [data-act="pdel"]').first().click(); await t.sleep(350); }
   await page.fill('#plan-edit [data-inp="pfocus"]', '어깨 풀고 등 운동'); await fin();
   { const p = await t.payload('focus'); eq(await mine('focus'), ['done', null, '어깨 풀고 등 운동', []], '적은 초점은 앱에만 남는다');
-    const rp = await t.openReport(Object.assign({}, p, { np: { f: '어깨 풀고 등 운동', it: [['시티드 로우', '25kg × 12회 × 3세트', '']] } })), tx = await t.text('#rp', rp); ok(/오늘 한 운동/.test(tx) && !/다음 수업 계획|어깨 풀고|시티드 로우/.test(tx), '예전에 보낸 리포트를 열어도 계획이 보이지 않는다', tx.slice(-200)); await rp.close(); }
+    const rp = await t.openReport(Object.assign({}, p, { np: { f: '어깨 풀고 등 운동', it: [['시티드 로우', '25kg × 12회 × 3세트', '']] } })), tx = await t.text('#rp', rp); ok(/운동 [0-9]+개/.test(tx) && !/다음 수업 계획|어깨 풀고|시티드 로우/.test(tx), '예전에 보낸 리포트를 열어도 계획이 보이지 않는다', tx.slice(-200)); await rp.close(); }
 
   step('자세 포인트와 피드백: 카드에 모두 보이고, 지우면 어디로도 돌아오지 않는다');
   await open('fb'); { const c = await page.locator('#entries .need-fb').first().innerText(); ok(c.indexOf(CUE) >= 0 && c.indexOf('숨을 참지 않기') >= 0, '펼치지 않은 카드에 자세 포인트가 보인다', c); }

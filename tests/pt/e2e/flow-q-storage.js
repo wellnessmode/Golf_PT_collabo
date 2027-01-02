@@ -30,7 +30,7 @@ require('./lib').flow('q-storage', '저장 실패와 되살리기', { mode: 'scr
   await t.wait(() => document.getElementById('store-bad'), null, 6000, '저장 못 함 줄');
   for (const h of ['#/review/s_c', '#/member/m_p', '#/home', '#/members', '#/settings']) { await t.go(h); await page.evaluate(() => window.scrollTo(0, 600)); await t.sleep(80); eq(await line(), { t: TXT, over: false, top: 0 }, h + ' 에서 맨 위에 보이고 머리줄을 가리지 않는다'); }
   await t.shot('line'); await t.go('#/member/m_q'); await t.act('csOff').click(); await t.sheet(/./);
-  ok(await page.evaluate(() => { const e = document.getElementById('store-bad').getBoundingClientRect(); return document.elementFromPoint(e.left + 30, e.top + e.height / 2).id === 'store-bad'; }), '창이 열려 있어도 보인다'); await t.shot('line-sheet'); await t.closeSheet();
+  ok(await page.evaluate(() => { const e = document.getElementById('store-bad').getBoundingClientRect(); return !!document.elementFromPoint(e.left + 30, e.top + e.height / 2).closest('#store-bad'); }), '창이 열려 있어도 보인다'); await t.shot('line-sheet'); await t.closeSheet();
   await dead('full'); await page.evaluate(() => { window.NG.M.putMember(window.NG.M.member('m_p')); }); await t.wait((s) => (document.getElementById('store-bad') || {}).textContent === s, TXT + ' 저장 공간을 비워 주세요.', 8000, '저장 공간 안내');
   const blobKey = PH('late'); await page.evaluate((k) => { const s = window.NG.M.session('s_b'); s.entries[0].media.push({ k, t: 'p', at: Date.now() }); window.NG.M.putSession(s); window.NG.Media.enqueue(k, new Blob(['abc'], { type: 'image/jpeg' })).catch(() => { }); }, blobKey);
   await t.sleep(500); eq([await use('s_c'), (await t.db('kv')).some((r) => r.key === 'mq:' + blobKey), ups], [0, false, []], '차감도 사진도 아직 폰에 없다. 이름을 적어 두지 못한 사진은 올리지 않는다: 앱이 닫히면 서버에서 찾아 지울 수 없다');

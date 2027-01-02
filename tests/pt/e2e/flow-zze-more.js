@@ -24,12 +24,12 @@ require('./lib').flow('zze-more', '다시 정리해도 운동과 세트가 말�
   await t.go('#/review/h1'); await org('h1', [L1]); eq(await said('h1'), ['런지? 10,10']); await t.answer('런지', 'aiOk'); await t.sleep(500);
   await org('h1', [L1, L2]); eq(await said('h1'), ['런지 10,10 +15'], '더하지 않고 묻는다'); eq(await say.count(), 1);
   { const x = (await say.textContent()).replace(/\s+/g, ' '); ok(/녹음의 다른 부분에서 한 번 더 나왔습니다/.test(x) && /기록 ?10회 × 2세트/.test(x) && /더하면 ?10회 × 2세트 · 15회|더하면 ?10, 10, 15회|더하면/.test(x) && x.indexOf(LG2) >= 0 && /세트 더하기/.test(x) && /기록 그대로 두기/.test(x), '카드의 물음', x); }
-  ok(/녹음에서 한 번 더 나온 운동 1개가 있습니다\. 아래 “오늘 한 운동”에서 세트를 더할지 골라 주세요/.test(await t.text('#ai-card')), 'AI 정리 카드의 안내', (await t.text('#ai-card')).slice(0, 500)); await say.scrollIntoViewIfNeeded(); await t.shot('1-more');
+  ok(/숫자를 고를 운동 1개/.test(await t.text('#undone')), '운동 목록 위의 안내', await t.text('#undone')); await say.scrollIntoViewIfNeeded(); await t.shot('1-more');
 
   step('답하지 않은 물음은 다음 정리에 그 대목이 나오지 않아도 이어진다. 그 대목을 다른 운동으로 읽었으면 그 운동에서 묻는다');
   await org('h1', [L1]); eq(await said('h1'), ['런지 10,10 +15']); await org('h1', [L1, row('사이드 런지', '런지', LG2, 3, 15)]); eq(await said('h1'), ['런지 10,10', '사이드 런지? 15']); await org('h1', [L1, L2]);
   eq(await said('h1'), ['런지 10,10 +15', '(사이드 런지 15)'], '다시 런지로 읽으면 런지에서 묻고, 앞의 이름은 확인이 필요한 항목에 남는다');
-  { const x = await t.text('#ai-card'); ok(/같은 대목이 런지 카드에도 있습니다\. 한 번 한 것이면 맞는 쪽만 남겨 주세요/.test(x), '한 대목이 두 이름으로 남은 것을 알린다', x.slice(0, 700)); } await t.shot('2-same');
+  { const x = await t.text('#ai-card'); ok(/같은 대목이 런지 카드에도 있습니다\. 한 번 했으면 하나만 남기세요/.test(x), '한 대목이 두 이름으로 남은 것을 알린다', x.slice(0, 700)); } await t.shot('2-same');
   await page.evaluate(() => { const e = window.NG.M.session('h1').entries[0]; e.did = false; e.sets.forEach((x) => { x.done = false; }); }); await t.go('#/'); await t.go('#/review/h1'); ok(!/같은 대목이 런지 카드에도/.test(await t.text('#ai-card')), '그 카드의 완료를 모두 풀었으면 겹친 것이 아니다');
 
   step('기록 그대로 두기: 같은 대목은 다시 묻지 않는다');
@@ -63,7 +63,7 @@ require('./lib').flow('zze-more', '다시 정리해도 운동과 세트가 말�
   step('한 대목이 두 이름으로 남은 채 확정을 누르면: 어느 카드인지 적고, 추가해도 바로 확정하지 않는다');
   await t.go('#/'); await t.go('#/review/h7'); await org('h7', [L1]); await t.answer('런지', 'aiOk'); await t.sleep(500); await org('h7', [L1, row('사이드 런지', '런지', LG2, 3, 15)]); await t.answer('사이드 런지', 'aiOk'); await t.sleep(500);
   await org('h7', [L1, row('사이드 런지', '런지', LG2, 3, 15), row('프론트 런지', '런지', LG2, 3, 15, { conf: 'low' })]); { const l = await said('h7'); eq(l, ['런지 10,10', '사이드 런지 15', '(프론트 런지 15)']); }
-  await t.act('finalize').click(); await t.sleep(600); { const x = (await t.text('#sheet-root')).replace(/\s+/g, ' '); ok(/같은 대목이 사이드 런지 카드에도 있습니다/.test(x) && /다른 카드와 겹칠 수 있는 운동은 추가해도 바로 확정하지 않고 하나씩 다시 묻습니다/.test(x), '묻는 창', x.slice(0, 700)); }
+  await t.act('finalize').click(); await t.sleep(600); { const x = (await t.text('#sheet-root')).replace(/\s+/g, ' '); ok(/같은 대목이 사이드 런지 카드에도 있습니다/.test(x) && /주황 글이 있는 운동은 추가해도 하나씩 다시 묻습니다/.test(x), '묻는 창', x.slice(0, 700)); }
   await sheetAct('finSusAdd').click(); await t.sleep(700); eq([(await t.s('h7')).status, (await said('h7')).filter((x) => /프론트/.test(x))], ['draft', ['프론트 런지? 15']]); { const x = (await t.text('#sheet-root')).replace(/\s+/g, ' '); ok(/다른 카드와 겹칠 수 있는 운동 1개는 카드에서 보고 맞음을 눌러 주세요/.test(x), '이어 묻는 창', x.slice(0, 700)); eq(await btns(), ['돌아가서 확인*', '확인 안 한 운동은 빼고 확정'], '한꺼번에 확정하는 단추는 없다'); }
   await t.sleep(500); await sheetAct('needBack').click(); await t.sleep(600); { const x = await t.text('#entries .ex.need'); ok(/프론트 런지/.test(x) && /같은 운동일 수 있습니다|같은 대목이/.test(x), '카드에도 어느 카드와 겹치는지 적는다', x.slice(0, 500)); }
   const all = async (f) => { await page.evaluate(f, SQ); await t.go('#/'); await t.go('#/review/h7'); await clear(); await page.evaluate(() => window.NG.A.aiOkAll()); await t.sleep(400); return said('h7'); };
@@ -83,7 +83,7 @@ require('./lib').flow('zze-more', '다시 정리해도 운동과 세트가 말�
   await t.go('#/'); await t.go('#/review/h8'); await org('h8', [L1, S1]); await t.answer('런지', 'aiOk'); await t.sleep(500); await t.answer('스쿼트', 'aiOk'); await t.sleep(500);
   const RC = '스쿼트는 열두 개씩 세 세트 했습니다'; await page.evaluate((x) => { window.NG.M.session('h8').recap = { t: x + '.', at: Date.now(), h: [] }; }, RC); const R0 = row('스쿼트', '스쿼트', RC, 0, [12, 12, 12]);
   await org('h8', [L1, L2, R0, S2]); const W8 = ['런지 10,10 +15', '스쿼트 10 =12,12,12 +20']; eq(await said('h8'), W8, '말한 숫자와 한 번 더 나온 세트를 따로 묻는다'); await org('h8', [L1, L2, R0, S2]); eq([await said('h8'), await say.count()], [W8, 3], '답하지 않고 다시 정리해도 같다');
-  { const x = await t.text('#ai-card'); ok(/숫자와 기록이 다른 운동 1개가 있습니다/.test(x) && /한 번 더 나온 운동 2개가 있습니다/.test(x), 'AI 정리 카드의 안내', x.slice(0, 700)); } await t.shot('4-two');
+  ok(/숫자를 고를 운동 2개/.test(await t.text('#undone')), '운동 목록 위의 안내', await t.text('#undone')); await t.shot('4-two');
   await t.act('finalize').click(); await t.sheet(/말로 정리한 숫자와 기록이 다른 운동 1개가 있습니다/); eq(await btns(), ['말한 대로 바꾸고 확정*', '기록 그대로 확정', '돌아가서 확인']); { const x = (await t.text('#sheet-root')).replace(/\s+/g, ' '); ok(/말한 숫자: 12회 × 3세트/.test(x) && !/더하면:/.test(x), '말한 숫자부터', x.slice(0, 700)); }
   await t.sleep(500); await sheetAct('finSayUse').click(); await t.sheet(/녹음에서 한 번 더 나온 운동 2개가 있습니다/); eq(await btns(), ['기록 그대로 확정*', '세트를 더하고 확정', '돌아가서 확인']); { const x = (await t.text('#sheet-root')).replace(/\s+/g, ' '); ok(/더하면: 10회, 10회, 15회/.test(x) && /기록: 12회 × 3세트 ?더하면: 12회, 12회, 12회, 20회/.test(x), '그다음에 세트', x.slice(0, 700)); }
   await t.sleep(500); await sheetAct('finAgainBack').click(); await t.sleep(500); eq([(await t.s('h8')).status, await said('h8')], ['draft', ['런지 10,10 +15', '스쿼트 12,12,12 +20']], '고친 숫자는 남고, 답하지 않은 것도 남는다'); await org('h8', [L1, L2, R0, S1]); eq(await said('h8'), ['런지 10,10 +15', '스쿼트 12,12,12 +20'], '처음 녹음에서 들은 자리를 한 번 더 한 것으로 묻지 않는다');

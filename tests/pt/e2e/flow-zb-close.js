@@ -35,7 +35,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   const tap = async (a) => { await page.locator('#sheet-root [data-act="' + a + '"]').last().click(); await t.sleep(300); }, toast = () => t.text('#toast-root');
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250); }, fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
   const st = async (sid) => (await t.s(sid)).status, np = async (sid) => page.evaluate(([id, sent]) => sent ? ['회원에게 나감'] : ((window.NG.M.session(id).next || {}).items || []).map((x) => x.name + ' ' + window.NG.L.planItemText(x)), [sid, (await t.payload(sid)).np]);
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/'))), line = () => t.text('#plan-edit .plan-st');
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/'))), line = () => t.text('#plan-edit .plan-st');
   const field = (f) => page.inputValue('#app [data-inp="sfield"][data-f="' + f + '"]');
   // 창이 뜨는 대로 고르며 확정될 때까지 간다. 지나온 창의 제목을 돌려준다
   const through = async (sid, picks) => { const l = []; for (let i = 0; i < 8 && await st(sid) === 'draft'; i++) { const a = await page.evaluate((p) => p.find((x) => document.querySelector('#sheet-root [data-act="' + x + '"]')), picks); if (!a) break; l.push(await t.sheetTitle()); await t.sleep(200); await tap(a); } return l; };
@@ -43,7 +43,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   step('AI 계획의 운동을 모두 빼도 확정 창은 한 번만 뜨고, 화면의 계획이 바로 바뀐다');
   await open('drop'); eq(await plan(), ['랫풀다운/3/12/32.5'], '(AI 계획)'); await page.locator('#ai-card [data-act="susDrop"]').first().click(); await t.sleep(300); eq(await plan(), ['스쿼트/3/12/25'], '확인이 필요한 항목에서 지우면 계획에서도 바로 빠진다');
   await fin(); eq([await through('drop', ['finLateOk']), await st('drop'), await np('drop')], [[], 'done', ['스쿼트 25kg × 12회 × 3세트']], '보인 계획이 창 없이 나간다');
-  await open('dropone'); await page.locator('#ai-card [data-act="susDrop"]').first().click(); await t.sleep(300); eq([await plan(), /직접 고친 오늘 잘한 점에 랫풀다운 이야기가 남아 있습니다/.test(await toast())], [['스쿼트/3/12/22'], true], '일부만 빠져도 바로 보이고, 직접 쓴 글에 남은 이야기는 알려 준다');
+  await open('dropone'); await page.locator('#ai-card [data-act="susDrop"]').first().click(); await t.sleep(300); eq([await plan(), /직접 고친 잘한 점에 랫풀다운 이야기가 남아 있습니다/.test(await toast())], [['스쿼트/3/12/22'], true], '일부만 빠져도 바로 보이고, 직접 쓴 글에 남은 이야기는 알려 준다');
   await open('noagain'); t.script.plan = [{ json: D.PLAN, delay: 2500 }]; await t.act('planAi').click(); await t.sleep(300); await t.answer('랫풀다운', 'aiNo'); await t.sleep(300); eq(await plan(), ['스쿼트/3/12/25'], '계획을 다시 짜는 동안에도 뺀 운동은 바로 빠진다');
   await fin(); eq([await through('noagain', ['finNoPlan', 'finLateOk']), await st('noagain'), await np('noagain')], [['다음 수업 계획을 아직 만드는 중입니다'], 'done', ['스쿼트 25kg × 12회 × 3세트']], '지금 확정을 누르면 보인 계획이 나간다');
   await open('window'); t.script.plan = [{ json: D.PLAN, delay: 2500 }]; await t.act('planAi').click(); await t.sleep(300); await fin();
@@ -60,7 +60,7 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   // 확정 창에서 빼고 확정을 고를 때: 화면에는 AI가 쓴 문장이 있었으므로, 대신 나갈 글을 창에서 미리 보여 준다
   const less = () => page.evaluate(() => { const l = document.querySelector('#sheet-root #gate-less'); return l ? l.previousElementSibling.textContent + ' / ' + l.textContent.replace(/\s+/g, ' ').trim() : ''; });
   await open('state2'); eq(await field('cond'), '랫풀다운을 할 때 어깨가 뻐근하다고 했습니다.', '(화면의 회원 상태)'); await fin(); await t.sheet(/운동 1개를 아직 확인하지 않았습니다/);
-  eq(await less(), '빼고 확정하면 회원 상태는 이렇게 나갑니다. / 회원 상태컨디션 보통. 오른쪽 어깨 뻐근함', '창에서 미리 보여 준다'); await tap('finDrop'); eq([await st('state2'), (await t.payload('state2')).cd], ['done', '컨디션 보통. 오른쪽 어깨 뻐근함'], '보여 준 대로 나간다');
+  eq(await less(), '빼고 확정하면 몸 상태는 이렇게 나갑니다. / 몸 상태컨디션 보통. 오른쪽 어깨 뻐근함', '창에서 미리 보여 준다'); await tap('finDrop'); eq([await st('state2'), (await t.payload('state2')).cd], ['done', '컨디션 보통. 오른쪽 어깨 뻐근함'], '보여 준 대로 나간다');
   await open('state3'); await fin(); await t.sheet(/운동 1개를 아직 확인하지 않았습니다/); eq(await less(), '', '빼도 회원 상태가 그대로이면 따로 적지 않는다'); await tap('finDrop'); eq((await t.payload('state3')).cd, '컨디션이 좋았습니다.', '(그대로 나간다)');
   await open('num'); await page.locator('#entries [data-inp="setw"]').first().fill('30'); await page.evaluate(() => document.activeElement.blur()); await t.sleep(300); eq(await field('cond'), '컨디션 보통.', '숫자를 고쳐 문장이 빠져도 칸에 바로 보인다'); await fin(); eq((await t.payload('num')).cd, '컨디션 보통.', '나간 회원 상태');
 
@@ -82,8 +82,8 @@ require('./lib').flow('zb-close', '확정 창은 되풀이되지 않는다 · �
   await open('fixnow'); t.script.plan = [{ json: NEW2, delay: 1500 }]; await t.act('planAi').click(); await t.waitPlan('fixnow'); await t.sleep(300); eq(await notes(), [UP, '코어'], '숫자를 고치지 않았으면 메모를 건드리지 않는다');
 
   step('계획 칸은 지금 상태를 바르게 말한다');
-  t.okNet.push(['/claude', 500]); await open('fail'); t.script.plan = [{ status: 500, body: { error: 'mock' } }]; await t.act('planAi').click(); await t.waitPlan('fail'); await t.sleep(300); ok(/앞서 만든 계획을 그대로 둡니다/.test(await line()) && !/규칙 초안/.test(await line()), 'AI로 다시 짜기가 실패하면 앞의 AI 계획이 남아 있다고 한다', await line());
-  await open('load'); t.script.plan = [{ json: D.PLAN, delay: 3000 }]; await t.act('planAi').click(); await t.sleep(700); ok(/짜는 중/.test(await line()), '(만드는 중)'); t.okNet.push(['/claude', 'net']); await page.reload(); await page.waitForSelector('#plan-edit');
+  t.okNet.push(['/claude', 500]); await open('fail'); t.script.plan = [{ status: 500, body: { error: 'mock' } }]; await t.act('planAi').click(); await t.waitPlan('fail'); await t.sleep(300); ok(/앞서 만든 계획을 그대로 둡니다/.test(await line()) && !/앱이 만든 초안/.test(await line()), 'AI로 다시 짜기가 실패하면 앞의 AI 계획이 남아 있다고 한다', await line());
+  await open('load'); t.script.plan = [{ json: D.PLAN, delay: 3000 }]; await t.act('planAi').click(); await t.sleep(700); ok(/짜는 중/.test(await line()), '(만드는 중)'); t.okNet.push(['/claude', 'net']); await page.reload(); await page.waitForSelector('#entries .ex'); await t.folds(true); await page.waitForSelector('#plan-edit');
   await t.wait(() => { const s = window.NG.M.session('load'); return s.planState === 'ok' && !window.NG.ui.planBusy.load; }, null, 9000, '새로 고친 뒤 계획을 이어서 만든다'); await t.sleep(300);
   eq([/짜는 중/.test(await line()), await t.act('planAi').count()], [false, 1], '만드는 중에 새로 고치면 이어서 다시 만들고, 다 만들면 만드는 중이라고 하지 않는다', await line());
 });

@@ -66,7 +66,7 @@
   function num(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v === true ? 1 : undefined; }
   var NUMS = ['startAt', 'endAt', 'planMin', 'doneAt', 'sttOk', 'sttEmpty', 'emptyRun', 'sttBad', 'sttLost', 'sttCut', 'sttDead', 'gapMs', 'recIssue', 'recCut', 'recMore', 'autoExt', 'micFell', 'aiTry', 'aiAt', 'aiTx', 'aiLate', 'txLate'];
   // 녹음 중에 생긴 일 [수업 시작부터 몇 초, 종류, 값]. 값은 숫자이거나 정해 둔 말뿐이다: 마이크의 이름 같은 글은 올리지 않는다. 녹음이 끊긴 까닭을 찾는 데 쓴다
-  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'seek', 'wd', 'stop', 'gone'];
+  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'seek', 'wd', 'stop', 'gone', 'cam', 'camoff'];
   function evs(s) {
     return (Array.isArray(s.recLog) ? s.recLog : []).filter(function (x) { return x && EVS.indexOf(x.k) >= 0 && x.t > 0; }).slice(-80).map(function (x) {
       var v = String(x.v || ''), o = [Math.round((x.t - s.startAt) / 1000), x.k];
@@ -85,6 +85,11 @@
     if (!v || typeof v !== 'object') return v;
     var o = {}; Object.keys(v).forEach(function (k) { o[k] = well(v[k]); }); return o;
   }
+  // 연결한 인바디 PC 의 상태: 지점, 지난 기록의 수, 읽지 못한 까닭과 그 자료 표의 모양(표와 칸의 이름. 사람의 이름·번호·값은 들어 있지 않다: agent/inbody 의 dbShape)
+  function ibs() {
+    var l = NG.IB ? NG.IB.codes() : []; if (!l.length) return undefined;
+    return l.slice(0, 3).map(function (c) { var p = c.past || {}; return { b: c.branch, n: p.n, why: c.err ? 'err' : c.old ? 'prog' : p.why || undefined, t: p.why === 'shape' ? String(p.t || '').slice(0, 6000) : undefined }; });
+  }
   // 수업 하나 → 올릴 내용. full = 글과 일지까지(6판 동의서에 서명한 뒤의 수업)
   function record(s, slim) {
     var m = M.member(s.memberId), full = !slim && M.lookOk(m, s), a = s.ai2 || null, tx = s.tx || [], n = {}, o;
@@ -97,7 +102,8 @@
       tx: tx.map(function (x) { return { q: x.q, at: num(x.at), dur: num(x.dur), eng: x.eng || '', len: String(x.t || '').length }; }),
       ai: { st: s.aiState || '', err: s.aiErr ? String(s.aiErr).slice(0, 200) : undefined, model: a ? a.model : undefined, mode: a ? a.mode : undefined, q: a ? a.q : undefined, at: a ? num(a.at) : undefined, ex: (s.entries || []).filter(function (e) { return e && e.src === 'ai'; }).length, sus: a ? (a.suspects || []).length : undefined },
       recap: s.recap ? { len: String(s.recap.t || '').length } : undefined,
-      mid: NG.Mid ? NG.Mid.count(s) : undefined   // 수업 중간 정리: 물은 횟수, 받지 못한 횟수, 쓴 토큰
+      mid: NG.Mid ? NG.Mid.count(s) : undefined,   // 수업 중간 정리: 물은 횟수, 받지 못한 횟수, 쓴 토큰
+      ib: ibs()
     };
     if (!full) return M.hideAll(m, U.clone(o));
     // 건강 내용 기록에 동의하지 않은 회원이면 손으로 적은 건강 메모는 뺀다(AI에 보낼 때와 같다). 나머지 글은 끝에서 문장마다 본다
@@ -239,5 +245,5 @@
     _t: { st: function () { return st; }, micKind: micKind, pend: pend, words: words }
   };
   try { g.addEventListener('online', function () { if (S.ready && !M.live() && (st.del.length || fails)) sync(); }); } catch (e) { }
-  NG.F = NG.F || {}; NG.F.look = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.look = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

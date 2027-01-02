@@ -177,7 +177,7 @@ const get = (l) => { T.set(l); return IB.apply(); };
     const x = (o) => bare('x', '김회원', Object.assign({ phone: P1 }, o)), recs = () => [old('r1', 'x'), old('r2', 'x', { date: '2026-12-05' }), old('r3', 'b')];
     world({ members: [x(), mem('a', '김회원', { memo: '무릎' }), mem('b', '이회원')], inbody: recs() }); let a = M.member('a');
     eq([ids(), of('a'), of('b'), a.memo, a.phone, by('a'), IB.went('x')], [['a', 'b'], ['bbbbr1', 'bbbbr2'], ['bbbbr3'], '무릎', '', ['n 김회원 1111 2'], 'a'], '이름이 같은 회원에게 합친다');
-    eq([IB.again(), of('a').length], [{ made: 0, named: [], joined: [], parted: [], added: 0 }, 2], '다시 돌려도 그대로다');
+    eq([IB.again(), of('a').length], [{ made: 0, named: [], joined: [], parted: [], past: [], cut: [], added: 0 }, 2], '다시 돌려도 그대로다');
     ok('따로 등록돼 있던 사람은 이름이 같은 기존 회원과 합쳐진다');
     for (const o of [{ goal: '체중 감량' }, { memo: '오전' }, { caution: '허리' }, { gender: 'F' }]) { world({ members: [x(o), mem('a', '김회원')], inbody: recs() }); eq([ids(), IB.twins('a').length, IB.count()], [['a', 'x'], 1, 0], '트레이너가 무엇을 적어 두었으면 이름만 보고 합치지 않고 회원 화면에서 고른다'); }
     world({ members: [x(), mem('a', '김회원')], inbody: recs().concat({ id: 'i9', memberId: 'x', date: '2026-11-01', weight: 55 }) }); eq(ids(), ['a', 'x'], '손으로 적은 인바디가 있어도 같다');

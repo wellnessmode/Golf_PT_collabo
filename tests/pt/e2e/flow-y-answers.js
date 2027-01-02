@@ -36,7 +36,7 @@ require('./lib').flow('y-answers', '고른 답은 그대로 남는다 · 창 뒤
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(250); };
   const fin = async () => { await t.act('finalize').click(); await t.sleep(300); };
   const toast = () => t.text('#toast-root'), st = async (sid) => (await t.s(sid)).status, names = async (sid) => (await t.payload(sid)).ex.map((x) => x[0]);
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/')));
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/')));
   const box = (sid, name, f) => page.locator('#entries [data-inp="' + f + '"][data-e="' + sid + '_' + name + '"]');
   const land = (sid, r) => page.evaluate((a) => { const N = window.NG, s = N.M.session(a.sid); N._t.applyAi(s, Object.assign({ quality: 'good', exercises: [] }, a.r)); N._t.prunePlan(s); N._t.rulePlan(s); N.M.putSession(s); N._t.refreshReview(s); }, { sid, r });
   const prop = (name, q, seg, sets, o) => Object.assign({ name, part: '하체', unit: 'rep', sets, note: '', fb: { w: '', f: '', c: [] }, ai: { q, seg, conf: 'high', said: name } }, o);
@@ -97,7 +97,7 @@ require('./lib').flow('y-answers', '고른 답은 그대로 남는다 · 창 뒤
   eq((await plan()).map((x) => x.split('/')[1]), ['1', '12'], '보이는 수'); await fin(); eq((await kept('sets')).map((x) => x.split('/').slice(1).join('/')), ['1/12/25', '12/40/'], '저장한 수');
 
   step('운동이 없는 일지: 함께 나갈 것을 빠짐없이 적는다');
-  await open('blank'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); { const p = await sheet(); ok(['숙제', '오늘 잘한 점', '회원 상태'].every((x) => p.indexOf(x) >= 0) && !/수업 시간만/.test(p), '숙제·잘한 점·상태도 나간다고 적는다', p); } await t.closeSheet();
+  await open('blank'); await fin(); await t.sheet(/회원에게 보일 내용이 없습니다/); { const p = await sheet(); ok(['숙제', '잘한 점', '몸 상태'].every((x) => p.indexOf(x) >= 0) && !/수업 시간만/.test(p), '숙제·잘한 점·상태도 나간다고 적는다', p); } await t.closeSheet();
 
   step('초점만 있는 계획은 회원 화면에도 보인다');
   await open('focus'); await t.act('pdel').click(); await t.sleep(300); await page.fill('#plan-edit [data-inp="pfocus"]', '어깨 풀고 등 운동'); await fin(); eq(await st('focus'), 'done', '확정');

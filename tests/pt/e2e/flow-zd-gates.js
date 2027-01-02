@@ -46,7 +46,7 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
   const less = () => page.evaluate(() => { const b = document.querySelector('#gate-less'); return b ? b.textContent.replace(/\s+/g, ' ').trim() : null; });
   const cards = async () => (await t.cards()).map((c) => c.name + (c.need ? '?' : ''));
   const sent = async (sid) => (await t.payload(sid)).ex.map((x) => (x[0] + ' ' + x[2]).trim()), np = async (sid) => page.evaluate(([id, sent]) => sent ? ['회원에게 나감'] : ((window.NG.M.session(id).next || {}).items || []).map((x) => x.name + ' ' + window.NG.L.planItemText(x)), [sid, (await t.payload(sid)).np]);
-  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => [...r.querySelectorAll('input')].map((x) => x.value).join('/')));
+  const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit .plan-row')].map((r) => ['name', 'sets', 'reps', 'w'].map((k) => r.querySelector('[data-k="' + k + '"]').value).join('/')));
   const boxes = () => page.evaluate(() => [...document.querySelectorAll('#entries [data-inp="setw"]')].map((x) => x.value));
   const called = (n) => t.until(() => t.aiCalls('organize').length > n, 10000, 'AI 정리 부름'), done = async (sid) => { await t.waitAi(sid, 'ok'); await t.waitPlan(sid); await t.sleep(300); };
   const again = async (sid, json) => { t.script.organize = [{ json: D.organize(json) }]; t.script.plan = [{ json: D.PLAN }]; const n = t.aiCalls('organize').length; await t.act('reorganize').click(); await called(n); await done(sid); };
@@ -85,12 +85,12 @@ require('./lib').flow('zd-gates', '다시 말한 운동 · 되묻기 · 빼고 �
   await fin(); await through('recond'); eq([await st('recond'), (await t.payload('recond')).cd], ['done', c1], '화면에 보이던 회원 상태가 그대로 나간다');
 
   step('완료 표시가 없는 운동을 빼고 확정하면 바뀌는 회원 상태를 창에서 보여 준다');
-  await open('handcond'); eq(await field('cond'), LC, '(화면의 회원 상태)'); await fin(); eq([await t.sheetTitle(), await less()], ['완료 표시가 없는 운동 1개가 있습니다', '회원 상태' + FEEL], '빼고 확정하면 나갈 회원 상태');
+  await open('handcond'); eq(await field('cond'), LC, '(화면의 회원 상태)'); await fin(); eq([await t.sheetTitle(), await less()], ['완료 표시가 없는 운동 1개가 있습니다', '몸 상태' + FEEL], '빼고 확정하면 나갈 회원 상태');
   await t.shot('handgate'); await tap('finHandDrop'); await through('handcond'); eq([await st('handcond'), (await t.payload('handcond')).cd, await sent('handcond')], ['done', FEEL, ['스쿼트 20kg × 12회 × 3세트']], '창에서 본 글이 나간다');
   await open('handok'); await fin(); await tap('finHandOk'); await through('handok'); eq([await st('handok'), (await t.payload('handok')).cd], ['done', LC], '적힌 대로 확정하면 그 운동을 말하던 문장이 남는다');
 
   step('직접 고친 글에 빼는 운동 이야기가 남으면 고르기 전에 알린다');
-  const LEFT = '직접 고친 회원 상태에 랫풀다운 이야기가 있습니다. 빼고 확정해도 그 글은 그대로 나갑니다.';
+  const LEFT = '직접 고친 몸 상태에 랫풀다운 이야기가 있습니다. 빼고 확정해도 그 글은 그대로 나갑니다.';
   await open('drop'); await fin(); let w = await sheet(); eq([/음성에서 찾은 운동 1개/.test(await t.sheetTitle()), w.indexOf(LEFT) >= 0, await less()], [true, true, null], '확인하지 않은 운동의 창'); await t.shot('needgate-left');
   await tap('finDrop'); await through('drop'); eq([await st('drop'), (await t.payload('drop')).cd, await sent('drop')], ['done', HANDC, ['스쿼트 20kg × 12회 × 3세트']], '직접 고친 글은 그대로 나간다');
   await open('handed'); await fin(); w = await sheet(); eq([await t.sheetTitle(), w.indexOf(LEFT) >= 0, await less()], ['완료 표시가 없는 운동 1개가 있습니다', true, null], '완료 표시가 없는 운동의 창'); await tap('finHandBack');

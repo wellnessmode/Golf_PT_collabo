@@ -55,7 +55,7 @@ require('./lib').flow('g-cut', '정리 답이 중간에 끊김 → 저절로 다
   ok(t.aiCalls('organize').length === m + 1, '한 번 더 불러 성공(' + Math.round((Date.now() - t0) / 1000) + '초 뒤)', t.aiCalls('organize').slice(m).map((r) => [r.host === t.hosts.store ? 'store' : 'ai', r.json.model, r.status]));
   eq(s.entries.map((e) => [e.name, e.need]), [['스쿼트', true], ['런지', true]], '온전한 답이 제안으로 들어옴');
   eq((await t.cards()).map((c) => c.name), ['스쿼트', '런지'], '화면에 제안 둘');
-  ok(s.ai2.mode === 'v2' && /Opus 5\.6/.test(await say()) && !/이유|기존 모델/.test(await say()), '새 모델이 정리했다', await say());
+  ok(s.ai2.mode === 'v2' && /AI 정리: Opus 5\.6/.test(await t.text('#tx-card')) && !/이유|기존 모델/.test(await say()), '새 모델이 정리했다', await say());
   await t.waitPlan('s_g2');
 
   step('3) 정리하는 사이에 폰을 잠가 연결이 끊긴다: 잠겨 있는 동안은 묻지 않고, 화면을 다시 켜면 저절로 이어서 한다');

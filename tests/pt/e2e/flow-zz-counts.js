@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* ZZ) 대표의 "횟수 관리" 화면. 폰 두 대와 진짜 워커 코드로 본다:
  *     여러 요청을 한꺼번에 승인한다 · 잠금을 풀면 이유만 적고 바로 바뀌고, 다시 켜면 요청으로 돌아온다 · 대표 계정에서는 요청 없이 바로 고친다 ·
- *     처음 적은 횟수, 등록 추가, 차감 취소, 서명도 녹음도 없는 확인, 백업 합치기, 회원 자료 지우기가 기록에 모인다 · 지난달 기록도 본다 · 회원 한 명의 기록을 지운다 · 선생님 계정에서는 열리지 않는다 */
+ *     처음 적은 횟수, 등록 추가, 차감 취소, 서명도 녹음도 없는 확인, 백업 합치기, 회원 삭제가 기록에 모인다 · 지난달 기록도 본다 · 회원 한 명의 기록을 지운다 · 선생님 계정에서는 열리지 않는다 */
 'use strict';
 const D = require('./data'), P = require('./phones-lib');
 require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.real }, async (t) => {
@@ -9,7 +9,7 @@ require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.r
   t.secrets.names.push('박회원', '최회원', '정회원', '강회원');
   const les = (id, mid, ago, o) => { const s = D.session17(id, mid, now - ago * D.DAY, Object.assign({ no: null, tot: 30, entries: [D.entry17('스쿼트', '하체', [[20, 12]])] }, o)); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너' }; return s; };
   const s1 = les('s_1', 'm_a', 9), s2 = les('s_2', 'm_a', 3, { status: 'draft', tx: [], txt: '' }), row = (id, mid, type, qty) => ({ id, memberId: mid, type, qty, note: '', at }); delete s2.confirm; s2.tx = [];
-  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.2.3' }), led = [D.added('m_a', 30, at), row('l_p', 'm_a', 'prior', -13), D.usedBy(s1), D.added('m_b', 20, at), D.added('m_c', 10, at)];
+  const set = Object.assign({}, D.SETTINGS17, { news: '2.2', newsApp: '2.3.0' }), led = [D.added('m_a', 30, at), row('l_p', 'm_a', 'prior', -13), D.usedBy(s1), D.added('m_b', 20, at), D.added('m_c', 10, at)];
   const { boss, hide, acc, open, log, bucket } = await P.two(t, { settings: set, sessions: [s1, s2], members: [D.member17('m_a', '김회원'), D.member17('m_b', '박회원'), D.member17('m_c', '정회원'), D.member17('m_d', '이회원')], ledger: led }, { settings: set, sessions: [], members: [D.member17('m_z', '최회원')], ledger: [D.added('m_z', 10, at)] });
   const fix = async (p, mid, total, used, why, re) => { await p.go('#/member/' + mid); await p.act('countForm').click(); await p.page.waitForSelector('#nf-used'); if (total) await p.page.fill('#nf-total', String(total)); await p.page.fill('#nf-used', String(used)); if (why) await p.page.fill('#nf-why', why); const b = p.sheetAct('countSave'), w = await b.textContent(); await p.quiet(); await b.click(); await p.toast(re); return w; };
   const has = (re, what) => boss.wait((r) => new RegExp(r).test(document.querySelector('#app').textContent), re.source, 9000, what || re.source), rows = () => boss.page.$$eval('[data-act="cntRow"]', (l) => l.map((x) => [...x.querySelectorAll('.row-t,.row-s')].slice(0, 2).map((y) => y.textContent.trim()).join(' | ')));
@@ -46,7 +46,7 @@ require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.r
 
   step('최근 횟수 변경: 새것부터 보이고, 누르면 자세히 본다');
   await boss.go('#/counts'); await boss.page.waitForSelector('[data-act="cntRow"]'); const l = await rows(), d2 = await t.page.evaluate((x) => window.NG.U.mdw(x), s2.startAt);
-  eq([l[0], l.slice(1).sort()], ['최회원 | 횟수 고침 · 진행 0회 → 4회', ['이회원 | 회원 자료 지움 · 전체 30회, 진행 3회이던 회원', '정회원 | 백업 파일로 바뀜 · 전체 10회 → 15회', '김회원 | 차감 취소 · ' + d2 + ' 수업 확인 취소 · 전체 30회, 진행 15회', '김회원 | 서명도 녹음도 없이 확인 · ' + d2 + ' 수업 · 전체 30회, 진행 16회', '이회원 | 등록 추가 · +10회 · 전체 30회, 진행 3회', '이회원 | 횟수 처음 적음 · 전체 20회, 진행 3회', '박회원 | 횟수 고침 · 진행 5회 → 6회', '박회원 | 횟수 고침 · 진행 4회 → 5회', '박회원 | 횟수 고침 · 전체 20회 → 30회, 진행 0회 → 4회', '정회원 | 횟수 고침 · 진행 0회 → 2회', '김회원 | 횟수 고침 · 진행 14회 → 15회'].sort()]);
+  eq([l[0], l.slice(1).sort()], ['최회원 | 횟수 고침 · 진행 0회 → 4회', ['이회원 | 회원 삭제 · 전체 30회, 진행 3회이던 회원', '정회원 | 백업 파일로 바뀜 · 전체 10회 → 15회', '김회원 | 차감 취소 · ' + d2 + ' 수업 확인 취소 · 전체 30회, 진행 15회', '김회원 | 서명도 녹음도 없이 확인 · ' + d2 + ' 수업 · 전체 30회, 진행 16회', '이회원 | 등록 추가 · +10회 · 전체 30회, 진행 3회', '이회원 | 횟수 처음 적음 · 전체 20회, 진행 3회', '박회원 | 횟수 고침 · 진행 5회 → 6회', '박회원 | 횟수 고침 · 진행 4회 → 5회', '박회원 | 횟수 고침 · 전체 20회 → 30회, 진행 0회 → 4회', '정회원 | 횟수 고침 · 진행 0회 → 2회', '김회원 | 횟수 고침 · 진행 14회 → 15회'].sort()]);
   await boss.shot('2-log'); const see = async (re) => { await boss.page.locator('[data-act="cntRow"]').filter({ hasText: re }).first().click(); await boss.page.waitForSelector('#sheet-root .kv'); const x = await boss.see('#sheet-root .kv'); await boss.sheetAct('sheetClose').last().click(); await boss.sleep(500); return x.replace(/\d+\/\d+\([^)]\) \d+:\d+/g, '언제'); };
   eq([await see(/진행 14회 → 15회/), await see(/진행 5회 → 6회/), await see(/최회원/), await see(/등록 추가/)], ['한 일횟수 고침내용진행 14회 → 15회이유종이 일지와 맞춤선생님선생님한 때언제승인언제에 승인함', '한 일횟수 고침내용진행 5회 → 6회이유다시 셈선생님선생님한 때언제승인잠금이 꺼져 있어 바로 고침', '한 일횟수 고침내용진행 0회 → 4회이유종이 일지와 맞춤선생님대표한 때언제승인대표님 계정에서 바로 고침', '한 일등록 추가내용+10회 · 전체 30회, 진행 3회메모재등록선생님선생님한 때언제']);
 
@@ -61,6 +61,6 @@ require('./lib').flow('zz-counts', '대표의 횟수 관리 화면', { real: P.r
 
   step('선생님 계정: 이 화면도, 설정의 칸도 없다. 도움말은 계정에 맞게 나온다');
   await t.go('#/counts'); ok(/대표님 계정에서만 볼 수 있는 화면입니다/.test(await t.see('#app')) && await t.page.locator('[data-act="cntLock"]').count() === 0); await t.go('#/settings'); eq(await t.page.locator('#cnt-card').evaluate((x) => x.hidden), true);
-  await t.go('#/help'); ok(/횟수를 고치려면 대표님 승인이 필요합니다/.test(await t.see('#app')) && /저장 서버에 올라가는 것: 운동일지 주소를 보낸 회원의.*횟수를 고치거나 되돌린 기록\(.*일지 확인 기록\(6판 동의서에.*선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름\(어느 회원의 수업인지는 적지 않음\)\./.test(await t.see('#app'))); await boss.go('#/help'); ok(/요청은 대표님의 첫 화면과 설정 → 횟수 관리에 나옵니다/.test(await boss.see('#app')));
+  await t.go('#/help'); ok(/횟수를 고치려면 대표님 승인이 필요합니다/.test(await t.see('#app')) && /저장 서버에 올라가는 것: 운동일지 주소를 보낸 회원의.*횟수를 고치거나 되돌린 기록\(.*일지 확인 기록\(6판 동의서에.*선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름\(어느 회원의 수업인지는 적지 않음\)\./.test(await t.see('#app'))); await boss.go('#/help'); ok(/요청은 오늘 화면과 설정 → “횟수 관리 열기”에 나옵니다/.test(await boss.see('#app')));
   void hide;
 });

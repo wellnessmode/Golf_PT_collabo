@@ -2083,7 +2083,7 @@ test('performed · entryFb · reportReady', () => {
   eq(L.performed(did('스쿼트')), true); eq(L.performed(did('스쿼트', { need: true })), false); eq(L.performed({ name: '런지', did: true, sets: [] }), true); eq(L.performed({ name: '런지', did: true, need: true }), false);
   eq(L.performed({ sets: [{ w: null, r: null, done: true }] }), false); eq(L.performed({ sets: [{ w: 20, r: 5, done: false }] }), false); eq(L.performed(null), false);
   eq(L.entryFb({}), { w: '', f: '', c: [] }); eq(L.entryFb(null), { w: '', f: '', c: [] }); eq(L.entryFb({ fb: { w: ' 좋음 ', f: 3, c: ['a', '', null] } }), { w: '좋음', f: '', c: ['a'] });
-  eq(L.reportReady({ entries: [did('스쿼트', { need: true })] }), { ok: false, ex: 0, sum: false, coach: false }); eq(L.reportReady({ entries: [did('스쿼트')], summary: ' ' }).ok, true); eq(L.reportReady({ coaching: '숨' }).ok, true); eq(L.reportReady({ imp: true }).ok, true); eq(L.reportReady(null).ok, false);
+  eq(L.reportReady({ entries: [did('스쿼트', { need: true })] }), { ok: false, ex: 0, sum: false, coach: false, pic: 0 }); eq(L.reportReady({ entries: [did('스쿼트')], summary: ' ' }).ok, true); eq(L.reportReady({ coaching: '숨' }).ok, true); eq(L.reportReady({ imp: true }).ok, true); eq(L.reportReady(null).ok, false);
 });
 test('segmentsOf · txQuality', () => {
   const s = { startAt: 1e12, endAt: 1e12 + 10 * 60000, sttEmpty: 2, sttLost: 1, tx: [{ q: 3, at: 125000, t: '세 번째 말입니다' }, { q: 1, at: 0, turns: [{ sp: 0, t: '스쿼트 갈게요.' }, { sp: 1, t: '네 좋습니다.' }], t: '옛 글' }, { q: 2, t: OLD_HINT }, null] };
@@ -2507,6 +2507,49 @@ test('회원이 들어 있는 곳: 등록한 횟수를 모두 진행했거나 �
 test('받아쓰기 비교: 우연으로도 벌어질 만한 차이는 차이로 치지 않는다', () => {
   const top = (total, ...v) => L.cmpTop(v.map(([hit, extra]) => ({ hit, extra, total }))).length;
   eq([top(11, [11, 0], [8, 0], [7, 0]), top(34, [34, 0], [31, 0], [30, 0]), top(34, [34, 0], [32, 1], [32, 2]), top(136, [130, 0], [123, 0], [122, 0]), top(11, [3, 0]), L.cmpTop([]).length], [2, 2, 2, 2, 1, 0]);
+});
+
+test('수업 사진: 그때 하던 운동에 넣고, 또렷하지 않으면 수업 사진으로 둔다', () => {
+  // 3분씩 세 구간. 구간 글에서 운동을 부른 자리로 시작한 때를 안다
+  const T = 1e12, MIN = 60000, TX = [{ q: 1, at: 0, dur: 3 * MIN, t: '안녕하세요. 먼저 바벨 스쿼트 할게요. 좋아요. 하나 둘 셋' }, { q: 2, at: 6 * MIN, dur: 3 * MIN, t: '이제 랫풀다운 갈게요. 가슴 열고 당기세요' }, { q: 3, at: 15 * MIN, dur: 3 * MIN, t: '플랭크 버티세요. 좋습니다' }];
+  const ai = (n, seg, q, o) => Object.assign({ id: 'e-' + n, name: n, src: 'ai', need: true, sets: [{ w: null, r: 10, done: true }], ai: { seg, q, said: n } }, o), pic = (min, o) => Object.assign({ k: 'k' + min, t: 'p', at: T + min * MIN, up: 1 }, o);
+  const rows = (o) => [ai('바벨 스쿼트', 1, '먼저 바벨 스쿼트 할게요'), ai('랫풀다운', 2, '이제 랫풀다운 갈게요', o), ai('플랭크', 3, '플랭크 버티세요')];
+  const s = (pics, o) => Object.assign({ id: 's', startAt: T, status: 'draft', tx: TX, entries: rows(), pic: { media: pics } }, o), at = (x) => [x.entries.map((e) => (e.media || []).map((y) => y.k).join(' ')), ((x.pic && x.pic.media) || []).map((y) => (y && y.k) || '-').join(' ')], run = (x, only) => { const n = L.placeShots(x, only); return [n].concat(at(x)); };
+  let a = s([pic(0.1), pic(3), pic(9), pic(16)]); eq(run(a), [3, ['k3', 'k9', 'k16'], 'k0.1'], '찍기 전에 마지막으로 나온 운동. 첫 운동보다 먼저 찍은 것은 수업 사진으로 남는다'); eq(a.entries.map((e) => e.media[0].au), [1, 1, 1]); eq(L.boxes(a).length, 4);
+  a = s([pic(9)]); L.placeShots(a); eq('pic' in a, false, '다 들어가면 빈 칸을 남기지 않는다'); eq(L.placeShots(a), 0);
+  eq(run(s([pic(5.6)])), [0, ['', '', ''], 'k5.6'], '바로 뒤에 새 운동이 나온다: 어느 쪽인지 모른다');
+  eq(run(s([pic(5)])), [1, ['k5', '', ''], ''], '1분 뒤면 앞의 운동이다');
+  eq([5.2, 5.3, 6.7, 6.8].map((m) => run(s([pic(m)]))[1].join()), ['k5.2,,', ',,', ',,', ',k6.8,'], '운동이 바뀌는 때의 앞뒤 45초는 어느 쪽인지 모른다'); eq(run(s([pic(0.7)]))[1][0], 'k0.7', '첫 운동은 바로 뒤에 찍어도 그 운동이다');
+  eq(run(s([pic(28)])), [0, ['', '', ''], 'k28'], '12분 넘게 지났다');
+  eq(run(s([pic(9)], { entries: rows().concat({ id: 'h', name: '런지', src: 'manual', addAt: T + 8 * MIN, sets: [] }) })), [0, ['', '', '', ''], 'k9'], '그 사이에 손으로 더한 운동이 있다');
+  eq(run(s([pic(9)], { entries: rows({ media: Array.from({ length: 6 }, (_, i) => ({ k: 'm' + i })) }) }))[0], 0, '여섯 개까지');
+  eq(run(s([pic(9, { own: 1 })]))[0], 0, '트레이너가 운동 없이 두기로 했다'); eq([run(s([pic(9)], { imp: 1 }))[0], run(s([pic(9), null, {}, { k: 'x' }]))], [0, [1, ['', 'k9', ''], '- - x']], '찍은 때를 모르거나 깨진 줄은 그대로 둔다');
+  // 두 운동을 번갈아 하는 중일 수 있으면 넣지 않는다: 2분 안에 이어 나온 두 운동, 그 사이에 다른 운동의 이름이 다시 나온 때
+  const two = [{ q: 1, at: 0, dur: 3 * MIN, t: '바벨 스쿼트 할게요. 좋아요. 이제 랫풀다운 갈게요. 좋아요. 좋아요' }], pair = (min) => s([pic(min)], { tx: two, entries: [ai('바벨 스쿼트', 1, '바벨 스쿼트 할게요'), ai('랫풀다운', 1, '이제 랫풀다운 갈게요')] });
+  eq([run(pair(2.1)), run(pair(5))], [[0, ['', ''], 'k2.1'], [0, ['', ''], 'k5']]);
+  const again = (t, n) => s([pic(10)], { tx: TX.slice(0, 2).concat({ q: 3, at: 9 * MIN, dur: MIN, t }), entries: [n ? ai(n, 1, '먼저 바벨 스쿼트 할게요') : rows()[0], rows()[1]] }); eq([run(again('다시 바벨 스쿼트 한 번 더')), run(again('좋아요 한 번 더'))], [[0, ['', ''], 'k10'], [1, ['', 'k10'], '']]);
+  eq([run(again('다시 런지 한 번 더', '런지'))[0], run(again('좋아요 한 번 더', '런지'))[0], run(again('로우 로우', '로우'))[0]], [0, 1, 0], '두 글자 이름도 듣는다');
+  { const x = s([pic(10)], { tx: TX.slice(0, 2).concat({ q: 3, at: 9 * MIN, dur: MIN, t: '와이드 랫풀다운 한 번 더' }), entries: [ai('랫풀다운', 1, '먼저 바벨 스쿼트 할게요'), ai('와이드 랫풀다운', 2, '이제 랫풀다운 갈게요')] }); eq(run(x)[0], 1, '하고 있는 운동의 이름에 든 말은 다른 운동을 부른 것으로 세지 않는다'); }
+  // 확인이 필요한 항목이 그 사이에 있으면 그것을 찍었을 수 있다. 같은 운동의 이야기면 그대로 넣는다. 언제 했는지 모르는 운동(말로 정리하며 더한 것)이 있으면 바로 뒤에 찍은 것만 넣는다
+  const sus = (name) => s([pic(9)], { ai2: { suspects: [null, { name: '런지' }, { name, seg: 2, q: '가슴 열고 당기세요' }] } }); eq([run(sus('케이블 풀오버'))[0], run(sus('랫 풀다운'))[0]], [0, 1]);
+  const rec = (min) => s([pic(min)], { entries: rows().concat({ id: 'r', name: '레그프레스', did: true, src: 'ai', sets: [], ai: { seg: 0, q: '레그프레스도 했습니다' } }) }); eq([run(rec(9))[0], run(rec(11))[0]], [1, 0]);
+  // 근거 문장이 글자 그대로 나오지 않는 운동(회원의 대답이 사이에 끼었다)은 그 3분 가운데 언제인지 모른다: 그 사이에 찍은 것과, 앞뒤를 가릴 수 없는 것은 수업 사진으로 둔다
+  const sq = ai('바벨 스쿼트', 1, '먼저 바벨 스쿼트 할게요'), dim = (min, o) => s([pic(min)], Object.assign({ entries: [Object.assign({}, sq), ai('랫풀다운', 2, '이제 랫풀다운 네 갈게요')] }, o)), put = (x) => at((L.placeShots(x), x));
+  eq([5, 6.5, 8.9, 9.5].map((m) => put(dim(m))), [[['k5', ''], ''], [['', ''], 'k6.5'], [['', ''], 'k8.9'], [['', 'k9.5'], '']]);
+  eq([put(dim(8.5, { tx: [TX[0], { q: 2, at: 6 * MIN, dur: 1.5 * MIN, t: '이제 랫풀다운' }, { q: 2, at: 7.5 * MIN, dur: 1.5 * MIN, t: '갈게요' }] })), put(dim(8, { tx: [TX[0], { q: 2, at: 6 * MIN, t: '랫풀다운' }] }))], [[['', ''], 'k8.5'], [['', ''], 'k8']], '나뉜 구간은 끝까지, 길이를 모르면 3분으로 본다');
+  eq(put(dim(10, { entries: [ai('랫풀다운', 2, '이제 랫풀다운 갈게요'), ai('페이스 풀', 2, '가슴 네 열고')] })), [['', ''], 'k10'], '같은 3분에 나온 두 운동 가운데 어느 것이 나중인지 모른다');
+  const late = { tx: [TX[0], { q: 2, at: 6 * MIN, dur: 3 * MIN, t: '가슴 열고 ' + '천천히 내려옵니다 '.repeat(12) + '이제 랫풀다운 갈게요' }] }; eq([put(dim(9.6, Object.assign({ entries: [ai('페이스 풀', 2, '가슴 네 열고'), ai('랫풀다운', 2, '이제 랫풀다운 갈게요')] }, late))), put(dim(9.6, Object.assign({ entries: [ai('페이스 풀', 2, '가슴 열고'), ai('랫풀다운', 2, '이제 랫풀다운 갈게요')] }, late)))], [[['', ''], 'k9.6'], [['', 'k9.6'], '']], '마지막에 시작한 운동 뒤에 나왔을 수도 있는 운동이 있으면 정하지 않는다');
+  eq(put(s([pic(9.5)], { entries: rows().slice(0, 2), ai2: { suspects: [{ name: '페이스 풀', seg: 2, q: '가슴 네 열고' }] } })), [['', ''], 'k9.5'], '확인이 필요한 항목도 그렇다');
+  eq(put(s([pic(5)], { tx: [{ q: 1, at: 0, dur: 3 * MIN, t: '바벨 스쿼트 할게요' }, { q: 2, at: 3 * MIN, dur: 3 * MIN, t: '랫풀다운 갈게요. 가슴 열고' }], entries: [ai('바벨 스쿼트', 1, '바벨 네 스쿼트'), ai('랫풀다운', 2, '랫풀다운 갈게요')] })), [['', ''], 'k5'], '바로 앞에 나왔을 수 있는 운동과 번갈아 하는 중일 수 있다');
+  // 하지 않은 운동(확인 전도 아니고 한 것도 아니다)에는 넣지 않는다. only: 방금 올린 운동에만
+  eq(run(s([pic(9)], { entries: rows({ need: false, sets: [{ w: null, r: 10, done: false }] }) })), [1, ['k9', '', ''], '']); a = s([pic(3), pic(9)]); eq(run(a, a.entries[1]), [1, ['', 'k9', ''], 'k3']);
+  // 운동을 빼거나 다시 정리하면 앱이 넣은 것만 시간 차례로 돌아온다. 그 칸에서 찍은 것과 손으로 옮긴 것은 그대로다
+  a = s([pic(3), pic(9)]); L.placeShots(a); a.entries[1].media.push({ k: 'card', t: 'p', at: T }); eq([L.freeShots(a, a.entries[1]), L.freeShots(a, a.entries[0]), L.freeShots(a, a.entries[2])], [1, 1, 0]); eq(at(a), [['', 'card', ''], 'k3 k9']); eq(a.pic.media.some((x) => 'au' in x), false);
+  eq(run(a), [2, ['k3', 'card k9', ''], ''], '다시 넣으면 같은 자리');
+  L.freeShots(a, a.entries[1], true); a.entries.splice(1, 1); eq(run(a), [0, ['k3', ''], 'k9'], '뺀 운동의 사진은 그 앞의 운동에 들어가지 않는다');
+  // 깨진 자료와 남은 것 세기
+  eq([L.boxes(null), L.boxes({}), L.boxes({ entries: [null, {}, { media: [] }, { media: 'x' }], pic: null })], [[], [], []]);
+  eq([L.reportReady({ pic: { media: [pic(1)] } }).ok, L.reportReady({ pic: { media: [pic(1, { bad: 1 })] } }).ok, L.fromFile({ entries: [], pic: { media: [pic(1), pic(2, { up: 0 })] } }).pic.media.map((x) => x.far || 0)], [true, false, [0, 1]]);
 });
 
 test('파일로 들어온 수업: 다른 폰에 남은 녹음과 사진을 이 폰이 잃은 것으로 보지 않고, 그 폰이 하던 일을 이어서 하지 않는다', () => {

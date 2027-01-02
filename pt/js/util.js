@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
   var NG = g.NG = g.NG || {};
-  NG.VER = '2.2.4';
+  NG.VER = '2.3.0';
   var U = NG.U = {};
 
   U.esc = function (s) {
@@ -18,7 +18,22 @@
   U.hm = function (d) { d = new Date(d); return U.pad(d.getHours()) + ':' + U.pad(d.getMinutes()); };
   U.mdw = function (d) { d = new Date(d); return (d.getMonth() + 1) + '/' + d.getDate() + '(' + DOW[d.getDay()] + ')'; };
   U.ymdw = function (d) { d = new Date(d); return d.getFullYear() + '.' + U.pad(d.getMonth() + 1) + '.' + U.pad(d.getDate()) + '(' + DOW[d.getDay()] + ')'; };
+  U.dayk = function (d) { d = new Date(d); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DOW[d.getDay()] + '요일'; };
   U.clock = function (sec) { sec = Math.max(0, Math.floor(sec)); var m = Math.floor(sec / 60), s = sec % 60; return U.pad(m) + ':' + U.pad(s); };
+  // 한 줄에 다 들어야 하는 큰 글(시계·회차)이 넘치면 들어갈 때까지 줄인다: 폰에서 글씨를 크게 해 두었거나 숫자가 한 자리 늘었을 때.
+  // .fit = 넘치면 안 되는 줄, 그 안의 .fit-n = 줄일 글(없으면 그 줄 자신)
+  U.fit = function (root) {
+    var l = (root || document).querySelectorAll('.fit'), i, k, n, z, over;
+    for (i = 0; i < l.length; i++) {
+      n = l[i].querySelector('.fit-n') || l[i];
+      // 카카오톡(안드로이드)처럼 폰의 글씨 배수를 곱해 그리는 곳에서는 적은 크기와 잰 크기가 다르다: 그 배수로 나누어 적는다
+      n.style.fontSize = '100px'; z = parseFloat(getComputedStyle(n).fontSize) / 100 || 1;
+      n.style.fontSize = '';
+      for (k = 0; k < 4 && l[i].clientWidth && (over = l[i].scrollWidth - l[i].clientWidth) > 0; k++) {
+        n.style.fontSize = Math.max(24, Math.floor(parseFloat(getComputedStyle(n).fontSize) * (1 - over / Math.max(n.scrollWidth, over * 2)))) / z + 'px';
+      }
+    }
+  };
   U.num = function (v) {
     if (v === '' || v == null) return null;
     var n = parseFloat(String(v).replace(/,/g, ''));
@@ -167,5 +182,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = NG;
-  NG.F = NG.F || {}; NG.F.util = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.util = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

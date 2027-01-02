@@ -41,6 +41,7 @@
   }
   var DO = {
     start: async function () {
+      if (E.min) NG.M.LENS[0] = E.min;   // 수업 길이(분): 시험에서만 짧게 한다
       tap('[data-act="startFor"][data-id="' + E.mid + '"]');
       try { await until(function () { return /^#\/lesson\//.test(location.hash) && q('#recbar'); }, 10000, '수업 화면'); await until(function () { return NG.Rec.isOn(); }, 20000, '녹음 켜짐'); }
       catch (e) { return say({ k: 'fail', what: 'start', msg: String(e.message), sheet: sheet(), toast: toast() }); }

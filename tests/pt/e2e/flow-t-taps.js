@@ -12,7 +12,7 @@ require('./lib').flow('t-taps', '누르는 횟수와 확정 전 물음의 차례
   const hand = (name) => { const e = D.entry17(name, '하체', [[10, 10], [10, 10]]); e.sets.forEach((x) => { x.done = false; }); return e; };
   const S = [
     conf('g1', { entries: [sq({ say: Object.assign({}, say) })], edited: { summary: true }, summary: '스쿼트를 20kg로 했습니다.' }), conf('g2', { entries: [sq({ say: Object.assign({}, say) })] }), conf('p1', { entries: [sq()] }),
-    conf('all', { entries: [need('런지', [[null, 10]]), sq({ say: Object.assign({}, say) }), hand('레그 익스텐션')], tx: [{ t: D.SEG1.turns[0].t, at: 0, q: 1 }], aiTx: 1, seq: 1,
+    conf('all', { entries: [need('런지', [[null, 10]]), need('카프 레이즈', [[null, 15]]), sq({ say: Object.assign({}, say) }), hand('레그 익스텐션')], tx: [{ t: D.SEG1.turns[0].t, at: 0, q: 1 }], aiTx: 1, seq: 1,
       ai2: ai2({ suspects: [{ name: '덤벨 컬', part: '팔', why: '확실하지 않음', q: '이두 할게요', seg: 1, said: '이두', unit: 'rep', sets: [{ w: 5, r: 12 }], fb: null }, { name: '레그 프레스', part: '하체', why: '근거 문장을 받아쓴 글에서 찾지 못함', q: '레그프레스 가겠습니다', seg: -1, said: '레그프레스', unit: 'rep', sets: [{ w: 60, r: 15 }], fb: null }] }) })
   ];
   await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: S, ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at)].concat(S.map(D.usedBy)) });
@@ -59,11 +59,11 @@ require('./lib').flow('t-taps', '누르는 횟수와 확정 전 물음의 차례
   await page.evaluate(() => { const T = window.NG._t; T.Q.hold = Date.now() + 9e6; return T.enqueue('all', new Blob([new Uint8Array(9000)], { type: 'audio/mp4' }), null); });
   t.script.plan = [{ json: D.PLAN, delay: 30000 }];
   await open('all'); await t.act('aiOkAll').click(); await t.sleep(400);
-  eq((await t.s('all')).entries.map((e) => [e.name, !!e.need, !!e.say]), [['런지', false, false], ['스쿼트', false, true], ['레그 익스텐션', false, false]], '모두 맞음은 말로 고친 숫자에 답하지 않는다');
+  eq((await t.s('all')).entries.map((e) => [e.name, !!e.need, !!e.say]), [['런지', false, false], ['카프 레이즈', false, false], ['스쿼트', false, true], ['레그 익스텐션', false, false]], '모두 맞음은 말로 고친 숫자에 답하지 않는다');
   await page.evaluate(() => { const s = window.NG.M.session('all'); s.entries[0].need = true; delete s.confirm; window.NG.render(true); }); await t.act('planAi').click(); await t.sleep(400); await log(); await t.act('finalize').click(); await t.sleep(400);
   const go = ['finalizeGo', 'finNoTx', 'finOkAll', 'finSusAdd', 'finDrop', 'finSayUse', 'finHandOk', 'finNoPlan', 'finLateOk', 'emptyOk']; let i = 0;
   for (; i < 15 && await name(); i++) { const a = await page.evaluate((l) => l.filter((x) => document.querySelector('#sheet-root [data-act="' + x + '"]'))[0], go); if (!a) break; await t.sleep(300); await tap(a); }
   const l = (await log())[1]; console.log('  뜬 창 ' + l.length + '개: ' + l.join(' / '));
   eq([(await t.s('all')).status, new Set(l).size === l.length, await sheet()], ['done', true, ''], '같은 것을 두 번 묻지 않고 확정된다(받아쓴 글에 없는 레그 프레스만 따로 한 번 더 묻는다)');
-  eq((await t.payload('all')).ex.map((x) => [x[0], x[2]]), [['런지', '10회 × 1세트'], ['스쿼트', '25kg × 12회 × 3세트'], ['레그 익스텐션', '10kg × 10회 × 2세트'], ['덤벨 컬', '5kg × 12회 × 1세트']], '답한 대로 나간다(받아쓴 글에 없는 레그 프레스는 빠졌다)');
+  eq((await t.payload('all')).ex.map((x) => [x[0], x[2]]), [['런지', '10회 × 1세트'], ['카프 레이즈', '15회 × 1세트'], ['스쿼트', '25kg × 12회 × 3세트'], ['레그 익스텐션', '10kg × 10회 × 2세트'], ['덤벨 컬', '5kg × 12회 × 1세트']], '답한 대로 나간다(받아쓴 글에 없는 레그 프레스는 빠졌다)');
 });

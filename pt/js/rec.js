@@ -424,7 +424,7 @@
     if (st.fbuf && st.pdb < DEAD_DB) st.deadMs += dt;
     else {
       st.deadMs = 0; st.deadFix = false;
-      if (st.deadOn) { st.deadOn = false; if (st.on) { alertApp('sound'); emit(); } }
+      if (st.deadOn) { st.deadOn = false; st.noSpMs = 0; st.noSpOn = false; if (st.on) { alertApp('sound'); emit(); } }   // 송신기를 껐다 켠 것일 수 있다: 말소리 없음도 처음부터 센다
     }
     // 완전한 0 만 이어지면 소리 재는 쪽이 끊겼을 수도 있다: 알리기 전에 재는 연결을 한 번 새로 맺어 본다
     if (p.pk === 0 && st.deadMs >= ZERO_MS && st.deadMs < DEAD_MS && !st.deadFix) { st.deadFix = true; remeter(); return; }
@@ -436,7 +436,7 @@
       st.noSpMs = 0; st.noSpOn = false;
       if (st.spWant && st.on) { st.spWant = false; alertApp('speech'); emit(); }
     } else {
-      st.noSpMs += dt;
+      if (!st.deadOn) st.noSpMs += dt;   // 소리가 아예 없는 것(dead)이 먼저다: 그 경고를 “말소리가 없습니다”로 바꾸지 않는다
       if (st.noSpMs >= NOSPEECH_MS && !st.noSpOn) {
         st.noSpOn = true;
         if (st.on) { st.spWant = true; logAdd('nospeech', ''); alertApp('nospeech'); emit(); }
@@ -491,6 +491,7 @@
     var had = st.rc.since;
     quiet = quiet || st.rc.told; st.rc.told = false;
     st.rc.since = 0; st.rc.soft = false; st.rc.need = false; st.rc.gest = false; st.rc.want = false; st.rc.okAt = now || Date.now();
+    if (had && st.deadOn) { st.deadOn = false; st.deadMs = 0; }   // 이어졌다고 알리면 화면의 무음 경고가 지워진다: 그래도 소리가 없으면 다시 알리게 처음부터 잰다
     if (had && !quiet) { alertApp('micback'); emit(); }
     if (!st.extDone && !st.pref.id && !st.pref.label) autoExt();
   }
@@ -1003,6 +1004,7 @@
       return { label: i ? i.label : '', raw: i ? !!i.raw : rawPref(), ec: i ? i.ec : null, rate: i ? i.rate : null, mime: st.mime || '', fell: !!st.fell };
     },
     // 이번 녹음에서 생긴 일(최근 200개)
+    note: function (k, v) { if (st.on) logAdd(k, v); },   // 앱이 한 일(카메라를 켜고 끔): 그때 마이크가 끊겼는지 나중에 견줄 수 있게
     log: function () { return st.log.map(function (x) { return { t: x.t, k: x.k, v: x.v }; }); },
     // 이번 녹음에서 소리를 받지 못한 시간(ms): 입력이 꺼졌거나 끝났거나 녹음기가 돌지 않은 동안
     gapMs: function () {
@@ -1268,5 +1270,5 @@
   Rec._t = { db: db, lvl: lvl, pct: pct, pollOf: pollOf, segNew: segNew, segAdd: segAdd, segOut: segOut, isIOS: isIOS, isBuiltin: isBuiltin, isExtName: isExtName, extCands: extCands, errText: errText,
     backoff: backoff, gapStep: gapStep, gapOf: gapOf, cons: cons,
     K: { GUM_MS: GUM_MS, TICK_MS: TICK_MS, POLL_MS: POLL_MS, MUTE_MS: MUTE_MS, VIS_MS: VIS_MS, STOP_WD_MS: STOP_WD_MS, STOP_LATE_MS: STOP_LATE_MS, DEAD_MS: DEAD_MS, NOSPEECH_MS: NOSPEECH_MS, FROZEN_MS: FROZEN_MS, CUT_MIN_MS: CUT_MIN_MS, SPEECH_RMS: SPEECH_RMS, CLIP_X: CLIP_X, DEAD_DB: DEAD_DB } };
-  NG.F = NG.F || {}; NG.F.rec = '2.2.4';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
+  NG.F = NG.F || {}; NG.F.rec = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -20,7 +20,7 @@ require('./lib').flow('zzm-fix2', '말로 고치기: 어긋나기 쉬운 자리'
   await t.seed({ settings: D.SETTINGS17, sessions: rows, members: [D.member17('m_b', '문가온', { consent: D.consent(6, at) })], ledger: [D.added('m_b', 40, at)].concat(rows.map(D.usedBy)) }); t.script.plan = [{ json: D.PLAN }, { json: D.PLAN }, { json: D.PLAN }];
   const act = (a, x) => page.locator('#sheet-root [data-act="' + a + '"]' + (x || '')).first(), now1 = () => t.text('#fix-now'), sheet = () => t.text('#sheet-root'), fixes = () => t.aiCalls('fix').length, idle = () => t.wait(() => window.NG.ui.fix && !window.NG.ui.fix.ai, null, 9000, 'AI 답');
   const E = async (sid, id) => (await t.s(sid)).entries.filter((e) => !id || e.id === id).map((e) => e.name + (e.need ? '?' : '') + ' ' + e.sets.map((x) => (x.w == null ? '' : x.w + 'x') + x.r + (x.done ? '' : x.off ? '(끔)' : '(-)')).join(' '));
-  const open = async (id) => { await page.locator('#entries [data-act="fixEx"][data-e="' + id + '"]').click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); }, type = async (x) => { await page.fill('#fix-text', x); await t.sleep(350); }, save = async () => { await act('fixSave').click(); await t.sleep(300); };
+  const open = async (id) => { const b = page.locator('#entries [data-act="fixEx"][data-e="' + id + '"]'); if (!(await b.isVisible())) await page.locator('#entries details[data-ned="ok:' + id + '"] > summary').click(); await b.click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); }, type = async (x) => { await page.fill('#fix-text', x); await t.sleep(350); }, save = async () => { await act('fixSave').click(); await t.sleep(300); };
   const FIX = (o) => Object.assign({ name: '', alts: [], change_sets: false, unit: 'rep', sets: [], not_done: false }, o);
 
   step('일부만 한 카드: 무게를 고쳐도 하지 않은 세트는 하지 않은 채다. 모두 몇 세트 했다고 말하면 그만큼 한 것이 된다');
@@ -30,7 +30,7 @@ require('./lib').flow('zzm-fix2', '말로 고치기: 어긋나기 쉬운 자리'
   { const p = JSON.stringify(await t.payload('g1')); ok(p.indexOf('32') > 0, '회원에게 나가는 글', p.slice(0, 300)); }
 
   step('확인이 필요한 항목이 확인한 카드와 같은 운동일 때: 숫자만 고치면 그 카드는 그대로 두고 따로 넣는다. 이미 있다고 알린다');
-  await t.go('#/review/g2'); await t.act('susFix').click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); await type('10개씩 2세트'); ok(/카드가 이미 있습니다\(15회 × 3세트\)\. 한 번 한 운동이면 고치지 말고 이 항목을 빼 주세요/.test(await now1()), '알림', await now1());
+  await t.go('#/review/g2'); await t.act('susFix').click(); await t.wait(() => !!document.querySelector('#fix-now'), null, 4000, '고치기 창'); await type('10개씩 2세트'); ok(/카드가 이미 있습니다\(15회 × 3세트\)\. 한 번 했으면 이 항목을 빼세요/.test(await now1()), '알림', await now1());
   await save(); eq([await E('g2'), (await t.s('g2')).ai2.suspects.length], [[PIR + ' 15 15 15', PIR + ' 10 10'], 0]);
 
   step('추천을 두 번 잇달아 눌러도 한 번 누른 것과 같다');

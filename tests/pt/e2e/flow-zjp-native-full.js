@@ -20,7 +20,7 @@ require('./lib').flow('zjp-native-full', '설치형 앱: 폰이 꽉 차 넣는 �
   await page.evaluate((u) => window.NG.CRM.setConf(u, 'test-only'), CRM); await soon(); await soon(21000);
   const st = () => page.evaluate(async () => {
     const N = window.NG, M = N.M, b = M.member('m_b'), w = M.session('s_w'), q = M.session('s_b'), c = M.session('s_c'), use = (id) => N.S.ledger.filter((l) => l.sessionId === id).length; await N.CRM.load();
-    return { 취소한확인: !!q.confirm, 취소한차감: use('s_b'), 이회원남은: M.pack('m_b').remain, 확정: !!c.confirm, 확정차감: use('s_c'), 박회원남은: M.pack('m_c').remain, 수업시간: N.S.set.lessonMin, 동의: !!b.consent, 주소: !!b.rid, 메모: w.memo || '', 운동: (w.entries || []).map((e) => e.name + ' ' + e.sets.length).join() };
+    return { 취소한확인: !!q.confirm, 취소한차감: use('s_b'), 이회원남은: M.pack('m_b').remain, 확정: !!c.confirm, 확정차감: use('s_c'), 박회원남은: M.pack('m_c').remain, 지점: N.S.set.branch, 동의: !!b.consent, 주소: !!b.rid, 메모: w.memo || '', 운동: (w.entries || []).map((e) => e.name + ' ' + e.sets.length).join() };
   });
   const media = (id) => page.evaluate((i) => [].concat(...window.NG.M.session(i).entries.map((e) => (e.media || []).map((m) => (m.up ? '올라감' : m.bad ? '못 올림' : '올리는 중')))).join(), id);
   const photo = (id) => page.evaluate((i) => { const M = window.NG.M, Media = window.NG.Media, s = M.session(i), e = s.entries[0], blob = new Blob([new Uint8Array(30000)], { type: 'image/jpeg' }), k = Media.keyFor(M.member(s.memberId), s.id, e.id, blob.type); (e.media = e.media || []).push({ k, t: 'p', at: Date.now(), up: 0 }); M.putSession(s); return Media.enqueue(k, blob); }, id);
@@ -29,8 +29,8 @@ require('./lib').flow('zjp-native-full', '설치형 앱: 폰이 꽉 차 넣는 �
 
   step('폰이 꽉 찼고 인터넷도 없다: 확인 취소, 확정, 설정, 동의 철회와 주소 끄기, 손으로 적은 일지, 사진. 저장소에는 하나도 들어가지 않는다');
   await room(false); await t.ctx.setOffline(true); await t.go('#/review/s_b'); await t.act('unconfirm').click(); await page.locator('#sheet-root .btn', { hasText: '확인 취소' }).last().click(); await t.until(async () => !(await st()).취소한확인, 4000, '확인 취소');
-  await page.evaluate(async (e) => { const N = window.NG, M = N.M, b = M.member('m_b'), w = M.session('s_w'); N.S.set.lessonMin = 60; M.saveSet(); M.withdraw(b); await N.Live.off(b); M.confirm(M.session('s_c'), 'trainer', null); w.memo = '오른쪽 무릎 살피기'; w.entries = [e]; M.putSession(w); }, D.entry17('스쿼트', '하체', [[60, 10], [60, 10]]));
-  await photo('s_c'); const want = { 취소한확인: false, 취소한차감: 0, 이회원남은: 20, 확정: true, 확정차감: 1, 박회원남은: 9, 수업시간: 60, 동의: false, 주소: false, 메모: '오른쪽 무릎 살피기', 운동: '스쿼트 2' }; eq(await st(), want, '화면에는 모두 되어 있다'); await soon(); await soon(21000);
+  await page.evaluate(async (e) => { const N = window.NG, M = N.M, b = M.member('m_b'), w = M.session('s_w'); N.S.set.branch = '옮긴점'; M.saveSet(); M.withdraw(b); await N.Live.off(b); M.confirm(M.session('s_c'), 'trainer', null); w.memo = '오른쪽 무릎 살피기'; w.entries = [e]; M.putSession(w); }, D.entry17('스쿼트', '하체', [[60, 10], [60, 10]]));
+  await photo('s_c'); const want = { 취소한확인: false, 취소한차감: 0, 이회원남은: 20, 확정: true, 확정차감: 1, 박회원남은: 9, 지점: '옮긴점', 동의: false, 주소: false, 메모: '오른쪽 무릎 살피기', 운동: '스쿼트 2' }; eq(await st(), want, '화면에는 모두 되어 있다'); await soon(); await soon(21000);
   const db = await t.db('sessions'), row = (l, id) => l.find((r) => r.id === id); eq([!!row(db, 's_b').confirm, !!row(db, 's_c').confirm, row(db, 's_w').memo || '', (await t.db('ledger')).filter((l) => l.sessionId === 's_b').length], [true, false, '', 0], '저장소: 넣은 것은 없고 지운 차감 줄만 없다');
 
   step('앱이 꺼졌다가 켜졌다. 폰은 아직 꽉 차 있고 사본을 세 번 읽지 못한다. 그 사이에 다른 앱에 갔다 왔고 인터넷이 이어졌다: 모두 그대로다');
@@ -42,7 +42,7 @@ require('./lib').flow('zjp-native-full', '설치형 앱: 폰이 꽉 차 넣는 �
 
   step('자리가 났다: 밀린 것이 모두 저장소에 들어가고, 다시 켜도 그대로이며 앞의 사본을 다시 얹지 않는다');
   await room(true); await t.wait(() => !window.NG.DB.failing, null, 20000, '밀린 것이 저장됐다'); await t.act('keptOk').click(); await t.until(async () => !(await late()), 3000, '안내를 확인했다'); await soon(); await soon(31000); await phone.reopen(1000); await t.go('#/'); eq([await st(), await late(), await media('s_w'), await media('s_c')], [want, '', '올라감', '못 올림'], '그대로다');
-  const d2 = await t.db('sessions'); eq([!!row(d2, 's_b').confirm, !!row(d2, 's_c').confirm, row(d2, 's_w').memo, (await t.db('ledger')).map((l) => l.sessionId).filter((i) => i === 's_b' || i === 's_c'), (await t.db('kv')).find((r) => r.key === 'settings').val.lessonMin], [false, true, '오른쪽 무릎 살피기', ['s_c'], 60], '저장소에도 있다');
+  const d2 = await t.db('sessions'); eq([!!row(d2, 's_b').confirm, !!row(d2, 's_c').confirm, row(d2, 's_w').memo, (await t.db('ledger')).map((l) => l.sessionId).filter((i) => i === 's_b' || i === 's_c'), (await t.db('kv')).find((r) => r.key === 'settings').val.branch], [false, true, '오른쪽 무릎 살피기', ['s_c'], '옮긴점'], '저장소에도 있다');
 
   step('또 꽉 찬 채 꺼졌는데 이번에는 사본을 끝내 읽지 못한다: 그대로 시작하지 않고 묻는다. 읽을 수 있게 되면 모두 돌아온다');
   const add = (m) => page.evaluate((r) => { window.NG.S.members.push(r); window.NG.M.putMember(r); }, m), names = () => page.evaluate(() => window.NG.S.members.map((m) => m.id).sort()), app = () => t.text('#app main'); await room(false); await add(mem('m_d', '최회원')); await soon(); await soon(21000); await x.off(); await room(true); await phone.fail('kept', 'err');

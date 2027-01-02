@@ -46,6 +46,6 @@ require('./lib').flow('c-empty', '빈 수업 → 말로 정리하기 → 확정'
   s = await t.s(sid);
   ok(!s.emptyOk && (await t.pack('m_c')).remain === 19, '내용 있는 일지로 확정, 차감 1회');
   const rp = await t.openReport(await t.payload(sid)), rt = await t.text('#rp', rp);
-  ok(/레그 프레스/.test(rt) && /60kg/.test(rt) && rt.indexOf('끝까지 힘을 일정하게 주었습니다.') >= 0 && !/수업 확인과 수업 시간만 기록/.test(rt), '회원 리포트에 내용이 있다', rt);
+  ok(/레그 프레스/.test(rt) && /60kg/.test(rt) && rt.indexOf('끝까지 힘을 일정하게 주었습니다.') >= 0 && !/수업 시간만 기록된 수업/.test(rt), '회원 리포트에 내용이 있다', rt);
   await t.shot('2-report', rp); await rp.close();
 });

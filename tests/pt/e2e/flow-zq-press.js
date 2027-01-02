@@ -11,11 +11,11 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   const ai2 = (l) => ({ v: 2, q: 'good', why: '', model: 'claude-opus-5-6', mode: 'v2', at: now, sum: [], coach: [], hw: [], hl: [], cond: '', said: [], tnote: '', uncertain: [], suspects: l });
   const les = (id, entries, l) => { const s = D.session17(id, 'm_b', now - 7200000, { status: 'draft', no: null, planState: 'ok', aiState: 'ok', aiAt: now, ai2: ai2(l || []), entries, next: { focus: '', items: [], by: 'rule' }, tx: [{ t: '런지 하겠습니다. 데드리프트 하겠습니다. 덤벨 컬 할게요. 레그 프레스 할게요.', at: 0, q: 1 }], aiTx: 1, seq: 1, sttOk: 1 }); s.confirm = { m: 'trainer', at: s.endAt, by: '박트레이너', consentAt: null, sig: null }; return s; };
   const shot = D.entry17('스쿼트', '하체', [[20, 12], [20, 12]]); shot.media = [{ k: PH, t: 'p', at: now - 60000, up: 0 }];
-  const S = [les('s_a', [need('런지', [[10, 10]]), need('데드리프트', [[40, 8]])]), les('s_b', [need('런지', [[10, 10]])], [sus('덤벨 컬', 5), sus('레그 프레스', 60)]), les('s_c', [D.entry17('스쿼트', '하체', [[20, 12], [20, 12]]), need('런지', [[10, 10]])]), les('s_p', [shot])];
+  const S = [les('s_a', [need('런지', [[10, 10]]), need('데드리프트', [[40, 8]])]), les('s_b', [need('런지', [[10, 10]])], [sus('덤벨 컬', 5), sus('레그 프레스', 60)]), les('s_c', [D.entry17('스쿼트', '하체', [[20, 12], [20, 12]]), need('런지', [[10, 10]]), need('데드리프트', [[40, 8]])]), les('s_p', [shot])];
   await t.seed({ settings: D.SETTINGS17, members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: S, ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at)].concat(S.map(D.usedBy)) });
   const open = async (sid) => { await t.go('#/review/' + sid); await page.waitForSelector('#ai-card'); await t.sleep(500); };
   // 손가락을 단추 위에 댄다. still = 대고 있는 그 단추가 아직 화면에 있는가
-  const down = async (sel) => { await page.locator(sel).first().scrollIntoViewIfNeeded(); await t.sleep(500); const b = await page.locator(sel).first().boundingBox(); await page.evaluate((s) => { window.__b = document.querySelector(s); }, sel); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); };
+  const down = async (sel) => { await page.locator(sel).first().evaluate((e) => e.scrollIntoView({ block: 'center' })); await t.sleep(500); const b = await page.locator(sel).first().boundingBox(); await page.evaluate((s) => { window.__b = document.querySelector(s); }, sel); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); };
   const up = async (ms) => { await page.mouse.up(); await t.sleep(ms || 150); }, still = () => page.evaluate(() => document.contains(window.__b)), names = async (sid) => (await t.s(sid)).entries.map((e) => e.name + (e.need ? '?' : ''));
   const plan = () => page.evaluate(() => [...document.querySelectorAll('#plan-edit [data-k="name"]')].map((x) => x.value)), toast = () => t.text('#toast-root');
   // 뒤에서 일이 끝나 자료가 바뀌고 화면을 새로 그리라고 한 때
@@ -49,7 +49,7 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   await t.sleep(500); await down('#ai-card [data-act="susAdd"][data-i="0"]'); await change('s_b', (s) => { s.next.focus = '상체'; }); await up(); eq(await names('s_b'), ['런지?', '레그 프레스'], '그 줄이 그대로면 누른 대로 한다');
 
   step('숫자를 고친 칸에서 모두 맞음으로 바로 옮겨 누른다'); await open('s_c'); await page.evaluate(() => { const d = document.querySelector('#entries .ex:not(.need) details.need-ed'); if (d) d.open = true; });
-  await page.locator('#entries [data-inp="setw"][data-e]').first().fill('22.5'); await down('#undone [data-act="aiOkAll"]'); await t.sleep(60); eq(await still(), true, '칸을 떠나며 바뀐 것이 있어도 단추가 그대로 있다'); await up(); eq([await names('s_c'), (await t.s('s_c')).entries[0].sets[0].w], [['스쿼트', '런지'], 22.5], '한 번에 확인된다');
+  await page.locator('#entries [data-inp="setw"][data-e]').first().fill('22.5'); await down('#undone [data-act="aiOkAll"]'); await t.sleep(60); eq(await still(), true, '칸을 떠나며 바뀐 것이 있어도 단추가 그대로 있다'); await up(); eq([await names('s_c'), (await t.s('s_c')).entries[0].sets[0].w], [['스쿼트', '런지', '데드리프트'], 22.5], '한 번에 확인된다');
 
   // 그 숫자를 따라 다음 수업 계획이 바뀌어도, 직접 적은 것이므로 새로 들어온 내용이라고 다시 묻지 않는다(누름이 긴 마우스에서도)
   const w0 = (await plan()).length; await page.evaluate(() => { const d = document.querySelector('#entries .ex details.need-ed'); if (d) d.open = true; }); await page.locator('#entries [data-inp="setw"][data-e]').first().fill('32.5'); await down('[data-act="finalize"]'); await t.sleep(150); await up(500);
@@ -65,7 +65,7 @@ require('./lib').flow('zq-press', '누르고 있는 사이에 바뀌는 화면',
   eq([await rows(), await page.evaluate((q) => document.activeElement === document.querySelector(q), pain), await page.inputValue(pain)], [2, true, '오른쪽 어깨'], '늘어난 세트가 보이고, 적던 칸은 그대로다'); await page.evaluate(() => document.activeElement.blur());
 
   step('녹음 단추: 누르는 사이에 저절로 이어지거나 끊겨도 단추에 적힌 대로 된다'); const on = () => page.evaluate(() => window.NG.Rec.isOn()), label = () => page.evaluate(() => document.querySelector('#recbar [data-act="recToggle"]').textContent), sid = await page.evaluate(() => window.NG.M.live().id);
-  await t.act('recToggle').click(); await t.wait(() => !window.NG.Rec.isOn(), null, 8000, '녹음 꺼짐'); await t.sleep(500); eq(await label(), '녹음 켜기', '껐다');
+  await t.act('recToggle').click(); await t.wait(() => !window.NG.Rec.isOn(), null, 8000, '녹음 꺼짐'); await t.sleep(500); eq([await label(), await page.evaluate(() => document.body.classList.contains('halted'))], ['녹음 켜기', false], '껐다. 스스로 끈 것은 멈춘 것이 아니라서 화면이 주황이 되지 않는다');
   await down('#recbar [data-act="recToggle"]'); await page.evaluate(() => { const s = window.NG.M.live(); s.rec = true; window.NG.A.recToggle(); }); await t.wait(() => window.NG.Rec.isOn(), null, 1200, '저절로 이어짐'); eq([await still(), await label()], [true, '녹음 켜기'], '누르고 있는 동안은 그대로');
   await page.evaluate(() => { const f = window.NG.Rec.start; window.__starts = 0; window.NG.Rec.start = function () { window.__starts++; return f.apply(this, arguments); }; }); await up(500);
   eq([await on(), await label(), await page.evaluate(() => window.__starts)], [true, '녹음 끄기', 0], '켜기를 눌렀으니 켜져 있다(이미 켜진 녹음을 다시 시작하지 않는다)'); await t.sleep(500);

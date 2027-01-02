@@ -29,25 +29,25 @@ require('./lib').flow('zjb-native-app', '설치형 앱: 권한 · 마이크 · �
   step('백업 파일을 가져온다');
   const done = D.session17('s_done', 'm_a', at, { entries: [D.entry17('스쿼트', '하체', [[20, 10], [20, 10]])], summary: '하체 위주로 진행했습니다.', confirm: { m: 'trainer', at, by: '박트레이너' } });
   const away = D.session17('s_away', 'm_a', at - D.DAY, { entries: [D.entry17('런지', '하체', [[10, 10]])], confirm: null, seq: 3, sttOk: 2, rec: true, recN: { o: 1920000, end: at - D.DAY + 120000 } });   // 설치형 앱을 쓰는 다른 폰이 아직 소리를 받는 중이던 수업
-  const dump = await page.evaluate(async (a) => { const d = await window.NG.DB.exportAll(); Object.assign(d.data, a); Object.assign(d.data.kv.filter((r) => r.key === 'settings')[0].val, { micId: 'web-mic-0123', micLabel: 'USB Audio', lessonMin: 40 }); return d; },
+  const dump = await page.evaluate(async (a) => { const d = await window.NG.DB.exportAll(); Object.assign(d.data, a); Object.assign(d.data.kv.filter((r) => r.key === 'settings')[0].val, { micId: 'web-mic-0123', micLabel: 'USB Audio', segSec: 300 }); return d; },
     { members: [D.member17('m_a', '김회원', { consent: D.consent(4, at) }), D.member17('m_b', '이회원', { consent: D.consent(4, at) })], sessions: [done, away], ledger: [D.added('m_a', 20, at), D.added('m_b', 20, at), D.usedBy(done)] });
   await t.go('#/settings'); await page.setInputFiles('#imp-file', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dump)) });
   await t.sheet(/회원 2명, 수업 2건/); await page.locator('#sheet-root button', { hasText: '가져오기' }).last().click(); await t.wait(() => window.NG.S.members.length === 2, null, 8000, '회원 2명');
-  await t.go('#/'); ok(!(await page.locator('#nat-bring').count()), '자료가 들어오면 안내는 사라진다'); eq(await page.evaluate(() => [window.NG.S.set.lessonMin, window.NG.S.set.micId, window.NG.S.set.micLabel]), [40, '', ''], '설정도 넘어오고, 웹에서 고른 마이크만 자동으로 되돌린다');
+  await t.go('#/'); ok(!(await page.locator('#nat-bring').count()), '자료가 들어오면 안내는 사라진다'); eq(await page.evaluate(() => [window.NG.S.set.segSec, window.NG.S.set.micId, window.NG.S.set.micLabel]), [300, '', ''], '설정도 넘어오고, 웹에서 고른 마이크만 자동으로 되돌린다');
 
   step('마이크 사용이 꺼진 채 수업을 시작한다');
   await phone.set('perm', 'no'); await t.tapStart('m_a'); await t.sheet(/PT 앱의 마이크 사용이 꺼져 있습니다/); await t.shot('4-perm');
   const n0 = (await phone.out()).length; await page.locator('#sheet-root [data-act="natSet"]').click(); await t.until(async () => (await phone.out()).length === n0 + 1, 3000, '폰 설정');
   await phone.hide(true); await phone.set('perm', 'ok'); await phone.jump(5000); await phone.hide(false);
-  await t.wait(() => window.NG.Rec.isOn() && !document.querySelector('#sheet-root .gate'), null, 8000, '켜고 돌아오면 저절로 녹음이 켜짐'); const sid = await page.evaluate(() => window.NG.M.live().id); await barHas(/입력: 무선 마이크 RX/);
+  await t.wait(() => window.NG.Rec.isOn() && !document.querySelector('#sheet-root .gate'), null, 8000, '켜고 돌아오면 저절로 녹음이 켜짐'); const sid = await page.evaluate(() => window.NG.M.live().id); await barHas(/마이크무선 마이크 RX/);
   ok(!NOT_HERE.test(await body()), '수업 화면에도 브라우저 · 화면 켜 두기 이야기가 없다', (NOT_HERE.exec(await body()) || [''])[0]);
 
   step('마이크를 고르고, 빠졌다가 다시 꽂힌다');
   await t.act('micSheet').click(); await t.sheet(/iPhone 마이크/); ok(!/폰 소음 제거/.test(await t.text('#sheet-root')), '폰이 고른 입력을 그대로 받으므로 소음 제거 스위치는 없다'); await t.shot('5-mics');
   await page.locator('#sheet-root [data-act="micPick"]', { hasText: 'iPhone 마이크' }).click(); await t.until(async () => (await phone.calls('start')).pop().a.mic === 'port-in', 5000, '고른 마이크로 바꿔 달라고 함');
   await page.locator('#sheet-root [data-act="micPick"]', { hasText: '무선 마이크 RX' }).click(); await t.until(async () => (await phone.calls('start')).pop().a.mic === 'port-usb', 5000, '다시 무선 마이크'); await t.closeSheet();
-  eq(await page.evaluate(() => window.NG.S.set.micLabel), '무선 마이크 RX', '고른 마이크를 기억한다'); await barHas(/입력: 무선 마이크 RX/); await phone.jump(12000); await t.sleep(400);
-  await phone.plug([IN]); await barHas(/입력: iPhone 마이크.*고른 마이크를 찾지 못해 폰 마이크로 녹음 중/); await phone.plug([IN, RX]); await phone.jump(12000); await barHas(/입력: 무선 마이크 RX/); ok(!/찾지 못해/.test(await bar()), '다시 꽂으면 그쪽으로 돌아온다', await bar());
+  eq(await page.evaluate(() => window.NG.S.set.micLabel), '무선 마이크 RX', '고른 마이크를 기억한다'); await barHas(/마이크무선 마이크 RX/); await phone.jump(12000); await t.sleep(400);
+  await phone.plug([IN]); await barHas(/폰 마이크로 녹음하고 있습니다\. 수신기를 확인하세요\..*마이크iPhone 마이크 고른 마이크 아님/); await phone.plug([IN, RX]); await phone.jump(12000); await barHas(/마이크무선 마이크 RX/); ok(!/고른 마이크 아님|폰 마이크로 녹음/.test(await bar()), '다시 꽂으면 그쪽으로 돌아온다', await bar());
 
   step('수업 중 말로 기록: 폰이 녹음하고 있는 소리에서 그 시간만큼 쓴다');
   const n1 = (await phone.sent()).length; await t.act('voice').click(); await t.act('voiceMic').click(); await t.wait(() => window.NG.Rec.clipOn(), null, 5000, '말하는 중');

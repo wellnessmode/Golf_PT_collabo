@@ -80,14 +80,15 @@ async function open(name, opt, pw) {
 
 // 사람처럼 누른다: 앱은 같은 자리에서 0.45초 안에 이어진 "다른" 버튼 누름을 두 번 톡톡 누른 것으로 보고 무시한다(app.js strayTap).
 // 시험은 사람보다 빨라서, 바로 앞에 누른 자리와 겹치는 다른 버튼이면 그만큼 기다렸다가 누른다. 같은 버튼을 두 번 누르는 시험은 그대로다.
+// 화면 밖이나 막대 밑에 있는 버튼(off)은 Playwright 가 가운데로 굴려 놓고 눌러서 어디에 놓일지 모른다: 그때도 기다린다.
 async function pace(page) {
   const P = Object.getPrototypeOf(page.locator('body')), click = P.click;
   if (P._paced) return; P._paced = true;
   let last = null;
   P.click = async function (o) {
     let me = null;
-    try { me = await this.evaluate((e) => { const b = e.closest('[data-act]') || e, r = b.getBoundingClientRect(); return { a: b.getAttribute('data-act'), x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, null, { timeout: 5000 }); } catch (e) { }
-    if (last && me && me.a !== last.a && Math.abs(me.x - last.x) < 60 && Math.abs(me.y - last.y) < 60) await new Promise((r) => setTimeout(r, Math.max(0, 480 - (Date.now() - last.at))));
+    try { me = await this.evaluate((e) => { const b = e.closest('[data-act]') || e, r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y); return { a: b.getAttribute('data-act'), x: x, y: y, off: !(h && (b.contains(h) || h.contains(b))) }; }, null, { timeout: 5000 }); } catch (e) { }
+    if (last && me && me.a !== last.a && (me.off || last.off || (Math.abs(me.x - last.x) < 60 && Math.abs(me.y - last.y) < 60))) await new Promise((r) => setTimeout(r, Math.max(0, 480 - (Date.now() - last.at))));
     try { return await click.call(this, o); } finally { if (me) last = Object.assign(me, { at: Date.now() }); }
   };
 }
@@ -107,13 +108,20 @@ function helpers(t) {
   t.shot = async (name, p) => { const f = path.join(t.out, name + '.png'); try { await (p || page).screenshot({ path: f, fullPage: true }); } catch (e) { } return f; };
   t.text = async (sel, p) => ((await (p || page).textContent(sel)) || '').replace(/\s+/g, ' ').trim();
   const booted = () => window.NG && window.NG.S && window.NG.S.ready && document.querySelector('#app main.page:not(.boot)');
+  // 시험에서는 접는 줄(V.fold)이 모두 펴진 채로 시작한다: 시험은 안에 든 단추를 바로 누른다. 접힌 모양을 보는 시험은 t.folds(false) 를 부른다
+  // 일지의 운동 줄도 편다. 검토 중에 맞음을 눌러 접힌 줄만 폰에서처럼 접힌 채로 둔다(펴는 것까지 시험이 누른다)
+  t.folds = (open) => page.evaluate((o) => {
+    const N = window.NG, u = N.ui, row = (k) => { const s = /^ok:/.test(k) && N.M.session(decodeURIComponent(location.hash.split('/')[2] || '')), e = s && (s.entries || []).find((x) => 'ok:' + x.id === k); return !!e && (s.status !== 'draft' || !(e.src === 'ai' && (e.did === true || e.ai))); };
+    u.fold = o ? new Proxy({}, { get: (b, k) => (k in b ? b[k] : true) }) : {}; u.needOpen = o ? new Proxy({}, { get: (b, k) => (k in b ? b[k] : row(String(k)) || undefined) }) : {}; N.render(true);
+  }, open !== false);
+  const unfold = async () => { if (!(await page.evaluate(() => !!window.NG.ui.fold))) await t.folds(true); };
   t.go = async (hash) => {
     const same = page.url().indexOf(t.app) === 0;
     if (same) await page.evaluate((h) => { location.hash = h; }, hash || '#/'); else await page.goto(t.app + (hash || ''), { waitUntil: 'load' });
-    await t.wait(booted, null, 20000, '앱 첫 화면');
+    await t.wait(booted, null, 20000, '앱 첫 화면'); await unfold();
     if (same) await t.sleep(80);
   };
-  t.reload = async () => { await page.reload({ waitUntil: 'load' }); await t.wait(booted, null, 20000, '새로 고친 뒤 첫 화면'); };
+  t.reload = async () => { await page.reload({ waitUntil: 'load' }); await t.wait(booted, null, 20000, '새로 고친 뒤 첫 화면'); await unfold(); };
   t.act = (name, extra) => page.locator('[data-act="' + name + '"]' + (extra || '')).first();
   t.sheetTitle = () => page.evaluate(() => { const h = document.querySelector('#sheet-root h2, #sheet-root .sheet-t, #sheet-root h1'); return h ? h.textContent.trim() : ''; });
   t.sheet = (re, ms) => t.wait((s) => { const r = document.querySelector('#sheet-root'); return r && new RegExp(s).test(r.textContent.replace(/\s+/g, ' ')); }, re.source, ms || 8000, '창 "' + re.source + '"');
@@ -162,7 +170,7 @@ function helpers(t) {
 
   // ---- 회원·동의 ----
   t.addMember = async (m) => {
-    await t.go('#/members'); await page.locator('header [data-act="memberForm"]').click();
+    await t.go('#/members'); await page.locator('header [data-act="memberForm"], #mlist > .btn[data-act="memberForm"]').first().click();
     await page.fill('#mf-name', m.name); await page.fill('#mf-pack', String(m.pack || 20));
     for (const k of ['phone', 'goal', 'caution']) if (m[k]) await page.fill('#mf-' + k, m[k]);
     await t.act('memberSave').click();
@@ -171,12 +179,12 @@ function helpers(t) {
   };
   // 이 폰에서 다른 계정으로 바꿔 로그인한다. 돌려주는 것 = 앞의 계정
   t.login = async (u) => { const tok = t.server.issue(u); return page.evaluate((a) => { const was = window.NG.Auth.user(); localStorage.setItem('ngpt_auth', JSON.stringify({ u: a.u, token: a.tok.token, exp: a.tok.exp, at: Date.now() })); window.NG.Auth.load(); return was; }, { u, tok }); };
-  // 회원 자료 지우기: 대표 계정의 설정에서만 된다. 창에 이름을 적고 지운다. see = 창의 글을 받아 볼 함수
+  // 회원 삭제: 대표 계정의 회원 화면에서만 된다. 기록이 있는 회원은 창에 이름을 적고 지운다. see = 창의 글을 받아 볼 함수
   t.wipeMember = async (mid, see) => {
     const name = await page.evaluate((id) => window.NG.M.member(id).name, mid);
-    await t.go('#/'); await t.go('#/settings'); await t.act('delPick').click(); await page.waitForSelector('#sheet-root #pq'); await page.fill('#pq', name); await page.locator('#plist [data-act="delMember"][data-id="' + mid + '"]').click();
-    await page.waitForSelector('#dm-name'); if (see) await see(await t.text('#sheet-root')); await page.fill('#dm-name', name); await page.locator('#sheet-root [data-act="delGo"]').click();
-    await t.wait((id) => !window.NG.M.member(id), mid, 8000, '회원 자료 지우기');
+    await t.go('#/'); await t.go('#/member/' + encodeURIComponent(mid)); await t.act('delMember').click(); await page.waitForSelector('#sheet-root [data-act="delGo"]'); if (see) await see(await t.text('#sheet-root'));
+    if (await page.locator('#dm-name').count()) await page.fill('#dm-name', name);
+    await page.locator('#sheet-root [data-act="delGo"]').click(); await t.wait((id) => !window.NG.M.member(id) && /^#\/members/.test(location.hash), mid, 8000, '회원 삭제');
   };
   t.consent = async (mid) => {
     await t.go('#/consent/' + encodeURIComponent(mid));
@@ -219,11 +227,12 @@ function helpers(t) {
   t.payload = (sid) => page.evaluate((id) => JSON.parse(JSON.stringify(window.NG.M.reportPayload(window.NG.M.session(id)))), sid);
   t.pack = (mid) => page.evaluate((id) => window.NG.M.pack(id), mid);
   // 화면에 보이는 운동 카드들
-  t.cards = () => page.$$eval('#entries .ex', (l) => l.map((e) => ({ name: e.querySelector('.ex-n').textContent.trim(), need: e.classList.contains('need'), ev: ((e.querySelector('.ev') || {}).textContent || '').replace(/\s+/g, ' ').trim(), ok: !!e.querySelector('[data-act="aiOk"]'), no: !!e.querySelector('[data-act="aiNo"]') })));
+  t.cards = () => page.$$eval('#entries .ex', (l) => l.map((e) => ({ name: e.querySelector('.ex-n').textContent.trim(), need: e.classList.contains('need'), ev: Array.from(e.querySelectorAll('.ev')).map((x) => x.textContent).join(' ').replace(/\s+/g, ' ').trim(), ok: !!e.querySelector('[data-act="aiOk"]'), no: !!e.querySelector('[data-act="aiNo"]') })));
+  let answerAt = 0;   // 맞음을 누르면 다음 카드의 맞음이 같은 자리로 올라온다. 앱은 0.3초 안에 이어진 누름을 두 번 톡톡 누른 것으로 보고 무시하므로 사람처럼 사이를 둔다
   t.answer = async (name, act) => {
     const c = page.locator('#entries .ex').filter({ has: page.locator('.ex-n', { hasText: new RegExp('^' + name + '$') }) }), b = c.locator('[data-act="' + act + '"]');
-    if (act === 'renameEx' && !(await b.isVisible())) await c.locator('details > summary', { hasText: '직접 적기' }).click();   // 확인 전 카드의 "이름 수정"은 접힌 칸 안에 있다
-    await b.click();
+    if (!(await b.isVisible())) await c.locator('details[data-ned]').filter({ has: page.locator('[data-act="' + act + '"]') }).locator('> summary').first().click();   // 접힌 줄과 “직접 적기” 안의 단추는 먼저 편다
+    await t.sleep(Math.max(0, 400 - (Date.now() - answerAt))); await b.click(); answerAt = Date.now();
   };
   t.field = (f) => page.inputValue('#app [data-inp="sfield"][data-f="' + f + '"]');
   t.recap = async (text) => {

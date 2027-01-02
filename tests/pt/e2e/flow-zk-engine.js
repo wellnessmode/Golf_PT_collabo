@@ -50,13 +50,13 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
 
   step('연결 상태: 받아쓰는 차례와, 새 동의가 있어야 하는 엔진');
   eq(await caps(), [2, ['mai', 'scribe', 'large', 'turbo']], '서버가 알린 차례'); await t.fastSegments();
-  eq(await card(), { row: 'Microsoft MAI → ElevenLabs → Groq', dot: 'dot good', notes: ['Microsoft MAI와 ElevenLabs는 새 동의서(5판부터)에 서명한 회원의 수업에 씁니다. 그보다 앞선 동의서에 서명한 회원의 수업은 Groq 엔진으로 받아씁니다.'] }, '받아쓰기 엔진 줄과 안내');
+  eq(await card(), { row: 'Microsoft MAI → ElevenLabs → Groq', dot: 'dot good', notes: ['예전 동의서에 서명한 회원은 Groq 엔진으로 받아씁니다.'] }, '받아쓰기 엔진 줄과 안내');
   await t.shot('1-card');
 
   step('4판 회원: 한 번 묻고, 받지 않으면 지금까지의 엔진으로');
   await t.go('#/member/m_a'); ok(/동의 문구가 6판으로 바뀌었습니다\(받아쓰기 업체와 일지 확인 추가\)/.test(await t.text('#app')), '회원 화면에 새 문구 안내'); await t.shot('2-member');
   eq(await tap('m_a'), 'sheet', '수업 시작을 누르면 새 문구를 권한다');
-  ok(/6판으로 바뀌었습니다/.test(await t.text('#sheet-root')) && !(await page.evaluate(() => window.NG.M.live())), '아직 수업은 시작하지 않았다'); await t.shot('3-sheet');
+  ok(/동의 문구가 바뀌었습니다.*새 동의서에 서명하면 더 정확한 받아쓰기로 기록합니다/.test(await t.text('#sheet-root')) && !(await page.evaluate(() => window.NG.M.live())), '아직 수업은 시작하지 않았다'); await t.shot('3-sheet');
   await page.locator('#sheet-root [data-act="startOld"]').click();
   let r = await lesson(); eq([r.note, r.req, r.tx], [true, [['', false]], [[SAID, L3]]], '“기존 받아쓰기로 시작”: 새 차례로 보내지 않고 지금까지처럼 받아쓴다');
   eq(await tap('m_a'), 'lesson', '같은 날 다시 묻지 않는다');
@@ -79,8 +79,8 @@ require('./lib').flow('zk-engine', '새 받아쓰기 차례 · 동의서 5판 ·
 
   step('5판 회원: 서버가 정한 차례로 보내 MAI 가 받아쓴다');
   eq(await tap('m_a'), 'lesson', '더 묻지 않는다');
-  await t.wait(() => /방금 받아쓴 말Microsoft MAI/.test(document.querySelector('#recbar').textContent), null, 25000, '첫 구간의 글(10초)');
-  const bar = await t.text('#recbar'); ok(bar.indexOf(HEARD.slice(0, 12)) >= 0 && !/예전 동의/.test(bar), '녹음 줄에 엔진 이름과 방금 받아쓴 말', bar); await t.shot('4-bar');
+  await t.wait(() => /받아쓴 글[\d,]+자 · Microsoft MAI/.test(document.querySelector('#recbar').textContent), null, 25000, '첫 구간의 글(10초)');
+  const bar = await t.text('#recbar'), heard = await t.text('#heard'); ok(/방금 받아쓴 말/.test(heard) && heard.indexOf(HEARD.slice(-12)) >= 0 && !/예전 동의/.test(bar), '녹음 칸에 엔진 이름, 그 아래에 방금 받아쓴 말', [bar, heard]); await t.shot('4-bar');
   r = await lesson(); eq([r.req.every((x) => x[0] === 'v5' && !x[1]), r.tx.every((x) => x[0] === HEARD && x[1] === MAI)], [true, true], '모두 새 차례로 보내고 MAI 의 글이 저장된다');
   ok(/Microsoft MAI/.test(await t.text('#app')), '일지 검토 화면에도 엔진 이름');
 
