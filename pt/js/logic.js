@@ -4831,13 +4831,13 @@
       put.sessions.push(c); fin[c.id] = c;
     });
     // 인바디 PC 에서 받은 것은 표식(k)으로 가린다: 다른 회원에게 있어도 같은 측정이다. 한쪽이라도 손으로 적은 것이면 같은 회원의 같은 날 기록을 같은 것으로 본다(저마다 손으로 적었을 때)
-    var iKey = {}, iHand = {}, iAny = {};
-    (cur.inbody || []).forEach(function (r) { var d = r.memberId + '|' + r.date; iKey[r.id] = iAny[d] = 1; if (r.k) iKey['k|' + r.k] = 1; else iHand[d] = 1; });
+    var iKey = {}, iHand = {}, iAny = {}, took = function (r, d) { return 'm|' + d + ' ' + (r.time || '') + '|' + r.weight; };   // 같은 측정이 한 폰에는 새로 잰 것으로, 다른 폰에는 지난 기록으로 들어와 표식이 다를 수 있다
+    (cur.inbody || []).forEach(function (r) { var d = r.memberId + '|' + r.date; iKey[r.id] = iAny[d] = 1; if (r.k) iKey['k|' + r.k] = iKey[took(r, d)] = 1; else iHand[d] = 1; });
     (inc.inbody || []).forEach(function (r) {
       if (!r || !r.id) return;
       var mid = idmap[r.memberId], d = mid + '|' + r.date; if (!mid) return;
-      if (iKey[r.id] || (r.k ? iKey['k|' + r.k] || iHand[d] : iAny[d])) return;
-      iKey[r.id] = 1; if (r.k) iKey['k|' + r.k] = 1; if (opt.history) iHand[d] = iAny[d] = 1;
+      if (iKey[r.id] || (r.k ? iKey['k|' + r.k] || iKey[took(r, d)] || iHand[d] : iAny[d])) return;
+      iKey[r.id] = 1; if (r.k) iKey['k|' + r.k] = iKey[took(r, d)] = 1; if (opt.history) iHand[d] = iAny[d] = 1;
       put.inbody.push(mid === r.memberId ? r : Object.assign({}, r, { memberId: mid })); st.iAdd++;
     });
     if (!opt.history) {

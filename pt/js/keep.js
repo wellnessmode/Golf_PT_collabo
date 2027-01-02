@@ -14,7 +14,7 @@
   var KEY = 'ngpt_keep', TABLES = ['inbody', 'members', 'sessions', 'ledger'], STEP = 100, LATELY = 3 * 86400000;   // 차감 줄은 맨 끝에 넣는다: 넣다가 꺼져 차감 줄이 빠진 수업은 앱이 켜질 때 채우지만(M.ledAgain), 확인이 빠진 차감 줄은 그대로 남는다
   var DAY = 86400000;
   var DEL = 2, NOCON = 4, NOPAGE = 8;                      // q 의 값: 1 적었다 · 2 지웠다 · 회원이면 4 동의가 없다, 8 운동일지 주소가 없다
-  var OWN = { kpT: 1, kpId: 1, kpQ: 1 }, QUIET = { budget: 1, pubOk: 1, kpT: 1, kpId: 1, kpQ: 1 };   // 이 파일이 적는 값 · 이것만 바뀐 때에는 사본을 새로 두지 않는 값(새로 둘 때는 담는다)
+  var OWN = { kpT: 1, kpId: 1, kpQ: 1, ibPast: 1 }, QUIET = { budget: 1, pubOk: 1, kpT: 1, kpId: 1, kpQ: 1, ibPast: 1 };   // 사본에 담지 않는 값: 이 파일이 적는 것과 인바디의 지난 기록(크고, 지워져도 다시 받는다) · 이것만 바뀐 때에는 사본을 새로 두지 않는 값(새로 둘 때는 담는다)
   // SOON 새 줄·지운 줄은 이만큼 뒤에 · SLOW 같은 수업이 거듭 바뀔 때 · FULL 모든 자료를 다시 뜨는 간격 · PURGE 지운 것이 있을 때 · FAIL 되지 않았을 때 다시 해 보는 간격(점점 길게)
   var TM = { SOON: 3000, SLOW: 20000, FULL: 600000, PURGE: 60000, FAIL: 30000, FAIL_MAX: 600000 };
 

@@ -7,7 +7,9 @@
      연락처에 다른 번호가 적혀 있으면 다른 사람으로 보고, 그 회원 화면에 보여 트레이너가 고른다(twins).
    - 맞는 회원이 없거나 누구인지 정하지 못하면 새로 등록해 저장한다(표시: 인바디로 등록). 나중에 이미 있는 회원으로 드러나면 합친다(tidy).
    - 이 기기에서 지운 회원의 것과 이름·번호가 모두 없는 것은 넣지 않고 오늘 화면의 인바디 대기함에 남긴다. 누구인지 정하지 못한 사람도 거기서 묻는다.
-   - 연결 코드·숨긴 목록은 이 기기에 두고 백업 파일에 담지 않는다(DB DEVICE_KV).
+   - 지난 기록: 그 PC 에 있는 예전 측정(다른 PC 에서 백업해 가져온 것까지)도 받는다. 이 폰이 회원의 표식을 pti/<id>-w.json 에 적어 두면 PC 가 그 사람들의 것만 pti/<id>-h.json 에 올린다.
+     이미 회원인 사람의 것만 넣고, 누구인지 모르는 것으로 사람을 만들지 않는다. 이름만 같은 사람이 여럿이거나 잰 지 오래되었으면 회원 화면에서 고른다(twins).
+   - 연결 코드·숨긴 목록·지난 기록은 이 기기에 두고 백업 파일에 담지 않는다(DB DEVICE_KV). 회원에게 넣은 측정은 담는다.
    - 지운 회원은 번호와 이름을 그대로 두지 않고 표식으로 바꾸어 남긴다(대조하는 데에만 쓴다. 번호를 하나씩 넣어 보면 맞출 수 있으므로 암호는 아니다). 인바디를 쓰지 않는 기기에는 그것도 남기지 않는다. */
 (function (g) {
   'use strict';
@@ -15,7 +17,10 @@
   var DB = NG.DB, S = NG.S;
   var CODE_RE = /^NGIB1\.([A-Za-z0-9_-]{24})\.([A-Za-z0-9_-]{43})$/;
   var GAP = 2 * 60000, MAX_CODES = 3, SHOW_DAYS = 30;
-  var conf = { codes: [] }, hide = {}, gone = {}, items = [], loaded = null, busy = null, last = 0, syncing = null;
+  // 지난 기록: 표식을 적은 뒤 다시 읽어 볼 때까지 · 그것을 몇 번까지 · 적어 둔 표식을 다시 볼 때까지(PC 가 아직 읽지 않았을 때, 읽었을 때)
+  var ASK_MS = 75000, ASK_MAX = 6, LOOK_MS = 10 * 60000, WEEK = 7 * 86400000;
+  // past = { 연결 번호: { h 그 파일의 표식, s 받을 때의 회원 표식, people: [{ n 이름, p 번호, r: [[날짜, 시각, 체중 …]…] }] } }
+  var conf = { codes: [] }, hide = {}, gone = {}, items = [], past = {}, loaded = null, busy = null, last = 0, syncing = null;
 
   // 저장해 둔 목록을 읽은 뒤에 적는다(읽기 전에 적으면 앞서 넣거나 숨긴 것을 덮어쓴다). 읽지 못했으면 적지 않고 두었다가 다시 해 본다.
   var putT = {};
@@ -26,6 +31,7 @@
   }
   function save() { put1('ib', function () { return conf; }); }
   function saveHide() { put1('ibHide', function () { return hide; }); }
+  function savePast() { oldL = null; put1('ibPast', function () { return past; }); }
   // fresh = 방금 더한 표식. 인바디를 연결하지 않은 기기면(읽어 봐야 안다) 도로 뺀다
   function saveGone(fresh) { put1('ibGone', function () { if (fresh && !conf.codes.length) fresh.forEach(function (k) { delete gone[k]; }); return gone; }); }
   // 지운 사람의 번호·이름을 눈으로는 알아볼 수 없게 바꾼 표식. 같은 사람이면 늘 같다
@@ -46,10 +52,11 @@
   // 읽지 못하면 '없음'으로 보지 않고 실패로 돌려준다(다음에 부르면 다시 읽는다)
   function load() {
     if (!loaded) {
-      var p = loaded = Promise.all([DB.kvGet('ib'), DB.kvGet('ibHide'), DB.kvGet('ibGone')]).then(function (v) {
-        if (v[0] && Array.isArray(v[0].codes)) conf = { codes: v[0].codes.filter(function (c) { return c && CODE_RE.test(c.code); }).slice(0, MAX_CODES) };
+      var p = loaded = Promise.all([DB.kvGet('ib'), DB.kvGet('ibHide'), DB.kvGet('ibGone'), DB.kvGet('ibPast')]).then(function (v) {
+        if (v[0] && Array.isArray(v[0].codes)) conf = { codes: v[0].codes.filter(function (c) { return c && CODE_RE.test(c.code); }).slice(0, MAX_CODES), dev: v[0].dev };
         if (v[1] && typeof v[1] === 'object') hide = Object.assign({}, v[1], hide);
         if (takeGone(v[2])) saveGone();
+        if (v[3] && typeof v[3] === 'object') { past = Object.assign({}, v[3], past); oldL = null; }
       });
       p.catch(function () { if (loaded === p) loaded = null; });
     }
@@ -81,30 +88,113 @@
   function base() { var c = g.APP_CONFIG || {}; return String(c.R2_WORKER_URL || '').replace(/\/+$/, ''); }
   function subtle() { return g.crypto && g.crypto.subtle; }
 
-  // 받은편지함 한 파일을 읽어 푼다. AES-256-GCM, 추가 인증 자료 'NGIB1:'+id (agent/inbody 와 같은 약속)
-  async function open(pc, box) {
+  // 파일 하나를 풀고 잠근다. AES-256-GCM, 추가 인증 자료 'NGIB1:' + id + 꼬리표 sub (agent/inbody 와 같은 약속. 받은편지함은 꼬리표가 없고, 지난 기록은 -w · -h)
+  function aad(pc, sub) { return new TextEncoder().encode('NGIB1:' + pc.id + (sub || '')); }
+  async function unseal(pc, box, sub) {
     if (!box || box.v !== 1 || !box.iv || !box.ct) throw new Error('받은편지함 형식이 다릅니다');
     var sb = subtle(); if (!sb) throw new Error('이 브라우저는 암호 풀기를 지원하지 않습니다');
     var key = await sb.importKey('raw', b64u(pc.key), { name: 'AES-GCM' }, false, ['decrypt']);
     var pt;
-    try { pt = await sb.decrypt({ name: 'AES-GCM', iv: b64u(box.iv), additionalData: new TextEncoder().encode('NGIB1:' + pc.id), tagLength: 128 }, key, b64u(box.ct)); }
+    try { pt = await sb.decrypt({ name: 'AES-GCM', iv: b64u(box.iv), additionalData: aad(pc, sub), tagLength: 128 }, key, b64u(box.ct)); }
     catch (e) { throw new Error('연결 코드가 맞지 않습니다'); }
-    var o = JSON.parse(new TextDecoder().decode(pt));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  async function open(pc, box) {
+    var o = await unseal(pc, box);
     if (!o || !Array.isArray(o.items)) throw new Error('받은편지함 내용이 이상합니다');
     return o;
   }
-  async function readOne(c) {
-    var pc = parse(c.code), b = base();
-    if (!pc || !/^https:\/\//.test(b)) throw new Error('연결 코드나 서버 주소가 맞지 않습니다');
-    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : null;
+  async function seal(pc, obj, sub) {
+    var iv = g.crypto.getRandomValues(new Uint8Array(12)), key = await subtle().importKey('raw', b64u(pc.key), { name: 'AES-GCM' }, false, ['encrypt']);
+    return { v: 1, iv: u8b64u(iv), ct: u8b64u(new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: iv, additionalData: aad(pc, sub), tagLength: 128 }, key, new TextEncoder().encode(JSON.stringify(obj))))) };
+  }
+  // 그 연결의 파일 하나를 읽는다(없으면 null). put 을 주면 쓴다
+  async function file(pc, sub, put) {
+    var b = base(), c = g.APP_CONFIG || {}; if (!pc || !/^https:\/\//.test(b)) throw new Error('연결 코드나 서버 주소가 맞지 않습니다');
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : null, o = { cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined };
+    if (put) { o.method = 'PUT'; o.headers = { 'Content-Type': 'application/json' }; if (c.R2_API_KEY) o.headers['X-API-Key'] = c.R2_API_KEY; o.body = JSON.stringify(put); }
     try {
-      var r = await fetch(b + '/pti/' + pc.id + '.json', { cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined });
-      if (r.status === 404) return { branch: '', items: [], at: '' };
+      var r = await fetch(b + '/pti/' + pc.id + (sub || '') + '.json', o);
+      if (r.status === 404 && !put) return null;
       if (!r.ok) throw new Error('서버 오류(' + r.status + ')');
-      return await open(pc, await r.json());
+      return put ? true : await r.json();
     } catch (e) { if (e && e.name === 'AbortError') throw new Error('응답 시간 초과'); if (e && e.name === 'TypeError') throw new Error('인터넷 연결을 확인하세요'); throw e; }
     finally { if (tm) clearTimeout(tm); }
   }
+  async function readOne(c) { var pc = parse(c.code), x = await file(pc); return x ? open(pc, x) : { branch: '', items: [], at: '' }; }
+
+  // ---- 지난 기록 받기 ----
+  // 이 폰이 기다리는 사람들 { o: {표식: 1}, m: [표식…], s: 그것을 한마디로 }: 회원(만료회원까지)의 번호와 이름. 인바디로 등록만 된 사람과 체험 회원은 뺀다. but = 지우는 중인 회원
+  function wants(but) {
+    var o = {}, l;
+    once(function () {
+      live().forEach(function (m) {
+        if (m === but || bare(m)) return;
+        var n = pure(m.name).n, q = (m.ibs || []).filter(function (x) { return !x.old; });
+        [full(m.phone)].concat(q.map(function (x) { return x.p; })).forEach(function (p) { if (p) o[mark('p:' + p)] = 1; });
+        [n, n.slice(0, 3)].concat(word(m).split(' ').map(function (x) { return pure(x).n; }), q.map(function (x) { return pure(x.nm).n; })).forEach(function (x) { if (x.length > 1) o[mark('n:' + x)] = 1; });   // 이름에 다른 말을 붙여 적은 회원(김회원 저녁)은 그 이름만으로도 찾는다
+      });
+    });
+    l = Object.keys(o).sort(); return { o: o, m: l, s: mark('w:' + l.join('')).slice(1) };
+  }
+  function wanted(x, w) { return (!!x.p && !!w.o[mark('p:' + x.p)]) || (!!x.n && !!w.o[mark('n:' + pure(x.n).n)]); }
+  async function wishes(pc) { var x = await file(pc, '-w'); x = x ? await unseal(pc, x, '-w').catch(function () { return null; }) : null; return x && x.dev && typeof x.dev === 'object' ? x : { v: 1, dev: {} }; }
+  // 받은편지함 o 를 읽은 뒤에: 기다리는 사람이 바뀌었으면 적어 두고, PC 가 새로 올린 것이 있으면 받는다. 이 폰의 회원이 아닌 사람의 것은 받아도 두지 않는다
+  async function readPast(c, o) {
+    var pc = parse(c.code), hs = o.hs && typeof o.hs === 'object' ? o.hs : null, now = Date.now(), w, x, p, ok;
+    c.hs = hs ? { n: num(hs.n) || 0, from: String(hs.from || ''), to: String(hs.to || ''), why: String(hs.why || ''), t: String(hs.t || '') } : null; c.wait = false; c.pErr = '';
+    if (!hs) return;   // 그 PC 의 프로그램이 지난 기록을 모르는 판이다
+    if (!conf.dev) conf.dev = NG.U.uid('d');
+    w = wants(); ok = (o.hw || {})[conf.dev] === w.s;
+    if (c.wS !== w.s || !(now - c.wAt < (ok ? WEEK : LOOK_MS))) {
+      x = await wishes(pc); p = x.dev[conf.dev];
+      if (p ? p.s !== w.s || !(now - p.at < WEEK) : w.m.length) {
+        Object.keys(x.dev).forEach(function (d) { if (!x.dev[d] || !(now - x.dev[d].at < 45 * 86400000)) delete x.dev[d]; });
+        x.dev[conf.dev] = { at: now, s: w.s, m: w.m }; await file(pc, '-w', await seal(pc, x, '-w')); askN = 0;
+      }
+      c.wS = w.s; c.wAt = now;
+    }
+    c.wait = !ok && w.m.length > 0;   // PC 가 아직 읽지 않았다
+    p = past[pc.id];
+    if (!o.h) { if (p) { delete past[pc.id]; savePast(); } return; }
+    if (p && p.h === o.h && p.s === w.s) return;
+    x = await file(pc, '-h'); x = x ? await unseal(pc, x, '-h') : null; if (!x || !Array.isArray(x.people)) return;
+    past[pc.id] = { h: o.h, s: w.s, people: x.people.filter(function (y) { return y && Array.isArray(y.r) && wanted(y, w); }).map(function (y) { return { n: nameOf(y.n), p: full(y.p), r: y.r.filter(function (r) { return Array.isArray(r) && /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && num(r[2]) != null; }) }; }) };
+    savePast();
+  }
+  // 연결을 뺄 때: 적어 둔 표식도 지운다. 그래야 PC 가 이 폰 회원의 지난 기록을 더 올려 두지 않는다
+  async function unwant(pc) {
+    try { var x = await wishes(pc); if (!conf.dev || !x.dev[conf.dev]) return; delete x.dev[conf.dev]; await file(pc, '-w', await seal(pc, x, '-w')); } catch (e) { }
+  }
+  // 받아 둔 지난 기록을 사람마다 모은 것 [{ id 표식, p, nm, last 마지막 측정일, r: [측정…] }]. 측정 하나는 받은편지함의 것과 같은 모양이고, 표식 k 는 h 로 시작한다(받은편지함의 것은 숫자와 a~f). 두 지점에 같은 측정이 있으면 하나로 본다
+  var oldL = null, pastOn = null, FV = ['w', 'smm', 'bfm', 'pbf', 'bmi', 'bmr', 'vfl', 'score'];
+  function olds() {
+    if (oldL) return oldL;
+    var by = {}, l = [], has1 = {};
+    conf.codes.forEach(function (c) {
+      var pc = parse(c.code), p = pc && past[pc.id]; if (!p) return;
+      p.people.forEach(function (y) {
+        var id = idOf(y.p, y.n), o = by[id]; if (!y.p && !y.n) return;
+        if (!o) l.push(o = by[id] = { id: id, p: y.p, nm: y.n, last: '', r: [] });
+        y.r.forEach(function (r) {
+          var rec = { date: r[0], time: String(r[1] || '') }, k = 'h' + mark(id + '/' + r[0] + ' ' + rec.time + '/' + r[2]).slice(1); if (has1[k]) return; has1[k] = 1;
+          FV.forEach(function (f, i) { if (r[i + 2] != null) rec[f] = r[i + 2]; }); if (rec.date > o.last) o.last = rec.date;
+          o.r.push({ k: k, who: { name: y.n, phone: y.p }, rec: rec, branch: c.branch || '' });
+        });
+      });
+    });
+    oldL = l.filter(function (o) { return o.r.length > 0; }); oldL.by = new Map(); oldL.forEach(function (o) { into(oldL.by, pure(o.nm).n, o); });
+    return oldL;
+  }
+  function inPast(f) { pastOn = olds().by; try { return f(); } finally { pastOn = null; } }   // 지난 기록의 임자를 찾는 동안(crowd)
+  function isOld(k) { return String(k || '').charAt(0) === 'h'; }
+  // 표식이 달라도 같은 측정인가(받은편지함과 지난 기록에 함께 있다): 같은 날 같은 시각이거나, 같은 체중이고 10분 안이다. 시각을 모르면 체중만 본다
+  function min1(t) { var m = /^(\d\d?):(\d\d)/.exec(t || ''); return m ? m[1] * 60 + Number(m[2]) : null; }
+  function near1(a, b) { return a.weight != null && b.weight != null && Math.abs(a.weight - b.weight) < 0.051; }
+  function same1(a, b) { var p = min1(a.time), q = min1(b.time); return a.date === b.date && ((p != null && p === q) || (near1(a, b) && (p == null || q == null || Math.abs(p - q) <= 10))); }
+  // 지운 측정은 표식과 함께 그 날짜·시각·체중으로도 적어 둔다: 다른 길로 다시 들어오지 않게
+  function when1(r) { var w = num(r.w == null ? r.weight : r.w); return '=' + r.date + ' ' + (r.time || '') + ' ' + (w == null ? '' : Math.round(w * 10) / 10); }
+  function hid(it) { return !!(hide[it.k] || (it.rec && hide[when1(it.rec)])); }
 
   // ---- 회원 맞추기 ----
   // 인바디를 잰 사람은 번호 p 와 인바디에 적힌 이름 nm 으로 안다. 둘 가운데 하나는 없을 수 있다. 지키는 것 세 가지:
@@ -115,6 +205,7 @@
   //   m.ibs  = 이 회원에게 들어온 인바디를 잰 사람들. 번호와 이름마다 하나 [{ p, nm, by, was, k, weak }]
   //            by: '' 번호와 이름이 다 맞았다 · n 앱이 이름으로 찾았다 · p 번호는 같은데 이름이 다르다 · t 트레이너가 골랐다. was = 합친 사람에게 적혀 있던 글, k = 번호도 이름도 없이 잰 측정
   //            weak = 이름으로 찾을 때 지금 수업하는 회원이 아니었다(만료회원이거나 횟수를 적지 않았다): 그 이름으로 수업하는 회원을 나중에 적으면 그 회원의 것이다
+  //            old = 지난 기록만 보고 이름으로 찾았다: 짐작이 더 약하다. 이 회원의 번호를 알게 되었는데 다르면 물러난다(tidy)
   //   m.ibNo = 이 회원이 아니라고 트레이너가 말한 사람들의 표식
   // 기록에 적어 두는 것: ph 번호의 표식, nk 이름의 표식(2.2.3 까지 들어온 기록에는 없다: relabel)
   function stored() { var o = {}; S.inbody.forEach(function (r) { o[r.id] = 1; if (r.k) o['ib' + r.k] = 1; }); return o; }   // 이미 넣은 측정: { 'ib' + k: 1 }
@@ -165,10 +256,10 @@
     return (f ? f === p : !d || p.slice(-d.length) === d) && (!q || p.slice(-4) === q);
   }
   // 쓰는 번호를 모르는 회원: 이름으로 찾아도 된다
-  function blank(m, p) { return !(m.ibs || []).some(function (q) { return q.p; }) && fits(m, p); }
+  function blank(m, p) { return !(m.ibs || []).some(function (q) { return q.p && !q.old; }) && fits(m, p); }
   // 이 회원의 번호 뒷자리로 아는 것들
   function tails(m) {
-    return [full(m.phone) || stub(m), pure(m.name).q].concat((m.ibs || []).map(function (q) { return q.p; })).filter(Boolean).map(function (x) { return x.slice(-4); });
+    return [full(m.phone) || stub(m), pure(m.name).q].concat((m.ibs || []).map(function (q) { return q.old ? '' : q.p; })).filter(Boolean).map(function (x) { return x.slice(-4); });
   }
   // 여러 사람을 한꺼번에 볼 때(once)는 한 번만 모아 둔다: ids 수업이나 횟수가 있는 사람 · by 이름과 번호로 찾는 표 · its 이름이 같은 측정
   var cx = null;
@@ -204,8 +295,21 @@
   function rival(nm, p, self, t, m) {
     var like = function (q, s) { return !!q && q !== p && alike(s, nm) && (!t || pure(s).t === t) && blank(m, q) && !no(m, q, s); };
     return named1(nm).some(function (x) { return x !== self && x !== m && x.src === 'inbody' && like(full(x.phone), x.name) && bare(x); }) || (cx ? cx.its.get(pure(nm).n) || [] : items).some(function (it) {
-      var q = phoneOf(it); return !hide[it.k] && like(q, whoOf(it)) && !wasGone('p:' + q) && !find('p' + q).length;
+      var q = phoneOf(it); return !hid(it) && like(q, whoOf(it)) && !wasGone('p:' + q) && !find('p' + q).length;
     });
+  }
+  // 지난 기록은 그 PC 에서 잰 모든 사람 가운데서 이름으로 찾으므로 이름만 같은 남이 많다: 요즘 잰 사람이 아니거나, 이름이 같고 번호가 다른 사람이 요즘에 또 있으면 정하지 않는다
+  // 요즘 = 한 해 안. 수업을 시작한 지 얼마 안 된 회원(횟수를 적었고 10회를 넘지 않았다)이면 석 달 안
+  function crowd(nm, p, t, m) {
+    var year = dayBack(365), c = NG.M.pack(m.id), me = false, other = false;
+    (pastOn.get(pure(nm).n) || []).forEach(function (o) {
+      if (!alike(o.nm, nm) || (t && pure(o.nm).t !== t)) return;
+      if (o.p === p) { if (nmark(o.nm) === nmark(nm)) me = o.last >= (c.total > 0 && c.used < 10 ? dayBack(90) : year); return; }
+      if (!o.p) return;
+      if (has(m, o.p)) { if (p) other = true; }   // 이 회원은 다른 번호로 잰 사람으로 정해졌다. 번호 없이 잰 것은, 그 이름으로 잰 번호가 이 회원의 것뿐이면 이 회원의 것으로 본다
+      else if (o.last >= year && (!p || (fits(m, o.p) && !no(m, o.p, o.nm) && !wasGone('p:' + o.p) && !find('p' + o.p).length))) other = true;
+    });
+    return !me || other;
   }
   // 이름이 같은 회원. 번호가 있으면 쓰는 번호를 모르는 회원만 본다. 답은 whose 와 같다
   function byName(nm, p, self) {
@@ -215,7 +319,7 @@
     l = l.filter(function (m) { var h = tails(m); return p ? blank(m, p) : !a.q || !h.length || h.indexOf(a.q) >= 0; });
     if (l.length > 1 && (p || a.q)) { r = l.filter(function (m) { return tails(m).length > 0; }); if (r.length) l = r; }   // 뒷자리까지 맞는 회원이 먼저다
     l = busy1(l);
-    return !l.length ? null : l.length > 1 || (p && rival(nm, p, self, t, l[0])) ? { why: 'many' } : { m: l[0], by: 'n' };
+    return !l.length ? null : l.length > 1 || (p && rival(nm, p, self, t, l[0])) || (pastOn && crowd(nm, p, t, l[0])) ? { why: 'many' } : { m: l[0], by: 'n' };
   }
   // 번호 p, 이름 nm 으로 잰 사람이 어느 회원인가. { m, by } · 여럿이라 정할 수 없으면 { why: 'many' } · 이 기기에서 지운 회원이면 { why: 'gone' } · 그런 회원이 없으면 null
   // by = '' 번호와 이름이 다 맞거나 앞서 정해 둔 회원 · n · p (위의 m.ibs). far = 번호만 같고 이름은 다르다. 인바디로 등록만 된 사람은 여기서 보지 않는다(mate). self = 그 가운데 지금 임자를 찾는 사람
@@ -260,6 +364,7 @@
   // 번호 p, 이름 nm 으로 잰 사람을 m 의 것으로 적는다. was = 합친 사람에게 적혀 있던 글(join)
   function link(m, p, nm, by, was, k) {
     var b = bare(m), id = idOf(p, nm = nameOf(nm), k), q = links(m, p).filter(function (x) { return idOf(p, x.nm, x.k) === id; })[0];
+    if (q && q.old && !pastOn) { delete q.old; NG.M.putMember(m); }   // 지난 기록으로 찾은 사람이 새로 쟀거나, 트레이너가 골랐다
     if (q && !was && !b && !no(m, p, nm) && (by !== 't' || q.by === 't')) return;   // 이미 적혀 있다
     accept(m, p, nm); leave(m);
     if (b) {   // 인바디로 등록만 된 사람의 연락처와 이름은 인바디에 넣은 것이다
@@ -267,7 +372,7 @@
       if (p && !digits(m.phone)) m.phone = fmtPhone(p);
     }
     if ((b || by !== 't') && exact(m, p, nm)) by = '';
-    if (!q) { q = { p: p, nm: nm, by: by }; if (k) q.k = k; if (by === 'n' && !b && rank(m) < 2) q.weak = 1; m.ibs = (m.ibs || []).concat(q); if (by === 'n' && !b && named.indexOf(m) < 0) named.push(m); }
+    if (!q) { q = { p: p, nm: nm, by: by }; if (k) q.k = k; if (by === 'n' && !b && rank(m) < 2) q.weak = 1; if (by === 'n' && pastOn) q.old = 1; m.ibs = (m.ibs || []).concat(q); if (by === 'n' && !b && !pastOn && named.indexOf(m) < 0) named.push(m); }
     else if (by === 't') { q.by = by; delete q.weak; }
     Object.keys(was || {}).forEach(function (f) { var o = (q.was = q.was || {})[f]; q.was[f] = o ? [plus(o[0], was[f][0]), plus(o[1], was[f][1])] : was[f]; });
     enter(m); NG.M.putMember(m);
@@ -300,7 +405,7 @@
   // by 는 위와 같고, o 는 지금 연락처와 다른 번호다(전에 적어 두었던 번호)
   function line(m, q) {
     var more = []; group(m, q).forEach(function (x) { if (x.nm && !alike(x.nm, q.nm) && !more.some(function (s) { return alike(s, x.nm); })) more.push(x.nm); });   // 함께 움직이는 것 가운데 이름을 달리 적은 것
-    return { v: idOf(q.p, q.nm, q.k), by: q.by || (own(m, q.p) ? 'p' : q.p ? 'o' : 'n'), nm: q.nm, more: more, other: IB.other(q.nm, m), tail: q.p.slice(-4), n: rowsOf(m, q).length };
+    var l = rowsOf(m, q); return { v: idOf(q.p, q.nm, q.k), by: q.by || (own(m, q.p) ? 'p' : q.p ? 'o' : 'n'), nm: q.nm, more: more, other: IB.other(q.nm, m), tail: q.p.slice(-4), n: l.length, old: l.every(function (r) { return isOld(r.k); }) };   // old = 모두 지난 기록이다
   }
   // 이름이나 번호가 같은 회원들(but 은 빼고)이 아니라고 트레이너가 말했다
   function away(p, nm, but) { live().forEach(function (m) { if (m !== but && (has(m, p) || (!!nm && same(m, nm))) && real(m)) { reject(m, p, nm); NG.M.putMember(m); } }); }
@@ -319,13 +424,17 @@
       else if (had) { r.memberId = mid; keep(unfill(r)); }
       return t;
     }
-    t = r.src === 'auto' && r.weight != null && S.inbody.filter(function (x) { return x !== r && x.memberId === mid && !x.k && (!x.ph || x.ph === r.ph) && (!x.nk || x.nk === r.nk) && x.date === r.date && x.weight != null && Math.abs(x.weight - r.weight) < 0.051; })[0];
+    // 같은 측정이 받은편지함으로도 지난 기록으로도 왔다: 하나만 남기고, 받은편지함의 표식을 쓴다
+    t = r.k && S.inbody.filter(function (x) { return x !== r && x.memberId === mid && x.k && isOld(x.k) !== isOld(r.k) && same1(x, r); })[0];
+    if (t) { if (isOld(t.k)) ['k', 'ph', 'nk'].forEach(function (f) { if (r[f]) t[f] = r[f]; }); noted(t, r); if (had) drop(r); return keep(t); }
+    t = r.src === 'auto' && S.inbody.filter(function (x) { return x !== r && x.memberId === mid && byHand(x, r); })[0];
     if (!t) { r.memberId = mid; if (!had) S.inbody.push(r); return keep(r); }
-    t.fill = Object.keys(r).filter(function (f) { return !/^(id|memberId|src|memo|mv)$/.test(f) && r[f] != null && (t[f] == null || t[f] === ''); });
-    t.fill.forEach(function (f) { t[f] = r[f]; });
+    fill(t, r);
     keep(had ? noted(t, r) : t); if (had) drop(r);
     return t;
   }
+  function byHand(x, r) { return !x.k && (!x.ph || x.ph === r.ph) && (!x.nk || x.nk === r.nk) && x.date === r.date && near1(x, r); }
+  function fill(t, r) { t.fill = Object.keys(r).filter(function (f) { return !/^(id|memberId|src|memo|mv)$/.test(f) && r[f] != null && (t[f] == null || t[f] === ''); }); t.fill.forEach(function (f) { t[f] = r[f]; }); }
   // 저절로 들어온 기록 r 을 버리고 t 를 남길 때, r 에 트레이너가 적어 둔 메모는 t 에 잇는다(들어올 때부터 있던 글 '인바디 PC · 지점'은 빼고)
   function noted(t, r) {
     var s = String(r.memo || ''), l = conf.codes.map(function (c) { return c.branch; }).concat(S.members.map(function (m) { return m.ibBranch; })).filter(Boolean).map(function (b) { return '인바디 PC · ' + b; }).concat('인바디 PC');
@@ -384,13 +493,24 @@
   // a 에게서 뺀 q 를 따로 둔다: 그 번호와 이름으로 등록만 된 사람이 있으면 그 사람, 없으면 새로 등록한다
   function alone(q, a) { var x = q.k ? null : mate(q.p, q.nm, true); return x && x.m !== a ? x.m : add(q.nm, q.p, ''); }
 
+  // m 에게 넣었던 q 의 지난 기록을 도로 뺀다. 그것뿐이었으면 q 를 이 회원의 것으로 보던 것도 그만둔다. 뺀 수를 돌려준다
+  function pull(m, q) {
+    var l = rowsOf(m, q).filter(function (r) { return isOld(r.k); });
+    l.forEach(function (r) { if (r.src === 'auto') drop(r); else keep(unfill(r)); });
+    if (!rowsOf(m, q).length) { group(m, q).forEach(function (x) { unlink(m, x); }); NG.M.putMember(m); }
+    return l.length;
+  }
   // 앞서 정한 것을 다시 본다: 트레이너가 번호나 이름을 적어 임자가 드러났으면 그 회원에게 모으고, 어긋났으면 따로 둔다
   function tidy() {
     var held = function (m) { var h = !!IB.hold && IB.hold(m.id); if (h) late = true; return h; };
     live().forEach(function (m) {
       if ((!m.ibs && !m.ibNo) || bare(m)) return;
       var p = full(m.phone), l = !p || find('p' + p).some(function (z) { return z !== m && real(z); }) ? [] : links(m, p).filter(function (q) { return q.by && (!q.nm || same(m, q.nm)); });
-      if ((l.length || undone(m, p).length) && !held(m)) { l.forEach(function (q) { q.by = ''; delete q.weak; }); undone(m, p).forEach(function (nm) { accept(m, p, nm); }); NG.M.putMember(m); }   // 이름으로 찾은 번호를 이 회원의 연락처에 적었다: 맞는 것이다
+      if ((l.length || undone(m, p).length) && !held(m)) { l.forEach(function (q) { q.by = ''; delete q.weak; delete q.old; }); undone(m, p).forEach(function (nm) { accept(m, p, nm); }); NG.M.putMember(m); }   // 이름으로 찾은 번호를 이 회원의 연락처에 적었다: 맞는 것이다
+      // 이름만 보고 넣은 지난 기록인데, 이 회원의 번호를 알고 보니 다른 사람의 것이다: 도로 뺀다. 그 PC 에는 그대로 있어 회원 화면에서 고를 수 있다(twins)
+      (m.ibs || []).filter(function (q) { return q.old && q.p && (p ? p !== q.p : !fits(m, q.p) || m.ibs.some(function (x) { return x.p && !x.old && x.by !== 't' && x.p !== q.p; })); }).forEach(function (q) {
+        if (!held(m)) cutOld.push({ id: m.id, name: m.name, tail: q.p.slice(-4), n: pull(m, q) });
+      });
       leads(m).forEach(function (q) {
         if (q.weak && rank(m) > 1) { delete q.weak; NG.M.putMember(m); }   // 이제 수업하는 회원이다
         if (q.by === 't' || (!q.by && (!q.p || own(m, q.p))) || (!q.p && !q.weak)) return;
@@ -430,36 +550,67 @@
     });
   }
   var late = false, still = false, seen1 = false;   // late = 미룬 것이 있다(창이 열려 있다: hold, 백업 파일을 적는 중이다: still) · seen1 = 앱을 연 뒤로 연결한 지점을 모두 읽어 보았다
+  var pastIn = [], cutOld = [], pastBad = 0;   // 이번에 지난 기록을 넣은 회원 { id, name, n } · 번호가 달라 도로 뺀 회원 { id, name, tail, n } · 지난 기록을 저장하지 못한 때
   var made = 0, named = [], joined = [], parted = [];   // 이번에 새로 등록한 수 · 이름으로 찾은 회원 · 합친 사람 { from 없어진 사람, id 회원, name, n 측정 수, ib 그 회원도 인바디로 등록만 되었다 } · 연락처와 번호가 달라 따로 둔 것 { id 회원, name, to, tail, n }
-  function said(o) { return Object.assign({ made: made, named: named, joined: joined, parted: parted }, o); }
+  function said(o) { return Object.assign({ made: made, named: named, joined: joined, parted: parted, past: pastIn, cut: cutOld }, o); }
+  // 지난 기록의 사람 o 가 어느 회원인가 { m, by }. 회원이 아니거나 정할 수 없으면 null. 번호만 같고 이름이 다른 사람(가족)은 정하지 않는다
+  function oldWho(o) {
+    var w = whose(o.p, o.nm), x; if (!w || !w.m || w.far) return null;
+    x = w.by === 'n' && mate(o.p, o.nm, true); return x && !x.by ? null : w;   // 그 번호로 등록만 된 사람이 따로 남아 있다: 합치지 않은 까닭이 있다
+  }
+  // 받아 둔 지난 기록 가운데 아직 없는 것을 그 회원에게 넣는다. 수천 건일 수 있어 찾는 표를 만들어 두고 한꺼번에 저장한다
+  function putOld() {
+    var l = olds(), at = {}, got = {}, out = new Set(), add = new Set(), n = 0; if (!l.length || Date.now() - pastBad < LOOK_MS) return 0;
+    S.inbody.forEach(function (r) { var d = r.memberId + '|' + r.date; (at[d] = at[d] || []).push(r); if (r.k) got[r.k] = 1; });
+    inPast(function () {
+      l.forEach(function (o) {
+        var w = oldWho(o), c = 0; if (!w) return;
+        o.r.forEach(function (it) {
+          if (got[it.k] || hid(it)) return;
+          var r = toRec(it, w.m.id), d = r.memberId + '|' + r.date, day = at[d] = at[d] || [], t;
+          if (day.some(function (x) { return x.k && same1(x, r); })) return;
+          if (!c++) link(w.m, o.p, o.nm, w.by || '');
+          t = day.filter(function (x) { return byHand(x, r); })[0];   // 손으로 적어 둔 것이 있으면 그 기록의 빈칸만 채운다
+          if (t) fill(t, r); else { S.inbody.push(r); day.push(r); add.add(r); }
+          out.add(t || r); got[it.k] = 1;
+        });
+        if (c) { n += c; pastIn.push({ id: w.m.id, name: w.m.name, n: c }); }
+      });
+    });
+    // 저장하지 못했으면(폰 공간이 모자라다) 도로 뺀다: 언제든 다시 받을 수 있는 것이라, 다시 쓰려고 쌓아 두어 수업 저장을 막지 않는다
+    if (n) DB.merge({ inbody: Array.from(out) }, {}).catch(function () { pastBad = Date.now(); S.inbody = S.inbody.filter(function (r) { return !add.has(r); }); });
+    return n;
+  }
   // 받은 측정을 이 기기 회원에게 넣고, 없는 사람은 회원으로 등록한다. 넣은 건수를 돌려준다
   function apply() {
-    var n = 0, i = 0, j, k, l; made = 0; named = []; joined = []; parted = []; late = still;
+    var n = 0, i = 0, j, k, l; made = 0; named = []; joined = []; parted = []; pastIn = []; cutOld = []; late = still;
     if (still || S.ready === false || DB.frozen) return 0;
     l = items.slice().sort(function (a, b) { var p = a.rec.date + (a.rec.time || ''), q = b.rec.date + (b.rec.time || ''); return p < q ? -1 : p > q ? 1 : 0; });
+    k = l.filter(function (it) { return hide[it.k] && !hide[when1(it.rec)]; }); if (k.length) { k.forEach(function (it) { hide[when1(it.rec)] = hide[it.k]; }); saveHide(); }   // 지난 기록을 모르던 판에서 지운 것도 다시 들어오지 않게
     once(function () {
       relabel(l);
       do {   // 한 건이 들어가거나 한 사람이 합쳐지면 앞에서 정하지 못한 것의 임자가 정해지기도 한다: 더 할 것이 없을 때까지 본다(i = 끝나지 않을 때를 막는다)
         j = joined.length + parted.length; k = 0; tidy(); var got = stored();
         l.forEach(function (it) {
-          if (hide[it.k] || got['ib' + it.k] || !it.rec) return;
+          if (!it.rec || hid(it) || got['ib' + it.k]) return;
           var t = target(it), m; if (t.why) return;
           if (t.make) { m = add(whoOf(it), phoneOf(it), it.branch); if (!t.ask) made++; } else m = NG.M.member(t.mid);
           link(m, phoneOf(it), whoOf(it), t.by || ''); put(it, m.id); k++;
         });
-        n += k;
+        n += k; if (!k && joined.length + parted.length === j) k = putOld();   // 지난 기록은 새로 잰 것이 모두 자리를 잡은 뒤에
       } while ((k || joined.length + parted.length > j) && ++i < 50);
     });
     return n;
   }
-  function cutDay() { return new Date(Date.now() - SHOW_DAYS * 86400000 + 9 * 3600000).toISOString().slice(0, 10); }
+  function dayBack(n) { return new Date(Date.now() - n * 86400000 + 9 * 3600000).toISOString().slice(0, 10); }
+  function cutDay() { return dayBack(SHOW_DAYS); }
   // 대기함: 이 기기에서 지운 회원 · 이름과 번호가 없는 측정, 그리고 저장은 해 두었지만 이름이나 번호가 같은 회원이 여럿이라 누구인지 정하지 못한 사람(id)
   function pending() {
     var cut = cutDay(), mine = [], none = [], got = stored(), own1 = {};   // own1 = 사람마다 { r 마지막 측정, n 건수, hand 손으로 적은 것이 있다 }
     S.inbody.forEach(function (r) { var o = own1[r.memberId] = own1[r.memberId] || { n: 0 }; o.n++; if (!r.k) o.hand = true; if (!o.r || o.r.date + (o.r.time || '') < r.date + (r.time || '')) o.r = r; });
     once(function () {
       items.forEach(function (it) {
-        if (hide[it.k] || got['ib' + it.k] || !it.rec || it.rec.date < cut) return;
+        if (!it.rec || hid(it) || got['ib' + it.k] || it.rec.date < cut) return;
         var t = target(it), p = digits(it.who && it.who.phone);
         if (t.why) (t.why === 'none' ? none : mine).push({ k: it.k, name: whoOf(it), tail: p.length >= 4 ? p.slice(-4) : '', date: it.rec.date, time: it.rec.time || '', branch: it.branch || '', reason: t.why });
       });
@@ -473,6 +624,13 @@
     return { mine: mine.sort(by), none: none.sort(by) };
   }
 
+  // PC 가 표식을 읽고 지난 기록을 올리는 데 1분쯤 걸린다: 그 뒤에 다시 읽어 본다. PC 가 꺼져 있을 수 있어 몇 번만 한다
+  var askT = null, askN = 0;
+  function askMore() {
+    clearTimeout(askT); askT = null;
+    if (!conf.codes.some(function (c) { return c.wait; }) || askN++ >= ASK_MAX) return;
+    askT = setTimeout(function () { fetchAll(true).catch(function () { }); }, ASK_MS); if (askT.unref) askT.unref();
+  }
   async function fetchAll(force) {
     await load();
     // 회원을 아직 읽지 않았거나(읽지 못했거나) 다른 창이 이어받았다: 지금 맞추면 있는 회원을 새 회원으로 또 등록한다
@@ -487,6 +645,7 @@
         try {
           var o = await readOne(c);
           c.branch = String(o.branch || c.branch || '').slice(0, 20); c.at = Date.now(); c.n = o.items.length; c.err = ''; c.boxAt = o.at || '';
+          try { await readPast(c, o); } catch (e) { c.pErr = (e && e.message) || '받지 못함'; }   // 지난 기록을 받지 못한 것은 새 측정과 상관없다: 다음에 다시 한다
           o.items.forEach(function (it) { if (it && it.k && /^[0-9a-f]{8,40}$/.test(it.k) && it.rec && /^\d{4}-\d{2}-\d{2}$/.test(it.rec.date) && !seen[it.k]) { seen[it.k] = 1; it.branch = c.branch; all.push(it); } });
         } catch (e) { c.err = (e && e.message) || '받지 못함'; c.at = Date.now(); bad++; }
       }
@@ -496,7 +655,7 @@
       var added = apply();
       return said({ ok: !bad, added: added });
     })();
-    try { var r = await busy; busy = null; if (IB.onChange) try { IB.onChange(r); } catch (e) { } return r; }
+    try { var r = await busy; busy = null; askMore(); if (IB.onChange) try { IB.onChange(r); } catch (e) { } return r; }
     finally { busy = null; }
   }
 
@@ -548,7 +707,17 @@
     onChange: null,
     load: load,
     on: function () { return conf.codes.length > 0; },
-    codes: function () { return conf.codes.map(function (c) { var p = parse(c.code); return { id: p ? p.id : '', branch: c.branch || '', at: c.at || 0, n: c.n || 0, err: c.err || '' }; }); },
+    // old = 그 PC 의 프로그램이 지난 기록을 보내지 못하는 판이다 · past = 지난 기록의 상태 { n, from, to 그 PC 에 있는 것, why 읽지 못한 까닭, t 알아보지 못한 표의 모양, wait PC 가 아직 읽지 않았다, err }
+    codes: function () {
+      return conf.codes.map(function (c) {
+        var p = parse(c.code), o = { id: p ? p.id : '', branch: c.branch || '', at: c.at || 0, n: c.n || 0, err: c.err || '' };
+        if (c.boxAt && !c.err && !c.hs) o.old = true;
+        if (c.hs) o.past = Object.assign({}, c.hs, { wait: !!c.wait, err: c.pErr || '' });
+        return o;
+      });
+    },
+    // 이 폰의 회원에게 들어 있는 지난 기록 { m 회원 수, n 건수 }
+    olds: function () { var l = {}, n = 0; S.inbody.forEach(function (r) { if (isOld(r.k)) { n++; l[r.memberId] = 1; } }); return { m: Object.keys(l).length, n: n }; },
     valid: function (code) { return !!parse(code); },
     add: async function (code) {
       await load();
@@ -563,9 +732,10 @@
     },
     remove: async function (id) {
       await load();
+      var was = conf.codes.map(function (c) { return parse(c.code); }).filter(function (p) { return p && p.id === id; })[0];
       conf.codes = conf.codes.filter(function (c) { var p = parse(c.code); return !p || p.id !== id; });
-      save(); items = []; last = 0;
-      await dropCode(id);
+      save(); items = []; last = 0; if (past[id]) { delete past[id]; savePast(); }
+      await dropCode(id); if (was) await unwant(was);
       if (conf.codes.length) await fetchAll(true);
     },
     fetch: fetchAll,
@@ -594,7 +764,8 @@
     // 인바디로 등록만 된 사람을 지운 것이면(d 가 없다) 이름이 같은 회원에게는 들어간다: 따로 생긴 것을 치운 것이다
     dropMember: function (m) {
       if (!m) return;
-      S.inbody.forEach(function (r) { if (r.memberId === m.id && r.k) hide[r.k] = Date.now(); });
+      S.inbody.forEach(function (r) { if (r.memberId === m.id && r.k && !isOld(r.k)) hide[r.k] = Date.now(); });   // 지난 기록은 숨기지 않는다: 회원이 아니면 어차피 들어오지 않고, 다시 등록하면 다시 들어온다
+      var w = wants(m), ids = Object.keys(past); ids.forEach(function (id) { past[id].people = past[id].people.filter(function (x) { return wanted(x, w); }); past[id].s = ''; }); if (ids.length) savePast();
       var l = [], b = bare(m); [m.phone].concat((m.ibs || []).map(function (q) { return q.p; })).map(full).filter(Boolean).forEach(function (p) { l.push(mark('p:' + p)); if (!b) l.push(mark('d:' + p)); });
       if (m.name) l.push(mark('n:' + nkey(m.name)));
       l = l.filter(function (k) { return !gone[k]; });
@@ -610,7 +781,7 @@
     // 자동으로 들어온 기록을 지울 때(지우기 전에 부른다): 다시 들어오지 않게 숨기고, 그 사람이 잰 것이 더 남지 않으면 이 회원의 것으로 보던 것도 그만둔다
     forget: function (rec) {
       var m = rec && NG.M.member(rec.memberId), q = m && leads(m).filter(function (x) { var l = rowsOf(m, x); return l.length === 1 && l[0] === rec; })[0];
-      if (rec && rec.k) { hide[rec.k] = Date.now(); saveHide(); }
+      if (rec && rec.k) { hide[rec.k] = hide[when1(rec)] = Date.now(); saveHide(); }
       if (q) { group(m, q).forEach(function (x) { unlink(m, x); }); NG.M.putMember(m); }
     },
     apply: apply,
@@ -632,7 +803,9 @@
       var a = NG.M.member(mid), b = to ? NG.M.member(to) : null, q = a && leads(a).filter(function (x) { return idOf(x.p, x.nm, x.k) === v; })[0], n;
       if (!q || (to && !b)) return { ok: false, why: '회원을 찾지 못했습니다.' };
       if (a === b) return { ok: false, why: '같은 회원입니다. 다른 회원을 고르세요.' };
-      if (!b) { b = alone(q, a); away(q.p, q.nm, a); }
+      if (!b) {   // 지난 기록은 따로 둘 사람을 만들지 않고 뺀다: 그 PC 에 그대로 있다
+        n = pull(a, q); if (a.ibs && a.ibs.indexOf(q) >= 0) { b = alone(q, a); away(q.p, q.nm, a); } else { if (!q.k) reject(a, q.p, q.nm); NG.M.putMember(a); apply(); return { ok: true, member: null, n: n }; }
+      }
       n = hand(a, q, b, to ? 't' : 'p'); if (!q.k) reject(a, q.p, q.nm); if (to && bare(b)) reject(a, full(b.phone), nmOf(b));   // 등록만 된 사람에게 옮겼으면 그 사람도 이 회원이 아니다. a 는 기록이 다 옮겨진 뒤에 저장된다(hand)
       apply();
       return { ok: true, member: b, n: n };
@@ -649,21 +822,39 @@
     },
     // 이 회원과 이름이나 번호가 같은데 따로 등록돼 있는 사람들: 저절로 합치지 않은 까닭이 있어 회원 화면에서 고른다. { id, nm 이름이 다르면 그 이름, tail 번호 끝자리, n 측정 수, last 마지막 측정일 }
     // 회원 이름에 다른 말이 붙어 있어도(김회원 저녁) 보여 준다. 그런 이름은 저절로 넣지 않는다(김회원 어머니)
+    // 그 뒤에 지난 기록에만 있는 사람들(old, 셋까지): 번호가 같고 이름이 다르거나, 이름이 같은데 정하지 못했다. 이 회원의 번호로 잰 것이 있으면 다른 번호는 보여 주지 않고, 그 번호를 알면 한 해 안에 잰 사람만 보여 준다
     twins: function (mid) {
-      var m = NG.M.member(mid); if (!m || m.sample || bare(m)) return [];
+      var m = NG.M.member(mid), year = dayBack(365), l; if (!m || m.sample || bare(m)) return [];
+      l = inPast(function () {
+        var any = olds().some(function (o) { return has(m, o.p); });
+        return olds().filter(function (o) {
+          var mine = has(m, o.p); if (!mine && !same(m, o.nm) && !holds(m, o.nm)) return false;
+          if (no(m, o.p, o.nm) || links(m, o.p).some(function (q) { return is(q, o.nm); }) || oldWho(o)) return false;
+          if (mine) return true;
+          if (o.p && (any || find('p' + o.p).some(function (x) { return x !== m; }))) return false;
+          return o.last >= year || (fits(m, o.p) && !tails(m).length);
+        });
+      }).map(function (o) { return { id: o.id, old: true, nm: same(m, o.nm) ? '' : o.nm, tail: o.p.slice(-4), n: o.r.length, last: o.last }; }).sort(function (a, b) { return a.last < b.last ? 1 : -1; }).slice(0, 3);
       return live().filter(function (x) { var p = full(x.phone); return x !== m && x.src === 'inbody' && (same(x, m.name) || holds(m, nmOf(x)) || has(m, p)) && !no(m, p, nmOf(x)) && bare(x); }).map(function (x) {
         var l = NG.M.inbodyOf(x.id); return { id: x.id, nm: same(x, m.name) ? '' : x.name, tail: full(x.phone).slice(-4), n: l.length, last: l.length ? l[l.length - 1].date : '' };
-      }).filter(function (x) { return x.n > 0; });
+      }).filter(function (x) { return x.n > 0; }).concat(l);
+    },
+    // 지난 기록에만 있는 사람(twins 의 old)이 이 회원이라고 트레이너가 골랐다
+    take: function (id, mid) {
+      var m = NG.M.member(mid), o = olds().filter(function (x) { return x.id === id; })[0], n; if (!m || !o) return { ok: false, why: '그사이 기록이 바뀌었습니다. 화면을 다시 열어 주세요.' };
+      n = NG.M.inbodyOf(mid).length; link(m, o.p, o.nm, 't'); apply(); return { ok: true, member: m, n: NG.M.inbodyOf(mid).length - n };
     },
     // 이 회원(mid 가 없으면 이름이나 번호가 같은 모든 회원)과 다른 사람이다: 다시 권하지 않는다. 그래서 남은 쪽이 정해지면 바로 넣는다
     apart: function (id, mid) {
-      var x = NG.M.member(id), m = mid && NG.M.member(mid); if (!x) return said({ added: 0 });
+      var x = NG.M.member(id), m = mid && NG.M.member(mid), o = m && !x && olds().filter(function (y) { return y.id === id; })[0];
+      if (o) { reject(m, o.p, o.nm); NG.M.putMember(m); return IB.again(); }   // 지난 기록에만 있는 사람
+      if (!x) return said({ added: 0 });
       if (m) { reject(m, full(x.phone), nmOf(x)); NG.M.putMember(m); } else away(full(x.phone), nmOf(x));
       return IB.again();
     },
     // 인바디에 적힌 이름과 이 회원의 이름이 다른가(이름 없이 쟀으면 다르다고 보지 않는다)
     other: function (nm, m) { nm = nameOf(nm); return !!nm && nm.indexOf(NONAME) !== 0 && !same(m, nm); },
-    _t: { open: open, parse: parse, digits: digits, target: target, mark: mark, nmark: nmark, set: function (x) { items = x; seen1 = true; }, reset: function (c) { conf = { codes: c || [] }; hide = {}; gone = {}; items = []; loaded = null; last = 0; made = 0; named = []; joined = []; parted = []; late = still = seen1 = false; went = {}; } }
+    _t: { open: open, seal: seal, unseal: unseal, wants: wants, olds: olds, pure: pure, same1: same1, past: function (x) { if (x) { past = x; oldL = null; pastBad = 0; } return past; }, conf: function () { return conf; }, parse: parse, digits: digits, target: target, mark: mark, nmark: nmark, set: function (x) { items = x; seen1 = true; }, reset: function (c) { conf = { codes: c || [] }; hide = {}; gone = {}; items = []; past = {}; oldL = null; pastIn = []; cutOld = []; pastBad = 0; askN = 0; clearTimeout(askT); askT = null; loaded = null; last = 0; made = 0; named = []; joined = []; parted = []; late = still = seen1 = false; went = {}; } }
   };
   if (g.addEventListener) g.addEventListener('online', function () { sync().then(function (r) { if (!(r && r.got) && conf.codes.length) fetchAll(true); }, function () { }); });
   NG.F = NG.F || {}; NG.F.inbox = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다

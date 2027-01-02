@@ -178,8 +178,8 @@
     });
   }
 
-  // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함), 횟수 승인에서 아직 보내지 못한 것, 확인 기록을 어디까지 올렸는지와 센터에서 받은 운동 이름
-  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'kpT', 'kpId', 'kpQ', 'dark', 'cnt', 'cntQ', 'look'];
+  // 그 기기·그 주소에만 두는 값: 오늘 사용량, 내셔널짐 주소 확인 결과, CRM 연결(열쇠 포함), 인바디 PC 에서 받은 지난 기록, 횟수 승인에서 아직 보내지 못한 것, 확인 기록을 어디까지 올렸는지와 센터에서 받은 운동 이름
+  var DEVICE_KV = ['budget', 'pubOk', 'delQ', 'crm', 'ib', 'ibHide', 'ibPast', 'kpT', 'kpId', 'kpQ', 'dark', 'cnt', 'cntQ', 'look'];
   // 저장소를 통째로 바꾼다. data = { 저장소: [줄…] }. 한 번에 묶어 쓰므로, 도중에 꺼지거나 공간이 모자라면 예전 자료가 그대로 남는다.
   // 백업을 가져오거나 자료를 지워도 이 기기의 값(DEVICE_KV)은 그대로 둔다(오늘 사용량의 한도를 되돌리는 길이 되지 않게).
   // del = { 저장소: [번호…] } 를 주면 비우지 않고, 그 줄만 지우고 data 를 더한다(백업 합치기).
@@ -261,10 +261,10 @@
     },
     kvSet: function (key, val) { return DB.put('kv', { key: key, val: val }); },
     // 저장소에 들어갔다고 아직 말할 수 없는 줄들: 폰이 받지 못해 다시 쓰려고 들고 있는 것과 지금 쓰고 있는 것 [[저장소, 번호, 지우기인가]…]
-    // 사본(keep.js)에 담지 않는 것(녹음·사진)과 keep.js 가 스스로 적는 것, 사용량은 뺀다
+    // 사본(keep.js)에 담지 않는 것(녹음·사진·인바디의 지난 기록)과 keep.js 가 스스로 적는 것, 사용량은 뺀다
     unsaved: function () {
       return Object.keys(Object.assign({}, newest, todo)).map(function (id) { var i = id.indexOf(' '), e = todo[id]; return [id.slice(0, i), id.slice(i + 1), !!e && !!e.del]; })
-        .filter(function (x) { return x[0] !== 'audio' && !(x[0] === 'kv' && /^(mq:|kp[TIQ]|budget$|pubOk$)/.test(x[1])); });
+        .filter(function (x) { return x[0] !== 'audio' && !(x[0] === 'kv' && /^(mq:|kp[TIQ]|budget$|pubOk$|ibPast$)/.test(x[1])); });
     },
     // 사본으로 다시 채울 때(keep.js): 있는 줄의 번호들 · 여러 줄을 한 번에 넣기(onData 를 부르지 않는다)
     keys: function (s) { return tx(s, 'readonly', function (st) { return st.getAllKeys(); }, LIST_MS).then(function (r) { return r || []; }); },

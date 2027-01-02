@@ -93,7 +93,7 @@
   M.session = function (id) { for (var i = 0; i < S.sessions.length; i++) if (S.sessions[i].id === id) return S.sessions[i]; return null; };
   M.sessionsOf = function (mid) { return S.sessions.filter(function (s) { return s.memberId === mid; }).sort(function (a, b) { return b.startAt - a.startAt; }); };
   M.ledgerOf = function (mid) { return S.ledger.filter(function (l) { return l.memberId === mid; }).sort(function (a, b) { return b.at - a.at; }); };
-  M.inbodyOf = function (mid) { return S.inbody.filter(function (r) { return r.memberId === mid; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }); };
+  M.inbodyOf = function (mid) { return S.inbody.filter(function (r) { return r.memberId === mid; }).sort(function (a, b) { var p = a.date + (a.time || ''), q = b.date + (b.time || ''); return p < q ? -1 : p > q ? 1 : 0; }); };
   M.pack = function (mid) { return L.packInfo(M.ledgerOf(mid)); };
   // 수업 하나의 회차 { no, tot }. 앱·리포트·운동일지가 모두 이것을 쓴다. 저장해 둔 번호가 아니라 횟수 내역에서 그때그때 센다:
   // 이 앱을 쓰기 전에 한 수업 수 + 차감된 수업들 가운데 시작 시각 순서. 그래서 마지막으로 차감된 수업의 회차 = 회원 화면의 '진행한 회차'다.

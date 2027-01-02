@@ -10,8 +10,11 @@
 //   · 저장 서버의 pti/<받은편지함 id>.json 한 파일. 최근 60일·최대 300건만 둔다.
 //   · 내용은 AES-256-GCM 으로 암호화한다. 열쇠는 이 PC 의 config.json 과, 연결 코드를 넣은 PT 앱 폰에만 있다.
 //     저장 서버(Cloudflare)에는 암호문만 남는다.
-//   · 회원 연결은 PT 앱(트레이너 폰)이 한다: 번호가 같은 회원이 1명이고 '건강 관련 내용 기록' 동의가 있으면 자동,
-//     아니면 앱의 인바디 대기함에서 트레이너가 고른다. 이 PC 는 PT 회원 명단을 모른다.
+//   · 회원 연결은 PT 앱(트레이너 폰)이 한다: 번호가 같은 회원, 연락처가 비어 있으면 이름이 같은 회원.
+//     정하지 못한 것은 앱에서 트레이너가 고른다. 이 PC 는 PT 회원 명단을 모른다.
+//   · 지난 기록: 인바디 프로그램의 자료 파일(C:\LookinBody120\Database\LookinBody.mdb. 다른 PC 에서 백업해 가져온 측정은 여기에만 있다)도
+//     읽어서, PT 앱 회원의 것만 pti/<id>-h.json 에 같은 방법으로 잠가 둔다. 누구의 것이 필요한지는 폰이 pti/<id>-w.json 에
+//     이름과 번호를 알아볼 수 없게 바꾼 표식으로 적는다. 피티앤골프 앱으로는 보내지 않는다. 자세한 것은 아래 '지난 기록' 부분.
 //   · 연결 코드: PT_INBOX 가 "new" 이면 처음 실행 때 만들어 config.json 에 적고, 같은 폴더의
 //     'PT앱_인바디_연결코드.txt' 에 남긴다. 이 코드를 PT 앱 설정 → 인바디 자동 받기에 넣는다.
 //
@@ -26,7 +29,7 @@
 //  실행
 //   node inbody-agent.js            → 감시 시작 (보통은 설치_자동시작.bat 으로 백그라운드 실행)
 //   node inbody-agent.js --test 파일.csv  → 아무것도 올리지 않고, 칸 연결·읽은 값만 화면에 보여 줌
-//   node inbody-agent.js --check         → 어느 앱으로 보내는지, 인바디 폴더와 가장 최근 파일이 읽히는지 몇 줄로 보여 줌(설치 창이 부름)
+//   node inbody-agent.js --check         → 어느 앱으로 보내는지, 인바디 폴더와 가장 최근 파일이 읽히는지, 지난 기록이 몇 건인지 몇 줄로 보여 줌(설치 창이 부름)
 //   node inbody-agent.js --code          → PT 앱 연결 코드 파일이 없으면 설정에 적힌 코드로 다시 만듦(설치 창이 부름)
 //   node inbody-agent.js --pt-check      → PT 받은편지함을 읽어 건수만 보여 줌(쓰지 않음)
 //   node inbody-agent.js --backfill-check [폴더/파일]  → 기존 측정 가운데 넣을 수 있는 것을 세기만 함
@@ -38,9 +41,10 @@
 //   · 대기함:    reports 표, member_id 'inbody_inbox', content.type 'inbody_pending'
 // =====================================================================
 'use strict';
-var INBODY_AGENT_VERSION = 3;
+var INBODY_AGENT_VERSION = 4;
 
 var fs = require('fs');
+var os = require('os');
 var path = require('path');
 var crypto = require('crypto');
 
@@ -307,18 +311,18 @@ function parsePtCode(code){
   var key = unb64u(m[2]); if (key.length !== 32) return null;
   return {id:m[1], key:key};
 }
-// 암호화: AES-256-GCM, 추가 인증 자료 = 'NGIB1:' + id (다른 받은편지함 파일과 바꿔치기 방지). ct = 암호문 + 인증 태그(브라우저 WebCrypto 와 같은 모양)
-function ptSeal(pc, obj){
+// 암호화: AES-256-GCM, 추가 인증 자료 = 'NGIB1:' + id + 파일 꼬리표(다른 파일과 바꿔치기 방지. 받은편지함은 꼬리표가 없고, 지난 기록은 -w · -h). ct = 암호문 + 인증 태그(브라우저 WebCrypto 와 같은 모양)
+function ptSeal(pc, obj, sub){
   var iv = crypto.randomBytes(12);
-  var c = crypto.createCipheriv('aes-256-gcm', pc.key, iv); c.setAAD(Buffer.from('NGIB1:' + pc.id));
+  var c = crypto.createCipheriv('aes-256-gcm', pc.key, iv); c.setAAD(Buffer.from('NGIB1:' + pc.id + (sub || '')));
   var ct = Buffer.concat([c.update(Buffer.from(JSON.stringify(obj), 'utf8')), c.final(), c.getAuthTag()]);
   return {v:1, iv:b64u(iv), ct:b64u(ct)};
 }
-function ptOpen(pc, box){
+function ptOpen(pc, box, sub){
   if (!box || box.v !== 1 || !box.iv || !box.ct) throw new Error('받은편지함 형식이 다름');
   var iv = unb64u(box.iv), all = unb64u(box.ct);
   if (iv.length !== 12 || all.length < 17) throw new Error('받은편지함 형식이 다름');
-  var d = crypto.createDecipheriv('aes-256-gcm', pc.key, iv); d.setAAD(Buffer.from('NGIB1:' + pc.id)); d.setAuthTag(all.slice(all.length - 16));
+  var d = crypto.createDecipheriv('aes-256-gcm', pc.key, iv); d.setAAD(Buffer.from('NGIB1:' + pc.id + (sub || ''))); d.setAuthTag(all.slice(all.length - 16));
   try{ return JSON.parse(Buffer.concat([d.update(all.slice(0, all.length - 16)), d.final()]).toString('utf8')); }
   catch(e){ throw new Error('받은편지함을 풀지 못함 — 연결 코드가 다른 PC 의 것인지 확인'); }
 }
@@ -329,13 +333,22 @@ function PtBox(cfg){
   this.branch = String(cfg.branch || '').slice(0, 20);
 }
 PtBox.prototype.ok = function(){ return !!(this.pc && /^https:\/\//.test(this.url)); };
-PtBox.prototype.addr = function(){ return this.url + '/pti/' + this.pc.id + '.json'; };
-PtBox.prototype.read = async function(){
-  var r = await fetch(this.addr() + '?t=' + Date.now(), {cache:'no-store'});
-  if (r.status === 404) return {v:1, branch:this.branch, items:[]};
+PtBox.prototype.addr = function(sub){ return this.url + '/pti/' + this.pc.id + (sub || '') + '.json'; };
+// 파일 하나를 읽어 푼다(없으면 null) · 잠가서 쓴다
+PtBox.prototype.get = async function(sub){
+  var r = await fetch(this.addr(sub) + '?t=' + Date.now(), {cache:'no-store'});
+  if (r.status === 404) return null;
   if (!r.ok) throw new Error('받은편지함 읽기 ' + r.status);
-  var o = ptOpen(this.pc, await r.json());
-  if (!o || !Array.isArray(o.items)) throw new Error('받은편지함 내용이 이상함');
+  return ptOpen(this.pc, await r.json(), sub);
+};
+PtBox.prototype.put = async function(o, sub){
+  var h = {'Content-Type':'application/json'}; if (this.key) h['X-API-Key'] = this.key;
+  var r = await fetch(this.addr(sub), {method:'PUT', headers:h, body:JSON.stringify(ptSeal(this.pc, o, sub))});
+  if (!r.ok) throw new Error('받은편지함 쓰기 ' + r.status + ' ' + (await r.text()).slice(0, 120) + (r.status === 400 ? ' — 저장 서버(워커)를 새 코드로 배포했는지 확인' : ''));
+};
+PtBox.prototype.read = async function(){
+  var o = (await this.get()) || {v:1, branch:this.branch, items:[]};
+  if (!Array.isArray(o.items)) throw new Error('받은편지함 내용이 이상함');
   return o;
 };
 // 새 측정을 더해 다시 쓴다. 읽기에 실패하면 쓰지 않는다(남의 기록을 지우지 않게).
@@ -348,9 +361,7 @@ PtBox.prototype.add = async function(items){
     .sort(function(a, b){ var p = a.rec.date + (a.rec.time || ''), q = b.rec.date + (b.rec.time || ''); return p < q ? -1 : p > q ? 1 : 0; })
     .slice(-PT_KEEP_MAX);
   box.v = 1; box.branch = this.branch; box.at = new Date().toISOString();
-  var h = {'Content-Type':'application/json'}; if (this.key) h['X-API-Key'] = this.key;
-  var r = await fetch(this.addr(), {method:'PUT', headers:h, body:JSON.stringify(ptSeal(this.pc, box))});
-  if (!r.ok) throw new Error('받은편지함 쓰기 ' + r.status + ' ' + (await r.text()).slice(0, 120) + (r.status === 400 ? ' — 저장 서버(워커)를 새 코드로 배포했는지 확인' : ''));
+  await this.put(box);
   return box.items.length;
 };
 // 받은편지함 한 건: 이름·번호는 PT 앱이 회원을 찾는 데만 쓰고 기록에는 넣지 않는다
@@ -475,6 +486,372 @@ function listCsv(dir, depth){
   return out;
 }
 
+// ---------------- 인바디 프로그램의 자료 파일(.mdb) 읽기 ----------------
+// LookinBody120 은 모든 측정을 C:\LookinBody120\Database\LookinBody.mdb (Access 2000 모양의 파일)에 둔다. 다른 PC 에서 백업해 가져온 것도 여기에 들어간다.
+// Access 나 드라이버 없이 이 파일을 읽기만 한다: 4096 바이트씩 나뉜 쪽들, 표의 정의(쪽 종류 2), 줄(쪽 종류 1). 쓰지 않고, 잠그지 않는다.
+var MDB_PAGE = 4096;
+function rc4(key, b){
+  var s = [], i, j = 0, t; for (i = 0; i < 256; i++) s[i] = i;
+  for (i = 0; i < 256; i++){ j = (j + s[i] + key[i % key.length]) & 255; t = s[i]; s[i] = s[j]; s[j] = t; }
+  for (var n = i = j = 0; n < b.length; n++){ i = (i + 1) & 255; j = (j + s[i]) & 255; t = s[i]; s[i] = s[j]; s[j] = t; b[n] ^= s[(s[i] + s[j]) & 255]; }
+  return b;
+}
+function isMdb(head){ return head.length > 20 && head[0] === 0 && head[1] === 1 && /^Standard (Jet|ACE) DB$/.test(head.toString('latin1', 4, 19)); }
+function Mdb(file){
+  this.fd = fs.openSync(file, 'r'); this.key = 0; this.memo = new Map();
+  try{
+    var h = this.page(0); if (!isMdb(h)) throw new Error('모르는 파일');
+    if (h[0x14] === 0) throw new Error('Access 97 모양');
+    rc4([0xC7, 0xDA, 0x39, 0x6B], h.subarray(0x18, 0x98)); this.key = h.readUInt32LE(0x3E);
+    if (this.key && h[0x14] > 1) throw new Error('암호로 잠긴 파일');
+    this.memo.clear();
+    var me = this, cat = this.table(2); this.tables = [];
+    this.rows(cat, ['Id', 'Name', 'Type', 'Flags'], function(r){
+      if (r[2] !== 1 || (r[3] & 0x80000002) || /^(MSys|~)/i.test(r[1] || '')) return;
+      try{ var t = me.table(r[0] & 0xFFFFFF); t.name = r[1]; me.tables.push(t); }catch(e){ }   // 읽지 못하는 표는 없는 것으로 본다
+    });
+  }catch(e){ this.close(); throw e; }
+}
+Mdb.prototype.close = function(){ try{ fs.closeSync(this.fd); }catch(e){} };
+Mdb.prototype.page = function(n){
+  var b = this.memo.get(n); if (b) return b;
+  b = Buffer.alloc(MDB_PAGE); if (fs.readSync(this.fd, b, 0, MDB_PAGE, n * MDB_PAGE) < MDB_PAGE) throw new Error('쪽 ' + n + ' 없음');
+  if (n && this.key){ var k = Buffer.alloc(4); k.writeUInt32LE((this.key ^ n) >>> 0); rc4(k, b); }
+  if (this.memo.size > 200) this.memo.clear();
+  this.memo.set(n, b); return b;
+};
+// 표의 정의: 이름과 종류, 줄 수, 그 표의 줄이 든 쪽들을 적은 자리(map)
+Mdb.prototype.table = function(pg){
+  var b = this.page(pg), l = [b], seen = {}, nx, i, p; seen[pg] = 1;
+  if (b[0] !== 2) throw new Error('표가 아님');
+  while ((nx = b.readUInt32LE(4)) && !seen[nx]){ seen[nx] = 1; b = this.page(nx); if (b[0] !== 2) throw new Error('표가 아님'); l.push(b.subarray(8)); }
+  b = Buffer.concat(l);
+  var n = b.readUInt16LE(0x2D), t = {page:pg, name:'', count:b.readUInt32LE(0x10), vars:b.readUInt16LE(0x2B), map:b.readUInt32LE(0x37), cols:[]};
+  p = 0x3F + b.readUInt32LE(0x33) * 12;
+  for (i = 0; i < n; i++, p += 25) t.cols.push({type:b[p], no:b.readUInt16LE(p + 5), vi:b.readUInt16LE(p + 7), scale:b[p + 12], fixed:!!(b[p + 15] & 1), off:b.readUInt16LE(p + 21)});
+  t.cols.forEach(function(c){ var z = b.readUInt16LE(p); c.name = b.toString('utf16le', p + 2, p + 2 + z); p += 2 + z; });
+  return t;
+};
+// 가리키는 곳(쪽 번호 3바이트 + 줄 번호 1바이트)의 내용
+Mdb.prototype.at = function(ptr){
+  var b = this.page(ptr >>> 8), r = ptr & 255; if (b[0] !== 1 || r >= b.readUInt16LE(12)) throw new Error('없는 줄');
+  return b.subarray(b.readUInt16LE(14 + 2 * r) & 0x1FFF, r ? b.readUInt16LE(12 + 2 * r) & 0x1FFF : MDB_PAGE);
+};
+Mdb.prototype.pages = function(ptr){
+  var m = this.at(ptr), out = [], i, j, q;
+  function bits(b, first){ for (var k = 0; k < b.length; k++) if (b[k]) for (var z = 0; z < 8; z++) if (b[k] >> z & 1) out.push(first + k * 8 + z); }
+  if (m[0] === 0) bits(m.subarray(5), m.readUInt32LE(1));
+  else for (i = 1, j = 0; i + 4 <= m.length; i += 4, j++){ q = m.readUInt32LE(i); if (q){ q = this.page(q); if (q[0] === 5) bits(q.subarray(4), j * (MDB_PAGE - 4) * 8); } }
+  return out;
+};
+// 표 t 의 모든 줄에서 names 칸의 값을 차례로 준다: f([값…]). 읽은 줄 수를 돌려준다
+Mdb.prototype.rows = function(t, names, f){
+  var me = this, n = 0, cols = names.map(function(x){ return t.cols.filter(function(c){ return c.name === x; })[0]; });
+  this.pages(t.map).forEach(function(pg){
+    var b = me.page(pg); if (b[0] !== 1 || b.readUInt32LE(4) !== t.page) return;
+    for (var r = 0, z = b.readUInt16LE(12); r < z; r++){
+      var o = b.readUInt16LE(14 + 2 * r), v; if (o & 0x8000) continue;   // 지운 줄
+      try{
+        var w = me.at((pg * 256) + r);
+        for (var hop = 0; (o & 0x4000) && hop < 5; hop++){ var to = w.readUInt32LE(0), q = me.page(to >>> 8); o = q.readUInt16LE(14 + 2 * (to & 255)); w = me.at(to); }   // 길어져 다른 쪽으로 옮긴 줄
+        v = me.cells(w, t, cols);
+      }catch(e){ continue; }
+      n++; f(v);
+    }
+  });
+  return n;
+};
+Mdb.prototype.cells = function(w, t, cols){
+  var me = this, n = w.readUInt16LE(0), m = w.length - ((n + 7) >> 3), vn = t.vars ? w.readUInt16LE(m - 2) : 0;
+  return cols.map(function(c){
+    if (!c) return null;
+    var on = c.no < n && !!(w[m + (c.no >> 3)] >> (c.no & 7) & 1), p = 2 + c.off, b;
+    if (c.type === 1) return on;   // 참·거짓은 빈칸 표시 자리에 적는다
+    if (!on) return null;
+    if (!c.fixed){ if (c.vi >= vn) return null; b = w.subarray(w.readUInt16LE(m - 4 - 2 * c.vi), w.readUInt16LE(m - 6 - 2 * c.vi)); p = 0; } else b = w;
+    switch (c.type){
+      case 2: return b[p];
+      case 3: return b.readInt16LE(p);
+      case 4: return b.readInt32LE(p);
+      case 5: return Number(b.readBigInt64LE(p)) / 10000;
+      case 6: return +b.readFloatLE(p).toPrecision(7);
+      case 7: return b.readDoubleLE(p);
+      case 8: return new Date(Date.UTC(1899, 11, 30) + Math.round(b.readDoubleLE(p) * 86400) * 1000).toISOString().slice(0, 19).replace(/\D/g, '');
+      case 10: return mdbText(b);
+      case 12: return mdbText(me.long(b));
+      case 16: var s = 0; for (var i = 0; i < 4; i++) s = s * 4294967296 + b.readUInt32LE(p + 1 + 4 * i); return (b[p] & 128 ? -s : s) / Math.pow(10, c.scale);
+    }
+    return null;
+  });
+};
+Mdb.prototype.long = function(b){
+  var len = b.readUInt32LE(0), ptr = b.readUInt32LE(4), how = len >>> 30, l = [], got = 0, x; len &= 0x3FFFFFFF;
+  if (how & 2) return b.subarray(12, 12 + len);
+  if (how & 1) return this.at(ptr).subarray(0, len);
+  while (ptr && got < len && l.length < 2000){ x = this.at(ptr); ptr = x.readUInt32LE(0); l.push(x.subarray(4)); got += x.length - 4; }
+  return Buffer.concat(l).subarray(0, len);
+};
+// 글: 두 바이트씩, 또는 FF FE 로 시작하는 줄인 모양(00 이 나올 때마다 한 바이트 글자와 두 바이트 글자가 바뀐다)
+function mdbText(b){
+  if (b.length < 2 || b[0] !== 0xFF || b[1] !== 0xFE) return b.toString('utf16le');
+  for (var s = '', zip = true, i = 2; i < b.length;){
+    if (b[i] === 0){ zip = !zip; i++; } else if (zip) s += String.fromCharCode(b[i++]); else { s += String.fromCharCode(b[i] | (b[i + 1] || 0) << 8); i += 2; }
+  }
+  return s;
+}
+
+// ---------------- 자료 파일에서 지난 측정 찾기 ----------------
+// 표와 칸의 이름은 프로그램 판마다 다를 수 있다. 이름으로 짚어 보고, 값이 인바디 측정답게 맞아떨어질 때만 쓴다.
+//  · 체지방률 = 체지방량 ÷ 체중, 골격근량은 체지방을 뺀 무게의 절반 남짓, BMI = 체중 ÷ 키²(사람 표의 키): 칸이나 사람이 잘못 이어졌으면 맞지 않는다.
+//  · 맞지 않으면 하나도 쓰지 않고 까닭을 남긴다. 남의 측정이 회원에게 들어가는 것이 안 들어가는 것보다 나쁘다.
+var DB_NAMES = {
+  when:['datetimes', 'datetime', 'testdatetime', 'testdatetimes', 'measuredatetime', 'measuredatetimes', '측정일시', '검사일시', 'testdate', 'measuredate', '측정일', '측정일자', '검사일', '검사일자'],
+  time:['testtime', 'measuretime', '측정시간', '측정시각', '검사시간'],
+  name:['username', 'membername', 'customername', 'custname', 'patientname', '이름', '성명', '회원명', 'name'],
+  tall:['userheight', 'height', 'ht', '신장', '키'],
+  del: ['delyn', 'deleteyn', 'isdelete', 'isdeleted', 'isdel', 'deleted', 'deleteflag', '삭제여부', '삭제됨']
+};
+var VALS = ['w', 'smm', 'bfm', 'pbf', 'bmi', 'bmr', 'vfl', 'score'];
+VALS.forEach(function(k){ DB_NAMES[k] = ALIASES[k].map(normHead).concat(k === 'score' ? ['fs', 'fitnessscore'] : []); });
+// 사람을 가리키는 칸 · 측정 하나를 가리키는 칸(칸 이름을 normHead 로 다듬은 것). 그냥 seq · no 같은 것은 표마다 따로 매긴 번호일 수 있어 사람을 가리키는 칸으로 보지 않는다
+var WHO_ID = /^((user|member|customer|cust|patient|client|person|회원|고객)(u?id|no|num|number|seq|idx|sn|code|key|번호|아이디|코드)|uid|id|아이디|등록번호)$/;
+var ROW_ID = /^((test|inbody|measure|result|record|exam|data|검사|측정)?(u?id|no|num|number|seq|idx|sn|key|번호)|uiddatetimes?|useriddatetimes?)$/;
+function dbMap(t){                                                 // 그 표의 어느 칸이 무엇인가
+  var m = {who:[], row:[]}, h = t.cols.map(function(c){ return SKIP.test(c.name) ? '' : normHead(c.name); });
+  Object.keys(DB_NAMES).forEach(function(k){ DB_NAMES[k].some(function(a){ var i = h.indexOf(a); if (i >= 0) m[k] = t.cols[i].name; return i >= 0; }); });
+  h.forEach(function(x, i){ var o = {c:t.cols[i].name, x:x, weak:x === 'id' && t.cols[i].type !== 10}; if (WHO_ID.test(x)) m.who.push(o); if (ROW_ID.test(x)) m.row.push(o); });
+  return m;
+}
+function most(l, f){ var n = 0, ok = 0; l.forEach(function(x){ var y = f(x); if (y == null) return; n++; if (y) ok++; }); return {n:n, ok:n ? ok / n : 1}; }
+function txt(v){ return String(v == null ? '' : v).trim(); }
+// 자료 파일 하나 → {rows:[{rec, who, uid}], why}. csv = 측정 파일에서 안 것 {ids:{아이디: 사람}, seen:{'날짜 시각 체중': 사람}}: 자료 파일의 이름이 잠겨 있을 때 쓰고, 사람을 맞게 이었는지도 이것과 견준다
+function dbRows(db, csv){
+  var T = db.tables.filter(function(t){ return t.count > 0; }).sort(function(a, b){ return b.count - a.count; }).map(function(t){ return {t:t, m:dbMap(t), v:{}}; });
+  var soon = new Date(Date.now() + 36 * 3600000).toISOString().slice(0, 10), why = 'shape', got = null;
+  function col(x, c){                                              // 그 칸의 값들. one = 줄마다 다르다
+    if (x.v[c]) return x.v[c]; var l = [], s; db.rows(x.t, [c], function(v){ l.push(txt(v[0])); });
+    s = new Set(l.filter(Boolean)); return x.v[c] = {l:l, s:s, one:s.size > 0 && s.size >= l.length * 0.95};
+  }
+  // 표 b 의 줄에서 표 x 의 줄을 찾는 칸들 {at:[[b 의 칸, x 의 칸]…], n 얼마나 맞는가}. whom = x 가 사람의 표
+  function joint(b, x, whom){
+    var best = null;
+    (whom ? b.m.who : b.m.who.concat(b.m.row)).forEach(function(p){
+      (whom ? x.m.who : x.m.who.concat(x.m.row)).forEach(function(q){
+        var same = p.x === q.x, pair = !whom && b.m.when && x.m.when && WHO_ID.test(p.x) && WHO_ID.test(q.x);
+        if (whom ? p.weak || (p.x === 'id' && !same) : !same) return;
+        if (!pair && (!col(x, q.c).one || (!whom && !col(b, p.c).one))) return;
+        var hit = most(col(b, p.c).l, function(v){ return v ? col(x, q.c).s.has(v) : null; }), n = hit.ok + (same ? 1 : 0) + (pair ? 2 : 0);
+        if (hit.n && hit.ok >= 0.5 && (!best || n > best.n)) best = {n:n, at:pair ? [[p.c, q.c], [b.m.when, x.m.when]] : [[p.c, q.c]]};
+      });
+    });
+    return best;
+  }
+  function keyOf(v, at){ return v && at.map(function(i){ return txt(v[i]); }).join('|'); }
+  T.filter(function(x){ return x.m.w; }).slice(0, 6).some(function(b){
+    var base = {x:b, take:[]}, at = [base], from = {}, who = null, top = 0, all = [];
+    function take(s, c){ var i = s.take.indexOf(c); return i >= 0 ? i : s.take.push(c) - 1; }
+    function join(s, x, j){ var q = {x:x, take:[], src:s, b:j.at.map(function(c){ return take(s, c[0]); }), j:j.at.map(function(c){ return c[1]; })}; at.push(q); return q; }
+    function reach(x){ var q = at.filter(function(q){ return q.x === x; })[0]; if (!q) at.slice().some(function(s){ var j = joint(s.x, x); if (j) q = join(s, x, j); return !!j; }); return q; }
+    ['when', 'del'].concat(VALS).forEach(function(k){
+      if (b.m[k]) from[k] = {s:base, i:take(base, b.m[k])};
+      else if (k !== 'del') T.some(function(x){ var q = x !== b && x.m[k] && !x.m.name && reach(x); if (q) from[k] = {s:q, i:take(q, x.m[k])}; return !!q; });   // 이 표에 없는 것은 이어지는 다른 표에서
+    });
+    if (!from.when) return false;
+    if (from.when.s.x.m.time) from.time = {s:from.when.s, i:take(from.when.s, from.when.s.x.m.time)};
+    // 누구의 것인가: 이름이 든 표. 휴대폰 번호가 든 칸은 값으로 찾는다
+    if (b.m.name) who = base;
+    else T.forEach(function(x){ if (x.m.name) at.slice().forEach(function(s){ var j = s !== who && joint(s.x, x, true); if (j && j.n > top){ top = j.n; who = [s, x, j]; } }); });
+    if (who){
+      if (who !== base) who = join(who[0], who[1], who[2]);
+      var x = who.x, ph = x.t.cols.filter(function(c){ return c.type === 10 && !x.m.who.some(function(w){ return w.c === c.name; }); }).map(function(c){ return {c:c.name, n:most(col(x, c.name).l, function(v){ return looksPhone(digits(v)) || null; }).n * (/hp|mobile|cell|휴대|핸드/i.test(c.name) ? 1.5 : 1)}; }).sort(function(a, z){ return z.n - a.n; })[0];
+      if (ph && ph.n) from.phone = {s:who, i:take(who, ph.c)};
+      if (x.m.tall) from.tall = {s:who, i:take(who, x.m.tall)};
+      if (most(col(x, x.m.name).l, function(v){ return v ? /[가-힣]/.test(v) : null; }).ok >= 0.5) from.name = {s:who, i:take(who, x.m.name)};   // 아니면 이름이 잠겨 있다
+    }
+    var ids = at.reduce(function(l, s){ return l.concat(s === who && s !== base ? [] : s.x.m.who.filter(function(w){ return !w.weak; }).map(function(w){ return {s:s, i:take(s, w.c)}; })); }, []);
+    at.slice(1).forEach(function(q){ var n = q.j.length, k = q.j.map(function(c, i){ return i; }); q.at = new Map(); db.rows(q.x.t, q.j.concat(q.take), function(v){ q.at.set(keyOf(v, k), v.slice(n)); }); });
+    db.rows(b.t, base.take, function(v){
+      base.now = v; at.slice(1).forEach(function(q){ q.now = q.src.now && q.at.get(keyOf(q.src.now, q.b)); });
+      var g = function(f){ return f && f.s.now ? f.s.now[f.i] : null; };
+      if (/^(true|y|1)$/i.test(txt(g(from.del)))) return;
+      var t = txt(g(from.time)).replace(/^18991230(\d\d)(\d\d)\d\d$/, '$1:$2').replace(/^(\d\d)(\d\d)(\d\d)?$/, '$1:$2'), d = txt(g(from.when)), when = parseWhen(t ? d.replace(/^(\d{8})0{6}$/, '$1') : d, '', t);
+      if (!when || when.date > soon) return;
+      var rec = {date:when.date, time:when.time};
+      VALS.forEach(function(k){ var x = num(g(from[k])); if (x != null && x >= 0 && x < 9000) rec[k] = Math.round(x * Math.pow(10, DEC[k])) / Math.pow(10, DEC[k]); });
+      if (rec.w == null) return;
+      var id = ids.map(function(f){ return txt(g(f)); }).filter(Boolean), c = id.map(function(x){ return csv.ids[x]; }).filter(Boolean)[0] || {}, p = digits(g(from.phone));
+      if (!looksPhone(p)) p = id.map(digits).filter(looksPhone)[0] || c.phone || '';
+      all.push({rec:rec, who:{name:(txt(g(from.name)) || c.name || '').slice(0, 40), phone:p}, uid:id[0] || '', tall:num(g(from.tall))});
+    });
+    if (!all.length){ why = 'empty'; return false; }
+    var ok = all.filter(function(x){ return x.rec.w >= 10 && x.rec.w <= 300; });
+    var fat = most(ok, function(x){ var r = x.rec; return r.bfm > 0 && r.pbf != null ? Math.abs(r.bfm / r.w * 100 - r.pbf) <= 1 : null; });
+    var mus = most(ok, function(x){ var r = x.rec, k = r.smm / (r.w - r.bfm); return r.smm > 0 && r.bfm != null ? k > 0.35 && k < 0.75 : null; });
+    var tall = most(ok, function(x){ var h = x.tall / 100; return h > 1 && h < 2.3 && x.rec.bmi > 0 ? Math.abs(x.rec.w / h / h - x.rec.bmi) <= 1.2 : null; });
+    var same = most(ok, function(x){ var c = csv.seen[x.rec.date + ' ' + x.rec.time + ' ' + x.rec.w]; return !c ? null : (!!x.who.phone && x.who.phone === c.phone) || pureName(x.who.name) === pureName(c.name); });
+    why = 'shape';
+    if (ok.length < all.length * 0.95 || fat.ok < 0.9 || mus.ok < 0.9 || (!fat.n && !same.n) || (tall.n > 9 && tall.ok < 0.6) || (same.n > 4 && same.ok < 0.5)) return false;
+    ok = ok.filter(function(x){ return x.who.phone || x.who.name; });
+    if (ok.length < all.length * 0.1) return false;                // 누구의 것인지 알 수 없다
+    got = ok; return true;
+  });
+  return got ? {rows:got, why:''} : {rows:[], why:why};
+}
+// 표와 칸의 이름, 칸마다 값의 생김새 하나(숫자는 9, 한글은 가, 다른 글자는 a). 회원의 이름·번호·측정값은 들어가지 않는다. 칸을 알아보지 못했을 때 무엇이 다른지 보려고 적는다
+function dbShape(db){
+  return db.tables.slice().sort(function(a, b){ return b.count - a.count; }).slice(0, 60).map(function(t){
+    var ex = []; if (t.count) try{ db.rows(t, t.cols.map(function(c){ return c.name; }), function(v){ v.forEach(function(x, i){ if (ex[i] == null && typeof x !== 'boolean' && txt(x)) ex[i] = txt(x).slice(0, 14).replace(/\p{Nd}/gu, '9').replace(/\p{L}/gu, function(c){ return /[가-힣]/.test(c) ? '가' : 'a'; }); }); }); }catch(e){}
+    return t.name + ' (' + t.count + '): ' + t.cols.map(function(c, i){ return c.name + ':' + c.type + (ex[i] ? '=' + ex[i] : ''); }).join(', ');
+  });
+}
+
+// ---------------- 지난 측정(백업해 가져온 것까지) → PT 앱 ----------------
+// 측정 파일(CSV)은 이 PC 에서 잴 때만 생긴다. 다른 PC 에서 백업해 가져온 측정은 인바디 프로그램의 자료 파일에만 들어 있어, 그 파일을 읽어 보낸다.
+//  · 폰이 제 회원의 표식(이름과 번호를 알아볼 수 없게 바꾼 것)을 pti/<id>-w.json 에 적어 두면, 그 사람들의 것만 골라 pti/<id>-h.json 에 둔다. 다른 사람의 지난 측정은 이 PC 밖으로 나가지 않는다.
+//  · 폰에 회원을 더하거나 연락처를 고치면 표식이 바뀌고, 1분쯤 뒤에 그 사람의 지난 측정이 올라간다. 폰에서 지운 회원의 것은 빠진다.
+//  · 둘 다 받은편지함과 같은 열쇠로 잠근다. 피티앤골프 앱으로는 보내지 않는다.
+var PAST_LOOK = 10 * 60000, PAST_ASK = 60000, PAST_QUIET = 30000, PAST_DEV_DAYS = 45, PAST_MAX = 20000, PAST_EACH = 300;
+// 이름과 번호의 표식, 견줄 이름: pt/js/inbox.js 의 mark · pure 와 꼭 같아야 한다(tests/inbody_past.test.js 가 견준다)
+function mark(t){
+  var a = 0xdeadbeef, b = 0x41c6ce57;
+  for (var i = 0; i < t.length; i++){ var c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return '#' + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+function pureName(s){
+  var a = String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, 30).replace(/\s/g, '').toLowerCase(), b = a.replace(/[(\[（].*$/, ''), q;
+  if (b.length < 2) return a;
+  ['회원님', '고객님', '회원', '님'].some(function(x){ var i = b.length - x.length, y = i > 1 && b.slice(i) === x; if (y) b = b.slice(0, i); return y; });
+  q = /^(.*[가-힣]{2})[-_.]?(\d{4}|\d{1,2}|[a-z])$/.exec(b);
+  return q ? q[1] : b;
+}
+// 인바디 프로그램의 자료 파일이 있을 만한 곳: 측정 폴더 위의 인바디 폴더, 드라이브와 바탕 화면·문서·다운로드 바로 아래의 인바디 이름이 든 폴더(백업해 둔 USB 도). 이름이 아니라 파일의 첫머리로 알아본다
+var LB_NAME = /lookin.?body|inbody|인바디/i, LB_SKIP = /\.(csv|txt|log|ini|xml|jpe?g|png|bmp|gif|pdf|dll|exe|msi|cab|js|json|bat|vbs|md|ldb|laccdb)$/i;
+function within(ms, p){ var t; return Promise.race([p, new Promise(function(r, no){ t = setTimeout(function(){ no(new Error('늦음')); }, ms); })]).finally(function(){ clearTimeout(t); }); }
+async function dirList(d){ try{ return await within(4000, fs.promises.readdir(d, {withFileTypes:true})); }catch(e){ return []; } }   // 끊긴 네트워크 드라이브에서 오래 멈추지 않게
+function headOf(f){ var h = Buffer.alloc(MDB_PAGE), fd = fs.openSync(f, 'r'); try{ fs.readSync(fd, h, 0, MDB_PAGE, 0); }finally{ fs.closeSync(fd); } return h; }
+function watchDirs(cfg){ return [].concat(cfg.watchDir || cfg.watchDirs || []).filter(Boolean); }
+async function findMdb(cfg){
+  var dirs = [], files = [].concat(cfg.dbFiles || []), home = os.homedir(), seen = {}, out = [], left = 20000, i, tops;
+  watchDirs(cfg).forEach(function(d){
+    var p = path.resolve(d), top = ''; for (; path.dirname(p) !== p; p = path.dirname(p)) if (LB_NAME.test(path.basename(p))) top = p;
+    if (top) dirs.push(top);
+  });
+  tops = cfg.dbRoots || (process.platform === 'win32' ? 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function(c){ return c + ':\\'; }) : [])
+    .concat(['', 'OneDrive'].reduce(function(l, x){ return l.concat(['Desktop', 'Documents', 'Downloads', '바탕 화면', '문서', '다운로드'].map(function(y){ return path.join(home, x, y); })); }, []));
+  (await Promise.all(tops.map(dirList))).forEach(function(l, k){ l.forEach(function(e){ if (LB_NAME.test(e.name)) (e.isDirectory() ? dirs : files).push(path.join(tops[k], e.name)); }); });
+  dirs = dirs.map(function(d){ return [d, 0]; });
+  for (i = 0; i < dirs.length && left > 0; i++){
+    var d = dirs[i][0], n = dirs[i][1]; if (seen[d.toLowerCase()]) continue; seen[d.toLowerCase()] = 1;
+    (await dirList(d)).forEach(function(e){
+      left--; var p = path.join(d, e.name);
+      if (e.isDirectory()){ if (n < 4 && !/^(csv|jpg|image.*|node_modules)$/i.test(e.name)) dirs.push([p, n + 1]); } else if (e.isFile()) files.push(p);
+    });
+  }
+  files.forEach(function(f){
+    if (out.indexOf(f) >= 0 || out.length >= 20 || LB_SKIP.test(f)) return;
+    try{ if (fs.statSync(f).size >= 65536 && isMdb(headOf(f))) out.push(f); }
+    catch(e){ if (/^(EBUSY|EPERM|EACCES)$/.test(e.code) && /\.(mdb|accdb)$/i.test(f)) out.push(f); }   // 인바디 프로그램이 혼자 쓰고 있다: 읽을 때 다시 본다
+  });
+  return out;
+}
+var PAST_WHY = {
+  none:'인바디 프로그램의 자료 파일을 찾지 못했습니다.', busy:'인바디 프로그램이 자료 파일을 쓰고 있어 아직 읽지 못했습니다. 저절로 다시 읽습니다.',
+  lock:'인바디 자료 파일이 잠겨 있어 읽지 못합니다.', old:'인바디 자료 파일이 읽을 수 없는 옛 모양입니다.', empty:'인바디 자료 파일에 측정이 없습니다.', shape:'인바디 자료 파일의 칸을 알아보지 못했습니다.'
+};
+function Past(cfg, box){ this.cfg = cfg; this.box = box; this.src = {}; this.csv = {}; this.wait = {}; this.looked = 0; this.asked = 0; this.dirty = false; this.sent = ''; }
+// 바뀐 파일만 읽는다. 읽은 것이 달라졌으면 참
+Past.prototype.look = async function(now){
+  var me = this, cfg = this.cfg, files = [], n = 0, changed = false, i, f, s, sig, csv = {ids:{}, seen:{}}, have = {};
+  watchDirs(cfg).forEach(function(d){ files = files.concat(listCsv(d, cfg.subfolders === false ? 0 : 2)); });
+  for (i = 0; i < files.length; i++){
+    f = files[i]; have[f] = 1; try{ s = fs.statSync(f); }catch(e){ continue; }
+    sig = s.size + ':' + Math.floor(s.mtimeMs); if ((me.csv[f] && me.csv[f].sig === sig) || now - s.mtimeMs < 3000) continue;
+    var r = null; try{ r = readFileRows(f, cfg.columns); }catch(e){}
+    me.csv[f] = {sig:sig, rows:(r && r.rows) || []}; changed = true;
+    if (++n % 50 === 0) await new Promise(function(r){ setImmediate(r); });
+  }
+  Object.keys(me.csv).forEach(function(f){ me.csv[f].rows.forEach(function(x){ csv.seen[x.rec.date + ' ' + x.rec.time + ' ' + x.rec.w] = x.who; if (x.who.id) csv.ids[x.who.id] = x.who; }); });
+  function sigOf(f){ s = fs.statSync(f); return s.size + ':' + Math.floor(s.mtimeMs) + ':' + crypto.createHash('sha1').update(headOf(f)).digest('hex').slice(0, 12); }
+  files = await findMdb(cfg);
+  for (i = 0; i < files.length; i++){
+    f = files[i]; have[f] = 1; var was = me.src[f], got = {rows:[], why:'busy'}, db = null;
+    try{
+      sig = sigOf(f); if (was && was.sig === sig) continue;
+      // 방금 바뀌었으면 조용해진 뒤에 읽는다: 한 측정이 여러 표에 나뉘어 적히는 중일 수 있다
+      if (Math.abs(now - s.mtimeMs) < PAST_QUIET && now - (me.wait[f] = me.wait[f] || now) < 10 * 60000){ me.soon = true; if (was) continue; throw new Error('쓰는 중'); }
+      delete me.wait[f];
+      db = new Mdb(f); got = dbRows(db, csv); if (got.why === 'shape') got.shape = dbShape(db);
+      got.at = s.mtimeMs; if (sig !== sigOf(f)) throw new Error('읽는 사이에 바뀜');
+    }catch(e){
+      if (/암호|97/.test(e.message)) got = {rows:[], why:/97/.test(e.message) ? 'old' : 'lock'};
+      else { got = {rows:[], why:'busy'}; sig = ''; me.soon = true; }
+    }
+    if (db) db.close();
+    if (!got.rows.length && was && was.rows.length){ was.sig = sig; continue; }              // 앞서 읽은 것이 있으면 그것을 쓴다
+    if (!was || was.why !== got.why || was.rows.length || got.rows.length) changed = true;
+    me.src[f] = {sig:sig, at:got.at || 0, rows:got.rows, why:got.why, shape:got.shape};
+    await new Promise(function(r){ setImmediate(r); });
+  }
+  Object.keys(me.src).forEach(function(f){ if (!have[f] && !me.src[f].rows.length){ delete me.src[f]; changed = true; } });   // 뺀 USB: 읽어 둔 것은 그대로 쓴다
+  return changed;
+};
+// 읽은 것 모두: 사람마다 {n 이름, p 번호, r 측정들}. 같은 측정이 여러 파일에 있으면 마지막에 바뀐 파일의 것 하나로 본다
+Past.prototype.all = function(){
+  var me = this, by = new Map(), done = new Set(), days = [];
+  function add(x, id){
+    var r = x.rec, t = '|' + r.date + ' ' + r.time + ' ' + r.w, nm = pureName(x.who.name), is = [id && 'i' + id + t, nm && 'n' + nm + t, x.who.phone && 'p' + x.who.phone + t].filter(Boolean), k = x.who.phone + '|' + nm;
+    if (k === '|' || is.some(function(s){ return done.has(s); })) return;
+    is.forEach(function(s){ done.add(s); }); days.push(r.date);
+    if (!by.has(k)) by.set(k, {n:x.who.name, p:x.who.phone, r:[]}); by.get(k).r.push(r);
+  }
+  Object.keys(me.src).sort(function(a, b){ return me.src[b].at - me.src[a].at; }).forEach(function(f){ me.src[f].rows.forEach(function(x){ add(x, x.uid); }); });
+  Object.keys(me.csv).forEach(function(f){ me.csv[f].rows.forEach(function(x){ add(x, x.who.id); }); });
+  days.sort(); return {by:by, n:days.length, from:days[0] || '', to:days[days.length - 1] || ''};
+};
+// 자료 파일의 상태: 하나라도 읽었으면 '', 아니면 까닭(PAST_WHY)
+Past.prototype.why = function(){ var me = this, l = Object.keys(me.src).map(function(f){ return me.src[f]; }); return l.some(function(x){ return x.rows.length; }) ? '' : l.length ? (l.filter(function(x){ return x.why === 'shape'; })[0] || l[0]).why : 'none'; };
+Past.prototype.shape = function(){ var me = this, l = []; Object.keys(me.src).forEach(function(f){ if (me.src[f].shape) l = l.concat(path.basename(f), me.src[f].shape); }); return l; };
+Past.prototype.step = async function(now){
+  now = now || Date.now();
+  if (now - this.looked >= (this.soon ? PAST_ASK : PAST_LOOK)){ this.soon = false; this.looked = now; if (await this.look(now)) this.sum = null; }
+  if (this.sum && now - this.asked < PAST_ASK) return;           // 못 올린 것도 1분에 한 번만 다시 해 본다
+  if (!this.sum){ this.sum = this.all(); this.dirty = true; }
+  this.asked = now;
+  var w = (await this.box.get('-w')) || {}, devs = w.dev && typeof w.dev === 'object' ? w.dev : {}, want = {}, hw = {}, who = [], list = [], n = 0, each = PAST_EACH, sum = this.sum;
+  Object.keys(devs).forEach(function(d){
+    var x = devs[d]; if (!x || !Array.isArray(x.m) || !(x.at > now - PAST_DEV_DAYS * 86400000)) return;
+    hw[d] = String(x.s || ''); x.m.slice(0, 5000).forEach(function(k){ want[k] = 1; });
+  });
+  var sig = JSON.stringify(hw); if (!this.dirty && sig === this.sent) return;
+  this.dirty = true;
+  sum.by.forEach(function(o){ if ((o.p && want[mark('p:' + o.p)]) || (o.n && want[mark('n:' + pureName(o.n))])) who.push(o); });
+  // 너무 많으면 사람마다 오래된 것부터 뺀다
+  while (each > 20 && who.reduce(function(n, o){ return n + Math.min(each, o.r.length); }, 0) > PAST_MAX) each = each >> 1;
+  who.forEach(function(o){
+    var l = o.r.slice().sort(function(a, b){ var p = a.date + a.time, q = b.date + b.time; return p < q ? 1 : p > q ? -1 : 0; }).slice(0, each);
+    n += l.length;
+    list.push({n:o.n, p:o.p, r:l.map(function(r){ return [r.date, r.time].concat(VALS.map(function(k){ return r[k] == null ? null : r[k]; })); })});
+  });
+  list.sort(function(a, b){ return a.p + a.n < b.p + b.n ? -1 : 1; });
+  var h = list.length ? crypto.createHash('sha1').update(JSON.stringify(list)).digest('hex').slice(0, 16) : '', why = this.why(), box = await this.box.read(), hs = {n:sum.n, from:sum.from, to:sum.to};
+  if ((box.h || '') !== h){ await this.box.put({v:1, h:h, people:list}, '-h'); log('지난 기록', n, '건을 PT 앱에 보냄(사람', list.length + '명' + (each < PAST_EACH ? ', 한 사람에 최근 ' + each + '건까지' : '') + ')'); }
+  if (why){ hs.why = why; if (why === 'shape') hs.t = this.shape().join('\n').slice(0, 12000); }
+  if ((box.h || '') !== h || JSON.stringify(box.hs) !== JSON.stringify(hs) || JSON.stringify(box.hw) !== sig){ box.h = h; box.hs = hs; box.hw = hw; await this.box.put(box); }
+  this.sent = sig; this.dirty = false;
+};
+// 설치 창에 보이는 줄. 칸을 알아보지 못했으면 표와 칸의 이름을 파일에 적어 둔다
+var SHAPE = path.join(DIR, '인바디_자료_모양.txt');
+async function checkPast(cfg){
+  var p = new Past(cfg, null), out = [], s, why, m = function(d){ return d.slice(0, 7); };
+  await p.look(Date.now() + PAST_QUIET * 2); s = p.all(); why = p.why();
+  if (s.n) out.push('지난 기록: ' + s.n.toLocaleString('ko-KR') + '건 (' + m(s.from) + ' ~ ' + m(s.to) + ')');
+  if (why){ out.push('[주의] ' + PAST_WHY[why]); if (why !== 'busy') out.push('다른 PC 에서 백업해 가져온 측정은 올라가지 않습니다.'); }
+  if (why === 'shape'){ fs.writeFileSync(SHAPE, '\uFEFF' + p.shape().join('\r\n') + '\r\n'); out.push('이 폴더의 ' + path.basename(SHAPE) + ' 파일을 보내 주세요. 회원 이름과 측정값은 들어 있지 않습니다.'); }
+  return out;
+}
+
 // ---------------- 감시 ----------------
 // targets: {golf: Server|null, pt: PtBox|null}. 옛 호출 tick(cfg, sv, st, firstRun) 도 그대로 받는다(golf 만).
 async function tick(cfg, targets, st, firstRun){
@@ -561,7 +938,11 @@ function checkup(cfg){
 async function main(){
   var argv = process.argv.slice(2);
   var cfg = loadConfig() || {};
-  if (argv[0] === '--check'){ checkup(cfg).forEach(function(l){ console.log('  ' + l); }); return; }
+  if (argv[0] === '--check'){
+    checkup(cfg).forEach(function(l){ console.log('  ' + l); });
+    if (new PtBox(cfg).ok()) try{ (await checkPast(cfg)).forEach(function(l){ console.log('  ' + l); }); }catch(e){ console.log('  [주의] 지난 기록을 읽지 못했습니다: ' + e.message); }
+    return;
+  }
   if (argv[0] === '--code'){
     if (!parsePtCode(cfg.PT_INBOX)){ process.exitCode = 1; return; }
     if (!fs.existsSync(CODE)){ try{ writeCode(cfg); }catch(e){ console.log('❌ 연결 코드 파일을 만들지 못함:', e.message); process.exitCode = 1; } }
@@ -608,15 +989,17 @@ async function main(){
   if (ptBox && !firstRun && !st.ptOn){ st.pt = st.pt || {}; Object.keys(st.rows).forEach(function(k){ if (!st.pt[k]) st.pt[k] = 'pre'; }); st.ptOn = new Date().toISOString(); saveState(st); }
   else if (ptBox && !st.ptOn){ st.ptOn = new Date().toISOString(); }
   var every = Math.max(5, +cfg.intervalSec || 10) * 1000;
+  var past = ptBox ? new Past(cfg, ptBox) : null, pastErr = '';
   var lastBeat = 0;
   try{ fs.writeFileSync(ON, 'v' + INBODY_AGENT_VERSION + ' ' + new Date().toLocaleString('sv-SE') + '\n'); }catch(e){}
   for (;;){
     if (fs.existsSync(STOP)){ log('중지 요청 → 종료'); process.exit(0); }   // 플래그는 런처(start-hidden.vbs)가 지우고 재시작하지 않음
     try{ await tick(cfg, {golf:sv, pt:ptBox}, st, firstRun); }catch(e){ log('⚠️', e.message); }
     if (firstRun){ firstRun = false; saveState(st); log('처음 실행 — 이미 있던 측정은 건너뜀(이후 새 측정만 올림)'); }
+    if (past) try{ await past.step(); pastErr = ''; }catch(e){ if (pastErr !== e.message) log('⚠️ 지난 기록(다음 차례에 다시):', pastErr = e.message); }
     if (Date.now() - lastBeat > 30 * 60000){ lastBeat = Date.now(); log('감시 중 · 처리한 측정 누적', Object.keys(st.rows).length); }
     for (var w = 0; w < every && !fs.existsSync(STOP); w += 2000) await new Promise(function(r){ setTimeout(r, Math.min(2000, every - w)); });   // 중지 요청은 2초마다 본다
   }
 }
 if (require.main === module) main();
-module.exports = {checkup:checkup, writeCode:writeCode, parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, matchStrict:matchStrict, backfill:backfill, digits:digits, upload:upload, Server:Server, tick:tick, PtBox:PtBox, ptSeal:ptSeal, ptOpen:ptOpen, parsePtCode:parsePtCode, newPtCode:newPtCode, ptItem:ptItem, ensurePtCode:ensurePtCode, loadConfig:loadConfig, _cache:function(){ return _cache; }};
+module.exports = {checkPast:checkPast, Past:Past, Mdb:Mdb, rc4:rc4, dbRows:dbRows, dbShape:dbShape, findMdb:findMdb, mark:mark, pureName:pureName, checkup:checkup, writeCode:writeCode, parseCsv:parseCsv, decode:decode, mapColumns:mapColumns, findHeader:findHeader, readRow:readRow, readFileRows:readFileRows, parseWhen:parseWhen, matchMember:matchMember, matchStrict:matchStrict, backfill:backfill, digits:digits, upload:upload, Server:Server, tick:tick, PtBox:PtBox, ptSeal:ptSeal, ptOpen:ptOpen, parsePtCode:parsePtCode, newPtCode:newPtCode, ptItem:ptItem, ensurePtCode:ensurePtCode, loadConfig:loadConfig, _cache:function(){ return _cache; }};

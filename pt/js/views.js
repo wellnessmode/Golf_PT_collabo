@@ -519,8 +519,8 @@
   }
   // 번호와 이름이 다 맞아서 넣은 것이 아닌 인바디: 무엇을 보고 넣었는지(x = IB.links 의 한 줄)
   function ibHow(x) {
-    var nms = [x.nm].concat(x.more).filter(Boolean);
-    var how = x.by === 't' ? '골라서 넣은 인바디입니다. ' : x.by === 'p' ? '연락처가 같아 넣은 인바디입니다. ' : x.by === 'o' ? '지금 연락처에 없는 번호로 잰 인바디입니다. ' : x.other ? '' : '이름이 같아 넣은 인바디입니다. ';
+    var nms = [x.nm].concat(x.more).filter(Boolean), ib = (x.old ? '지난 ' : '') + '인바디입니다. ';
+    var how = x.by === 't' ? '골라서 넣은 ' + ib : x.by === 'p' ? '연락처가 같아 넣은 ' + ib : x.by === 'o' ? '지금 연락처에 없는 번호로 잰 ' + ib : x.other ? '' : '이름이 같아 넣은 ' + ib;
     if (x.other || nms.length > 1) return how + '인바디에 적힌 이름은 ' + nms.join(', ') + (x.by === 'p' ? '입니다.' : x.tail ? ', 번호는 끝자리가 ' + x.tail + '입니다.' : '이고 번호는 없습니다.');
     return how + (x.tail ? '인바디에 넣은 번호는 끝자리가 ' + x.tail + '입니다.' : x.nm ? '인바디에 넣은 번호는 없습니다.' : '인바디에 이름과 번호가 없습니다.');
   }
@@ -532,7 +532,7 @@
     var I = NG.IB; if (!I) return '';
     var l = I.twins(m.id).slice(0, 5);
     return I.links(m).map(function (x) { return ibLine(m, x); }).join('') + (l.length ? '<div class="ib-twins">' + l.map(function (x) {
-      return '<div class="ib-row"><span class="row-t">' + (x.nm ? esc(x.nm) + ' 인바디가 따로 있습니다' : '같은 이름의 인바디가 따로 있습니다') + '</span><span class="row-s">' + (x.tail ? '번호 끝자리 ' + esc(x.tail) : '번호 없음') + ' · 측정 ' + x.n + '건' + (x.last ? ' · 최근 ' + ibDay({ date: x.last }) : '') + '</span>' +
+      return '<div class="ib-row"><span class="row-t">' + (x.nm ? esc(x.nm) : '같은 이름의') + (x.old ? ' 지난 인바디가 있습니다' : ' 인바디가 따로 있습니다') + '</span><span class="row-s">' + (x.tail ? '번호 끝자리 ' + esc(x.tail) : '번호 없음') + ' · 측정 ' + x.n + '건' + (x.last ? ' · 최근 ' + ibDay({ date: x.last }) : '') + '</span>' +
         '<div class="btn-row eq"><button class="btn ghost" data-act="ibApart" data-id="' + esc(m.id) + '" data-v="' + esc(x.id) + '">다른 사람</button><button class="btn tonal" data-act="ibTwin" data-id="' + esc(m.id) + '" data-v="' + esc(x.id) + '">이 회원에게 넣기</button></div></div>';
     }).join('') + '</div>' : '');
   }
@@ -555,10 +555,11 @@
       return '<' + t + ' class="ib-c' + (f === sel ? ' on' : '') + '"' + (on ? ' data-act="ibf" data-v="' + f[0] + '" aria-pressed="' + (f === sel) + '"' : '') + '><span class="ib-l">' + f[1] + '</span><span class="ib-v">' + U.fnum(cur[f[0]]) + '<small>' + f[2] + '</small></span>' + (many ? '<span class="ib-d">' + ibDiff(cur, first, f) + '</span>' : '') + '</' + t + '>';
     }).join('') + '</div>';
     if (sel) html += exChart(line(sel), sel[2], sel[1]);
+    var log = list.slice().reverse(), cap = ui.ibAll === m.id ? log.length : 50;   // 지난 기록까지 들어오면 수백 건일 수 있다
     return html + '<div class="folds ib-f">' + (more.length ? fold('ibm:' + m.id, '나머지 항목', '', kvList(more.map(function (f) { var d = many ? ibDiff(cur, first, f) : ''; return [f[1], (/\d/.test(d) ? '<small>' + d + '</small>' : '') + ibVal(cur, f)]; }), 'ends')) : '') +
-      fold('ibl:' + m.id, '측정 기록 ' + list.length + '개', '', '<p class="ib-h"><span class="ib-3"><span>체중</span><span>골격근량</span><span>체지방률</span></span></p><div class="rows ib-log">' + list.slice().reverse().map(function (r) {
+      fold('ibl:' + m.id, '측정 기록 ' + list.length + '개', '', '<p class="ib-h"><span class="ib-3"><span>체중</span><span>골격근량</span><span>체지방률</span></span></p><div class="rows ib-log">' + log.slice(0, cap).map(function (r) {
         return '<button class="row" data-act="inbodyForm" data-id="' + m.id + '" data-rid="' + r.id + '"><span class="row-main"><span class="row-t">' + ibDay(r) + '</span><span class="ib-3">' + IB3.map(function (k) { return '<span>' + bigNum(ibVal(r, F.filter(function (f) { return f[0] === k; })[0])) + '</span>'; }).join('') + '</span></span><span class="row-r">수정</span></button>';
-      }).join('') + '</div>') + '</div>';
+      }).join('') + '</div>' + (log.length > cap ? '<button class="btn wide" data-act="ibAll" data-id="' + esc(m.id) + '">더 보기</button>' : '')) + '</div>';
   }
   function ledgerLabel(l) { return l.type === 'add' ? '등록' : l.type === 'use' ? '수업 차감' : l.type === 'prior' ? '이전 진행' : l.type === 'fix' ? '고침' : l.type === 'undo' ? '차감 취소' : '정정'; }
   // 횟수 칸: 남은 횟수가 바뀐 만큼. 고친 줄은 고치기 앞뒤의 남은 횟수로, 고친 수에 들어 있던 수업의 취소는 +1 로 보인다
@@ -1473,15 +1474,25 @@
       '<p class="hint">폰을 바꾸면 열쇠를 다시 넣으세요. 백업 파일에는 담기지 않습니다.</p>', bad.length > 0, '', bad.length ? 'warn' : on && !n ? 'ok' : '');
   }
   V.crmCard = crmCard;
+  // 그 PC 에 있는 지난 기록이 어디까지 왔는지 한 줄. 읽지 못한 까닭은 대표님에게만 보인다: 트레이너가 할 일이 없다
+  var PAST_NO = { none: '그 PC에서 인바디 자료 파일을 찾지 못했습니다', busy: '그 PC가 인바디 자료 파일을 아직 읽지 못했습니다', lock: '인바디 자료 파일이 비밀번호로 잠겨 있습니다', old: '인바디 자료 파일이 너무 예전 모양입니다', empty: '인바디 자료 파일에 측정이 없습니다', shape: '인바디 자료 파일의 모양을 알아보지 못했습니다' };
+  function ibPast(c) {
+    var p = c.past, top = NG.Auth && NG.Auth.isAdmin(), no = p && top && p.why ? PAST_NO[p.why] || p.why : '', ym = function (d) { return String(d || '').slice(0, 7).replace('-', '.'); }, l;
+    if (c.err) return '';
+    if (!p) return c.old && top ? '지난 기록은 아직 받지 못합니다. 그 PC의 인바디 프로그램을 새 파일로 바꾸세요.' : '';
+    if (!p.n) return no ? '지난 기록 없음: ' + no + '.' : '';
+    l = ['지난 기록 ' + p.n.toLocaleString() + '건(' + ym(p.from) + '~' + ym(p.to) + ')'].concat(p.wait ? '인바디 PC가 켜져 있으면 1분쯤 뒤에 회원에게 들어옵니다' : p.err ? ['받지 못했습니다(' + p.err + ')', '다음에 다시 받습니다'] : [], no || []);
+    return l.length > 1 ? l.join('. ') + '.' : l[0];
+  }
   // 지점 인바디 PC 연결: 공용 PC 프로그램이 올린 측정값을 받아 회원 인바디 기록에 넣는다
   function ibCard() {
     var I = NG.IB; if (!I) return '';
-    var cs = I.codes(), bad = cs.some(function (c) { return c.err; });
+    var cs = I.codes(), bad = cs.some(function (c) { return c.err; }), old = I.olds();
     return fold('ib', '인바디 자동 받기', bad ? '확인 필요' : cs.length ? cs.length + '곳 연결됨' : '연결 안 됨',
       '<p class="sub">공용 PC에서 잰 인바디가 저절로 들어옵니다.</p>' +
       (cs.length ? '<div class="rows">' + cs.map(function (c) {
-        return '<div class="row"><span class="row-main"><span class="row-t">' + esc(c.branch || '지점 이름 받기 전') + '</span><span class="row-s' + (c.err ? ' warn-t' : '') + '">' + (c.err ? esc(c.err) : c.at ? '측정 ' + c.n + '건 · ' + U.hm(c.at) + ' 받음' : '아직 받지 않음') + '</span></span><button class="link danger" data-act="ibOff" data-v="' + esc(c.id) + '">빼기</button></div>';
-      }).join('') + '</div><button class="btn tonal wide" data-act="ibFetch">지금 받기</button>' : '') +
+        return '<div class="row"><span class="row-main"><span class="row-t">' + esc(c.branch || '지점 이름 받기 전') + '</span><span class="row-s' + (c.err ? ' warn-t' : '') + '">' + (c.err ? esc(c.err) : c.at ? '측정 ' + c.n + '건 · ' + U.hm(c.at) + ' 받음' : '아직 받지 않음') + '</span>' + (ibPast(c) ? '<span class="row-s ib-old">' + sen(esc(ibPast(c))) + '</span>' : '') + '</span><button class="link danger" data-act="ibOff" data-v="' + esc(c.id) + '">빼기</button></div>';
+      }).join('') + '</div>' + (old.n ? '<p class="sub">지난 기록 ' + old.n.toLocaleString() + '건이 회원 ' + old.m + '명에게 들어 있습니다.</p>' : '') + '<button class="btn tonal wide" data-act="ibFetch">지금 받기</button>' : '') +
       (cs.length < 3 ? '<label class="fld"><span>' + (cs.length ? '지점 더 연결' : '지점 연결 코드') + '</span><input type="text" id="ib-code" placeholder="NGIB1. 로 시작하는 코드" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn tonal wide" data-act="ibAdd">연결</button>' : '') +
       '<p class="hint">코드는 공용 PC의 연결 코드 파일에 있습니다. ' + (NG.Auth && NG.Auth.token() ? '한 폰에서 한 번만 넣으면 다른 선생님 폰에도 연결됩니다.' : '저장 서버 업데이트 전에는 폰마다 넣어야 합니다.') + '</p>', bad, '', bad ? 'warn' : cs.length ? 'ok' : '');
   }
@@ -1821,6 +1832,7 @@
         ['종이 서명', '종이에 서명을 받고 “종이 서명으로 기록”을 누릅니다. 동의하지 않은 회원은 이 방식으로 합니다.'], ['트레이너 확인', '서명 없이 트레이너가 확인합니다.']].map(function (x) { return '<b>' + x[0] + ':</b> ' + x[1]; })) +
       sec('ib', '인바디 자동 받기', ['지점 공용 PC에서 잰 인바디가 저절로 들어옵니다.', '인바디를 잴 때 ID나 휴대폰 칸에 회원 휴대폰 번호를 넣습니다. 번호가 같은 회원에게 들어갑니다.',
         '연락처가 비어 있는 회원은 이름으로 찾습니다. 틀리면 “다른 사람 것이면 옮기기”를 누릅니다.', '맞는 회원이 없으면 “인바디 등록” 폴더에 넣습니다. 이미 있는 회원이면 “기존 회원에게 옮기기”를 누릅니다.',
+        '그 PC에 있는 지난 기록도 들어옵니다. 다른 PC에서 백업해 가져온 것도 같습니다. 이 폰에 있는 회원의 것만 받고, 같은 사람인지 확실하지 않으면 회원 화면에서 묻습니다.',
         '정하지 못한 것은 오늘 화면의 인바디 대기함에서 “회원 고르기”로 고릅니다.', '저절로 들어온 기록을 지우면 다시 들어오지 않습니다.', '처음 한 번은 설정 → 인바디 자동 받기에 연결 코드(NGIB1. 로 시작)를 넣습니다. 한 폰에서만 하면 됩니다.']) +
       sec('ex', '운동 이름과 종목 기록', ['목록에 없는 운동은 “운동 추가”에서 이름을 적고 “직접 추가”를 누릅니다. 일지를 확정하면 앱이 기억합니다.',
         wordsOn() ? '그 이름은 다른 선생님 폰에도 들어갑니다. 회원 이름과 어느 회원의 수업인지는 보내지 않습니다.' : '',
@@ -1832,8 +1844,8 @@
         '아이폰은 사파리와 홈 화면 앱의 자료가 따로입니다. 옮기려면 백업 파일을 내보내고 가져옵니다.', '창 두 개로 동시에 열면 한쪽은 멈춥니다. 한 창에서만 쓰세요.'])) +
       sec('data', '자료 보관', ['회원과 수업 자료는 이 폰 안에 저장됩니다. 다른 폰에서는 보이지 않습니다.', '설정 → “백업 파일 내보내기”로 주 1회 파일을 받아 두세요.',
         '폰을 바꾸면 새 폰에서 “백업 파일 가져오기”를 합니다. 두 폰의 자료를 더하려면 “백업 파일 합치기”를 씁니다. 둘 다 설정 → 자료의 “가져오기·합치기·그 밖”에 있습니다.',
-        '<b>저장 서버에 올라가는 것:</b> <ul><li>' + ['운동일지 주소를 보낸 회원의 확정한 수업 최근 ' + L.LOG_MAX + '개', '수업 중에 찍은 사진·영상(주소를 아는 사람만 열람)'].concat(NG.Cnt.ready() ? '횟수를 고치거나 되돌린 기록(회원 이름, 바뀐 횟수, 이유. 대표님만 보고 열두 달 뒤 지워짐)' : [], lookOn() ? '일지 확인 기록(' + L.CONSENT_VER + '판 동의서에 서명한 회원은 이름을 뺀 받아쓴 글과 일지, 그 밖의 회원은 녹음 상태를 나타내는 숫자. 대표님과 AI가 보고 30일 뒤 지워짐)' : [], jobOn() ? '앱을 나가도 이어서 정리하려고 잠시 맡기는, 이름을 뺀 받아쓴 글(' + L.CONSENT_VER + '판 동의서에 서명한 회원만. 정리가 끝나면 바로, 늦어도 이틀 안에 지워짐)' : [], wordsOn() ? '선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름(어느 회원의 수업인지는 적지 않음)' : []).join('.</li><li>') + '.</li></ul>',
-        '인바디 자동 받기를 켜면 잰 사람의 이름, 휴대폰 번호, 측정값이 로그인한 모든 선생님 폰에 들어가고, 저장 서버에도 잠근 채 60일 동안 있습니다. 한 폰에서 지워도 다른 곳에는 남습니다.',
+        '<b>저장 서버에 올라가는 것:</b> <ul><li>' + ['운동일지 주소를 보낸 회원의 확정한 수업 최근 ' + L.LOG_MAX + '개', '수업 중에 찍은 사진·영상(주소를 아는 사람만 열람)'].concat(NG.Cnt.ready() ? '횟수를 고치거나 되돌린 기록(회원 이름, 바뀐 횟수, 이유. 대표님만 보고 열두 달 뒤 지워짐)' : [], lookOn() ? '일지 확인 기록(' + L.CONSENT_VER + '판 동의서에 서명한 회원은 이름을 뺀 받아쓴 글과 일지, 그 밖의 회원은 녹음 상태를 나타내는 숫자. 인바디 PC의 상태도 함께. 대표님과 AI가 보고 30일 뒤 지워짐)' : [], jobOn() ? '앱을 나가도 이어서 정리하려고 잠시 맡기는, 이름을 뺀 받아쓴 글(' + L.CONSENT_VER + '판 동의서에 서명한 회원만. 정리가 끝나면 바로, 늦어도 이틀 안에 지워짐)' : [], wordsOn() ? '선생님들이 새로 쓴 운동 이름과 잘못 들린 운동 이름(어느 회원의 수업인지는 적지 않음)' : []).join('.</li><li>') + '.</li></ul>',
+        '인바디 자동 받기를 켜면 잰 사람의 이름, 휴대폰 번호, 측정값이 로그인한 모든 선생님 폰에 들어가고, 저장 서버에도 잠근 채 60일 동안 있습니다. 지난 기록은 회원과 이름이나 번호가 같은 사람의 것만 올라갑니다. 한 폰에서 지워도 다른 곳에는 남습니다.',
         '폰을 잃어버렸으면 설정 → 자료의 “가져오기·합치기·그 밖”을 펴고 “받은 주소로 운동일지 끄기”에 회원이 받은 주소를 넣습니다.']) +
       sec('login', '로그인', ['처음에는 이름을 누르고 비밀번호를 정합니다.', NG.Auth.isAdmin() ? '비밀번호를 잊은 선생님은 설정 맨 위의 “선생님 비밀번호 초기화”로 풉니다.' : '비밀번호를 잊으면 대표님에게 말하세요. 초기화하면 새로 정합니다.',
         '한 번 로그인하면 30일 동안 다시 묻지 않습니다.', '10번 틀리면 10분 동안 로그인할 수 없습니다.', '바꾸려면 설정 → 로그인 → “비밀번호 바꾸기”를 누릅니다. 다른 폰의 로그인은 풀립니다.', '한 폰은 한 선생님만 쓰세요. 로그아웃해도 이 폰의 자료는 남습니다.']) +
@@ -1841,14 +1853,14 @@
   };
 
   // ---------- 종목 상세 ----------
-  // 날짜별 그래프. 선만 그림이고 점과 글은 자리(%)로 놓는다: 좁은 폰에서도 글씨가 줄지 않는다
+  // 날짜별 그래프. 선만 그림이고 점과 글은 자리(%)로 놓는다: 좁은 폰에서도 글씨가 줄지 않는다. 점이 붙을 만큼 많으면 선과 마지막 점(최고 기록)만 그린다
   function exChart(rows, unit, what) {
-    var n = rows.length, vs = rows.map(function (r) { return r.v; }), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs), rg = mx - mn;
+    var n = rows.length, line = n > 40, vs = rows.map(function (r) { return r.v; }), mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs), rg = mx - mn;
     var at = rows.map(function (r, i) { return [n === 1 ? 50 : Math.round(i * 1000 / (n - 1)) / 10, rg ? Math.round((mx - r.v) * 1000 / rg) / 10 : 50]; }), d = function (i) { return dOf(rows[i].at); }, v = function (x) { return U.fnum(x) + unit; };
     return '<div class="xc' + (n > 16 ? ' xc-m' : '') + '" role="img" aria-label="' + (what ? what + ' ' : '') + '그래프. ' + d(0) + ' ' + v(vs[0]) + '에서 ' + d(n - 1) + ' ' + v(vs[n - 1]) + '까지">' +
       '<span class="xc-t">' + v(mx) + '</span>' + (rg ? '<span class="xc-t lo">' + v(mn) + '</span>' : '') +
       '<div class="xc-p' + (rg ? '' : ' flat') + '"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="xc-line" points="' + at.map(function (p) { return p.join(','); }).join(' ') + '"/></svg>' +
-      at.map(function (p, i) { return '<i class="xc-dot' + (rows[i].pr ? ' pr' : '') + (i === n - 1 ? ' last' : '') + '" style="left:' + p[0] + '%;top:' + p[1] + '%"></i>'; }).join('') + '</div>' +
+      at.map(function (p, i) { return line && !rows[i].pr && i < n - 1 ? '' : '<i class="xc-dot' + (rows[i].pr ? ' pr' : '') + (i === n - 1 ? ' last' : '') + '" style="left:' + p[0] + '%;top:' + p[1] + '%"></i>'; }).join('') + '</div>' +
       '<span class="xc-d">' + d(0) + '</span><span class="xc-d end">' + d(n - 1) + '</span></div>';
   }
   V.exDetail = function (m, name) {
