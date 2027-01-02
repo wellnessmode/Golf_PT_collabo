@@ -2624,3 +2624,17 @@ select.form-input{appearance:none;-webkit-appearance:none;background-image:url("
   .tm-table{font-size:12.5px}
   .tm-table th,.tm-table td{padding:6px 5px}
 }
+
+/* ---- 리포트 검토: 종 배지 · 알림함 칸 · 검토하면서 고치기 (v10.16) ---- */
+.mobile-toggle .bell-badge{top:-3px;right:-3px;font-size:10px;min-width:18px;height:18px;border-radius:9px}
+.ntc-sec{padding:10px 16px 7px;font-size:12px;font-weight:800;color:#454c55;background:#f6f8fa;border-bottom:1px solid rgba(13,20,28,.06)}
+.ntc-sec small{font-weight:600;color:#8b93a0;margin-left:4px}
+.rvn-hint{padding:10px 16px;font-size:12px;font-weight:600;color:#8b93a0;text-align:center}
+.pv-rvlogs{border:1.5px solid #f0dfb4;background:#fffdf7}
+.pv-rvlog+.pv-rvlog{margin-top:12px;padding-top:12px;border-top:1px dashed #ecdcb4}
+.pv-rvbody{margin-top:8px;font-size:0.82em;line-height:1.75;color:var(--tx-2,#454c55);word-break:keep-all;overflow-wrap:anywhere}
+.pv-rvbody .md-li{position:relative;padding-left:14px}
+.pv-rvbody .md-li::before{content:"•";position:absolute;left:2px;color:#e8930c}
+.pv-edit{display:block;width:100%;margin-top:11px;padding:11px 14px;min-height:44px;border:1.5px solid #e8c77c;border-radius:10px;background:#fff7e8;color:#7a5a1e;font-family:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.pv-edit:active{background:#fdecc8}
+@media print{.pv-edit,.pv-rvlogs{display:none!important}}

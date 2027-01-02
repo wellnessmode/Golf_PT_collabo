@@ -133,11 +133,16 @@ function saveEditSession(){
   if(_contentChanged){ try{ delete sess._ai; generateLocalSummary(mid, sess); }catch(e){} }
   logActivity('세션 수정', mid, sess.content.slice(0,40));
   logAudit('session','세션 수정',(S.members.find(function(x){return x.id===mid;})||{}).name||'',{date:sess.date,content:sess.content.slice(0,80),kind:kindLabel(sess)||'정규 수업',kindBefore:(_kindBefore!==kindLabel(sess))?(_kindBefore||'정규 수업'):undefined});
+  var _pr = (typeof _perfReturnTake==='function') ? _perfReturnTake() : null;   // 리포트(검토) 화면에서 연 수정이면 저장 뒤 그 화면으로
+  // 검토하던 사람이 고친 것이면 검토 담당을 그대로 둔다 — 다른 담당자의 일지를 고쳤다고 검토가 그 사람에게 넘어가지 않게 (v10.16)
+  var _mm = S.members.find(function(x){return x.id===mid;})||{};
+  var _by = _pr ? (_mm.reportDirtyBy || (S.currentRole==='admin' ? sess.author : S.currentUser)) : sess.author;
   S.editSessionId = null;
   S.showAddSession = false;
-  save(); render();
+  save(); if(!_pr) render();
   syncSessionUp(mid, sess);
-  try{ if(typeof autoPublishReport==='function') autoPublishReport(mid, sess.author); }catch(e){}   // 고정 리포트 링크 자동 갱신 — 검토 담당 = 일지 작성자
+  try{ if(typeof autoPublishReport==='function') autoPublishReport(mid, _by); }catch(e){}   // 고정 리포트 링크 자동 갱신 — 검토 담당 = 일지 작성자
+  if(_pr) _perfReturnOpen(_pr);
 }
 
 // ============ 대시보드 ============
