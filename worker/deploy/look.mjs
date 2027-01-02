@@ -31,7 +31,7 @@ const line = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u
 
 const clock = (n, s) => kst((n.startAt || 0) + s * 1000, 11, 16);
 const goneText = (v) => { const w = String(v || '').split(' '); return (w[0] === 'dark' ? '화면이 꺼졌거나 다른 앱을 보는 동안' : '화면이 켜진 채') + (w.indexOf('took') > 0 ? ', 다른 창이 이어받음' : w.indexOf('out') > 0 ? ', 새로 읽거나 다른 곳으로 감' : ', 아무 말 없이 닫힘'); };
-const EV = { start: '녹음 켬', hidden: '화면 안 보임(꺼짐·다른 앱)', visible: '화면 다시 보임', mute: '소리 막힘', unmute: '소리 돌아옴', ended: '마이크 끝남', 'reacq-ok': '마이크 다시 잡음', 'reacq-fail': '마이크 못 잡음', needtap: '눌러야 이어짐', dead: '소리 없음', extmic: '무선 마이크로 바꿈', seek: '고른 마이크가 보여 다시 잡아 봄', wd: '녹음기 안 멈춤', stop: '녹음 끔', gone: '화면 사라짐' };
+const EV = { start: '녹음 켬', cam: '카메라 켬', camoff: '카메라 끔', hidden: '화면 안 보임(꺼짐·다른 앱)', visible: '화면 다시 보임', mute: '소리 막힘', unmute: '소리 돌아옴', ended: '마이크 끝남', 'reacq-ok': '마이크 다시 잡음', 'reacq-fail': '마이크 못 잡음', needtap: '눌러야 이어짐', dead: '소리 없음', extmic: '무선 마이크로 바꿈', seek: '고른 마이크가 보여 다시 잡아 봄', wd: '녹음기 안 멈춤', stop: '녹음 끔', gone: '화면 사라짐' };
 // ---------- 눈여겨볼 점 ----------
 // 기록 하나에서 사람이 볼 만한 것을 골라낸다. 앞의 것은 녹음과 받아쓰기, 뒤의 것은 일지
 const IB_WHY = { err: '받은편지함을 읽지 못함', prog: 'PC 프로그램이 지난 기록을 보내지 못하는 판(새 파일로 바꿔야 함)', none: '인바디 자료 파일을 찾지 못함', lock: '인바디 자료 파일이 잠겨 있음', old: '인바디 자료 파일이 Access 97 모양', empty: '인바디 자료 파일에 측정이 없음', shape: '인바디 자료의 칸을 알아보지 못함' };

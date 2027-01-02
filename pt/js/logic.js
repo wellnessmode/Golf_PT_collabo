@@ -4343,16 +4343,17 @@
   };
 
   // ---------- 운동의 차례 ----------
-  // 그 줄이 수업을 시작하고 몇 ms 뒤의 일인가: 근거 문장이 받아쓴 글에 나오는 자리, 없으면 수업 중에 손으로 넣은 때(addAt: 하기 전에 미리 넣어 두기도 한다). 모르면 null
-  function startOf(s, e) {
+  // 그 줄이 수업을 시작하고 몇 ms 뒤의 일인가: 근거 문장이 받아쓴 글에 나오는 자리. 모르면 null
+  function saidAt(s, e) {
     var a = e.ai || e, seg = Math.floor(Number(a.seg)), q = L.evNorm(a.q || ''), p = null, at = -1;
     if (seg >= 1) list(s.tx).forEach(function (x) {
       if (!x || Math.floor(Number(x.q)) !== seg || at >= 0) return;
       var i = q ? L.evNorm(x.t).indexOf(q) : -1; if (!p || i >= 0) { p = x; at = i; }
     });
-    if (p && isFinite(p.at)) return Number(p.at) + (at > 0 ? (Number(p.dur) || 0) * at / L.evNorm(p.t).length : 0);
-    return e.addAt ? e.addAt - s.startAt : null;
+    return p && isFinite(p.at) ? Number(p.at) + (at > 0 ? (Number(p.dur) || 0) * at / L.evNorm(p.t).length : 0) : null;
   }
+  // 근거가 없으면 수업 중에 손으로 넣은 때(addAt: 하기 전에 미리 넣어 두기도 한다)
+  function startOf(s, e) { var t = saidAt(s, e); return t != null ? t : e.addAt ? e.addAt - s.startAt : null; }
   // 두 줄의 앞뒤: 음수 = a 가 먼저, 양수 = b 가 먼저, 0 = 모름. 같은 정리가 적은 차례(sq) → 전부터 놓여 있던 차례(at) → 시작한 때
   function rowCmp(s, at) {
     var memo = [], st = function (e) { var x = memo.filter(function (y) { return y.e === e; })[0]; if (!x) memo.push(x = { e: e, t: startOf(s, e) }); return x.t; };
@@ -4362,6 +4363,53 @@
       var t = st(a), u = st(b); return t == null || u == null ? 0 : t - u || 1;
     };
   }
+  // ---------- 사진·영상이 든 곳 ----------
+  // 운동마다(e.media), 그리고 아직 어느 운동인지 정하지 않은 수업 사진(s.pic.media: 수업 화면의 “사진·영상”으로 찍은 것). 사진을 훑는 곳은 모두 이것을 쓴다
+  L.boxes = function (s) { return list(s && s.entries).concat((s && s.pic) || []).filter(function (e) { return e && Array.isArray(e.media) && e.media.length; }); };
+  // 수업 사진에 넣고 빼기. 비면 s.pic 을 없앤다
+  L.picAdd = function (s, l) { s.pic = s.pic || {}; s.pic.media = list(s.pic.media).concat(l).filter(Boolean).sort(function (a, b) { return (a.at || 0) - (b.at || 0); }); if (!s.pic.media.length) delete s.pic; };
+  // 수업 사진을 그때 하던 운동에 넣는다(x.au = 앱이 넣은 것): 찍기 전에 녹음에 나온 운동 가운데 가장 나중 것. only 가 있으면 그 운동에만. 돌려주는 값은 넣은 수
+  // 또렷하지 않으면 넣지 않고 수업 사진으로 둔다(다른 운동에 들어가는 것보다 낫다): 12분 넘게 앞선 운동 · 찍은 바로 뒤(40초)에 새 운동이 나옴(그것을 찍고 이름을 나중에 말했을 수 있다) ·
+  // 두 운동을 번갈아 하는 중일 수 있음(그 앞의 운동과 2분 안에 이어 나왔거나, 그 사이에 다른 운동의 이름을 다시 말함) · 그 사이에 손으로 더한 운동이 있음 ·
+  // 이미 여섯 개가 든 운동(회원에게는 여섯 개까지 나간다) · 트레이너가 운동 없이 두기로 한 사진(x.own)
+  L.SHOTS = 6;
+  // 그 운동을 부른 말이 그 사이(수업을 시작하고 a~b ms)에 또 나오는가. not 에 든 말이면 세지 않는다(와이드 스쿼트를 하는 중의 “스쿼트”)
+  function calledIn(s, e, a, b, not) {
+    var ws = [e.name, e.ai && e.ai.said].map(function (w) { return L.evNorm(w || ''); }).filter(function (w) { return w.length > 2 && not.indexOf(w) < 0; });
+    return ws.length > 0 && list(s.tx).some(function (x) {
+      if (!x || !x.t || !isFinite(x.at)) return false;
+      var t = L.evNorm(x.t), d = (Number(x.dur) || 0) / (t.length || 1);
+      return ws.some(function (w) { for (var i = t.indexOf(w), at; i >= 0; i = t.indexOf(w, i + 1)) { at = Number(x.at) + d * i; if (at > a && at <= b) return true; } return false; });
+    });
+  }
+  L.placeShots = function (s, only) {
+    var rows = [], hand = [], left, n = 0;
+    if (!s || s.imp || !s.pic) return 0;
+    list(s.entries).forEach(function (e) {
+      if (!e) return;
+      var t = e.ai ? saidAt(s, e) : null;
+      if (t == null) { if (e.addAt) hand.push(e.addAt - s.startAt); } else if (e.need || L.performed(e)) rows.push({ e: e, t: t });
+    });
+    rows.sort(function (a, b) { return a.t - b.t; });
+    left = list(s.pic.media).filter(function (x) {
+      var at = x && x.k && !x.own ? x.at - s.startAt : NaN, on = null, was = null, near = false, not;
+      if (!(at >= 0)) return true;
+      rows.forEach(function (r) { if (r.t <= at) { was = on; on = r; } else if (r.t - at < 40000) near = true; });
+      if (!on || near || (only && on.e !== only) || at - on.t > 12 * 60000 || list(on.e.media).length >= L.SHOTS || hand.some(function (h) { return h >= on.t && h <= at; })) return true;
+      if (was && on.t - was.t < 120000 && at - on.t > 60000) return true;
+      not = L.evNorm(on.e.name || '') + '|' + L.evNorm((on.e.ai && on.e.ai.said) || '');
+      if (rows.some(function (r) { return r !== on && calledIn(s, r.e, on.t + 15000, at + 20000, not); })) return true;
+      x.au = 1; on.e.media = list(on.e.media).concat(x); n++; return false;
+    });
+    if (n) { s.pic.media = left; if (!left.length) delete s.pic; }
+    return n;
+  };
+  // 앱이 넣은 사진을 그 운동에서 꺼내 수업 사진으로 돌린다(운동을 빼거나 다시 정리할 때). 그 운동의 칸에서 찍은 것과 트레이너가 옮긴 것은 그대로다
+  L.freeShots = function (s, e) {
+    var l = list(e.media).filter(function (x) { return x && x.au; });
+    if (l.length) { e.media = e.media.filter(function (x) { return !(x && x.au); }); l.forEach(function (x) { delete x.au; }); L.picAdd(s, l); }
+    return l.length;
+  };
   // 놓여 있는 줄들(base)의 차례는 그대로 두고 그 사이에 줄들(add, 저희끼리는 이 차례)을 끼운다: 앞뒤가 어긋나는 짝이 가장 적은 자리로.
   // 같은 값이면 먼저 한 줄의 바로 뒤, 먼저 한 줄이 없으면 나중에 한 줄의 바로 앞, 견줄 것이 없으면 끝
   function weave(base, add, cmp) {
@@ -4417,8 +4465,8 @@
   L.reportReady = function (s) {
     s = s || {};
     var ex = list(s.entries).filter(function (e) { return e && String(e.name || '').trim() && L.performed(e); }).length;
-    var sum = !!String(s.summary || '').trim(), coach = !!String(s.coaching || '').trim();
-    return { ok: !!s.imp || ex > 0 || sum || coach, ex: ex, sum: sum, coach: coach };
+    var sum = !!String(s.summary || '').trim(), coach = !!String(s.coaching || '').trim(), pic = list(s.pic && s.pic.media).filter(function (x) { return x && x.k && !x.bad; }).length;
+    return { ok: !!s.imp || ex > 0 || sum || coach || pic > 0, ex: ex, sum: sum, coach: coach, pic: pic };
   };
   // 받아쓴 구간 목록 [{i,min,t}]. i = 구간 번호(1부터), min = 수업 시작 뒤 몇 분, t = 글(말한 사람 표시 포함).
   // 예전에 받아쓴 글(말차례 정보 없음)은 여기서 한 번 더 다듬는다 → 1.x 때 섞여 들어간 안내말 메아리도 AI 에 가지 않는다.
@@ -4701,8 +4749,8 @@
       if (s.planState === 'run') s.planState = '';
       delete s.autoWait;
     }
-    (Array.isArray(s.entries) ? s.entries : []).forEach(function (e) {
-      ((e && Array.isArray(e.media) && e.media) || []).forEach(function (x) {
+    L.boxes(s).forEach(function (e) {
+      e.media.forEach(function (x) {
         if (!x || !x.k || x.up) return;
         var m = md[x.k];
         if (m && m.up) x.up = 1;
@@ -4831,7 +4879,7 @@
       put.sessions.push(c); fin[c.id] = c;
     });
     // 인바디 PC 에서 받은 것은 표식(k)으로 가린다: 다른 회원에게 있어도 같은 측정이다. 한쪽이라도 손으로 적은 것이면 같은 회원의 같은 날 기록을 같은 것으로 본다(저마다 손으로 적었을 때)
-    var iKey = {}, iHand = {}, iAny = {}, took = function (r, d) { return 'm|' + d + ' ' + (r.time || '') + '|' + r.weight; };   // 같은 측정이 한 폰에는 새로 잰 것으로, 다른 폰에는 지난 기록으로 들어와 표식이 다를 수 있다
+    var iKey = {}, iHand = {}, iAny = {}, took = function (r, d) { return r.time ? 'm|' + d + ' ' + r.time + '|' + r.weight : 'k|' + r.k; };   // 같은 측정이 한 폰에는 새로 잰 것으로, 다른 폰에는 지난 기록으로 들어와 표식이 다를 수 있다(잰 시각까지 같을 때만 같은 것으로 본다)
     (cur.inbody || []).forEach(function (r) { var d = r.memberId + '|' + r.date; iKey[r.id] = iAny[d] = 1; if (r.k) iKey['k|' + r.k] = iKey[took(r, d)] = 1; else iHand[d] = 1; });
     (inc.inbody || []).forEach(function (r) {
       if (!r || !r.id) return;

@@ -104,6 +104,8 @@ audio { display: block; width: 100%; margin-top: 12px; }
 .foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: 1fr; gap: var(--gap); padding: 12px var(--m) calc(12px + var(--safe-b)); background: var(--bg); border-top: 1px solid var(--line); }
 .foot.two { grid-template-columns: 1fr 1fr; }
 .foot .btn { padding-left: 8px; padding-right: 8px; }
+.foot #cam-b { flex-wrap: wrap; gap: 2px 8px; }   /* 글씨를 크게 켠 폰: 그림과 글이 나란히 들지 않으면 그림이 위로 간다 */
+@media (max-width: 374px) { .foot #cam-b svg { display: none; } }
 
 /* ==================== 묶음과 글 ==================== */
 .page { padding: 12px var(--m) 8px; }
@@ -818,8 +820,10 @@ html.halted, body.halted { background: #ff6b00; }
 body.dimmed #toast-root { top: calc(12px + var(--safe-t)); bottom: auto; }
 @media (max-height: 500px) { #dim-in { top: 24px; gap: 6px; } #dim-t { font-size: 72px; } #dim-l { font-size: var(--t-l); } .dim-s { margin-top: 4px; font-size: var(--t-h); } .dim-s.bad { font-size: var(--t-h); } #dim-ask { bottom: 12px; gap: 12px; } }
 /* 메모 */
-#memos { grid-column: 1 / -1; }
-#memos:empty { display: none; }
+#memos, .quick #shots { grid-column: 1 / -1; }
+#memos:empty, #shots:empty { display: none; }
+#shots .ex-media { margin-top: 8px; }
+#shots .hint { margin-bottom: 12px; }
 .memos li { display: flex; align-items: baseline; gap: 12px; min-height: var(--tap); padding: 12px 0; border-bottom: 1px solid var(--line); }
 .memos li:last-child { border-bottom: 0; }
 .memo-t { flex: none; font-size: var(--t-s); color: var(--tx-2); font-variant-numeric: tabular-nums; }
@@ -849,6 +853,24 @@ body.dimmed #toast-root { top: calc(12px + var(--safe-t)); bottom: auto; }
 #exlist h3 { margin: 24px 0 12px; }
 #exlist .row { min-height: 60px; padding: 10px 0; }
 .cam-f { flex: 1; min-width: 0; }
+/* 카메라 창: 화면을 다 쓴다. 100vh 로 적지 않는다: 아이폰 사파리에서는 도구 막대가 접혔을 때의 높이라 제목이 위로 나간다 */
+.sheet.full.cam-sheet { top: 0; height: auto; max-height: none; padding-top: var(--safe-t); border-top: 0; background: var(--bg); }
+.cam-sheet .sheet-h { min-height: 60px; padding-top: 4px; padding-bottom: 4px; }
+.cam-sheet .sheet-b { display: flex; padding: 0; overflow: hidden; }
+.cam-sheet .sheet-f { border-top: 0; }
+.cam-go { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap); }
+#cam-rec { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 12px; font-size: var(--t-l); font-weight: 750; font-variant-numeric: tabular-nums; }
+#cam-rec[hidden] { display: none; }
+.cam-l { display: inline-flex; align-items: center; gap: 10px; }
+#cam-el { color: var(--tx-2); font-weight: 650; }
+#cam-rec.cut { display: block; }
+#cam-rec .rec-warn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 88px; margin: 0; padding: 12px; border-radius: var(--r); background: var(--ac); color: var(--on-ac); font-size: var(--t-h); font-weight: 800; line-height: 1.3; text-align: center; }
+#cam-rec .rec-warn.tap:active { background: var(--ac-2); color: var(--on-ac); }
+#cam-rec .rec-warn span { margin: 0; font-size: var(--t-m); font-weight: 700; }
+/* 주황 면은 하나: 녹음이 멈췄으면 찍는 단추의 주황을 거둔다 */
+#cam-rec.cut ~ .cam-go .btn.primary, #cam-rec.cut ~ .cam-go #cam-go2 { background: var(--face); color: var(--tx); }
+.film .cam-flip, .film #cam-go[data-k] { display: none; }
+.film #cam-go2 { background: var(--ac); color: var(--on-ac); }
 
 /* ==================== 운동 한 가지(수업 중 · 검토) ==================== */
 #entries { border-top: 1px solid var(--rule); }
@@ -934,8 +956,9 @@ input.ex-note { margin-top: 8px; }
 .mth .mst.bad { background: var(--ac); color: var(--on-ac); }
 .mth-x { position: absolute; top: -6px; right: -6px; width: 30px; height: 30px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 1px var(--edge); color: var(--tx); font-size: 18px; line-height: 30px; text-align: center; }
 .mth-x::after { content: ""; position: absolute; top: -8px; right: -8px; bottom: -8px; left: -8px; }
-.cam { position: relative; border-radius: var(--r); background: #000; overflow: hidden; }
-.cam video { display: block; width: 100%; max-height: 62vh; object-fit: contain; }
+.cam { position: relative; flex: 1; min-height: 120px; background: #000; overflow: hidden; }
+.cam video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }   /* 보이는 그대로 찍힌다(잘라 보이지 않는다) */
+.cam-flip { position: absolute; right: 12px; bottom: 12px; background: rgba(63, 63, 60, .88); }
 .cam-t { position: absolute; top: 12px; right: 12px; padding: 4px 12px; border-radius: var(--r); background: var(--ac); color: var(--on-ac); font-weight: 800; font-variant-numeric: tabular-nums; }
 .mview { display: block; width: 100%; max-height: 75vh; object-fit: contain; background: #000; }
 

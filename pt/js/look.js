@@ -66,7 +66,7 @@
   function num(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v === true ? 1 : undefined; }
   var NUMS = ['startAt', 'endAt', 'planMin', 'doneAt', 'sttOk', 'sttEmpty', 'emptyRun', 'sttBad', 'sttLost', 'sttCut', 'sttDead', 'gapMs', 'recIssue', 'recCut', 'recMore', 'autoExt', 'micFell', 'aiTry', 'aiAt', 'aiTx', 'aiLate', 'txLate'];
   // 녹음 중에 생긴 일 [수업 시작부터 몇 초, 종류, 값]. 값은 숫자이거나 정해 둔 말뿐이다: 마이크의 이름 같은 글은 올리지 않는다. 녹음이 끊긴 까닭을 찾는 데 쓴다
-  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'seek', 'wd', 'stop', 'gone'];
+  var EVS = ['start', 'hidden', 'visible', 'mute', 'unmute', 'ended', 'reacq-ok', 'reacq-fail', 'needtap', 'dead', 'extmic', 'seek', 'wd', 'stop', 'gone', 'cam', 'camoff'];
   function evs(s) {
     return (Array.isArray(s.recLog) ? s.recLog : []).filter(function (x) { return x && EVS.indexOf(x.k) >= 0 && x.t > 0; }).slice(-80).map(function (x) {
       var v = String(x.v || ''), o = [Math.round((x.t - s.startAt) / 1000), x.k];

@@ -525,6 +525,16 @@ test('9. 차감 없이 확정한 수업(no 없음)은 리포트에 회차가 없
   const d = fullLesson(), was = RP.sessionHtml(d); d.no = null; const h = RP.sessionHtml(d);
   assert.ok(/class="st-no/.test(was) && !/st-no|회차|ticks|null|NaN/.test(h)); assert.strictEqual(h, was.replace(/<p class="st-no[\s\S]*?<\/div>/, ''));
 });
+test('11. 수업 사진(sh): 어느 운동인지 정하지 않은 사진은 운동 아래에 따로 보인다', () => {
+  const key = (n, x) => 'ptm/abcdefgh12345678/s1/shot_' + n + '.' + (x || 'jpg'), many = Array.from({ length: 34 }, (_, i) => [key(i), 'p']);
+  const m = fullLesson(); m.sh = [[key('a'), 'p'], [key('b', 'mp4'), 'v'], ['javascript:alert(1)', 'p'], HOSTILE, null]; const h = RP.sessionHtml(m), i = h.indexOf('<h2>수업 사진·영상</h2>');
+  assert.ok(i > h.indexOf('시티드 로우') && i < h.indexOf('<h2>코칭 포인트</h2>'), '운동 다음, 코칭 포인트 앞'); assert.ok(h.indexOf('https://storage.test/' + key('a')) > i && h.indexOf('https://storage.test/' + key('b', 'mp4')) > i && h.indexOf('javascript:') < 0);
+  m.sh = many; assert.strictEqual(RP.sessionHtml(m).split('/s1/shot_').length - 1, 30 * (RP.sessionHtml(Object.assign(fullLesson(), { sh: many.slice(0, 1) })).split('/s1/shot_').length - 1), '서른 개까지');
+  assert.ok(RP.sessionHtml(Object.assign(fullLesson(), { sh: [[key('a'), 'p']] })).indexOf('<h2>수업 사진</h2>') > 0);
+  // 사진만 있는 수업은 빈 수업이 아니다. 사진이 없거나 틀린 모양이면 칸이 없다
+  const only = { t: 's', v: 2, n: '김회원', d: T0, e: T0 + 50 * 60000, no: 3, tot: 10, ex: [], vo: 0, imp: 0, cp: [], cd: '', hw: [], sm: '', hl: [], sh: [[key('a'), 'p']] }; assert.ok(!/rp-empty|내용이 없습니다/.test(RP.sessionHtml(only)) && RP.sessionHtml(only).indexOf(key('a')) > 0);
+  [undefined, [], {}, 'x', 3, [[1, 2]], [[MEDIA_OK.replace('.jpg', '.exe'), 'p']]].forEach((v) => { assert.ok(RP.sessionHtml(Object.assign(fullLesson(), { sh: v })).indexOf('수업 사진') < 0, String(v)); });
+});
 test('10. 다음 수업 계획은 회원에게 보이지 않는다. 예전에 보낸 리포트와 운동일지에 들어 있어도 그리지 않는다', () => {
   const at = (np) => { const h = RP.sessionHtml(Object.assign(fullLesson(), { np })); assertClean(h, 'np'); assertSafe(h, 'np'); return h; };
   const NP = { f: '어깨 풀고 등 운동', it: [['케이블 풀오버', '25kg × 12회 × 3세트', '등을 덜 했습니다']] }, none = at(null);

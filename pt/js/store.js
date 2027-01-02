@@ -667,6 +667,8 @@
   M.reportPayload = function (s) {
     var m = M.member(s.memberId) || { name: '' }, all = M.sessionsOf(s.memberId), cnt = M.lessonNo(s);
     var done = (s.entries || []).filter(function (en) { return en && String(en.name || '').trim() && performed(en); });
+    // 올리기가 끝난 사진·영상만 [키, 'p'|'v'] 로
+    var shots = function (l, n) { return (l || []).filter(function (x) { return x && x.k && x.up && !x.bad; }).slice(0, n).map(function (x) { return [x.k, x.t === 'v' ? 'v' : 'p']; }); }, sh = shots(s.pic && s.pic.media, 30);
     var p = {
       t: 's', v: 2, br: s.branch || S.set.branch || '', tr: s.trainer || S.set.trainer || '', n: m.name,
       d: s.startAt, e: s.endAt, no: cnt.no, tot: cnt.tot,
@@ -675,8 +677,7 @@
       // 8번째 칸부터는 없으면 0 이고, 줄 끝의 0 은 잘라 낸다(7칸까지는 항상 있다).
       ex: done.map(function (en) {
         var pr = L.prOf(all, s, en), wt = NG.XI ? NG.XI.weightedOf(en) : null;
-        // 8번째 칸: 올린 사진·영상 [키, 'p'|'v'] (올리기 끝난 것만, 종목당 6개)
-        var md = (en.media || []).filter(function (x) { return x && x.k && x.up && !x.bad; }).slice(0, 6).map(function (x) { return [x.k, x.t === 'v' ? 'v' : 'p']; });
+        var md = shots(en.media, L.SHOTS);   // 8번째 칸: 종목당 6개
         var row = [en.name, en.part || '', L.setsSummary(en, true), en.note || '', pr ? pr.prevLabel : '', L.entryVolume(en), wt === true ? 1 : wt === false ? 0 : null,
           md.length ? md : 0, fbCell(en), prevCell(all, s, en)];
         while (row.length > 7 && row[row.length - 1] === 0) row.pop();
@@ -687,6 +688,7 @@
       hl: U.lines(s.high),
       np: null   // 다음 수업 계획은 회원에게 보내지 않는다(2.2.4). 앱 안에서 트레이너만 본다
     };
+    if (sh.length) p.sh = sh;   // 어느 운동인지 정하지 않은 수업 사진
     if (s.emptyOk) p.emp = 1;   // 내용 없이 확정한 수업
     return p;
   };
@@ -775,6 +777,7 @@
       return true;
     });
     x.e = e2; if (cut) r.vo = r.ex.reduce(function (n, row) { return n + (Number(row[5]) || 0); }, 0);
+    if (r.sh) { var sk = (f.sh || []).map(function (k) { return k[0]; }); r.sh = r.sh.filter(function (k) { return sk.indexOf(k[0]) >= 0; }); if (!r.sh.length) delete r.sh; }
     r.sm = stayText(r.sm, f.sm); r.cd = stayText(r.cd, f.cd);
     ['cp', 'hw', 'hl'].forEach(function (k) { if (r[k]) r[k] = stay(r[k], f[k]); });
     r.np = null;   // 예전에 올린 것에 들어 있던 다음 수업 계획

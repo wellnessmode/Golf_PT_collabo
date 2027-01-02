@@ -208,7 +208,8 @@
     enqueue: enqueue, flush: flush, waiting: function () { return left; }, del: delOne, pendingKeys: pendingKeys,
     onDone: null,
     // 한 종목의 사진·영상 수 / 한 수업 전체 수
-    countSession: function (s) { var n = 0; ((s && s.entries) || []).forEach(function (e) { n += (e.media || []).length; }); return n; }
+    on: function () { return !!cam.stream; },   // 카메라가 정말 켜져 있는가(허용을 묻는 동안은 아니다)
+    countSession: function (s) { return NG.L.boxes(s).reduce(function (n, e) { return n + e.media.length; }, 0); }
   };
   try { g.addEventListener('online', function () { if (!NG.S || NG.S.ready) Media.flush(); }); } catch (e) { }   // 자료를 다 읽기 전에는 하지 않는다: 올렸다는 것을 옛 줄에 적게 된다(다 열리면 app.js 가 부른다)
   NG.F = NG.F || {}; NG.F.media = '2.3.0';   // 이 파일이 어느 판인지(index.html 이 견준다). 늘 맨 끝에 둔다

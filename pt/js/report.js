@@ -67,9 +67,9 @@
   // 사진·영상: 키 모양이 맞는 것만, 저장 서버 주소(설정 파일)에 붙여 보여 준다
   var MKEY = /^ptm\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(jpg|mp4|webm)$/;
   function mediaBase() { var b = String(((g.APP_CONFIG || {}).R2_WORKER_URL) || '').replace(/\/+$/, ''); return /^https:\/\/[A-Za-z0-9.-]+$/.test(b) ? b : ''; }
-  function mediaHtml(list) {
+  function mediaHtml(list, n) {
     var b = mediaBase(); if (!b) return '';
-    var out = arr(list, 6).filter(function (x) { return Array.isArray(x) && MKEY.test(String(x[0])); }).map(function (x) {
+    var out = arr(list, n || 6).filter(function (x) { return Array.isArray(x) && MKEY.test(String(x[0])); }).map(function (x) {
       var u = esc(b + '/' + x[0]);
       return x[1] === 'v' ? '<video class="mm" src="' + u + '#t=0.1" controls playsinline preload="metadata"></video>' : '<a class="mm" href="' + u + '" target="_blank" rel="noopener"><img src="' + u + '" alt="운동 사진" loading="lazy"></a>';
     });
@@ -108,7 +108,7 @@
   function isEmpty(d) {
     if (!d || typeof d !== 'object') return true;
     if (num(d.imp) === 1) return false;
-    return !str(d.sm).trim() && !lines(d.hl).length && !exRows(d).length && !lines(d.cp).length && !lines(d.hw).length && !str(d.cd).trim();
+    return !str(d.sm).trim() && !mediaHtml(d.sh, 30) && !lines(d.hl).length && !exRows(d).length && !lines(d.cp).length && !lines(d.hw).length && !str(d.cd).trim();
   }
   var EMPTY_CARD = '<section class="card quiet"><p class="sum">수업 시간만 기록된 수업입니다.</p></section>';
 
@@ -120,6 +120,8 @@
     if (sm) h += card('수업 요약', '<p class="sum">' + esc(sm) + '</p>');
     h += card('잘한 점', list(d.hl, 'good'), 'hl') + card('숙제', list(d.hw, 'todo'), 'hw');
     if (ex.length) h += card('운동 ' + ex.length + '개', '<ul class="ex">' + ex.map(exHtml).join('') + '</ul>', 'exs');
+    // 어느 운동인지 정하지 않고 찍은 것
+    h += card('수업 사진' + (arr(d.sh, 30).some(function (x) { return x && x[1] === 'v'; }) ? '·영상' : ''), mediaHtml(d.sh, 30), 'shots');
     h += card('코칭 포인트', list(d.cp));
     if (cd) h += card('몸 상태', '<p class="sum">' + esc(cd) + '</p>');
     if (isEmpty(d)) h += EMPTY_CARD;

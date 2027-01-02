@@ -841,6 +841,7 @@
       return { db: ok && !st.cut ? Math.round(T.db(st.pk) * 10) / 10 : null, clip: ok && !st.cut && st.clipQ.filter(function (t) { return n - t <= 2000; }).length >= 3, dead: ok && (!!st.cut || st.deadOn), speech: !st.cut && !!st.spAt && n - st.spAt < 15000 };
     };
     R.inputInfo = function () { return st.on ? { label: R.label(), raw: true, ec: false, rate: 16000, mime: 'audio/mp4', fell: st.fell } : W.inputInfo(); };
+    R.note = function (k1, v) { if (st.on) logAdd(k1, v); else W.note(k1, v); };
     R.log = function () { return st.log.map(function (x) { return { t: x.t, k: x.k, v: x.v }; }); };
     R.gapMs = function () { return st.on ? gapNow(mine(), now(), !!st.cut) : st.gapLast; };
     R.pref = function () { return { id: st.pref.id, label: st.pref.label, raw: true }; };

@@ -67,6 +67,7 @@
 
   function svg(d) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
   var IC = V.IC = {
+    cam: svg('<path d="M4 8h3.6L9.2 5.5h5.6L16.4 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.2" r="3.6"/>'),
     today: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
     members: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.6.2 4.2 1.9 4.6 4.5"/>'),
     log: svg('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'),
@@ -939,17 +940,34 @@
     }
     return '<div class="ex" data-e="' + e.id + '"><div class="ex-h"><div class="ex-t"><span class="ex-n">' + esc(e.name) + '</span><span id="pr-' + e.id + '">' + V.prHtml(s, e) + '</span>' + p.prev + '</div>' + p.fix + '</div>' + p.sets + (e.did === true && !f.length ? '<p class="hint">숫자 없이 “한 운동”으로 나갑니다.</p>' : '') + fbHtml(s, e) + p.note + V.mediaHtml(s, e) + p.links + '</div>';
   };
-  // 동작별 사진·영상: 찍은 것과 찍기 단추. only = add 단추만 · shots 찍은 것만
+  // 사진·영상: 찍은 것과 찍기 단추. e 는 운동 하나, 또는 수업 사진(s.pic). only = add 단추만 · shots 찍은 것만
   V.mediaHtml = function (s, e, only) {
     var Md = NG.Media; if (!Md || s.imp) return '';
     var items = only === 'add' ? '' : (e.media || []).map(function (x) {
       var src = Md.local(x.k) || Md.url(x.k), st = x.bad ? '<i class="mst bad">실패</i>' : x.up ? '' : '<i class="mst">' + (x.far ? '다른 폰' : '올리는 중') + '</i>';   // far: 파일로 들어온 수업의 사진. 그것을 찍은 폰에 있다
       var th = x.t === 'v' ? '<video src="' + esc(src) + '#t=0.1" muted playsinline preload="metadata"></video><b class="mv">▶</b>' : '<img src="' + esc(src) + '" alt="" loading="lazy">';
-      return '<span class="mth"><button class="mth-b" data-act="mediaView" data-k="' + esc(x.k) + '" data-t="' + x.t + '" aria-label="' + (x.t === 'v' ? '영상 보기' : '사진 보기') + '">' + th + st + '</button><button class="mth-x" data-act="mediaDel" data-e="' + e.id + '" data-k="' + esc(x.k) + '" aria-label="지우기">×</button></span>';
+      return '<span class="mth"><button class="mth-b" data-act="mediaView" data-k="' + esc(x.k) + '" data-t="' + x.t + '" aria-label="' + (x.t === 'v' ? '영상 보기' : '사진 보기') + '">' + th + st + '</button><button class="mth-x" data-act="mediaDel" data-k="' + esc(x.k) + '" aria-label="지우기">×</button></span>';
     }).join('');
     return '<div class="ex-media">' + items + (only === 'shots' ? '' :
       '<button class="mbtn" data-act="camOpen" data-e="' + e.id + '" data-kind="p">사진</button>' +
       '<button class="mbtn" data-act="camOpen" data-e="' + e.id + '" data-kind="v">영상 10초</button>') + '</div>';
+  };
+  // 수업 사진: 어느 운동인지 정하지 않고 찍은 것(s.pic). 수업 중에는 찍은 것만, 검토 화면에서는 제목을 붙인 한 묶음으로 보인다
+  V.picHtml = function (s) {
+    var l = (s.pic && s.pic.media) || [], h = l.length ? V.mediaHtml(s, s.pic, 'shots') : '';
+    return !h || s.status === 'live' ? h : '<div class="card-h"><h2>수업 사진' + (l.some(function (x) { return x.t === 'v'; }) ? '·영상' : '') + '</h2><span class="count" data-u="개">' + l.length + '</span></div>' + (s.status === 'done' || !(s.entries || []).length ? '' : '<p class="hint">누르면 운동을 고를 수 있습니다.</p>') + h;
+  };
+  // 카메라 창의 녹음 줄이 말할 것. 녹음하는 수업이 아니면 ''
+  V.camSt = function (s) {
+    var m = M.member(s.memberId), h;
+    if (s.status !== 'live' || !m || !m.consent || !m.consent.rec) return '';
+    if (V.halted(s)) { h = haltWhy(); return 'halt:' + (h.tap ? h.go : h.why); }
+    return !recOn(s) ? 'off' : muted() ? 'mute' : 'on';
+  };
+  V.camRec = function (s, st) {
+    var on = st === 'on', h = st.indexOf('halt:') ? null : haltWhy();
+    if (h) return '<div id="cam-rec" class="cut" role="alert">' + (h.tap ? '<button class="rec-warn tap" data-act="recHeal"><b>녹음이 멈췄습니다</b><span class="rw-go">' + h.go + '</span></button>' : '<p class="rec-warn"><b>녹음이 멈췄습니다</b>' + (h.why ? '<span>' + V.sen(esc(h.why)) + '</span>' : '') + '</p>') + '</div>';
+    return '<div id="cam-rec"' + (st ? '' : ' hidden') + '><span class="cam-l"><i class="dot' + (on ? ' rec pulse' : '') + '"></i>' + (on ? '녹음 중' : st === 'mute' ? '소리 없음' : '녹음 꺼짐') + '</span><span id="cam-el">' + U.clock((Date.now() - s.startAt) / 1000) + '</span></div>';
   };
   function shotsHtml(s, e) { return e.media && e.media.length ? V.mediaHtml(s, e, 'shots') : ''; }
   // 검토 화면 운동 목록 위의 머리와 알림.
@@ -1019,10 +1037,14 @@
     err: ''
   };
   // 통화 중처럼 사람이 할 일이 없으면 단추 없이 까닭만 보인다. 아이폰은 손으로 누른 그 순간에만 마이크를 다시 열 수 있다
+  function haltWhy() {
+    var cut = cutText(), c = cut ? nat().cutCode() : '';
+    return { why: HALT_WHY[c] == null ? cut : HALT_WHY[c], tap: !cut || rc('needTap', false) === true, go: inL(['perm', 'bat'], c) ? '눌러서 <span class="nb">폰 설정 열기</span>' : '눌러서 이어가기' };
+  }
   function haltHtml() {
-    var cut = cutText(), c = cut ? nat().cutCode() : '', why = HALT_WHY[c] == null ? cut : HALT_WHY[c], tap = !cut || rc('needTap', false) === true;
+    var h = haltWhy(), why = h.why, tap = h.tap;
     return '<div class="rec on halt"><p class="rec-badge halt fit" role="alert">녹음이 <br>멈췄습니다</p>' + (why ? '<p class="halt-s' + (tap ? '' : ' alone') + '"><span class="nb">' + esc(why).split('. ').join('.</span> <span class="nb">') + '</span></p>' : '') +
-      (tap ? '<button class="rec-warn tap" data-act="recHeal">' + IC.mic + '<span class="rw-go">' + (inL(['perm', 'bat'], c) ? '눌러서 <span class="nb">폰 설정 열기</span>' : '눌러서 이어가기') + '</span></button>' : '') +
+      (tap ? '<button class="rec-warn tap" data-act="recHeal">' + IC.mic + '<span class="rw-go">' + h.go + '</span></button>' : '') +
       (nat() ? '' : '<p class="rec-note">화면을 끄면 녹음이 끊길 수 있습니다.</p>') + '</div>';
   }
   // 녹음은 이어지고 있지만 알아야 할 것들, 급한 차례로. now: 지금 손봐야 한다 · go: 누르면 하는 일
@@ -1164,7 +1186,7 @@
       '<p class="timer-meta"><span class="timer-left"><span id="tm-left-k">남은</span> <b id="tm-left">' + total + ':00</b></span><span class="timer-end"><b>' + U.hm(M.plannedEnd(s)) + '</b>에 끝</span></p>' +
       (s.autoEnd === false ? '<p class="hint warn-t">자동 종료 꺼짐 · 직접 종료하세요</p>' : '') + '</section>';
     html += '<section class="card rec-card" id="recbar">' + V.recBar(s) + '</section></div>';
-    html += '<section class="quick"><button class="btn" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn" data-act="memo">' + PEN + '<span>메모 남기기</span></button><div id="memos">' + V.memosHtml(s) + '</div></section>';
+    html += '<section class="quick"><button class="btn" data-act="voice">' + IC.mic + '<span>말로 기록</span></button><button class="btn" data-act="memo">' + PEN + '<span>메모 남기기</span></button><div id="memos">' + V.memosHtml(s) + '</div><div id="shots">' + V.picHtml(s) + '</div></section>';
     html += '<section class="card heard" id="heard">' + V.heardHtml(s) + '</section>';
     html += '<section class="card"><div class="card-h"><h2>오늘 운동</h2><span class="count" id="ex-count">' + ((s.entries || []).length || '') + '</span></div>' +
       '<div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total" hidden></p><button class="btn wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button><div id="plan-ref">' + V.planRefHtml(s) + '</div></section>';
@@ -1172,7 +1194,7 @@
       (m.consent && m.consent.health
         ? '<label class="fld"><span>통증·특이사항</span><input type="text" data-inp="sfield" data-s="' + esc(s.id) + '" data-f="pain" value="' + esc(s.pain || '') + '" placeholder="예: 오른쪽 어깨 뻐근함"></label>'
         : '<p class="hint">통증·특이사항은 건강 기록에 동의해야 적을 수 있습니다.' + (m.id ? ' <a class="link" href="#/consent/' + m.id + '">동의 받기</a>' : '') + '</p>') + '</section>';
-    html += '</main><footer class="foot"><button class="btn big wide" data-act="endLesson">수업 종료</button></footer>';
+    html += '</main><footer class="foot two"><button class="btn big" id="cam-b" data-act="camOpen">' + IC.cam + '<span class="nw">사진·영상 <b id="cam-n">' + (NG.Media.countSession(s) || '') + '</b></span></button><button class="btn big" data-act="endLesson">수업 종료</button></footer>';
     return html;
   };
 
@@ -1356,7 +1378,7 @@
     if (!done) html += holeCard(s);
     if (open) html += '<section class="card" id="cf-card">' + cf + '</section>';
     if (first) html += ai;
-    html += '<section class="card"><div class="card-h"><h2>' + V.dayW(s) + ' 한 운동' + '</h2><span class="count" data-u="개" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p>' + (done ? '<button class="link" data-act="addEx">운동 추가</button>' : '<button class="btn wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button>') + '<div id="plan-ref">' + V.planRefHtml(s) + '</div></section>';
+    html += '<section class="card"><div class="card-h"><h2>' + V.dayW(s) + ' 한 운동' + '</h2><span class="count" data-u="개" id="ex-count">' + (s.entries || []).length + '</span></div><div id="undone">' + V.undoneHtml(s) + '</div><div id="entries">' + V.entriesHtml(s) + '</div><p class="vol-line" id="vol-total">' + V.volTotalHtml(s) + '</p>' + (done ? '<button class="link" data-act="addEx">운동 추가</button>' : '<button class="btn wide" data-act="addEx">' + IC.plus + '<span>운동 추가</span></button>') + '<div id="plan-ref">' + V.planRefHtml(s) + '</div></section><section class="card" id="shots">' + V.picHtml(s) + '</section>';
     if (!first && !done) html += ai;
     // 이전 버전의 AI가 쓴 글(s.ai2 가 없다)에는 하지 않은 운동 이야기가 있을 수 있다
     html += '<section class="card"><h2>회원에게 보이는 글</h2><p class="sub">' + (!s.ai2 && needList(s).length ? '이전 버전이 쓴 글입니다. 하지 않은 운동 이야기가 있으면 지우세요.' : done ? '회원에게 그대로 보입니다.' : '회원에게 그대로 나갑니다. 한 번 읽어 주세요.') + '</p>' +

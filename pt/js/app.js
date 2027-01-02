@@ -90,18 +90,18 @@
 
   // ---------- 아래에서 올라오는 창 ----------
   var sheetOpen = null;
-  // opt: full 화면을 거의 채운다 · lock 답을 골라야 닫힌다 · cls 창에 붙일 모양
+  // opt: full 화면을 거의 채운다 · lock 답을 골라야 닫힌다 · cls 창에 붙일 모양 · x 오른쪽 위의 “닫기”가 할 일
   function openSheet(name, title, body, foot, opt) {
     opt = opt || {}; ui.fix = null; dimOff();
     if (sheetOpen === 'recap') recapKeep();   // clipEnd 보다 먼저: 말하던 녹음을 버리지 않고 받아쓰기로 넘긴다
     clipEnd();
     if (sheetOpen === 'mic' && name !== 'mic') micRelease();
     if (sheetOpen === 'cmp' && name !== 'cmp') cmpLeave();
-    if (sheetOpen === 'cam' && name !== 'cam' && NG.Media && !(ui.cam && ui.cam.busy)) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }   // 자동 종료 안내가 카메라 창을 대신하면 카메라를 끈다(찍는 중이면 다 찍은 뒤 camShoot 이 끈다)
+    if (sheetOpen === 'cam' && name !== 'cam' && !(ui.cam && ui.cam.busy)) camOff();   // 자동 종료 안내가 카메라 창을 대신하면 카메라를 끈다(찍는 중이면 다 찍은 뒤 camShoot 이 끈다)
     sheetOpen = name;
     $('sheet-root').innerHTML = '<div class="sheet-bg"' + (opt.lock ? '' : ' data-act="sheetClose"') + '></div>' +
       '<div class="sheet' + (opt.full ? ' full' : '') + (opt.cls ? ' ' + opt.cls : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
-      '<div class="sheet-h"><h2>' + esc(title) + '</h2>' + (opt.lock ? '' : '<button class="link" data-act="sheetClose">닫기</button>') + '</div>' +
+      '<div class="sheet-h"><h2>' + esc(title) + '</h2>' + (opt.lock && !opt.x ? '' : '<button class="link" data-act="' + (opt.x || 'sheetClose') + '">닫기</button>') + '</div>' +
       '<div class="sheet-b" id="sheet-b">' + body + '</div>' + (foot ? '<div class="sheet-f">' + foot + '</div>' : '') + '</div>';
     document.body.classList.add('has-sheet');
     fitAreas($('sheet-root')); U.fit($('sheet-root'));
@@ -130,7 +130,7 @@
     if (!sheetOpen) return;
     if (sheetOpen === 'mic') micRelease();
     if (sheetOpen === 'cmp') cmpLeave();
-    if (sheetOpen === 'cam' && NG.Media) { try { NG.Media.stopCam(); } catch (e) { } ui.cam = null; }
+    if (sheetOpen === 'cam') camOff();
     sheetOpen = null; ui.voice = null; ui.fix = null; ui.onOk = null; ui.recapS = null;
     $('sheet-root').innerHTML = '';
     document.body.classList.remove('has-sheet');
@@ -1610,6 +1610,7 @@
   NG.lateAuto = function (s) { return !lateRan[s.id] && lateAuto(s); };
   function onRecState() {
     var b = $('recbar'), s; if (!Rec.isOn()) dimOff();
+    camLine();
     if (ui.recSid && !Rec.isOn() && Rec.error() && !ui.finishing) {
       // 끄지 않았는데 녹음이 멈춘 경우(마이크 끊김 등): 알리고, 화면을 다시 열 때 한 번 더 시도하게 둔다
       var ls = M.session(ui.recSid); ui.recSid = null; ui.recWarn = null;
@@ -1761,12 +1762,14 @@
     needT = setInterval(function () {
       var still = !!(ui.recWarn && ui.recWarn.kind === 'needtap' && Rec.isOn() && (!has(Rec, 'needTap') || Rec.needTap()));
       if (!still) { clearInterval(needT); needT = null; if (ui.recWarn && ui.recWarn.kind === 'needtap') { ui.recWarn = null; onRecState(); } return; }
-      buzz(); if (!barSeen() && !cardSeen()) toast(recNote = tapMsg(), 'warn', 9000);   // 오늘 화면에서는 수업 칸이 말한다
+      buzz(); if (!told('needtap') && !cardSeen()) toast(recNote = tapMsg(), 'warn', 9000);   // 오늘 화면에서는 수업 칸이 말한다
     }, 20000);
   }
   function tapMsg() { return '녹음이 멈췄습니다. ' + ($('recbar') && !sheetOpen ? '화면 맨 위에서' : '수업 화면에서') + ' 이어가세요.'; }   // 수업 화면에서 글을 적는 중이면 녹음 칸은 그 화면의 위에 있다
   // 녹음 칸의 머리(“녹음 중”과 그 밑의 경고)가 지금 보이는가. 아래로 내려 보던 중이면 칸이 있어도 보이지 않는다
   function barSeen() { var b = document.querySelector('#recbar .rec'), f = document.querySelector('.foot'), r = b && b.getBoundingClientRect(); return !!r && !sheetOpen && r.top > 0 && r.top < (f ? f.getBoundingClientRect().top : g.innerHeight) - 80; }
+  // 지금 보이는 녹음 칸이 이 경고를 스스로 말하는가. 카메라 창의 녹음 줄(#cam-rec)은 멈춘 것만 말한다
+  function told(kind) { return sheetOpen === 'cam' ? !!$('cam-rec') && /^(needtap|dead|lost)$/.test(kind) : barSeen(); }
   function cardSeen() { var b = document.querySelector('#lesson-now .lc-w'), r = b && b.getBoundingClientRect(); return !!r && !sheetOpen && r.top > 40 && r.bottom < g.innerHeight - 70; }   // 오늘 화면 수업 칸의 “녹음이 멈췄습니다”가 지금 보이는가
   function recAlert(kind) {
     var msg = '', alarm = true, rs = ui.recSid ? M.session(ui.recSid) : null;
@@ -1777,7 +1780,7 @@
       alarm = kind === 'dead' || kind === 'needtap';
       // 녹음 줄이 보이지 않는 화면이면 알림 줄로도 띄운다
       if (kind === 'needtap') onRecState();   // 맨 위로 올릴 수 있으면 먼저 올린다(haltShow)
-      if (!$('recbar') || sheetOpen || (alarm && !barSeen())) msg = kind === 'needtap' ? tapMsg() : REC_WARN[kind];
+      if (!$('recbar') || ((sheetOpen || alarm) && !told(kind))) msg = kind === 'needtap' ? tapMsg() : REC_WARN[kind];
       if (kind === 'needtap') needTapLoop();
     }
     else if (kind === 'speech' || kind === 'micback' || kind === 'back') {   // back: 설치형 앱에서 끊겼던 녹음이 이어졌다
@@ -1788,13 +1791,13 @@
     else if (kind === 'extmic') { msg = '무선 마이크로 바꿨습니다: ' + (Rec.label() || '이름 없는 마이크'); alarm = false; }
     else if (kind === 'lostseg') msg = '녹음이 잠시 끊겨 마이크를 다시 잡았습니다.';
     else if (kind === 'firstempty') msg = '알아들은 말이 없습니다. 마이크 위치를 확인하세요.';
-    else if (kind === 'fell') { if (!barSeen()) msg = '폰 마이크로 녹음합니다. 수신기를 확인하세요.'; }   // 녹음 칸이 보이면 그 경고가 같은 말을 한다
+    else if (kind === 'fell') { if (!told(kind)) msg = '폰 마이크로 녹음합니다. 수신기를 확인하세요.'; }   // 녹음 칸이 보이면 그 경고가 같은 말을 한다
     else if (kind === 'other') msg = '고른 마이크(' + (S.set.micLabel || '무선 마이크') + ')를 찾지 못해 꽂혀 있는 다른 마이크(' + (Rec.label() || '이름 없음') + ')로 녹음합니다.';
     else if (kind === 'changed') msg = '녹음 입력이 바뀌었습니다: ' + (Rec.label() || '폰 마이크');
     else if (kind === 'silent') msg = '3분 넘게 소리가 없습니다. 마이크 전원과 음소거를 확인하세요.';
     else if (kind === 'empty') msg = '받아쓴 글이 거의 비었습니다. 막대가 움직이지 않으면 녹음을 껐다 켜세요.';
     else if (kind === 'meter') msg = '화면을 한 번 눌러 주세요. 막대가 움직이지 않으면 녹음을 껐다 켜세요.';
-    else if (kind === 'lost' && Nat) { onRecState(); if (!barSeen()) msg = Nat.cutText(); }   // 맨 위로 올릴 수 있으면 먼저 올린다. 수업 화면이면 그 화면이 까닭을 말한다
+    else if (kind === 'lost' && Nat) { onRecState(); if (!told(kind)) msg = Nat.cutText(); }   // 맨 위로 올릴 수 있으면 먼저 올린다. 수업 화면이면 그 화면이 까닭을 말한다
     else if (kind !== 'lost') alarm = false;   // 'lost'는 녹음 상태 줄이 알림 글을 띄운다
     if (msg) { toast(msg, alarm ? 'warn' : '', alarm ? 9000 : 3500); recNote = ui.recWarn && ui.recWarn.kind === kind ? msg : ''; recKind = kind; }
     if (alarm) buzz();
@@ -1804,7 +1807,7 @@
   var recNote = '', recKind = '';
   function noteTick() {
     var r = $('toast-root'), s = recNote && ui.recSid ? M.session(ui.recSid) : null;
-    if (!recNote || (((ui.recWarn && ui.recWarn.kind === recKind) || (s && V.halted(s))) && !barSeen())) return;   // 다른 경고로 바뀌었으면 옛 알림은 거둔다
+    if (!recNote || (((ui.recWarn && ui.recWarn.kind === recKind) || (s && V.halted(s))) && !told(recKind))) return;   // 다른 경고로 바뀌었으면 옛 알림은 거둔다
     if (r && r.textContent === recNote) r.innerHTML = '';
     recNote = '';
   }
@@ -2028,7 +2031,7 @@
     }
     l = has(NG.Media, 'pendingKeys') ? await NG.Media.pendingKeys() : null;
     if (l) S.sessions.forEach(function (s) {
-      var n = 0; (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && !x.up && !x.bad && !x.far && l.indexOf(x.k) < 0) { x.bad = 1; n++; } }); });
+      var n = 0; L.boxes(s).forEach(function (e) { e.media.forEach(function (x) { if (x && x.k && !x.up && !x.bad && !x.far && l.indexOf(x.k) < 0) { x.bad = 1; n++; } }); });
       if (n) { ph += n; M.noteSession(s); }
     });
     if (seg) onRecState();
@@ -2121,13 +2124,13 @@
   }
   function tick() {
     if (lockLost) return;
-    upTick(false); holdTick();
+    upTick(false); holdTick(); camTick();
     var live = M.live();
-    if (!live) { dimOff(); syncWake(reviewBusy() || clipOn()); return; }   // 검토 화면에서 AI 정리를 기다리거나 말로 정리하기·받아쓰기 비교를 녹음하는 동안에도 화면을 켜 둔다(꺼지면 녹음이 멈춘다)
+    if (!live) { dimOff(); syncWake(reviewBusy() || clipOn() || !!ui.cam); return; }   // 검토 화면에서 AI 정리를 기다리거나 말로 정리하기·받아쓰기 비교를 녹음하는 동안에도 화면을 켜 둔다(꺼지면 녹음이 멈춘다)
     var le = $('live-el'), ln; if (le) { ln = le.textContent.length; le.textContent = U.clock((Date.now() - live.startAt) / 1000); if (ln !== le.textContent.length) U.fit($('lesson-now')); }
     if (cur.name === 'lesson' && cur.id === live.id) updateTimer(live);
     dimTick();
-    syncWake(!Nat || clipOn());   // 설치형 앱은 화면이 꺼져도 폰이 녹음하므로 켜 두지 않는다
+    syncWake(!Nat || clipOn() || !!ui.cam);   // 설치형 앱은 화면이 꺼져도 폰이 녹음하므로 켜 두지 않는다
     checkAuto(live);
     if (Nat) natTell(live);
   }
@@ -2709,6 +2712,8 @@
     var had = {}; (s.entries || []).concat((s.ai2 && s.ai2.suspects) || []).forEach(function (e) { if (e && e.name) had[U.norm(e.name)] = 1; });   // 이번 답이 오기 전부터 따로 있던 이름
     var old = {}, lost = [], gone = [], act = document.activeElement, onE = (act && act.getAttribute && act.getAttribute('data-e')) || '', ed = s.edited || {};
     var was = (s.entries || []).map(function (e) { if (e) delete e.sq; return e && e.id; });   // 답이 오기 전의 차례(id). sq 는 지난 답에서의 차례라 지운다
+    // 앱이 넣어 둔 수업 사진은 확인하지 않은 제안에서 꺼내 두었다가 새 결과에 맞춰 다시 넣는다: 사진 때문에 하지 않은 운동의 카드가 남지 않게
+    (s.entries || []).forEach(function (e) { if (e && e.src === 'ai' && e.need && !e.touched) L.freeShots(s, e); });
     // 지난 정리가 제안했고 아직 확인하지 않은 운동은 새 결과로 바꾼다. 손으로 넣은 줄을 바꾼 제안은 그 모습으로 되돌리고, 손댄 제안과 지금 그 카드의 칸에 글을 치고 있는 제안은 그대로 남긴다.
     s.entries = (s.entries || []).filter(function (e) {
       if (!(e.src === 'ai' && e.need)) return true;
@@ -2768,6 +2773,7 @@
     // 이번 결과에 없지만 트레이너가 사진·영상을 찍어 둔 제안은 카드째로 남겨 다시 묻는다(찍은 것이 말없이 없어지지 않게)
     Object.keys(old).forEach(function (k) { var e = old[k]; if ((e.media || []).length && !have[k] && !isNo(s, e)) { s.entries.push(e); have[k] = e; } });
     L.orderEntries(s, was);   // 수업에서 한 차례대로 놓는다(이미 확인한 운동끼리의 차례는 처음 한 번만 정한다)
+    L.placeShots(s);
     // 손으로 넣은 운동에 대한 피드백
     (r.fbManual || []).forEach(function (x) { var ex = x && have[U.norm(x.name)]; if (ex && perf(ex) && !hasFb(ex) && !ex.fbEd && x.fb && typeof x.fb === 'object') { ex.fb = x.fb; ex.fbAi = {}; } });   // fbAi: AI가 쓴 피드백이라는 표시(composeAi 가 지운 운동을 말하는 줄을 뺄 수 있게)
     // 이미 확인했거나 손으로 적은 운동의 숫자를 말로 정리하며 다르게 말한 것: 기록은 그대로 두고 카드에서 묻는다
@@ -3239,7 +3245,7 @@
     var b = $('entries'); if (b) b.innerHTML = V.entriesHtml(s);
     var c = $('ex-count'); if (c) c.textContent = (s.entries || []).length || (s.status === 'live' ? '' : 0);
     var r = $('plan-ref'), d = r && r.querySelector('details'); if (r) r.innerHTML = V.planRefHtml(s, !!(d && d.open));
-    refreshMarks(s, null);
+    refreshMarks(s, null); shotsDraw(s);
   }
   function refreshMarks(s, e) {
     if (e) {
@@ -3479,9 +3485,10 @@
     // 남은 운동의 메모: 1.7 의 AI가 쓴 그대로인 것만
     (s.entries || []).forEach(function (e) { if (e.src === 'ai' && e.note && (!e.touched || (e.ai && e.ai.note === e.note))) e.note = sift(String(e.note), true); });
   }
-  // 일지에서 빠진 운동의 사진·영상을 저장 서버에서도 지운다. 다시 고치는 중이라 회원에게 아직 보이는 것(pubKeep)은 다시 확정한 뒤에 지워진다. 미리보기용 사본이면 아무것도 하지 않는다.
+  // 일지에서 빠진 운동의 칸에서 찍은 사진·영상을 저장 서버에서도 지운다. 다시 고치는 중이라 회원에게 아직 보이는 것(pubKeep)은 다시 확정한 뒤에 지워진다. 미리보기용 사본이면 지우지 않는다.
+  // 앱이 그 운동에 넣었던 수업 사진은 지우지 않고 수업 사진으로 돌린다: 그 운동을 하지 않았어도 이 수업에서 찍은 것이다
   function cutShots(s, es) {
-    var ks = []; if (M.session(s.id) !== s) return;
+    var ks = []; es.forEach(function (e) { L.freeShots(s, e); }); if (M.session(s.id) !== s) return;
     es.forEach(function (e) { (e.media || []).forEach(function (x) { if (x && x.k) ks.push(x.k); }); });
     if (ks.length) NG.Live.trash(ks);
   }
@@ -3510,17 +3517,19 @@
     var s = curSession(), id = el.getAttribute('data-e'), e = s && entryOf(s, id); if (!e || !e.need) { goneCard(); return; }
     function drop() {
       e = entryOf(s, id); if (!e || !e.need) return;   // 묻는 사이에 바뀌었다
-      s.entries = s.entries.filter(function (x) { return x !== e; }); cutShots(s, [e]);
+      var back = backShots(e); s.entries = s.entries.filter(function (x) { return x !== e; }); cutShots(s, [e]);
       rejectName(s, e.name, e.ai && e.ai.said, e.ai && e.ai.guess); dropOldText(s, [e.name]); afterConfirm(s);
-      if (!tellLeft(s, e.name)) toast(e.name + ' 운동을 뺐습니다.', '', 3000);
+      if (!tellLeft(s, e.name)) toast(e.name + ' 운동을 뺐습니다.' + back, '', back ? 4500 : 3000);
     }
     if (!shotsText(e)) return drop();
     confirmSheet('찍은 사진·영상도 지웁니다', ['!되돌릴 수 없습니다.', e.name + '에 찍은 ' + shotsText(e) + '도 함께 지웁니다.', '다른 운동이면 취소하고 이름을 고치세요.'], '빼고 지우기', function () { drop(); if (el.then) el.then(); }, true);
   };
   var CUT_TOO = ' 빼면 이 운동의 <span class="nm">사진·영상도</span> 지웁니다.';
-  // "사진 2장과 영상 1개". 없으면 ''
+  // 그 운동을 빼면 수업 사진으로 돌아가는 것이 있을 때의 말
+  function backShots(e) { return (e.media || []).some(function (x) { return x && x.au; }) ? ' 수업 중에 찍은 사진은 “수업 사진”에 남습니다.' : ''; }
+  // 그 운동을 빼면 함께 지워지는 것: "사진 2장과 영상 1개". 없으면 ''. 앱이 넣은 수업 사진은 지우지 않으므로 세지 않는다
   function shotsText(e) {
-    var v = 0, p = 0; (e.media || []).forEach(function (x) { if (x && x.k) { if (x.t === 'v') v++; else p++; } });
+    var v = 0, p = 0; (e.media || []).forEach(function (x) { if (x && x.k && !x.au) { if (x.t === 'v') v++; else p++; } });
     return (p ? '사진 ' + p + '장' : '') + (p && v ? '과 ' : '') + (v ? '영상 ' + v + '개' : '');
   }
   A.aiOkAll = function () {
@@ -3584,7 +3593,7 @@
       if (seg >= 0) ex.ai = { q: String(x.q), seg: seg, conf: 'low', said: x.said && L.evNorm(x.q).indexOf(L.evNorm(x.said)) >= 0 ? String(x.said) : '', sets: L.onlyNums(x.sets) };   // 원문에서 찾은 글만 근거로 남긴다. 들린 말은 다음 받아쓰기가 알아듣게 배우는 데 쓴다(L.learnNames)
       if (fb) ex.fb = fb;
       if (x.sq != null) ex.sq = x.sq;
-      L.placeEntry(s, ex);
+      L.placeEntry(s, ex); L.placeShots(s, ex);
     }
     return ex;
   }
@@ -3603,7 +3612,7 @@
     ex.unit = x.unit || (hit ? mx.u : '') || 'rep'; ex.sets = aiSets(x.sets); ex.src = 'ai'; ex.aiNew = true; ex.need = true; ex.ai = ai; ex.fb = fb;
     if (dup) ex.dup = dup;   // 다른 카드와 겹칠 수 있다: 맞음을 따로 눌러야 한다(dupOn)
     if (x.sq != null) ex.sq = x.sq;
-    L.placeEntry(s, ex);
+    L.placeEntry(s, ex); L.placeShots(s, ex);
   }
   A.susDrop = function (el) {
     var s = curSession(), l = s && s.ai2 && s.ai2.suspects, i = +el.getAttribute('data-i'), x = l && l[i]; if (!x) return;
@@ -3636,7 +3645,7 @@
   };
   A.delEntry = function (el) {
     var s = curSession(), id = el.getAttribute('data-e'), e = s && entryOf(s, id); if (!e) { goneCard(); return; }
-    confirmSheet('운동 삭제', [shotsText(e) ? '!되돌릴 수 없습니다.' : '', e.name + ' 기록을 이 수업에서 뺍니다.' + (shotsText(e) ? ' 사진·영상도 지웁니다(' + shotsText(e) + ').' : '')], '삭제', function () {
+    confirmSheet('운동 삭제', [shotsText(e) ? '!되돌릴 수 없습니다.' : '', e.name + ' 기록을 이 수업에서 뺍니다.' + (shotsText(e) ? ' 사진·영상도 지웁니다(' + shotsText(e) + ').' : '') + backShots(e)], '삭제', function () {
       s.entries = s.entries.filter(function (x) { return x.id !== id; });
       cutShots(s, [e]);
       if (s.status === 'live') { M.putSession(s); refreshEntries(s); return; }
@@ -3661,13 +3670,15 @@
     if (l.length) toast('직접 고친 ' + l.join(', ') + '에 ' + name + ' 이야기가 남아 있습니다. 필요 없으면 직접 지워 주세요.', 'warn', 7000);
     return !!l.length;
   }
-  // ---------- 동작별 사진·영상 ----------
-  var Media = NG.Media;
+  // ---------- 사진·영상 ----------
+  // 찍는 곳은 둘이다: 수업 화면 맨 아래의 “사진·영상”(어느 운동인지 정하지 않고 찍는다. 수업이 끝나 정리하면 그때 하던 운동에 들어간다: L.placeShots)과 운동 칸의 “사진”·“영상 10초”
+  var Media = NG.Media, CAM_MS = 120000;   // 찍지 않고 이만큼 열려 있으면 닫는다
   function mediaOk(m) { return !!(m && ((m.consent && m.consent.media) || m.mediaOk)); }
   A.camOpen = function (el) {
-    var s = curSession(), eid = el.getAttribute('data-e'), kind = el.getAttribute('data-kind') === 'v' ? 'v' : 'p', e = s && entryOf(s, eid);
-    if (!e) return;
-    var m = M.member(s.memberId);
+    // eid 없음 = 수업 화면의 버튼: 창 안에서 사진과 영상을 고른다(kind '')
+    var s = curSession(), eid = el.getAttribute('data-e') || '', kind = !eid ? '' : el.getAttribute('data-kind') === 'v' ? 'v' : 'p', e = s && eid ? entryOf(s, eid) : null;
+    if (!s || (eid && !e)) return;
+    var m = M.member(s.memberId), canV = true;
     if (m && m.sample) { toast('보기 예시 회원은 사진·영상을 올리지 않습니다.', 'warn'); return; }
     if (m && m.noMedia) { toast(m.name + ' 회원은 사진·영상을 찍지 않기로 했습니다. 회원 화면 아래의 “동의”를 펴고 바꿉니다.', 'warn', 6000); return; }
     if (!mediaOk(m)) {
@@ -3679,11 +3690,13 @@
     }
     if (Media.countSession(s) >= Media.PER_SESSION) { toast('사진·영상은 한 수업에 ' + Media.PER_SESSION + '개까지입니다. 하나를 지우고 찍어 주세요.', 'warn', 5000); return; }
     if (!Media.supported()) { toast('이 브라우저에서는 카메라를 쓸 수 없습니다. 크롬이나 사파리로 열어 주세요.', 'warn', 5000); return; }
-    if (kind === 'v' && !Media.canVideo()) { toast('이 폰 브라우저는 영상 녹화를 지원하지 않습니다. 사진으로 남겨 주세요.', 'warn', 5000); return; }
-    ui.cam = { sid: s.id, eid: eid, kind: kind, busy: false };
-    openSheet('cam', e.name + (kind === 'v' ? ' · 영상(최대\u00a010초)' : ' · 사진'),
-      '<div class="cam"><video id="cam-v" playsinline muted autoplay></video>' + (kind === 'v' ? '<div class="cam-t" id="cam-t">10초</div>' : '') + '</div>',
-      '<div class="cam-f"><button class="btn primary wide" id="cam-go" data-act="camShoot">' + (kind === 'v' ? '녹화 시작' : '찍기') + '</button><div class="btn-row eq"><button class="btn" data-act="camClose">닫기</button><button class="btn" data-act="camFlip">전환</button></div></div>', { full: true, lock: true });
+    if (kind !== 'p' && !(canV = Media.canVideo()) && kind) { toast('이 폰 브라우저는 영상 녹화를 지원하지 않습니다. 사진으로 남겨 주세요.', 'warn', 5000); return; }
+    var c = ui.cam = { sid: s.id, eid: eid, kind: kind, busy: false, at: Date.now(), st: V.camSt(s) };
+    openSheet('cam', e ? e.name + (kind === 'v' ? ' · 영상(최대\u00a010초)' : ' · 사진') : '사진·영상',
+      '<div class="cam"><video id="cam-v" playsinline muted autoplay></video>' + (kind === 'p' ? '' : '<div class="cam-t" id="cam-t"' + (kind ? '' : ' hidden') + '>10초</div>') + '<button class="btn sm cam-flip" data-act="camFlip">전환</button></div>',
+      '<div class="cam-f">' + (c.st ? V.camRec(s, c.st) : '') + '<div class="cam-go">' + (kind ? '<button class="btn primary" id="cam-go" data-act="camShoot">' + (kind === 'v' ? '녹화 시작' : '찍기') + '</button>'
+        : '<button class="btn primary" id="cam-go" data-act="camShoot" data-k="p">사진 찍기</button>' + (canV ? '<button class="btn" id="cam-go2" data-act="camShoot" data-k="v">영상 10초</button>' : '')) + '</div></div>', { full: true, lock: true, cls: 'cam-sheet', x: 'camClose' });
+    if (has(Rec, 'note')) Rec.note('cam');
     Media.startCam($('cam-v')).catch(function (err) {
       closeCam(); toast(err && err.name === 'NotAllowedError' ? '카메라 사용이 막혀 있습니다. ' + (Nat ? '폰 설정에서 이 앱의 카메라를 켜 주세요.' : '브라우저 설정에서 카메라를 허용해 주세요.') : '카메라를 열지 못했습니다.', 'warn', 6000);
     });
@@ -3701,39 +3714,66 @@
     if (m.noMedia) delete m.noMedia; else m.noMedia = { at: Date.now(), by: S.set.trainer || '' };
     M.putMember(m); render(true);
   };
-  function closeCam() { try { Media.stopCam(); } catch (e) { } ui.cam = null; closeSheet(); }
-  A.camClose = function () { closeCam(); };
-  A.camFlip = function () { if (ui.cam && !ui.cam.busy) Media.flip($('cam-v')).catch(function () { toast('카메라를 바꾸지 못했습니다.', 'warn'); }); };
-  A.camShoot = async function () {
+  // 카메라를 끈다. 카메라를 켜고 끌 때 폰이 마이크를 멈추는 일이 있으므로, 손으로 누른 바로 그때 녹음을 살펴 멈췄으면 다시 잡는다(멀쩡하면 아무 일도 하지 않는다)
+  function camOff() {
+    try { NG.Media.stopCam(); } catch (e) { }
+    if (!ui.cam) return;
+    ui.cam = null;
+    if (Rec.isOn()) try { if (has(Rec, 'note')) Rec.note('camoff'); if (!document.hidden) Rec.heal(); } catch (e) { }
+  }
+  function closeCam() { if (sheetOpen === 'cam') closeSheet(); else camOff(); }
+  // 카메라 창의 녹음 줄: 상태가 바뀔 때만 다시 그리고(누르던 버튼이 없어지지 않게), 시계는 1초마다 고친다
+  function camLine() {
+    var c = ui.cam, b = sheetOpen === 'cam' && $('cam-rec'), s = b && c && M.session(c.sid), st, t; if (!s) return;
+    if ((st = V.camSt(s)) !== c.st) { if (calm('cam', camLine)) return; c.st = st; b.outerHTML = V.camRec(s, st); }
+    t = $('cam-el'); if (t) t.textContent = U.clock((Date.now() - s.startAt) / 1000);
+  }
+  function camTick() {
     var c = ui.cam; if (!c) return;
-    var btn = $('cam-go');
-    if (c.kind === 'v' && c.busy) { Media.stopRecord(); return; }
-    if (c.busy) return;
-    c.busy = true;
-    var blob;
+    camLine();
+    if (!c.busy && sheetOpen === 'cam' && Date.now() - c.at > CAM_MS) { closeCam(); toast('찍지 않아 카메라를 닫았습니다.'); }
+  }
+  // 화면이 가려졌다(잠금, 다른 앱): 카메라를 켜 둔 채로 두지 않는다. 찍던 영상은 거기까지 남긴다. 허용을 묻는 창이 화면을 가린 것이면(아직 켜지지 않았다) 그대로 둔다
+  function camAway() { var c = ui.cam; if (!c || !has(Media, 'on') || !Media.on()) return; if (c.busy) { if (c.busy === 'v') Media.stopRecord(); } else closeCam(); }
+  A.camClose = function () { closeCam(); };
+  A.camFlip = function () { if (ui.cam) ui.cam.at = Date.now(); if (ui.cam && !ui.cam.busy) Media.flip($('cam-v')).catch(function () { toast('카메라를 바꾸지 못했습니다.', 'warn'); }); };
+  A.camShoot = async function (el) {
+    var c = ui.cam, kind, btn, box, was, at, blob; if (!c) return;
+    if (c.busy) { if (c.busy === 'v') Media.stopRecord(); return; }
+    kind = c.kind || (el && el.getAttribute && el.getAttribute('data-k') === 'v' ? 'v' : 'p');
+    c.busy = kind; at = Date.now();
+    btn = $(kind === 'v' && !c.kind ? 'cam-go2' : 'cam-go'); box = btn && btn.closest('.sheet'); was = btn ? btn.textContent : '';
+    // 영상을 찍는 동안에는 멈추기만 남긴다
+    function film(on) { var t = $('cam-t'); if (btn) btn.textContent = on ? '멈추기' : was; if (box) box.classList.toggle('film', on); if (t) { t.textContent = '10초'; if (!c.kind) t.hidden = !on; } }
     try {
-      if (c.kind === 'p') blob = await Media.photo($('cam-v'));
-      else {
-        if (btn) btn.textContent = '멈추기';
-        blob = await Media.record(function (left) { var t = $('cam-t'); if (t) t.textContent = Math.ceil(left / 1000) + '초'; });
-      }
-    } catch (err) { c.busy = false; if (btn) btn.textContent = c.kind === 'v' ? '녹화 시작' : '찍기'; toast((err && err.message) || '찍지 못했습니다.', 'warn'); return; }
-    if (sheetOpen === 'cam') closeCam(); else { try { Media.stopCam(); } catch (e) { } ui.cam = null; }   // 찍는 사이에 자동 종료로 창이 바뀌었으면 그 창은 닫지 않는다
+      if (kind === 'p') blob = await Media.photo($('cam-v'));
+      else { film(true); blob = await Media.record(function (left) { var t = $('cam-t'); if (t) t.textContent = Math.ceil(left / 1000) + '초'; }); }
+    } catch (err) { c.busy = false; c.at = Date.now(); if (kind === 'v') film(false); toast((err && err.message) || '찍지 못했습니다.', 'warn'); return; }
+    if (ui.cam === c) closeCam();   // 찍는 사이에 자동 종료로 창이 바뀌었으면 그 창은 닫지 않는다
     if (blob.size > Media.MAX_BYTES) { toast('파일이 너무 커서 올리지 않았습니다. 더 짧게 찍어 주세요.', 'warn', 5000); return; }
-    var s = M.session(c.sid), e = s && entryOf(s, c.eid), m = s && M.member(s.memberId); if (!e || !m) return;
-    var k = Media.keyFor(m, s.id, e.id, blob.type); M.putMember(m);
-    (e.media = e.media || []).push({ k: k, t: c.kind, at: Date.now(), up: 0 });
-    M.putSession(s); if (curSession() === s) refreshEntries(s);
-    toast(c.kind === 'v' ? '영상을 올리는 중입니다.' : '사진을 올리는 중입니다.');
+    var s = M.session(c.sid), e = s && c.eid ? entryOf(s, c.eid) : null, m = s && M.member(s.memberId), k, x, n; if (!m) return;
+    k = Media.keyFor(m, s.id, e ? e.id : 'shot', blob.type); M.putMember(m);
+    x = { k: k, t: kind, at: at, up: 0 };
+    // 찍는 사이에 그 운동 카드가 없어졌으면 버리지 않고 수업 사진으로 둔다. 수업이 이미 끝나 정리까지 됐으면 바로 그때 하던 운동을 찾아 넣는다
+    if (e) (e.media = e.media || []).push(x); else { L.picAdd(s, x); n = s.status !== 'live' && s.ai2 ? L.placeShots(s) : 0; }
+    M.putSession(s); if (curSession() === s) { if (e || n) refreshEntries(s); else shotsDraw(s); }
+    toast(kind === 'v' ? '영상을 올리는 중입니다.' : '사진을 올리는 중입니다.');
     await Media.enqueue(k, blob);
   };
+  // 수업 사진 칸과, 아래 버튼에 적은 찍은 수
+  function shotsDraw(s) {
+    if (calm('shots', function () { var x = curSession(); if (x) shotsDraw(x); })) return;
+    var b = $('shots'), n = $('cam-n'); if (b) b.innerHTML = V.picHtml(s); if (n) n.textContent = Media.countSession(s) || '';
+  }
+  // 그 사진이 든 곳(운동 또는 수업 사진)
+  function shotBox(s, k) { return L.boxes(s).filter(function (b) { return b.media.some(function (x) { return x && x.k === k; }); })[0] || null; }
   Media.onDone = function (keys) {
     var changed = {}, mine = {};
     keys.forEach(function (k0) {
       var bad = k0.charAt(0) === '!', k = bad ? k0.slice(1) : k0;
       S.sessions.forEach(function (s) {
-        (s.entries || []).forEach(function (e) {
-          (e.media || []).forEach(function (x) { if (x.k === k) { if (bad) x.bad = 1; else { x.up = 1; delete x.bad; if (!x.far) mine[s.memberId] = 1; } delete x.far; changed[s.id] = s; } });
+        L.boxes(s).forEach(function (e) {
+          e.media.forEach(function (x) { if (x && x.k === k) { if (bad) x.bad = 1; else { x.up = 1; delete x.bad; if (!x.far) mine[s.memberId] = 1; } delete x.far; changed[s.id] = s; } });
         });
       });
     });
@@ -3750,7 +3790,7 @@
   // 파일로 들어온 수업의 것(far)은 그 파일을 만든 폰이 아직 들고 있을 수 있다: 서버에 있을 때만 적고, 한 달이 지나면 더 묻지 않는다. 설치형 앱은 far 만 묻는다(제 사진은 폰에 둔 사본에서 되살린다)
   async function lookMedia() {
     var l = has(Media, 'has') ? await Media.pendingKeys() : null, ks = [], done = [], i, r; if (!l) return;
-    S.sessions.forEach(function (s) { (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && !x.up && !x.bad && l.indexOf(x.k) < 0 && !Media.local(x.k) && (x.far ? Date.now() - (x.at || 0) < 30 * 86400000 : !Nat)) ks.push(x); }); }); });
+    S.sessions.forEach(function (s) { L.boxes(s).forEach(function (e) { e.media.forEach(function (x) { if (x && x.k && !x.up && !x.bad && l.indexOf(x.k) < 0 && !Media.local(x.k) && (x.far ? Date.now() - (x.at || 0) < 30 * 86400000 : !Nat)) ks.push(x); }); }); });
     for (i = 0; i < ks.length; i++) { r = await Media.has(ks[i].k); if (r != null && (r || !ks[i].far)) done.push((r ? '' : '!') + ks[i].k); }
     if (done.length && !lockLost) Media.onDone(done);
   }
@@ -3760,7 +3800,7 @@
     if (u) { Media.forget(k); el.src = u; }
   }, true);
   A.mediaDel = function (el) {
-    var s = curSession(), e = s && entryOf(s, el.getAttribute('data-e')), k = el.getAttribute('data-k'); if (!e || !k) return;
+    var s = curSession(), k = el.getAttribute('data-k'); if (!s || !k || !shotBox(s, k)) return;
     confirmSheet('사진·영상 삭제', ['!되돌릴 수 없습니다.', '이 사진·영상을 지웁니다. 회원 운동일지에서도 빠집니다.'], '삭제', function () {
       NG.Live.cutMedia(s, k); M.putSession(s); refreshEntries(s);
       if (s.status === 'done' || s.reopened) NG.Live.mark(s.memberId);   // 다시 고치는 중이어도 회원에게 보이는 내용에서 뺀다
@@ -3768,8 +3808,24 @@
     }, true);
   };
   A.mediaView = function (el) {
-    var k = el.getAttribute('data-k'), t = el.getAttribute('data-t'), src = Media.local(k) || Media.url(k); if (!src) return;
-    openSheet('mview', '사진·영상', t === 'v' ? '<video class="mview" data-k="' + esc(k) + '" src="' + esc(src) + '" controls playsinline autoplay muted></video>' : '<img class="mview" data-k="' + esc(k) + '" src="' + esc(src) + '" alt="">', '<button class="btn ghost" data-act="sheetClose">닫기</button>', { full: true });
+    var k = el.getAttribute('data-k'), t = el.getAttribute('data-t'), src = Media.local(k) || Media.url(k), s = curSession(), b = s && s.status !== 'done' ? shotBox(s, k) : null; if (!src) return;
+    var to = b && (b !== s.pic || (s.entries || []).length);   // 운동에 넣거나 다른 운동으로 옮길 수 있다. 확정한 일지는 다시 고치기로 연 뒤에 옮긴다
+    openSheet('mview', '사진·영상', t === 'v' ? '<video class="mview" data-k="' + esc(k) + '" src="' + esc(src) + '" controls playsinline autoplay muted></video>' : '<img class="mview" data-k="' + esc(k) + '" src="' + esc(src) + '" alt="">', '<button class="btn ghost" data-act="sheetClose">닫기</button>' + (to ? '<button class="btn" data-act="shotMove" data-k="' + esc(k) + '">' + (b === s.pic ? '운동 고르기' : '다른 운동으로') + '</button>' : ''), { full: true });
+  };
+  A.shotMove = function (el) {
+    var s = curSession(), k = el.getAttribute('data-k'), b = s && shotBox(s, k), l; if (!b) { closeSheet(); return; }
+    l = (s.entries || []).filter(function (e) { return e !== b && e.name; });
+    openSheet('mmove', '어느 운동입니까?', '<div class="rows">' + l.map(function (e) { var t = needSets(e); return '<button class="row" data-act="shotTo" data-k="' + esc(k) + '" data-e="' + e.id + '"><span class="row-main"><span class="row-t">' + esc(e.name) + '</span>' + (t ? '<span class="row-s">' + esc(t) + '</span>' : '') + '</span></button>'; }).join('') +
+      (b === s.pic ? '' : '<button class="row" data-act="shotTo" data-k="' + esc(k) + '" data-e=""><span class="row-main"><span class="row-t">운동 없이 수업 사진으로</span></span></button>') + '</div>', '<button class="btn ghost" data-act="sheetClose">취소</button>');
+  };
+  A.shotTo = function (el) {
+    var s = curSession(), k = el.getAttribute('data-k'), id = el.getAttribute('data-e'), e = s && id ? entryOf(s, id) : null, b = s && shotBox(s, k), x; if (!b || (id && !e)) { closeSheet(); if (s) goneCard(); return; }
+    if (e && (e.media || []).length >= L.SHOTS) { toast('한 운동에는 사진·영상을 ' + L.SHOTS + '개까지 넣습니다.', 'warn'); return; }
+    x = b.media.filter(function (y) { return y && y.k === k; })[0]; b.media = b.media.filter(function (y) { return y !== x; }); delete x.au; delete x.own;
+    if (e) (e.media = e.media || []).push(x); else { x.own = 1; L.picAdd(s, x); }   // own: 다시 정리해도 운동에 넣지 않는다
+    if (s.pic && !s.pic.media.length) delete s.pic;
+    M.putSession(s); closeSheet(); refreshEntries(s);
+    toast(e ? e.name + '에 넣었습니다.' : '수업 사진으로 두었습니다.', '', 2500);
   };
 
   A.feel = function (el) {
@@ -4328,7 +4384,7 @@
     var hid = only ? [] : V.fbUnseen(need.filter(function (e) { return !askOne(e); })).map(function (e) { return [e.name + ' 피드백', fbText(e)]; });
     openSheet('needgate', '음성에서 찾은 운동 ' + need.length + '개를 아직 확인하지 않았습니다', '<div class="gate two"><p class="sub">' + (o.fresh ? '묻는 사이에 새로 찾은 운동이 있습니다. ' : '') +
       [only ? '' : '맞음을 누른 운동만 회원에게 나갑니다.', hid.length ? '모두 맞음으로 확정하면 아직 안 본 피드백 ' + hid.length + '개도 나갑니다.' : ''].concat(!!miss + !!ng + !!dp > 1 ? '주황 글이 있는 운동 ' + hot + '개는 카드에서 하나씩 보고 맞음을 눌러 주세요.' : [miss ? missText(miss, need) : '', ng ? '이름을 AI가 짐작한 운동 ' + ng + '개는 카드에서 이름을 보고 맞음을 눌러 주세요.' : '', dp ? dupText(dp) : '']).filter(Boolean).join(' ') +
-      (need.some(function (e) { return (e.media || []).length; }) ? CUT_TOO : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { hot: w }) : e; }), true) + moreHtml(hid, '모두 맞음으로 확정하면 아래 글도 회원에게 나갑니다.', 'gate-fb') + moreHtml(less, '빼고 확정하면 몸 상태는 이렇게 나갑니다.', 'gate-less') +
+      (need.some(shotsText) ? CUT_TOO : '') + leftText(fc, need) + '</p>' + quoteRows(need.map(function (e) { var w = !(e.ai && e.ai.q) ? V.noQuote(e) : dupOn(e) ? V.twinHint(s, e) : ''; return w ? Object.assign({}, e, { hot: w }) : e; }), true) + moreHtml(hid, '모두 맞음으로 확정하면 아래 글도 회원에게 나갑니다.', 'gate-fb') + moreHtml(less, '빼고 확정하면 몸 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + (old ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="finOkAll">모두 맞음으로 확정</button>' : only ? '<button class="btn primary" data-act="needBack">돌아가서 확인</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button>'
         : '<button class="btn primary" data-act="finOkAll">모두 맞음으로 확정</button><button class="btn tonal" data-act="finDrop">확인 안 한 운동은 빼고 확정</button><button class="btn ghost" data-act="needBack">돌아가서 확인</button>') + '</div></div>');
   }
@@ -4528,7 +4584,7 @@
     cd = String(finShape(c).cond || ''); less = newSays(s.cond, cd) ? [['몸 상태', cd]] : [];
     var bs = [same === l.length ? '' : '<button class="btn ' + cls(0) + '" data-act="finHandOk">적힌 대로 한 것으로 하고 확정</button>', '<button class="btn ' + cls(1) + '" data-act="finHandDrop">빼고 확정</button>', '<button class="btn ' + cls(2) + '" data-act="finHandBack">돌아가서 확인</button>'];
     openSheet('handgate', '완료 표시가 없는 운동 ' + l.length + '개가 있습니다', '<div class="gate two"><p class="sub">완료한 세트가 없어 회원에게 나가지 않습니다. ' + V.dayW(s) + ' 한 운동입니까?' + (like ? ' 이미 들어 있는 운동이면 빼세요.' : '') +
-      (l.some(function (e) { return (e.media || []).length && !twinOf(s, e); }) ? CUT_TOO : '') + leftText(c, l) + '</p>' + quoteRows(rows) + moreHtml(more, '적힌 대로 확정하면 아래 내용도 회원에게 나갑니다.') + moreHtml(less, '빼고 확정하면 몸 상태는 이렇게 나갑니다.', 'gate-less') +
+      (l.some(function (e) { return shotsText(e) && !twinOf(s, e); }) ? CUT_TOO : '') + leftText(c, l) + '</p>' + quoteRows(rows) + moreHtml(more, '적힌 대로 확정하면 아래 내용도 회원에게 나갑니다.') + moreHtml(less, '빼고 확정하면 몸 상태는 이렇게 나갑니다.', 'gate-less') +
       '<div class="btn-col">' + bs.splice(main, 1)[0] + bs.join('') + '</div></div>');
   }
   function finHand(drop) {
@@ -4615,7 +4671,9 @@
       if (askOne(x) || backAs(s, x, had)) return;
       s.entries.forEach(function (e, i) { if (at < 0 && (e.id === x.id || U.norm(e.name) === k)) at = i; });
       delete x.sq;   // 창을 띄울 때의 답에서 매긴 차례
-      if (at >= 0) { if (s.entries[at].media) x.media = s.entries[at].media; if (s.entries[at].sq != null) x.sq = s.entries[at].sq; s.entries[at] = x; } else L.placeEntry(s, x);
+      // 사진은 지금 그 카드에 있는 것을 따른다. 카드가 없어졌으면 다른 데로 옮겨 간 것은 뺀다(같은 사진이 두 번 나가지 않게)
+      x.media = at >= 0 ? s.entries[at].media || [] : (x.media || []).filter(function (y) { return y && !shotBox(s, y.k) && !NG.Live.binned(y.k); });
+      if (at >= 0) { if (s.entries[at].sq != null) x.sq = s.entries[at].sq; s.entries[at] = x; } else L.placeEntry(s, x);
       if (s.ai2) s.ai2.suspects = (s.ai2.suspects || []).filter(function (y) { return !(y && y.name && U.norm(y.name) === k); });
       l.push(x);
     });
@@ -4681,7 +4739,7 @@
   };
   A.delSession = function () {
     var s = curSession(); if (!s) return;
-    confirmSheet('수업 기록 삭제', ['!되돌릴 수 없습니다.', '이 수업의 기록을 지웁니다.' + ((s.entries || []).some(function (e) { return (e.media || []).length; }) || NG.Live.mediaKeys(s).length ? ' 사진·영상도 지웁니다.' : '') + (S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; }) ? ' 차감한 1회는 돌려놓습니다.' : '')], '삭제', function () {
+    confirmSheet('수업 기록 삭제', ['!되돌릴 수 없습니다.', '이 수업의 기록을 지웁니다.' + (NG.Live.mediaKeys(s).length ? ' 사진·영상도 지웁니다.' : '') + (S.ledger.some(function (l) { return l.type === 'use' && l.sessionId === s.id; }) ? ' 차감한 1회는 돌려놓습니다.' : '')], '삭제', function () {
       dropQueue(s.id);
       var m = M.member(s.memberId);
       if (m && m.nextPlan && m.nextPlan.from === s.id) { delete m.nextPlan.from; M.putMember(m); }
@@ -5629,7 +5687,7 @@
   // 이 폰이 그 수업에 대해 아는 것(L.fromFile): 여기서 녹음했는지, 글이 되지 않은 구간의 수, 올리지 못한 사진, 이미 올렸거나 잃은 사진, 자동 확인을 기다리는지. 파일의 수업에 남아 있어도 이 폰의 것은 다른 폰의 것이 아니다
   async function hereNow() {
     var ph = has(NG.Media, 'pendingKeys') ? await NG.Media.pendingKeys() : null, md = {};
-    S.sessions.forEach(function (s) { (s.entries || []).forEach(function (e) { ((e && e.media) || []).forEach(function (x) { if (x && x.k && (x.up || x.bad)) md[x.k] = { up: x.up, bad: x.bad }; }); }); });
+    S.sessions.forEach(function (s) { L.boxes(s).forEach(function (e) { e.media.forEach(function (x) { if (x && x.k && (x.up || x.bad)) md[x.k] = { up: x.up, bad: x.bad }; }); }); });
     return function (id) { var h = M.session(id); return { own: !!h && !h.far, seg: NG.pendingOf(id), ph: ph || [], md: md, wait: !!h && !!h.autoWait, un: (h && h.unAt) || 0 }; };
   }
   // 파일의 수업이 들어왔다: 이 폰의 수업에서 하다 만 정리를 잇고(L.fromFile 이 다른 폰의 것은 멈춰 두었다), 올라갔는지 모르는 사진은 서버에 묻는다
@@ -5905,7 +5963,7 @@
       if (cur.name === 'settings') capsFresh();
       natBack();
     }
-    else { ui.darkGap = gap; leaveSave(); if (!away && kp) kp.tick(true); }
+    else { camAway(); ui.darkGap = gap; leaveSave(); if (!away && kp) kp.tick(true); }
   });
   // 이 문서를 떠나는 참이다(다른 주소로 가거나 새로 읽는다). 이때 저장소를 읽기 시작하면 사파리 계열에서는 읽던 채로 얼어붙어, 다음에 여는 화면이 저장소를 열지 못한다
   var away = false;

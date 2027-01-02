@@ -1004,6 +1004,7 @@
       return { label: i ? i.label : '', raw: i ? !!i.raw : rawPref(), ec: i ? i.ec : null, rate: i ? i.rate : null, mime: st.mime || '', fell: !!st.fell };
     },
     // 이번 녹음에서 생긴 일(최근 200개)
+    note: function (k, v) { if (st.on) logAdd(k, v); },   // 앱이 한 일(카메라를 켜고 끔): 그때 마이크가 끊겼는지 나중에 견줄 수 있게
     log: function () { return st.log.map(function (x) { return { t: x.t, k: x.k, v: x.v }; }); },
     // 이번 녹음에서 소리를 받지 못한 시간(ms): 입력이 꺼졌거나 끝났거나 녹음기가 돌지 않은 동안
     gapMs: function () {

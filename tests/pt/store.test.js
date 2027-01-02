@@ -857,6 +857,16 @@ function noJunk(html) { assert(!/undefined|NaN|\[object Object\]/.test(html), '�
       Live.cutMedia(sa, key('v-a', 'e1')); assert.deepStrictEqual(M.livePayload('v1').ss[1].ex[0][7], [[key('v-a', 'e2'), 'p']]);
       Live.cutMedia(sa, key('v-a', 'e2')); assert(!M.livePayload('v1').ss[1].ex[0][7]); assert.strictEqual(sa.pubKeep.ex[0].length, 7);
       ok('다시 고치는 수업에서 지운 사진은 회원 주소에서도 빠진다');
+
+      // 수업 사진(s.pic): 올린 것만 회원에게 나가고, 지우면 어디에서나 빠진다
+      seed(); const sp = M.session('v-a'), pics = (x) => ((x || {}).sh || []).map((y) => y.join(' ')), pk = (n) => key('v-a', n); delete NG.Live; Live = boot();
+      sp.pic = { media: [shot('v-a', 'p1'), Object.assign(shot('v-a', 'p2'), { t: 'v' }), Object.assign(shot('v-a', 'p3'), { up: 0 }), Object.assign(shot('v-a', 'p4'), { bad: 1 }), null] };
+      assert.deepStrictEqual(pics(M.reportPayload(sp)), [pk('p1') + ' p', pk('p2') + ' v']); assert.deepStrictEqual(Live.mediaKeys(sp), ['e1', 'e2', 'p1', 'p2', 'p3', 'p4'].map(pk)); assert.strictEqual(NG.Media.countSession(sp), 7);
+      assert.deepStrictEqual(Live.unsent('v1'), [pk('p3')]); assert.strictEqual('sh' in M.reportPayload(M.session('v-b')), false);
+      sp.pubKeep = M.reportPayload(sp); sp.status = 'draft'; sp.reopened = true; Live.cutMedia(sp, pk('p1')); assert.deepStrictEqual([pics(sp.pubKeep), sp.pic.media.filter(Boolean).length, pics(M.livePayload('v1').ss[1])], [[pk('p2') + ' v'], 3, [pk('p2') + ' v']]);
+      ['p2', 'p3', 'p4'].forEach((n) => Live.cutMedia(sp, pk(n))); assert.deepStrictEqual(['sh' in sp.pubKeep, pics(M.livePayload('v1').ss[1])], [false, []]); assert(sp.pic === undefined || sp.pic.media.every((x) => !x));
+      assert.strictEqual(M.reportPayload(Object.assign({}, sp, { pic: { media: Array.from({ length: 40 }, (_, i) => shot('v-a', 'q' + i)) } })).sh.length, 30);
+      ok('수업 사진은 올린 것만 회원에게 나가고, 지우면 회원 주소에서도 빠진다');
     } finally { g.setTimeout = keepSt; g.fetch = keepFetch; g.APP_CONFIG = keepCfg; NG.AI = keepAi; NG.Live = keepLive; NG.Media = keepMedia; }
     reset();
   })();
