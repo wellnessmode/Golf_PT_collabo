@@ -132,14 +132,16 @@ var BODY = [
   var csv = path.join(ROOT, 'LookinBody120', 'EMR', 'CSV'); fs.mkdirSync(csv, {recursive:true});
   var files = {}, puts = [], srv = http.createServer(function(q, a){ var p = q.url.split('?')[0], l = []; q.on('data', function(d){ l.push(d); }); q.on('end', function(){ if (q.method === 'PUT'){ files[p] = Buffer.concat(l).toString(); puts.push(p); a.end('{}'); } else if (files[p]) a.end(files[p]); else { a.statusCode = 404; a.end('{}'); } }); });
   await new Promise(function(z){ srv.listen(0, '127.0.0.1', z); });
-  var code = A.newPtCode(), pc = A.parsePtCode(code), cfg = {R2_WORKER_URL:'http://127.0.0.1:' + srv.address().port, R2_API_KEY:'x', PT_INBOX:code, branch:'시험점', watchDir:csv, intervalSec:5, dbRoots:[]};
+  // 프로그램은 https 주소로만 보낸다: 지어낸 주소로 보내는 것을 이 컴퓨터의 서버가 받게 이어 준다(프로그램 글은 그대로 두고 켤 때 함께 읽힌다)
+  var pre = path.join(ROOT, 'pre.js'); fs.writeFileSync(pre, 'var f = globalThis.fetch; globalThis.fetch = function(u, o){ return f(String(u).replace("https://ib.test", "http://127.0.0.1:' + srv.address().port + '"), o); };'); require(pre);
+  var code = A.newPtCode(), pc = A.parsePtCode(code), cfg = {R2_WORKER_URL:'https://ib.test', R2_API_KEY:'x', PT_INBOX:code, branch:'시험점', watchDir:csv, intervalSec:5, dbRoots:[]};
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify(cfg)); globalThis.APP_CONFIG = cfg;
   var want = [A.mark('p:' + telOf(7)), A.mark('n:' + nameOf(8))]; files['/pti/' + pc.id + '-w.json'] = JSON.stringify(A.ptSeal(pc, {v:1, dev:{d1:{at:Date.now(), s:'s1', m:want}}}, '-w'));
   function list(){ var v = files['/pti/' + pc.id + '-h.json']; return v ? A.ptOpen(pc, JSON.parse(v), '-h').people : []; }
   function box(){ var v = files['/pti/' + pc.id + '.json']; return v ? A.ptOpen(pc, JSON.parse(v)) : {}; }
   var t0 = new Date(Date.now() - 3600000), h = hold(f); ok(await h.ready, '자료 파일을 열어 둠'); fs.utimesSync(f, t0, t0);
-  var chk = cp.execFileSync(process.execPath, [path.join(HOME, 'inbody-agent.js'), '--check'], {encoding:'utf8'}); ok(/지난 기록: 468건 \(2020-01 ~ 2020-12\)/.test(chk) && !/주의.*자료/.test(chk), '설치 창에 지난 기록의 수가 나옴: ' + (/지난 기록[^\r\n]*/.exec(chk) || ['없음'])[0]);
-  var run = cp.spawn(process.execPath, [path.join(HOME, 'inbody-agent.js')], {cwd:HOME, stdio:'ignore'});
+  var chk = cp.execFileSync(process.execPath, ['-r', pre, path.join(HOME, 'inbody-agent.js'), '--check'], {encoding:'utf8'}); ok(/지난 기록: 468건 \(2020-01 ~ 2020-12\)/.test(chk) && !/주의.*자료/.test(chk), '설치 창에 지난 기록의 수가 나옴: ' + (/지난 기록[^\r\n]*/.exec(chk) || ['없음'])[0]);
+  var run = cp.spawn(process.execPath, ['-r', pre, path.join(HOME, 'inbody-agent.js')], {cwd:HOME, stdio:'ignore'});
   ok(await until(function(){ return list().length; }, 40), '켜진 프로그램이 1분 안에 지난 기록을 올림'); run.kill(); await sleep(500);
   var l = list(), q7 = l.filter(function(y){ return y.p === telOf(7); })[0] || {r:[]}; ok(q7.n === nameOf(7) && q7.r.length === 12 && l.every(function(y){ return y.p === telOf(7) || y.n === nameOf(8); }) && box().hs.n === 468 && !box().hs.why, '폰에 등록된 회원의 것만(' + l.length + '명) 올라감');
 
