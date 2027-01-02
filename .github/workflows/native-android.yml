@@ -1,0 +1,249 @@
+# 설치형 PT 앱(갤럭시 폰 · 갤럭시워치) 만들기와 시험.
+#   - native/android · native/shared 안의 파일이 바뀐 커밋을 올릴 때만 돈다. 앱 주소(GitHub Pages) 배포(static.yml)와는 서로 건드리지 않는다.
+#   - 저장소 내용을 읽기만 한다(contents: read). 비밀 값을 쓰지 않고, 스토어나 앱 주소에 아무것도 올리지 않는다.
+#   - 맨 위 커밋의 글에 [long] 이 있으면 50분 녹음 시험도, [wide] 가 있으면 다른 안드로이드 판(10~13 · 15 · 16의 뒤 판 · 17) 시험도,
+#     [app] 이 있으면 진짜 수업일지 화면(pt/)으로 수업을 끝까지 돌리는 시험(native/e2e)도 한다. 그 시험은 native-e2e.yml 이 웹 쪽이 바뀔 때 돌리고, 여기서는 앱 쪽이 바뀔 때 돌린다.
+#   - [try 34 page 1 page_offline,page_first,page_bat] 처럼 적으면 다른 시험은 하지 않고 그 토막만 돌린다(여러 번 적어도 된다. 워치는 [try watch 34 android-wear wearos_large_round]). 고치는 동안 빨리 볼 때 쓴다.
+name: Native Android (build & test)
+
+on:
+  push:
+    paths:
+      - 'native/android/**'
+      - 'native/shared/**'
+      - '.github/workflows/native-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 만들기와 컴퓨터 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: native/android
+    outputs:
+      tries: ${{ steps.pick.outputs.tries }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 커밋 글에 적힌 [try] 표시
+        id: pick
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python3 -c "import json, os, re; print('tries=' + json.dumps(re.findall(r'\[try ((?:\d\d(?:\.\d)?|watch) [\w ,.-]+)\]', os.environ['MSG'])))" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+          cache-provider: basic
+          cache-read-only: false
+      - name: 컴퓨터에서 하는 시험(보관함 · 녹음기 머리 · 알림 때 · 워치가 보일 것)
+        run: |
+          bash tools/gradle.sh :app:testDebugUnitTest :link:testDebugUnitTest
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          n = 0
+          for f in sorted(glob.glob('*/build/test-results/testDebugUnitTest/*.xml')):
+              r = E.parse(f).getroot(); n += int(r.get('tests')); print(r.get('name').split('.')[-1], r.get('tests'), '개, 실패', int(r.get('failures')) + int(r.get('errors')), ',', r.get('time'), '초')
+          print('모두', n)
+          PY
+      - name: 시험판 · 워치 · 시험용 녹음 앱 만들기
+        run: bash tools/gradle.sh :app:assembleDebug :wear:assembleDebug :rival:assembleDebug
+      - name: 정식판 만들기(이번에만 쓰고 버리는 열쇠로 서명해 본다)
+        env:
+          NGPT_KEYSTORE: ${{ runner.temp }}/throwaway.p12
+          NGPT_KEYSTORE_PASSWORD: throwaway
+          NGPT_BUILD: ${{ github.run_number }}
+        run: |
+          # 올리기.md 에 적은 명령과 같은 방법으로 열쇠를 만들어 본다
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:4096 -sha256 -days 10950 -nodes -subj "/CN=PT" -keyout k.pem -out c.pem 2>/dev/null
+          openssl pkcs12 -export -name upload -inkey k.pem -in c.pem -out throwaway.p12 -passout "pass:$NGPT_KEYSTORE_PASSWORD"
+          cd - >/dev/null; bash tools/release.sh; rm -f "$RUNNER_TEMP"/{k.pem,c.pem,throwaway.p12}
+      - name: 만든 파일 뜯어 보기
+        run: |
+          find . \( -name '*.apk' -o -name '*.aab' \) -exec ls -la {} +
+          python3 tools/apkcheck.py {app/build/outputs/apk/release/app-release,app/build/outputs/apk/debug/app-debug,wear/build/outputs/apk/release/wear-release,wear/build/outputs/apk/debug/wear-debug}.apk
+      - name: 안드로이드 검사(lint)
+        run: |
+          bash tools/gradle.sh :app:lintDebug :wear:lintDebug --continue; r=$?; head -120 */build/reports/lint-results-debug.txt; exit $r
+      - run: cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pt-trial.apk"; cp wear/build/outputs/apk/debug/wear-debug.apk "$RUNNER_TEMP/pt-trial-watch.apk"
+      - name: 사람이 폰에 깔아 볼 시험판(올리기.md 1번)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt-trial-phone
+          path: ${{ runner.temp }}/pt-trial.apk
+          retention-days: 14
+      - name: 사람이 워치에 깔아 볼 시험판. 폰의 시험판과 같은 때에 만든 것이어야 서로 말한다(서명이 같아야 한다)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt-trial-watch
+          path: ${{ runner.temp }}/pt-trial-watch.apk
+          retention-days: 14
+      - name: 같은 시험판 둘을 작업 기록에도 남긴다(기록에서 꺼내는 것은 native/tools/fromlog.py)
+        run: for f in pt-trial pt-trial-watch; do bash ../tools/logfile.sh "$RUNNER_TEMP/$f.apk"; done
+      - name: 시험판을 아래의 폰 시험에 넘기기
+        uses: actions/upload-artifact@v4
+        with:
+          name: trial-apk
+          path: |
+            native/android/app/build/outputs/apk/debug/app-debug.apk
+            native/android/rival/build/outputs/apk/debug/rival-debug.apk
+            native/android/wear/build/outputs/apk/debug/wear-debug.apk
+          retention-days: 14
+
+  try:
+    name: 한 토막 ${{ matrix.what }}
+    needs: build
+    if: needs.build.outputs.tries != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ${{ fromJSON(needs.build.outputs.tries) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - env:
+          WHAT: ${{ matrix.what }}
+        run: |
+          set -- $WHAT
+          case $1 in watch) shift; bash native/android/tools/watch.sh "$@";; *) bash native/android/tools/emulator.sh "$@";; esac
+
+  phone:
+    name: 폰 시험 ${{ matrix.api }} ${{ matrix.part }}
+    needs: build
+    if: needs.build.outputs.tries == '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+        part: [keep, cut, page]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh ${{ matrix.api }} ${{ matrix.part }}
+
+  watch:
+    name: 워치 시험 ${{ matrix.api }}
+    needs: build
+    if: needs.build.outputs.tries == '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 30, kind: android-wear, shape: wearos_small_round }
+          - { api: 34, kind: android-wear, shape: wearos_large_round }
+          - { api: 36, kind: android-wear-signed, shape: wearos_large_round }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/watch.sh ${{ matrix.api }} ${{ matrix.kind }} ${{ matrix.shape }}
+
+  both:
+    name: 폰에서 워치까지 ${{ matrix.phone }}
+    needs: build
+    if: needs.build.outputs.tries == '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        phone: ['36', wear]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/watch.sh 34 android-wear wearos_large_round ${{ matrix.phone }}
+
+  long:
+    name: 50분 녹음 ${{ matrix.api }}
+    needs: build
+    if: contains(github.event.head_commit.message, '[long]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh ${{ matrix.api }} keep 50
+
+  app:
+    name: 진짜 화면 ${{ matrix.api }}
+    needs: build
+    if: contains(github.event.head_commit.message, '[app]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh ${{ matrix.api }} app 5
+
+  wide:
+    name: 다른 판 ${{ matrix.api }} ${{ matrix.part }}
+    needs: build
+    if: contains(github.event.head_commit.message, '[wide]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: '29', part: old }
+          - { api: '30', part: old }
+          - { api: '31', part: old }
+          - { api: '32', part: cut }
+          - { api: '33', part: cut }
+          - { api: '35', part: cut }
+          - { api: '36.1', part: cut }
+          - { api: '36.1', part: page }
+          - { api: '37.0', part: keep }
+          - { api: '37.0', part: cut }
+          - { api: '37.0', part: page }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-apk
+          path: native/android
+      - run: bash native/android/tools/emulator.sh ${{ matrix.api }} ${{ matrix.part }}

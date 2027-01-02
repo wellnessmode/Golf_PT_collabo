@@ -1,0 +1,86 @@
+# 아이폰 앱을 애플(TestFlight)에 올린다. 사람이 Actions 화면에서 직접 눌러야만 돈다.
+#   - 준비할 것과 순서는 native/ios/올리기.md 에 있다.
+#   - 비밀값은 GitHub 저장소의 Settings > Secrets and variables > Actions 에만 둔다. 이 파일이나 저장소, 대화에 적지 않는다.
+#   - 애플 개발자 계정이 없으면 끝까지 돌려 볼 수 없다. 마지막 단계(서명과 올리기)는 아직 한 번도 실제로 돌려 보지 못했다.
+name: Native iOS (TestFlight 에 올리기)
+run-name: ${{ inputs.what }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: '무엇을 할까요'
+        type: choice
+        default: '올리지 않고 만들기만'
+        options: ['올리지 않고 만들기만', 'TestFlight 에 올리기']
+      ver:
+        description: '판 번호. 앱스토어에 정식으로 낸 적이 있으면 그때보다 큰 번호(예 1.0.1). 아니면 비워 두세요'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ios-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  HOMEBREW_NO_ENV_HINTS: '1'
+
+jobs:
+  check:                              # 맥을 기다리기 전에 먼저 본다
+    name: 적은 것 확인
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.mac.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 판 번호를 바르게 적었는지 확인
+        env:
+          VER: ${{ inputs.ver }}
+        run: |
+          if [ -n "$VER" ] && ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error title=올리지 않았습니다::판 번호는 1.0.1 처럼 점으로 나눈 숫자 세 개로 적으세요. 앱스토어에 정식으로 낸 적이 없으면 비워 두세요."; exit 1; fi
+      - name: 비밀값이 다 있고 꼴이 맞는지 확인
+        if: inputs.what == 'TestFlight 에 올리기'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash native/ios/tools/keys.sh
+      - id: mac                       # 2027년 4월부터 애플은 iOS 27 도구로 만든 앱만 받는다. 3월부터는 그 도구가 있는 맥에서 만든다
+        run: if [ "$(date +%Y%m%d)" -ge 20270301 ]; then echo mac=xcode-27; else echo mac=macos-latest; fi >> "$GITHUB_OUTPUT"
+  release:
+    name: ${{ inputs.what }}
+    needs: check
+    runs-on: ${{ needs.check.outputs.mac }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 앱 만들기
+        env:
+          VER: ${{ inputs.ver }}
+        run: |
+          new=$(ls -d /Applications/Xcode_27.2.app 2>/dev/null || true); if [ -n "$new" ]; then echo "DEVELOPER_DIR=$new" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$new"; fi      # native-ios.yml 이 시험하는 것과 같은 판
+          xcodebuild -version
+          python3 native/ios/tools/check.py
+          brew install --quiet xcodegen
+          bash native/ios/tools/archive.sh "$RUNNER_TEMP/PTLog.xcarchive" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" "$VER"
+      - name: 서명해서 TestFlight 에 올리기
+        if: inputs.what == 'TestFlight 에 올리기'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash native/ios/tools/upload.sh "$RUNNER_TEMP/PTLog.xcarchive" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+      - name: 올리지 않았음
+        if: inputs.what != 'TestFlight 에 올리기'
+        run: echo "::warning title=애플에는 올리지 않았습니다::만들기만 했습니다. 올리려면 Run workflow 에서 TestFlight 에 올리기 를 고르세요."

@@ -18,7 +18,7 @@ VNC 는 콘솔 화면을 **그대로 미러링**합니다. 접속해도 큰 창�
 ## 설치 (타석 PC마다, 처음 한 번은 PC 앞에서, 관리자 권한)
 
 ```
-iwr https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/remote-vnc-setup.ps1 -OutFile "$env:TEMP\remote-vnc-setup.ps1"
+iwr https://wellnessmode.github.io/Golf_PT_collabo/agent/remote-vnc-setup.ps1 -OutFile "$env:TEMP\remote-vnc-setup.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\remote-vnc-setup.ps1" -Branch "3호점 1번타석"
 ```
 

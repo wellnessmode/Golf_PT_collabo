@@ -1,0 +1,7 @@
+# 도구가 만드는 것
+*.xcodeproj/
+.build/
+build/
+DerivedData/
+out/
+build-release/

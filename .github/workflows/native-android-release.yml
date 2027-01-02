@@ -1,0 +1,94 @@
+# 갤럭시 앱(폰 · 워치)을 스토어에 올릴 파일로 만든다. 올리지는 않는다(Play Console 에서 사람이 올린다).
+#   - 준비할 것과 순서는 native/android/올리기.md 에 있다.
+#   - 대표님의 열쇠로 서명하는 것은 사람이 Actions 화면에서 직접 눌렀을 때뿐이다.
+#   - 비밀값은 GitHub 저장소의 Settings > Secrets and variables > Actions 에만 둔다. 이 파일이나 저장소, 대화에 적지 않는다.
+#   - 이 파일이 바뀐 커밋을 올릴 때에도 한 번 돈다. 그때는 비밀값을 쓰지 않고, 그 자리에서 만들어 버리는 열쇠로 같은 길을 시험만 한다(파일을 남기지 않는다).
+name: Native Android (스토어에 올릴 파일 만들기)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native-android-release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-android-release-${{ github.event_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: 만들고 서명하기
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 비밀값이 맞는지 먼저 확인
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          NGPT_KEYSTORE_B64: ${{ secrets.NGPT_KEYSTORE_B64 }}
+          NGPT_KEYSTORE_PASSWORD: ${{ secrets.NGPT_KEYSTORE_PASSWORD }}
+        run: |
+          stop() { echo "::error title=만들지 않았습니다::$1 GitHub 저장소의 Settings > Secrets and variables > Actions 에 다시 넣은 뒤 다시 누르세요. 만드는 방법은 native/android/올리기.md 에 있습니다."; exit 1; }
+          none=()
+          for k in NGPT_KEYSTORE_B64 NGPT_KEYSTORE_PASSWORD; do [ -n "${!k}" ] || none+=("$k"); done
+          [ ${#none[@]} -eq 0 ] || stop "비밀값이 없습니다: ${none[*]}."
+          f="$RUNNER_TEMP/try.p12"; trap 'rm -f "$f"' EXIT
+          # 복사하다 함께 들어간 빈칸과 줄바꿈은 뺀다(열쇠 글자와 비밀번호에는 빈칸이 없다)
+          (umask 077; tr -d '[:space:]' <<< "$NGPT_KEYSTORE_B64" | base64 -d > "$f" 2>/dev/null) || stop "NGPT_KEYSTORE_B64 가 열쇠 글자가 아닙니다. upload.txt 안의 글자를 처음부터 끝까지 모두 넣으세요."
+          PW=$(tr -d '[:space:]' <<< "$NGPT_KEYSTORE_PASSWORD"); export PW
+          openssl pkcs12 -in "$f" -passin env:PW -noout 2>/dev/null || stop "열쇠와 비밀번호가 맞지 않거나 글자가 잘렸습니다. upload.txt 와 pw.txt 의 글자를 처음부터 끝까지 모두 넣었는지, 둘이 같은 때에 만든 것인지 보세요."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+          cache-provider: basic
+      - name: 만들고 서명하기
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          KEY: ${{ secrets.NGPT_KEYSTORE_B64 }}
+          PW: ${{ secrets.NGPT_KEYSTORE_PASSWORD }}
+        run: |
+          export NGPT_KEYSTORE="$RUNNER_TEMP/upload.p12"; trap 'rm -f "$NGPT_KEYSTORE"' EXIT
+          (umask 077; tr -d '[:space:]' <<< "$KEY" | base64 -d > "$NGPT_KEYSTORE")
+          NGPT_KEYSTORE_PASSWORD=$(tr -d '[:space:]' <<< "$PW"); echo "::add-mask::$NGPT_KEYSTORE_PASSWORD"
+          # 판 번호: 누를 때마다, 다시 돌릴 때마다 커진다
+          export NGPT_KEYSTORE_PASSWORD NGPT_BUILD=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT)); unset KEY PW
+          bash native/android/tools/release.sh
+      - name: 시험(버리는 열쇠로 같은 길을 가 본다)
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          cd "$RUNNER_TEMP"
+          # 올리기.md 3번에 적은 명령 그대로
+          umask 077
+          openssl rand -base64 24 | tr -d '/+=\n' > pw.txt
+          openssl req -x509 -newkey rsa:4096 -sha256 -days 10950 -nodes -subj "/CN=PT" -keyout k.pem -out c.pem 2>/dev/null
+          openssl pkcs12 -export -name upload -inkey k.pem -in c.pem -out upload.p12 -passout file:pw.txt
+          base64 < upload.p12 | tr -d '\n' > upload.txt
+          # 비밀값 칸에 넣으면서 빈칸과 줄바꿈이 섞여도 되는지
+          KEY="  $(cat upload.txt)"$'\r\n'; PW="$(cat pw.txt)"$'\r\n '
+          (tr -d '[:space:]' <<< "$KEY" | base64 -d > again.p12) && cmp upload.p12 again.p12
+          NGPT_KEYSTORE_PASSWORD=$(tr -d '[:space:]' <<< "$PW"); echo "::add-mask::$NGPT_KEYSTORE_PASSWORD"
+          PW=$NGPT_KEYSTORE_PASSWORD; export PW; openssl pkcs12 -in again.p12 -passin env:PW -noout && echo '열쇠와 비밀번호가 맞는다'
+          PW=wrong; if openssl pkcs12 -in again.p12 -passin env:PW -noout 2>/dev/null; then echo '틀린 비밀번호를 받아들였다'; exit 1; fi
+          unset KEY PW; export NGPT_KEYSTORE_PASSWORD NGPT_KEYSTORE="$RUNNER_TEMP/again.p12" NGPT_BUILD=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          cd "$GITHUB_WORKSPACE" && bash native/android/tools/release.sh; rm -f "$RUNNER_TEMP"/{k.pem,c.pem,upload.p12,again.p12,pw.txt,upload.txt}
+      - name: 두 파일을 한 폴더에
+        run: |
+          mkdir -p "$RUNNER_TEMP/store" && cp native/android/app/build/outputs/bundle/release/app-release.aab native/android/wear/build/outputs/bundle/release/wear-release.aab "$RUNNER_TEMP/store/" && ls -la "$RUNNER_TEMP/store"
+      - name: 내려받을 파일로 남기기
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt-store-files
+          path: ${{ runner.temp }}/store
+          retention-days: 14

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>설치형 앱 시험 화면</title>
+<!-- 설치형 앱(갤럭시 · 아이폰)의 다리를 시험하는 화면. 약속은 native/README.md.
+     사람이 단추를 눌러도 되고, 시험 프로그램이 시켜도 된다(/cmd 를 길게 물어 시킨 일을 하고 /res 로 답한다).
+     앱 주소에는 올라가지 않는다. 회원 자료는 다루지 않는다. -->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0a0a0b; color: #f4f4f1; font: 16px/1.5 system-ui, sans-serif; }
+  body { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 24px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  #who { color: #8c8c86; font-size: 13px; margin: 0 0 14px; }
+  #big { background: #151517; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  #big b { display: block; font-size: 24px; }
+  #big span { color: #b4b4ae; font-size: 14px; }
+  #bar { height: 8px; border-radius: 4px; background: #2b2b30; margin-top: 12px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #ff6b00; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  button { flex: 1 1 30%; min-height: 46px; border: 0; border-radius: 12px; background: #1e1e21; color: #f4f4f1; font: inherit; font-size: 15px; }
+  button.go { background: #ff6b00; color: #0a0a0b; font-weight: 700; }
+  input { width: 100%; min-height: 46px; border-radius: 12px; border: 1px solid #3a3a40; background: #151517; color: #f4f4f1; font: inherit; padding: 0 12px; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; color: #b4b4ae; background: #151517; border-radius: 12px; padding: 12px; margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<h1>설치형 앱 시험 화면</h1>
+<p id="who">다리 없음</p>
+<div id="big"><b id="st">꺼짐</b><span id="sub">녹음 켜기를 누르세요.</span><div id="bar"><i></i></div></div>
+<div class="row">
+  <button class="go" data-do="start">녹음 켜기</button><button data-do="stop">끄기</button><button data-do="state">상태</button>
+  <button data-do="list">목록</button><button data-do="mics">마이크</button><button data-do="info">폰 정보</button>
+  <button data-do="play">끝 10초 듣기</button><button data-do="share">공유</button><button data-do="save">파일 저장</button>
+  <button data-do="app">앱 설정</button><button data-do="bat">배터리 설정</button><button data-do="drop">지우기</button>
+</div>
+<input id="in" placeholder="자판 시험" autocomplete="off">
+<p><a id="out" href="https://example.com/">밖으로 나가는 주소</a> · <a id="blank" href="https://example.com/blank" target="_blank" rel="noopener">새 창</a> · <a id="dl" download="시험.txt">내려받기</a></p>
+<pre id="log"></pre>
+<script>
+(function (g) {
+  'use strict';
+  g.NG = g.NG || {};   // 웹 앱이 정말로 열렸다는 표. 앱은 이것이 없으면 서버의 오류 글로 보고 안내를 띄운다
+  var N = g.NGNative, $ = function (id) { return document.getElementById(id); };
+  var q = new URLSearchParams(location.search), rid = q.get('rid') || 'selftest';
+  var T = g.T = { born: Date.now(), id: Math.random().toString(36).slice(2, 8), ev: [], tick1: [], tick4: [], life: [], last: null };
+
+  function log(t) { var p = $('log'); p.textContent = new Date().toTimeString().slice(0, 8) + ' ' + t + '\n' + p.textContent.slice(0, 6000); }
+  /** 다리를 부른다. 실패해도 던지지 않고 {err, msg} 로 준다 */
+  T.call = function (m, a) { return N.call(m, a || {}).then(function (r) { return { ok: r }; }, function (e) { return { err: e.code || 'js', msg: String(e.message || e) }; }); };
+  T.sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  /* 이 화면의 시계가 얼마나 자주 도는지 잰다. 화면이 꺼지거나 앱이 뒤로 가면 드물어진다 */
+  setInterval(function () { T.tick1.push(Date.now()); if (T.tick1.length > 8000) T.tick1.shift(); }, 1000);
+  setInterval(function () { T.tick4.push(Date.now()); if (T.tick4.length > 30000) T.tick4.shift(); }, 250);
+  /* 웹뷰가 보이지 않는 화면을 재우고 깨운 때 */
+  ['visibilitychange', 'freeze', 'resume'].forEach(function (n) { document.addEventListener(n, function () { T.life.push([n === 'visibilitychange' ? document.visibilityState : n, Date.now()]); }); });
+  /** from~to 사이에 시계가 몇 번 돌았고 가장 길게 쉰 것이 몇 ms 인가 */
+  T.beat = function (from, to) {
+    function f(a) { var x = [from].concat(a.filter(function (t) { return t >= from && t <= to; }), [to]), d = []; for (var i = 1; i < x.length; i++) d.push(x[i] - x[i - 1]); d.sort(function (p, r) { return p - r; }); return { n: x.length - 2, mid: d[d.length >> 1], max: d[d.length - 1] }; }
+    return { sec: Math.round((to - from) / 1000), every1000: f(T.tick1), every250: f(T.tick4), hidden: document.hidden };
+  };
+
+  function b64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  T.b64 = b64;
+  /** 소리를 끝까지 읽는다(30초씩). Int16Array */
+  T.read = async function (id, off, len) {
+    var parts = [], at = off, n = 0;
+    while (n < len) { var r = await N.call('read', { rid: id, off: at, len: Math.min(480000, len - n) }); if (!r.len) break; parts.push(b64(r.b64)); at += r.len; n += r.len; }
+    var u = new Uint8Array(n * 2), k = 0; parts.forEach(function (p) { u.set(p, k); k += p.length; });
+    return new Int16Array(u.buffer);
+  };
+  /** 읽은 것을 시험 컴퓨터로 그대로 보낸다(폰에 저장된 파일과 바이트로 견주려고) */
+  T.ship = async function (id, off, len, name) { var a = await T.read(id, off, len); await fetch('/blob?name=' + encodeURIComponent(name), { method: 'POST', body: a.buffer }); return a.length; };
+  /** 줄인 파일을 받아 이 브라우저로 풀어 본다 */
+  T.pack = async function (id, off, len, name) {
+    var t = performance.now(), r = await N.call('pack', { rid: id, off: off, len: len }), ms = Math.round(performance.now() - t), u = b64(r.b64);
+    if (name) await fetch('/blob?name=' + encodeURIComponent(name), { method: 'POST', body: u });
+    var C = g.OfflineAudioContext || g.webkitOfflineAudioContext, c = new C(1, 16000, 16000), d = await c.decodeAudioData(u.buffer.slice(0)), x = d.getChannelData(0), pk = 0, a = -1, z = -1;
+    for (var i = 0; i < x.length; i++) { var v = Math.abs(x[i]); if (v > pk) pk = v; if (v > 0.05) { if (a < 0) a = i; z = i; } }      // a, z: 크기 0.05 를 넘는 첫 자리와 끝자리
+    return { off: r.off, len: r.len, type: r.type, bytes: u.length, ms: ms, back: x.length, rate: d.sampleRate, pk: +pk.toFixed(3), a: a, z: z };
+  };
+
+  function hhmm(ms) { var s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+  function show(s) {
+    T.last = s; if (!s) return;
+    var WHY = { call: '통화 중', busy: '다른 앱이 마이크를 쓰는 중', route: '마이크가 빠짐', perm: '마이크 허용이 꺼짐', err: '알 수 없는 까닭' };
+    $('st').textContent = !s.on ? '꺼짐' : s.cut ? '녹음 멈춤' : '녹음 중 ' + hhmm(s.total / 16);
+    $('sub').textContent = !s.on ? (s.end ? '꺼진 까닭: ' + s.end : '녹음 켜기를 누르세요.') : s.cut ? WHY[s.cut] : s.label;
+    $('bar').firstChild.style.width = Math.round((s.on ? s.lv : 0) * 100) + '%';
+  }
+  T.start = function (o) { var n = Date.now(); return T.call('start', Object.assign({ rid: rid, startAt: n, endAt: n + 3000000, until: n + 4200000, mic: '' }, o || {})).then(function (r) { if (r.ok) show(r.ok); return r; }); };
+
+  var DO = {
+    start: function () { return T.start(); }, stop: function () { return T.call('stop', { rid: rid }).then(function (r) { show(r.ok); return r; }); },
+    state: function () { return T.call('state').then(function (r) { show(r.ok); return r; }); }, list: function () { return T.call('list'); }, mics: function () { return T.call('mics'); }, info: function () { return T.call('info'); },
+    app: function () { return T.call('settings', { what: 'app' }); }, bat: function () { return T.call('settings', { what: 'bat' }); }, drop: function () { return T.call('drop', { rid: rid }); },
+    share: function () { return T.call('share', { title: '시험', text: '공유 시험입니다.', url: 'https://example.com/' }); },
+    save: function () { return T.call('save', { name: 'test.json', type: 'application/json', b64: btoa('{"test":1}') }); },
+    play: async function () {
+      var s = (await N.call('state')), n = Math.min(160000, s.total - s.kept), r = await N.call('pack', { rid: s.rid, off: s.total - n, len: n });
+      var a = new Audio(URL.createObjectURL(new Blob([b64(r.b64)], { type: r.type }))); await a.play(); return { ok: r.len };
+    }
+  };
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest('[data-do]'); if (!b) return;
+    var r; try { r = await DO[b.dataset.do](); } catch (x) { r = { err: x.code || 'js', msg: String(x.message || x) }; }
+    log(b.dataset.do + ' ' + JSON.stringify(r).slice(0, 700));
+  });
+  $('dl').href = URL.createObjectURL(new Blob(['내려받기 시험'], { type: 'text/plain' }));
+
+  if (!N) { log('다리가 없습니다. 설치형 앱에서 여세요.'); }
+  else {
+    N.on(function (ev, d) {
+      T.ev.push({ t: Date.now(), ev: ev, on: d.on, cut: d.cut, end: d.end, total: d.total, label: d.label, hidden: document.hidden }); if (T.ev.length > 500) T.ev.shift();
+      if (ev === 'state') show(d);
+      log(ev + ' ' + JSON.stringify({ on: d.on, cut: d.cut, end: d.end, total: d.total, label: d.label }));
+    });
+    N.call('info').then(function (i) { T.info = i; $('who').textContent = '다리 ' + N.v + '판 · ' + i.os + ' ' + i.osVer + ' · 앱 ' + i.ver + ' · 마이크 ' + i.mic + ' · 알림 ' + i.notif; });
+    setInterval(function () { if (!T.still && !document.hidden && T.last && T.last.on) N.call('state').then(show, function () { }); }, 250);
+    N.call('state').then(show, function () { });
+  }
+
+  /* 시험 프로그램이 시키는 일. T.quiet(때)까지는 서버를 부르지 않는다: 인터넷을 쓰지 않는 조용한 화면의 시계를 잴 때 쓴다 */
+  T.quiet = 0;
+  if (q.get('run')) (async function () {
+    for (;;) {
+      var c = null;
+      while (Date.now() < T.quiet) await T.sleep(1000);
+      try { c = await (await fetch('/cmd?page=' + T.id)).json(); } catch (e) { await T.sleep(500); continue; }
+      if (!c || !c.i) continue;
+      var out;
+      try { out = { r: await (0, eval)('(async function () {' + c.js + '\n})')() }; } catch (e) { out = { e: e.code || String(e && e.stack || e) }; }
+      for (var k = 0; k < 5; k++) { try { await fetch('/res?i=' + c.i, { method: 'POST', body: JSON.stringify(out === undefined ? null : out) }); break; } catch (e) { await T.sleep(300); } }
+    }
+  })();
+})(window);
+</script>
+</body>
+</html>

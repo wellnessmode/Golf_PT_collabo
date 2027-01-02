@@ -74,7 +74,7 @@ function renderRoleSelector(){
         <ul class="update-list">${APP_VERSION.changes.map(function(c){return '<li>'+c+'</li>';}).join('')}</ul>
       </div>
     </div>
-  </div>${S.showPwModal?'<div class="modal-overlay" onclick="if(event.target===this)cancelPassword()"><div class="modal pw-modal" style="width:340px"><div class="modal-title" style="text-align:center">🔒 '+(S.pendingRole?esc(S.pendingRole.user):'')+'</div>'+(S.pendingRole&&_bioOk(S.pendingRole.role,S.pendingRole.user)?'<button class="btn bio-btn"'+(S.bioBusy?' disabled':'')+' onclick="bioLoginNow()">'+(S.bioBusy?'🔓 인증 중...':'🆔 Face ID · 지문으로 로그인')+'</button><div class="pw-divider"><span>또는 비밀번호</span></div>':'')+'<div class="form-group"><label class="form-label">비밀번호</label><input class="form-input" type="password" placeholder="비밀번호를 입력하세요" oninput="S.pwInput=this.value" onkeydown="if(event.key===\'Enter\')submitPassword()" autofocus></div>'+(S.pwError?'<div style="color:#993c1d;font-size:12px;margin-bottom:10px;text-align:center">'+esc(S.pwMsg||'비밀번호가 일치하지 않습니다')+'</div>':'')+(S.pendingRole&&_needPwForToken(pwKeyOf(S.pendingRole.role,S.pendingRole.user))&&((bio.available&&bio.isRegistered(S.pendingRole.role,S.pendingRole.user))||deviceTrusted())?'<div style="color:var(--tx-2);font-size:11.5px;margin-bottom:10px;text-align:center">🔒 보안 잠금 중 — 이번엔 비밀번호로 들어와 주세요</div>':'')+(S.bioError?'<div style="color:#993c1d;font-size:11.5px;margin-bottom:10px;text-align:center">'+esc(S.bioError)+'</div>':'')+(S.pendingRole&&_bioOk(S.pendingRole.role,S.pendingRole.user)&&!S.bioBusy?'<div style="text-align:center;margin:-4px 0 10px"><a href="#" onclick="event.preventDefault();bioReenrollHint()" style="font-size:11.5px;color:var(--tx-3);text-decoration:underline">생체 로그인이 안 되나요? 지문·Face ID 다시 등록</a></div>':'')+(!bio.available?'<label class="pw-trust"><input type="checkbox" '+(S.trustDevice?'checked':'')+' onchange="S.trustDevice=this.checked"><span>이 기기에서 자동 로그인<small>다음부터 비밀번호 없이 바로 입장 (스튜디오 공용 기기용)</small></span></label>':'')+'<div class="modal-actions"><button class="btn" onclick="cancelPassword()">취소</button><button class="btn primary" onclick="submitPassword()">확인</button></div></div></div>':''}${S.bioEnrollFor?'<div class="modal-overlay"><div class="modal" style="width:360px;text-align:center"><div style="font-size:46px;margin:6px 0 10px">🆔</div><div class="modal-title" style="text-align:center;margin-bottom:8px">'+(S.bioEnrollFor.reenroll?'생체 로그인 다시 등록':'생체 로그인 등록')+'</div><div style="font-size:13px;color:var(--tx-2);line-height:1.7;margin-bottom:16px">'+(S.bioEnrollFor.reenroll?'이 기기의 생체 로그인 등록이 풀려 있었어요<br><span style="font-size:11px;color:var(--tx-3)">(폰 업데이트·지문 재등록 뒤에 흔한 일 · 다시 등록하면 바로 복구)</span><br>':'')+'이 기기에서 다음부터<br><b>Face ID / 지문 / 홍채</b>로 즉시 로그인할 수 있어요.<br><span style="font-size:11px;color:var(--tx-3)">(이 기기에만 저장 · 서버 전송 없음)</span></div>'+(S.bioError?'<div style="color:#993c1d;font-size:11.5px;margin-bottom:10px">'+esc(S.bioError)+'</div>':'')+'<div class="modal-actions" style="justify-content:center;gap:8px"><button class="btn" onclick="bioEnrollSkip()">다음에</button><button class="btn primary"'+(S.bioBusy?' disabled':'')+' onclick="bioEnrollNow()">'+(S.bioBusy?'등록 중...':'🆔 등록하기')+'</button></div></div></div>':''}`;
+  </div>${S.showPwModal?'<div class="modal-overlay" onclick="if(event.target===this)cancelPassword()"><div class="modal pw-modal" style="width:340px"><div class="modal-title" style="text-align:center">🔒 '+(S.pendingRole?esc(S.pendingRole.user):'')+'</div>'+(S.pendingRole&&_bioOk(S.pendingRole.role,S.pendingRole.user)?'<button class="btn bio-btn"'+(S.bioBusy?' disabled':'')+' onclick="bioLoginNow()">'+(S.bioBusy?'🔓 인증 중...':'🆔 Face ID · 지문으로 로그인')+'</button><div class="pw-divider"><span>또는 비밀번호</span></div>':'')+'<div class="form-group"><label class="form-label">비밀번호</label><input class="form-input" type="password" placeholder="비밀번호를 입력하세요" oninput="S.pwInput=this.value" onkeydown="if(event.key===\'Enter\')submitPassword()" autofocus></div>'+(S.pwError?'<div style="color:#993c1d;font-size:12px;margin-bottom:10px;text-align:center">'+esc(S.pwMsg||'비밀번호가 일치하지 않습니다')+'</div>':'')+(S.pendingRole&&_needPwForToken(pwKeyOf(S.pendingRole.role,S.pendingRole.user))&&((bio.available&&bio.isRegistered(S.pendingRole.role,S.pendingRole.user))||accountTrusted(pwKeyOf(S.pendingRole.role,S.pendingRole.user)))?'<div style="color:var(--tx-2);font-size:11.5px;margin-bottom:10px;text-align:center">🔒 보안 잠금 중 — 이번엔 비밀번호로 들어와 주세요</div>':'')+(S.bioError?'<div style="color:#993c1d;font-size:11.5px;margin-bottom:10px;text-align:center">'+esc(S.bioError)+'</div>':'')+(S.pendingRole&&_bioOk(S.pendingRole.role,S.pendingRole.user)&&!S.bioBusy?'<div style="text-align:center;margin:-4px 0 10px"><a href="#" onclick="event.preventDefault();bioReenrollHint()" style="font-size:11.5px;color:var(--tx-3);text-decoration:underline">생체 로그인이 안 되나요? 지문·Face ID 다시 등록</a></div>':'')+(!bio.available?'<label class="pw-trust"><input type="checkbox" '+(S.trustDevice?'checked':'')+' onchange="S.trustDevice=this.checked"><span>이 기기에서 자동 로그인<small>이 계정만 다음부터 비밀번호 없이 입장 (다른 계정은 비밀번호 필요)</small></span></label>':'')+'<div class="modal-actions"><button class="btn" onclick="cancelPassword()">취소</button><button class="btn primary" onclick="submitPassword()">확인</button></div></div></div>':''}${S.bioEnrollFor?'<div class="modal-overlay"><div class="modal" style="width:360px;text-align:center"><div style="font-size:46px;margin:6px 0 10px">🆔</div><div class="modal-title" style="text-align:center;margin-bottom:8px">'+(S.bioEnrollFor.reenroll?'생체 로그인 다시 등록':'생체 로그인 등록')+'</div><div style="font-size:13px;color:var(--tx-2);line-height:1.7;margin-bottom:16px">'+(S.bioEnrollFor.reenroll?'이 기기의 생체 로그인 등록이 풀려 있었어요<br><span style="font-size:11px;color:var(--tx-3)">(폰 업데이트·지문 재등록 뒤에 흔한 일 · 다시 등록하면 바로 복구)</span><br>':'')+'이 기기에서 다음부터<br><b>Face ID / 지문 / 홍채</b>로 즉시 로그인할 수 있어요.<br><span style="font-size:11px;color:var(--tx-3)">(이 기기에만 저장 · 서버 전송 없음)</span></div>'+(S.bioError?'<div style="color:#993c1d;font-size:11.5px;margin-bottom:10px">'+esc(S.bioError)+'</div>':'')+'<div class="modal-actions" style="justify-content:center;gap:8px"><button class="btn" onclick="bioEnrollSkip()">다음에</button><button class="btn primary"'+(S.bioBusy?' disabled':'')+' onclick="bioEnrollNow()">'+(S.bioBusy?'등록 중...':'🆔 등록하기')+'</button></div></div></div>':''}`;
   // 인트로 몬타주 시작/정리. 재렌더 때마다 기존 타이머는 먼저 정리한다.
   try{ if(window.__heroRot){ clearInterval(window.__heroRot); window.__heroRot=null; } }catch(e){}
   if(introing){
@@ -248,7 +248,11 @@ function _render(){
   const mid = S.selectedMember;
   const member = mid ? S.members.find(m => m.id===mid) : null;
   const allSess = mid ? (S.sessions[mid]||[]).slice().sort(sessionCompare) : [];
-  const sessions = S.filterAuthor==='all' ? allSess : allSess.filter(s => getRole(s.author)===S.filterAuthor);
+  const roleSess = S.filterAuthor==='all' ? allSess : allSess.filter(s => getRole(s.author)===S.filterAuthor);
+  // 종류 필터 (v10.01) — 정규·체험·70분 분석. 체험·분석 일지가 하나도 없는 회원은 필터 줄을 숨기고 전체를 보여 준다
+  const hasKinds = allSess.some(s => sessionKind(s));
+  const kindF = hasKinds ? (S.filterKind||'all') : 'all';
+  const sessions = kindF==='all' ? roleSess : roleSess.filter(s => (sessionKind(s)||'regular')===kindF);
   const assess = mid ? (S.assessments[mid]||{}) : {};
   const st = mid ? stats(mid) : null;
   const warnings = mid ? ASSESSMENT_ITEMS.filter(function(item){var v=assess[item.key];return v&&(v.result==='제한'||v.result==='주의 필요');}).map(function(item){return {name:item.name,result:assess[item.key].result,impact:BODY_SWING_MAP[item.key]||''};}) : [];
@@ -274,12 +278,13 @@ function _render(){
       <button class="mp-btn demo-btn" onclick="event.stopPropagation();openDemoPerformance()">📊 데모 화면</button>
       <button class="mp-btn demo-btn" onclick="event.stopPropagation();openCustomerDemoReport()">🌐 예시 리포트</button>
       ${isAdmin?'<button class="mp-btn backup-btn" onclick="event.stopPropagation();backupData()">💾 데이터 백업</button><button class="mp-btn backup-btn" onclick="event.stopPropagation();triggerRestore()">↩︎ 백업 복구</button>':''}
-      <div class="infodesk-summary">${(function(){var mm=S.members.filter(function(m){return !m.ownerWatch;});return 'PT+골프 '+mm.filter(function(m){return (m.memberType||'pt_lesson')==='pt_lesson';}).length+'명 · 골프 '+mm.filter(function(m){return m.memberType==='lesson';}).length+'명 · 총 '+mm.length+'명';})()}</div>
+      <div class="infodesk-summary">${(function(){var mm=S.members.filter(function(m){return !m.ownerWatch;});var nT=mm.filter(isTrialMember).length;return 'PT+골프 '+mm.filter(function(m){return (m.memberType||'pt_lesson')==='pt_lesson';}).length+'명 · 골프 '+mm.filter(function(m){return m.memberType==='lesson';}).length+'명'+(nT?' · 체험 '+nT+'명':'')+' · 총 '+mm.length+'명';})()}</div>
     </div>
     ` : `
     <div class="sidebar-tabs">
       <div class="sidebar-tab${S.sidebarTab==='pt_lesson'?' active':''}" onclick="S.sidebarTab='pt_lesson';render()">PT+골프</div>
       <div class="sidebar-tab${S.sidebarTab==='lesson'?' active':''}" onclick="S.sidebarTab='lesson';render()">골프</div>
+      <div class="sidebar-tab tab-trial${S.sidebarTab==='trial'?' active':''}" onclick="S.sidebarTab='trial';render()">체험${(function(){var n=S.members.filter(function(m){return isTrialMember(m)&&!m.ownerWatch&&m.assignedTo&&m.assignedTo.indexOf(S.currentUser)!==-1;}).length;return n?'<span class="tab-n">'+n+'</span>':'';})()}</div>
     </div>
     `}
     <input class="sidebar-search" placeholder="회원 검색..." value="${(S.memberSearch||'').replace(/"/g,'&quot;')}" oninput="filterMemberRows(this.value)" autocomplete="off" autocorrect="off" autocapitalize="off" onclick="event.stopPropagation()">
@@ -296,7 +301,7 @@ function _render(){
         return `
         <div class="member-item${m.id===mid?' active':''}" data-name="${m.name.toLowerCase().replace(/"/g,'')}" data-cho="${_cho.replace(/"/g,'')}"${_hide?' style="display:none"':''} onclick="selectMember('${safeId(m.id)}')">
           <div class="member-avatar ${safeColor(m.color)}">${esc(initials(m.name))}</div>
-          <div class="member-name">${esc(m.name)}${(typeof _coUnreadFor==='function'&&_coUnreadFor(m.id)>0)?'<span class="co-dot" title="다른 담당자가 일지를 남겼어요 — 열어서 확인"></span>':''}${expiryBadge(nearestExpiry(m))}${(m.memberType||'pt_lesson')==='lesson'?'<span class="type-tag lesson-tag">골프</span>':''}</div>
+          <div class="member-name">${esc(m.name)}${(typeof _coUnreadFor==='function'&&_coUnreadFor(m.id)>0)?'<span class="co-dot" title="다른 담당자가 일지를 남겼어요 — 열어서 확인"></span>':''}${expiryBadge(nearestExpiry(m))}${(m.memberType||'pt_lesson')==='lesson'?'<span class="type-tag lesson-tag">골프</span>':''}${isTrialMember(m)?'<span class="type-tag trial-tag">체험</span>':''}</div>
           <div class="session-badge">${(S.sessions[m.id]||[]).length}</div>
           <div class="member-actions">
             ${(isInfo&&!isAdmin)?'<button class="member-edit-btn" onclick="event.stopPropagation();openEditMember(\''+safeId(m.id)+'\')">'+'수정</button>':''}
@@ -308,6 +313,7 @@ function _render(){
     ${(isInfo&&!isAdmin)?'<div class="add-member-btn" onclick="openAddMember()">+ 새 회원 등록</div>':''}
     <div class="sidebar-mypage">
       ${!isInfo?'<button class="mp-btn dash-btn" onclick="event.stopPropagation();openDashboard()">대시보드</button>':''}
+      ${(typeof inbodyRole==='function'&&inbodyRole())?'<button class="mp-btn ib-inbox-btn" onclick="event.stopPropagation();openInbodyInbox()">📥 인바디 대기함'+(inbodyInboxCount()?'<span class="ntc-badge">'+inbodyInboxCount()+'</span>':'')+'</button>':''}
       <div class="mp-label">마이페이지</div>
       ${bio.available?'<button class="mp-btn'+(bio.isRegistered(S.currentRole,S.currentUser)?' bio-on':'')+'" onclick="event.stopPropagation();bioToggleSelf()">🆔 '+(bio.isRegistered(S.currentRole,S.currentUser)?'생체 로그인 켜짐':'생체 로그인 등록')+'</button>':''}
       <button class="mp-btn" onclick="openPasswordChange()">비밀번호 변경</button>
@@ -332,7 +338,7 @@ function _render(){
         <div>
           <div class="member-title">${esc(member.name)} 회원님</div>
           ${member.ownerWatch?'':'<div class="member-rc-line">'+recConsentBadge(member)+'</div>'}
-          <div class="member-subtitle">${(function(){var lessonExp=member.golfLessonExpiry||member.expiry||'';var ptExp=member.golfPTExpiry||'';if((member.memberType||'pt_lesson')==='lesson'){return '레슨 '+(st?st.pro+st.trainer:0)+'/'+esc(member.golfLessonCount||'0')+'회'+(lessonExp?' · ~'+esc(lessonExp)+expiryBadge(lessonExp):'');}return '레슨 '+(st?st.pro:0)+'/'+esc(member.golfLessonCount||'0')+'회'+(lessonExp?' (~'+esc(lessonExp)+expiryBadge(lessonExp)+')':'')+' · PT '+(st?st.trainer:0)+'/'+esc(member.golfPTCount||'0')+'회'+(ptExp?' (~'+esc(ptExp)+expiryBadge(ptExp)+')':'');})()}</div>
+          <div class="member-subtitle use-chips">${memberUsageHtml(member, st)}</div>
           ${(member.phone||member.email||member.registeredDate)?`<div class="member-detail-line">${member.phone?'📞 '+esc(member.phone):''}${member.email?' · ✉ '+esc(member.email):''}${member.registeredDate?' · 가입일 '+esc(member.registeredDate):''}</div>`:''}
           ${(member.handicap||member.avgScore||member.focusPoints)?`<div class="member-detail-line golf-profile">${member.handicap?'HC '+esc(member.handicap):''}${member.avgScore?' · 평균 '+esc(member.avgScore)+'타':''}${member.focusPoints?' · '+esc(member.focusPoints):''}</div>`:''}
           ${member.goal?`<div class="member-detail-line goal-line">목표: ${esc(member.goal)}</div>`:''}
@@ -348,14 +354,15 @@ function _render(){
       </div>
     </div>
     <div class="content${S._memberSwitch?' content-switch':''}">
-      ${st ? `<div class="stat-row"><div class="stat"><div class="stat-val">${st.total}</div><div class="stat-lbl">총 세션</div></div><div class="stat"><div class="stat-val blue">${st.pro}</div><div class="stat-lbl">골프 프로</div></div><div class="stat"><div class="stat-val green">${st.trainer}</div><div class="stat-lbl">골프 PT</div></div></div>` : ''}
+      ${st ? `<div class="stat-row"><div class="stat"><div class="stat-val">${st.total}</div><div class="stat-lbl">총 세션</div></div><div class="stat"><div class="stat-val blue">${st.pro}</div><div class="stat-lbl">골프 프로</div></div><div class="stat"><div class="stat-val green">${st.trainer}</div><div class="stat-lbl">골프 PT</div></div>${st.trial?'<div class="stat stat-trial"><div class="stat-val">'+st.trial+'</div><div class="stat-lbl">체험</div></div>':''}${st.analysis?'<div class="stat stat-analysis"><div class="stat-val">'+st.analysis+'</div><div class="stat-lbl">70분 분석</div></div>':''}</div>${analysisStripHtml(allSess)}` : ''}
 
       <div class="section-card">
         <div class="section-header${S.assessOpen?' open':''}" onclick="toggleAssess()">
-          <div class="section-label"><div class="dot dot-green"></div>체형 기능 평가<span class="sec-count">(${ASSESSMENT_ITEMS.filter(i=>{const v=assess[i.key];return v&&v.result&&v.result!=='미검사'}).length}/${ASSESSMENT_ITEMS.length})${assess._date?' · '+esc(assess._date):''}${assess._author?' · '+esc(assess._author):''}${assess._history&&assess._history.length>0?' · 히스토리 '+assess._history.length+'회':''}</span></div>
+          <div class="section-label"><div class="dot dot-green"></div>${NFPT_NAME} 체형 기능 평가<span class="sec-count">(${ASSESSMENT_ITEMS.filter(i=>{const v=assess[i.key];return v&&v.result&&v.result!=='미검사'}).length}/${ASSESSMENT_ITEMS.length})${assess._date?' · '+esc(assess._date):''}${assess._author?' · '+esc(assess._author):''}${assess._history&&assess._history.length>0?' · 히스토리 '+assess._history.length+'회':''}</span></div>
           <div class="chevron">▼</div>
         </div>
         ${S.assessOpen ? `
+        <div class="assess-nfpt">${NFPT_NAME} = ${esc(NFPT_FULL)}</div>
         <div class="assess-meta">
           <label class="assess-date-label">평가일</label>
           <input type="date" class="assess-date-input" value="${esc(assess._date||'')}" ${isInfo?'disabled':''} onchange="updateAssessDate(this.value)">
@@ -365,9 +372,12 @@ function _render(){
         </div>
         ${assess._history&&assess._history.length>0?'<div class="assess-history">'+assess._history.map(function(h,i){return '<div class="history-item"><strong>'+esc(h.date)+'</strong> <span>('+ASSESSMENT_ITEMS.filter(function(it){var v=h.items[it.key];return v&&v.result&&v.result!=='미검사';}).length+'/'+ASSESSMENT_ITEMS.length+')</span></div>';}).join('')+'</div>':''}
         <div class="assessment-grid">
-          ${ASSESSMENT_ITEMS.map(item => {const v=assess[item.key]||{result:'미검사',note:''};const warn=v.result&&v.result!=='정상'&&v.result!=='미검사';return `<div class="assess-item${warn?' warn':''}"><div class="assess-name">${item.name}</div><div class="assess-cp">${item.cp}</div><div class="assess-row"><select class="assess-select" ${isInfo?'disabled ':''} onchange="updateAssess('${item.key}','result',this.value)">${RESULT_OPTIONS.map(o=>`<option value="${o}"${v.result===o?' selected':''}>${o}</option>`).join('')}</select></div><input class="assess-note-input" placeholder="특이사항" value="${(v.note||'').replace(/"/g,'&quot;')}" ${isInfo?'disabled ':''} onchange="updateAssess('${item.key}','note',this.value)" />${warn&&BODY_SWING_MAP[item.key]?`<div class="body-swing-alert"><span class="bsa-icon">!</span> ${BODY_SWING_MAP[item.key]}</div>`:''}</div>`;}).join('')}
+          ${ASSESSMENT_ITEMS.map(item => {const v=assess[item.key]||{result:'미검사',note:''};const warn=v.result&&v.result!=='정상'&&v.result!=='미검사';return `<div class="assess-item${warn?' warn':''}"><div class="assess-name">${item.name}</div><div class="assess-cp">${item.cp}</div><div class="assess-row"><select class="assess-select" ${isInfo?'disabled ':''} onchange="updateAssess('${item.key}','result',this.value)">${RESULT_OPTIONS.map(o=>`<option value="${o}"${v.result===o?' selected':''}>${o}</option>`).join('')}</select></div>${assessXKind(item.key) ? assessXHtml(item.key, v.note, isInfo) : `<input class="assess-note-input" placeholder="특이사항" value="${(v.note||'').replace(/"/g,'&quot;')}" ${isInfo?'disabled ':''} onchange="updateAssess('${item.key}','note',this.value)" />`}${warn&&BODY_SWING_MAP[item.key]?`<div class="body-swing-alert"><span class="bsa-icon">!</span> ${BODY_SWING_MAP[item.key]}</div>`:''}</div>`;}).join('')}
         </div>` : ''}
       </div>
+
+      ${(typeof renderInbodyCard==='function')?renderInbodyCard(mid):''}
+      ${(typeof renderMeasureCard==='function')?renderMeasureCard(mid):''}
 
       <div class="section-card">
         <div class="section-header open" style="cursor:default">
@@ -379,13 +389,15 @@ function _render(){
             <div class="filter-btn${S.filterAuthor==='trainer'?' trainer-active':''}" onclick="setFilter('trainer')">트레이너</div>
           </div>
         </div>
+        ${hasKinds?'<div class="kind-filter-row"><span class="kf-label">종류</span>'+[['all','전체'],['regular','정규'],['trial','체험'],['analysis','70분 분석']].map(function(k){var n=k[0]==='all'?roleSess.length:roleSess.filter(function(x){return (sessionKind(x)||'regular')===k[0];}).length;return '<div class="filter-btn kind-'+k[0]+(kindF===k[0]?' active':'')+'" onclick="setKindFilter(\''+k[0]+'\')">'+k[1]+' <b>'+n+'</b></div>';}).join('')+'</div>':''}
         ${warnings.length>0 ? `<div class="warning-banner${S.warningBannerCollapsed?' collapsed':''}"><div class="wb-head" onclick="toggleWarningBanner()"><span>체형 제한 ${warnings.length}개 확인 — 레슨/운동 전 검토 필요</span><span class="wb-chevron">▼</span></div><div class="wb-body">${warnings.map(function(w){return '<div class="wb-item"><strong>'+w.name+'</strong> ('+w.result+'): '+w.impact+'</div>';}).join('')}</div></div>` : ''}
         <div class="sessions-list">
-          ${sessions.length===0 ? `<div class="empty-state">기록된 세션이 없습니다<br><span style="font-size:11px">상단 '+ 세션 기록' 버튼으로 추가하세요</span></div>` :
+          ${sessions.length===0 ? `<div class="empty-state">${(kindF!=='all'||S.filterAuthor!=='all')&&allSess.length?'이 조건에 맞는 세션이 없습니다':'기록된 세션이 없습니다'}<br><span class="empty-sub">${(kindF!=='all'||S.filterAuthor!=='all')&&allSess.length?'위에서 [전체]를 누르면 모든 세션이 보입니다':'상단 일지 버튼으로 추가하세요'}</span></div>` :
           sessions.map((s,si) => { var so=(S.openSessions&&S.openSessions[s.id]!==undefined)?S.openSessions[s.id]:(si===0); var prev=(s.content||'').replace(/\s+/g,' ').trim(); return `
-            <div class="session-card${so?' open':''}${(so&&S._animSession===s.id)?' just-opened':''}">
+            <div class="session-card${so?' open':''}${(so&&S._animSession===s.id)?' just-opened':''}${sessionKind(s)?' kind-'+sessionKind(s):''}">
               <div class="session-hd ${(function(r){return r==='pro'?'pro':r==='trainer'?'trainer':'admin';})(getRole(s.author))}" onclick="toggleSession('${safeId(s.id)}')">
                 <div class="role-tag ${(function(r){return r==='pro'?'pro':r==='trainer'?'trainer':'admin';})(getRole(s.author))}">${(function(r){return r==='pro'?'GOLF PRO':r==='trainer'?'GOLF PT':'관리자';})(getRole(s.author))}</div>
+                ${kindTag(s)}
                 <div class="session-author">${esc(s.author)}</div>
                 <div class="session-date">${esc(s.date)}${s.time?' · '+esc(timeLabel(s.time)):''}</div>
                 ${s.author!==S.currentUser&&s._addedAt&&s._addedAt>(S.lastSeen[S.currentUser]||'')?'<span class="new-badge">NEW</span>':''}
@@ -421,6 +433,8 @@ function _render(){
         <div class="form-group"><label class="form-label">레슨 시간</label><select class="form-input" onchange="updateNS('time',this.value)">${sessionTimeOptions(S.newSession.time)}</select></div>
       </div>
       <div class="form-group"><label class="form-label">담당자</label><div class="radio-group">${INSTRUCTORS.map(function(inst){var canPick=inst.name===S.currentUser||S.currentRole==='admin';var sel=S.newSession.author===inst.name?(inst.role==='pro'?' sel-pro':' sel-trainer'):'';if(!canPick) return '<div class="radio-opt disabled" style="opacity:0.4;pointer-events:none">'+inst.name+'</div>';return '<div class="radio-opt'+sel+'" onclick="updateNS(\'author\',\''+inst.name+'\')">'+ inst.name+'</div>';}).join('')}</div></div>
+      ${sessionKindPickerHtml()}
+      ${(typeof measLogBarHtml==='function')?measLogBarHtml():''}
       ${S.newSession._aiPending?'<div class="ai-pending">🤖 AI가 레슨 내용을 정리하는 중 · '+(typeof _cntdnHtml==='function'?_cntdnHtml(S.newSession._aiPendingAt,20):'약 20초')+' — 기다릴 필요 없이 지금 저장해도 완료되면 자동 반영됩니다</div>':''}
       ${(!S.newSession._aiPending&&S.newSession._aiFailed)?'<div class="ai-pending" style="background:#fdecec;color:#993c1d">⚠️ AI 정리 실패 — 아래는 받아쓰기 메모입니다. <button type="button" class="ex-add-btn" onclick="retryAiSummarize()">🤖 AI 정리 다시 시도</button>'+(S.newSession._aiFailReason?'<div style="font-size:11px;margin-top:5px;opacity:.85;word-break:break-all">사유: '+String(S.newSession._aiFailReason).replace(/</g,"&lt;")+'</div>':'')+'</div>':''}
       ${(!S.newSession._aiPending&&S.newSession._aiAlt)?'<div class="ai-pending">🤖 AI 정리가 준비됐습니다 (수정 중이어서 자동 반영 안 함) <button type="button" class="ex-add-btn" onclick="applyAiAlt()">AI 정리로 교체</button></div>':''}
@@ -443,13 +457,15 @@ function _render(){
   <div class="modal-overlay" onclick="if(event.target===this)closeModal()">
     <div class="modal">
       <div class="modal-title">${S.editMemberId?'회원 정보 수정':'새 회원 등록'}</div>
-      <div class="form-group"><label class="form-label">회원 유형</label><div class="radio-group"><div class="radio-opt${S.newMember.memberType==='pt_lesson'?' sel-pro':''}" onclick="S.newMember.memberType='pt_lesson';render()">PT + 골프</div><div class="radio-opt${S.newMember.memberType==='lesson'?' sel-trainer':''}" onclick="S.newMember.memberType='lesson';render()">골프</div></div></div>
+      <div class="form-group"><label class="form-label">회원 유형</label><div class="radio-group type-group"><div class="radio-opt${S.newMember.memberType==='pt_lesson'?' sel-pro':''}" onclick="S.newMember.memberType='pt_lesson';render()">PT + 골프</div><div class="radio-opt${S.newMember.memberType==='lesson'?' sel-trainer':''}" onclick="S.newMember.memberType='lesson';render()">골프</div><div class="radio-opt${S.newMember.memberType==='trial'?' sel-trial':''}" onclick="S.newMember.memberType='trial';render()">체험</div></div>${S.newMember.memberType==='trial'?'<div class="form-hint hint-trial">체험 회원은 [체험] 탭과 대시보드에 따로 모입니다. 정식 등록하면 유형만 PT + 골프 또는 골프로 바꾸세요 — 체험 기록은 그대로 남고 구매 횟수에서는 빠집니다.</div>':''}</div>
       <div class="form-group"><label class="form-label">회원 이름</label><input class="form-input" placeholder="예: 김민수" value="${(S.newMember.name||'').replace(/"/g,'&quot;')}" oninput="S.newMember.name=this.value" autofocus></div>
       <div class="member-info-row"><div class="form-group"><label class="form-label">연락처</label><input class="form-input" type="tel" placeholder="010-0000-0000" value="${(S.newMember.phone||'').replace(/"/g,'&quot;')}" oninput="S.newMember.phone=this.value"></div><div class="form-group"><label class="form-label">이메일</label><input class="form-input" type="email" placeholder="example@email.com" value="${(S.newMember.email||'').replace(/"/g,'&quot;')}" oninput="S.newMember.email=this.value"></div></div>
-      <div class="form-group"><label class="form-label">등록일</label><input type="date" class="form-input" value="${esc(S.newMember.registeredDate||'')}" oninput="S.newMember.registeredDate=this.value"></div>
+      <div class="form-group"><label class="form-label">${S.newMember.memberType==='trial'?'체험 신청일':'등록일'}</label><input type="date" class="form-input" value="${esc(S.newMember.registeredDate||'')}" oninput="S.newMember.registeredDate=this.value"></div>
+      ${S.newMember.memberType==='trial'?'':`
       <div class="form-section-label">골프 레슨</div>
       <div class="member-info-row"><div class="form-group"><label class="form-label">등록 횟수</label><input class="form-input" type="number" placeholder="예: 12" value="${esc(S.newMember.golfLessonCount||'')}" oninput="S.newMember.golfLessonCount=this.value"></div><div class="form-group"><label class="form-label">등록 금액 (원)</label><input class="form-input" placeholder="예: 480,000" value="${(S.newMember.golfLessonAmount||'').replace(/"/g,'&quot;')}" oninput="S.newMember.golfLessonAmount=this.value"></div></div>
       <div class="form-group"><label class="form-label">레슨 유효기간</label><input type="date" class="form-input" value="${esc(S.newMember.golfLessonExpiry||S.newMember.expiry||'')}" oninput="S.newMember.golfLessonExpiry=this.value"></div>
+      `}
       ${S.newMember.memberType==='pt_lesson'?`<div class="form-section-label">골프 PT</div><div class="member-info-row"><div class="form-group"><label class="form-label">등록 횟수</label><input class="form-input" type="number" placeholder="예: 12" value="${esc(S.newMember.golfPTCount||'')}" oninput="S.newMember.golfPTCount=this.value"></div><div class="form-group"><label class="form-label">등록 금액 (원)</label><input class="form-input" placeholder="예: 480,000" value="${(S.newMember.golfPTAmount||'').replace(/"/g,'&quot;')}" oninput="S.newMember.golfPTAmount=this.value"></div></div><div class="form-group"><label class="form-label">PT 유효기간</label><input type="date" class="form-input" value="${esc(S.newMember.golfPTExpiry||'')}" oninput="S.newMember.golfPTExpiry=this.value"></div>`:``}
       <div class="form-section-label">골프 프로필</div>
       <div class="member-info-row"><div class="form-group"><label class="form-label">핸디캡</label><input class="form-input" type="number" placeholder="예: 18" value="${esc(S.newMember.handicap||'')}" oninput="S.newMember.handicap=this.value"></div><div class="form-group"><label class="form-label">평균 타수</label><input class="form-input" type="number" placeholder="예: 95" value="${esc(S.newMember.avgScore||'')}" oninput="S.newMember.avgScore=this.value"></div></div>
@@ -477,6 +493,9 @@ function _render(){
     return `<div class="modal-overlay" onclick="if(event.target===this){S.showAuditLog=false;S.auditUserSelected=null;render()}"><div class="modal" style="width:780px;max-width:96vw"><div class="modal-title"><button class="btn" style="font-size:10px;padding:4px 8px;margin-right:8px" onclick="S.auditUserSelected=null;render()">← 뒤로</button>${S.auditUserSelected} 감사 로그<span style="font-size:11px;font-weight:400;color:#9ca89e;margin-left:8px">(${filtered.length}건)</span></div><div class="audit-filter">${['all','auth','member','session','assess','system'].map(function(c){return '<button class="audit-filter-btn'+(S.auditFilter===c?' active':'')+'" onclick="S.auditFilter=\''+c+'\';render()">'+(c==='all'?'전체':c==='auth'?'인증':c==='member'?'회원':c==='session'?'세션':c==='assess'?'평가':'시스템')+'</button>';}).join('')}<button class="btn" style="font-size:10px;padding:4px 8px;margin-left:auto" onclick="exportAuditLog('${S.auditUserSelected}')">CSV</button></div><div class="audit-log-list">${filtered.slice().reverse().slice(0,200).map(function(e){var d=new Date(e.time);var ts=d.getFullYear().toString().slice(2)+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0');var catLabel={auth:'AUTH',member:'MBR',session:'SES',assess:'ASS',system:'SYS'}[e.category]||e.category;var metaStr='';try{metaStr=JSON.stringify(e.meta).slice(0,200);}catch(err){metaStr='';}return '<div class="audit-row audit-'+esc(e.category)+'"><div class="au-time">'+ts+'</div><div class="au-cat">'+esc(catLabel)+'</div><div class="au-action">'+esc(e.action)+'</div><div class="au-target">'+esc(e.target||'')+'</div><div class="au-meta">'+esc(metaStr)+'</div></div>';}).join('')||'<div class="empty-state">로그가 없습니다</div>'}</div><div class="modal-actions"><button class="btn" onclick="S.showAuditLog=false;S.auditUserSelected=null;render()">닫기</button></div></div></div>`;
   })() : ''}
 
+  ${(typeof renderInbodyModal==='function')?renderInbodyModal():''}
+  ${(typeof renderMeasNewModal==='function')?renderMeasNewModal():''}
+  ${(typeof renderInbodyInbox==='function')?renderInbodyInbox():''}
   ${renderHandoverModal()}
   ${renderConsentEdit()}
   ${renderTranscriptVault()}
@@ -487,11 +506,56 @@ function _render(){
   setTimeout(function(){if(S.memberSearch){var el=document.querySelector('.sidebar-search');if(el){el.focus();el.setSelectionRange(S.memberSearch.length,S.memberSearch.length);}}if(S.exercisePicker&&S.exercisePicker.open&&S.exercisePicker.query){var el2=document.querySelector('.ex-picker-search input');if(el2){el2.focus();el2.setSelectionRange(S.exercisePicker.query.length,S.exercisePicker.query.length);}}if((S.liveStartBay||S.liveReassignShot)&&S.liveStartQuery){var el3=document.querySelector('.live-search-input');if(el3){el3.focus();try{el3.setSelectionRange(S.liveStartQuery.length,S.liveStartQuery.length);}catch(e){}}}},0);
 }
 
+// ============ 체험 · 70분 분석 (v10.01) ============
+// 회원 머리의 이용 현황 — 한 줄 글자 대신 칸(칩)으로: 레슨·PT 는 사용/구매 횟수와 유효기간, 체험·70분 분석은 기록 수
+function memberUsageHtml(member, st){
+  st = st || {pro:0, trainer:0, trial:0, analysis:0};
+  var type = member.memberType||'pt_lesson';
+  var lessonExp = member.golfLessonExpiry||member.expiry||'', ptExp = member.golfPTExpiry||'';
+  var chip = function(cls, label, used, total, exp){
+    var t = parseInt(total)||0, over = t>0 && used>t;
+    return '<span class="use-chip '+cls+(over?' over':'')+'"><span class="uc-l">'+label+'</span><span class="uc-v"><b>'+used+'</b>/'+esc(total||'0')+'회</span>'+(exp?'<span class="uc-x">~'+esc(exp)+expiryBadge(exp)+'</span>':'')+'</span>';
+  };
+  var out = [];
+  if(type==='trial') out.push('<span class="use-chip trial"><span class="uc-l">체험 회원</span><span class="uc-v">'+(st.trial?'<b>'+st.trial+'</b>회 기록':'기록 없음')+'</span></span>');
+  else if(type==='lesson') out.push(chip('pro', '레슨', st.pro+st.trainer, member.golfLessonCount, lessonExp));
+  else { out.push(chip('pro', '레슨', st.pro, member.golfLessonCount, lessonExp)); out.push(chip('trainer', 'PT', st.trainer, member.golfPTCount, ptExp)); }
+  if(type!=='trial' && st.trial) out.push('<span class="use-chip trial"><span class="uc-l">체험</span><span class="uc-v"><b>'+st.trial+'</b>회</span><span class="uc-x">횟수 차감 없음</span></span>');
+  if(st.analysis) out.push('<span class="use-chip analysis"><span class="uc-l">70분 분석</span><span class="uc-v"><b>'+st.analysis+'</b>회</span></span>');
+  return out.join('');
+}
+// 70분 분석 회차 진행 — 1회차·중간·마지막 중 어느 것이 기록됐는지 (분석 일지가 있는 회원만)
+function analysisStripHtml(sess){
+  var list = (sess||[]).filter(function(s){ return sessionKind(s)==='analysis'; });
+  if(!list.length) return '';
+  var cells = ANALYSIS_STAGES.map(function(g){
+    var hit = list.filter(function(s){ return sessionStage(s)===g.key; }).sort(sessionCompare)[0];
+    return '<div class="as-step'+(hit?' done':'')+'"><span class="as-name">'+g.label+'</span><span class="as-date">'+(hit?esc(String(hit.date||'').slice(5).replace('-','.'))+' 기록':'미기록')+'</span></div>';
+  }).join('');
+  return '<div class="analysis-strip"><div class="as-title">70분 분석 회차</div><div class="as-steps">'+cells+'</div></div>';
+}
+// 일지 창의 '수업 종류' — 정규 수업 · 체험 · 70분 분석(회차 선택). 고르는 즉시 카드 배지·집계·대시보드에 반영된다
+function sessionKindPickerHtml(){
+  var ns = S.newSession||{};
+  var cur = (ns.kind===undefined) ? defaultSessionKind(S.selectedMember) : sessionKind(ns);
+  var html = '<div class="form-group"><label class="form-label">수업 종류</label><div class="radio-group kind-group">'
+    + SESSION_KINDS.map(function(k){ return '<div class="radio-opt'+(cur===k.key?' sel-kind-'+(k.key||'regular'):'')+'" onclick="updateNS(\'kind\',\''+k.key+'\')">'+k.label+'</div>'; }).join('')
+    + '</div>';
+  if(cur==='trial') html += '<div class="form-hint hint-trial">체험은 구매 횟수(레슨·PT)에서 차감하지 않고 따로 셉니다.</div>';
+  if(cur==='analysis'){
+    var stg = sessionStage({kind:'analysis', stage:ns.stage});
+    html += '<label class="form-label form-label-sub">분석 회차</label><div class="radio-group kind-group">'
+      + ANALYSIS_STAGES.map(function(g){ return '<div class="radio-opt'+(stg===g.key?' sel-kind-analysis':'')+'" onclick="updateNS(\'stage\',\''+g.key+'\')">'+g.label+'</div>'; }).join('')
+      + '</div><div class="form-hint hint-analysis">70분 분석도 구매 횟수 1회로 셉니다. 회차를 골라야 저장됩니다.</div>';
+  }
+  return html + '</div>';
+}
+
 // ============ 이벤트 핸들러 ============
 function selectMember(id){
   var ml=document.querySelector('.member-list'); var mtop=ml?ml.scrollTop:0;
   try{ if(typeof _coMarkSeen==='function') _coMarkSeen(id); }catch(e){}   // 회원을 열면 담당자 알림 확인(점 제거)
-  S.selectedMember=id; S.filterAuthor='all'; S.sidebarOpen=false; S.showLiveSession=false;
+  S.selectedMember=id; S.filterAuthor='all'; S.filterKind='all'; S.sidebarOpen=false; S.showLiveSession=false;
   S._memberSwitch=true; render(); S._memberSwitch=false;
   var ml2=document.querySelector('.member-list'); if(ml2) ml2.scrollTop=mtop; // 목록 스크롤 유지
   var c=document.querySelector('.content'); if(c) c.scrollTop=0;             // 본문은 위에서 시작
@@ -499,7 +563,8 @@ function selectMember(id){
 function toggleAssess(){S.assessOpen=!S.assessOpen; render();}
 function toggleWarningBanner(){S.warningBannerCollapsed=!S.warningBannerCollapsed; render();}
 function setFilter(f){S.filterAuthor=f; render();}
-function openAddSession(){S.newSession={date:today(),time:nowHalfHour(),author:S.currentUser||'',content:'',media:[],mediaUrls:['','']}; S.showAddSession=true; render();}
+function setKindFilter(k){S.filterKind=k; render();}
+function openAddSession(){S.newSession={date:today(),time:nowHalfHour(),author:S.currentUser||'',content:'',media:[],mediaUrls:['',''],kind:defaultSessionKind(S.selectedMember)}; try{ if(typeof measLogPrefill==='function') measLogPrefill(); }catch(e){} S.showAddSession=true; render();}
 
 // ============ 운동 빠른추가 픽커 ============
 function openExercisePicker(){S.exercisePicker={open:true,query:'',category:'all',selected:[]};render();setTimeout(function(){var inp=document.querySelector('.ex-picker-search input');if(inp) inp.focus();},50);}

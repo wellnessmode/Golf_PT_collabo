@@ -245,6 +245,7 @@ function buildPerfData(memberId){
   });
   // 라이브 세션에서 저장된 트랙맨 샷 (데모/가짜 mock 제외 — 실측만)
   var memberShots=(S.shotEvents||[]).filter(function(s){return s.memberId===memberId && s.source!=='mock';});
+  try{ if(typeof measReportFilter==='function') memberShots=measReportFilter(memberId, memberShots); }catch(e){}   // 측정한 날은 연습구를 뺀 '표준을 낸 샷'만 (v10.12)
   if(memberShots.length){
     // 날짜는 연도까지(_d) 비교 — 'MM-DD' 만 보면 해가 바뀐 뒤 1월이 앞에 오고, 다른 해 같은 날 일지가 그날 샷을 가렸다 (v10.00)
     var existDates={}; golf.forEach(function(g){existDates[g._d||g.date]=true;});
@@ -569,6 +570,8 @@ function _confirmPendingExcluded(mid, what){
 }
 function _buildReportContent(mid, m, data){
   var shots=data.shots||[];
+  try{ if(typeof measReportFilter==='function') shots=measReportFilter(mid, shots); }catch(e){}   // 측정한 날은 연습구를 뺀 '표준을 낸 샷'만 싣는다 (v10.12)
+  try{ if(typeof mvReportShots==='function') shots=mvReportShots(mid, shots); }catch(e){}   // 측정 선별에서 빠진 샷의 영상은 싣지 않는다 (v10.09)
   // 트랙맨 요약 (기존 발송 리포트와 같은 스키마 + 앵글·비포/애프터 확장)
   var trackman=null;
   try{
@@ -633,6 +636,9 @@ function _buildReportContent(mid, m, data){
         best:best?{ts:best.ts,club:best.data.club,carry:best.data.carry,ballSpeed:best.data.ballSpeed,smash:best.data.smash,metric:_isMetricShot(best.data)}:null,
         trend:trend, trendClub:trendSrc.length?(_clubKo(trendSrc[trendSrc.length-1].club)||''):'',
         videos:vids, beforeAfter:beforeAfter, baDates:baDates, byClub:byClub, measuredBy:APP_BRAND.measuredBy};
+      try{ var lad=(typeof measLadderForReport==='function') ? measLadderForReport(mid) : null; if(lad) trackman.ladder=lad; }catch(e){ console.warn('[share] ladder skip:', e); }   // 거리 3단계 (v10.08)
+      // [트랙맨 측정] 칸 (v10.12) — 10구 평균·표준편차 · 늘어나는 거리 · 가장 잘 맞은 샷의 영상. 리포트 페이지는 이 칸이 있으면 위의 거리 3단계 칸을 따로 그리지 않는다
+      try{ var ms=(typeof measReportData==='function') ? measReportData(mid, shots) : null; if(ms) trackman.meas=ms; }catch(e){ console.warn('[share] meas skip:', e); }
     }
   }catch(e){ console.warn('[share] trackman build skip:', e); }
   // 레슨 일지 — 고객에게 보이는 내용만 (녹음 원문 제외), 최근 40개 (페이지가 골프/PT 로 나눠 보여줌)
@@ -1098,6 +1104,9 @@ function renderPerformance(){
     +'</div>'
   +'</div>';
 
+  // ===== 트랙맨 측정 (v10.12) — 회원 리포트의 [트랙맨 측정] 칸과 같은 내용 =====
+  if(!S.perfDemo && typeof measPerfHtml==='function'){ try{ var _mh=measPerfHtml(m.id, data.shots||[], '··'); if(_mh){ html+=_mh.replace('<i>··</i>', '<i>'+_sn()+'</i>'); } }catch(e){} }
+
   // ===== 현재 상태 KPI — 베스트 샷 기준 (평균 아님, 실측 개별값) =====
   if(data.shots&&data.shots.length){
     // 가장 긴 캐리 샷 = 베스트
@@ -1288,7 +1297,9 @@ function renderPerformance(){
     var _vk=function(s){ var d=(s&&s.data)||{}; return d.videoDL||d.videoMp4R2Key||d.videoClub||s.videoR2Key||null; };
     var _cap=function(s){ var d=(s&&s.data)||{}; var met=_isMetricShot(d); var c=d.carry!=null?_fmtNum(pfDistFrom(d.carry,met))+' '+pfDistU():''; return (_clubKo(d.club)||'샷')+' · '+localDay(s.ts).slice(5,10)+(c?' · '+c:''); };
     // 각 샷의 앵글별 키 — 비교 재생기에서 측면/정면/클럽 전환용
-    var _ang=function(s){ var d=(s&&s.data)||{}; var dl=d.videoDL||d.videoMp4R2Key||s.videoR2Key||null; if(dl&&(dl===d.videoClub||dl===d.videoFO)) dl=null; return {dl:dl, fo:d.videoFO||null, club:d.videoClub||null}; };
+    // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 보여 줄 때만 칸을 바로잡는다(저장 자료·발행 리포트는 그대로)
+    var _ang=function(s){ var d=(s&&s.data)||{}; var dl=d.videoDL||d.videoMp4R2Key||s.videoR2Key||null; if(dl&&(dl===d.videoClub||dl===d.videoFO)) dl=null; var a={dl:dl, fo:d.videoFO||null, club:d.videoClub||null};
+      if(typeof fixShotAngles==='function'){ try{ a=fixShotAngles(a, s&&s.ts, s&&s.bayId, !!d.videoDL); }catch(e){} } return a; };
     var bKey=_vk(ba.before), aKey=_vk(ba.after);
     var bVid=!!bKey, aVid=!!aKey;
     S._cmpBA = { b:Object.assign(_ang(ba.before),{cap:_cap(ba.before)}), a:Object.assign(_ang(ba.after),{cap:_cap(ba.after)}) };
@@ -1310,7 +1321,7 @@ function renderPerformance(){
 
   // ===== 체형 기능 평가 추이 (측정 샷 없어도 표시) =====
   if(data.assess && data.assess.length){
-    html+='<div class="pv-sec"><div class="pv-sec-h"><div class="pv-sec-t"><i>'+_sn()+'</i>체형 기능 평가</div><div class="pv-sec-x">'+(data.assess.length>1?data.assess.length+'회 기록':'현재')+'</div></div>';
+    html+='<div class="pv-sec"><div class="pv-sec-h"><div class="pv-sec-t"><i>'+_sn()+'</i>'+NFPT_NAME+' 체형 기능 평가</div><div class="pv-sec-x">'+(data.assess.length>1?data.assess.length+'회 기록':'현재')+'</div></div>';
     if(data.assess.length>=2){
       html+='<div class="pv-chart">'+svgLine(data.assess.map(function(a){return a.score;}), data.assess.map(function(a){return a.date;}), {w:560,h:150,color:'#3868d6',unit:'점'})+'</div>';
       var _af=data.assess[0].score, _al=data.assess[data.assess.length-1].score;
@@ -1404,8 +1415,11 @@ function renderPerformance(){
     var views=[];
     var dlK = dm.videoDL || dm.videoMp4R2Key || sm.videoR2Key || null;
     // 대표 영상이 클럽/정면과 같은 파일이면 "측면" 탭으로 중복 표시하지 않음
-    if(dlK && dlK!==dm.videoClub && dlK!==dm.videoFO) views.push({label:'측면', key:dlK});
-    if(dm.videoFO) views.push({label:'정면', key:dm.videoFO});
+    var _av = { dl:(dlK && dlK!==dm.videoClub && dlK!==dm.videoFO) ? dlK : null, fo:dm.videoFO||null };
+    // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 보여 줄 때만 칸을 바로잡는다(저장 자료는 그대로)
+    if(typeof fixShotAngles==='function'){ try{ _av=fixShotAngles(_av, sm.ts, sm.bayId, !!dm.videoDL); }catch(e){} }
+    if(_av.dl) views.push({label:'측면', key:_av.dl});
+    if(_av.fo) views.push({label:'정면', key:_av.fo});
     if(dm.videoClub) views.push({label:'클럽', key:dm.videoClub});
     var curV = Math.min(S.perfShotView||0, Math.max(0,views.length-1));
     var vidUrl='', isMkvOnly=false;

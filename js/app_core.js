@@ -6,24 +6,64 @@
 //  - 비어 있거나 네트워크 실패 시: localStorage 기반 로컬 모드 (file:// 로도 동작)
 
 // ============ 상수 ============
+// 체형 기능 평가 = NFPT (Nationalgym Functional & Posture Test). 항목 설명(cp)은 2026-12-29 에 정한 방법대로 (v10.15)
+const NFPT_NAME = 'NFPT';
+const NFPT_FULL = 'Nationalgym Functional & Posture Test';
 const ASSESSMENT_ITEMS = [
   {key:'static_posture',name:'Static Posture Assessment',cp:'Anterior / L-Lateral / Posterior / R-Lateral'},
   {key:'overhead_squat',name:'Overhead Squat',cp:'Ankle Inversion / Pelvic Rotation'},
   {key:'pelvic_tilt',name:'Pelvic Tilt',cp:'Anterior / Posterior Tilt'},
   {key:'pelvic_rotation',name:'Pelvic Rotation',cp:'Lt. / Rt.'},
   {key:'thoracic_rotation',name:'Thoracic Rotation',cp:'Lt. / Rt.'},
-  {key:'slr_test',name:'SLR Test',cp:'Lt. / Rt. O.A / Shortness'},
+  {key:'slr_test',name:'SLR Test',cp:'햄스트링 검사 · 무릎을 편 채 한 다리씩 올려 Lt. / Rt. 비교'},
   {key:'90_90_standing',name:'90/90 Test - Standing',cp:'Lt. / Rt.'},
   {key:'90_90_address',name:'90/90 Test - Address',cp:'Lt. / Rt.'},
-  {key:'patrick_test',name:'Patrick Test',cp:'Ant. / Post.'},
+  {key:'patrick_test',name:'Patrick Test',cp:'불편한 곳 Ant.(앞) / Post.(뒤) · 더 타이트한 쪽 표시'},
   {key:'hip_extension',name:'Hip Extension Test',cp:'Ant. Tilt / Post. Tilt'},
   {key:'ql_palpation',name:'Q.L Palpation',cp:'Lt. / Rt.'},
-  {key:'one_leg_bridge',name:'One Leg Bridge',cp:'Under 10s / 30s / Over 60s'},
+  {key:'one_leg_bridge',name:'One Leg Bridge',cp:'든 다리를 편 자세 · 수평이 무너질 때까지 · Lt. / Rt. 초 (최대 60초)'},
   {key:'neck_palpation',name:'Neck Palpation',cp:'Cervical Curve / S.C.M / Scalene / U.Trap (Lt./Rt.)'},
-  {key:'calf_palpation',name:'Calf Palpation',cp:'Bump / Achilles / Calf Palpation (Lt./Rt.)'}
+  {key:'calf_palpation',name:'Calf Palpation',cp:'Achilles / Calf Palpation (Lt./Rt.) · 20초 안에'}
 ];
 
 const RESULT_OPTIONS = ['미검사','정상','경미한 제한','주의 필요','제한'];
+// 평가 항목의 추가 입력 (v10.15) — One Leg Bridge 좌·우 버틴 초, Patrick 좌·우 불편한 곳과 더 타이트한 쪽.
+// 값은 그 항목의 특이사항(note) 앞머리에 글로 담는다 — DB 칸을 새로 만들지 않고, 특이사항을 보여 주는 곳(인수인계 요약 등)에 그대로 읽힌다.
+//  one_leg_bridge: '좌 35초 · 우 28초 | 메모'      patrick_test: '좌 앞쪽 · 우 뒤쪽 · 왼쪽이 더 타이트 | 메모'
+// 앞머리가 이 모양이 아니면(예전에 적은 특이사항) 전부 메모로 본다.
+const ASSESS_X_SPOT = ['앞쪽','뒤쪽','불편 없음'];
+const ASSESS_X_TIGHT = ['왼쪽이 더 타이트','오른쪽이 더 타이트','좌우 비슷'];
+function assessXKind(key){ return key==='one_leg_bridge' ? 'sec' : (key==='patrick_test' ? 'spot' : ''); }
+function assessXParse(key, note){
+  note=String(note==null?'':note);
+  var k=assessXKind(key), d=function(x){ return (x==null || x==='-') ? '' : x; }, m;
+  if(k==='sec'){
+    m=note.match(/^좌 (\d{1,2}|-)초 · 우 (\d{1,2}|-)초(?: \| ([\s\S]*))?$/);
+    return m ? {l:d(m[1]), r:d(m[2]), memo:m[3]||''} : {l:'', r:'', memo:note};
+  }
+  if(k==='spot'){
+    m=note.match(/^좌 (앞쪽|뒤쪽|불편 없음|-) · 우 (앞쪽|뒤쪽|불편 없음|-) · (왼쪽이 더 타이트|오른쪽이 더 타이트|좌우 비슷|-)(?: \| ([\s\S]*))?$/);
+    return m ? {l:d(m[1]), r:d(m[2]), tight:d(m[3]), memo:m[4]||''} : {l:'', r:'', tight:'', memo:note};
+  }
+  return {memo:note};
+}
+function assessXSec(v){   // 0~60 의 정수(초). 비었거나 숫자가 아니면 ''
+  v=String(v==null?'':v).trim(); if(v==='') return '';
+  var n=Math.round(parseFloat(v)); if(!isFinite(n)) return '';
+  return String(Math.max(0, Math.min(60, n)));
+}
+function assessXCompose(key, o){
+  o=o||{};
+  var k=assessXKind(key), memo=String(o.memo==null?'':o.memo).trim(), head='', e=function(x){ return x ? x : '-'; };
+  if(k==='sec'){
+    var l=assessXSec(o.l), r=assessXSec(o.r);
+    if(l!=='' || r!=='') head='좌 '+e(l)+'초 · 우 '+e(r)+'초';
+  } else if(k==='spot'){
+    var sl=ASSESS_X_SPOT.indexOf(o.l)!==-1 ? o.l : '', sr=ASSESS_X_SPOT.indexOf(o.r)!==-1 ? o.r : '', st=ASSESS_X_TIGHT.indexOf(o.tight)!==-1 ? o.tight : '';
+    if(sl || sr || st) head='좌 '+e(sl)+' · 우 '+e(sr)+' · '+e(st);
+  }
+  return head ? (memo ? head+' | '+memo : head) : memo;
+}
 const AVATAR_COLORS = ['av-green','av-blue','av-amber','av-coral'];
 const BAY_COLORS = ['bay-blue','bay-amber','bay-green'];
 
@@ -245,6 +285,7 @@ function _authNeedLogin(){
     try{ sessionStorage.removeItem('golf_pt_auth'); }catch(e){} try{ window.__authed=false; }catch(e){}
     try{ if(typeof stopLivePolling==='function') stopLivePolling(); }catch(e){}
     S.pendingRole={role:role, user:user}; S.showPwModal=true; S.pwError=true; S.pwMsg='보안을 위해 비밀번호로 다시 로그인해 주세요'; S.pwInput='';
+    try{ S.trustDevice=accountTrusted(pwKeyOf(role,user)); }catch(e){ S.trustDevice=false; }   // 자동 로그인 체크는 이 계정의 저장값대로
   }
   try{ render(); }catch(e){}
 }
@@ -343,9 +384,36 @@ async function pwClaimAfterLogin(role,user){
 }
 
 const APP_VERSION = {
-  version:'v10.00',
-  date:'2026-11-21',
+  version:'v10.15',
+  date:'2026-12-29',
   changes:[
+    '클럽별 테스트 버튼 — 수업 센터 타석 카드의 [📏 측정 시작]을 [아이언 테스트 시작] · [드라이버 테스트 시작]으로 나눔. 누르고 → 치고 → 다 되면 [아이언 테스트 종료], 그다음 [드라이버 테스트 시작] → [드라이버 테스트 종료]. 누를 때 묻는 창은 없앰(누르기 전에 친 샷은 테스트 중 화면의 [이 샷도 넣기]로). 테스트 중에는 받은 구 수(7 / 10구)가 크게 보이고, 버튼 위에 타석 · 회원 이름이 크게 나옴.',
+    '늘어나는 거리 · 측정 수치 글씨 키움 — 회원 리포트와 성과 리포트 화면의 [트랙맨 측정] 칸에서 볼스피드 · 캐리 · 좌우 탄착 폭을 한 줄에 하나씩 큰 글씨로(항목 이름 · 단위 · ± 포함), 늘어나는 거리(정타가 평균이 되면 · 헤드 속도가 1 m/s 오르면)는 가장 크게. 테스트를 종료하면 타석 카드에도 바로 나옴.',
+    'NFPT 체형 기능 평가 — 평가 칸 이름에 NFPT(Nationalgym Functional & Posture Test) 표시. SLR은 햄스트링 검사 설명으로, Calf Palpation에서 Bump를 빼고, One Leg Bridge는 좌 · 우 버틴 초(최대 60초)를 적고, Patrick은 좌 · 우 불편한 곳(앞 · 뒤)과 더 타이트한 쪽을 고름.',
+    '체험 회원 리포트 — 체험 회원에게도 전과 같이 리포트를 공유함. v10.13에서 막았던 체험 회원의 [리포트 공유] · [검토 완료]와 검토 대기 표시를 되돌림.',
+    '트랙맨 측정 칸 고침 — 같은 날 클럽을 따로 재거나 다시 재도 그날 친 클럽이 모두 보임(회원 화면 요약 · 비포 → 애프터 비교 · 일지 [트랙맨] 줄 · 회원 리포트). 같은 날 같은 클럽을 다시 쟀으면 10구를 채운 가장 나중 기록을 쓰고, 안 쓰는 기록에는 "같은 날 다시 측정함"으로 표시. 측정 횟수와 비포 · 애프터는 날짜 기준.',
+    '[📏 측정 시작] 안내 — 버튼에 "치기 전에 먼저 누르세요"를 표시. 치고 나서 눌렀으면 이번 수업에서 이미 친 샷(최근 20분)을 측정에 넣을지 물어봄. 측정 중에도 타석 카드에 클럽별 볼스피드 · 캐리 평균 ± 표준편차와 좌우 탄착 폭이 바로 보이고, [측정 마침] 뒤에도 카드에 남음.',
+    '수업 센터 샷 목록 순서 — [최근 저장된 샷] · [방금 친 샷]이 최신 순으로 나오게 고침. 앱을 막 열었을 때나 샷이 한꺼번에 들어왔을 때 오래된 샷(다른 회원의 샷 포함)이 위에 보이던 문제.',
+    '회원 리포트 [트랙맨 측정] 칸 — 리포트 맨 위에 최근 측정의 클럽별 볼스피드 · 캐리(10구 평균 ± 표준편차) · 좌우 탄착 폭, 늘어나는 거리(정타가 평균이 되면 · 헤드 속도가 1 m/s 오르면), 가장 잘 맞은 샷의 영상, 표준을 낸 샷 목록이 자동으로 들어감. 가장 잘 맞은 샷 = 영상이 있는 샷 중 볼스피드가 가장 높은 샷. 헤드 속도 줄은 그날 친 공으로 계산하고, 조건이 안 되면 잘 맞은 5구의 볼스피드와 캐리로 어림한 값(리포트에 어림값이라고 표시). 앱의 성과 리포트 화면에도 같은 칸이 보임.',
+    '회원 리포트에는 표준을 낸 샷만 — [📏 측정 시작]으로 잰 날은 연습구 · 계산에서 뺀 샷 · 다시 재서 안 쓰는 기록의 샷을 리포트(클럽별 기록 · 평균 · 영상)에 싣지 않음. 측정 기록을 만들거나 고치면 링크를 보낸 회원의 리포트가 "검토 대기"로 바뀌고, [검토 완료]를 누르면 회원 링크에 반영됨. 측정 칸에 회원에게 보여 줄 수치 3가지(볼스피드 · 캐리 · 좌우 탄착 폭)와 목표(잘 맞은 5구와 평균의 차이 줄이기), 페이스앵글 = 출발 방향 · 클럽패스 = 휘는 방향 안내를 넣음.',
+    '자세 자동 판별(시험) — 자세 분석이 돌지 않는 기기에서는 이유를 알림(예: 브라우저의 그래픽 가속 WebGL2 가 꺼져 있음). 전에는 "자세가 잡힌 장면이 너무 적습니다"로만 나왔음. 시험 화면(swing_test.html)에도 오류 내용과 처리 방식을 표시.',
+    '자세 자동 판별(시험) — 측정의 보관 영상 1~3순위를 이 기기 안에서 분석해 TPI 스윙 특성 11가지를 수치와 함께 "의심"으로 표시. 측면 영상: 로스 오브 포스처 · 플랫 숄더 플레인 · 얼리 익스텐션 · 오버 더 톱. 정면 영상: 스웨이 · 슬라이드 · 레이트 버클 · 리버스 스파인 앵글 · 포워드 런지 · 행잉 백 · 치킨 윙. TPI 목록 밖 참고 2가지(몸통·골반 회전 제한 · 오버스윙)도 같이 나옴. TPI 16가지 중 S-포스처 · C-포스처 · 캐스팅 · 스쿠핑 · 플라잉 엘보는 재지 않음(척추 모양·클럽을 인식하지 못함). 의심 항목만 표로 보이고 [전체 항목 · 샷별 · 기준 보기]로 다 펼침.',
+    '자세 자동 판별은 회원 화면 [트랙맨 측정] 칸의 기록에 나오고, 샷 영상 보기 창의 [자세 분석 (시험)]으로 아무 저장 샷이나 돌려 볼 수 있음. 영상은 기기 밖으로 나가지 않음(처음 한 번 분석 프로그램 약 23MB 내려받음). 항목 이름과 뜻은 TPI 를 따르지만 재는 방법과 판정 기준은 이 앱의 임시값이라 영상으로 확인이 필요함.',
+    '측정 영상 자동 선별 — [📏 측정 시작]으로 잰 샷은 영상을 고르지 않아도 됨. 클럽마다 볼스피드 상위 5구(잘 맞은 5구)의 영상만 자동으로 보관하고, 같은 측정의 나머지 영상은 3일 뒤 자동으로 지움(수치는 측정 기록에 그대로 남음). 영상은 수치보다 늦게 올라오므로 측정 20분 뒤 영상이 붙은 샷으로 한 번 더 확인해 확정. 회원 화면 [트랙맨 측정] 칸의 기록마다 [보관 영상] 줄에서 바로 재생, [보관 영상 바꾸기]로 다른 샷을 직접 고를 수 있음.',
+    '측정 영상 비포 → 애프터 — 측정 기록이 둘 이상이면 [▶ 영상 나란히 보기]로 첫 측정과 최근 측정의 1순위 보관 영상을 나란히 재생. 고객 리포트에는 보관 영상만 실림.',
+    '회원 리포트 [비거리 3단계] — 최근 트랙맨 측정(클럽마다 10구)으로 클럽별 "지금 평균 캐리 → 정타가 평균이 되면(그날 잘 맞은 5구가 실제로 간 거리) → 헤드 속도가 1 m/s 오를 때마다 늘어나는 캐리(그날 공으로 계산)"와 좌우 20m 안에 떨어진 공 수를 보여 줌. 헤드 속도 줄은 샷이 충분하고(6구 이상·클럽스피드 3구 이상) 볼스피드와 캐리가 거의 한 줄로 움직였을 때만, 그날 친 볼스피드 범위 안에서만 나옴. 측정 기록이 없는 회원은 이 칸이 안 나옴.',
+    '트랙맨 측정 칸 정리 — 스매시팩터 · 어택앵글을 측정 칸의 표와 비포 → 애프터 비교에서 뺌(표준 지표에서 제외). 남는 항목은 볼스피드 · 상위 5구 · 캐리 · 좌우 탄착 폭 · 클럽스피드 · 페이스앵글 · 클럽패스 · 페이스 투 패스. 이미 만든 측정 기록과 저장된 샷은 그대로이고, 샷 상세 화면의 스매시 · 어택 앵글 표시는 바뀌지 않음.',
+    '트랙맨 측정 — 수업 센터 타석 카드에 [📏 측정 시작]. 누른 뒤 친 샷은 타석 모드(선별 저장 · 자동 저장)와 상관없이 전부 저장되고, [측정 마침](또는 수업 종료)을 누르면 클럽마다 마지막 10구의 평균·표준편차가 회원 화면 [트랙맨 측정] 칸에 자동으로 계산됨. 앞에 친 연습구는 자동으로 빠지고, [스윙별 보기]에서 샷을 눌러 넣고 뺄 수 있음. 회원에게 보여 줄 수치(볼스피드 · 상위 5구 · 캐리 · 좌우 탄착 폭)와 트레이너 참고 수치(클럽스피드 · 페이스앵글 · 클럽패스 · 페이스 투 패스)를 나눠 보여 줌. 프로·트레이너·관리자만 보이고 인포데스크 화면에는 안 나옴.',
+    '측정 비포 → 애프터 자동 비교 — 측정 기록이 둘 이상이면 첫 측정과 최근 측정을 자동으로 비교(샷마다 비포·애프터를 누를 필요 없음). 초록 = 좋아진 쪽, 빨강 = 반대, 회색 = 그날 표준편차보다 작은 차이.',
+    '측정값 일지 자동 기입 — 측정한 날의 일지 [트랙맨] 줄에 클럽별 볼스피드·캐리 평균±표준편차와 좌우 탄착 폭이 자동으로 들어감(이미 쓰던 일지에는 [레슨 내용에 넣기] 버튼). 트랙맨 샷의 베스트 캐리 단위 표기를 yd → m 로 바로잡음.',
+    '측면·정면 영상 바로잡기 — 3번룸에서 10월 19일 이후 찍은 스윙 영상이 [측면]·[정면] 칸에 서로 바뀌어 보이던 것을 바로잡음(트랙맨 프로그램에서 두 아이폰의 자리 지정이 반대로 돼 있었음). 저장된 영상은 그대로 두고, 앱의 영상 보기·비교 재생과 회원 리포트에서 보여 줄 때 칸만 바꿔 보여 줌. 1번타석은 정상이라 그대로.',
+    '자동 로그인을 계정별로 — 생체 인증이 없는 기기(PC·구형 아이패드)의 [이 기기에서 자동 로그인]이 비밀번호로 들어오며 체크한 그 계정에만 적용됨. 같은 기기에서 다른 계정(관리자 포함)을 누르면 비밀번호를 물음. 이미 자동 로그인을 켜 둔 기기는 업데이트 뒤 계정마다 비밀번호를 한 번 넣고 다시 체크해야 함. 로그아웃하면 그 계정의 자동 로그인만 풀림.',
+    '인바디 기록 — 회원 화면에 [인바디] 칸. 측정일·분석 회차와 체중·골격근량·체지방량·체지방률·BMI·기초대사량·내장지방레벨·인바디 점수를 넣으면 회차별 표와 첫 측정 → 최근 변화가 보임. 처음 넣을 때 회원의 기록 보관 동의를 한 번 체크. 프로·트레이너·관리자만 보이고 인포데스크 화면에는 안 나옴.',
+    '인바디 대기함 — 3호점 공용 PC 자동 업로드가 회원을 못 찾은 결과(번호 불일치·동의 기록 없음)를 왼쪽 메뉴 [📥 인바디 대기함]에서 회원을 골라 넣음.',
+    '체험 · 70분 분석 구분 — 일지를 쓸 때 [수업 종류]에서 정규 수업 · 체험 · 70분 분석(1회차 · 중간 · 마지막)을 고름. 일지 카드에 색 배지와 왼쪽 색 띠(주황=체험, 보라=70분 분석)로 표시되고, 세션 기록에서 종류별로 골라 볼 수 있음. 체험은 구매 횟수(레슨·PT)에서 빼고 따로 세고, 70분 분석은 1회로 셈',
+    '체험 회원 — 회원 등록·수정의 회원 유형에 [체험] 추가. 프로·트레이너 화면에 [체험] 탭이 생기고 새 일지는 자동으로 체험으로 시작. 정식 등록하면 유형만 PT + 골프 또는 골프로 바꾸면 됨(체험 기록은 그대로 남음)',
+    '대시보드 [체험 · 70분 분석] 카드 — 최근 30일 체험·70분 분석 건수, 등록 전 체험 회원, 최근 60일 기록을 한곳에서 확인하고 눌러서 바로 열기. 지도자별 기록과 최근 활동에도 체험·분석 표시',
+    '화면 가독성 — 작은 글씨를 키우고 보조 글자를 진하게. 회원 화면 위쪽의 이용 현황을 칸으로 정리(레슨·PT 사용/구매 횟수와 유효기간, 체험, 70분 분석), 70분 분석을 기록한 회원은 1회차 · 중간 · 마지막 진행 표시',
     '오전 9시 전에 저장한 일지가 전날 날짜로 저장되던 문제 수정 — 레슨 시간은 맞는데 날짜만 하루 전으로 들어가던 버그. 새 일지·간편 노트·수업 종료 후 일지 초안, 회원 등록일, 체형평가 날짜, 내려받는 파일 이름, 오늘·이번 달 통계, 대시보드 최근 7·30일이 모두 이 기기(한국) 날짜 기준. 오전 레슨의 트랙맨 샷 요약과 타석 카드의 오늘 샷 수도 그날 샷만 세고, 리포트의 샷 날짜·알림 시각·감사 로그 CSV 시간도 한국 시간으로 표시. 끄지 않아 다음 날 열린 수업 일지 초안은 그 수업 날짜·시간으로, 유효기간이 끝난 다음 날은 만료로',
     '수업 센터·녹음 안정화 — 다른 기기에서 시작한 레슨이 몇 초 안에 타석 카드에 뜨고, 느린 와이파이에서 방금 시작한 레슨이 사라지지 않게. 오전 9시 전에 시작한 레슨이 9시에 "어제 세션"으로 자동 종료되던 문제 수정, 녹음 중인 레슨은 자동 종료하지 않고 끝나면 일지 초안으로. 동의 기록이 있으면 🎙 녹음이 누르는 즉시 시작',
     '기록 보호 — 녹음 동의를 저장해도 인포데스크가 고친 유효기간·횟수·연락처가 되돌아가지 않게, 새로고침·다시 로그인할 때 아직 못 올린 회원·평가 수정이 사라지지 않게. 자동 정리는 다시 지우기 직전에 서버에서 다시 확인해 그 사이 저장·배정된 샷과 리포트 영상은 지우지 않음. 폰 와이파이가 끊기면 PC 신호를 빨간색 대신 "확인 안 됨"으로',
@@ -719,7 +787,7 @@ const BODY_SWING_MAP = {
   pelvic_tilt:'어드레스 척추각도 불안정 — S/C-Posture 위험',
   pelvic_rotation:'다운스윙 골반 회전 감소 — X-Factor 감소, 비거리 손실',
   thoracic_rotation:'백스윙 상체 회전 부족 — 팔로만 올리는 동작 유발',
-  slr_test:'팔로스루 시 하체 안정성 저하 — 체중이동 불완전',
+  slr_test:'햄스트링 유연성 제한 — 무릎을 편 채 올린 다리가 낮거나 좌우가 다름',
   '90_90_standing':'백스윙 탑 포지션 제한 — 어깨 회전 범위 감소',
   '90_90_address':'어드레스 어깨 가동성 부족 — 플라잉 엘보 연관',
   patrick_test:'다운스윙 골반 회전 제한 — 스웨이/슬라이드 발생 가능',
@@ -919,8 +987,11 @@ const members=(mRes.data||[]).map(r=>{var extra=r.data||{};return Object.assign(
 const sessions={};(sRes.data||[]).forEach(r=>{if(!sessions[r.member_id]) sessions[r.member_id]=[];
 // 레슨 시간: time 컬럼(있으면 우선) → media JSON 에 백업된 _meta 항목에서 복원.
 // (_meta 는 화면에 첨부파일로 안 보이게 media 목록에서 걸러낸다)
-var _mArr=Array.isArray(r.media)?r.media:(r.media?r.media:[]);var _tMeta='';_mArr=_mArr.filter(function(m){if(m&&m.type==='_meta'){if(m.time)_tMeta=m.time;return false;}return true;});
-sessions[r.member_id].push({id:r.id,date:r.date,time:r.time||_tMeta||undefined,author:r.author,content:r.content||'',supplement:'',media:_mArr});});return {members,assessments,sessions};}catch(e){console.warn('[cloud] loadAll fail:',e);return null;}},
+// 일지 종류(체험·70분 분석)와 분석 회차도 같은 _meta 항목에 담겨 온다 (v10.01) — DB 칸을 늘리지 않는다
+var _mArr=Array.isArray(r.media)?r.media:(r.media?r.media:[]);var _tMeta='',_kMeta='',_sMeta='';_mArr=_mArr.filter(function(m){if(m&&m.type==='_meta'){if(m.time)_tMeta=m.time;if(m.kind)_kMeta=m.kind;if(m.stage)_sMeta=m.stage;return false;}return true;});
+var _row={id:r.id,date:r.date,time:r.time||_tMeta||undefined,author:r.author,content:r.content||'',supplement:'',media:_mArr};
+if(_kMeta==='trial'||_kMeta==='analysis'){_row.kind=_kMeta;if(_kMeta==='analysis'&&(_sMeta==='first'||_sMeta==='mid'||_sMeta==='last'))_row.stage=_sMeta;}
+sessions[r.member_id].push(_row);});return {members,assessments,sessions};}catch(e){console.warn('[cloud] loadAll fail:',e);return null;}},
   // opts.clearReportDirty: 검토 완료·리포트 공유처럼 '검토 대기'를 일부러 지우는 호출. 그 외(회원 정보 수정 등)에는
   // 이 기기의 복사본이 낡았어도 다른 기기가 켜 둔 검토 대기 표시·회원 링크를 지우지 않도록 클라우드 값을 유지한다.
   async upsertMember(m, opts){if(!this.enabled) return false;
@@ -960,7 +1031,9 @@ sessions[r.member_id].push({id:r.id,date:r.date,time:r.time||_tMeta||undefined,a
     // 레슨 시간을 media JSON 에도 백업 — sessions.time 컬럼이 없는 DB(마이그레이션 전)는
     // 아래 폴백이 time 만 빼고 재전송해 시간이 조용히 유실됐다("저장해도 사라짐"의 원인).
     // media 컬럼은 확실히 존재하므로 여기 실으면 어느 DB에서든 시간이 보존된다.
-    if(s.time) mediaMeta.push({type:'_meta', time:s.time});
+    // 레슨 시간 + 일지 종류(체험·70분 분석)·분석 회차 (v10.01)
+    var _kind=sessionKind(s), _stage=sessionStage(s);
+    if(s.time||_kind){ var _meta={type:'_meta'}; if(s.time) _meta.time=s.time; if(_kind) _meta.kind=_kind; if(_stage) _meta.stage=_stage; mediaMeta.push(_meta); }
     var row={id:s.id,member_id:memberId,date:s.date,author:s.author,content:s.content||'',media:mediaMeta};
     // 🛡 녹음 원문(supplement)은 이 기기가 실제로 들고 있을 때만 보낸다 (v9.98).
     // 프로·트레이너 기기(그리고 앱을 새로 켠 직후의 관리자 기기)는 원문 없이 일지를 받는데, 예전엔
@@ -1215,6 +1288,19 @@ function applyRemoteActive(remoteActive){
   try{ var _rb=(typeof _rec!=='undefined') ? _rec.bayId : null; if(_rb && prev[_rb] && !next[_rb]){ next[_rb]=prev[_rb]; next[_rb]._gone=1; } }catch(e){}
   S.activeSessions = next;
 }
+// 샷 목록 정렬 — 최신이 위 (v10.12)
+// 이 기기가 받은 시각(_rcvAt) 순이 먼저다(타석 PC 시계가 어긋나도 도착 순서 유지). 같은 때 받은 샷 — 앱을 막 열었을 때의 기존 샷 전부,
+// 한 번에 여러 개가 들어온 샷 — 은 샷 시각이 늦은 것이 위. 예전엔 이 경우 순서를 정하지 않아 오래된 샷이 위로 올라왔다
+// (앱을 연 직후 '최근 저장된 샷' 맨 위에 몇 주 전 샷 · 다른 회원 샷이 보이던 원인)
+function shotNewestFirst(a, b){
+  var ra=(a&&a._rcvAt)||0, rb=(b&&b._rcvAt)||0;
+  if(ra && rb && ra!==rb) return rb-ra;
+  var ta=Date.parse(a&&a.ts), tb=Date.parse(b&&b.ts);
+  if(isNaN(ta)) ta=Date.parse(a&&a.data&&a.data.measuredAt)||0;
+  if(isNaN(tb)) tb=Date.parse(b&&b.data&&b.data.measuredAt)||0;
+  if(ta!==tb) return tb-ta;
+  return String((b&&b.id)||'').localeCompare(String((a&&a.id)||''));
+}
 function reconcileAgentShots(){
   if(!S.shotEvents || !S.shotEvents.length) return;
   var changed = false;
@@ -1234,7 +1320,10 @@ function reconcileAgentShots(){
       var st = Date.parse(act.startedAt);
       if(!isNaN(mt) && !isNaN(st) && mt < st - 120000){ s._unassigned = true; return true; }
       // mode 가 없으면 베이 타입으로 판정 (레슨 전용 베이는 항상 선별저장)
-      if(bayMode(s.bayId, act)==='lesson'){
+      // 단, [📏 측정 시작]을 누른 뒤의 샷은 모드와 상관없이 전부 저장한다 (v10.06 — 측정 10구가 미배정으로 남아 지워지지 않게)
+      var _measWant = false;
+      try{ _measWant = (typeof measLiveWants==='function') && measLiveWants(act, s); }catch(e){ _measWant = false; }
+      if(bayMode(s.bayId, act)==='lesson' && !_measWant){
         s._pendingBay = s.bayId;
         return true;
       }
@@ -1259,12 +1348,7 @@ function pendingShotsForBay(bayId){
     var mt = Date.parse((s.data && s.data.measuredAt) || s.ts);
     if(!isNaN(mt) && !isNaN(st) && mt < st - 120000) return false;
     return true;
-  }).sort(function(a,b){
-    // 수신 시각 우선(없으면 ts) — 시계 어긋나도 도착 순서 유지
-    var ra = a._rcvAt||0, rb = b._rcvAt||0;
-    if(ra && rb) return rb-ra;
-    return String(b.ts||'').localeCompare(String(a.ts||''));
-  });
+  }).sort(shotNewestFirst);   // 수신 시각 우선(같거나 없으면 샷 시각) — 시계 어긋나도 도착 순서 유지 (v10.12 — 같은 때 받은 샷도 최신이 위)
 }
 
 // ============ 저장 워커 요청 공통 — 인증 헤더 (보안 S1) ============
@@ -1454,7 +1538,7 @@ let S = {
   members:[], assessments:{}, sessions:{}, deleteRequests:{},
   activityLog:[], auditLog:[], lastSeen:{},
   mediaUrls:{},
-  selectedMember:null, assessOpen:false, filterAuthor:'all',
+  selectedMember:null, assessOpen:false, filterAuthor:'all', filterKind:'all',
   showAddSession:false, showAddMember:false, showActivityLog:false,
   editSessionId:null, currentRole:null, currentUser:null,
   newSession:{date:today(), author:'', content:'', media:[], mediaUrls:['','']},
@@ -1596,9 +1680,10 @@ function readHash(){var h=location.hash.replace('#','');if(!h)return;var parts=h
 function setRole(role,user){var key=role==='infodesk'?'infodesk':(role==='admin'?'관리자':user);
   // DB 잠금 중인데 이 계정 토큰이 없음 → 생체·자동 로그인으로는 토큰을 못 받으니 비밀번호로만 (S1)
   var _pwOnly=_needPwForToken(key);
-  // 신뢰기기(생체 미지원 + '이 기기 자동 로그인' 허용) → 랜딩에서 역할 탭 즉시 입장(비번 생략)
-  if(!_pwOnly && !bio.available && deviceTrusted()){ activateRole(role,user); return; }
-  var pw=getPassword(key);if(pw||_pwOnly){S.pendingRole={role:role,user:user};S.showPwModal=true;S.pwError=false;S.pwInput='';S.bioError='';render();if(!_pwOnly) bioAutoTry();return;}activateRole(role,user);}
+  // 생체 미지원 기기에서 '자동 로그인'을 켠 그 계정만 → 랜딩에서 역할 탭 즉시 입장(비번 생략). 다른 계정은 아래에서 비밀번호를 묻는다
+  if(!_pwOnly && !bio.available && accountTrusted(key)){ activateRole(role,user); return; }
+  // 체크박스는 이 계정의 저장값으로 시작 — 다른 계정 창에서 체크해 둔 값이 넘어오지 않게
+  var pw=getPassword(key);if(pw||_pwOnly){S.pendingRole={role:role,user:user};S.trustDevice=accountTrusted(key);S.showPwModal=true;S.pwError=false;S.pwInput='';S.bioError='';render();if(!_pwOnly) bioAutoTry();return;}activateRole(role,user);}
 function activateRole(role,user){
   // 다른 사람의 토큰이 남아 있으면 버린다(그 사람 이름으로 저장 기록이 남지 않게). 비밀번호로 들어왔으면 방금 받은 내 토큰
   try{ var _tk=tokStore.raw(); if(_tk && _tk.u!==pwKeyOf(role,user)) tokStore.clear(); }catch(e){}
@@ -1702,9 +1787,16 @@ function toggleShotPause(){
   render();
 }
 
-// '이 기기 자동 로그인' (생체 미지원 기기용) — 켜져 있으면 다음 부팅 시 비번 없이 입장
-function deviceTrusted(){try{return localStorage.getItem('golf_pt_trust_device')==='1';}catch(e){return false;}}
-function setDeviceTrust(on){try{if(on)localStorage.setItem('golf_pt_trust_device','1');else localStorage.removeItem('golf_pt_trust_device');}catch(e){}}
+// '이 기기에서 자동 로그인' (생체 미지원 기기용) — 비밀번호로 들어오며 체크한 그 계정만, 다음부터 이 기기에서 비번 없이 입장
+//  예전엔 기기 전체에 값 하나(golf_pt_trust_device)라, 한 계정이 켜면 관리자를 포함한 모든 계정이 비번 없이 열렸다 (2026-12).
+//  이제 계정 키(pwKeyOf — 비밀번호·토큰과 같은 키)별로 저장한다: golf_pt_trust_accts = {계정키:1}
+//  예전 값은 어느 계정이 켰는지 알 수 없어 넘겨받지 않고 지운다 → 켜 두었던 기기는 계정마다 비밀번호 1회 + 다시 체크
+var TRUST_ACCTS_KEY='golf_pt_trust_accts';
+function _trustAccts(){try{var o=JSON.parse(localStorage.getItem(TRUST_ACCTS_KEY)||'{}');return (o&&typeof o==='object'&&!Array.isArray(o))?o:{};}catch(e){return {};}}
+function accountTrusted(key){if(!key)return false;var o=_trustAccts();return Object.prototype.hasOwnProperty.call(o,key)&&o[key]===1;}
+function setAccountTrust(key,on){if(!key)return;try{var o=_trustAccts(),n={};Object.keys(o).forEach(function(k){if(k!==key&&o[k]===1)n[k]=1;});if(on)n[key]=1;
+  if(Object.keys(n).length)localStorage.setItem(TRUST_ACCTS_KEY,JSON.stringify(n));else localStorage.removeItem(TRUST_ACCTS_KEY);}catch(e){}}
+try{localStorage.removeItem('golf_pt_trust_device');}catch(e){}
 async function submitPassword(){var p=S.pendingRole;if(!p||S.pwBusy===p)return;var key=pwKeyOf(p.role,p.user);var typed=S.pwInput||'';
   // 서버 확인(보통 1초 안, 최대 8초) — 다시 그리면 입력칸이 비므로 버튼 글자만 바꾼다. 진행 표시는 이 요청(p)에 묶어, 취소 뒤 새 시도를 막지 않게
   S.pwBusy=p;S.pwError=false;S.pwMsg='';try{var _b=document.querySelector('.pw-modal .btn.primary');if(_b){_b.disabled=true;_b.textContent='확인 중...';}}catch(e){}
@@ -1715,8 +1807,8 @@ async function submitPassword(){var p=S.pendingRole;if(!p||S.pwBusy===p)return;v
   // 초기 비밀번호·관리자 초기화로 들어옴 → 들어간 직후 새 비밀번호 정하기 창
   S._pwForce=res.mustChange?{key:key,current:typed}:null;
   {logAudit('auth','로그인',p.user||key,{role:p.role,method:(res.via==='server'?'password':'password-'+res.via)});
-  // 생체 미지원 기기에서 '자동 로그인' 체크 시 → 이 기기 신뢰 저장
-  if(!bio.available && S.trustDevice){ setDeviceTrust(true); }
+  // 생체 미지원 기기: '자동 로그인' 체크 여부를 방금 비밀번호가 확인된 이 계정에만 저장 (체크를 풀고 들어오면 이 계정만 해제)
+  if(!bio.available){ setAccountTrust(key, !!S.trustDevice); }
   // 생체 등록 모달: (1) 아직 등록 안 됨 (2) 등록은 돼 있는데 이번에 생체 인증이 실패함(등록 정보가 풀린 것)
   //  — 예전엔 (1)만 있어서, 폰 업데이트 등으로 등록이 풀리면 다시 등록할 길이 없이 매번 비밀번호를 쳐야 했다
   //  (2026-09 갤럭시 폴드 "일주일 전부터 생체 로그인이 안 됨" 사례). 재등록은 기존 등록 정보를 덮어쓴다.
@@ -1873,13 +1965,13 @@ async function bioToggleSelf(){
     if(e&&e.name!=='NotAllowedError') alert('등록 실패: '+(e.message||e));
   }
 }
-function switchRole(){if(S.currentUser) logAudit('auth','로그아웃',S.currentUser,{});S._pwForce=null;S.showPwChange=false;S.currentRole=null;S.currentUser=null;location.hash='';try{sessionStorage.removeItem('golf_pt_auth');}catch(e){}
+function switchRole(){var _outKey=S.currentRole?pwKeyOf(S.currentRole,S.currentUser):'';if(S.currentUser) logAudit('auth','로그아웃',S.currentUser,{});S._pwForce=null;S.showPwChange=false;S.currentRole=null;S.currentUser=null;location.hash='';try{sessionStorage.removeItem('golf_pt_auth');}catch(e){}
   tokStore.clear(); setAdminKey('');   // 로그아웃 = 이 기기의 로그인 토큰·관리자 열쇠도 지움 (다음 사람이 내 이름으로 저장하지 않게)
   // 로그아웃하면 랜딩 인트로 몬타주를 다시 처음부터 재생 (로그인 페이드 인 포함)
   try{ if(window.__heroIntro && window.__heroIntro.timer) clearTimeout(window.__heroIntro.timer); }catch(e){}
   window.__heroIntro=null; window.__heroIntroPlayed=false; window.__heroLoginRevealed=false;
-  // 로그아웃 시 자동 로그인 해제 → 역할 선택 화면을 쓸 수 있게 (다음 로그인 때 재설정 가능)
-  setDeviceTrust(false);
+  // 로그아웃하면 그 계정의 자동 로그인만 해제 (다음 로그인 때 다시 체크 가능). 다른 계정이 켜 둔 것은 그대로
+  if(_outKey) setAccountTrust(_outKey,false);
   S.trustDevice=false;
   render();}
 
@@ -2151,7 +2243,20 @@ async function _refreshFromCloudNow(){
   render();
 }
 
-function stats(mid){const sess=S.sessions[mid]||[];return {total:sess.length,pro:sess.filter(s=>getRole(s.author)==='pro').length,trainer:sess.filter(s=>getRole(s.author)==='trainer').length};}
+// 회원별 일지 집계 — pro·trainer 는 구매 횟수와 견주는 수(체험 제외), trial 은 체험, analysis 는 70분 분석(pro·trainer 에도 포함) (v10.01)
+function stats(mid){const sess=S.sessions[mid]||[];var o={total:sess.length,pro:0,trainer:0,trial:0,analysis:0};sess.forEach(function(s){var k=sessionKind(s);if(k==='trial'){o.trial++;return;}if(k==='analysis')o.analysis++;var r=getRole(s.author);if(r==='pro')o.pro++;else if(r==='trainer')o.trainer++;});return o;}
+// ── 일지 종류 (v10.01) — '' 정규 수업 · 'trial' 체험 · 'analysis' 70분 분석(1회차·중간·마지막)
+var SESSION_KINDS=[{key:'',label:'정규 수업'},{key:'trial',label:'체험'},{key:'analysis',label:'70분 분석'}];
+var ANALYSIS_STAGES=[{key:'first',label:'1회차'},{key:'mid',label:'중간'},{key:'last',label:'마지막'}];
+function sessionKind(s){var k=s&&s.kind;return (k==='trial'||k==='analysis')?k:'';}
+function sessionStage(s){if(sessionKind(s)!=='analysis') return '';var t=s.stage;return (t==='first'||t==='mid'||t==='last')?t:'';}
+function stageLabel(t){var f=ANALYSIS_STAGES.find(function(x){return x.key===t;});return f?f.label:'';}
+function kindLabel(s){var k=sessionKind(s);if(k==='trial') return '체험';if(k==='analysis'){var t=sessionStage(s);return '70분 분석'+(t?' · '+stageLabel(t):'');}return '';}
+// 일지 카드·목록에 붙이는 종류 배지 (정규 수업은 배지 없음)
+function kindTag(s){var k=sessionKind(s);return k?'<span class="kind-tag '+k+'">'+esc(kindLabel(s))+'</span>':'';}
+function isTrialMember(m){return !!m&&m.memberType==='trial';}
+// 새 일지의 기본 종류 — 체험 회원이면 체험, 그 밖에는 정규 수업
+function defaultSessionKind(mid){var m=(S.members||[]).find(function(x){return x.id===mid;});return isTrialMember(m)?'trial':'';}
 function calcFitness(assess){var PTS={'정상':7,'경미한 제한':5,'주의 필요':2,'제한':0,'미검사':0};var total=0,untested=0;for(var i=0;i<ASSESSMENT_ITEMS.length;i++){var v=assess[ASSESSMENT_ITEMS[i].key];if(!v||!v.result||v.result==='미검사'){untested++;}else{total+=(PTS[v.result]||0);}}var score=Math.round((total/98)*100);var cls=score>=85?'fit-good':score>=60?'fit-warn':'fit-danger';return {score:score,cls:cls,untested:untested};}
 
 function syncBadge(){

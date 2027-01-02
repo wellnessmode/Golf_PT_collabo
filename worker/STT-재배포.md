@@ -15,6 +15,7 @@
    ```
    https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/worker/golf-pt-storage-worker.js
    ```
+   (저장소가 비공개면 이 주소는 열리지 않습니다 — 저장소에 로그인해 `worker/golf-pt-storage-worker.js` 파일을 열고 Raw 로 복사합니다. 서버 쪽 코드는 앱 주소에 올리지 않습니다.)
 2. **dash.cloudflare.com** 로그인 → **Workers & Pages** → **golf-pt-storage** 클릭.
 3. 우측 상단 **Edit code**(또는 **Quick edit**) → 편집기에서 Ctrl+A 로 기존 코드 전체 선택 → 붙여넣기(Ctrl+V) 로 교체.
 4. **Deploy**(배포) 클릭.

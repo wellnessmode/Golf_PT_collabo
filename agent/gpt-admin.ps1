@@ -26,7 +26,7 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 # 구형 윈도우10(.NET 4.6대)은 기본이 TLS1.0 이라 GitHub·워커 다운로드가 실패한다 → TLS1.2 켠다
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 $dir = 'C:\golfpt-sync'
-$base = 'https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent'
+$base = 'https://wellnessmode.github.io/Golf_PT_collabo/agent'
 function Out-Line($s) { Write-Output ([string]$s) }
 
 # ---------- 공통 상태 조회 ----------

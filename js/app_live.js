@@ -357,8 +357,8 @@ if (!window.__vidPctTimer){
   }, 1500);
 }
 // 라이브 화면에서 샷 영상 즉시 재생 (오버레이) — 측면(DL)·정면(FO) 있으면 전환 탭 제공
-function openShotVideo(shotId){
-  var s = (S.shotEvents||[]).find(function(x){return x.id===shotId;}); if(!s) return;
+function openShotVideo(shotId, shotObj){   // shotObj: 이 기기의 최근 샷 목록에 없는 샷을 바로 줄 때(측정 기록의 보관 영상 — app_measvid.js)
+  var s = shotObj || (S.shotEvents||[]).find(function(x){return x.id===shotId;}); if(!s) return;
   var d = s.data||{};
   var dl = d.videoDL || d.videoMp4R2Key || s.videoR2Key;   // 측면(주)
   var fo = d.videoFO || null;                              // 정면
@@ -366,9 +366,13 @@ function openShotVideo(shotId){
   if((!dl && !fo && !cl) || typeof r2==='undefined' || !r2.enabled) return;
   var views = [];
   // 대표 영상이 클럽/정면과 같은 파일이면 "측면" 탭으로 중복 표시하지 않음 (정직한 라벨)
-  if(dl && dl!==cl && dl!==fo) views.push({label:'측면', key:dl});
+  var dlV = (dl && dl!==cl && dl!==fo) ? dl : null;
+  // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 저장 자료는 그대로 두고 보여 줄 때만 칸을 바로잡는다
+  if(typeof fixShotAngles==='function'){ try{ var _fx=fixShotAngles({dl:dlV, fo:fo}, s.ts, s.bayId, !!d.videoDL); dlV=_fx.dl; fo=_fx.fo; }catch(e){} }
+  if(dlV) views.push({label:'측면', key:dlV});
   if(fo) views.push({label:'정면', key:fo});
   if(cl) views.push({label:'클럽', key:cl});
+  if(!views.length) return;
   var cur = 0;
   var div = document.createElement('div'); div.className='media-overlay';
   div.onclick = function(e){ if(e.target===div) div.remove(); };
@@ -388,6 +392,7 @@ function openShotVideo(shotId){
     + '<div class="vv-speeds"><span>배속</span>'
       + [0.125,0.25,0.5,1].map(function(sp){ return '<button class="vv-sp" data-sp="'+sp+'">'+(sp===1?'1×':String(sp).replace('0.','.')+'×')+'</button>'; }).join('')
     + '</div>'
+    + ((typeof swOverlayBtn==='function') ? swOverlayBtn(s) : '')   // 자세 분석(시험 · v10.10, app_swing.js)
     + '<div style="text-align:center;margin-top:10px"><button onclick="this.closest(\'.media-overlay\').remove()" style="padding:9px 22px;background:rgba(255,255,255,.16);color:#fff;border:none;border-radius:10px;font-weight:700">닫기</button></div></div>';
   document.body.appendChild(div);
   var vid = div.querySelector('video');
@@ -444,7 +449,7 @@ function _buildPendingShotsHTML(bayId){
   });
   var all = savedRecent.concat(pend);
   if(!all.length) return '';
-  all.sort(function(a,b){ var ra=a._rcvAt||0, rb=b._rcvAt||0; if(ra&&rb) return rb-ra; return String(b.ts||'').localeCompare(String(a.ts||'')); });
+  all.sort(shotNewestFirst);   // 최신이 위 — 같은 때 받은 샷도 (v10.12)
   // 기본은 최근 6개(수업 중 라이브 선별용). [전체 샷]을 누르면 이 세션의 모든 샷을
   // "처음 친 샷부터" 펼쳐서 — 레슨 끝에 첫 샷을 📌 비포로 지정할 수 있다 (레슨 중 폰 조작 불필요).
   var showAll = !!(S._psShowAll && S._psShowAll[bayId]);
@@ -510,6 +515,14 @@ function _patchLivePartials(){
       var bayId = card.getAttribute('data-bay');
       var act = S.activeSessions[bayId];
       if(!act) return false;
+      // 측정 블록(측정 중 클럽별 샷 수) 갱신 — 두 모드 공통. 내용이 바뀐 때만 바꿔 끼운다 (v10.06)
+      try{
+        var _mEl = card.querySelector('.meas-live');
+        if(_mEl && typeof measLiveSig==='function' && _mEl.getAttribute('data-msig') !== measLiveSig(bayId, act)){
+          var _mHtml = measLiveHtml(bayId, act);
+          if(_mHtml) _mEl.outerHTML = _mHtml;
+        }
+      }catch(e){}
       if(bayMode(bayId, act) !== 'lesson') continue;
       var existing = card.querySelector('.pending-shots');
       var newHTML = _buildPendingShotsHTML(bayId);
@@ -523,7 +536,7 @@ function _patchLivePartials(){
         }
       } else if(existing){
         // 비었으면 안내 문구로 교체 (사용자가 모두 저장/버림 한 후)
-        existing.outerHTML = '<div class="bay-auto">🎯 공을 치면 여기에 <strong>최근 샷</strong>이 떠요 — 좋은 것만 저장</div>';
+        existing.outerHTML = act._measFrom ? '' : '<div class="bay-auto">🎯 공을 치면 여기에 <strong>최근 샷</strong>이 떠요 — 좋은 것만 저장</div>';   // 측정 중에는 모두 저장 — 안내 생략 (v10.06)
       }
       // '저장된 샷 N개' 카운트도 갱신
       var shotsEl = card.querySelector('.bay-shots');
@@ -594,6 +607,7 @@ async function shotMaintTick(reason){
     try{ await purgeStaleUnassigned(); }catch(e){}     // 24시간 넘은 미배정 샷(행 + 영상)
     try{ await purgeOldShotVideos(); }catch(e){}       // 3일 지난 미보관 샷 영상(수치는 유지)
     try{ await purgeOldOrigVideos(); }catch(e){}       // 7일 지난 원본 영상
+    try{ if(typeof mvMaintTick==='function') await mvMaintTick(); }catch(e){}   // 측정 영상 자동 선별 — 확정 · 나머지 영상 정리 (v10.09)
   } finally { _maint.busy = false; _maint.lastAt = Date.now(); try{ save(); }catch(e){} }
   return true;
 }
@@ -685,7 +699,7 @@ async function _delAutoRecheck(jobs){
     var s=rows[j.id], d=(s && s.data)||{};
     if(s){
       if(j.op==='del' && (d._kept || !_staleWanted(s, now))){ j.x=1; return; }      // 그 사이 회원에게 배정·저장됨 → 지우지 않음
-      if(j.op==='clear' && (d._kept || prot[s.id])){ j.x=1; return; }               // 그 사이 [저장]됨
+      if(j.op==='clear' && (d._kept || (j.a!=='meas' && prot[s.id]))){ j.x=1; return; }   // 그 사이 [저장]됨 (측정 선별에서 빠진 샷('meas')은 '최근 8개 보호'를 따르지 않는다 — 보관 영상이 따로 있음)
       if(j.op==='orig' && d.orig && !(Date.parse(d.orig.at) < oc)){ var cur=shotVideoKeys(s,'orig'); j.k=j.k.filter(function(k){ return cur.indexOf(k)===-1; }); }   // 새로 받은 원본은 그대로
     }
     var ex={}; ex[j.id]=1; var used=_keysInUse(ex);
@@ -1230,6 +1244,8 @@ async function endLiveSession(bayId){
   try{ window.__busyHold = Date.now() + 15000; }catch(e){}   // 종료 처리~일지 카드 열림 사이 SW 리로드 보류
   var transcript = act._transcript||'', memberId = act.memberId, author = act.author;
   var _bkAct = { startedAt: act.startedAt };   // 서버 백업 키 계산용 (삭제 전에 캡처)
+  // 측정 중에 종료하면 측정 기록을 먼저 만든다 — 바로 열리는 일지의 [트랙맨] 줄에 평균·표준편차가 들어가게 (v10.06)
+  try{ if(act._measFrom && typeof measLiveFinish==='function') measLiveFinish(bayId, true); }catch(e){}
   if(S.voiceBay===bayId) stopVoice(bayId);
   delete S.activeSessions[bayId];
   try{ if(S._psShowAll) delete S._psShowAll[bayId]; }catch(e){}   // 전체 샷 보기 토글 초기화
@@ -1257,6 +1273,7 @@ async function endLiveSession(bayId){
     S.selectedMember = memberId;
     var _w = _lessonWhen(_bkAct.startedAt);
     S.newSession = {date:_w.date, time:_w.time, author:author||S.currentUser||'', content:'', media:[], mediaUrls:['','']};
+    try{ if(typeof measLogPrefill==='function') measLogPrefill(); }catch(e){}   // 그날 측정 기록이 있으면 [트랙맨] 줄로 미리 넣는다 (v10.06)
     S.showAddSession = true;
     liveToast('⏹ '+bay.name+' 세션 종료 — 세션 카드를 작성하세요','ok');
   }
@@ -2052,8 +2069,13 @@ function openVoiceDraft(memberId, author, transcript, startedAt){
   var summary='';
   if(todayShots.length){
     var carries=todayShots.map(function(s){return parseFloat(s.data&&s.data.carry)||0;}).filter(Boolean);
-    summary='\n\n[트랙맨] 저장된 샷 '+todayShots.length+'개'+(carries.length?' · 베스트 캐리 '+Math.max.apply(null,carries)+'yd':'');
+    // 트랙맨 값은 m 단위 — 그날 샷이 전부 m 이면 m 로 적는다 (m 값에 yd 가 붙던 것 바로잡음, v10.06). 야드로 들어온 옛 샷이 섞이면 예전 표기 그대로
+    var _allM=(typeof _isMetricShot==='function') && todayShots.every(function(s){ return _isMetricShot(s.data||{}); });
+    var _best=carries.length?Math.max.apply(null,carries):0;
+    summary='\n\n[트랙맨] 저장된 샷 '+todayShots.length+'개'+(carries.length?' · 베스트 캐리 '+(_allM?(Math.round(_best*10)/10)+'m':_best+'yd'):'');
   }
+  // 그날 측정 기록이 있으면 평균·표준편차를 [트랙맨] 줄에 붙인다 — 한 줄로 유지(AI 정리가 이 한 줄만 떼어 두었다가 다시 붙인다) (v10.06)
+  try{ var _mTxt=(typeof measLogText==='function')?measLogText(memberId,_w.date):''; if(_mTxt) summary=summary?(summary+' · '+_mTxt):('\n\n[트랙맨] '+_mTxt); }catch(e){}
   S.showLiveSession=false; S.selectedMember=memberId; S.editSessionId=null;
   if(recConsentState(m)==='no'){
     // 녹음·AI 정리를 거부한 회원 (v9.99) — 메모를 그대로 일지 칸에 옮기고 AI 로 보내지 않는다(녹음 원문으로도 저장 안 함)
@@ -2276,12 +2298,15 @@ function renderOrigPanel(){
         var metric=(d._units&&d._units.dist==='m')||d._src==='trackman_io';
         var carry=d.carry!=null&&d.carry!==''?(Math.round((metric?parseFloat(d.carry):parseFloat(d.carry)*0.9144)*10)/10)+'m':'';
         var who=s.memberName?esc(s.memberName):'<span class="unassigned-tag">미배정</span>';
+        // 측면·정면 바뀜 보정 (v10.05, js/angle_fix.js) — 이 타석·시각이 '반대로 저장된' 기간이면 측면/정면 이름표만 서로 바꾼다
+        var _sw=(typeof angleSwapActive==='function') && angleSwapActive(s.bayId, s.ts);
+        var _ak=function(k){ return _sw ? (k==='dl'?'fo':(k==='fo'?'dl':k)) : k; };
         // 앵글별 변환 진단(에이전트 v11+): 길이·fps·적용 배율 — 정면이 느리게 보일 때 원인을 바로 볼 수 있게
         var vm=d._vidMeta, vmTxt='';
         if(vm && typeof vm==='object'){
           vmTxt=['dl','fo','club'].filter(function(k){return vm[k];}).map(function(k){
             var m=vm[k]; var applied=(m.sp&&m.sp>1)?'·×'+m.sp:('·보정없음'+((m.cfg&&m.cfg>1)?'(요청 ×'+m.cfg+')':''));
-            return ({dl:'측면',fo:'정면',club:'클럽'})[k]+' '+(m.dur!=null?m.dur+'s':'')+(m.fps?'·'+m.fps+'fps':'')+applied;
+            return ({dl:'측면',fo:'정면',club:'클럽'})[_ak(k)]+' '+(m.dur!=null?m.dur+'s':'')+(m.fps?'·'+m.fps+'fps':'')+applied;
           }).join(' | ');
           if(vmTxt) vmTxt='<span class="orig-m" title="변환 진단: 파일 길이·fps·적용 배율">🎚 '+esc(vmTxt)+'</span>';
         }
@@ -2292,7 +2317,7 @@ function renderOrigPanel(){
           ['dl','fo','club','scene'].forEach(function(k){
             if(!o[k]) return;
             var mb=(o.bytes&&o.bytes[k])?' '+(o.bytes[k]/1e6).toFixed(0)+'MB':'';
-            act+='<button class="small-btn" onclick="downloadShotVideo(this,'+jsq(r2.url(o[k]))+','+jsq(_origFname(s,k,o[k]))+')">⬇ '+ANG[k]+' 원본'+mb+'</button>';
+            act+='<button class="small-btn" onclick="downloadShotVideo(this,'+jsq(r2.url(o[k]))+','+jsq(_origFname(s,_ak(k),o[k]))+')">⬇ '+ANG[_ak(k)]+' 원본'+mb+'</button>';
           });
         } else if(d._origReq==1){
           var mins=d._origReqAt?Math.floor((Date.now()-Date.parse(d._origReqAt))/60000):0;
@@ -2633,7 +2658,7 @@ function renderBayCard(bay, canCoach, isAdmin){
       body += '<div class="bay-mode-row"><span class="bay-mode lesson">레슨 · 선별 저장</span>'
             + '<button class="mode-switch" onclick="setBayMode(\''+safeId(bay.id)+'\',\'practice\')">연습으로</button></div>';
       var hasPending = (typeof pendingShotsForBay==='function') && pendingShotsForBay(bay.id).length>0;
-      if(!hasPending){
+      if(!hasPending && !act._measFrom){   // 측정 중에는 모두 저장되므로 '좋은 것만 저장' 안내를 숨긴다 (v10.06)
         body += '<div class="bay-auto">🎯 공을 치면 여기에 <strong>최근 샷</strong>이 떠요 — 좋은 것만 저장</div>';
       }
     } else {
@@ -2642,6 +2667,8 @@ function renderBayCard(bay, canCoach, isAdmin){
             + '<button class="mode-switch" onclick="setBayMode(\''+safeId(bay.id)+'\',\'lesson\')">레슨으로</button></div>';
       body += '<div class="bay-auto">🎯 공을 치면 트랙맨이 <strong>모두 자동 저장</strong>합니다</div>';
     }
+    // 📏 측정 — 누른 뒤 친 샷은 모드와 상관없이 모두 저장하고 평균·표준편차를 자동 계산 (v10.06, app_measure.js)
+    if(canCoach && typeof measLiveHtml==='function'){ try{ body += measLiveHtml(bay.id, act); }catch(e){} }
   }
   body += '<div class="bay-actions">';
   body += '<button class="btn bay-end-btn" onclick="endLiveSession(\''+safeId(bay.id)+'\')">⏹ 종료</button>';
@@ -2667,11 +2694,7 @@ function _shotTimeLabel(s){
 }
 function renderShotLog(isAdmin){
   var canCoach = S.currentRole==='pro' || S.currentRole==='trainer' || isAdmin;
-  var all = S.shotEvents.slice().sort(function(a,b){
-    var ra=a._rcvAt||0, rb=b._rcvAt||0;
-    if(ra&&rb) return rb-ra;
-    return String(b.ts||'').localeCompare(String(a.ts||''));
-  });
+  var all = S.shotEvents.slice().sort(shotNewestFirst);   // 최신이 위 — 같은 때 받은 샷도 (v10.12, app_core.js)
   // 관찰용(타석 점검) 회원의 샷은 담당자·관리자 외의 샷 목록에 표시하지 않음
   if(!(typeof canSeeOwnerWatch==='function' && canSeeOwnerWatch())){
     all = all.filter(function(s){ return !(typeof isOwnerWatchMember==='function' && isOwnerWatchMember(s.memberId)); });

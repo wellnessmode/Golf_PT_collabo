@@ -11,7 +11,7 @@
 #  RustDesk(기존)·SSH 관리도구(PR#132)·golfpt-sync 에이전트와 충돌 없음(포트·서비스·작업 다름).
 #
 #  사용법 (관리자 권한, 처음 한 번은 PC 앞에서):
-#    iwr https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/remote-vnc-setup.ps1 -OutFile "$env:TEMP\remote-vnc-setup.ps1"
+#    iwr https://wellnessmode.github.io/Golf_PT_collabo/agent/remote-vnc-setup.ps1 -OutFile "$env:TEMP\remote-vnc-setup.ps1"
 #    powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\remote-vnc-setup.ps1" -Branch "3호점 1번타석"
 #  옵션: -Password "<VNC 암호>"  -TailscaleAuthKey "<tskey-...>"  -VncMsiUrl "<다른 버전 MSI>"
 #  ※ 미검증: TightVNC/Tailscale 설치·방화벽·구석 표시의 실제 화면 동작은 Windows 에서만 확인 가능.
@@ -154,7 +154,7 @@ if ($ts) {
 
 # ---------- ④ 접속 중 비차단 표시(구석 알약) 설치 + 로그인 자동실행 ----------
 Say '[4/5] 접속 중 표시(비차단 구석 알약) 설치...' Cyan
-try { Invoke-WebRequest 'https://raw.githubusercontent.com/wellnessmode/Golf_PT_collabo/main/agent/vnc-indicator.ps1' -OutFile (Join-Path $dir 'vnc-indicator.ps1') -UseBasicParsing } catch { Say ('  표시 스크립트 다운로드 실패: ' + $_.Exception.Message) Yellow }
+try { Invoke-WebRequest 'https://wellnessmode.github.io/Golf_PT_collabo/agent/vnc-indicator.ps1' -OutFile (Join-Path $dir 'vnc-indicator.ps1') -UseBasicParsing } catch { Say ('  표시 스크립트 다운로드 실패: ' + $_.Exception.Message) Yellow }
 try {
   $indCmd = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $dir 'vnc-indicator.ps1') + '"'
   $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $indCmd
