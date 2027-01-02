@@ -264,7 +264,7 @@ function _render(){
       <img class="sidebar-logo-img" src="assets/logo.png" alt="내셔널짐">
       <div class="sidebar-top-actions">
         <button class="sidebar-bell" onclick="event.stopPropagation();reloadApp()" title="새로고침" aria-label="새로고침"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><polyline points="21 3 21 8 16 8"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><polyline points="3 21 3 16 8 16"/></svg></button>
-        <button class="sidebar-bell" onclick="event.stopPropagation();${(S.currentRole==='pro'||S.currentRole==='trainer')?'openCoNotices()':'openActivityLog()'}" title="알림" aria-label="알림">${(function(){ var n=(S.currentRole==='pro'||S.currentRole==='trainer')?((typeof _coUnreadTotal==='function')?_coUnreadTotal():0):getUnreadCount(); return n>0?'<span class="bell-badge">'+n+'</span>':''; })()}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-1.6 2.3a.5.5 0 0 0 .4.7h14.4a.5.5 0 0 0 .4-.7L18 16z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg></button>
+        <button class="sidebar-bell" onclick="event.stopPropagation();${(S.currentRole==='pro'||S.currentRole==='trainer')?'openCoNotices()':'openActivityLog()'}" ${(S.currentRole==='pro'||S.currentRole==='trainer')?'data-bell':''} title="알림" aria-label="알림">${(function(){ var n=(S.currentRole==='pro'||S.currentRole==='trainer')?((typeof bellCount==='function')?bellCount():0):getUnreadCount(); return n>0?'<span class="bell-badge">'+n+'</span>':''; })()}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-1.6 2.3a.5.5 0 0 0 .4.7h14.4a.5.5 0 0 0 .4-.7L18 16z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg></button>
         <button class="sidebar-home-btn" onclick="event.stopPropagation();switchRole()" title="로그아웃" aria-label="로그아웃"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg></button>
       </div>
     </div>
@@ -328,7 +328,7 @@ function _render(){
     </div>
     ${syncBadge()}
   </div>
-  <button class="mobile-toggle" onclick="toggleSidebar()">☰</button>
+  <button class="mobile-toggle" onclick="toggleSidebar()"${(S.currentRole==='pro'||S.currentRole==='trainer')?' data-bell':''}>${(function(){ var n=((S.currentRole==='pro'||S.currentRole==='trainer')&&typeof bellCount==='function')?bellCount():0; return n>0?'<span class="bell-badge">'+n+'</span>':''; })()}☰</button>
 
   <div class="main">
     ${S.showLiveSession ? renderLiveSession() : (member ? `

@@ -423,7 +423,8 @@ function _memberFixedReportId(m){
 // 리포트 변경 대기 표시 — 일지/샷이 바뀌면 바로 발행하지 않고 "검토 대기"로만 표시.
 // 프로가 성과 리포트에서 내용을 검토하고 [검토 완료] 버튼을 눌러야 회원 링크에 반영된다.
 // (AI 정리 오류·잘못 저장된 영상이 검토 없이 회원에게 나가는 것 방지)
-function autoPublishReport(mid, by){ markReportDirty(mid, by); }   // 기존 호출부 호환
+// 일지·영상을 저장한 직후라면 잠시 뒤 검토 창도 띄운다 (v10.16 — 예전엔 앱을 다시 켜야 나왔다)
+function autoPublishReport(mid, by){ markReportDirty(mid, by); try{ _rvSoon(mid); }catch(e){} }
 // by = 이번 변경을 만든 담당자. "마지막으로 최신화한 사람"이 검토 담당이 된다 (reportDirtyBy).
 function markReportDirty(mid, by){
   try{
@@ -433,6 +434,8 @@ function markReportDirty(mid, by){
     if(m.reportDirty && (!who || m.reportDirtyBy===who)) return;
     if(!m.reportDirty) m.reportDirty=new Date().toISOString();
     if(who) m.reportDirtyBy=who;
+    try{ window.__rvMarkAt=Date.now(); }catch(e){}   // 방금 켠 표시를 서버의 옛 값이 지우지 않게 (_rvPoll)
+    try{ _bellPaint(); }catch(e){}
     try{ syncMemberUp(m); }catch(e){ try{ save(); }catch(_){} }   // 다른 기기(다른 프로·관리자)에도 대기 표시 — 실패하면 _dirty 로 남아 재시도
   }catch(e){}
 }
@@ -1024,6 +1027,48 @@ function _findBeforeAfter(shots){
   return {before:use[0], after:use[use.length-1]};
 }
 
+// ---------- 검토하면서 바로 고치기 (v10.16) ----------
+// 리포트 화면에서 일지 수정 창을 열고, 저장·취소하면 보던 자리로 돌아온다.
+function _canEditFromPerf(){ return !S.perfDemo && (S.currentRole==='pro'||S.currentRole==='trainer'||S.currentRole==='admin'); }
+function _perfEditBtn(s){ return _canEditFromPerf() ? '<button class="pv-edit" onclick="event.stopPropagation();editLogFromPerf(\''+safeId(s.id)+'\')">✏️ 이 일지 수정</button>' : ''; }
+// 검토 대기 중이면 이번에 검토할 일지를 맨 위에 전문으로 — 대기가 시작된 날 이후의 일지(최대 3건), 없으면 마지막 일지
+function _reviewLogs(m, sess){
+  if(!m || !m.reportDirty) return [];
+  var day=localDay(m.reportDirty);
+  var recent=(sess||[]).filter(function(s){ return String(s.date||'')>=day; }).slice(0,3);
+  return recent.length?recent:(sess||[]).slice(0,1);
+}
+function _reviewLogsHtml(m, sess){
+  if(!_canEditFromPerf() || !m.reportId || !m.reportDirty || !_canReview(m)) return '';
+  var list=_reviewLogs(m, sess); if(!list.length) return '';
+  return '<div class="pv-sec pv-rvlogs"><div class="pv-sec-h"><div class="pv-sec-t">🔎 검토할 일지</div><div class="pv-sec-x">고칠 곳이 있으면 [수정]</div></div>'
+    +list.map(function(s){
+      var r=getRole(s.author);
+      return '<div class="pv-rvlog"><div class="pv-lesson-hd"><span class="pv-lesson-date">'+esc(s.date)+(s.time?' '+esc(timeLabel(s.time)):'')+'</span><span class="pv-lesson-tag '+r+'">'+(r==='pro'?'GOLF PRO':(r==='trainer'?'GOLF PT':'관리자'))+'</span>'
+        +(_isAiPendingLog(s)?'<span class="pv-lesson-ex">리포트 제외</span>':'')+'</div>'
+        +'<div class="pv-rvbody">'+((typeof mdLite==='function')?mdLite(s.content||''):esc(s.content||''))+'</div>'+_perfEditBtn(s)+'</div>';
+    }).join('')+'</div>';
+}
+function editLogFromPerf(sid){
+  var mid=S.perfMember||S.selectedMember;
+  if(!mid || !(S.sessions[mid]||[]).some(function(x){ return x.id===sid; })) return;
+  var ov=document.querySelector('.perf-overlay');
+  S.selectedMember=mid;   // 수정 창은 선택된 회원의 일지를 고친다
+  S._perfReturn={ sid:sid, mid:mid, top:ov?ov.scrollTop:0 };
+  S.showPerformance=false;   // 수정 창이 리포트 뒤에 가려지지 않게 잠시 내린다
+  openEditSession(sid);
+}
+// 수정 창이 닫힐 때(저장·취소) 호출 — 리포트에서 연 수정이면 리포트를 다시 연다. 그 사이 다른 회원·일지로 바뀌었으면 돌아가지 않는다.
+function _perfReturnTake(){
+  var r=S._perfReturn; S._perfReturn=null;
+  return (r && r.sid===S.editSessionId && r.mid===S.selectedMember) ? r : null;
+}
+function _perfReturnOpen(r){
+  if(!r) return;
+  S.perfMember=r.mid; S.showPerformance=true; render();
+  requestAnimationFrame(function(){ var ov=document.querySelector('.perf-overlay'); if(ov) ov.scrollTop=r.top; });
+}
+
 // ---------- 렌더 (v3 — 흰색 통일 · 클럽/날짜/영상 · Lock-in) ----------
 function renderPerformance(){
   if(!S.showPerformance) return '';
@@ -1084,6 +1129,8 @@ function renderPerformance(){
     +(pendN ? '<div class="pv-aiwarn">⚠️ AI 정리가 끝나지 않은 일지 <b>'+pendN+'</b>건은 회원 리포트에서 빠져요 — 회원 화면의 일지 카드에서 AI 정리 표시를 눌러 정리해 주세요</div>' : '')
     +(S.perfDemo?'<div class="pv-meta" style="color:#d97706;font-weight:700">※ 상담용 데모 데이터입니다 — 실제 회원 측정값이 아닙니다</div>':'')
   +'</div>';
+
+  html+=_reviewLogsHtml(m, _sess);
 
   // ===== 선수 + 매몰 카운터 (Lock-in #1) =====
   html+='<div class="pv-player">'
@@ -1352,7 +1399,7 @@ function renderPerformance(){
       var body=(typeof mdLite==='function')?mdLite(s.content||''):esc(s.content||'').replace(/\n/g,'<br>');
       return '<div class="pv-lesson-row exp" onclick="this.classList.toggle(\'open\')">'
         +'<div class="pv-lesson-hd"><span class="pv-lesson-date">'+esc(s.date)+(s.time?' '+esc(timeLabel(s.time)):'')+'</span><span class="pv-lesson-tag '+r+'">'+tag+'</span>'+(_isAiPendingLog(s)?'<span class="pv-lesson-ex" title="AI 정리가 끝나면 회원 리포트에 들어가요">리포트 제외</span>':'')+'<span class="pv-lesson-txt">'+esc(txt.slice(0,64))+(txt.length>64?'…':'')+'</span><span class="pv-lesson-arw">▾</span></div>'
-        +'<div class="pv-lesson-body">'+body+'</div>'
+        +'<div class="pv-lesson-body">'+body+_perfEditBtn(s)+'</div>'
         +'</div>';
     }).join('')+'</div>';
     if(!(data.shots&&data.shots.length)){
@@ -1651,6 +1698,7 @@ function showReviewNag(force){
         if(_rvFormOpen() || rec){ if(force) liveToastSafe('작성 중인 일지·녹음을 먼저 마친 뒤 검토해주세요'); return; }
         if(!force && (_rvBusy() || _rvSnoozed() || document.getElementById('rvn-ov'))) return;   // 조회하는 동안 상태가 바뀌었으면 중단
         var list=_rvPending(S.currentUser, S.currentRole);
+        _bellPaint();
         var old=document.getElementById('rvn-ov'); if(old) old.remove();
         if(!list.length){ if(force) liveToastSafe('✅ 검토 대기 리포트가 없어요'); return; }
         _rvRender(list);
@@ -1658,6 +1706,63 @@ function showReviewNag(force){
     };
     _rvRefreshFlags().then(run, run);
   }catch(e){ window.__rvInFlight=false; }
+}
+// ---- 🔔 종 배지 + 저장 직후 검토 창 (v10.16) ----
+// 종 숫자 = 안 읽은 담당자 알림 + 내가 검토할 리포트. 검토 대기는 [검토 완료]를 눌러야 줄어든다.
+function _rvMineCount(){ return (S.currentUser && (S.currentRole==='pro'||S.currentRole==='trainer')) ? _rvPending(S.currentUser, S.currentRole).length : 0; }
+function bellCount(){ return _coUnreadTotal()+_rvMineCount(); }
+// 화면 전체를 다시 그리지 않고 배지 숫자만 바꾼다 — 일지를 쓰는 중에도 안전
+function _bellPaint(){
+  try{
+    if(!(S.currentRole==='pro'||S.currentRole==='trainer')) return;
+    var n=bellCount();
+    [].forEach.call(document.querySelectorAll('[data-bell]'), function(el){
+      var b=el.querySelector('.bell-badge');
+      if(!n){ if(b) b.remove(); return; }
+      if(!b){ b=document.createElement('span'); b.className='bell-badge'; el.insertBefore(b, el.firstChild); }
+      if(b.textContent!==String(n)) b.textContent=String(n);
+    });
+  }catch(e){}
+}
+// 저장 직후 — 방금 바뀐 회원이 내 검토 대상이면 잠시 뒤 검토 창을 띄운다.
+// 마지막 일지가 아직 'AI 정리 대기'면 띄우지 않는다(정리가 끝나면 applyAiResultToSaved 가 다시 부른다).
+// [1시간 뒤 다시]·녹음·타석·리포트·작성 중이면 showReviewNag 가 스스로 건너뛴다 — 그래도 종 배지에는 남는다.
+function _rvSoon(mid){
+  if(!(S.currentRole==='pro'||S.currentRole==='trainer')) return;
+  clearTimeout(window.__rvSoonTimer);
+  window.__rvSoonTimer=setTimeout(function(){
+    try{
+      if(!_rvPending(S.currentUser, S.currentRole).some(function(p){ return p.id===mid; })) return;
+      var last=(S.sessions[mid]||[]).slice().sort(sessionCompare)[0];
+      if(last && _isAiPendingLog(last)) return;
+      showReviewNag(false);
+    }catch(e){}
+  }, 2500);
+}
+// 다른 기기에서 켜지거나 끝난 검토 대기를 종 배지에 반영 — 대기 중인 회원의 표시만 받아 가볍다(회원 자료 전체를 받지 않음)
+async function _rvPoll(force){
+  try{
+    if(!(S.currentRole==='pro'||S.currentRole==='trainer') || document.visibilityState==='hidden') return false;
+    if(typeof cloud==='undefined'||!cloud||!cloud.enabled||!cloud.client) return false;
+    var t0=Date.now();
+    if(!force && window.__rvPollAt && t0-window.__rvPollAt<100000) return false;
+    window.__rvPollAt=t0;
+    var fresh=function(){ var a=Math.max(window.__rvMarkAt||0, window.__rvLocalAt||0); return a && Date.now()-a<30000; };   // 이 기기가 방금 켜거나 끝냈으면 서버의 옛 값을 쓰지 않는다
+    if(fresh()) return false;
+    var r=await cloud.client.from('members').select('id,rd:data->>reportDirty,rb:data->>reportDirtyBy,rid:data->>reportId').neq('data->>reportDirty','');
+    if(r.error||!Array.isArray(r.data)||fresh()) return false;
+    var map={}; r.data.forEach(function(x){ map[x.id]=x; });
+    var changed=false;
+    (S.members||[]).forEach(function(m){
+      if(!m || m._dirty) return;
+      var x=map[m.id], rd=(x&&x.rd)||'', rb=(x&&x.rb)||'';
+      if((m.reportDirty||'')!==rd){ if(rd) m.reportDirty=rd; else delete m.reportDirty; changed=true; }
+      if((m.reportDirtyBy||'')!==rb){ if(rb) m.reportDirtyBy=rb; else delete m.reportDirtyBy; changed=true; }
+      if(x && x.rid && m.reportId!==x.rid){ m.reportId=x.rid; changed=true; }
+    });
+    if(changed){ try{ save(); }catch(e){} _bellPaint(); _bellFillReview(); }
+    return true;
+  }catch(e){ return false; }
 }
 function _rvRender(list){
   var esc=function(x){ return String(x==null?'':x).replace(/[<>&"']/g,function(ch){return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[ch];}); };
@@ -1680,6 +1785,7 @@ function _rvRender(list){
     +'<div class="rvn-msg">'+msg+'</div>'
     +'<div class="ntc-list">'+rows+'</div>'
     +'<div id="rvn-push" class="rvn-push"></div>'
+    +(isAdmin?'':'<div class="rvn-hint">닫아도 🔔 종 모양에 계속 남아 있어요</div>')
     +'<div class="ntc-ft"><button class="ntc-x" onclick="closeReviewNag(true)">1시간 뒤 다시</button>'
     +'<button class="ntc-ok" data-mid="'+esc(list[0].id)+'">지금 검토</button></div>'
     +'</div>';
@@ -1942,6 +2048,7 @@ async function _fetchCoNotices(force){
     var hadBefore=Array.isArray(S._coNotices);
     var prevUnread=_coUnreadTotal();
     S._coNotices=r.data;
+    if(hadBefore && r.data.some(function(n){ return !prevIds[n.id]; })) _rvPoll(true);   // 다른 담당자가 일지를 썼으면 검토 담당도 바뀌었을 수 있다
     var fresh=r.data.filter(function(n){ return !prevIds[n.id]; });
     if(hadBefore && fresh.length){
       var c0=fresh[0].content||{};
@@ -1951,8 +2058,20 @@ async function _fetchCoNotices(force){
   }catch(e){}
 }
 // 🔔 알림함 (프로·트레이너) — 나에게 온 담당자 일지 알림 목록. 행을 누르면 그 회원이 열리고 점이 사라진다.
+// 알림함 맨 위의 '리포트 검토 대기' 칸 — [검토 완료]를 누를 때까지 남는다
+function _bellReviewHtml(){
+  if(!(S.currentRole==='pro'||S.currentRole==='trainer')) return '';
+  var list=_rvPending(S.currentUser, S.currentRole); if(!list.length) return '';
+  return '<div class="ntc-sec">📤 리포트 검토 대기 <b>'+list.length+'</b>명 <small>검토 완료를 누르면 사라져요</small></div>'
+    +list.map(function(p){
+      return '<button class="rvn-row" data-review="'+esc(p.id)+'"><span>'+esc(p.name)+(p.lastDate?'<small>레슨 '+esc(p.lastDate)+'</small>':'')+'</span>'
+        +'<i class="drr-days'+(p.days>=3?' late':'')+'">'+(p.days<=0?'오늘':p.days+'일째 대기')+'</i><em>검토 →</em></button>';
+    }).join('')+'<div class="ntc-sec">📝 다른 담당자의 일지</div>';
+}
+function _bellFillReview(){ var el=document.getElementById('ntc-review'); if(el){ var h=_bellReviewHtml(); if(el.innerHTML!==h) el.innerHTML=h; } }
 function openCoNotices(){
   _fetchCoNotices(true);
+  _rvPoll(true);
   var esc=function(x){ return String(x==null?'':x).replace(/[<>&"']/g,function(ch){return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[ch];}); };
   var seen=_coSeenMap();
   var rows=_coMine().map(function(n){
@@ -1967,13 +2086,15 @@ function openCoNotices(){
   var old=document.getElementById('ntc-ov'); if(old) old.remove();
   var ov=document.createElement('div'); ov.id='ntc-ov'; ov.className='ntc-ov';
   ov.innerHTML='<div class="ntc-card">'
-    +'<div class="ntc-hd">🔔 담당 회원 알림<span style="font-weight:600;font-size:12px;color:#8b93a0">다른 담당자의 일지 · 30일 보관</span></div>'
-    +'<div class="ntc-list">'+rows+'</div>'
+    +'<div class="ntc-hd">🔔 알림<span style="font-weight:600;font-size:12px;color:#8b93a0">리포트 검토 · 다른 담당자의 일지(30일 보관)</span></div>'
+    +'<div class="ntc-list"><div id="ntc-review">'+_bellReviewHtml()+'</div>'+rows+'</div>'
     +'<div class="ntc-ft"><button class="ntc-x" onclick="closeCoNotices(false)">닫기</button>'
     +'<button class="ntc-ok" onclick="closeCoNotices(true)">모두 읽음</button></div>'
     +'</div>';
   ov.addEventListener('click',function(e){
     if(e.target===ov){ closeCoNotices(false); return; }
+    var rv=e.target&&e.target.closest?e.target.closest('[data-review]'):null;
+    if(rv){ var rid=rv.getAttribute('data-review'); closeCoNotices(false); openReviewFromNag(rid); return; }
     var it=e.target&&e.target.closest?e.target.closest('.ntc-it.co'):null;
     if(it){ var mid=it.getAttribute('data-mid'); closeCoNotices(false); if(mid) openMemberFromNotice(mid); }
   });
@@ -2002,6 +2123,10 @@ function _openMemberOnce(){
   var mid=window.__openMemberOnce; if(!mid) return;
   window.__openMemberOnce=null;
   openMemberFromNotice(mid);
+}
+if(!window.__rvPollTimer){
+  window.__rvPollTimer=setInterval(function(){ try{ _rvPoll(false); }catch(e){} }, 120000);
+  try{ document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible') setTimeout(function(){ try{ _rvPoll(false); }catch(e){} }, 2000); }); }catch(e){}
 }
 if(!window.__coTimer){
   window.__coTimer=setInterval(function(){ try{ _fetchCoNotices(false); }catch(e){} }, 60000);

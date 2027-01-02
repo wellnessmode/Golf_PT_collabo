@@ -487,7 +487,7 @@ function rejectDelete(id){
   save(); render();
 }
 function toggleSidebar(){S.sidebarOpen=!S.sidebarOpen; render();}
-function closeModal(){S.showAddSession=false; S.showAddMember=false; S.showActivityLog=false; S.editMemberId=null; S.editSessionId=null; render();}
+function closeModal(){var _pr=(typeof _perfReturnTake==='function')?_perfReturnTake():null; S.showAddSession=false; S.showAddMember=false; S.showActivityLog=false; S.editMemberId=null; S.editSessionId=null; if(_pr){ _perfReturnOpen(_pr); return; } render();}
 function openActivityLog(){markSeen(); S.showActivityLog=true; render();}
 function openPasswordChange(){S._pwForce=null; S.pwChange={current:'',newPw:'',confirm:''}; S.pwChangeError=''; S.showPwChange=true; render();}
 function closePasswordChange(){S.showPwChange=false; S._pwForce=null; S.pwChangeError=''; render();}
