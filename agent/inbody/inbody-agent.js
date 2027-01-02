@@ -772,12 +772,10 @@ async function dirList(d){
 }
 function headOf(f){ var h = Buffer.alloc(MDB_PAGE), fd = fs.openSync(f, 'r'); try{ fs.readSync(fd, h, 0, MDB_PAGE, 0); }finally{ fs.closeSync(fd); } return h; }
 function watchDirs(cfg){ return [].concat(cfg.watchDir || cfg.watchDirs || []).filter(Boolean); }
+function topOf(p){ var top = ''; for (p = path.resolve(p); path.dirname(p) !== p; p = path.dirname(p)) if (LB_NAME.test(path.basename(p))) top = p; return top; }   // 그것이 든 인바디 폴더 가운데 가장 바깥 것
 async function findMdb(cfg){
   var dirs = [], files = [].concat(cfg.dbFiles || []), home = os.homedir(), seen = {}, out = [], left = 20000, i, tops;
-  watchDirs(cfg).forEach(function(d){
-    var p = path.resolve(d), top = ''; for (; path.dirname(p) !== p; p = path.dirname(p)) if (LB_NAME.test(path.basename(p))) top = p;
-    if (top) dirs.push(top);
-  });
+  watchDirs(cfg).forEach(function(d){ var top = topOf(d); if (top) dirs.push(top); });
   tops = cfg.dbRoots || (process.platform === 'win32' ? 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function(c){ return c + ':\\'; }) : [])
     .concat(['', 'OneDrive'].reduce(function(l, x){ return l.concat(['Desktop', 'Documents', 'Downloads', '바탕 화면', '문서', '다운로드'].map(function(y){ return path.join(home, x, y); })); }, []));
   for (i = 0; i < tops.length; i++) (await dirList(tops[i])).forEach(function(e){ if (LB_NAME.test(e.name)) (e.isDirectory() ? dirs : files).push(path.join(tops[i], e.name)); });
@@ -828,7 +826,10 @@ Past.prototype.look = async function(now){
       got.at = s.mtimeMs; if (sig !== sigOf(f)) throw new Error('읽는 사이에 바뀜');
     }catch(e){
       if (/암호|97/.test(e.message)) got = {rows:[], why:/97/.test(e.message) ? 'old' : 'lock'};
-      else { got = {rows:[], why:'busy'}; sig = ''; me.soon = true; hold = e.code === 'EBUSY' || now - (me.bad[f] = me.bad[f] || now) < 10 * 60000; }   // 다른 프로그램이 혼자 쓰는 중이면 풀릴 때까지, 읽다가 잘못된 것이면 10분까지 기다린다(step)
+      else { got = {rows:[], why:'busy'}; sig = ''; me.soon = true;
+        // 켜진 뒤로 읽지 못했다: 10분까지 기다린다(step). 다른 프로그램이 혼자 쓰는 중이면 풀릴 때까지 기다리되, 같은 폴더에서 측정이 든 자료 파일을 이미 읽었으면 이것은 다른 것을 적는 파일이다
+        hold = now - (me.bad[f] = me.bad[f] || now) < 10 * 60000 || (e.code === 'EBUSY' && !Object.keys(me.src).some(function(g){ return g !== f && me.src[g].rows.length && topOf(g) === topOf(f); }));
+      }
     }
     if (got.why !== 'busy') delete me.bad[f];
     if (db) db.close();
@@ -843,17 +844,25 @@ Past.prototype.look = async function(now){
 // 읽은 것 모두: 사람마다 {n 이름, p 번호, u 등록, r 측정들}. 같은 측정이 여러 파일에 있으면 마지막에 바뀐 자료 파일의 것 하나로 본다
 //  · 번호 없이 등록한 사람은 이름이 같아도 등록이 다르면 따로 적는다(u = 그 등록의 표식). 같은 사람으로 볼지는 폰이 정한다
 //  · 앞선 것은 나중 것을 따른다(측정 파일과 옛 백업은 자료 파일을, 옛 백업은 새 백업을): 같은 측정이 다른 사람의 것으로 적혀 있으면 나중에 바로잡은 것이고, 한 PC 의 것인데 나중 것에 없으면 인바디 프로그램에서 지운 것이다
+//    다른 PC 의 백업을 불러와 합친 자료 파일도 있다. 그래서 자료 파일끼리는, 두 파일에 함께 있는 측정이 있는 사람의 것이고 함께 있는 측정의 처음과 마지막 사이의 것일 때만 지운 것으로 본다(함께 있는 것이 없는 사람은 합칠 때 들어오지 않았다)
+//    함께 있는 마지막 뒤의 것은 그 PC 에서 새로 잰 것이다. 다만 하나둘뿐이고 그사이에 나중 파일 쪽에서 잰 것도 없으면, 백업하기 바로 앞에 쟀다가 백업한 뒤에 지운 것으로 본다
 //  · 같은 아이디의 같은 측정인데 이름이 다르면 아이디를 물려준 것이다. 그때 누가 쟀는지 알 수 없어 아무에게도 보내지 않는다
 function ours(l, s){ var n = 0, hit = 0; if (s.all) l.forEach(function(x){ var t = atOf(x.rec); if (t >= s.from && t <= s.to){ n++; if (s.all.has(t)) hit++; } }); return hit > 0 && hit >= n / 2; }   // 측정들 l 이 자료 파일 s 와 한 PC 의 것인가
 function settle(dbs){
-  var bad = new Set(), at = dbs.map(function(){ return null; });
+  var bad = new Set(), at = dbs.map(function(){ return null; }), key = function(x){ return x.uid || x.who.phone + '|' + x.who.name; };
   dbs.forEach(function(s){ s.rows.forEach(function(x){ x.out = x.bad = false; }); });
   dbs.forEach(function(s, i){ dbs.slice(0, i).forEach(function(a, j){
     if (!a.all) return;
-    var one = ours(s.rows, a), m = at[j]; if (!m){ m = at[j] = new Map(); a.rows.forEach(function(x){ var t = atOf(x.rec), l = m.get(t); if (l) l.push(x); else m.set(t, [x]); }); }
+    var one = ours(s.rows, a), lo = '', hi = '', met = {}, m = at[j];
+    if (one && s.all){
+      s.rows.forEach(function(x){ if (a.all.has(atOf(x.rec))) met[key(x)] = 1; });
+      s.all.forEach(function(t){ if (!a.all.has(t)) return; if (!lo || t < lo) lo = t; if (t > hi) hi = t; });
+      if (Array.from(s.all).filter(function(t){ return t > hi; }).length < 3 && !Array.from(a.all).some(function(t){ return t > hi && t <= s.to; })) hi = '~';
+    }
+    if (!m){ m = at[j] = new Map(); a.rows.forEach(function(x){ var t = atOf(x.rec), l = m.get(t); if (l) l.push(x); else m.set(t, [x]); }); }
     s.rows.forEach(function(x){
       var t = atOf(x.rec), l = m.get(t) || [], z;
-      if (!a.all.has(t)){ if (one && t >= a.from && t <= a.to) x.out = true; return; }
+      if (!a.all.has(t)){ if (met[key(x)] && t > lo && t < hi) x.out = true; return; }
       z = l.filter(function(y){ return !!x.uid && y.uid === x.uid && unlike(y.who, x.who); });
       if (z.length){ z.concat(x).forEach(function(y){ y.bad = true; }); bad.add(t); } else if (!l.some(function(y){ return !unlike(y.who, x.who); })) x.out = true;
     });
